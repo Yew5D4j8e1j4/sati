@@ -1,0 +1,11 @@
+{
+  "languages": {
+    "Odin": {
+      "show_completions_on_input": false,
+      "remove_trailing_whitespace_on_save": false
+    }
+  },
+  "completions": {
+    "lsp": true
+  },
+}
