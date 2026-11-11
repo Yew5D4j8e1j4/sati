@@ -1,6 +1,7 @@
 package main
 
 import "core:fmt"
+import CLAY "../clay"
 import SDL "vendor:sdl3"
 import SDL_IMG "vendor:sdl3/image"
 import SDL_TTF "vendor:sdl3/ttf"
@@ -43,6 +44,7 @@ main :: proc() {
 
 	event : SDL.Event
 	
+	t0 = SDL.GetTicksNS()
 	running := true
 	for running {
 		t1 = SDL.GetTicksNS()
@@ -51,18 +53,26 @@ main :: proc() {
 		fps := dt > 0 ? 1.0 / dt : 0
 		
 		for SDL.PollEvent(&event) {
-			if event.type == .QUIT {running = false}
-			
+			if event.type == .QUIT {running = false
+			}
 			if event.type == .KEY_UP && event.key.scancode == .ESCAPE {
-				running = false}
+				running = false
+			}
 		}
 
+		@(static) last_fps_update: u64
+		@(static) displayed_fps: f32
+		if last_fps_update == 0 || t1 - last_fps_update >= 250_000_000 {
+			displayed_fps = fps
+			last_fps_update = t1
+		}
 		SDL.SetRenderDrawColor(renderer, 55, 55, 25, 255)
-		SDL.RenderDebugText(renderer, 500, 500, fmt.ctprintf("FPS: %f",fps) )
+		SDL.RenderDebugText(renderer, 50, 50, fmt.ctprintf("FPS: %f", displayed_fps))
 		
 		SDL.SetRenderDrawColor(renderer, 255, 255, 255, 255)
 		SDL.RenderPresent(renderer)
 		SDL.RenderClear(renderer)
+		
 		free_all(context.temp_allocator)
 	}
 }
