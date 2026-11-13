@@ -1,8 +1,14 @@
 {
   "languages": {
     "Odin": {
-      "show_completions_on_input": false,
-      "remove_trailing_whitespace_on_save": false
+
+      "prettier": {
+        "allowed": false
+      },
+      "tasks": {
+        "prefer_lsp": false
+      },
+      "show_completions_on_input": true,
     }
   },
   "completions": {

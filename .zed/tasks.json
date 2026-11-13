@@ -1,0 +1,11 @@
+[
+  {
+    "label": "run: package '$ZED_RELATIVE_DIR'",
+    "command": "odin",
+    "args": ["run", "$ZED_DIRNAME"],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    //"tags": ["odin-main"],
+    "reveal": "no_focus",
+    "hide": "on_success"
+  }
+]
