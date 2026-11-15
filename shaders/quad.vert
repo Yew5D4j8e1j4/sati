@@ -1,0 +1,76 @@
+#version 450
+
+// One instance is one quad: a rounded rectangle, a glyph or a photograph. All
+// four vertices of an instance carry the same instance data; only the corner
+// each vertex represents differs, and that is derived from gl_VertexIndex. There
+// is no per-vertex buffer: each ordered batch draws four vertices per instance
+// from its own range of the shared instance buffer.
+//
+// The attribute locations and types must match QuadInstance in
+// src/renderer_gpu.odin, which asserts the byte layout.
+
+layout(location = 0) in vec4 in_bounds;        // x, y, width, height in pixels
+layout(location = 1) in vec4 in_radii;         // top-left, top-right, bottom-right, bottom-left
+layout(location = 2) in vec4 in_fill;          // straight alpha, rgba 0..1
+layout(location = 3) in vec4 in_border_color;  // straight alpha, rgba 0..1
+layout(location = 4) in vec4 in_border_width;  // left, top, right, bottom in pixels
+layout(location = 5) in vec4 in_uv_rect;       // atlas u0, v0, u1, v1; glyphs only
+layout(location = 6) in vec4 in_clip;          // left, top, right, bottom in pixels
+layout(location = 7) in uint in_kind;          // KIND_RECT, KIND_GLYPH or KIND_IMAGE
+layout(location = 8) in uint in_texture_slot;  // index into the sampler array
+layout(location = 9) in vec4 in_overlay;       // tint: add.rgb, scale
+
+layout(set = 1, binding = 0) uniform Viewport {
+    vec2 size;  // in pixels, +y down
+} viewport;
+
+layout(location = 0) out vec2 out_position;  // pixels, local to the rectangle
+layout(location = 1) out vec4 out_radii;
+layout(location = 2) out vec4 out_fill;
+layout(location = 3) out vec4 out_border_color;
+layout(location = 4) out vec4 out_border_width;
+layout(location = 5) out vec2 out_size;
+layout(location = 6) out vec2 out_uv;
+layout(location = 7) flat out uint out_kind;
+layout(location = 8) flat out uint out_texture_slot;
+layout(location = 9) flat out vec4 out_clip;
+layout(location = 10) flat out vec4 out_overlay;
+
+void main() {
+    // A triangle strip visits the corners of the unit quad in this order:
+    //
+    //   0 --- 1
+    //   |   /
+    //   2 --- 3
+    vec2 corner = vec2(float(gl_VertexIndex & 1), float(gl_VertexIndex >> 1));
+    vec2 position = in_bounds.xy + corner * in_bounds.zw;
+
+    // Viewport coordinates run from the top-left with +y down. NDC runs from
+    // (-1, -1) at the lower-left to (1, 1) at the upper-right, so y is the
+    // only component that flips. SDL converts the flip for Vulkan itself.
+    vec2 normalized = position / viewport.size;
+    gl_Position = vec4(normalized.x * 2.0 - 1.0, 1.0 - normalized.y * 2.0, 0.0, 1.0);
+
+    out_position = corner * in_bounds.zw;
+    out_radii = in_radii;
+    out_fill = in_fill;
+    out_border_color = in_border_color;
+    out_border_width = in_border_width;
+    out_size = in_bounds.zw;
+
+    // Interpolating the atlas rectangle is exact for an axis-aligned quad, and
+    // cheaper than deriving it per pixel from the local position.
+    out_uv = mix(in_uv_rect.xy, in_uv_rect.zw, corner);
+    out_kind = in_kind;
+    out_texture_slot = in_texture_slot;
+
+    // The clip arrives in absolute pixels, because that is how Clay reports a
+    // scissor, while every other test the fragment shader makes is in pixels
+    // local to this rectangle. Rebasing here costs one subtract per instance
+    // instead of one per pixel. Flat, since all four corners share it.
+    out_clip = vec4(in_clip.xy - in_bounds.xy, in_clip.zw - in_bounds.xy);
+
+    // The overlay is already an affine transform, so it interpolates as one
+    // constant and stays flat.
+    out_overlay = in_overlay;
+}

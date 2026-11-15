@@ -6,6 +6,16 @@
     "cwd": "$ZED_WORKTREE_ROOT",
     //"tags": ["odin-main"],
     "reveal": "no_focus",
-    "hide": "on_success"
-  }
+    "hide": "on_success",
+  },
+
+{
+  "label": "Build && Run",
+  "command": "./build.sh run",
+  //"args": ["run", "$ZED_DIRNAME"],
+  "cwd": "$ZED_WORKTREE_ROOT",
+  //"tags": ["odin-main"],
+  "reveal": "no_focus",
+  "hide": "on_success"
+}
 ]
