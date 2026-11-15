@@ -38,6 +38,12 @@ PARAGRAPH_TEXT :: "Clay measures this paragraph once, then breaks it at word bou
 // SDL_Renderer scales its own coordinate space, so its density stays 1.
 pixel_density : f32 = 1
 
+// True once gpu_init has succeeded. The photo helpers below choose their backend
+// from this, not from whether the GPU device is alive right now: a device that
+// is lost and not yet rebuilt is nil, but the images still belong to the GPU
+// backend.
+gpu_active : bool
+
 MouseState :: struct {
 	pos      : CLAY.Vector2,
 	wheel    : CLAY.Vector2,
@@ -117,6 +123,28 @@ font_pixel_size :: proc(font_size: u16) -> u16 {
 	return max(u16(math.round(f32(font_size) * pixel_density)), 1)
 }
 
+// The font's live pixel size. SDL_ttf flushes its own glyph cache on every
+// SetFontSize, so the size is set only when it changes, and every caller goes
+// through here so the remembered size is always the real one. A caller that set
+// the size directly would leave it stale, and the GPU atlas would rasterise
+// glyphs at the wrong size and keep them under the right key.
+sized_font       : ^SDL_TTF.Font
+sized_pixel_size : u16
+
+font_ensure_pixel_size :: proc(font: ^SDL_TTF.Font, pixel_size: u16) -> bool {
+	if sized_font == font && sized_pixel_size == pixel_size {
+		return true
+	}
+	if !SDL_TTF.SetFontSize(font, f32(pixel_size)) {
+		// After a failure the size the font was left at is unknown.
+		sized_font = nil
+		return false
+	}
+	sized_font = font
+	sized_pixel_size = pixel_size
+	return true
+}
+
 measure_text :: proc "c" (
 	text      : CLAY.StringSlice,
 	config    : ^CLAY.TextElementConfig,
@@ -133,7 +161,7 @@ measure_text :: proc "c" (
 	// would let hinting round every advance differently from the raster and
 	// drift a long line away from the width Clay reserved for it.
 	pixel_size := font_pixel_size(config.fontSize)
-	if !SDL_TTF.SetFontSize(font, f32(pixel_size)) {
+	if !font_ensure_pixel_size(font, pixel_size) {
 		log_error(
 			"SDL_ttf: failed to set the font size while measuring text",
 			sdl_error(),
@@ -215,11 +243,12 @@ destroy_text_engine :: proc() {
 // carries is opaque: a GPU image under SDL_GPU, an SDL_Texture otherwise.
 // Clay stores the pointer verbatim in the image command.
 //
-// The device check covers the GPU build falling back to SDL_Renderer when the
-// GPU could not be initialised.
+// gpu_active covers the GPU build falling back to SDL_Renderer when the GPU
+// could not be initialised. It is not the device pointer: a lost device is nil
+// until it is rebuilt, and the images still belong to this backend.
 load_photo :: proc(path: cstring) -> rawptr {
 	when GPU_ENABLED {
-		if gpu.device != nil {
+		if gpu_active {
 			return gpu_load_image(path)
 		}
 	}
@@ -239,7 +268,7 @@ destroy_photo :: proc(photo: rawptr) {
 		return
 	}
 	when GPU_ENABLED {
-		if gpu.device != nil {
+		if gpu_active {
 			gpu_destroy_image(photo)
 			return
 		}
@@ -251,7 +280,7 @@ destroy_photo :: proc(photo: rawptr) {
 // own aspect ratio. Each backend owns its handle type, so each answers here.
 photo_size :: proc(photo: rawptr) -> (width: f32, height: f32) {
 	when GPU_ENABLED {
-		if gpu.device != nil {
+		if gpu_active {
 			return gpu_image_size(photo)
 		}
 	}
@@ -395,6 +424,7 @@ main :: proc() {
 	// the SDL_Renderer, and the text engine built on it, exist only on the
 	// other path. Layout below is identical either way.
 	gpu_enabled := gpu_init(window)
+	gpu_active = gpu_enabled
 	defer gpu_shutdown()
 	defer destroy_renderer()
 

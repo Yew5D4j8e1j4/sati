@@ -173,6 +173,7 @@ ATLAS_GAP_PX :: 1
 // Total glyph cache entries across all pages. Eviction frees entries, so this
 // is a ceiling on resident glyphs, not on the text a program may draw.
 GLYPH_CAPACITY :: 512
+GLYPH_HASH_CAPACITY :: 1024 // Power of two; <= 50% load factor.
 
 // TTF_RenderGlyph_Blended produces ARGB8888. On a little-endian host the bytes
 // in memory are B, G, R, A, so coverage is the fourth one.
@@ -182,8 +183,11 @@ ARGB8888_BYTES_PER_PIXEL   :: 4
 #assert(ARGB8888_ALPHA_BYTE_OFFSET < ARGB8888_BYTES_PER_PIXEL)
 #assert(ATLAS_PAGE_CAPACITY > 0)
 #assert(GLYPH_CAPACITY >= ATLAS_PAGE_CAPACITY)
+#assert(GLYPH_HASH_CAPACITY >= GLYPH_CAPACITY * 2)
 
 Glyph :: struct {
+	// Distinguish identical codepoints rendered by different SDL_ttf fonts.
+	font           : ^SDL_TTF.Font,
 	char           : u32,
 	pixel_size     : u16,
 	x              : u16, // page rectangle, in texels
@@ -219,6 +223,8 @@ AtlasPage :: struct {
 GlyphAtlas :: struct {
 	pages       : [ATLAS_PAGE_CAPACITY]AtlasPage,
 	glyphs      : [GLYPH_CAPACITY]Glyph,
+	// Open addressing: zero is empty, otherwise glyph index + 1.
+	glyph_hash  : [GLYPH_HASH_CAPACITY]int,
 	glyph_count : int,
 	frame       : u32,
 	sampler     : ^SDL.GPUSampler,
@@ -259,12 +265,6 @@ LINEAR_FRACTION_MAX :: 65535
 
 srgb_byte_to_linear : [256]u16
 linear_to_srgb_byte : [LINEAR_FRACTION_MAX + 1]u8
-
-// SDL_ttf resizing a font flushes its own glyph cache, so the size is set only
-// when it actually changes. Remembering which font and size are live is what
-// makes that check possible.
-gpu_sized_font       : ^SDL_TTF.Font
-gpu_sized_pixel_size : u16
 
 // Every image texture is sRGB, so a sample decodes to linear automatically and
 // the mip chain is filtered in the same space the render target blends in.
@@ -312,6 +312,13 @@ GPURenderer :: struct {
 }
 
 gpu : GPURenderer
+
+// A rebuild that fails is retried on a timer, not every frame: creating a
+// device is expensive and logs on failure. Between attempts there is nothing to
+// present and no vsync to pace the loop, so gpu_render sleeps a frame instead.
+GPU_RECOVERY_RETRY_MS :: 1000
+GPU_RECOVERY_IDLE_MS  :: 16
+gpu_recovery_not_before : u64
 
 // The sRGB transfer function, decoded. Both the table below and a float clear
 // colour go through this, so there is one definition of the curve.
@@ -456,6 +463,10 @@ gpu_recover_device :: proc() -> bool {
 	window := gpu.window
 	gpu_release_device(false)
 	gpu.window = window
+	// gpu_release_device clears the whole struct, the lost flag included. A failed
+	// rebuild has to leave the flag set, or the next frame sees a nil device that
+	// is not marked lost and nothing ever retries.
+	gpu.device_lost = true
 
 	if !gpu_create_device(window) {
 		return false
@@ -464,6 +475,7 @@ gpu_recover_device :: proc() -> bool {
 	if !gpu_create_pipeline() || !gpu_create_present_pipeline() ||
 	   !gpu_create_buffers() || !gpu_create_atlas() || !gpu_create_image_sampler() {
 		gpu_release_device(false)
+		gpu.device_lost = true
 		return false
 	}
 
@@ -821,16 +833,28 @@ gpu_render :: proc(
 	when !GPU_ENABLED {
 		return
 	}
-	assert(gpu.device != nil, "gpu_render: gpu_init must succeed first")
 	assert(scale > 0, "gpu_render: scale must be positive")
 
 	// A device that failed on an earlier frame is rebuilt before anything is
-	// recorded, so a driver reset costs one blank frame, not the session.
+	// recorded, so a driver reset costs one blank frame, not the session. A
+	// rebuild that fails keeps the device lost and is retried on a timer.
 	if gpu.device_lost {
+		if SDL.GetTicks() < gpu_recovery_not_before {
+			SDL.Delay(GPU_RECOVERY_IDLE_MS)
+			return
+		}
 		if !gpu_recover_device() {
+			gpu_recovery_not_before = SDL.GetTicks() + GPU_RECOVERY_RETRY_MS
+			log_warning(
+				"SDL_GPU: the device could not be rebuilt",
+				"nothing is drawn until a rebuild succeeds",
+				fmt.tprintf("it is retried every %d ms; the errors above say what failed",
+					GPU_RECOVERY_RETRY_MS),
+			)
 			return
 		}
 	}
+	assert(gpu.device != nil, "gpu_render: gpu_init must succeed first")
 
 	// Every glyph look-up stamps this frame on the glyph and its page. It is
 	// what lets atlas_add_glyph decide that a page is safe to overwrite.
@@ -1061,7 +1085,8 @@ gpu_report_device_lost :: proc(operation: string, cause: string, help: string) {
 
 gpu_draw_batch :: proc(render_pass: ^SDL.GPURenderPass, batch: ^GpuBatch) {
 	assert(batch.instance_count > 0, "gpu_draw_batch: empty batch")
-	assert(batch.texture_count > 0, "gpu_draw_batch: a batch binds at least one texture")
+	// A batch of only rectangles and borders claims no texture: those kinds read
+	// none, and the loop below fills every unclaimed slot with page zero anyway.
 	assert(batch.texture_count <= SAMPLER_SLOT_CAPACITY, "gpu_draw_batch: too many textures")
 	assert(batch.first_instance + batch.instance_count <= QUAD_INSTANCE_CAPACITY)
 
@@ -1325,20 +1350,17 @@ gpu_append_text :: proc(
 	font := fonts[data.fontId]
 	pixel_size := font_pixel_size(data.fontSize)
 
-	// SetFontSize flushes SDL_ttf's own glyph cache, so it is called only when
-	// the size actually changes. The atlas is keyed by size and is never
-	// flushed, which is the point of owning it.
-	if gpu_sized_font != font || gpu_sized_pixel_size != pixel_size {
-		if !SDL_TTF.SetFontSize(font, f32(pixel_size)) {
-			log_error(
-				"SDL_GPU: failed to set the font size",
-				sdl_error(),
-				fmt.tprintf("Clay asked for %v px, which SDL_ttf rejected", pixel_size),
-			)
-			return
-		}
-		gpu_sized_font = font
-		gpu_sized_pixel_size = pixel_size
+	// SetFontSize flushes SDL_ttf's own glyph cache, so the size is set only
+	// when it changes. measure_text sets it too, which is why both go through
+	// font_ensure_pixel_size: the atlas is keyed by size and never flushed, so a
+	// glyph rasterised at the wrong size would stay wrong.
+	if !font_ensure_pixel_size(font, pixel_size) {
+		log_error(
+			"SDL_GPU: failed to set the font size",
+			sdl_error(),
+			fmt.tprintf("Clay asked for %v px, which SDL_ttf rejected", pixel_size),
+		)
+		return
 	}
 
 	bounds := device_pixel_rect(command.boundingBox, scale)
@@ -1461,12 +1483,15 @@ quad_instance_from_border :: proc(
 // whole layout unit covers on a dense display.
 device_pixel_rect :: proc(bounding_box: CLAY.BoundingBox, scale: f32) -> SDL.FRect {
 	assert(scale > 0, "device_pixel_rect: scale must be positive")
-	return {
-		x = f32(i32(bounding_box.x * scale)),
-		y = f32(i32(bounding_box.y * scale)),
-		w = f32(i32(bounding_box.width * scale)),
-		h = f32(i32(bounding_box.height * scale)),
-	}
+	// Each edge is rounded once and the size is the difference. Rounding x and
+	// width separately lets two neighbours disagree about their shared edge by a
+	// pixel, which shows as a seam or an overlap. With one rounding per edge, the
+	// right edge of one box and the left edge of the next are the same number.
+	left   := math.round(bounding_box.x * scale)
+	top    := math.round(bounding_box.y * scale)
+	right  := math.round((bounding_box.x + bounding_box.width) * scale)
+	bottom := math.round((bounding_box.y + bounding_box.height) * scale)
+	return {x = left, y = top, w = right - left, h = bottom - top}
 }
 
 // Clay stores corner radii as top-left, top-right, bottom-left, bottom-right;
@@ -1766,29 +1791,54 @@ atlas_upload :: proc(copy_pass: ^SDL.GPUCopyPass) {
 	}
 }
 
-// Linear search over at most GLYPH_CAPACITY entries. A frame with a hundred
-// distinct glyphs scans a few thousand times, which is cheaper than the hash
-// table it would take to avoid, and one fewer thing to get wrong. A hit also
-// stamps the current frame on the glyph and its page, which is what makes
-// eviction safe.
-atlas_lookup_glyph :: proc(char: u32, pixel_size: u16) -> int {
-	for i in 0 ..< atlas.glyph_count {
-		glyph := &atlas.glyphs[i]
-		if glyph.char == char && glyph.pixel_size == pixel_size {
-			glyph.last_used_frame = atlas.frame
-			// An inkless glyph such as a space lives on page zero by default
-			// and never samples it, so it must not pin that page for the frame.
-			if glyph.width > 0 {
-				atlas.pages[glyph.page].last_used_frame = atlas.frame
-			}
-			return i
-		}
-	}
-	return -1
+// Fixed-size open-addressed index: no heap allocations or deletion tombstones.
+// The hash is rebuilt when page eviction compacts the glyph array.
+atlas_glyph_hash :: proc(font: ^SDL_TTF.Font, char: u32, pixel_size: u16) -> int {
+    h := u64(uintptr(font))
+    h ~= u64(char) * 0x9e3779b185ebca87
+    h ~= u64(pixel_size) * 0xc2b2ae3d27d4eb4f
+    h ~= h >> 33
+    h *= 0xff51afd7ed558ccd
+    h ~= h >> 33
+    return int(h & u64(GLYPH_HASH_CAPACITY - 1))
+}
+
+atlas_index_glyph :: proc(index: int) {
+    glyph := &atlas.glyphs[index]
+    slot := atlas_glyph_hash(glyph.font, glyph.char, glyph.pixel_size)
+    for atlas.glyph_hash[slot] != 0 {
+        slot = (slot + 1) & (GLYPH_HASH_CAPACITY - 1)
+    }
+    atlas.glyph_hash[slot] = index + 1
+}
+
+atlas_rebuild_glyph_hash :: proc() {
+    atlas.glyph_hash = {}
+    for i in 0 ..< atlas.glyph_count {
+        atlas_index_glyph(i)
+    }
+}
+
+atlas_lookup_glyph :: proc(font: ^SDL_TTF.Font, char: u32, pixel_size: u16) -> int {
+    slot := atlas_glyph_hash(font, char, pixel_size)
+    for atlas.glyph_hash[slot] != 0 {
+        i := atlas.glyph_hash[slot] - 1
+        glyph := &atlas.glyphs[i]
+        if glyph.font == font && glyph.char == char && glyph.pixel_size == pixel_size {
+            glyph.last_used_frame = atlas.frame
+            // Inkless glyphs never sample a page and must not pin it.
+            if glyph.width > 0 {
+                atlas.pages[glyph.page].last_used_frame = atlas.frame
+            }
+            return i
+        }
+        slot = (slot + 1) & (GLYPH_HASH_CAPACITY - 1)
+    }
+    return -1
 }
 
 atlas_ensure_glyph :: proc(font: ^SDL_TTF.Font, char: u32, pixel_size: u16) -> int {
-	if index := atlas_lookup_glyph(char, pixel_size); index >= 0 {
+	if index := atlas_lookup_glyph(font, char, pixel_size); index >= 0 {
 		return index
 	}
 	return atlas_add_glyph(font, char, pixel_size)
@@ -1811,6 +1861,7 @@ atlas_commit_glyph :: proc(glyph: Glyph) -> int {
 		atlas.pages[glyph.page].last_used_frame = atlas.frame
 	}
 	atlas.glyph_count += 1
+	atlas_index_glyph(index)
 	return index
 }
 
@@ -1904,6 +1955,7 @@ atlas_remove_page_glyphs :: proc(page_index: u8) -> int {
 		write += 1
 	}
 	atlas.glyph_count = write
+	atlas_rebuild_glyph_hash()
 	return removed
 }
 
@@ -1985,6 +2037,7 @@ atlas_add_glyph :: proc(font: ^SDL_TTF.Font, char: u32, pixel_size: u16) -> int 
 	// min_y negative, which is why the height is max_y - min_y rather than
 	// max_y.
 	placement := Glyph {
+		font       = font,
 		char       = char,
 		pixel_size = pixel_size,
 		offset_x   = f32(min_x),
@@ -2395,9 +2448,9 @@ gpu_upload_image :: proc(surface: ^SDL.Surface, texture: ^SDL.GPUTexture) -> boo
 		)
 		return false
 	}
-	defer SDL.UnmapGPUTransferBuffer(gpu.device, transfer)
 
 	if !gpu_copy_surface_rows(surface, cast([^]u8)mapped) {
+		SDL.UnmapGPUTransferBuffer(gpu.device, transfer)
 		return false
 	}
 
@@ -2421,6 +2474,9 @@ gpu_upload_image :: proc(surface: ^SDL.Surface, texture: ^SDL.GPUTexture) -> boo
 		destination_offset += next_width * next_height * IMAGE_BYTES_PER_PIXEL
 	}
 
+	// SDL requires the buffer to be unmapped before upload commands are encoded,
+	// so this cannot wait for a defer: that would run after the copy pass.
+	SDL.UnmapGPUTransferBuffer(gpu.device, transfer)
 	return gpu_submit_image_copy(transfer, texture, width, height, level_count)
 }
 
