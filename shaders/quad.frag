@@ -1,9 +1,11 @@
 #version 450
 
-// Three kinds share one pipeline, one vertex buffer and ordered draw batches. A
+// Five kinds share one pipeline, one vertex buffer and ordered draw batches. A
 // rectangle gets its coverage from a signed distance field; a glyph gets it
 // from the alpha of a coverage atlas; a photograph gets it from its own
-// texture, masked by the same field. All of them write premultiplied colour, so
+// texture, masked by the same field; a shadow gets it from a blurred distance
+// field; a gradient gets its colour from a mix along one axis. All of them write
+// premultiplied colour, so
 // the blend state is the same and the draw order in the buffer is the only
 // thing that decides what covers what.
 
@@ -32,12 +34,16 @@ layout(location = 7) flat in uint in_kind;
 layout(location = 8) flat in uint in_texture_slot;
 layout(location = 9) flat in vec4 in_clip;  // left, top, right, bottom, local pixels
 layout(location = 10) flat in vec4 in_overlay;  // tint: add.rgb, scale
+layout(location = 11) flat in vec4 in_effect;   // shadow: sigma, shape width, shape height, inset
+layout(location = 12) flat in vec4 in_raw_uv;   // gradient direction or inset hole
 
 layout(location = 0) out vec4 out_color;
 
 const uint KIND_RECT = 0u;
 const uint KIND_GLYPH = 1u;
 const uint KIND_IMAGE = 2u;
+const uint KIND_SHADOW = 3u;
+const uint KIND_GRADIENT = 4u;
 
 // The point is mirrored into one quadrant before this is called, so a single
 // lookup selects between four independent radii. This is the thing the
@@ -110,6 +116,215 @@ float rounded_box_distance(vec2 centre_to_point, float radius, vec2 half_size) {
          - radius;
 }
 
+// Coverage of the element's own rounded shape: the distance field, ramped over
+// one pixel. A pixel centre within half a pixel of the edge is partially
+// covered, and one pixel is one unit of the field, so the ramp is a constant and
+// no derivatives are needed.
+float element_coverage(vec2 centre_to_point, vec2 half_size, vec4 radii) {
+    float radius = min(pick_radius(centre_to_point, radii), min(half_size.x, half_size.y));
+    return clamp(0.5 - rounded_box_distance(centre_to_point, radius, half_size), 0.0, 1.0);
+}
+
+// GLSL has no built-in pi.
+const float PI = 3.14159265358979323846;
+
+// GPUI's seven-term approximation of the error function, used by the blur
+// below. Clamped because the polynomial is only accurate near the origin, and
+// because anything past ten sigma has already reached its limit.
+float erf7(float value) {
+    float x = clamp(value, -10.0, 10.0) * (2.0 / sqrt(PI));
+    float xx = x * x;
+    float y = x + (0.24295 + (0.03395 + 0.0104 * xx) * xx) * (x * xx);
+    return y / sqrt(1.0 + y * y);
+}
+
+struct PreparedBlurredRoundedRect {
+    vec4 shape;
+    vec4 r1;
+    vec4 exponent;
+    vec4 scale;
+};
+
+// Raph Levien's blurred rounded rectangle approximation, whose blur s is
+// sigma * sqrt(2):
+// https://raphlinus.github.io/graphics/2020/04/21/blurred-rounded-rects.html
+PreparedBlurredRoundedRect prepare_blurred_rounded_rect(
+    vec2 size, vec4 radii, float sigma
+) {
+    float s = max(sigma * sqrt(2.0), 1e-6);
+    float s_inv = 1.0 / s;
+    float min_edge = min(size.x, size.y);
+    float r_max = 0.5 * min_edge;
+    vec4 r0 = min(sqrt(radii * radii + 1.15 * 1.15 * s * s), vec4(r_max));
+    vec4 r1 = min(sqrt(radii * radii + 4.0 * s * s), vec4(r_max));
+
+    vec2 half_extent = 0.5 * s_inv * size;
+    float delta = 1.25 * s * (exp(-half_extent.x * half_extent.x)
+                             - exp(-half_extent.y * half_extent.y));
+    vec2 adjusted_size = vec2(size.x + min(delta, 0.0), size.y - max(delta, 0.0));
+    vec4 peak = s_inv * 0.5 * (max(adjusted_size.x, adjusted_size.y) - 0.5 * radii);
+
+    PreparedBlurredRoundedRect prepared;
+    prepared.shape = vec4(0.5 * adjusted_size, s_inv, min_edge);
+    prepared.r1 = r1;
+    prepared.exponent = 2.0 * r1 / r0;
+    prepared.scale = 0.5 * vec4(erf7(peak.x), erf7(peak.y), erf7(peak.z), erf7(peak.w));
+    return prepared;
+}
+
+// Coverage of a rounded rectangle after a Gaussian blur of the given sigma. The
+// quad this is evaluated over is three sigma larger than the shape on every
+// side, so the fade has somewhere to happen; the shape's centre is the quad's
+// centre, which is why the local position only needs the quad size.
+float blurred_rounded_rect(
+    vec2 centre_to_point, vec2 size, vec4 radii, float sigma
+) {
+    PreparedBlurredRoundedRect prepared =
+        prepare_blurred_rounded_rect(size, radii, sigma);
+
+    float r1 = pick_radius(centre_to_point, prepared.r1);
+    float exponent = pick_radius(centre_to_point, prepared.exponent);
+    float scale = pick_radius(centre_to_point, prepared.scale);
+    float s_inv = prepared.shape.z;
+    float min_edge = prepared.shape.w;
+
+    vec2 p0 = abs(centre_to_point) - (prepared.shape.xy - r1);
+    vec2 p1 = max(p0, vec2(0.0));
+    float d_pos;
+    if (p1.x > 0.0 && p1.y > 0.0) {
+        d_pos = pow(pow(p1.x, exponent) + pow(p1.y, exponent), 1.0 / exponent);
+    } else {
+        d_pos = p1.x + p1.y;
+    }
+
+    float d_neg = min(max(p0.x, p0.y), 0.0);
+    float d = d_pos + d_neg - r1;
+
+    // The approximation can overshoot by a fraction of a percent, and coverage
+    // outside 0..1 would break premultiplied blending.
+    return clamp(scale * (erf7(s_inv * (min_edge + d)) - erf7(s_inv * d)), 0.0, 1.0);
+}
+
+// Coverage of a rounded rectangle after a Gaussian blur, or the sharp distance
+// field when there is no blur at all. `centre_to_point` is relative to the
+// shape's own centre, which for an outset shadow is the quad's centre and for an
+// inset shadow is the hole's.
+float shadow_coverage(vec2 centre_to_point, vec2 shape_size, vec4 radii, float sigma) {
+    if (sigma > 0.0) {
+        return blurred_rounded_rect(centre_to_point, shape_size, radii, sigma);
+    }
+    vec2 half_size = shape_size * 0.5;
+    float radius = min(pick_radius(centre_to_point, radii), min(half_size.x, half_size.y));
+    return clamp(0.5 - rounded_box_distance(centre_to_point, radius, half_size), 0.0, 1.0);
+}
+
+// Premultiplied colour and coverage of a shadow. An outset shadow is a blurred
+// rounded rectangle drawn on a quad that was dilated to give the blur room, so
+// its shape is centred on the quad. An inset shadow is the same shape used as a
+// hole: the element is shadowed wherever the hole is not, and only inside its
+// own rounded edge, or the shadow would spill past the corners.
+vec4 shadow_layer() {
+    float sigma = in_effect.x;
+    vec2 shape_size = in_effect.yz;
+    float alpha;
+    if (in_effect.w > 0.5) {
+        vec2 hole_centre = in_raw_uv.xy + shape_size * 0.5;
+        float hole = shadow_coverage(
+            in_position - hole_centre, shape_size, in_border_width, sigma
+        );
+        vec2 half_size = in_size * 0.5;
+        float inside = element_coverage(in_position - half_size, half_size, in_radii);
+        alpha = in_fill.a * (1.0 - hole) * inside;
+    } else {
+        float coverage = shadow_coverage(
+            in_position - in_size * 0.5, shape_size, in_radii, sigma
+        );
+        alpha = in_fill.a * coverage;
+    }
+    return vec4(in_fill.rgb * alpha, alpha);
+}
+
+// The scene target is R8G8B8A8_UNORM_SRGB, so the hardware encodes whatever this
+// shader writes and rounds it to eight bits. A gradient changes colour so slowly
+// across a box that the rounding shows as bands, and the only way to break a band
+// is to move the value by a fraction of one code before it is rounded. That has
+// to happen in encoded space, which is why the transfer functions are here; the
+// mix itself stays in linear light like every other colour in this shader.
+vec3 linear_to_encoded(vec3 linear) {
+    return mix(
+        linear * 12.92,
+        1.055 * pow(max(linear, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055,
+        step(vec3(0.0031308), linear)
+    );
+}
+
+vec3 encoded_to_linear(vec3 encoded) {
+    return mix(
+        encoded / 12.92,
+        pow((encoded + 0.055) / 1.055, vec3(2.4)),
+        step(vec3(0.04045), encoded)
+    );
+}
+
+// One 8-bit code: the smallest step the display can show.
+const float DITHER_STEP = 1.0 / 255.0;
+
+// GPUI's ordered (Bayer 4x4) dither threshold, remapped to [-1, +1]. Four levels
+// per axis repeat every four pixels, which is fine enough to disappear at a
+// normal viewing distance. The position is local to the quad and never negative,
+// so truncating it is the same as flooring it.
+float dither_threshold(vec2 position) {
+    ivec2 cell = ivec2(position) & 3;
+    int z = cell.x ^ cell.y;
+    int threshold = ((z & 1) << 3) | ((cell.y & 1) << 2) | (z & 2) | ((cell.y & 2) >> 1);
+    return (float(threshold) + 0.5) * (1.0 / 8.0) - 1.0;
+}
+
+// An image is its own colour, masked by the element's shape. A photo is stored
+// in an sRGB texture, so the sample is already linear light. The same distance
+// field that rounds a rectangle rounds the image, which is what keeps a rounded
+// picture from showing square corners. Clay's per-image background colour is not
+// painted; the box decides whether a picture has one behind it.
+vec4 image_layer(float coverage) {
+    vec4 texel = sample_image(in_texture_slot, in_uv);
+    float alpha = texel.a * coverage;
+    return vec4(texel.rgb * alpha, alpha);
+}
+
+// The gradient taken across the element, then dithered so the 8-bit target
+// cannot draw the interpolation as bands. `coverage` is the element's own shape,
+// which the caller has already measured.
+vec4 gradient_layer(vec2 half_size, float coverage) {
+    // raw_uv holds the direction divided by the box's extent along it, so the
+    // dot product runs -0.5..0.5 across the box and the half centres it. Both
+    // stops carry straight alpha, and the mix happens in linear light, like every
+    // other colour here.
+    float t = clamp(dot(in_position - half_size, in_raw_uv.xy) + 0.5, 0.0, 1.0);
+    vec4 colour = mix(in_fill, in_border_color, t);
+    vec3 encoded = linear_to_encoded(colour.rgb)
+        + dither_threshold(in_position) * DITHER_STEP;
+    float alpha = colour.a * coverage;
+    return vec4(encoded_to_linear(clamp(encoded, 0.0, 1.0)) * alpha, alpha);
+}
+
+// A bordered rectangle is two colours in one shape: the fill covers the inner
+// distance field, and the border covers the band between the inner and outer
+// edges. Both contributions are already weighted by their own coverage, so the
+// sum is the premultiplied colour and the sum of the weights is the alpha.
+vec4 border_layer(
+    vec2 half_size, vec2 centre_to_point, float signed_distance, float outer_coverage
+) {
+    float border_width = pick_border_width(centre_to_point, half_size, in_border_width);
+    float inner_coverage = clamp(0.5 - (signed_distance + border_width), 0.0, 1.0);
+
+    float fill_alpha = in_fill.a * inner_coverage;
+    float border_alpha = in_border_color.a * (outer_coverage - inner_coverage);
+    return vec4(
+        in_fill.rgb * fill_alpha + in_border_color.rgb * border_alpha,
+        fill_alpha + border_alpha
+    );
+}
+
 void main() {
     // Clay's scissor is a half-open pixel rectangle, so a fragment sitting on
     // the right or bottom edge is already outside it. Discarding here is what
@@ -121,19 +336,19 @@ void main() {
         discard;
     }
 
-    // Premultiplied colour of the element and its total coverage. The three
-    // kinds differ only in those two values; the overlay below is shared, so a
-    // new kind adds a branch, not a second output path.
-    vec3 premultiplied;
-    float alpha;
+    // Premultiplied colour of the element and its total coverage. The kinds
+    // differ only in those two values; the overlay below is shared, so a new kind
+    // adds a branch, not a second output path.
+    vec4 painted;
 
-    if (in_kind == KIND_GLYPH) {
+    if (in_kind == KIND_SHADOW) {
+        painted = shadow_layer();
+    } else if (in_kind == KIND_GLYPH) {
         // The atlas stores coverage only, so colour is free: one glyph serves
         // every foreground colour, and no re-rasterisation is needed when it
         // changes. The page is whichever slot this instance names.
-        float coverage = sample_image(in_texture_slot, in_uv).r;
-        alpha = in_fill.a * coverage;
-        premultiplied = in_fill.rgb * alpha;
+        float alpha = in_fill.a * sample_image(in_texture_slot, in_uv).r;
+        painted = vec4(in_fill.rgb * alpha, alpha);
     } else {
         vec2 half_size = in_size * 0.5;
         vec2 centre_to_point = in_position - half_size;
@@ -152,28 +367,13 @@ void main() {
         float outer_coverage = clamp(0.5 - signed_distance, 0.0, 1.0);
 
         if (in_kind == KIND_IMAGE) {
-            // A photo is stored in an sRGB texture, so the sample is already
-            // linear light. The same distance field that rounds a rectangle
-            // rounds the image, which is what keeps a rounded picture from
-            // showing square corners. Clay's per-image background colour is not
-            // painted; the SDL_Renderer path ignores it as well.
-            vec4 texel = sample_image(in_texture_slot, in_uv);
-            alpha = texel.a * outer_coverage;
-            premultiplied = texel.rgb * alpha;
+            painted = image_layer(outer_coverage);
+        } else if (in_kind == KIND_GRADIENT) {
+            painted = gradient_layer(half_size, outer_coverage);
         } else {
-            float border_width = pick_border_width(
-                centre_to_point, half_size, in_border_width
+            painted = border_layer(
+                half_size, centre_to_point, signed_distance, outer_coverage
             );
-            float inner_coverage = clamp(0.5 - (signed_distance + border_width), 0.0, 1.0);
-
-            float fill_alpha = in_fill.a * inner_coverage;
-            float border_alpha = in_border_color.a * (outer_coverage - inner_coverage);
-
-            // Both contributions are already weighted by their own coverage, so
-            // the sum is the premultiplied colour and the sum of the weights is
-            // the alpha. No division by the total is needed.
-            alpha = fill_alpha + border_alpha;
-            premultiplied = in_fill.rgb * fill_alpha + in_border_color.rgb * border_alpha;
         }
     }
 
@@ -181,10 +381,10 @@ void main() {
     // and all its children, with alpha unchanged. The renderer collapses any
     // nesting into rgb * scale + add, so in premultiplied terms it is
     // (rgb * scale + add) * alpha, one multiply-add and no division.
-    premultiplied = premultiplied * in_overlay.a + in_overlay.rgb * alpha;
+    vec3 premultiplied = painted.rgb * in_overlay.a + in_overlay.rgb * painted.a;
 
     // Premultiplied output, blended with (ONE, ONE_MINUS_SRC_ALPHA). That pair
     // is what makes the coverage ramp exact: interpolating a premultiplied
     // colour is the same as compositing it with partial coverage.
-    out_color = vec4(premultiplied, alpha);
+    out_color = vec4(premultiplied, painted.a);
 }

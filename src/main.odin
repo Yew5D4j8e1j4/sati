@@ -8,15 +8,12 @@ import "core:math"
 import "core:os"
 import "core:strings"
 import SDL "vendor:sdl3"
-import SDL_IMG "vendor:sdl3/image"
 import SDL_TTF "vendor:sdl3/ttf"
 
 WINDOW_WIDTH  :: 900
 WINDOW_HEIGHT :: 600
 
-window      : ^SDL.Window
-renderer    : ^SDL.Renderer
-text_engine : ^SDL_TTF.TextEngine
+window : ^SDL.Window
 
 t0, t1 : u64
 
@@ -34,15 +31,9 @@ PARAGRAPH_TEXT :: "Clay measures this paragraph once, then breaks it at word bou
 
 // Device pixels per layout unit. Layout, element sizes and font sizes are all
 // written in layout units, so the interface keeps its physical size when the
-// display density changes. Only the SDL_GPU backend converts on output;
-// SDL_Renderer scales its own coordinate space, so its density stays 1.
+// display density changes. Only the renderer converts on output; Clay always
+// sees the window's logical size.
 pixel_density : f32 = 1
-
-// True once gpu_init has succeeded. The photo helpers below choose their backend
-// from this, not from whether the GPU device is alive right now: a device that
-// is lost and not yet rebuilt is nil, but the images still belong to the GPU
-// backend.
-gpu_active : bool
 
 MouseState :: struct {
 	pos      : CLAY.Vector2,
@@ -216,86 +207,11 @@ log_memory :: proc(stage : string) {
 	}
 }
 
-// Resources that exist on only one of the two paths cannot be released by a
-// defer written inside the branch that creates them: an Odin defer runs when
-// its enclosing scope exits, which for an if body is the end of that body. The
-// guards live here instead, and both procs tolerate a partial initialisation.
-destroy_renderer :: proc() {
-	if renderer != nil {
-		SDL.DestroyRenderer(renderer)
-	}
-}
-
-destroy_text_engine :: proc() {
-	if text_engine != nil {
-		SDL_TTF.DestroyRendererTextEngine(text_engine)
-	}
-}
-
-// The whole demo in one proc, so the frame loop stays about frames and this
-// stays about layout. It asks for everything the renderers draw -- fixed and
-// grow sizing, padding, gap, three text sizes, a radius per corner, a uniform
-// radius, a texture, a per-side border, a wrapped paragraph with its own line
-// height and an overlay tint inherited by a child -- because a bug only shows
-// up in what the demo draws.
-
-// The layout should not care which backend draws the frame, so the handle it
-// carries is opaque: a GPU image under SDL_GPU, an SDL_Texture otherwise.
-// Clay stores the pointer verbatim in the image command.
-//
-// gpu_active covers the GPU build falling back to SDL_Renderer when the GPU
-// could not be initialised. It is not the device pointer: a lost device is nil
-// until it is rebuilt, and the images still belong to this backend.
-load_photo :: proc(path: cstring) -> rawptr {
-	when GPU_ENABLED {
-		if gpu_active {
-			return gpu_load_image(path)
-		}
-	}
-	texture := SDL_IMG.LoadTexture(renderer, path)
-	if texture == nil {
-		log_error(
-			fmt.tprintf("SDL_image: failed to load %s", path),
-			sdl_error(),
-			"the path is relative to the working directory; run from the project root",
-		)
-	}
-	return rawptr(texture)
-}
-
-destroy_photo :: proc(photo: rawptr) {
-	if photo == nil {
-		return
-	}
-	when GPU_ENABLED {
-		if gpu_active {
-			gpu_destroy_image(photo)
-			return
-		}
-	}
-	SDL.DestroyTexture(cast(^SDL.Texture)photo)
-}
-
-// A photograph's dimensions, so the layout can give its tile the photograph's
-// own aspect ratio. Each backend owns its handle type, so each answers here.
-photo_size :: proc(photo: rawptr) -> (width: f32, height: f32) {
-	when GPU_ENABLED {
-		if gpu_active {
-			return gpu_image_size(photo)
-		}
-	}
-	w, h: f32
-	if !SDL.GetTextureSize(cast(^SDL.Texture)photo, &w, &h) {
-		return 0, 0
-	}
-	return w, h
-}
-
 // The largest rectangle with the photograph's aspect ratio that fits inside the
 // box. Whichever axis runs out first decides the scale, so a portrait touches
 // the box's height and a landscape its width, and neither is squashed.
 tile_size :: proc(photo: rawptr, box_width: f32, box_height: f32) -> (width: f32, height: f32) {
-	source_width, source_height := photo_size(photo)
+	source_width, source_height := gpu_image_size(photo)
 	if source_width <= 0 || source_height <= 0 {
 		return box_width, box_height
 	}
@@ -303,79 +219,538 @@ tile_size :: proc(photo: rawptr, box_width: f32, box_height: f32) -> (width: f32
 	return source_width * scale, source_height * scale
 }
 
+// Box decoration -------------------------------------------------------------
+//
+// Clay has no gradient, shadow or border list, so all three travel the way every
+// renderer extension does: through the element's custom command. The wrapper
+// below keeps the ordinary Clay syntax and adds fields, so each one is declared
+// next to the background and radius it belongs to rather than instead of them:
+//
+//   if box(CLAY.ID("card"))({
+//       layout = { ... },
+//       backgroundColor = surface,
+//       gradient = linear_gradient(surface, deep, 90),
+//       borders  = borders({width = border_width_all(1), color = accent}),
+//       shadows  = shadows({color = {0, 0, 0, 120}, blur = 18}),
+//   }) { ... }
+//
+// A decorated box stops using Clay's rectangle and border and paints the whole
+// box itself, in the order CSS specifies: outset shadows, then the fill or the
+// gradient, then inset shadows, then border rings, then the children. Clay skips
+// a rectangle with no alpha and a border with no width, so nothing is drawn
+// twice. A box with no decoration keeps that native path and costs nothing. The
+// fill stays useful on a decorated box: it is what a box shows under its inset
+// shadows when no gradient replaces it. A box that carries an `image` must not
+// set a fill or a gradient, because Clay paints the image before the custom
+// command and either one would cover it; rings and inset shadows are fine, since
+// they belong on the image's edge and inside it.
+//
+// All values are in layout units. The backend scales them, because a blur is a
+// distance in pixels and must grow with the display density like every other
+// distance.
+
+// The lists are fixed-size so a frame allocates nothing and a typo cannot walk
+// off the end. Four is enough for layered glows and rings; extra entries are
+// dropped by the same clamp the constructors apply.
+MAX_SHADOWS :: 4
+MAX_BORDERS :: 4
+
+Shadow :: struct {
+	color:  CLAY.Color,
+	offset: [2]f32, // displacement, +y down
+	blur:   f32, // CSS-style blur radius: sigma is half of it
+	spread: f32, // grows the shadow box before the blur is applied
+	// An inset shadow paints inside the box instead of behind it, and its
+	// spread pulls the hole at the centre in rather than growing the box.
+	inset:  bool,
+}
+
+Shadow_List :: struct {
+	items: [MAX_SHADOWS]Shadow,
+	count: int,
+}
+
+shadows :: proc(items: ..Shadow) -> Shadow_List {
+	out: Shadow_List
+	out.count = min(len(items), MAX_SHADOWS)
+	for i in 0 ..< out.count {
+		out.items[i] = items[i]
+	}
+	return out
+}
+
+// Gradients -------------------------------------------------------------------
+//
+// One direction and two stops, which covers almost every UI gradient. The two
+// stops live on the element, so a gradient replaces the background colour rather
+// than layering over it: setting both paints only the gradient.
+
+Gradient_Kind :: enum {
+	None,
+	Linear,
+}
+
+Gradient :: struct {
+	kind:          Gradient_Kind,
+	start:         CLAY.Color,
+	end:           CLAY.Color,
+	angle_degrees: f32, // 0 = left to right, 90 = top to bottom (+y is down)
+}
+
+linear_gradient :: proc(start, end: CLAY.Color, angle_degrees: f32) -> Gradient {
+	return {
+		kind          = .Linear,
+		start         = start,
+		end           = end,
+		angle_degrees = angle_degrees,
+	}
+}
+
+// Borders ---------------------------------------------------------------------
+//
+// A border is a list of rings, not one band: each entry is drawn inset from the
+// box edge by its own distance, so a 1px outline outside and a 4px accent band
+// inside are two entries. Rings paint in list order, so a list written from the
+// outside in ends with the innermost ring on top.
+
+Border_Width :: struct {
+	left, top, right, bottom: f32,
+}
+
+border_width_all :: proc(width: f32) -> Border_Width {
+	return {left = width, top = width, right = width, bottom = width}
+}
+
+Border :: struct {
+	// Distance from the box edge to the ring's outer edge: positive pulls the
+	// ring inside the box, negative pushes it outside.
+	inset: f32,
+	width: Border_Width,
+	color: CLAY.Color,
+}
+
+Border_List :: struct {
+	items: [MAX_BORDERS]Border,
+	count: int,
+}
+
+borders :: proc(items: ..Border) -> Border_List {
+	out: Border_List
+	out.count = min(len(items), MAX_BORDERS)
+	for i in 0 ..< out.count {
+		out.items[i] = items[i]
+	}
+	return out
+}
+
+// Images ---------------------------------------------------------------------
+//
+// A photograph is uploaded once, at its own pixel size, and drawn at whatever
+// size the layout gives its box. Those two are rarely the same shape, and
+// stretching a 3:4 portrait into a 1:1 circle flattens it and leaves the face
+// only a fraction of the pixels. Fit says what to do with the mismatch, focus
+// picks which part of the photograph the crop keeps, and zoom tightens the crop
+// onto it, which is how a 32px avatar shows a face instead of a whole figure.
+
+Image_Fit :: enum u8 {
+	Stretch, // the whole texture, distorted to the box: Clay's own behaviour
+	Cover,   // the box filled at the source's aspect ratio, the overflow cropped
+}
+
+IMAGE_REF_MAGIC :: 0x494d_4752 // "IMGR"
+
+// What Clay carries in imageData. The texture handle stays opaque, and this adds
+// the two things a handle cannot say: which part of the texture to draw. It
+// lives on the temp allocator for one frame, like the box style, because the
+// crop is derived from the layout of that frame.
+Image_Ref :: struct {
+	magic: u32,
+	image: rawptr,
+	fit:   Image_Fit,
+	focus: CLAY.Vector2, // 0..1 across the source, along each axis that is cropped
+	zoom:  f32,          // 1 keeps the whole cover crop, 2 halves it on each axis
+}
+
+// One Clay element that may carry gradients, borders or shadows. `using element`
+// keeps every ordinary field under its usual name, so a box is a UI_WithId call
+// with a few extra lines. With nothing set the wrapper configures the element
+// exactly as UI_WithId would, and no custom command is emitted at all.
+Box_Config :: struct {
+	using element: CLAY.ElementDeclaration,
+	gradient:      Gradient,
+	borders:       Border_List,
+	shadows:       Shadow_List,
+	// Read only when the box carries an image; the three fields together are the
+	// `object-fit`, `object-position` and `transform: scale` of the box.
+	image_fit:   Image_Fit,
+	image_focus: CLAY.Vector2,
+	image_zoom:  f32,
+}
+
+// What the renderer finds behind the custom command. The fill has to travel with
+// the style because Clay's copy is cleared: the custom command runs before Clay's
+// rectangle, so the box paints its own fill to keep it under the inset shadows
+// and rings. The magic word rejects custom commands that belong to some other
+// feature.
+BOX_STYLE_MAGIC :: 0x424f_5853 // "BOXS"
+
+Box_Style :: struct {
+	magic:    u32,
+	fill:     CLAY.Color,
+	gradient: Gradient,
+	shadows:  Shadow_List,
+	borders:  Border_List,
+}
+
+// The close is deferred on `box` itself, exactly like Clay's UI_WithId, so the
+// element stays open for the caller's block. Two entry points cover the two ways
+// Clay names an element: by a stable id, or by generating one from the call site.
+@(deferred_none = close_box)
+box_with_id :: proc(id: CLAY.ElementId) -> proc(Box_Config) -> bool {
+	CLAY.OpenElementWithId(id)
+	return configure_box
+}
+
+@(deferred_none = close_box)
+box_auto_id :: proc() -> proc(Box_Config) -> bool {
+	CLAY.OpenElement()
+	return configure_box
+}
+
+box :: proc {
+	box_with_id,
+	box_auto_id,
+}
+
+close_box :: proc() {
+	CLAY.CloseElement()
+}
+
+configure_box :: proc(cfg: Box_Config) -> bool {
+	element := cfg.element
+	// The layout names a texture; the renderer needs the rectangle of it to
+	// draw. Only this call knows what the box asked for, so the handle is
+	// wrapped here for every image box, decorated or not.
+	if element.image.imageData != nil {
+		element.image.imageData = image_ref(cfg)
+	}
+
+	gradient_set := cfg.gradient.kind != .None
+	if !gradient_set && cfg.borders.count == 0 && cfg.shadows.count == 0 {
+		return CLAY.ConfigureOpenElement(element)
+	}
+
+	// The style outlives this call but not the frame: the renderer reads it
+	// while walking the command list, and main frees the temp allocator after
+	// the frame is presented.
+	style := new(Box_Style, context.temp_allocator)
+	style^ = {
+		magic    = BOX_STYLE_MAGIC,
+		fill     = cfg.element.backgroundColor,
+		gradient = cfg.gradient,
+		shadows  = cfg.shadows,
+		borders  = cfg.borders,
+	}
+	element.custom = {customData = style}
+	// The custom command is emitted before Clay's rectangle and border, so the
+	// box draws both itself to keep them in CSS order. Clearing them here is
+	// what stops Clay drawing a second copy over the children.
+	element.backgroundColor = {0, 0, 0, 0}
+	element.border = {width = {left = 0, top = 0, right = 0, bottom = 0}}
+	return CLAY.ConfigureOpenElement(element)
+}
+
+// Pairs the texture handle with the crop its box asked for, so the renderer
+// receives both as one value. A zoom below 1 would mean showing more than the
+// box has room for, so it is clamped to the cover fit itself.
+image_ref :: proc(cfg: Box_Config) -> rawptr {
+	if cfg.element.image.imageData == nil {
+		return nil
+	}
+	ref := new(Image_Ref, context.temp_allocator)
+	ref^ = {
+		magic = IMAGE_REF_MAGIC,
+		image = cfg.element.image.imageData,
+		fit   = cfg.image_fit,
+		focus = cfg.image_focus,
+		zoom  = max(cfg.image_zoom, 1),
+	}
+	return rawptr(ref)
+}
+
+GEMINI_BG_MAIN    :: CLAY.Color{19, 19, 20, 255}
+GEMINI_BG_SURFACE :: CLAY.Color{30, 31, 32, 255}
+GEMINI_BG_PILL    :: CLAY.Color{40, 42, 44, 255}
+GEMINI_TEXT_MAIN  :: CLAY.Color{227, 227, 227, 255}
+GEMINI_TEXT_MUTED :: CLAY.Color{142, 145, 143, 255}
+GEMINI_BLUE       :: CLAY.Color{78, 130, 238, 255}
+GEMINI_PURPLE     :: CLAY.Color{197, 109, 245, 255}
+GEMINI_BORDER     :: CLAY.Color{60, 64, 67, 255}
+
+gemini_sidebar :: proc() {
+	body_cfg : CLAY.TextElementConfig = {
+		textColor = GEMINI_TEXT_MAIN, fontId = FONT_ID, fontSize = 14,
+	}
+	muted_cfg : CLAY.TextElementConfig = {
+		textColor = GEMINI_TEXT_MUTED, fontId = FONT_ID, fontSize = 13,
+	}
+
+	if box(CLAY.ID("sidebar"))({
+		layout = {
+			sizing = {width = CLAY.SizingFixed(200), height = CLAY.SizingGrow()},
+			padding = CLAY.PaddingAll(12), childGap = 16,
+			layoutDirection = .TopToBottom,
+		},
+		backgroundColor = GEMINI_BG_SURFACE,
+	}) {
+		if box()({
+			layout = {
+				sizing = {width = CLAY.SizingFit(), height = CLAY.SizingFixed(36)},
+				padding = {left = 14, right = 14}, childAlignment = {y = .Center},
+			},
+			backgroundColor = GEMINI_BG_PILL, cornerRadius = CLAY.CornerRadiusAll(18),
+		}) {
+			CLAY.Text("+ New chat", body_cfg)
+		}
+		if box()({
+			layout = {
+				sizing = {width = CLAY.SizingGrow(), height = CLAY.SizingGrow()},
+				childGap = 10, layoutDirection = .TopToBottom,
+			},
+		}) {
+			CLAY.Text("Recent", muted_cfg)
+			CLAY.Text("Odin GPU renderer", body_cfg)
+			CLAY.Text("Gemini UI recreation", body_cfg)
+			CLAY.Text("Clay layout rules", body_cfg)
+		}
+		CLAY.Text("Settings", muted_cfg)
+	}
+}
+
+gemini_hero :: proc() {
+	title_cfg : CLAY.TextElementConfig = {
+		textColor = GEMINI_TEXT_MAIN, fontId = FONT_ID, fontSize = 28,
+	}
+	sub_cfg : CLAY.TextElementConfig = {
+		textColor = GEMINI_TEXT_MUTED, fontId = FONT_ID, fontSize = 20,
+	}
+	card_cfg : CLAY.TextElementConfig = {
+		textColor = GEMINI_TEXT_MUTED, fontId = FONT_ID, fontSize = 12,
+	}
+	outline := borders({width = border_width_all(1), color = GEMINI_BORDER})
+
+	if box()({
+		layout = {
+			sizing = {width = CLAY.SizingGrow(), height = CLAY.SizingGrow()},
+			childAlignment = {x = .Center, y = .Center}, childGap = 14,
+			layoutDirection = .TopToBottom,
+		},
+	}) {
+		CLAY.Text("Hello, mom", title_cfg)
+		CLAY.Text("How can I help you today?", sub_cfg)
+		if box()({
+			layout = {
+				sizing = {width = CLAY.SizingFit(), height = CLAY.SizingFit()},
+				childGap = 12, layoutDirection = .LeftToRight,
+			},
+		}) {
+			prompts := [3]string{
+				"Explain code path",
+				"Design Clay layout",
+				"Compare shaders",
+			}
+			for prompt in prompts {
+				if box()({
+					layout = {
+						sizing = {width = CLAY.SizingFixed(140), height = CLAY.SizingFixed(72)},
+						padding = CLAY.PaddingAll(12),
+					},
+					backgroundColor = GEMINI_BG_SURFACE,
+					cornerRadius = CLAY.CornerRadiusAll(14),
+					borders = outline,
+				}) {
+					CLAY.Text(prompt, card_cfg)
+				}
+			}
+		}
+	}
+}
+
+// The top row of the main column: the model picker on the left, the account
+// avatar on the right, and a growing spacer between them.
+gemini_header :: proc(photo: rawptr) {
+	body_cfg : CLAY.TextElementConfig = {
+		textColor = GEMINI_TEXT_MAIN, fontId = FONT_ID, fontSize = 14,
+	}
+	outline := borders({width = border_width_all(1), color = GEMINI_BORDER})
+
+	if box()({
+		layout = {
+			sizing = {width = CLAY.SizingGrow(), height = CLAY.SizingFit()},
+			childAlignment = {y = .Center}, layoutDirection = .LeftToRight,
+		},
+	}) {
+		if box()({
+			layout = {
+				sizing = {width = CLAY.SizingFit(), height = CLAY.SizingFixed(32)},
+				padding = {left = 12, right = 12}, childAlignment = {y = .Center},
+			},
+			backgroundColor = GEMINI_BG_SURFACE,
+			cornerRadius = CLAY.CornerRadiusAll(16),
+			borders = outline,
+		}) {
+			CLAY.Text("Gemini 2.0 Flash", body_cfg)
+		}
+		if box()({layout = {sizing = {width = CLAY.SizingGrow()}}}) {}
+		if box()({
+			layout = {sizing = {width = CLAY.SizingFixed(32), height = CLAY.SizingFixed(32)}},
+			cornerRadius = CLAY.CornerRadiusAll(16),
+			image = {imageData = photo},
+			// The photograph is a 3:4 bust, so a square box would squash it and
+			// show the whole figure at 32px. Cover crops instead, and the zoom
+			// tightens the crop onto the head.
+			image_fit = .Cover,
+			image_focus = {0.5, 0.05},
+			image_zoom = 0,
+			borders = outline,
+		}) {}
+	}
+}
+
+// The prompt capsule and the disclaimer under it, centred as one block.
+gemini_input :: proc() {
+	muted_cfg : CLAY.TextElementConfig = {
+		textColor = GEMINI_TEXT_MUTED, fontId = FONT_ID, fontSize = 12,
+	}
+	outline := borders({width = border_width_all(1), color = GEMINI_BORDER})
+
+	if box()({
+		layout = {
+			sizing = {width = CLAY.SizingGrow(), height = CLAY.SizingFit()},
+			childAlignment = {x = .Center}, childGap = 6,
+			layoutDirection = .TopToBottom,
+		},
+	}) {
+		if box(CLAY.ID("input_capsule"))({
+			layout = {
+				sizing = {width = CLAY.SizingGrow(), height = CLAY.SizingFixed(50)},
+				padding = {left = 20, right = 14}, childAlignment = {y = .Center},
+				layoutDirection = .LeftToRight,
+			},
+			backgroundColor = GEMINI_BG_SURFACE,
+			cornerRadius = CLAY.CornerRadiusAll(25),
+			borders = outline,
+			shadows = shadows({color = {0, 0, 0, 80}, offset = {0, 4}, blur = 14}),
+		}) {
+			CLAY.Text("Ask Gemini", muted_cfg)
+			if box()({layout = {sizing = {width = CLAY.SizingGrow()}}}) {}
+			if box()({
+				layout = {sizing = {width = CLAY.SizingFixed(28), height = CLAY.SizingFixed(28)}},
+				cornerRadius = CLAY.CornerRadiusAll(14),
+				gradient = linear_gradient(GEMINI_BLUE, GEMINI_PURPLE, 45),
+			}) {}
+		}
+		CLAY.Text("Gemini can make mistakes, so double-check it", muted_cfg)
+	}
+}
+
+layout_gemini :: proc(photo: rawptr) {
+	if box(CLAY.ID("root"))({
+		layout = {
+			sizing = {width = CLAY.SizingGrow(), height = CLAY.SizingGrow()},
+			layoutDirection = .LeftToRight,
+		},
+		backgroundColor = GEMINI_BG_MAIN,
+	}) {
+		gemini_sidebar()
+		if box(CLAY.ID("main_content"))({
+			layout = {
+				sizing = {width = CLAY.SizingGrow(), height = CLAY.SizingGrow()},
+				padding = {left = 28, right = 28, top = 14, bottom = 14},
+				childGap = 16, layoutDirection = .TopToBottom,
+			},
+		}) {
+			gemini_header(photo)
+			gemini_hero()
+			gemini_input()
+		}
+	}
+}
+
+
 layout_demo :: proc(photo: rawptr) {
 	surface   : CLAY.Color = {48, 46, 84, 255}
 	accent    : CLAY.Color = {255, 230, 255, 255}
 	muted     : CLAY.Color = {168, 166, 200, 255}
+	deep      : CLAY.Color = {104, 40, 148, 255}
 	page_pad  : u16 = 24
 	block_gap : u16 = 20
 	shape_px  : f32 = 88
-	radii := [4]CLAY.CornerRadius{
-		{}, CLAY.CornerRadiusAll(shape_px / 2),
-		{topLeft = shape_px / 2, bottomRight = shape_px / 2}, CLAY.CornerRadiusAll(12),
-	}
 	title : CLAY.TextElementConfig = {textColor = FONT_COLOR, fontId = FONT_ID, fontSize = 28}
-	body  : CLAY.TextElementConfig = {textColor = FONT_COLOR, fontId = FONT_ID, fontSize = 16}
-	// A line height taller than the font's own gives the wrapped block air
-	// between its lines. Clay breaks the paragraph and positions each line.
 	paragraph : CLAY.TextElementConfig = {
 		textColor = muted, fontId = FONT_ID, fontSize = 15,
 		lineHeight = 24, wrapMode = .Words,
 	}
-	if CLAY.UI_WithId(CLAY.ID("root"))({
+	photo_width, photo_height := tile_size(photo, 120, 160)
+	// One box, four decorations: an outside ring and a drop shadow on a filled
+	// square, a gradient circle, a per-corner box with two rings, a rimmed photo.
+	tile := Box_Config{
+		layout = {sizing = {
+			width = CLAY.SizingFixed(shape_px), height = CLAY.SizingFixed(shape_px),
+		}},
+	}
+	tiles := [4]Box_Config{tile, tile, tile, tile}
+	tiles[0].backgroundColor = accent
+	tiles[0].borders = borders({inset = -3, width = border_width_all(2), color = accent})
+	tiles[0].shadows = shadows({color = {0, 0, 0, 160}, offset = {0, 6}, blur = 16})
+	tiles[1].cornerRadius = CLAY.CornerRadiusAll(shape_px / 2)
+	tiles[1].gradient = linear_gradient(accent, deep, 45)
+	tiles[2].backgroundColor = surface
+	tiles[2].cornerRadius = {topLeft = shape_px / 2, bottomRight = shape_px / 2}
+	tiles[2].borders = borders(
+		{inset = 0, width = border_width_all(1), color = accent},
+		{inset = 8, width = border_width_all(2), color = muted},
+	)
+	tiles[3].layout.sizing.width = CLAY.SizingFixed(photo_width)
+	tiles[3].layout.sizing.height = CLAY.SizingFixed(photo_height)
+	tiles[3].cornerRadius = CLAY.CornerRadiusAll(12)
+	tiles[3].image = {imageData = photo}
+	tiles[3].borders = borders({inset = 0, width = border_width_all(2), color = accent})
+	if box(CLAY.ID("root"))({
 		layout = {
 			sizing = {width = CLAY.SizingGrow(), height = CLAY.SizingGrow()},
 			padding = CLAY.PaddingAll(page_pad), childGap = block_gap,
 			layoutDirection = .TopToBottom,
 		},
-		backgroundColor = {30, 30, 55, 255},
+		gradient = linear_gradient({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
 	}) {
 		CLAY.Text("Clay, one draw call", title)
-		photo_width, photo_height := tile_size(photo, 120, 160)
-		tints  := [4]CLAY.Color{accent, accent, accent, {}}
-		images := [4]rawptr{nil, nil, nil, photo}
-		tiles  := [4]CLAY.Vector2{
-			{shape_px, shape_px}, {shape_px, shape_px},
-			{shape_px, shape_px}, {photo_width, photo_height},
-		}
-		if CLAY.UI_AutoId()({
+		if box()({
 			layout = {sizing = {width = CLAY.SizingFit(), height = CLAY.SizingFit()},
 				childGap = 12, childAlignment = {y = .Center}, layoutDirection = .LeftToRight},
 		}) {
-			for radius, index in radii {
-				if CLAY.UI_AutoId()({
-					layout = {sizing = {
-						width  = CLAY.SizingFixed(tiles[index].x),
-						height = CLAY.SizingFixed(tiles[index].y),
-					}},
-					backgroundColor = tints[index],
-					cornerRadius = radius, image = {imageData = images[index]},
-				}) {}
+			for tile_config in tiles {
+				if box()(tile_config) {}
 			}
 		}
 		// The tint sits on the container, so the text inside is tinted with it:
 		// an overlay is inherited by a whole subtree, not applied to one element.
-		if CLAY.UI_AutoId()({
-			layout = {sizing = {width = CLAY.SizingFixed(150), height = CLAY.SizingFixed(64)},
-				padding = CLAY.PaddingAll(12), layoutDirection = .TopToBottom},
-			backgroundColor = surface, cornerRadius = CLAY.CornerRadiusAll(12),
-			overlayColor = {255, 150, 10, 90},
-		}) {
-			CLAY.Text("Overlay", body)
-		}
-		if CLAY.UI_AutoId()({
+		if box(CLAY.ID("card"))({
 			layout = {sizing = {width = CLAY.SizingFixed(340)}, padding = CLAY.PaddingAll(14)},
 			backgroundColor = surface, cornerRadius = CLAY.CornerRadiusAll(12),
-			border = {color = accent, width = {left = 6}},
+			//overlayColor = {255, 150, 10, 40},
+			borders = borders({inset = 0, width = border_width_all(1), color = accent}),
+			shadows = shadows({color = {0, 0, 0, 160}, blur = 20, spread = 2, inset = false}),
 		}) {
 			CLAY.Text(PARAGRAPH_TEXT, paragraph)
 		}
 	}
 }
 
-// Layout is in window coordinates on both backends. SDL_Renderer draws in that
-// same space, and SDL_GPU receives it in points and converts to device pixels
-// while building instances, so Clay always sees the window's logical size.
+
+// Layout is in window coordinates. Clay sees the window's logical size; the
+// renderer receives those points and converts to device pixels while it builds
+// instances.
 window_layout_size :: proc() -> (width: f32, height: f32, ok: bool) {
 	window_width, window_height : c.int
 	ok = SDL.GetWindowSize(window, &window_width, &window_height)
@@ -396,13 +771,7 @@ main :: proc() {
 	defer SDL.Quit()
 	log_memory("after SDL initialization")
 
-	// SDL_GPU cannot claim a transparent window, so that flag exists only on
-	// the SDL_Renderer path.
 	window_flags : SDL.WindowFlags = {.RESIZABLE, .HIGH_PIXEL_DENSITY}
-	when !GPU_ENABLED {
-		window_flags += {.TRANSPARENT}
-	}
-
 	window = SDL.CreateWindow(
 		"MOM",
 		WINDOW_WIDTH,
@@ -420,40 +789,10 @@ main :: proc() {
 	defer SDL.DestroyWindow(window)
 	log_memory("after window creation")
 
-	// -define:GPU=true swaps the drawing backend. SDL_GPU owns presentation, so
-	// the SDL_Renderer, and the text engine built on it, exist only on the
-	// other path. Layout below is identical either way.
-	gpu_enabled := gpu_init(window)
-	gpu_active = gpu_enabled
-	defer gpu_shutdown()
-	defer destroy_renderer()
-
-	if !gpu_enabled {
-		renderer = SDL.CreateRenderer(window, nil)
-		if renderer == nil {
-			log_error(
-				"SDL: failed to create the SDL_Renderer backend",
-				sdl_error(),
-				"build the SDL_GPU backend instead: ./build.sh gpu",
-			)
-			return
-		}
-		log_memory("after renderer creation")
-
-		_ = SDL.SetRenderVSync(renderer, 0) // 0 => Off | 1 => On | -1 => Adaptive
-		fmt.eprintln(
-			"\nSDL renderer:", SDL.GetRendererName(renderer),
-			"| video:", SDL.GetCurrentVideoDriver(),
-		)
-		if p := SDL.GL_GetProcAddress("glGetString"); p != nil {
-			f := cast(proc "c" (_ : u32) -> cstring)p
-			fmt.eprintln(
-				"GL vendor:", f(0x1F00),
-				"| renderer:", f(0x1F01),
-				"| version:", f(0x1F02), "\n",
-			)
-		}
+	if !gpu_init(window) {
+		return
 	}
+	defer gpu_shutdown()
 
 	if !SDL_TTF.Init() {
 		log_error(
@@ -478,22 +817,8 @@ main :: proc() {
 	defer SDL_TTF.CloseFont(font_noto_sans)
 	log_memory("after font loading")
 
-	defer destroy_text_engine()
-	if !gpu_enabled {
-		text_engine = SDL_TTF.CreateRendererTextEngine(renderer)
-		if text_engine == nil {
-			log_error(
-				"SDL_ttf: failed to create the renderer text engine",
-				sdl_error(),
-				"this backend measures text through the SDL_Renderer, which must exist first",
-			)
-			return
-		}
-		log_memory("after text engine creation")
-	}
-
-	photo := load_photo(PHOTO_PATH)
-	defer destroy_photo(photo)
+	photo := gpu_load_image(PHOTO_PATH)
+	defer gpu_destroy_image(photo)
 	log_memory("after image loading")
 
 	clay_memory := make([]u8, int(CLAY.MinMemorySize()))
@@ -536,13 +861,6 @@ main :: proc() {
 
 	fonts := [1]^SDL_TTF.Font{font_noto_sans}
 
-	render_data = {
-		renderer    = renderer,
-		text_engine = text_engine,
-		fonts       = fonts[:],
-	}
-	defer render_data = {}
-
 	running := true
 	for running {
 		t1 = SDL.GetTicksNS()
@@ -551,14 +869,11 @@ main :: proc() {
 		fps := dt > 0 ? 1.0 / dt : 0
 
 		// Read once per frame because moving the window to a display with a
-		// different scale changes it. The SDL_Renderer path draws in window
-		// coordinates and scales itself, so its density stays 1.
-		pixel_density = 1
-		if gpu_enabled {
-			pixel_density = SDL.GetWindowPixelDensity(window)
-			if pixel_density <= 0 {
-				pixel_density = 1
-			}
+		// different scale changes it. Layout stays in points; only the renderer
+		// sees device pixels.
+		pixel_density = SDL.GetWindowPixelDensity(window)
+		if pixel_density <= 0 {
+			pixel_density = 1
 		}
 
 		for SDL.PollEvent(&event) {
@@ -612,19 +927,12 @@ main :: proc() {
 		UI.mouse.wheel = {}
 		CLAY.BeginLayout()
 
-		layout_demo(photo)
+		layout_gemini(photo)
+		//layout_demo(photo)
 
 		render_commands := CLAY.EndLayout(dt)
 
-		if gpu_enabled {
-			gpu_render(&render_commands, fonts[:], {0, 0, 0, 1}, pixel_density)
-		} else {
-			SDL.SetRenderDrawColor(renderer, 0, 0, 0, 255)
-			SDL.RenderClear(renderer)
-
-			render_clay_commands(&render_commands)
-			SDL.RenderPresent(renderer)
-		}
+		gpu_render(&render_commands, fonts[:], {0, 0, 0, 1}, pixel_density)
 
 		@(static) logged_first_frame : bool
 		if !logged_first_frame {

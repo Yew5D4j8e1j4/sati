@@ -1,8 +1,9 @@
 #version 450
 
-// One instance is one quad: a rounded rectangle, a glyph or a photograph. All
-// four vertices of an instance carry the same instance data; only the corner
-// each vertex represents differs, and that is derived from gl_VertexIndex. There
+// One instance is one quad: a rounded rectangle, a glyph, a photograph, a
+// shadow or a gradient. All four vertices of an instance carry the same instance
+// data; only the corner each vertex represents differs, and that is derived from
+// gl_VertexIndex. There
 // is no per-vertex buffer: each ordered batch draws four vertices per instance
 // from its own range of the shared instance buffer.
 //
@@ -14,11 +15,12 @@ layout(location = 1) in vec4 in_radii;         // top-left, top-right, bottom-ri
 layout(location = 2) in vec4 in_fill;          // straight alpha, rgba 0..1
 layout(location = 3) in vec4 in_border_color;  // straight alpha, rgba 0..1
 layout(location = 4) in vec4 in_border_width;  // left, top, right, bottom in pixels
-layout(location = 5) in vec4 in_uv_rect;       // atlas u0, v0, u1, v1; glyphs only
+layout(location = 5) in vec4 in_uv_rect;       // atlas cell, image rect, gradient or hole
 layout(location = 6) in vec4 in_clip;          // left, top, right, bottom in pixels
-layout(location = 7) in uint in_kind;          // KIND_RECT, KIND_GLYPH or KIND_IMAGE
+layout(location = 7) in uint in_kind;          // KIND_RECT, KIND_GLYPH, KIND_IMAGE, ...
 layout(location = 8) in uint in_texture_slot;  // index into the sampler array
 layout(location = 9) in vec4 in_overlay;       // tint: add.rgb, scale
+layout(location = 10) in vec4 in_effect;       // shadow: sigma, shape width, shape height, inset
 
 layout(set = 1, binding = 0) uniform Viewport {
     vec2 size;  // in pixels, +y down
@@ -35,6 +37,8 @@ layout(location = 7) flat out uint out_kind;
 layout(location = 8) flat out uint out_texture_slot;
 layout(location = 9) flat out vec4 out_clip;
 layout(location = 10) flat out vec4 out_overlay;
+layout(location = 11) flat out vec4 out_effect;
+layout(location = 12) flat out vec4 out_raw_uv;
 
 void main() {
     // A triangle strip visits the corners of the unit quad in this order:
@@ -64,6 +68,11 @@ void main() {
     out_kind = in_kind;
     out_texture_slot = in_texture_slot;
 
+    // Kinds that do not sample a texture read the same four floats as plain
+    // numbers: a gradient direction, or the hole an inset shadow blurs. Numbers
+    // cannot be interpolated, so this copy stays flat while out_uv ramps.
+    out_raw_uv = in_uv_rect;
+
     // The clip arrives in absolute pixels, because that is how Clay reports a
     // scissor, while every other test the fragment shader makes is in pixels
     // local to this rectangle. Rebasing here costs one subtract per instance
@@ -73,4 +82,5 @@ void main() {
     // The overlay is already an affine transform, so it interpolates as one
     // constant and stays flat.
     out_overlay = in_overlay;
+    out_effect = in_effect;
 }

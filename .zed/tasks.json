@@ -17,5 +17,13 @@
   //"tags": ["odin-main"],
   "reveal": "no_focus",
   "hide": "on_success"
+},
+
+{
+  "label": "Shaders && Run",
+  "command": "./build.sh run --shaders",
+  "cwd": "$ZED_WORKTREE_ROOT",
+  "reveal": "no_focus",
+  "hide": "on_success"
 }
 ]

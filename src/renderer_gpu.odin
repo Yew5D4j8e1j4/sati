@@ -9,14 +9,13 @@ import SDL "vendor:sdl3"
 import SDL_IMG "vendor:sdl3/image"
 import SDL_TTF "vendor:sdl3/ttf"
 
-// A second drawing backend, beside renderer_sdl3.odin. SDL_Renderer exposes no
-// shader hooks, so the only anti-aliasing available there is coverage baked
-// into geometry. SDL_GPU does expose the shader, so here coverage is computed
-// per pixel from a signed distance field and the geometry is a single quad per
-// rectangle: four vertices, whatever the corner radius.
+// The drawing backend. Coverage is computed per pixel from a signed distance
+// field, so the geometry is a single quad per rectangle: four vertices,
+// whatever the corner radius. The shader owns the anti-aliasing, and the same
+// quad also carries gradients, shadows and border rings.
 //
-// Build with: odin build src -define:GPU=true
-// Shaders:    ./build.sh (compiles shaders/*.vert and shaders/*.frag first)
+// Build with: ./build.sh, which compiles shaders/*.vert and shaders/*.frag
+//             before the Odin build
 //
 // Clips and overlay tints travel with each instance, because a draw has one
 // scissor and one set of bound textures for all of it.
@@ -36,8 +35,6 @@ import SDL_TTF "vendor:sdl3/ttf"
 // images are sampled from sRGB textures, blending happens in an sRGB render
 // target, and a final full-screen pass encodes the result for a UNORM
 // swapchain, which SDL_GPU cannot request as sRGB.
-
-GPU_ENABLED :: #config(GPU, false)
 
 // A half-open rectangle in device pixels: right and bottom are exclusive, so two
 // clips that share an edge tile exactly rather than overlapping by a pixel. Clay
@@ -65,13 +62,13 @@ QuadInstance :: struct {
 	fill         : SDL.FColor, // straight (not premultiplied) alpha, 0..1
 	border_color : SDL.FColor, // straight (not premultiplied) alpha, 0..1
 	border_width : [4]f32,     // left, top, right, bottom in pixels
-	uv_rect      : [4]f32,     // atlas or image u0, v0, u1, v1
+	uv_rect      : [4]f32,     // atlas cell, image rect, gradient direction or inset hole
 	// The innermost enclosing clip, in absolute pixels, or the viewport when
 	// nothing clips. Clay hands out scissors as commands inside the list, but a
 	// draw has one scissor for all of it, so the clip
 	// travels with the instance and the fragment shader discards outside it.
 	clip         : ClipRect,
-	kind         : u32,        // KIND_RECT, KIND_GLYPH or KIND_IMAGE
+	kind         : u32,        // KIND_RECT, KIND_GLYPH, KIND_IMAGE, KIND_SHADOW or KIND_GRADIENT
 	texture_slot : u32,        // index into the shader's sampler array
 	// The active overlay tint, collapsed to the affine form rgb * scale + add.
 	// Clay nests overlays around an element and its children, and two mixes do
@@ -79,14 +76,22 @@ QuadInstance :: struct {
 	// mix(mix(c, a, t1), b, t2) = c * (1-t1)(1-t2) + additive. Storing the pair
 	// keeps the instance one vec4 and the shader one multiply-add.
 	overlay      : [4]f32,     // add.r, add.g, add.b, scale
+	// Shader input that is meaningless for most kinds. A shadow uses it as
+	// sigma, then the width and height of the shape before the quad was dilated
+	// to give the blur room: the shader needs the shape's centre and size, which
+	// the dilated bounds no longer carry. The fourth slot is the inset flag,
+	// because an inset shadow reads the same two numbers as a hole instead.
+	effect       : [4]f32,     // shadow: sigma, shape width, shape height, inset
 }
 
-// The fragment shader branches on this. A rectangle, a glyph and an image
-// differ only in where their colour and coverage come from, so all three share
-// a pipeline and a draw.
-KIND_RECT  :: 0
-KIND_GLYPH :: 1
-KIND_IMAGE :: 2
+// The fragment shader branches on this. A rectangle, a glyph, an image, a shadow
+// and a gradient differ only in where their colour and coverage come from, so all
+// five share a pipeline and a draw.
+KIND_RECT     :: 0
+KIND_GLYPH    :: 1
+KIND_IMAGE    :: 2
+KIND_SHADOW   :: 3
+KIND_GRADIENT :: 4
 
 // The identity overlay: add zero, scale one. Every instance that is not inside
 // an OVERLAY_COLOR_START carries this.
@@ -113,7 +118,7 @@ GPU_IMAGE_CAPACITY :: 128
 IMAGE_PATH_MAX :: 256
 
 QUAD_VERTEX_COUNT   :: 4
-QUAD_INSTANCE_BYTES :: 136
+QUAD_INSTANCE_BYTES :: 152
 QUAD_VECTOR_BYTES   :: 16
 
 #assert(size_of(QuadInstance) == QUAD_INSTANCE_BYTES)
@@ -122,6 +127,7 @@ QUAD_VECTOR_BYTES   :: 16
 #assert(size_of(ClipRect) == QUAD_VECTOR_BYTES)
 #assert(offset_of(QuadInstance, uv_rect) == 80)
 #assert(offset_of(QuadInstance, clip) == 96)
+#assert(offset_of(QuadInstance, effect) == 136)
 #assert(offset_of(QuadInstance, kind) == 112)
 #assert(offset_of(QuadInstance, texture_slot) == 116)
 #assert(offset_of(QuadInstance, overlay) == 120)
@@ -408,7 +414,7 @@ gpu_create_device :: proc(window: ^SDL.Window) -> bool {
 		log_error(
 			"SDL_GPU: failed to claim the window for the device",
 			sdl_error(),
-			"SDL_GPU cannot claim SDL_WINDOW_TRANSPARENT; that flag is SDL_Renderer-only",
+			"SDL_GPU cannot claim SDL_WINDOW_TRANSPARENT; leave that flag out of window_flags",
 		)
 		SDL.DestroyGPUDevice(gpu.device)
 		gpu.device = nil
@@ -418,10 +424,6 @@ gpu_create_device :: proc(window: ^SDL.Window) -> bool {
 }
 
 gpu_init :: proc(window: ^SDL.Window) -> bool {
-	when !GPU_ENABLED {
-		return false
-	}
-
 	assert(window != nil, "gpu_init: window must not be nil")
 	gpu.window = window
 
@@ -567,9 +569,6 @@ gpu_release_device :: proc(wait_for_idle: bool) {
 }
 
 gpu_shutdown :: proc() {
-	when !GPU_ENABLED {
-		return
-	}
 	gpu_release_device(true)
 	gpu = {}
 	atlas = {}
@@ -613,7 +612,7 @@ gpu_create_pipeline :: proc() -> bool {
 	}
 	defer SDL.ReleaseGPUShader(gpu.device, fragment_shader)
 
-	// One instanced buffer, eight vec4 attributes and two uints. The vertex
+	// One instanced buffer, nine vec4 attributes and two uints. The vertex
 	// shader never reads a per-vertex attribute, which is why there is no second
 	// buffer and no index buffer.
 	instance_buffer_description := SDL.GPUVertexBufferDescription{
@@ -622,7 +621,7 @@ gpu_create_pipeline :: proc() -> bool {
 		input_rate         = .INSTANCE,
 		instance_step_rate = 0,
 	}
-	vertex_attributes := [10]SDL.GPUVertexAttribute{
+	vertex_attributes := [11]SDL.GPUVertexAttribute{
 		gpu_instance_attribute(0, .FLOAT4, offset_of(QuadInstance, bounds)),
 		gpu_instance_attribute(1, .FLOAT4, offset_of(QuadInstance, radii)),
 		gpu_instance_attribute(2, .FLOAT4, offset_of(QuadInstance, fill)),
@@ -633,6 +632,7 @@ gpu_create_pipeline :: proc() -> bool {
 		gpu_instance_attribute(7, .UINT, offset_of(QuadInstance, kind)),
 		gpu_instance_attribute(8, .UINT, offset_of(QuadInstance, texture_slot)),
 		gpu_instance_attribute(9, .FLOAT4, offset_of(QuadInstance, overlay)),
+		gpu_instance_attribute(10, .FLOAT4, offset_of(QuadInstance, effect)),
 	}
 
 	// Premultiplied alpha. The fragment shader writes colour already multiplied
@@ -830,9 +830,6 @@ gpu_render :: proc(
 	clear_color: SDL.FColor,
 	scale: f32,
 ) {
-	when !GPU_ENABLED {
-		return
-	}
 	assert(scale > 0, "gpu_render: scale must be positive")
 
 	// A device that failed on an earlier frame is rebuilt before anything is
@@ -1241,7 +1238,7 @@ gpu_collect_instances :: proc(
 			}
 
 		case .Custom:
-			gpu_report_custom_unhandled()
+			gpu_append_box(command^, clip, scale, overlay, &instance_count)
 		}
 	}
 
@@ -1321,6 +1318,133 @@ gpu_append_instance :: proc(instance: QuadInstance, instance_count: ^int) -> boo
 	gpu.instances[instance_count^] = instance
 	batch.instance_count += 1
 	instance_count^ += 1
+	return true
+}
+
+// Clay emits a custom command before the element's own rectangle and children,
+// which is exactly the paint order a box shadow wants: behind the fill, in
+// front of whatever sibling was drawn before this element. The custom data is
+// the style the `box` wrapper in main.odin built for this frame.
+// A decorated box paints in the order CSS specifies: shadows outside, the fill,
+// shadows inside, rings. All of it comes from one custom command, which Clay
+// places before the element's children, so nothing here can cover text.
+gpu_append_box :: proc(
+	command: CLAY.RenderCommand,
+	clip: ClipRect,
+	scale: f32,
+	overlay: [4]f32,
+	instance_count: ^int,
+) {
+	style := cast(^Box_Style)command.renderData.custom.customData
+	if style == nil || style.magic != BOX_STYLE_MAGIC {
+		gpu_report_custom_unhandled()
+		return
+	}
+
+	element := device_pixel_rect(command.boundingBox, scale)
+	radius  := command.renderData.custom.cornerRadius
+	// The two shadow passes differ only in which half of the list they draw:
+	// false is an outset shadow, true is an inset one.
+	if !gpu_append_box_shadows(style, element, radius, false, clip, scale, overlay, instance_count) {
+		return
+	}
+	if !gpu_append_box_fill(style, element, radius, clip, scale, overlay, instance_count) {
+		return
+	}
+	if !gpu_append_box_shadows(style, element, radius, true, clip, scale, overlay, instance_count) {
+		return
+	}
+	_ = gpu_append_box_borders(style, element, radius, clip, scale, overlay, instance_count)
+}
+
+// The fill goes over the outset shadows and under everything else. A gradient
+// takes the place of the fill rather than layering over it, so a box that sets
+// both paints only the gradient.
+gpu_append_box_fill :: proc(
+	style: ^Box_Style,
+	element: SDL.FRect,
+	radius: CLAY.CornerRadius,
+	clip: ClipRect,
+	scale: f32,
+	overlay: [4]f32,
+	instance_count: ^int,
+) -> bool {
+	if style.gradient.kind == .Linear {
+		instance := quad_instance_from_gradient(element, radius, style.gradient, clip, scale, overlay)
+		return gpu_append_instance(instance, instance_count)
+	}
+	if style.fill.a <= 0 || element.w <= 0 || element.h <= 0 {
+		return true
+	}
+	return gpu_append_instance({
+		bounds  = element,
+		radii   = quad_radii(radius, scale),
+		fill    = clay_color_to_fcolor(style.fill),
+		clip    = clip,
+		kind    = KIND_RECT,
+		overlay = overlay,
+	}, instance_count)
+}
+
+// One pass over the shadow list, drawing only the outset or only the inset kind.
+// CSS paints the first shadow of a list on top, so the list is walked backwards,
+// which puts the first entry last in the command order.
+gpu_append_box_shadows :: proc(
+	style: ^Box_Style,
+	element: SDL.FRect,
+	radius: CLAY.CornerRadius,
+	inset: bool,
+	clip: ClipRect,
+	scale: f32,
+	overlay: [4]f32,
+	instance_count: ^int,
+) -> bool {
+	for i := style.shadows.count - 1; i >= 0; i -= 1 {
+		shadow := style.shadows.items[i]
+		if shadow.inset != inset {
+			continue
+		}
+		instance: QuadInstance
+		visible: bool
+		if inset {
+			instance, visible = quad_instance_from_inset_shadow(
+				element, radius, shadow, clip, scale, overlay,
+			)
+		} else {
+			instance, visible = quad_instance_from_shadow(
+				element, radius, shadow, clip, scale, overlay,
+			)
+		}
+		if visible {
+			if !gpu_append_instance(instance, instance_count) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Rings are drawn in list order, so the last entry written is on top: a list
+// written from the outside in ends with the innermost ring over the others.
+gpu_append_box_borders :: proc(
+	style: ^Box_Style,
+	element: SDL.FRect,
+	radius: CLAY.CornerRadius,
+	clip: ClipRect,
+	scale: f32,
+	overlay: [4]f32,
+	instance_count: ^int,
+) -> bool {
+	for i in 0 ..< style.borders.count {
+		instance, visible := quad_instance_from_ring(
+			element, radius, style.borders.items[i], clip, scale, overlay,
+		)
+		if visible {
+			if !gpu_append_instance(instance, instance_count) {
+				return false
+			}
+		}
+	}
 	return true
 }
 
@@ -1477,6 +1601,193 @@ quad_instance_from_border :: proc(
 	}, true
 }
 
+// A shadow is a rectangle instance with two differences: the quad is dilated so
+// the blur has room to fade, and the fragment shader is told the shape inside
+// that dilation. Drawing it in the same list as everything else keeps one draw
+// and lets the normal paint order decide which sibling covers which shadow.
+quad_instance_from_shadow :: proc(
+	element: SDL.FRect,
+	corner_radius: CLAY.CornerRadius,
+	shadow: Shadow,
+	clip: ClipRect,
+	scale: f32,
+	overlay: [4]f32,
+) -> (QuadInstance, bool) {
+	if shadow.color.a <= 0 || element.w <= 0 || element.h <= 0 {
+		return {}, false
+	}
+
+	// The shadow box is the element box grown by `spread` and moved by the
+	// offset. Sigma is half the visual blur radius, as in GPUI and Rune: three
+	// sigma is where a Gaussian has effectively faded out, and the extra pixel
+	// keeps the antialiased distance field sharp when there is no blur at all.
+	spread := shadow.spread * scale
+	sigma  := max(shadow.blur * scale * 0.5, 0)
+	grow   := 3 * sigma + 1
+
+	shape_left   := element.x + shadow.offset.x * scale - spread
+	shape_top    := element.y + shadow.offset.y * scale - spread
+	shape_width  := element.w + 2 * spread
+	shape_height := element.h + 2 * spread
+	if shape_width <= 0 || shape_height <= 0 {
+		return {}, false
+	}
+
+	// A spread grows the box the way CSS does, and the corner radius has to
+	// follow it or the shadow squares off as it grows.
+	radii := quad_radii(corner_radius, scale)
+	return {
+		bounds = {
+			x = shape_left - grow,
+			y = shape_top - grow,
+			w = shape_width + 2 * grow,
+			h = shape_height + 2 * grow,
+		},
+		radii        = {
+			max(radii[0] + spread, 0), max(radii[1] + spread, 0),
+			max(radii[2] + spread, 0), max(radii[3] + spread, 0),
+		},
+		fill         = clay_color_to_fcolor(shadow.color),
+		border_color = {0, 0, 0, 0},
+		border_width = {0, 0, 0, 0},
+		uv_rect      = {0, 0, 0, 0},
+		clip         = clip,
+		kind         = KIND_SHADOW,
+		texture_slot = 0,
+		overlay      = overlay,
+		effect       = {sigma, shape_width, shape_height, 0},
+	}, true
+}
+
+// A gradient is a rectangle whose colour is mixed per pixel between two stops.
+// The direction is baked into the instance in device pixels: `uv_rect` carries
+// the unit direction divided by the box's extent along it, which makes
+// `dot(point - centre, uv_rect.xy)` run from -0.5 to 0.5 across the box whatever
+// its size or aspect ratio. The shader adds a half to get the 0..1 parameter.
+quad_instance_from_gradient :: proc(
+	element: SDL.FRect,
+	corner_radius: CLAY.CornerRadius,
+	gradient: Gradient,
+	clip: ClipRect,
+	scale: f32,
+	overlay: [4]f32,
+) -> QuadInstance {
+	radians := gradient.angle_degrees * math.RAD_PER_DEG
+	direction := [2]f32{math.cos_f32(radians), math.sin_f32(radians)}
+	// The projection of a box onto an axis is |dx| * width + |dy| * height, so
+	// the two stops land on the box's edges even for a corner-to-corner run. A
+	// box with no extent is invisible, and the one guards against a divide by
+	// zero reaching the shader as an infinity.
+	extent := max(abs(direction.x) * element.w + abs(direction.y) * element.h, 1)
+	return {
+		bounds       = element,
+		radii        = quad_radii(corner_radius, scale),
+		fill         = clay_color_to_fcolor(gradient.start),
+		border_color = clay_color_to_fcolor(gradient.end),
+		uv_rect      = {direction.x / extent, direction.y / extent, 0, 0},
+		clip         = clip,
+		kind         = KIND_GRADIENT,
+		overlay      = overlay,
+	}
+}
+
+// A ring is the ordinary rectangle shape with a transparent fill: the fragment
+// shader already draws the band between the outer edge and the inner edge, which
+// is exactly a border, so a list of rings needs no new shader code at all.
+quad_instance_from_ring :: proc(
+	element: SDL.FRect,
+	corner_radius: CLAY.CornerRadius,
+	border: Border,
+	clip: ClipRect,
+	scale: f32,
+	overlay: [4]f32,
+) -> (QuadInstance, bool) {
+	inset := border.inset * scale
+	outer := SDL.FRect{
+		x = element.x + inset,
+		y = element.y + inset,
+		w = element.w - 2 * inset,
+		h = element.h - 2 * inset,
+	}
+	if border.color.a <= 0 || outer.w <= 0 || outer.h <= 0 {
+		return {}, false
+	}
+
+	// Moving the ring's outer edge in by `inset` moves its corner arcs with it:
+	// a radius is measured from the edge, so the same curve is just translated.
+	radii := quad_radii(corner_radius, scale)
+	radii = {
+		max(radii[0] - inset, 0), max(radii[1] - inset, 0),
+		max(radii[2] - inset, 0), max(radii[3] - inset, 0),
+	}
+	return {
+		bounds       = outer,
+		radii        = radii,
+		fill         = {0, 0, 0, 0},
+		border_color = clay_color_to_fcolor(border.color),
+		border_width = {
+			border.width.left * scale,
+			border.width.top * scale,
+			border.width.right * scale,
+			border.width.bottom * scale,
+		},
+		clip         = clip,
+		kind         = KIND_RECT,
+		overlay      = overlay,
+	}, true
+}
+
+// An inset shadow is the mirror of an outset one: the same blurred rounded
+// rectangle, but the shape it blurs is a hole, and the shadow is what is left
+// inside the element once the hole is taken away. The geometry is GPUI's: the
+// hole is the element box moved by the offset and pulled in by the spread.
+quad_instance_from_inset_shadow :: proc(
+	element: SDL.FRect,
+	corner_radius: CLAY.CornerRadius,
+	shadow: Shadow,
+	clip: ClipRect,
+	scale: f32,
+	overlay: [4]f32,
+) -> (QuadInstance, bool) {
+	if shadow.color.a <= 0 || element.w <= 0 || element.h <= 0 {
+		return {}, false
+	}
+
+	spread := shadow.spread * scale
+	sigma  := max(shadow.blur * scale * 0.5, 0)
+	hole := SDL.FRect{
+		x = element.x + shadow.offset.x * scale + spread,
+		y = element.y + shadow.offset.y * scale + spread,
+		w = element.w - 2 * spread,
+		h = element.h - 2 * spread,
+	}
+	if hole.w <= 0 || hole.h <= 0 {
+		// The hole covers the element, so nothing is shadowed. A spread that
+		// large is a mistake, and drawing the whole box is the loud version.
+		return {}, false
+	}
+
+	// An inset quad is the element itself, not a dilated box: the fade happens
+	// between the hole and the element's edge, which is already inside it. The
+	// shader reads the hole's corner radii from the border widths, which an inset
+	// shadow does not otherwise use.
+	radii := quad_radii(corner_radius, scale)
+	return {
+		bounds       = element,
+		radii        = radii,
+		border_width = {
+			max(radii[0] - spread, 0), max(radii[1] - spread, 0),
+			max(radii[2] - spread, 0), max(radii[3] - spread, 0),
+		},
+		uv_rect      = {hole.x - element.x, hole.y - element.y, hole.w, hole.h},
+		fill         = clay_color_to_fcolor(shadow.color),
+		clip         = clip,
+		kind         = KIND_SHADOW,
+		overlay      = overlay,
+		effect       = {sigma, hole.w, hole.h, 1},
+	}, true
+}
+
 // Clay lays out in fractional layout units. Snapping to whole device pixels
 // happens after the scaling, so a straight edge gets exactly one pixel of
 // coverage ramp instead of smearing across the two or three pixels that a
@@ -1617,9 +1928,9 @@ gpu_report_custom_unhandled :: proc() {
 	}
 	reported = true
 	log_warning(
-		"SDL_GPU: a custom render command has no handler",
-		"the element is not drawn",
-		"custom commands carry app data in renderData.custom.customData; map it here",
+		"SDL_GPU: a custom render command has an unknown style",
+		"the command is skipped, so any decoration it carried is not drawn",
+		"custom commands are shared; BOX_STYLE_MAGIC identifies the box style",
 	)
 }
 
@@ -2115,8 +2426,8 @@ gpu_create_image_sampler :: proc() -> bool {
 }
 
 // Resolves the handle Clay carries back to the pool entry that created it. The
-// pointer is not trusted: a texture loaded for the other backend, or one that
-// outlived its loader, would otherwise be read as a GPU texture handle.
+// pointer is not trusted: a stale handle, or one that outlived its loader,
+// would otherwise be read as a GPU texture handle.
 gpu_image_entry :: proc(image: rawptr) -> ^GpuImage {
 	if image == nil {
 		return nil
@@ -2230,9 +2541,6 @@ gpu_store_image_path :: proc(entry: ^GpuImage, path: cstring) -> bool {
 // full-size photograph is tens of megabytes and there is nothing to hide behind
 // on the frame that first needs it.
 gpu_load_image :: proc(path: cstring) -> rawptr {
-	when !GPU_ENABLED {
-		return nil
-	}
 	assert(gpu.device != nil, "gpu_load_image: gpu_init must succeed first")
 
 	if image_count == GPU_IMAGE_CAPACITY {
@@ -2266,9 +2574,6 @@ gpu_load_image :: proc(path: cstring) -> rawptr {
 // once after a device is replaced: the handles are addresses into the pool, so
 // the layout keeps using the same pointers and never learns about the reset.
 gpu_reload_images :: proc() {
-	when !GPU_ENABLED {
-		return
-	}
 	assert(gpu.device != nil, "gpu_reload_images: no device")
 	for i in 0 ..< image_count {
 		entry := &image_pool[i]
@@ -2566,7 +2871,12 @@ gpu_append_image :: proc(
 	instance_count: ^int,
 ) {
 	data := command.renderData.image
-	entry := gpu_image_entry(data.imageData)
+	ref := cast(^Image_Ref)data.imageData
+	if ref == nil || ref.magic != IMAGE_REF_MAGIC {
+		gpu_report_unknown_image()
+		return
+	}
+	entry := gpu_image_entry(ref.image)
 	if entry == nil || entry.texture == nil {
 		gpu_report_unknown_image()
 		return
@@ -2580,12 +2890,51 @@ gpu_append_image :: proc(
 		fill         = {0, 0, 0, 0}, // unused: the texel supplies the colour
 		border_color = {0, 0, 0, 0},
 		border_width = {0, 0, 0, 0},
-		uv_rect      = {0, 0, 1, 1}, // the whole texture; Clay does not crop
+		uv_rect      = image_uv_rect(ref, entry, command.boundingBox),
 		clip         = clip,
 		kind         = KIND_IMAGE,
 		texture_slot = u32(slot),
 		overlay      = overlay,
 	}, instance_count)
+}
+
+// The part of the texture a box shows, as (u0, v0, u1, v1): the vertex shader
+// interpolates the two corners. Stretch is the whole texture, which is what
+// Clay draws on its own. Cover keeps the source's aspect ratio, so the axis
+// with less room decides the scale and a portrait in a square box shows a square
+// slice of it instead of being squashed.
+//
+// Focus slides that slice along the overshoot only, as a fraction of it, and
+// zoom shrinks the slice about the same point. The slice is clamped inside the
+// texture, because a focus at the edge or a wide box could otherwise ask for
+// texels that do not exist and CLAMP_TO_EDGE would smear the last row.
+image_uv_rect :: proc(ref: ^Image_Ref, entry: ^GpuImage, box: CLAY.BoundingBox) -> [4]f32 {
+	assert(ref != nil, "image_uv_rect: ref must not be nil")
+	assert(entry != nil, "image_uv_rect: entry must not be nil")
+	assert(entry.width > 0, "image_uv_rect: image width must be positive")
+	assert(entry.height > 0, "image_uv_rect: image height must be positive")
+
+	if ref.fit != .Cover || box.width <= 0 || box.height <= 0 {
+		return {0, 0, 1, 1}
+	}
+
+	source_width  := f32(entry.width)
+	source_height := f32(entry.height)
+	// Cover is the larger of the two scales: it is the one that leaves no gap.
+	scale := max(box.width / source_width, box.height / source_height)
+	zoom  := max(ref.zoom, 1)
+	width  := min(box.width / (scale * zoom), source_width)
+	height := min(box.height / (scale * zoom), source_height)
+	// Only the overshoot can move, so a source and a box of the same shape has
+	// nowhere to slide and focus changes nothing.
+	left := clamp(ref.focus.x, 0, 1) * (source_width - width)
+	top  := clamp(ref.focus.y, 0, 1) * (source_height - height)
+	return {
+		left / source_width,
+		top / source_height,
+		(left + width) / source_width,
+		(top + height) / source_height,
+	}
 }
 
 // Every batch owns a contiguous instance range and its own texture table. The
@@ -2643,9 +2992,6 @@ gpu_sampler_slot :: proc(
 // not compacted: a live image handle is an address into the array, and moving
 // entries would invalidate it, while a hole costs one comparison to skip.
 gpu_destroy_image :: proc(image: rawptr) {
-	when !GPU_ENABLED {
-		return
-	}
 	if gpu.device == nil {
 		return
 	}
@@ -2668,6 +3014,6 @@ gpu_report_unknown_image :: proc() {
 	log_warning(
 		"SDL_GPU: an image command carries a handle this backend did not create",
 		"the image is not drawn",
-		"load images with gpu_load_image, not with the SDL_Renderer texture loader",
+		"load images with gpu_load_image",
 	)
 }

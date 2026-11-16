@@ -524,6 +524,20 @@ ConfigureOpenElement :: proc(config: ElementDeclaration) -> bool {
 	return true
 }
 
+// Public wrappers for a caller that manages the element lifetime itself, such as
+// a style wrapper whose close is deferred at the call site.
+OpenElement :: proc() {
+	_OpenElement()
+}
+
+OpenElementWithId :: proc(id: ElementId) {
+	_OpenElementWithId(id)
+}
+
+CloseElement :: proc() {
+	_CloseElement()
+}
+
 @(deferred_none = _CloseElement)
 UI_WithId :: proc(id: ElementId) -> proc(config: ElementDeclaration) -> bool {
 	_OpenElementWithId(id)
