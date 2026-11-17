@@ -51,11 +51,15 @@ Not solid yet, in the order I would do it.
 5. TEXT INPUT
 	why      Clay lays text out; nothing owns a caret, a selection or an IME.
 	solves   Search fields, forms, and any editable text.
-	now      No input model at all. Events are mouse only.
-	issues   This is the largest missing feature and it changes how input flows through
-	         the frame loop.
-	next     Decide the model first (editable string + caret index + selection range),
-	         then SDL text input events and IME, then caret and selection drawing.
+	now      main.odin has the foundation: a per-frame event queue with reserved
+	         Text_Input and Text_Editing slots, one focused id, one hovered id,
+	         Tab/Shift+Tab traversal and a fixed routing order (focused widget,
+	         shortcuts, traversal). No caret, selection, model or IME.
+	issues   The edit model is the largest missing feature, and it is what decides
+	         whether the foundation above was shaped correctly.
+	next     Add the model (editable string + caret index + selection range) as one
+	         app-owned struct, fill the two text slots from the queue, then draw the
+	         caret and selection. Undo, rich paste and secure input come later.
 
 6. SHADER PORTABILITY
 	why      Shaders are compiled with glslc --target-env=vulkan1.0, which emits SPIR-V.
@@ -90,17 +94,26 @@ Not solid yet, in the order I would do it.
 	issues   Missing glyphs warn once and draw nothing.
 	next     A font list plus a per-codepoint fallback lookup before load, not later.
 
-10. HOUSEKEEPING
-	why      main.odin holds bootstrap, Clay glue and two demos; several renderer procs
-	         are well past the 70-line rule.
-	solves   Editing the app without opening a 3000-line file, and keeping the style rule.
-	now      main.odin is 186-line main + bootstrap + demo. renderer_gpu.odin has
-	         gpu_create_pipeline at 111 lines, gpu_collect_instances at 94, gpu_append_text
-	         at 89.
-	issues   The app would be born inside a file that already mixes three concerns.
-	next     Split app.odin (screens) from main.odin (loop and bootstrap) when the app
-	         starts; split the long renderer procs when one of them is touched anyway.
+10. ASYNCHRONOUS IMAGE LOADING
+	why      The first img(path) call reads, decodes and uploads on the calling thread.
+	solves   Large images appearing during layout do not stall the UI frame.
+	now      Images are cached per context and released at deinit; repeated paths do not
+	         reload. Preloading before the loop avoids an in-frame stall but still blocks.
+	issues   Background decoding needs bounded jobs, pending/ready/failed states, and
+	         safe ownership when a context is destroyed before a job completes.
+	next     Decode on a worker, publish completed pixels to the owning context, and
+	         upload on the render thread at a frame boundary. Draw a placeholder while
+	         pending; do not read or decode the file from the layout loop.
+
+11. KEEP THE CODE DIRECT
+	why      Pass-through wrappers and one-use helpers make a change require needless
+	         navigation between declarations and call sites.
+	solves   The operation and its state changes are readable where they happen.
+	now      The application owns its loop in main; layout declares its boxes in place.
+	issues   Splitting solely to meet a line-count target can hide control flow and
+	         introduce more friction than the longer procedure it replaces.
+	next     Keep real shared algorithms, ownership checks and callback/deferred-scope
+	         boundaries. Do not add helper layers that only forward the same arguments.
 
 What to leave alone
-	MSAA (the SDF already anti-aliases), occlusion culling, multi-window, backdrop blur.
-	None of them is on a path to a working app.
+	occlusion culling, multi-window, backdrop blur.

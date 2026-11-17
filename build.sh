@@ -9,7 +9,7 @@
 # shaders, builds, then runs.
 #
 # Shaders are opt-in because they change far less often than the code.
-# src/renderer_gpu.odin #load-s them into the binary at compile time, so a stale
+# sati/renderer_gpu.odin #load-s them into the binary at compile time, so a stale
 # .spv builds cleanly and silently draws the previous shader: after editing a
 # shader, the --shaders flag is what makes the change real.
 set -eu

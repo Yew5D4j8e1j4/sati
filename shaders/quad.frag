@@ -36,6 +36,20 @@ layout(location = 9) flat in vec4 in_clip;  // left, top, right, bottom, local p
 layout(location = 10) flat in vec4 in_overlay;  // tint: add.rgb, scale
 layout(location = 11) flat in vec4 in_effect;   // shadow: sigma, shape width, shape height, inset
 layout(location = 12) flat in vec4 in_raw_uv;   // gradient direction or inset hole
+layout(location = 13) flat in uint in_rounded_clip;
+layout(location = 14) in vec2 in_screen_position;
+
+// Must match UI_CLIP_CAPACITY, UI_CLIP_DEPTH_MAX and Gpu_Clip in Odin.
+const uint CLIP_CAPACITY = 128u;
+const uint CLIP_DEPTH_MAX = 16u;
+struct ClipNode {
+    vec4 bounds;
+    vec4 radii;
+    uvec4 link;
+};
+layout(std140, set = 3, binding = 0) uniform ClipTable {
+    ClipNode nodes[CLIP_CAPACITY];
+} clips;
 
 layout(location = 0) out vec4 out_color;
 
@@ -123,6 +137,23 @@ float rounded_box_distance(vec2 centre_to_point, float radius, vec2 half_size) {
 float element_coverage(vec2 centre_to_point, vec2 half_size, vec4 radii) {
     float radius = min(pick_radius(centre_to_point, radii), min(half_size.x, half_size.y));
     return clamp(0.5 - rounded_box_distance(centre_to_point, radius, half_size), 0.0, 1.0);
+}
+
+float clip_coverage() {
+    uint index = in_rounded_clip;
+    float coverage = 1.0;
+    for (uint depth = 0u; depth < CLIP_DEPTH_MAX && index != 0u; ++depth) {
+        if (index >= CLIP_CAPACITY) return 0.0;
+        ClipNode node = clips.nodes[index];
+        if (node.bounds.z <= 0.0 || node.bounds.w <= 0.0) return 0.0;
+        vec2 half_size = node.bounds.zw * 0.5;
+        vec2 point = in_screen_position - node.bounds.xy - half_size;
+        // Intersection uses the minimum, not a product: coincident masks must
+        // not darken an antialiased edge each time a container nests.
+        coverage = min(coverage, element_coverage(point, half_size, node.radii));
+        index = node.link.x;
+    }
+    return index == 0u ? coverage : 0.0;
 }
 
 // GLSL has no built-in pi.
@@ -386,5 +417,5 @@ void main() {
     // Premultiplied output, blended with (ONE, ONE_MINUS_SRC_ALPHA). That pair
     // is what makes the coverage ramp exact: interpolating a premultiplied
     // colour is the same as compositing it with partial coverage.
-    out_color = vec4(premultiplied, painted.a);
+    out_color = vec4(premultiplied, painted.a) * clip_coverage();
 }

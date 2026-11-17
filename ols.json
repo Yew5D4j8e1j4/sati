@@ -3,6 +3,10 @@
     {
       "name": "clay",
       "path": "./clay"
+    },
+    {
+      "name": "sati",
+      "path": "./sati"
     }
   ]
 }

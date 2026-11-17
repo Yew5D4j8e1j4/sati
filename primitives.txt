@@ -1,0 +1,217 @@
+UI PRIMITIVES
+=============
+
+What this is
+	The widget set an app on this renderer needs, and for each one the pieces it
+	cannot be built without. `needs` lists those pieces; `blocked` names the gap
+	when a gap is the only thing standing between the code today and the widget.
+	Gaps are numbered P1..P12 and defined once, in the next section, so a
+	primitive can just name them.
+
+	Instances matter: the frame budget is 2048 quads. A plain box is 1, a text run
+	is 1, a decorated box is 2-4 (fill, ring, shadows). A screen of 600 undecorated
+	rows with one text each is already over.
+
+PLUMBING
+	P1  CLICK
+	    What    a press and a release on the same id, plus a signal the app can read
+	            ("this was activated") and a pressed visual while the button is held.
+	    Today   pointer_pressed(id), pointer_clicked(id), and pointer_held(id) let
+	            widgets choose press or paired-release activation independently of
+	            held styling. Cards select on press; New chat clears on release.
+	            Six-unit slop cancels drags, even after returning to the start.
+	            Optional clicks=2 queries expose SDL-timed double clicks by id.
+	    Where   input.odin routes gestures; layout.odin chooses each widget's phase.
+
+	P2  DRAG / CAPTURE
+	    What    after a press inside an id, that id owns motion and release until
+	            the release, including outside its box. Needed by any thumb or slider.
+	    Today   scrollbar thumbs capture by stable container id until release,
+	            including outside the bar. Focus loss, removed containers, and
+	            disappearing overflow cancel capture. General slider/splitter
+	            capture is still to be built.
+	    Where   input.odin routes events; widgets.odin owns thumb capture.
+
+	P3  TEXT MODEL
+	    What    one editable string: bytes + caret index + selection anchor, plus
+	            preedit kept out of the text until commit. SDL StartTextInput while
+	            focused. Caret geometry from the font, not from Clay.
+	    Today   the Text_Input and Text_Editing slots exist and are queued, and
+	            nothing reads them. This is the largest single item.
+	    Where   input.odin (events) + ui.odin (caret drawing).
+
+	P4  OVERLAY LAYER
+	    What    something drawn above the tree, with dismissal (outside click,
+	            Escape) and optionally a focus trap, so a menu cannot lose focus to
+	            the page behind it. Clay has floating elements (zIndex, attachTo),
+	            so the drawing side mostly exists; the dismissal and trap do not.
+	    Today   the tree is one pass; an overlay would be declared inside the tree
+	            and clipped by its parents.
+	    Where   layout.odin for the tree, input.odin for dismissal.
+
+	P5  ANIMATION
+	    What    a value that moves over time (ease), and a frame that is only drawn
+	            when it can change. Clay has per-element `transition`, unused here.
+	    Today   dt exists, but every frame is drawn regardless, so an animation
+	            works and costs a core. Nothing to redraw on demand yet.
+	    Where   main.odin (pacing) + a small easing helper.
+
+	P6  ROUNDED CLIP
+	    What    a clip that respects corner radii, so a scrolled child cannot show
+	            square corners inside a rounded card.
+	    Today   two-axis clips inherit cornerRadius; nested masks reach every quad
+	            through a bounded ancestry table. Pointer routing rejects clipped
+	            corners too. One-axis clips retain rectangular overflow semantics.
+	    Where   ui.odin registry, renderer_gpu.odin, shaders/quad.*.
+
+	P7  CURSORS
+	    What    the pointer shape follows what is under it: text, hand, resize.
+	    Today   no SDL cursor is ever set.
+	    Where   main.odin, driven by focus.hovered.
+
+	P8  SCROLLBAR
+	    What    a drawn thumb, plus drag. Clay already exposes scrollPosition and
+	            scrollContainerDimensions per container, which is what it is for.
+	    Today   scrollbar=scrollbar(track, thumb) draws both axes after the content,
+	            from Clay's current dimensions and offset. Bars hide without overflow;
+	            minimum thumb length and shared-corner space are handled.
+	            Thumbs drag on both axes without jumping at the grab point. Clay's
+	            implicit click-to-pan is disabled so it cannot fight widget drags.
+	            The sidebar is populated with reusable buttons.
+	    Where   widgets.odin geometry/capture, ui.odin style, renderer_gpu.odin paint.
+
+	P9  ROVING FOCUS / SELECTION
+	    What    one focus per group and arrow keys inside it, plus a selected id (or
+	            a range set for multi-select). Tab must leave the group, not walk
+	            every item in it.
+	    Today   the focus list is flat: Tab visits every focusable element.
+	    Where   input.odin (focus groups) + app state (selection).
+
+	P10 SECONDARY BUTTONS
+	    What    right and middle press reach the app, for a context menu.
+	    Today   input_route_pointer_down returns unless the button is LEFT. The
+	            event is queued, so the data is there and the route is missing.
+	    Where   input.odin.
+
+	P11 FONT CHAIN
+	    What    more than one font, so icons and CJK can be drawn.
+	    Today   measure_text asserts fontId == FONT_ID and the renderer indexes the
+	            one font it was handed.
+	    Where   main.odin + renderer_gpu.odin.
+
+	P12 HOVER DELAY
+	    What    a timer per hovered id, so a tooltip waits instead of flashing.
+	    Today   hover is a bool per frame with no timestamp.
+	    Where   input.odin.
+
+BASE (buildable today)
+	SURFACE / CARD
+		needs    box: backgroundColor, cornerRadius, borders, shadows
+		note     the same box takes `image` + image_fit/.Cover + focus/zoom for a
+		         media card, but must then not also set a fill or a gradient.
+	ROW / COLUMN / SPACER
+		needs    Clay layout only
+		note     no helpers yet; every level repeats the layout stanza.
+	DIVIDER
+		needs    a 1px box
+	TEXT / LABEL
+		needs    CLAY.Text + TextElementConfig (FONT_ID, size, colour, spacing)
+		note     one font; no ellipsis helper, Clay wraps or the text overflows.
+	IMAGE
+		needs    box image, sized by the caller
+	AVATAR
+		needs    IMAGE with .Cover and cornerRadius = half the size
+	ICON
+		needs    an icon source: an image per icon (colour baked in), or a glyph
+		         from an icon font
+		blocked  P11 for the font route; a tinted image needs a new shader input.
+	BADGE / TAG (static)
+		needs    box + text
+	PROGRESS BAR
+		needs    two boxes; the app supplies the fraction
+	SPINNER
+		needs    P5, or pre-rendered frames swapped on a timer
+	SKELETON
+		needs    box (P5 for the shimmer)
+
+INTERACTIVE
+	BUTTON
+		needs    P1, focus id (exists), Enter and Space when focused
+		blocked  P1; pressed-while-held has nowhere to live today.
+	ICON BUTTON
+		needs    BUTTON + ICON
+	LINK
+		needs    P1 + P7
+	CHECKBOX
+		needs    P1, a bool in app state, Space toggles, an icon for the tick
+	RADIO
+		needs    P1 + P9 + one enum in app state
+	SWITCH
+		needs    P1 + bool; P5 if the thumb slides
+	SEGMENTED / TOGGLE GROUP
+		needs    P1 + P9 + selected id
+	SLIDER
+		needs    P2 + P7 + arrow keys; the fraction lives in app state
+	LIST ITEM / NAV ROW
+		needs    P1 + selected id; P9 for arrow navigation
+	TABS
+		needs    P1 + selected id + P9; the panel switch is app state
+	ACCORDION
+		needs    P1 + a set of open ids; Clay transition if it animates
+	MENU ITEM
+		needs    P1 + P4
+	CONTEXT MENU
+		needs    P4 + P10
+	DROPDOWN / SELECT
+		needs    P4 + P1 + P11 (chevron) + arrows, Enter, Escape
+	COMBOBOX / SEARCH SUGGEST
+		needs    P4 + P3 + P1
+	TOOLTIP
+		needs    P4 + P12
+	POPOVER
+		needs    P4
+	DIALOG / MODAL
+		needs    P4 + focus trap + a dim layer; Escape already clears focus
+	TOAST / SNACKBAR
+		needs    P4 + P5 (auto dismiss) + a queue in app state
+	COMMAND PALETTE
+		needs    P4 + P3 + a filtered list
+
+SCROLL AND CONTAINERS
+	SCROLL AREA
+		needs    Clay scroll container + wheel (both exist)
+		blocked  P6 once the container has rounded corners.
+	VLIST (virtual list)
+		needs    SCROLL AREA + row height + scroll offset (Clay exposes it)
+		blocked  Clay lays out every declared row, so a virtual list must declare
+		         only the visible window and pad top and bottom. The instance cap,
+		         not Clay, is the harder limit: 500 rows x 3 quads is 1500.
+	TABLE
+		needs    VLIST + column widths + a header row
+		blocked  sticky header inside a clip, plus P8 to make the scroll visible.
+	TREE
+		needs    VLIST + open set + indentation
+	STICKY HEADER
+		needs    P4 or a clip of its own
+
+TEXT ENTRY (all blocked on P3)
+	TEXT FIELD
+		needs    P3, P1, focus id, caret drawing, SDL_StartTextInput on focus
+	TEXTAREA
+		needs    TEXT FIELD + wrapped line layout so Up/Down can move by line
+	SEARCH FIELD
+		needs    TEXT FIELD + P1 clear button
+	NUMBER FIELD / SPINBOX
+		needs    TEXT FIELD + parse and clamp on commit
+	FORM FIELD (label, hint, error)
+		needs    TEXT FIELD + layout
+	FILE / PATH FIELD
+		needs    TEXT FIELD + a system dialog, which SDL has but we do not call
+
+ORDER I WOULD BUILD
+	1. P1 click. Unlocks every interactive primitive below it.
+	2. P6 + P8. Makes SCROLL AREA and VLIST actually usable.
+	3. P4 overlay. Unlocks menu, popover, dialog, toast.
+	4. P2 drag. Slider, scrollbar thumb, splitter.
+	5. P3 text. Text field, textarea, search, combobox.
+	6. P5, P7, P9, P10, P11, P12. Polish, in that order.

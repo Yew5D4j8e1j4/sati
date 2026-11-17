@@ -21,6 +21,7 @@ layout(location = 7) in uint in_kind;          // KIND_RECT, KIND_GLYPH, KIND_IM
 layout(location = 8) in uint in_texture_slot;  // index into the sampler array
 layout(location = 9) in vec4 in_overlay;       // tint: add.rgb, scale
 layout(location = 10) in vec4 in_effect;       // shadow: sigma, shape width, shape height, inset
+layout(location = 11) in uint in_rounded_clip;
 
 layout(set = 1, binding = 0) uniform Viewport {
     vec2 size;  // in pixels, +y down
@@ -39,6 +40,8 @@ layout(location = 9) flat out vec4 out_clip;
 layout(location = 10) flat out vec4 out_overlay;
 layout(location = 11) flat out vec4 out_effect;
 layout(location = 12) flat out vec4 out_raw_uv;
+layout(location = 13) flat out uint out_rounded_clip;
+layout(location = 14) out vec2 out_screen_position;
 
 void main() {
     // A triangle strip visits the corners of the unit quad in this order:
@@ -83,4 +86,6 @@ void main() {
     // constant and stays flat.
     out_overlay = in_overlay;
     out_effect = in_effect;
+    out_rounded_clip = in_rounded_clip;
+    out_screen_position = position;
 }
