@@ -1,7 +1,9 @@
 package sati
 
-import CLAY "../clay"
+import "core:c"
 import "core:fmt"
+import "core:math"
+import "core:mem"
 import SDL "vendor:sdl3"
 import SDL_TTF "vendor:sdl3/ttf"
 
@@ -33,9 +35,149 @@ Font_Entry :: struct {
 	pixel_size: u16,
 }
 
+Fonts :: struct {
+	fonts: [MAX_FONTS]Font_Entry,
+	font_count: u32,
+	font_default: Font,
+	next_font_handle: u16,
+	ttf_initialized: bool,
+	version: u64,
+	engine: SDL_TTF.TextEngine,
+}
+
+Glyph_Key :: struct {
+	font: Font,
+	index: u32,
+	pixel_size: u16,
+}
+
+Text_Glyph :: struct {
+	key: Glyph_Key,
+	source: Bounds,
+	bounds: Bounds,
+}
+
+Text_Run :: struct {
+	glyphs: []Text_Glyph,
+	width, height: f32,
+}
+
+Glyph_Bitmap :: struct {
+	pixels: []u8,
+	width, height: int,
+}
+
+// SDL_ttf supplies the same shaped draw operations for measuring and painting.
+// This engine captures positions only; it never allocates GPU resources.
+font_engine_create :: proc "c" (data: rawptr, text: ^SDL_TTF.Text) -> bool {
+	text.internal.engine_text = data
+	return true
+}
+
+font_engine_destroy :: proc "c" (data: rawptr, text: ^SDL_TTF.Text) {
+	text.internal.engine_text = nil
+}
+
+font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
+	value: string, allocator: mem.Allocator, positions: bool = true) -> (Text_Run, bool) {
+	entry, handle := font_resolve(fonts, id)
+	if entry == nil || size == 0 || density <= 0 { return {}, false }
+	pixel_size := max(u16(math.round(f32(size) * density)), 1)
+	if !font_ensure_pixel_size(entry, pixel_size) { return {}, false }
+	if fonts.engine.version == 0 {
+		fonts.engine = {
+			version = u32(size_of(SDL_TTF.TextEngine)), userdata = fonts,
+			CreateText = font_engine_create, DestroyText = font_engine_destroy,
+		}
+	}
+	text := SDL_TTF.CreateText(&fonts.engine, entry.font, raw_data(value), c.size_t(len(value)))
+	if text == nil { return {}, false }
+	defer SDL_TTF.DestroyText(text)
+	if !SDL_TTF.UpdateText(text) { return {}, false }
+	width, height: c.int
+	if !SDL_TTF.GetTextSize(text, &width, &height) { return {}, false }
+	run := Text_Run{width = f32(width) / density, height = f32(height) / density}
+	data := text.internal
+	cluster_count := 0
+	previous := c.int(-1)
+	for i in 0 ..< int(data.num_ops) {
+		op := data.ops[i]
+		if op.cmd == .COPY && op.copy.text_offset != previous {
+			cluster_count += 1
+			previous = op.copy.text_offset
+		}
+	}
+	run.width += f32(max(cluster_count - 1, 0)) * spacing
+	if !positions { return run, true }
+	glyphs, error := make([]Text_Glyph, int(data.num_ops), allocator)
+	if error != nil { return {}, false }
+	count, cluster := 0, -1
+	previous = -1
+	for i in 0 ..< int(data.num_ops) {
+		op := data.ops[i]
+		if op.cmd != .COPY { continue }
+		copy := op.copy
+		if copy.text_offset != previous {
+			cluster += 1
+			previous = copy.text_offset
+		}
+		// All fonts available through Sati are registered here; no backend font pointers escape.
+		glyph_handle := handle
+		if copy.glyph_font != entry.font {
+			found := false
+			for candidate in fonts.fonts {
+				if candidate.font == copy.glyph_font {
+					glyph_handle = candidate.handle
+					found = true
+					break
+				}
+			}
+			if !found { delete(glyphs, allocator); return {}, false }
+		}
+		glyphs[count] = {
+			key = {glyph_handle, copy.glyph_index, pixel_size},
+			source = {f32(copy.src.x), f32(copy.src.y), f32(copy.src.w), f32(copy.src.h)},
+			bounds = {
+				f32(copy.dst.x) / density + f32(cluster) * spacing,
+				f32(copy.dst.y) / density,
+				f32(copy.dst.w) / density, f32(copy.dst.h) / density,
+			},
+		}
+		count += 1
+	}
+	run.glyphs = glyphs[:count]
+	return run, true
+}
+
+font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key,
+	allocator: mem.Allocator) -> (Glyph_Bitmap, bool) {
+	entry := font_entry(fonts, key.font)
+	if entry == nil || !font_ensure_pixel_size(entry, key.pixel_size) { return {}, false }
+	image_type := SDL_TTF.ImageType.ALPHA
+	image := SDL_TTF.GetGlyphImageForIndex(entry.font, key.index, &image_type)
+	if image == nil { return {}, false }
+	defer SDL.DestroySurface(image)
+	surface := SDL.ConvertSurface(image, .ARGB8888)
+	if surface == nil { return {}, false }
+	defer SDL.DestroySurface(surface)
+	pixels, error := make([]u8, int(surface.w) * int(surface.h), allocator)
+	if error != nil { return {}, false }
+	if !SDL.LockSurface(surface) { delete(pixels, allocator); return {}, false }
+	defer SDL.UnlockSurface(surface)
+	source := cast([^]u8)surface.pixels
+	for y in 0 ..< int(surface.h) {
+		for x in 0 ..< int(surface.w) {
+			pixel := (cast([^]u32)source[y * int(surface.pitch):])[x]
+			pixels[y * int(surface.w) + x] = u8(pixel >> 24)
+		}
+	}
+	return {pixels, int(surface.w), int(surface.h)}, true
+}
+
 load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
-	state := get_state(ui)
-	assert(!state.in_frame, "Sati: load fonts between frames")
+	owner := get_state(ui)
+	state := &owner.fonts
+	assert(!owner.in_frame, "Sati: load fonts between frames")
 	has_path := options.path != nil
 	has_data := len(options.data) > 0
 	if has_path == has_data {
@@ -110,13 +252,14 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 		state.font_default = handle
 	}
 
-	font_reset_measure_cache(state)
+	state.version += 1
 	return handle, .None
 }
 
 destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
-	state := get_state(ui)
-	assert(!state.in_frame, "Sati: destroy fonts between frames")
+	owner := get_state(ui)
+	state := &owner.fonts
+	assert(!owner.in_frame, "Sati: destroy fonts between frames")
 	if font == FONT_DEFAULT {
 		log_error(
 			"Sati: destroy_font received the default sentinel",
@@ -143,13 +286,14 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	if state.font_default == font {
 		state.font_default = FONT_DEFAULT
 	}
-	font_reset_measure_cache(state)
+	state.version += 1
 	return .None
 }
 
 set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
-	state := get_state(ui)
-	assert(!state.in_frame, "Sati: change the default font between frames")
+	owner := get_state(ui)
+	state := &owner.fonts
+	assert(!owner.in_frame, "Sati: change the default font between frames")
 	if font != FONT_DEFAULT && font_entry(state, font) == nil {
 		log_error(
 			fmt.tprintf("Sati: font %d is not loaded", u32(font)),
@@ -163,16 +307,16 @@ set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	}
 	state.font_default = font
 
-	font_reset_measure_cache(state)
+	state.version += 1
 	return .None
 }
 
 default_font :: proc(ui: ^Context = nil) -> Font {
-	return get_state(ui).font_default
+	return get_state(ui).fonts.font_default
 }
 
 @(private)
-font_add :: proc(state: ^State, font: ^SDL_TTF.Font,
+font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
 	stream: ^SDL.IOStream) -> (Font, Error) {
 	assert(state != nil)
 	assert(font != nil)
@@ -196,7 +340,7 @@ font_add :: proc(state: ^State, font: ^SDL_TTF.Font,
 }
 
 @(private)
-font_entry :: proc(state: ^State, handle: Font) -> ^Font_Entry {
+font_entry :: proc(state: ^Fonts, handle: Font) -> ^Font_Entry {
 	if handle == FONT_DEFAULT {
 		return nil
 	}
@@ -209,7 +353,7 @@ font_entry :: proc(state: ^State, handle: Font) -> ^Font_Entry {
 }
 
 @(private)
-font_resolve :: proc(state: ^State, id: u16) -> (^Font_Entry, Font) {
+font_resolve :: proc(state: ^Fonts, id: u16) -> (^Font_Entry, Font) {
 	handle := Font(id)
 	if handle == FONT_DEFAULT {
 		handle = state.font_default
@@ -237,21 +381,8 @@ font_ensure_pixel_size :: proc(entry: ^Font_Entry, pixel_size: u16) -> bool {
 }
 
 @(private)
-font_reset_measure_cache :: proc(state: ^State) {
+font_shutdown :: proc(state: ^Fonts) {
 	assert(state != nil)
-	if state.clay == nil {
-		return
-	}
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.clay)
-	defer CLAY.SetCurrentContext(previous)
-	CLAY.ResetMeasureTextCache()
-}
-
-@(private)
-font_shutdown :: proc(state: ^State) {
-	assert(state != nil)
-	assert(!state.in_frame)
 	for i in 0 ..< MAX_FONTS {
 		entry := &state.fonts[i]
 		if entry.handle == FONT_DEFAULT {

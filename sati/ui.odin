@@ -1,76 +1,27 @@
-#+feature using-stmt
 package sati
 
 import CLAY "../clay"
 import "base:runtime"
-import "core:c"
-import "core:fmt"
-import "core:math"
 import "core:mem"
-import SDL_TTF "vendor:sdl3/ttf"
 
 @(private)
-font_pixel_size :: proc(using ui: ^State, font_size: u16) -> u16 {
-	assert(font_size > 0, "font_pixel_size: font size must be positive")
-	assert(pixel_density > 0, "font_pixel_size: pixel density must be positive")
-	return max(u16(math.round(f32(font_size) * pixel_density)), 1)
-}
-
-@(private)
-measure_text :: proc "c" (
-	text      : CLAY.StringSlice,
-	config    : ^CLAY.TextElementConfig,
-	user_data : rawptr,
-) -> CLAY.Dimensions {
+measure_text :: proc "c" (text: CLAY.StringSlice,
+	config: ^CLAY.TextElementConfig, data: rawptr) -> CLAY.Dimensions {
 	context = runtime.default_context()
-	ui := cast(^State)user_data
-	using ui
-
-	entry, _ := font_resolve(ui, config.fontId)
-	if entry == nil {
-		gpu_report_unknown_font(ui, config.fontId)
-		return {}
-	}
-	font := entry.font
-	assert(config.fontSize > 0, "Clay: font size must be greater than zero")
-	assert(pixel_density > 0, "Clay: pixel density must be positive")
-
-	pixel_size := font_pixel_size(ui, config.fontSize)
-	if !font_ensure_pixel_size(entry, pixel_size) {
-		log_error(
-			"SDL_ttf: failed to set the font size while measuring text",
-			sdl_error(),
-			"Clay receives a zero measurement, so this text is placed at zero height",
-		)
-		return {}
-	}
-	height := f32(SDL_TTF.GetFontHeight(font)) / pixel_density
-	if text.length == 0 {
-		return {0, height}
-	}
-	width, measured_height : c.int
-	if !SDL_TTF.GetStringSize(font, text.chars, c.size_t(text.length), &width, &measured_height) {
-		log_error(
-			"SDL_ttf: failed to measure a text run",
-			sdl_error(),
-			"Clay receives zero width and height, so this text overlaps its neighbours",
-		)
-		return {}
-	}
-	character_count := 0
-	for _ in string(text.chars[:int(text.length)]) {
-		character_count += 1
-	}
-	spacing := f32(max(character_count - 1, 0)) * f32(config.letterSpacing)
-	return {f32(width) / pixel_density + spacing, height}
+	ui := cast(^State)data
+	run, ok := font_shape(&ui.fonts, config.fontId, config.fontSize, ui.layout.pixel_density,
+		f32(config.letterSpacing), string(text.chars[:int(text.length)]),
+		context.temp_allocator, false)
+	if !ok { return {} }
+	return {run.width, run.height}
 }
 
 MAX_SHADOWS :: 4
 MAX_BORDERS :: 4
 
-UI_CLIP_CAPACITY :: 128
+UI_CLIP_CAPACITY :: CLIP_CAPACITY
 UI_BOX_DEPTH_MAX :: 256
-UI_CLIP_DEPTH_MAX :: 16
+UI_CLIP_DEPTH_MAX :: CLIP_DEPTH_MAX
 
 UI_Clip :: struct {
 	id:     CLAY.ElementId,
@@ -81,59 +32,19 @@ UI_Clip :: struct {
 }
 
 @(private)
-ui_begin_frame :: proc(using ui: ^State) {
-	assert(ui_box_depth == 0, "ui: a box was not closed")
-	assert(ui_clip_current == 0)
-	ui_clip_count = 1
+ui_begin_frame :: proc(state: ^State) {
+	assert(state.layout.ui_box_depth == 0, "ui: a box was not closed")
+	assert(state.layout.ui_clip_current == 0)
+	state.layout.ui_clip_count = 1
 }
 
 @(private)
-ui_clip_contains :: proc(using ui: ^State, index: u32, pos: CLAY.Vector2) -> bool {
-	assert(index < ui_clip_count)
-	current := index
-	for step: u32 = 0; current != 0 && step < UI_CLIP_DEPTH_MAX; step += 1 {
-		clip := &ui_clips[current]
-		data := CLAY.GetElementData(clip.id)
-		if !data.found {
-			return false
-		}
-		if !ui_clip_point_inside(data.boundingBox, clip.config, clip.radius, pos) {
-			return false
-		}
-		current = clip.parent
-	}
-	assert(current == 0, "ui: corrupt clip ancestry")
-	return true
-}
-
-@(private)
-ui_clip_point_inside :: proc(
-	box: CLAY.BoundingBox,
-	config: CLAY.ClipElementConfig,
-	radius: CLAY.CornerRadius,
-	pos: CLAY.Vector2,
-) -> bool {
-	x := pos.x - box.x
-	y := pos.y - box.y
-	if config.horizontal && (x < 0 || x >= box.width) {
-		return false
-	}
-	if config.vertical && (y < 0 || y >= box.height) {
-		return false
-	}
-	if !config.horizontal || !config.vertical {
-		return true
-	}
-	right := x >= box.width / 2
-	bottom := y >= box.height / 2
-	r := bottom ? radius.bottomLeft : radius.topLeft
-	if right {
-		r = bottom ? radius.bottomRight : radius.topRight
-	}
-	r = clamp(r, 0, min(box.width, box.height) / 2)
-	dx := max(r - (right ? box.width - x : x), 0)
-	dy := max(r - (bottom ? box.height - y : y), 0)
-	return dx * dx + dy * dy <= r * r
+ui_clip_point_inside :: proc(box: CLAY.BoundingBox,
+	config: CLAY.ClipElementConfig, radius: CLAY.CornerRadius, pos: CLAY.Vector2) -> bool {
+	return clip_contains_point({
+		bounds = paint_bounds(box), radii = paint_radii(radius),
+		axes = {config.horizontal, config.vertical},
+	}, pos)
 }
 
 Shadow :: struct {
@@ -222,7 +133,6 @@ Image_Ref :: struct {
 	fit:   Image_Fit,
 	focus: CLAY.Vector2, 
 	zoom:  f32,          
-	uv:    [4]f32,
 }
 
 Box_Config :: struct {
@@ -246,15 +156,15 @@ Box_Style :: struct {
 	borders:  Border_List,
 }
 
-@(deferred_out = box_end)
+@(deferred_out = box_close)
 box_auto_id :: proc(config: Box_Config, ui: ^Context = nil) -> ^Context {
-	return box_begin(ui, config, {})
+	return box_open(config, {}, ui)
 }
 
-@(deferred_out = box_end)
+@(deferred_out = box_close)
 box_with_id :: proc(config: Box_Config, id: CLAY.ElementId,
 	ui: ^Context = nil) -> ^Context {
-	return box_begin(ui, config, id)
+	return box_open(config, id, ui)
 }
 
 box :: proc {
@@ -262,12 +172,13 @@ box :: proc {
 	box_with_id,
 }
 
-@(private)
-box_begin :: proc(ui: ^Context, config: Box_Config, id: CLAY.ElementId) -> ^Context {
+// Same arguments as box(), without the deferred close. Composition helpers own box_close.
+box_open :: proc(config: Box_Config, id: CLAY.ElementId,
+	ui: ^Context = nil) -> ^Context {
 	state := get_state(ui)
 	assert(state.in_frame)
 	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.clay)
+	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	if id.id == 0 {
 		CLAY.OpenElement()
@@ -276,23 +187,23 @@ box_begin :: proc(ui: ^Context, config: Box_Config, id: CLAY.ElementId) -> ^Cont
 	}
 	element := config.element
 
-	assert(state.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
-	state.ui_box_clips[state.ui_box_depth] = state.ui_clip_current
-	state.ui_box_depth += 1
+	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
+	state.layout.ui_box_clips[state.layout.ui_box_depth] = state.layout.ui_clip_current
+	state.layout.ui_box_depth += 1
 	if element.clip.horizontal || element.clip.vertical {
-		assert(state.ui_clip_count < UI_CLIP_CAPACITY, "ui: clip container limit exceeded")
-		parent := state.ui_clip_current
-		depth := state.ui_clips[parent].depth + 1
+		assert(state.layout.ui_clip_count < UI_CLIP_CAPACITY, "ui: clip container limit exceeded")
+		parent := state.layout.ui_clip_current
+		depth := state.layout.ui_clips[parent].depth + 1
 		assert(depth <= UI_CLIP_DEPTH_MAX, "ui: clip nesting limit exceeded")
-		state.ui_clip_current = state.ui_clip_count
-		state.ui_clip_count += 1
-		state.ui_clips[state.ui_clip_current] = {
+		state.layout.ui_clip_current = state.layout.ui_clip_count
+		state.layout.ui_clip_count += 1
+		state.layout.ui_clips[state.layout.ui_clip_current] = {
 			id = {id = CLAY.GetOpenElementId()}, parent = parent, depth = depth,
 			config = element.clip,
 		}
 
 		if element.clip.horizontal && element.clip.vertical {
-			state.ui_clips[state.ui_clip_current].radius = element.cornerRadius
+			state.layout.ui_clips[state.layout.ui_clip_current].radius = element.cornerRadius
 		}
 	}
 	if element.image.imageData != nil {
@@ -309,7 +220,6 @@ box_begin :: proc(ui: ^Context, config: Box_Config, id: CLAY.ElementId) -> ^Cont
 	}
 
 	if config.gradient.kind != .None || config.borders.count > 0 || config.shadows.count > 0 {
-
 		style := new(Box_Style, mem.arena_allocator(&state.scratch))
 		assert(style != nil, "Sati frame scratch exhausted")
 		style^ = {
@@ -324,20 +234,21 @@ box_begin :: proc(ui: ^Context, config: Box_Config, id: CLAY.ElementId) -> ^Cont
 		element.backgroundColor = {0, 0, 0, 0}
 		element.border = {width = {left = 0, top = 0, right = 0, bottom = 0}}
 	}
+	
 	_ = CLAY.ConfigureOpenElement(element)
 	return state.owner
 }
 
 @(private)
-box_end :: proc(ui: ^Context) {
+box_close :: proc(ui: ^Context) {
 	state := get_state(ui)
 	assert(state.in_frame)
-	assert(state.ui_box_depth > 0, "ui: closing a box that was never opened")
+	assert(state.layout.ui_box_depth > 0, "ui: closing a box that was never opened")
 	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.clay)
+	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	state.ui_box_depth -= 1
-	state.ui_clip_current = state.ui_box_clips[state.ui_box_depth]
+	state.layout.ui_box_depth -= 1
+	state.layout.ui_clip_current = state.layout.ui_box_clips[state.layout.ui_box_depth]
 	CLAY.CloseElement()
 }
 
@@ -357,21 +268,278 @@ ui_image_uv :: proc(ref: ^Image_Ref, width, height: f32,
     return {left / width, top / height, (left + crop_w) / width, (top + crop_h) / height}
 }
 
-@(private)
-ui_prepare_images :: proc(ui: ^State, source: ^CLAY.ClayArray(CLAY.RenderCommand)) {
-    for i in 0 ..< int(source.length) {
-        cmd := CLAY.RenderCommandArray_Get(source, i32(i))^
-        if cmd.commandType != .Image { continue }
-        ref := cast(^Image_Ref)cmd.renderData.image.imageData
-        if ref == nil || ref.magic != IMAGE_REF_MAGIC { continue }
-        w, h := image_size(ref.image, ui.owner)
-        ref.uv = ui_image_uv(ref, w, h, cmd.boundingBox)
+
+
+paint_color :: proc(color: CLAY.Color) -> Paint_Color {
+    return {color.r, color.g, color.b, color.a}
+}
+
+paint_bounds :: proc(box: CLAY.BoundingBox) -> Paint_Bounds {
+    return {box.x, box.y, box.width, box.height}
+}
+
+paint_radii :: proc(radius: CLAY.CornerRadius) -> [4]f32 {
+    return {radius.topLeft, radius.topRight, radius.bottomRight, radius.bottomLeft}
+}
+
+ui_paint_command :: proc(box: CLAY.BoundingBox, radius: CLAY.CornerRadius,
+    data: Paint_Data) -> Paint_Command {
+    return {
+        bounds = paint_bounds(box), radii = paint_radii(radius),
+        data = data,
     }
 }
 
-@(private)
-ui_paint_build :: proc(ui: ^State, source: ^CLAY.ClayArray(CLAY.RenderCommand),
-    frame: ^Paint_Frame, viewport: ClipRect) -> bool {
-    ui_prepare_images(ui, source)
-    return paint_build(ui, source, frame, viewport)
+ui_paint_box_shadows :: proc(frame: ^Paint_Source, style: ^Box_Style,
+    box: CLAY.BoundingBox, radius: CLAY.CornerRadius, inset: bool) -> bool {
+    for i := style.shadows.count - 1; i >= 0; i -= 1 {
+        shadow := style.shadows.items[i]
+        if shadow.inset != inset { continue }
+        if !paint_source_add(frame, ui_paint_command(box, radius,
+            Paint_Shadow{
+                color = paint_color(shadow.color), offset = shadow.offset,
+                blur = shadow.blur, spread = shadow.spread, inset = shadow.inset,
+            })) {
+            return false
+        }
+    }
+    return true
+}
+
+ui_paint_box :: proc(frame: ^Paint_Source, cmd: CLAY.RenderCommand) -> bool {
+    style := cast(^Box_Style)cmd.renderData.custom.customData
+    if style == nil || style.magic != BOX_STYLE_MAGIC {
+        log_warning("Paint: unknown custom style", "custom command ignored",
+            "BOX_STYLE_MAGIC identifies Sati's box decoration")
+        return true
+    }
+    box := cmd.boundingBox
+    radius := cmd.renderData.custom.cornerRadius
+    if !ui_paint_box_shadows(frame, style, box, radius, false) {
+        return false
+    }
+    if style.gradient.kind == .Linear {
+        if !paint_source_add(frame, ui_paint_command(box, radius, Paint_Gradient{
+                start = paint_color(style.gradient.start),
+                end = paint_color(style.gradient.end),
+                angle_degrees = style.gradient.angle_degrees,
+            })) { return false }
+    } else if style.fill.a > 0 && box.width > 0 && box.height > 0 {
+        if !paint_source_add(frame, ui_paint_command(box, radius,
+            Paint_Rect{fill = paint_color(style.fill)})) { return false }
+    }
+    if !ui_paint_box_shadows(frame, style, box, radius, true) {
+        return false
+    }
+    for i in 0 ..< style.borders.count {
+        ring := style.borders.items[i]
+        if !paint_source_add(frame, ui_paint_command(box, radius,
+            Paint_Border{
+                inset = ring.inset,
+                width = {
+                    ring.width.left, ring.width.top, ring.width.right, ring.width.bottom,
+                },
+                color = paint_color(ring.color),
+            })) {
+            return false
+        }
+    }
+    return true
+}
+
+layout_sync_fonts :: proc(ui: ^State) {
+	if ui.layout.layout_font_version != ui.fonts.version {
+		CLAY.ResetMeasureTextCache()
+		ui.layout.layout_font_version = ui.fonts.version
+	}
+}
+
+ui_resolve_clips :: proc(ui: ^State, clips: ^[CLIP_CAPACITY]Clip_Geometry) {
+	clips[0] = {}
+	for i: u32 = 1; i < ui.layout.ui_clip_count; i += 1 {
+		clip := &ui.layout.ui_clips[i]
+		data := CLAY.GetElementData(clip.id)
+		clips[i] = {
+			bounds = data.found ? paint_bounds(data.boundingBox) : Paint_Bounds{},
+			radii = paint_radii(clip.radius), parent = clip.parent,
+			axes = {clip.config.horizontal, clip.config.vertical},
+		}
+	}
+}
+
+// This is the only stage that translates Clay IDs and geometry into hit-test data.
+ui_resolve_hits :: proc(ui: ^State) {
+	scene := &ui.layout.hit_scene
+	focus := &ui.interaction.focus
+	scene.count = 0
+	scene.clip_count = ui.layout.ui_clip_count
+	ui_resolve_clips(ui, &scene.clips)
+	for i: u32 = 0; i < focus.count; i += 1 {
+		id := focus.candidates[i]
+		data := CLAY.GetElementData({id = id.id})
+		if !data.found { continue }
+		scene.entries[scene.count] = {
+			id = id, clip = ui.layout.focus_clips[i],
+		}
+		scene.count += 1
+	}
+}
+
+focus_register :: proc(ui: ^State, id: CLAY.ElementId) {
+	interaction_register(&ui.interaction, {id.id})
+	for i: u32 = 0; i < ui.interaction.focus.count; i += 1 {
+		if ui.interaction.focus.candidates[i].id == id.id {
+			ui.layout.focus_clips[i] = ui.layout.ui_clip_current
+			break
+		}
+	}
+}
+
+focus_candidate_under_pointer :: proc(ui: ^State, pos: CLAY.Vector2) -> CLAY.ElementId {
+	// Only the Clay integration knows its floating/capture and pointer-over semantics.
+	// Interaction receives the resulting ID, not this query or the layout tables.
+	CLAY.SetPointerState(pos, ui.interaction.input.pointer.down)
+	defer CLAY.SetPointerState(ui.interaction.input.pointer.pos, ui.interaction.input.pointer.down)
+	over := CLAY.GetPointerOverIds()
+	scene := &ui.layout.hit_scene
+	for i := int(over.length) - 1; i >= 0; i -= 1 {
+		id := over.internalArray[i]
+		for j: u32 = 0; j < scene.count; j += 1 {
+			entry := &scene.entries[j]
+			if entry.id.id != id.id { continue }
+			clip := entry.clip
+			inside := true
+			for depth := 0; clip != 0 && depth < CLIP_DEPTH_MAX; depth += 1 {
+				if clip >= scene.clip_count || !clip_contains_point(scene.clips[clip], pos) {
+					inside = false
+					break
+				}
+				clip = scene.clips[clip].parent
+			}
+			if inside && clip == 0 { return id }
+		}
+	}
+	return {}
+}
+
+ui_resolve_pointer_targets :: proc(ui: ^State) {
+	for i: u32 = 0; i < ui.interaction.input.event_count; i += 1 {
+		event := &ui.interaction.input.events[i]
+		if event.kind == .Pointer_Down || event.kind == .Pointer_Up {
+			event.target = {focus_candidate_under_pointer(ui, event.pos).id}
+		}
+	}
+	CLAY.SetPointerState(ui.interaction.input.pointer.pos, ui.interaction.input.pointer.down)
+}
+
+pointer_pressed :: proc(id: CLAY.ElementId, clicks: u8 = 1, ui: ^Context = nil) -> bool {
+	return interaction_pressed(&get_state(ui).interaction, {id.id}, clicks)
+}
+
+pointer_clicked :: proc(id: CLAY.ElementId, clicks: u8 = 1, ui: ^Context = nil) -> bool {
+	return interaction_clicked(&get_state(ui).interaction, {id.id}, clicks)
+}
+
+pointer_held :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
+	return interaction_held(&get_state(ui).interaction, {id.id})
+}
+
+pointer_hovered :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
+	return get_state(ui).interaction.focus.hovered.id == id.id
+}
+
+ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
+	frame: ^Paint_Frame, viewport: ClipRect) -> bool {
+	source := new(Paint_Source, mem.arena_allocator(&ui.scratch))
+	if source == nil { return false }
+	source.clip_count = ui.layout.ui_clip_count
+	ui_resolve_clips(ui, &source.clips)
+	for i in 0 ..< int(commands.length) {
+		cmd := CLAY.RenderCommandArray_Get(commands, i32(i))^
+		ok := true
+		switch cmd.commandType {
+		case .None:
+		case .Rectangle:
+			data := cmd.renderData.rectangle
+			ok = paint_source_add(source, ui_paint_command(cmd.boundingBox, data.cornerRadius,
+				Paint_Rect{fill = paint_color(data.backgroundColor)}))
+		case .Border:
+			data := cmd.renderData.border
+			ok = paint_source_add(source, ui_paint_command(cmd.boundingBox, data.cornerRadius,
+				Paint_Rect{
+					border_color = paint_color(data.color),
+					border_width = {f32(data.width.left), f32(data.width.top),
+					                f32(data.width.right), f32(data.width.bottom)},
+				}))
+		case .Text:
+			data := cmd.renderData.text
+			value := string(data.stringContents.chars[:int(data.stringContents.length)])
+			run, shaped := font_shape(&ui.fonts, data.fontId, data.fontSize, ui.layout.pixel_density,
+				f32(data.letterSpacing), value, mem.arena_allocator(&ui.scratch))
+			if !shaped { return false }
+			ok = paint_source_add(source, ui_paint_command(cmd.boundingBox, {},
+				Paint_Text{run = run, color = paint_color(data.textColor)}))
+		case .Image:
+			data := cmd.renderData.image
+			ref := cast(^Image_Ref)data.imageData
+			if ref != nil && ref.magic == IMAGE_REF_MAGIC {
+				width, height := image_size(ref.image, ui.owner)
+				ok = paint_source_add(source, ui_paint_command(cmd.boundingBox, data.cornerRadius,
+					Paint_Image{
+						handle = ref.image, uv = ui_image_uv(ref, width, height, cmd.boundingBox),
+					}))
+			}
+		case .Custom:
+			ok = ui_paint_box(source, cmd)
+		case .ScissorStart:
+			index: u32
+			for j: u32 = 1; j < ui.layout.ui_clip_count; j += 1 {
+				if ui.layout.ui_clips[j].id.id == cmd.id { index = j; break }
+			}
+			axes := Paint_Axes{cmd.renderData.clip.horizontal, cmd.renderData.clip.vertical}
+			if !axes.horizontal && !axes.vertical { axes = {true, true} }
+			ok = paint_source_scope(source, {
+				kind = .Clip_Start, command = {bounds = paint_bounds(cmd.boundingBox)},
+				clip_index = index, axes = axes,
+			})
+		case .ScissorEnd:
+			ok = paint_source_scope(source, {kind = .Clip_End})
+		case .OverlayColorStart:
+			ok = paint_source_scope(source, {
+				kind = .Overlay_Start, color = paint_color(cmd.renderData.overlayColor.color),
+			})
+		case .OverlayColorEnd:
+			ok = paint_source_scope(source, {kind = .Overlay_End})
+		}
+		if !ok { return false }
+	}
+	return paint_build(source, frame, viewport)
+}
+
+
+Layout :: struct {
+	clay: ^CLAY.Context,
+	clay_memory: []u8,
+	layout_failed: bool,
+	layout_font_version: u64,
+	pixel_density: f32,
+	ui_clips: [UI_CLIP_CAPACITY]UI_Clip,
+	ui_clip_count: u32,
+	ui_clip_current: u32,
+	ui_box_clips: [UI_BOX_DEPTH_MAX]u32,
+	ui_box_depth: u32,
+	hit_scene: Hit_Scene,
+	focus_clips: [MAX_FOCUSABLES]u32,
+}
+
+Hit_Entry :: struct {
+	id: Element_ID,
+	clip: u32,
+}
+
+Hit_Scene :: struct {
+	entries: [MAX_FOCUSABLES]Hit_Entry,
+	count: u32,
+	clips: [CLIP_CAPACITY]Clip_Geometry,
+	clip_count: u32,
 }

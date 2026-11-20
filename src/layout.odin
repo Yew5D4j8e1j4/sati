@@ -129,5 +129,25 @@ render_frame :: proc() {
 				},
 			)
 		}
+
+		{
+			sati.button(CLAY.ID("demo_button"), {
+				layout = {
+					sizing = {width = CLAY.SizingFixed(160), height = CLAY.SizingFixed(44)},
+					childAlignment = {x = .Center, y = .Center},
+				},
+				cornerRadius = CLAY.CornerRadiusAll(8),
+				backgroundColor = {48, 46, 84, 255},
+				color_hovered = {80, 76, 128, 255},
+				color_pressed = {104, 40, 148, 255},
+			})
+			sati.text("Button", {
+				textColor = FONT_COLOR,
+				fontId = FONT_ID,
+				fontSize = 18,
+			})
+		}
+
+
 	}
 }
