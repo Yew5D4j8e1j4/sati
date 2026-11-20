@@ -4,22 +4,44 @@ import CLAY "../clay"
 import "base:runtime"
 import "core:mem"
 
+Color :: CLAY.Color
+id :: CLAY.ID
+
+Text_Wrap_Mode :: CLAY.TextWrapMode
+Text_Alignment :: CLAY.TextAlignment
+
+Text_Config :: struct {
+	color:          Color,
+	font:           Font,
+	font_size:      u16,
+	letter_spacing: u16,
+	line_height:    u16,
+	wrap_mode:      Text_Wrap_Mode,
+	alignment:      Text_Alignment,
+	user_data:      rawptr,
+}
+
+Element_Border :: struct {
+	color: Color,
+	width: Edge_Value(Clay_Border_Width),
+}
+
 Element_Config :: struct {
 	sizing:           Sizing,
-	padding:          CLAY.Padding,
+	padding:          Edge_Value(Padding),
 	child_gap:        u16,
 	child_alignment:  CLAY.ChildAlignment,
 	layout_direction: CLAY.LayoutDirection,
 
-	background_color: CLAY.Color,
-	overlay_color:    CLAY.Color,
-	corner_radius:    CLAY.CornerRadius,
+	background_color: Color,
+	overlay_color:    Color,
+	corner_radius:    Edge_Value(Corner_Radius),
 	aspect_ratio:     CLAY.AspectRatioElementConfig,
-	image:            CLAY.ImageElementConfig,
+	image:            rawptr,
 	floating:         CLAY.FloatingElementConfig,
 	custom:           CLAY.CustomElementConfig,
 	clip:             CLAY.ClipElementConfig,
-	border:           CLAY.BorderElementConfig,
+	border:           Element_Border,
 	transition:       CLAY.TransitionElementConfig,
 	user_data:        rawptr,
 }
@@ -29,20 +51,20 @@ clay_element :: proc(config: Element_Config) -> CLAY.ElementDeclaration {
 	return {
 		layout = {
 			sizing          = clay_sizing(config.sizing),
-			padding         = config.padding,
+			padding         = resolve_edges(config.padding),
 			childGap        = config.child_gap,
 			childAlignment  = config.child_alignment,
 			layoutDirection = config.layout_direction,
 		},
 		backgroundColor = config.background_color,
 		overlayColor    = config.overlay_color,
-		cornerRadius    = config.corner_radius,
+		cornerRadius    = resolve_edges(config.corner_radius),
 		aspectRatio     = config.aspect_ratio,
-		image           = config.image,
+		image           = {imageData = config.image},
 		floating        = config.floating,
 		custom          = config.custom,
 		clip            = config.clip,
-		border          = config.border,
+		border          = {color = config.border.color, width = resolve_edges(config.border.width)},
 		transition      = config.transition,
 		userData        = config.user_data,
 	}
@@ -167,13 +189,17 @@ measure_text :: proc "c" (text: CLAY.StringSlice,
 	return {run.width, run.height}
 }
 
-text :: proc(value: string, config: CLAY.TextElementConfig, ui: ^Context = nil) {
+text :: proc(value: string, config: Text_Config, ui: ^Context = nil) {
 	state := get_state(ui)
 	assert(state.in_frame)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	CLAY.Text(value, config)
+	CLAY.Text(value, {
+			textColor = config.color, fontId = u16(config.font), fontSize = config.font_size,
+			letterSpacing = config.letter_spacing, lineHeight = config.line_height,
+			wrapMode = config.wrap_mode, textAlignment = config.alignment, userData = config.user_data,
+		})
 }
 
 SHADOW_COUNT_MAX :: 4
@@ -234,7 +260,7 @@ border_width_all :: proc(width: f32) -> Border_Width {
 Border :: struct {
 
 	inset: f32,
-	width: Border_Width,
+	width: Edge_Value(Border_Width),
 	color: CLAY.Color,
 }
 

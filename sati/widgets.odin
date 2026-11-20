@@ -16,14 +16,27 @@ button_config_default: Button_Config = {
 		height = {kind = .Fixed, value = 44},
 	},
 	child_alignment = {x = .Center, y = .Center},
-	corner_radius   = {8, 8, 8, 8},
+	corner_radius   = all(8),
 	color           = {48, 46, 84, 255},
 	color_hovered   = {80, 176, 128, 255},
 	color_pressed   = {104, 40, 148, 255},
 }
 
-@(deferred_out = box_close)
-button :: proc(id: CLAY.ElementId, config: Button_Config,
+button :: proc {
+	button_with_content,
+	button_with_label,
+}
+
+@(private)
+button_with_label :: proc(id: CLAY.ElementId, label: string, config: Button_Config = button_config_default,
+	ui: ^Context = nil, label_style: Text_Config = {color = {255, 255, 255, 255}, font_size = 18}) -> bool {
+	button_with_content(id, config, ui)
+	text(label, label_style, ui)
+	return pointer_clicked(id, ui = ui)
+}
+
+@(private, deferred_out = box_close)
+button_with_content :: proc(id: CLAY.ElementId, config: Button_Config = button_config_default,
 	ui: ^Context = nil) -> ^Context {
 
 	state := get_state(ui)

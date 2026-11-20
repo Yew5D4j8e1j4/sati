@@ -1,22 +1,28 @@
 package main
 
-import CLAY "../clay"
 import sati "../sati"
+import "core:math/rand"
+
+button_colors := [?]sati.Color{
+	{48, 46, 84, 255}, {32, 109, 92, 255}, {153, 59, 81, 255},
+	{42, 93, 160, 255}, {133, 75, 32, 255},
+}
+button_color_index: int
 
 render_frame :: proc() {
 	{
 		sati.box({
 			sizing = {width = sati.sizing_grow(), height = sati.sizing_grow()},
-			padding = CLAY.PaddingAll(24),
+			padding = sati.all(24),
 			child_gap = 20,
 			layout_direction = .TopToBottom,
 			gradient = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
-		}, CLAY.ID("root"))
+		}, sati.id("root"))
 
 		sati.text("Clay, one draw call", {
-			textColor = FONT_COLOR,
-			fontId = FONT_ID,
-			fontSize = 28,
+			color = FONT_COLOR,
+			font = sati.FONT_DEFAULT,
+			font_size = 28,
 		})
 
 		{
@@ -33,7 +39,7 @@ render_frame :: proc() {
 					background_color = {255, 230, 255, 255},
 					borders = sati.borders({
 						inset = -3,
-						width = sati.border_width_all(2),
+						width = sati.all(2),
 						color = {255, 230, 255, 255},
 					}),
 					shadows = sati.shadows({
@@ -45,7 +51,7 @@ render_frame :: proc() {
 			{
 				sati.box({
 					sizing = {width = sati.sizing_fixed(88), height = sati.sizing_fixed(88)},
-					corner_radius = CLAY.CornerRadiusAll(44),
+					corner_radius = sati.all(44),
 					gradient = sati.gradient_linear({255, 230, 255, 255}, {104, 40, 148, 255}, 45),
 				})
 			}
@@ -54,10 +60,10 @@ render_frame :: proc() {
 				sati.box({
 					sizing = {width = sati.sizing_fixed(88), height = sati.sizing_fixed(88)},
 					background_color = {48, 46, 84, 255},
-					corner_radius = {topLeft = 44, bottomRight = 44},
+					corner_radius = sati.Corner_Radius{topLeft = 44, bottomRight = 44},
 					borders = sati.borders(
-						{inset = 0, width = sati.border_width_all(1), color = {255, 230, 255, 255}},
-						{inset = 8, width = sati.border_width_all(2), color = {168, 166, 200, 255}},
+						{inset = 0, width = sati.all(1), color = {255, 230, 255, 255}},
+						{inset = 8, width = sati.all(2), color = {168, 166, 200, 255}},
 					),
 				})
 			}
@@ -78,11 +84,10 @@ render_frame :: proc() {
 						width = sati.sizing_fixed(photo_width),
 						height = sati.sizing_fixed(photo_height),
 					},
-					corner_radius = CLAY.CornerRadiusAll(12),
-					image = {imageData = photo},
+					corner_radius = sati.all(12),
+					image = photo,
 					borders = sati.borders({
 						inset = 0,
-						width = {},
 						color = {255, 230, 255, 255},
 					}),
 				})
@@ -92,12 +97,12 @@ render_frame :: proc() {
 		{
 			sati.box({
 				sizing = {width = sati.sizing_fixed(340)},
-				padding = CLAY.PaddingAll(14),
+				padding = sati.all(14),
 				background_color = {48, 46, 84, 255},
-				corner_radius = CLAY.CornerRadiusAll(12),
+				corner_radius = sati.all(12),
 				borders = sati.borders({
 					inset = 0,
-					width = sati.border_width_all(1),
+					width = sati.all(1),
 					color = {255, 230, 255, 255},
 				}),
 				shadows = sati.shadows({
@@ -109,31 +114,33 @@ render_frame :: proc() {
 				"Clay measures this paragraph once, then breaks it at word boundaries " +
 				"to fit the card, so the renderer only draws whole lines.",
 				{
-					textColor = {168, 166, 200, 255},
-					fontId = FONT_ID,
-					fontSize = 15,
-					lineHeight = 24,
-					wrapMode = .Words,
+					color = {168, 166, 200, 255},
+					font = sati.FONT_DEFAULT,
+					font_size = 15,
+					line_height = 24,
+					wrap_mode = .Words,
 				},
 			)
 		}
 
 		{
-			sati.button(CLAY.ID("demo_button"), {
-				sizing          = {width = sati.sizing_fixed(160), height = sati.sizing_fixed(44)},
-				child_alignment = {x = .Center, y = .Center},
-				corner_radius   = CLAY.CornerRadiusAll(8),
-				color           = { 48,  46,  84, 255},
-				color_hovered   = { 80, 176, 128, 255},
-				color_pressed   = {104,  40, 148, 255},
-			})
+			sati.button(sati.id("demo_button"))
 			sati.text("Button", {
-				textColor = FONT_COLOR,
-				fontId = FONT_ID,
-				fontSize = 18,
+				color = FONT_COLOR,
+				font = sati.FONT_DEFAULT,
+				font_size = 18,
 			})
 		}
 
-
-	}
+		{
+			config := sati.button_config_default
+			config.color = button_colors[button_color_index]
+			config.color_hovered = config.color
+			config.color_pressed = config.color
+			if sati.button(sati.id("color"), "color", config) {
+				offset := 1 + rand.int_max(len(button_colors) - 1)
+				button_color_index = (button_color_index + offset) % len(button_colors)
+			}
+		}
+	} // Root close
 }

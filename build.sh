@@ -56,7 +56,7 @@ fi
 mkdir -p builds
 
 echo "build: $OUT"
-odin build src -out:"$OUT"
+odin build src -o:none -out:"$OUT"
 
 if [ "$action" = run ]; then
 	exec "$OUT"

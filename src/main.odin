@@ -5,8 +5,7 @@ import SDL "vendor:sdl3"
 
 WINDOW_WIDTH  :: 900
 WINDOW_HEIGHT :: 600
-FONT_ID       :: 0
-FONT_COLOR    :: [4]f32{255, 255, 255, 255}
+FONT_COLOR    :: sati.Color{255, 255, 255, 255}
 FONT_PATH     :: "assets/NotoSans-Regular.ttf"
 
 main :: proc() {

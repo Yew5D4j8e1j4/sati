@@ -311,11 +311,12 @@ ui_paint_box :: proc(frame: ^Paint_Source, command: CLAY.RenderCommand) -> bool 
     }
     for border_index in 0 ..< style.borders.count {
         ring := style.borders.items[border_index]
+        width := resolve_edges(ring.width)
         if !paint_source_add(frame, ui_paint_command(box, radius,
             Paint_Border{
                 inset = ring.inset,
                 width = {
-                    ring.width.left, ring.width.top, ring.width.right, ring.width.bottom,
+                    width.left, width.top, width.right, width.bottom,
                 },
                 color = paint_color(ring.color),
             })) {
