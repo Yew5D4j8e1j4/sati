@@ -1,5 +1,4 @@
 #+private
-#+feature using-stmt
 package sati
 
 import "core:fmt"

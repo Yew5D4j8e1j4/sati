@@ -135,8 +135,28 @@ Image_Ref :: struct {
 	zoom:  f32,          
 }
 
+Element_Config :: struct {
+	sizing:          Sizing,
+	padding:         CLAY.Padding,
+	childGap:        u16,
+	childAlignment:  CLAY.ChildAlignment,
+	layoutDirection: CLAY.LayoutDirection,
+
+	backgroundColor: CLAY.Color,
+	overlayColor:    CLAY.Color,
+	cornerRadius:    CLAY.CornerRadius,
+	aspectRatio:     CLAY.AspectRatioElementConfig,
+	image:           CLAY.ImageElementConfig,
+	floating:        CLAY.FloatingElementConfig,
+	custom:          CLAY.CustomElementConfig,
+	clip:            CLAY.ClipElementConfig,
+	border:          CLAY.BorderElementConfig,
+	transition:      CLAY.TransitionElementConfig,
+	userData:        rawptr,
+}
+
 Box_Config :: struct {
-	using element: CLAY.ElementDeclaration,
+	using element: Element_Config,
 	gradient:      Gradient,
 	borders:       Border_List,
 	shadows:       Shadow_List,
@@ -144,6 +164,30 @@ Box_Config :: struct {
 	image_fit:   Image_Fit,
 	image_focus: CLAY.Vector2,
 	image_zoom:  f32,
+}
+
+@(private)
+clay_element :: proc(config: Element_Config) -> CLAY.ElementDeclaration {
+	return {
+		layout = {
+			sizing          = clay_sizing(config.sizing),
+			padding         = config.padding,
+			childGap        = config.childGap,
+			childAlignment  = config.childAlignment,
+			layoutDirection = config.layoutDirection,
+		},
+		backgroundColor = config.backgroundColor,
+		overlayColor    = config.overlayColor,
+		cornerRadius    = config.cornerRadius,
+		aspectRatio     = config.aspectRatio,
+		image           = config.image,
+		floating        = config.floating,
+		custom          = config.custom,
+		clip            = config.clip,
+		border          = config.border,
+		transition      = config.transition,
+		userData        = config.userData,
+	}
 }
 
 BOX_STYLE_MAGIC :: 0x424f_5853 
@@ -185,7 +229,7 @@ box_open :: proc(config: Box_Config, id: CLAY.ElementId,
 	} else {
 		CLAY.OpenElementWithId(id)
 	}
-	element := config.element
+	element := clay_element(config.element)
 
 	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
 	state.layout.ui_box_clips[state.layout.ui_box_depth] = state.layout.ui_clip_current

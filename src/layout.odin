@@ -6,12 +6,10 @@ import sati "../sati"
 render_frame :: proc() {
 	{
 		sati.box({
-			layout = {
-				sizing = {width = CLAY.SizingGrow(), height = CLAY.SizingGrow()},
-				padding = CLAY.PaddingAll(24),
-				childGap = 20,
-				layoutDirection = .TopToBottom,
-			},
+			sizing = {width = sati.SizingGrow(), height = sati.SizingGrow()},
+			padding = CLAY.PaddingAll(24),
+			childGap = 20,
+			layoutDirection = .TopToBottom,
 			gradient = sati.linear_gradient({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
 		}, CLAY.ID("root"))
 
@@ -23,19 +21,15 @@ render_frame :: proc() {
 
 		{
 			sati.box({
-				layout = {
-					sizing = {width = CLAY.SizingFit(), height = CLAY.SizingFit()},
-					childGap = 12,
-					childAlignment = {y = .Center},
-					layoutDirection = .LeftToRight,
-				},
+				sizing = {width = sati.SizingFit(), height = sati.SizingFit()},
+				childGap = 12,
+				childAlignment = {y = .Center},
+				layoutDirection = .LeftToRight,
 			})
 
 			{
 				sati.box({
-					layout = {sizing = {
-						width = CLAY.SizingFixed(88), height = CLAY.SizingFixed(88),
-					}},
+					sizing = {width = sati.SizingFixed(88), height = sati.SizingFixed(88)},
 					backgroundColor = {255, 230, 255, 255},
 					borders = sati.borders({
 						inset = -3,
@@ -50,9 +44,7 @@ render_frame :: proc() {
 
 			{
 				sati.box({
-					layout = {sizing = {
-						width = CLAY.SizingFixed(88), height = CLAY.SizingFixed(88),
-					}},
+					sizing = {width = sati.SizingFixed(88), height = sati.SizingFixed(88)},
 					cornerRadius = CLAY.CornerRadiusAll(44),
 					gradient = sati.linear_gradient({255, 230, 255, 255}, {104, 40, 148, 255}, 45),
 				})
@@ -60,9 +52,7 @@ render_frame :: proc() {
 
 			{
 				sati.box({
-					layout = {sizing = {
-						width = CLAY.SizingFixed(88), height = CLAY.SizingFixed(88),
-					}},
+					sizing = {width = sati.SizingFixed(88), height = sati.SizingFixed(88)},
 					backgroundColor = {48, 46, 84, 255},
 					cornerRadius = {topLeft = 44, bottomRight = 44},
 					borders = sati.borders(
@@ -84,10 +74,10 @@ render_frame :: proc() {
 				}
 
 				sati.box({
-					layout = {sizing = {
-						width = CLAY.SizingFixed(photo_width),
-						height = CLAY.SizingFixed(photo_height),
-					}},
+					sizing = {
+						width = sati.SizingFixed(photo_width),
+						height = sati.SizingFixed(photo_height),
+					},
 					cornerRadius = CLAY.CornerRadiusAll(12),
 					image = {imageData = photo},
 					borders = sati.borders({
@@ -101,10 +91,8 @@ render_frame :: proc() {
 
 		{
 			sati.box({
-				layout = {
-					sizing = {width = CLAY.SizingFixed(340)},
-					padding = CLAY.PaddingAll(14),
-				},
+				sizing = {width = sati.SizingFixed(340)},
+				padding = CLAY.PaddingAll(14),
 				backgroundColor = {48, 46, 84, 255},
 				cornerRadius = CLAY.CornerRadiusAll(12),
 				borders = sati.borders({
@@ -132,14 +120,12 @@ render_frame :: proc() {
 
 		{
 			sati.button(CLAY.ID("demo_button"), {
-				layout = {
-					sizing = {width = CLAY.SizingFixed(160), height = CLAY.SizingFixed(44)},
-					childAlignment = {x = .Center, y = .Center},
-				},
-				cornerRadius = CLAY.CornerRadiusAll(8),
-				backgroundColor = {48, 46, 84, 255},
-				color_hovered = {80, 76, 128, 255},
-				color_pressed = {104, 40, 148, 255},
+				sizing = {width  = sati.fixed(160), height = sati.fixed(44)},
+				childAlignment = {x = .Center, y = .Center},
+				cornerRadius  = CLAY.CornerRadiusAll(8),
+				color 		  = { 48,  46,  84, 255},
+				color_hovered = { 80, 176, 128, 255},
+				color_pressed = {104,  40, 148, 255},
 			})
 			sati.text("Button", {
 				textColor = FONT_COLOR,

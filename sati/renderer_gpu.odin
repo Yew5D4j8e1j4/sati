@@ -1,5 +1,4 @@
 #+private
-#+feature using-stmt
 package sati
 
 import "core:fmt"
@@ -197,10 +196,10 @@ Render_Warning :: enum { Device_Lost, Instance_Overflow, Atlas_Full, Unknown_Ima
 GPU_RECOVERY_RETRY_MS :: 1000
 GPU_RECOVERY_IDLE_MS  :: 16
 
-gpu_build_color_tables :: proc(using ui: ^Renderer) {
+gpu_build_color_tables :: proc(ui: ^Renderer) {
 	for code in 0 ..= 255 {
 		linear := srgb_to_linear_f32(f32(code) / 255.0)
-		srgb_byte_to_linear[code] = u16(math.round(linear * LINEAR_FRACTION_MAX))
+		ui.srgb_byte_to_linear[code] = u16(math.round(linear * LINEAR_FRACTION_MAX))
 	}
 
 	for fraction in 0 ..= LINEAR_FRACTION_MAX {
@@ -211,22 +210,22 @@ gpu_build_color_tables :: proc(using ui: ^Renderer) {
 		} else {
 			encoded = 1.055 * math.pow(linear, 1.0 / 2.4) - 0.055
 		}
-		linear_to_srgb_byte[fraction] = u8(clamp(math.round(encoded * 255.0), 0, 255))
+		ui.linear_to_srgb_byte[fraction] = u8(clamp(math.round(encoded * 255.0), 0, 255))
 	}
 
-	assert(srgb_byte_to_linear[0] == 0, "sRGB table: code 0 must decode to black")
+	assert(ui.srgb_byte_to_linear[0] == 0, "sRGB table: code 0 must decode to black")
 	assert(
-		srgb_byte_to_linear[255] == LINEAR_FRACTION_MAX,
+		ui.srgb_byte_to_linear[255] == LINEAR_FRACTION_MAX,
 		"sRGB table: code 255 must decode to white",
 	)
-	assert(linear_to_srgb_byte[0] == 0, "sRGB table: black must encode to code 0")
+	assert(ui.linear_to_srgb_byte[0] == 0, "sRGB table: black must encode to code 0")
 	assert(
-		linear_to_srgb_byte[LINEAR_FRACTION_MAX] == 255,
+		ui.linear_to_srgb_byte[LINEAR_FRACTION_MAX] == 255,
 		"sRGB table: white must encode to code 255",
 	)
 }
 
-gpu_create_device :: proc(using ui: ^Renderer, window: ^SDL.Window) -> bool {
+gpu_create_device :: proc(ui: ^Renderer, window: ^SDL.Window) -> bool {
 	assert(window != nil, "gpu_create_device: window must not be nil")
 
 	shader_formats : SDL.GPUShaderFormat = {.SPIRV}
@@ -255,8 +254,8 @@ gpu_create_device :: proc(using ui: ^Renderer, window: ^SDL.Window) -> bool {
 		SDL.PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, ODIN_DEBUG)
 	_ = SDL.SetBooleanProperty(props,
 		SDL.PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN, true)
-	gpu.device = SDL.CreateGPUDeviceWithProperties(props)
-	if gpu.device == nil {
+	ui.gpu.device = SDL.CreateGPUDeviceWithProperties(props)
+	if ui.gpu.device == nil {
 		log_error(
 			"SDL_GPU: failed to create the GPU device",
 			sdl_error(),
@@ -265,22 +264,22 @@ gpu_create_device :: proc(using ui: ^Renderer, window: ^SDL.Window) -> bool {
 		return false
 	}
 
-	if !SDL.ClaimWindowForGPUDevice(gpu.device, window) {
+	if !SDL.ClaimWindowForGPUDevice(ui.gpu.device, window) {
 		log_error(
 			"SDL_GPU: failed to claim the window for the device",
 			sdl_error(),
 			"SDL_GPU cannot claim SDL_WINDOW_TRANSPARENT; leave that flag out of window_flags",
 		)
-		SDL.DestroyGPUDevice(gpu.device)
-		gpu.device = nil
+		SDL.DestroyGPUDevice(ui.gpu.device)
+		ui.gpu.device = nil
 		return false
 	}
 	return true
 }
 
-gpu_init :: proc(using ui: ^Renderer, window: ^SDL.Window) -> bool {
+gpu_init :: proc(ui: ^Renderer, window: ^SDL.Window) -> bool {
 	assert(window != nil, "gpu_init: window must not be nil")
-	gpu.window = window
+	ui.gpu.window = window
 
 	if !gpu_create_device(ui, window) {
 		return false
@@ -288,8 +287,8 @@ gpu_init :: proc(using ui: ^Renderer, window: ^SDL.Window) -> bool {
 
 	gpu_build_color_tables(ui)
 
-	gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(gpu.device, window)
-	gpu.device_lost = false
+	ui.gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(ui.gpu.device, window)
+	ui.gpu.device_lost = false
 
 	if !gpu_create_pipeline(ui) || !gpu_create_present_pipeline(ui) ||
 	   !gpu_create_buffers(ui) || !gpu_create_atlas(ui) || !gpu_create_image_sampler(ui) {
@@ -298,53 +297,53 @@ gpu_init :: proc(using ui: ^Renderer, window: ^SDL.Window) -> bool {
 	}
 
 	fmt.eprintln(
-		"SDL_GPU:", SDL.GetGPUDeviceDriver(gpu.device),
+		"SDL_GPU:", SDL.GetGPUDeviceDriver(ui.gpu.device),
 		"| device:", SDL.GetStringProperty(
-			SDL.GetGPUDeviceProperties(gpu.device), SDL.PROP_GPU_DEVICE_NAME_STRING, "unknown",
+			SDL.GetGPUDeviceProperties(ui.gpu.device), SDL.PROP_GPU_DEVICE_NAME_STRING, "unknown",
 		),
-		"| swapchain:", gpu.swapchain_format,
+		"| swapchain:", ui.gpu.swapchain_format,
 		"| blending: linear, scene target R8G8B8A8_UNORM_SRGB",
 	)
 	return true
 }
 
-gpu_recover_device :: proc(using ui: ^Renderer) -> bool {
-	assert(gpu.device_lost, "gpu_recover_device: called without a lost device")
-	window := gpu.window
+gpu_recover_device :: proc(ui: ^Renderer) -> bool {
+	assert(ui.gpu.device_lost, "gpu_recover_device: called without a lost device")
+	window := ui.gpu.window
 	gpu_release_device(ui, false)
-	gpu.window = window
+	ui.gpu.window = window
 
-	gpu.device_lost = true
+	ui.gpu.device_lost = true
 
 	if !gpu_create_device(ui, window) {
 		return false
 	}
-	gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(gpu.device, window)
+	ui.gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(ui.gpu.device, window)
 	if !gpu_create_pipeline(ui) || !gpu_create_present_pipeline(ui) ||
 	   !gpu_create_buffers(ui) || !gpu_create_atlas(ui) || !gpu_create_image_sampler(ui) {
 		gpu_release_device(ui, false)
-		gpu.device_lost = true
+		ui.gpu.device_lost = true
 		return false
 	}
 
 	for page in 0 ..< ATLAS_PAGE_CAPACITY {
-		if atlas.pages[page].used_height > 0 {
-			atlas.pages[page].dirty = true
+		if ui.atlas.pages[page].used_height > 0 {
+			ui.atlas.pages[page].dirty = true
 		}
 	}
 
-	gpu.device_lost = false
+	ui.gpu.device_lost = false
 	log_note("SDL_GPU: device rebuilt")
 	return true
 }
 
-gpu_release_device :: proc(using ui: ^Renderer, wait_for_idle: bool) {
-	if gpu.device == nil {
+gpu_release_device :: proc(ui: ^Renderer, wait_for_idle: bool) {
+	if ui.gpu.device == nil {
 		return
 	}
 
 	if wait_for_idle {
-		if !SDL.WaitForGPUIdle(gpu.device) {
+		if !SDL.WaitForGPUIdle(ui.gpu.device) {
 			log_warning(
 				"SDL_GPU: the device did not go idle before shutdown",
 				sdl_error(),
@@ -353,77 +352,77 @@ gpu_release_device :: proc(using ui: ^Renderer, wait_for_idle: bool) {
 		}
 	}
 
-	if gpu.vertex_buffer != nil {
-		SDL.ReleaseGPUBuffer(gpu.device, gpu.vertex_buffer)
+	if ui.gpu.vertex_buffer != nil {
+		SDL.ReleaseGPUBuffer(ui.gpu.device, ui.gpu.vertex_buffer)
 	}
-	if gpu.transfer_buffer != nil {
-		SDL.ReleaseGPUTransferBuffer(gpu.device, gpu.transfer_buffer)
+	if ui.gpu.transfer_buffer != nil {
+		SDL.ReleaseGPUTransferBuffer(ui.gpu.device, ui.gpu.transfer_buffer)
 	}
 	for page in 0 ..< ATLAS_PAGE_CAPACITY {
-		if atlas.pages[page].texture != nil {
-			SDL.ReleaseGPUTexture(gpu.device, atlas.pages[page].texture)
+		if ui.atlas.pages[page].texture != nil {
+			SDL.ReleaseGPUTexture(ui.gpu.device, ui.atlas.pages[page].texture)
 		}
 	}
-	if atlas.sampler != nil {
-		SDL.ReleaseGPUSampler(gpu.device, atlas.sampler)
+	if ui.atlas.sampler != nil {
+		SDL.ReleaseGPUSampler(ui.gpu.device, ui.atlas.sampler)
 	}
-	if atlas.transfer != nil {
-		SDL.ReleaseGPUTransferBuffer(gpu.device, atlas.transfer)
+	if ui.atlas.transfer != nil {
+		SDL.ReleaseGPUTransferBuffer(ui.gpu.device, ui.atlas.transfer)
 	}
 	for i in 0 ..< IMAGE_CAPACITY {
-		if image_pool[i].texture != nil {
-			SDL.ReleaseGPUTexture(gpu.device, image_pool[i].texture)
-			image_pool[i].texture = nil
+		if ui.image_pool[i].texture != nil {
+			SDL.ReleaseGPUTexture(ui.gpu.device, ui.image_pool[i].texture)
+			ui.image_pool[i].texture = nil
 		}
 	}
-	if gpu.image_sampler != nil {
-		SDL.ReleaseGPUSampler(gpu.device, gpu.image_sampler)
+	if ui.gpu.image_sampler != nil {
+		SDL.ReleaseGPUSampler(ui.gpu.device, ui.gpu.image_sampler)
 	}
-	if gpu.fallback_texture != nil {
-		SDL.ReleaseGPUTexture(gpu.device, gpu.fallback_texture)
+	if ui.gpu.fallback_texture != nil {
+		SDL.ReleaseGPUTexture(ui.gpu.device, ui.gpu.fallback_texture)
 	}
-	if gpu.present_sampler != nil {
-		SDL.ReleaseGPUSampler(gpu.device, gpu.present_sampler)
+	if ui.gpu.present_sampler != nil {
+		SDL.ReleaseGPUSampler(ui.gpu.device, ui.gpu.present_sampler)
 	}
-	if gpu.offscreen_texture != nil {
-		SDL.ReleaseGPUTexture(gpu.device, gpu.offscreen_texture)
+	if ui.gpu.offscreen_texture != nil {
+		SDL.ReleaseGPUTexture(ui.gpu.device, ui.gpu.offscreen_texture)
 	}
-	if gpu.pipeline != nil {
-		SDL.ReleaseGPUGraphicsPipeline(gpu.device, gpu.pipeline)
+	if ui.gpu.pipeline != nil {
+		SDL.ReleaseGPUGraphicsPipeline(ui.gpu.device, ui.gpu.pipeline)
 	}
-	if gpu.present_pipeline != nil {
-		SDL.ReleaseGPUGraphicsPipeline(gpu.device, gpu.present_pipeline)
+	if ui.gpu.present_pipeline != nil {
+		SDL.ReleaseGPUGraphicsPipeline(ui.gpu.device, ui.gpu.present_pipeline)
 	}
-	if gpu.window != nil {
-		SDL.ReleaseWindowFromGPUDevice(gpu.device, gpu.window)
+	if ui.gpu.window != nil {
+		SDL.ReleaseWindowFromGPUDevice(ui.gpu.device, ui.gpu.window)
 	}
-	SDL.DestroyGPUDevice(gpu.device)
+	SDL.DestroyGPUDevice(ui.gpu.device)
 
-	window := gpu.window
-	gpu = {}
-	gpu.window = window
+	window := ui.gpu.window
+	ui.gpu = {}
+	ui.gpu.window = window
 
-	atlas.sampler = nil
-	atlas.transfer = nil
+	ui.atlas.sampler = nil
+	ui.atlas.transfer = nil
 	for page in 0 ..< ATLAS_PAGE_CAPACITY {
-		atlas.pages[page].texture = nil
+		ui.atlas.pages[page].texture = nil
 	}
 }
 
-gpu_shutdown :: proc(using ui: ^Renderer) {
+gpu_shutdown :: proc(ui: ^Renderer) {
 	gpu_release_device(ui, true)
 	for page in 0 ..< ATLAS_PAGE_CAPACITY {
-		if len(atlas.pages[page].pixels) > 0 {
-			_ = mem.free_bytes(atlas.pages[page].pixels, ui.allocator)
+		if len(ui.atlas.pages[page].pixels) > 0 {
+			_ = mem.free_bytes(ui.atlas.pages[page].pixels, ui.allocator)
 		}
 	}
-	gpu = {}
-	atlas = {}
-	image_pool = {}
+	ui.gpu = {}
+	ui.atlas = {}
+	ui.image_pool = {}
 }
 
-gpu_create_pipeline :: proc(using ui: ^Renderer) -> bool {
-	vertex_shader := SDL.CreateGPUShader(gpu.device, {
+gpu_create_pipeline :: proc(ui: ^Renderer) -> bool {
+	vertex_shader := SDL.CreateGPUShader(ui.gpu.device, {
 		code_size           = uint(len(quad_vertex_spirv)),
 		code                = raw_data(quad_vertex_spirv),
 		entrypoint          = "main",
@@ -439,9 +438,9 @@ gpu_create_pipeline :: proc(using ui: ^Renderer) -> bool {
 		)
 		return false
 	}
-	defer SDL.ReleaseGPUShader(gpu.device, vertex_shader)
+	defer SDL.ReleaseGPUShader(ui.gpu.device, vertex_shader)
 
-	fragment_shader := SDL.CreateGPUShader(gpu.device, {
+	fragment_shader := SDL.CreateGPUShader(ui.gpu.device, {
 		code_size    = uint(len(quad_fragment_spirv)),
 		code         = raw_data(quad_fragment_spirv),
 		entrypoint   = "main",
@@ -458,7 +457,7 @@ gpu_create_pipeline :: proc(using ui: ^Renderer) -> bool {
 		)
 		return false
 	}
-	defer SDL.ReleaseGPUShader(gpu.device, fragment_shader)
+	defer SDL.ReleaseGPUShader(ui.gpu.device, fragment_shader)
 
 	instance_buffer_description := SDL.GPUVertexBufferDescription{
 		slot               = GPU_INSTANCE_BUFFER_SLOT,
@@ -496,7 +495,7 @@ gpu_create_pipeline :: proc(using ui: ^Renderer) -> bool {
 		blend_state = blend_state,
 	}
 
-	gpu.pipeline = SDL.CreateGPUGraphicsPipeline(gpu.device, {
+	ui.gpu.pipeline = SDL.CreateGPUGraphicsPipeline(ui.gpu.device, {
 		vertex_shader   = vertex_shader,
 		fragment_shader = fragment_shader,
 		vertex_input_state = {
@@ -519,7 +518,7 @@ gpu_create_pipeline :: proc(using ui: ^Renderer) -> bool {
 			num_color_targets         = 1,
 		},
 	})
-	if gpu.pipeline == nil {
+	if ui.gpu.pipeline == nil {
 		log_error(
 			"SDL_GPU: failed to create the graphics pipeline",
 			sdl_error(),
@@ -530,8 +529,8 @@ gpu_create_pipeline :: proc(using ui: ^Renderer) -> bool {
 	return true
 }
 
-gpu_create_present_pipeline :: proc(using ui: ^Renderer) -> bool {
-	vertex_shader := SDL.CreateGPUShader(gpu.device, {
+gpu_create_present_pipeline :: proc(ui: ^Renderer) -> bool {
+	vertex_shader := SDL.CreateGPUShader(ui.gpu.device, {
 		code_size  = uint(len(present_vertex_spirv)),
 		code       = raw_data(present_vertex_spirv),
 		entrypoint = "main",
@@ -546,9 +545,9 @@ gpu_create_present_pipeline :: proc(using ui: ^Renderer) -> bool {
 		)
 		return false
 	}
-	defer SDL.ReleaseGPUShader(gpu.device, vertex_shader)
+	defer SDL.ReleaseGPUShader(ui.gpu.device, vertex_shader)
 
-	fragment_shader := SDL.CreateGPUShader(gpu.device, {
+	fragment_shader := SDL.CreateGPUShader(ui.gpu.device, {
 		code_size    = uint(len(present_fragment_spirv)),
 		code         = raw_data(present_fragment_spirv),
 		entrypoint   = "main",
@@ -564,9 +563,9 @@ gpu_create_present_pipeline :: proc(using ui: ^Renderer) -> bool {
 		)
 		return false
 	}
-	defer SDL.ReleaseGPUShader(gpu.device, fragment_shader)
+	defer SDL.ReleaseGPUShader(ui.gpu.device, fragment_shader)
 
-	gpu.present_sampler = SDL.CreateGPUSampler(gpu.device, {
+	ui.gpu.present_sampler = SDL.CreateGPUSampler(ui.gpu.device, {
 		min_filter     = .NEAREST,
 		mag_filter     = .NEAREST,
 		mipmap_mode    = .NEAREST,
@@ -577,7 +576,7 @@ gpu_create_present_pipeline :: proc(using ui: ^Renderer) -> bool {
 		min_lod        = 0,
 		max_lod        = 0,
 	})
-	if gpu.present_sampler == nil {
+	if ui.gpu.present_sampler == nil {
 		log_error(
 			"SDL_GPU: failed to create the present sampler",
 			sdl_error(),
@@ -587,11 +586,11 @@ gpu_create_present_pipeline :: proc(using ui: ^Renderer) -> bool {
 	}
 
 	color_target := SDL.GPUColorTargetDescription{
-		format      = gpu.swapchain_format,
+		format      = ui.gpu.swapchain_format,
 		blend_state = {}, 
 	}
 
-	gpu.present_pipeline = SDL.CreateGPUGraphicsPipeline(gpu.device, {
+	ui.gpu.present_pipeline = SDL.CreateGPUGraphicsPipeline(ui.gpu.device, {
 		vertex_shader   = vertex_shader,
 		fragment_shader = fragment_shader,
 		primitive_type  = .TRIANGLELIST,
@@ -607,7 +606,7 @@ gpu_create_present_pipeline :: proc(using ui: ^Renderer) -> bool {
 			num_color_targets         = 1,
 		},
 	})
-	if gpu.present_pipeline == nil {
+	if ui.gpu.present_pipeline == nil {
 		log_error(
 			"SDL_GPU: failed to create the present pipeline",
 			sdl_error(),
@@ -631,12 +630,12 @@ gpu_instance_attribute :: proc(
 	}
 }
 
-gpu_create_buffers :: proc(using ui: ^Renderer) -> bool {
-	gpu.vertex_buffer = SDL.CreateGPUBuffer(gpu.device, {
+gpu_create_buffers :: proc(ui: ^Renderer) -> bool {
+	ui.gpu.vertex_buffer = SDL.CreateGPUBuffer(ui.gpu.device, {
 		usage = {.VERTEX},
 		size  = QUAD_VERTEX_BUFFER_BYTES,
 	})
-	if gpu.vertex_buffer == nil {
+	if ui.gpu.vertex_buffer == nil {
 		log_error(
 			"SDL_GPU: failed to create the instance vertex buffer",
 			sdl_error(),
@@ -645,11 +644,11 @@ gpu_create_buffers :: proc(using ui: ^Renderer) -> bool {
 		return false
 	}
 
-	gpu.transfer_buffer = SDL.CreateGPUTransferBuffer(gpu.device, {
+	ui.gpu.transfer_buffer = SDL.CreateGPUTransferBuffer(ui.gpu.device, {
 		usage = .UPLOAD,
 		size  = QUAD_VERTEX_BUFFER_BYTES,
 	})
-	if gpu.transfer_buffer == nil {
+	if ui.gpu.transfer_buffer == nil {
 		log_error(
 			"SDL_GPU: failed to create the instance upload buffer",
 			sdl_error(),
@@ -661,7 +660,7 @@ gpu_create_buffers :: proc(using ui: ^Renderer) -> bool {
 }
 
 gpu_render :: proc(
-	using ui: ^Renderer,
+	ui: ^Renderer,
 	render_commands: ^Paint_Frame,
 	clear_color: SDL.FColor,
 	scale: f32,
@@ -669,13 +668,13 @@ gpu_render :: proc(
 ) {
 	assert(scale > 0, "gpu_render: scale must be positive")
 
-	if gpu.device_lost {
-		if SDL.GetTicks() < gpu_recovery_not_before {
+	if ui.gpu.device_lost {
+		if SDL.GetTicks() < ui.gpu_recovery_not_before {
 			SDL.Delay(GPU_RECOVERY_IDLE_MS)
 			return
 		}
 		if !gpu_recover_device(ui) {
-			gpu_recovery_not_before = SDL.GetTicks() + GPU_RECOVERY_RETRY_MS
+			ui.gpu_recovery_not_before = SDL.GetTicks() + GPU_RECOVERY_RETRY_MS
 			log_warning(
 				"SDL_GPU: the device could not be rebuilt",
 				"nothing is drawn until a rebuild succeeds",
@@ -685,11 +684,11 @@ gpu_render :: proc(
 			return
 		}
 	}
-	assert(gpu.device != nil, "gpu_render: gpu_init must succeed first")
+	assert(ui.gpu.device != nil, "gpu_render: gpu_init must succeed first")
 
-	atlas.frame += 1
+	ui.atlas.frame += 1
 
-	command_buffer := SDL.AcquireGPUCommandBuffer(gpu.device)
+	command_buffer := SDL.AcquireGPUCommandBuffer(ui.gpu.device)
 	if command_buffer == nil {
 		gpu_mark_device_lost(ui,
 			"SDL_GPU: failed to acquire a command buffer",
@@ -702,14 +701,14 @@ gpu_render :: proc(
 	width, height : u32
 	if !SDL.AcquireGPUSwapchainTexture(
 		command_buffer,
-		gpu.window,
+		ui.gpu.window,
 		&swapchain_texture,
 		&width,
 		&height,
 	) {
 		_ = SDL.SubmitGPUCommandBuffer(command_buffer)
 
-		if .MINIMIZED in SDL.GetWindowFlags(gpu.window) {
+		if .MINIMIZED in SDL.GetWindowFlags(ui.gpu.window) {
 			return
 		}
 		gpu_mark_device_lost(ui,
@@ -724,7 +723,7 @@ gpu_render :: proc(
 		return
 	}
 
-	gpu.batch_count = 0
+	ui.gpu.batch_count = 0
 	gpu_begin_batch(ui, 0)
 	viewport := ClipRect{left = 0, top = 0, right = f32(width), bottom = f32(height)}
 	instance_count := gpu_collect_instances(ui, render_commands, viewport, scale, fonts)
@@ -744,7 +743,7 @@ gpu_render :: proc(
 }
 
 gpu_render_target :: proc(
-	using ui: ^Renderer,
+	ui: ^Renderer,
 	command_buffer: ^SDL.GPUCommandBuffer,
 	swapchain_texture: ^SDL.GPUTexture,
 	width, height: u32,
@@ -772,14 +771,14 @@ gpu_render_target :: proc(
 			&viewport_size,
 			u32(size_of(viewport_size)),
 		)
-		SDL.PushGPUFragmentUniformData(command_buffer, 0, &gpu_clips, u32(size_of(gpu_clips)))
+		SDL.PushGPUFragmentUniformData(command_buffer, 0, &ui.gpu_clips, u32(size_of(ui.gpu_clips)))
 	}
 
 	gpu_draw_scene(ui, command_buffer, instance_count, clear_color)
 	gpu_present_scene(ui, command_buffer, swapchain_texture)
 }
 
-gpu_upload_frame :: proc(using ui: ^Renderer, command_buffer: ^SDL.GPUCommandBuffer,
+gpu_upload_frame :: proc(ui: ^Renderer, command_buffer: ^SDL.GPUCommandBuffer,
 	instance_count: int) {
 	if instance_count == 0 && !atlas_has_pending_upload(ui) {
 		return
@@ -792,15 +791,15 @@ gpu_upload_frame :: proc(using ui: ^Renderer, command_buffer: ^SDL.GPUCommandBuf
 
 		size := u32(instance_count * QUAD_INSTANCE_BYTES)
 
-		mapped := SDL.MapGPUTransferBuffer(gpu.device, gpu.transfer_buffer, true)
+		mapped := SDL.MapGPUTransferBuffer(ui.gpu.device, ui.gpu.transfer_buffer, true)
 		assert(mapped != nil, "gpu_upload_frame: failed to map transfer buffer")
-		mem.copy(mapped, raw_data(gpu.instances[:]), int(size))
-		SDL.UnmapGPUTransferBuffer(gpu.device, gpu.transfer_buffer)
+		mem.copy(mapped, raw_data(ui.gpu.instances[:]), int(size))
+		SDL.UnmapGPUTransferBuffer(ui.gpu.device, ui.gpu.transfer_buffer)
 
 		SDL.UploadToGPUBuffer(
 			copy_pass,
-			{transfer_buffer = gpu.transfer_buffer, offset = 0},
-			{buffer = gpu.vertex_buffer, offset = 0, size = size},
+			{transfer_buffer = ui.gpu.transfer_buffer, offset = 0},
+			{buffer = ui.gpu.vertex_buffer, offset = 0, size = size},
 			true,
 		)
 	}
@@ -808,14 +807,14 @@ gpu_upload_frame :: proc(using ui: ^Renderer, command_buffer: ^SDL.GPUCommandBuf
 }
 
 gpu_draw_scene :: proc(
-	using ui: ^Renderer,
+	ui: ^Renderer,
 	command_buffer: ^SDL.GPUCommandBuffer,
 	instance_count: int,
 	clear_color: SDL.FColor,
 ) {
-	assert(gpu.offscreen_texture != nil, "gpu_draw_scene: no offscreen target")
+	assert(ui.gpu.offscreen_texture != nil, "gpu_draw_scene: no offscreen target")
 	color_target := SDL.GPUColorTargetInfo{
-		texture     = gpu.offscreen_texture,
+		texture     = ui.gpu.offscreen_texture,
 		clear_color = fcolor_to_linear(clear_color),
 		load_op     = .CLEAR,
 		store_op    = .STORE,
@@ -826,20 +825,20 @@ gpu_draw_scene :: proc(
 	assert(render_pass != nil, "gpu_draw_scene: BeginGPURenderPass returned nil")
 
 	if instance_count > 0 {
-		SDL.BindGPUGraphicsPipeline(render_pass, gpu.pipeline)
-		for index in 0 ..< gpu.batch_count {
-			gpu_draw_batch(ui, render_pass, &gpu.batches[index])
+		SDL.BindGPUGraphicsPipeline(render_pass, ui.gpu.pipeline)
+		for index in 0 ..< ui.gpu.batch_count {
+			gpu_draw_batch(ui, render_pass, &ui.gpu.batches[index])
 		}
 	}
 	SDL.EndGPURenderPass(render_pass)
 }
 
 gpu_present_scene :: proc(
-	using ui: ^Renderer,
+	ui: ^Renderer,
 	command_buffer: ^SDL.GPUCommandBuffer,
 	swapchain_texture: ^SDL.GPUTexture,
 ) {
-	assert(gpu.offscreen_texture != nil, "gpu_present_scene: no offscreen texture")
+	assert(ui.gpu.offscreen_texture != nil, "gpu_present_scene: no offscreen texture")
 	color_target := SDL.GPUColorTargetInfo{
 		texture     = swapchain_texture,
 		clear_color = {0, 0, 0, 1},
@@ -850,32 +849,32 @@ gpu_present_scene :: proc(
 	render_pass := SDL.BeginGPURenderPass(command_buffer, &color_target, 1, nil)
 	assert(render_pass != nil, "gpu_present_scene: BeginGPURenderPass returned nil")
 
-	SDL.BindGPUGraphicsPipeline(render_pass, gpu.present_pipeline)
+	SDL.BindGPUGraphicsPipeline(render_pass, ui.gpu.present_pipeline)
 	binding := SDL.GPUTextureSamplerBinding{
-		texture = gpu.offscreen_texture,
-		sampler = gpu.present_sampler,
+		texture = ui.gpu.offscreen_texture,
+		sampler = ui.gpu.present_sampler,
 	}
 	SDL.BindGPUFragmentSamplers(render_pass, 0, &binding, 1)
 	SDL.DrawGPUPrimitives(render_pass, PRESENT_VERTEX_COUNT, 1, 0, 0)
 	SDL.EndGPURenderPass(render_pass)
 }
 
-gpu_ensure_offscreen :: proc(using ui: ^Renderer, width, height: u32) -> bool {
+gpu_ensure_offscreen :: proc(ui: ^Renderer, width, height: u32) -> bool {
 	assert(width > 0, "gpu_ensure_offscreen: width must be positive")
 	assert(height > 0, "gpu_ensure_offscreen: height must be positive")
-	if gpu.offscreen_texture != nil && gpu.offscreen_width == width &&
-	   gpu.offscreen_height == height {
+	if ui.gpu.offscreen_texture != nil && ui.gpu.offscreen_width == width &&
+	   ui.gpu.offscreen_height == height {
 		return true
 	}
 
-	if gpu.offscreen_texture != nil {
-		SDL.ReleaseGPUTexture(gpu.device, gpu.offscreen_texture)
-		gpu.offscreen_texture = nil
+	if ui.gpu.offscreen_texture != nil {
+		SDL.ReleaseGPUTexture(ui.gpu.device, ui.gpu.offscreen_texture)
+		ui.gpu.offscreen_texture = nil
 	}
-	gpu.offscreen_width = 0
-	gpu.offscreen_height = 0
+	ui.gpu.offscreen_width = 0
+	ui.gpu.offscreen_height = 0
 
-	texture := SDL.CreateGPUTexture(gpu.device, {
+	texture := SDL.CreateGPUTexture(ui.gpu.device, {
 		type                 = .D2,
 		format               = SCENE_COLOR_FORMAT,
 		usage                = {.COLOR_TARGET, .SAMPLER},
@@ -893,31 +892,31 @@ gpu_ensure_offscreen :: proc(using ui: ^Renderer, width, height: u32) -> bool {
 		)
 		return false
 	}
-	gpu.offscreen_texture = texture
-	gpu.offscreen_width = width
-	gpu.offscreen_height = height
+	ui.gpu.offscreen_texture = texture
+	ui.gpu.offscreen_width = width
+	ui.gpu.offscreen_height = height
 	return true
 }
 
-gpu_mark_device_lost :: proc(using ui: ^Renderer, operation: string, help: string) {
+gpu_mark_device_lost :: proc(ui: ^Renderer, operation: string, help: string) {
 	assert(len(operation) > 0, "gpu_mark_device_lost: operation must not be empty")
-	gpu.device_lost = true
+	ui.gpu.device_lost = true
 	cause := sdl_error()
-	if .Device_Lost in warnings {
+	if .Device_Lost in ui.warnings {
 		return
 	}
-	warnings += {.Device_Lost}
+	ui.warnings += {.Device_Lost}
 	log_error(operation, cause, help)
 }
 
-gpu_draw_batch :: proc(using ui: ^Renderer, render_pass: ^SDL.GPURenderPass, batch: ^GpuBatch) {
+gpu_draw_batch :: proc(ui: ^Renderer, render_pass: ^SDL.GPURenderPass, batch: ^GpuBatch) {
 	assert(batch.instance_count > 0, "gpu_draw_batch: empty batch")
 
 	assert(batch.texture_count <= SAMPLER_SLOT_CAPACITY, "gpu_draw_batch: too many textures")
 	assert(batch.first_instance + batch.instance_count <= QUAD_INSTANCE_CAPACITY)
 
 	vertex_binding := SDL.GPUBufferBinding{
-		buffer = gpu.vertex_buffer,
+		buffer = ui.gpu.vertex_buffer,
 		offset = batch.first_instance * QUAD_INSTANCE_BYTES,
 	}
 	SDL.BindGPUVertexBuffers(render_pass, GPU_INSTANCE_BUFFER_SLOT, &vertex_binding, 1)
@@ -925,8 +924,8 @@ gpu_draw_batch :: proc(using ui: ^Renderer, render_pass: ^SDL.GPURenderPass, bat
 	sampler_bindings: [SAMPLER_SLOT_CAPACITY]SDL.GPUTextureSamplerBinding
 	for slot in 0 ..< SAMPLER_SLOT_CAPACITY {
 		sampler_bindings[slot] = {
-			texture = gpu.fallback_texture,
-			sampler = atlas.sampler,
+			texture = ui.gpu.fallback_texture,
+			sampler = ui.atlas.sampler,
 		}
 	}
 	for slot in 0 ..< batch.texture_count {
@@ -1035,39 +1034,39 @@ gpu_collect_primitive :: proc(
     }
 }
 
-gpu_append_instance :: proc(using ui: ^Renderer, instance: QuadInstance, instance_count: ^int) -> bool {
+gpu_append_instance :: proc(ui: ^Renderer, instance: QuadInstance, instance_count: ^int) -> bool {
 	if instance_count^ == QUAD_INSTANCE_CAPACITY {
-		gpu.instance_overflow = true
+		ui.gpu.instance_overflow = true
 		gpu_report_overflow(ui)
 		return false
 	}
-	assert(gpu.batch_count > 0, "gpu_append_instance: no active batch")
-	batch := &gpu.batches[gpu.batch_count - 1]
+	assert(ui.gpu.batch_count > 0, "gpu_append_instance: no active batch")
+	batch := &ui.gpu.batches[ui.gpu.batch_count - 1]
 	assert(batch.first_instance + batch.instance_count == u32(instance_count^))
-	gpu.instances[instance_count^] = instance
-	gpu.instances[instance_count^].rounded_clip = gpu_clip_active
+	ui.gpu.instances[instance_count^] = instance
+	ui.gpu.instances[instance_count^].rounded_clip = ui.gpu_clip_active
 	batch.instance_count += 1
 	instance_count^ += 1
 	return true
 }
 
-gpu_append_text :: proc(using ui: ^Renderer, command: ^Paint_Command,
+gpu_append_text :: proc(ui: ^Renderer, command: ^Paint_Command,
 	data: Paint_Text, clip: ClipRect, scale: f32, instance_count: ^int, fonts: ^Fonts) {
 	for placed in data.run.glyphs {
 		key := placed.key
 		index := atlas_lookup_glyph(ui, key.font, key.index, key.pixel_size)
 		if index < 0 { index = atlas_add_glyph(ui, fonts, key) }
 		if index < 0 { return }
-		glyph := atlas.glyphs[index]
+		glyph := ui.atlas.glyphs[index]
 		if instance_count^ == QUAD_INSTANCE_CAPACITY {
-			gpu.instance_overflow = true
+			ui.gpu.instance_overflow = true
 			gpu_report_overflow(ui)
 			return
 		}
-		page := &atlas.pages[glyph.page]
-		if gpu.device != nil && !atlas_page_ensure_texture(ui, glyph.page) { return }
-		if gpu.device == nil { continue }
-		slot := gpu_sampler_slot(ui, page.texture, atlas.sampler, u32(instance_count^))
+		page := &ui.atlas.pages[glyph.page]
+		if ui.gpu.device != nil && !atlas_page_ensure_texture(ui, glyph.page) { return }
+		if ui.gpu.device == nil { continue }
+		slot := gpu_sampler_slot(ui, page.texture, ui.atlas.sampler, u32(instance_count^))
 		bounds := placed.bounds
 		bounds.x += command.bounds.x
 		bounds.y += command.bounds.y
@@ -1087,7 +1086,7 @@ gpu_append_text :: proc(using ui: ^Renderer, command: ^Paint_Command,
 }
 
 quad_instance_from_shadow :: proc(
-	using ui: ^Renderer,
+	ui: ^Renderer,
 	element: SDL.FRect,
 	corner_radius: [4]f32,
 	shadow: Paint_Shadow,
@@ -1136,7 +1135,7 @@ quad_instance_from_shadow :: proc(
 }
 
 quad_instance_from_gradient :: proc(
-	using ui: ^Renderer,
+	ui: ^Renderer,
 	element: SDL.FRect,
 	corner_radius: [4]f32,
 	gradient: Paint_Gradient,
@@ -1161,7 +1160,7 @@ quad_instance_from_gradient :: proc(
 }
 
 quad_instance_from_ring :: proc(
-	using ui: ^Renderer,
+	ui: ^Renderer,
 	element: SDL.FRect,
 	corner_radius: [4]f32,
 	border: Paint_Border,
@@ -1203,7 +1202,7 @@ quad_instance_from_ring :: proc(
 }
 
 quad_instance_from_inset_shadow :: proc(
-	using ui: ^Renderer,
+	ui: ^Renderer,
 	element: SDL.FRect,
 	corner_radius: [4]f32,
 	shadow: Paint_Shadow,
@@ -1288,11 +1287,11 @@ fcolor_to_linear :: proc(color: SDL.FColor) -> SDL.FColor {
 	}
 }
 
-gpu_report_overflow :: proc(using ui: ^Renderer) {
-	if .Instance_Overflow in warnings {
+gpu_report_overflow :: proc(ui: ^Renderer) {
+	if .Instance_Overflow in ui.warnings {
 		return
 	}
-	warnings += {.Instance_Overflow}
+	ui.warnings += {.Instance_Overflow}
 	log_warning(
 		"SDL_GPU: the frame needs more instances than QUAD_INSTANCE_CAPACITY allows",
 		"the frame is rejected to avoid drawing partial UI",
@@ -1300,11 +1299,11 @@ gpu_report_overflow :: proc(using ui: ^Renderer) {
 	)
 }
 
-gpu_report_atlas_full :: proc(using ui: ^Renderer) {
-	if .Atlas_Full in warnings {
+gpu_report_atlas_full :: proc(ui: ^Renderer) {
+	if .Atlas_Full in ui.warnings {
 		return
 	}
-	warnings += {.Atlas_Full}
+	ui.warnings += {.Atlas_Full}
 	log_warning(
 		"SDL_GPU: every glyph atlas page is full and none is free to reuse",
 		"later glyphs are not rasterised, so some text is missing",
@@ -1312,8 +1311,8 @@ gpu_report_atlas_full :: proc(using ui: ^Renderer) {
 	)
 }
 
-gpu_create_atlas :: proc(using ui: ^Renderer) -> bool {
-	atlas.sampler = SDL.CreateGPUSampler(gpu.device, {
+gpu_create_atlas :: proc(ui: ^Renderer) -> bool {
+	ui.atlas.sampler = SDL.CreateGPUSampler(ui.gpu.device, {
 		min_filter     = .NEAREST,
 		mag_filter     = .NEAREST,
 		mipmap_mode    = .NEAREST,
@@ -1324,7 +1323,7 @@ gpu_create_atlas :: proc(using ui: ^Renderer) -> bool {
 		min_lod        = 0,
 		max_lod        = 0,
 	})
-	if atlas.sampler == nil {
+	if ui.atlas.sampler == nil {
 		log_error(
 			"SDL_GPU: failed to create the glyph atlas sampler",
 			sdl_error(),
@@ -1335,17 +1334,17 @@ gpu_create_atlas :: proc(using ui: ^Renderer) -> bool {
 
 	// The fixed shader sampler array needs a valid binding even in shape-only batches.
 	// A one-texel placeholder avoids allocating a glyph page before any text is drawn.
-	gpu.fallback_texture = SDL.CreateGPUTexture(gpu.device, {
+	ui.gpu.fallback_texture = SDL.CreateGPUTexture(ui.gpu.device, {
 		type = .D2, format = .R8_UNORM, usage = {.SAMPLER},
 		width = 1, height = 1, layer_count_or_depth = 1,
 		num_levels = 1, sample_count = ._1,
 	})
-	return gpu.fallback_texture != nil
+	return ui.gpu.fallback_texture != nil
 }
 
-atlas_page_ensure_pixels :: proc(using ui: ^Renderer, page_index: u8) -> bool {
+atlas_page_ensure_pixels :: proc(ui: ^Renderer, page_index: u8) -> bool {
 	assert(page_index < u8(ATLAS_PAGE_CAPACITY))
-	page := &atlas.pages[page_index]
+	page := &ui.atlas.pages[page_index]
 	if len(page.pixels) > 0 {
 		return true
 	}
@@ -1366,22 +1365,22 @@ atlas_page_ensure_pixels :: proc(using ui: ^Renderer, page_index: u8) -> bool {
 	return true
 }
 
-atlas_page_ensure_texture :: proc(using ui: ^Renderer, page_index: u8) -> bool {
+atlas_page_ensure_texture :: proc(ui: ^Renderer, page_index: u8) -> bool {
 	assert(page_index < u8(ATLAS_PAGE_CAPACITY))
-	page := &atlas.pages[page_index]
+	page := &ui.atlas.pages[page_index]
 	if page.texture != nil {
 		return true
 	}
-	if gpu.device == nil {
+	if ui.gpu.device == nil {
 		return false
 	}
-	if atlas.transfer == nil {
-		atlas.transfer = SDL.CreateGPUTransferBuffer(gpu.device, {
+	if ui.atlas.transfer == nil {
+		ui.atlas.transfer = SDL.CreateGPUTransferBuffer(ui.gpu.device, {
 			usage = .UPLOAD, size = u32(ATLAS_SIZE * ATLAS_SIZE),
 		})
-		if atlas.transfer == nil { return false }
+		if ui.atlas.transfer == nil { return false }
 	}
-	texture := SDL.CreateGPUTexture(gpu.device, {
+	texture := SDL.CreateGPUTexture(ui.gpu.device, {
 		type                 = .D2,
 		format               = .R8_UNORM,
 		usage                = {.SAMPLER},
@@ -1405,18 +1404,18 @@ atlas_page_ensure_texture :: proc(using ui: ^Renderer, page_index: u8) -> bool {
 	return true
 }
 
-atlas_has_pending_upload :: proc(using ui: ^Renderer) -> bool {
+atlas_has_pending_upload :: proc(ui: ^Renderer) -> bool {
 	for page in 0 ..< ATLAS_PAGE_CAPACITY {
-		if atlas.pages[page].dirty {
+		if ui.atlas.pages[page].dirty {
 			return true
 		}
 	}
 	return false
 }
 
-atlas_upload :: proc(using ui: ^Renderer, copy_pass: ^SDL.GPUCopyPass) {
+atlas_upload :: proc(ui: ^Renderer, copy_pass: ^SDL.GPUCopyPass) {
 	for page_index in 0 ..< ATLAS_PAGE_CAPACITY {
-		page := &atlas.pages[page_index]
+		page := &ui.atlas.pages[page_index]
 		if !page.dirty {
 			continue
 		}
@@ -1434,15 +1433,15 @@ atlas_upload :: proc(using ui: ^Renderer, copy_pass: ^SDL.GPUCopyPass) {
 		height := u32(page.used_height)
 		size := u32(ATLAS_SIZE) * height
 
-		mapped := SDL.MapGPUTransferBuffer(gpu.device, atlas.transfer, true)
+		mapped := SDL.MapGPUTransferBuffer(ui.gpu.device, ui.atlas.transfer, true)
 		assert(mapped != nil, "atlas_upload: failed to map transfer buffer")
 		mem.copy(mapped, raw_data(page.pixels), int(size))
-		SDL.UnmapGPUTransferBuffer(gpu.device, atlas.transfer)
+		SDL.UnmapGPUTransferBuffer(ui.gpu.device, ui.atlas.transfer)
 
 		SDL.UploadToGPUTexture(
 			copy_pass,
 			{
-				transfer_buffer = atlas.transfer,
+				transfer_buffer = ui.atlas.transfer,
 				offset          = 0,
 				pixels_per_row  = u32(ATLAS_SIZE),
 				rows_per_layer  = height,
@@ -1464,26 +1463,26 @@ atlas_glyph_hash :: proc(font: Font, char: u32, pixel_size: u16) -> int {
     return int(h & u64(GLYPH_HASH_CAPACITY - 1))
 }
 
-atlas_index_glyph :: proc(using ui: ^Renderer, index: int) {
-    glyph := &atlas.glyphs[index]
+atlas_index_glyph :: proc(ui: ^Renderer, index: int) {
+    glyph := &ui.atlas.glyphs[index]
     slot := atlas_glyph_hash(glyph.font, glyph.char, glyph.pixel_size)
-    for atlas.glyph_hash[slot] != 0 {
+    for ui.atlas.glyph_hash[slot] != 0 {
         slot = (slot + 1) & (GLYPH_HASH_CAPACITY - 1)
     }
-    atlas.glyph_hash[slot] = index + 1
+    ui.atlas.glyph_hash[slot] = index + 1
 }
 
-atlas_lookup_glyph :: proc(using ui: ^Renderer, font: Font,
+atlas_lookup_glyph :: proc(ui: ^Renderer, font: Font,
 	char: u32, pixel_size: u16) -> int {
     slot := atlas_glyph_hash(font, char, pixel_size)
-    for atlas.glyph_hash[slot] != 0 {
-        i := atlas.glyph_hash[slot] - 1
-        glyph := &atlas.glyphs[i]
+    for ui.atlas.glyph_hash[slot] != 0 {
+        i := ui.atlas.glyph_hash[slot] - 1
+        glyph := &ui.atlas.glyphs[i]
         if glyph.font == font && glyph.char == char && glyph.pixel_size == pixel_size {
-            glyph.last_used_frame = atlas.frame
+            glyph.last_used_frame = ui.atlas.frame
 
             if glyph.width > 0 {
-                atlas.pages[glyph.page].last_used_frame = atlas.frame
+                ui.atlas.pages[glyph.page].last_used_frame = ui.atlas.frame
             }
             return i
         }
@@ -1492,17 +1491,17 @@ atlas_lookup_glyph :: proc(using ui: ^Renderer, font: Font,
     return -1
 }
 
-atlas_commit_glyph :: proc(using ui: ^Renderer, glyph: Glyph) -> int {
-	assert(atlas.glyph_count < GLYPH_CAPACITY, "atlas_commit_glyph: capacity exceeded")
-	index := atlas.glyph_count
-	atlas.glyphs[index] = glyph
-	atlas.glyphs[index].last_used_frame = atlas.frame
+atlas_commit_glyph :: proc(ui: ^Renderer, glyph: Glyph) -> int {
+	assert(ui.atlas.glyph_count < GLYPH_CAPACITY, "atlas_commit_glyph: capacity exceeded")
+	index := ui.atlas.glyph_count
+	ui.atlas.glyphs[index] = glyph
+	ui.atlas.glyphs[index].last_used_frame = ui.atlas.frame
 	if glyph.width > 0 {
-		atlas.pages[glyph.page].glyph_count += 1
+		ui.atlas.pages[glyph.page].glyph_count += 1
 
-		atlas.pages[glyph.page].last_used_frame = atlas.frame
+		ui.atlas.pages[glyph.page].last_used_frame = ui.atlas.frame
 	}
-	atlas.glyph_count += 1
+	ui.atlas.glyph_count += 1
 	atlas_index_glyph(ui, index)
 	return index
 }
@@ -1521,18 +1520,18 @@ atlas_page_fits :: proc(page: ^AtlasPage, width: int, height: int) -> bool {
 	return y + height + ATLAS_GAP_PX <= ATLAS_SIZE
 }
 
-atlas_select_page :: proc(using ui: ^Renderer, width: int, height: int) -> (^AtlasPage, u8) {
+atlas_select_page :: proc(ui: ^Renderer, width: int, height: int) -> (^AtlasPage, u8) {
 	assert(width > 0, "atlas_select_page: width must be positive")
 	assert(height > 0, "atlas_select_page: height must be positive")
 
 	for attempt in 0 ..= ATLAS_PAGE_CAPACITY {
 		for index in 0 ..< ATLAS_PAGE_CAPACITY {
-			page := &atlas.pages[index]
+			page := &ui.atlas.pages[index]
 			if atlas_page_fits(page, width, height) {
 				if !atlas_page_ensure_pixels(ui, u8(index)) {
 					return nil, 0
 				}
-				if gpu.device != nil && !atlas_page_ensure_texture(ui, u8(index)) {
+				if ui.gpu.device != nil && !atlas_page_ensure_texture(ui, u8(index)) {
 					return nil, 0
 				}
 				return page, u8(index)
@@ -1545,14 +1544,14 @@ atlas_select_page :: proc(using ui: ^Renderer, width: int, height: int) -> (^Atl
 	return nil, 0
 }
 
-atlas_evict_page :: proc(using ui: ^Renderer) -> bool {
+atlas_evict_page :: proc(ui: ^Renderer) -> bool {
 	oldest := -1
 	for index in 0 ..< ATLAS_PAGE_CAPACITY {
-		page := &atlas.pages[index]
-		if page.glyph_count == 0 || page.last_used_frame == atlas.frame {
+		page := &ui.atlas.pages[index]
+		if page.glyph_count == 0 || page.last_used_frame == ui.atlas.frame {
 			continue
 		}
-		if oldest < 0 || page.last_used_frame < atlas.pages[oldest].last_used_frame {
+		if oldest < 0 || page.last_used_frame < ui.atlas.pages[oldest].last_used_frame {
 			oldest = index
 		}
 	}
@@ -1561,7 +1560,7 @@ atlas_evict_page :: proc(using ui: ^Renderer) -> bool {
 	}
 
 	released := atlas_remove_page_glyphs(ui, u8(oldest))
-	page := &atlas.pages[oldest]
+	page := &ui.atlas.pages[oldest]
 
 	if len(page.pixels) > 0 {
 		mem.zero(raw_data(page.pixels), len(page.pixels))
@@ -1578,22 +1577,22 @@ atlas_evict_page :: proc(using ui: ^Renderer) -> bool {
 	return true
 }
 
-atlas_remove_page_glyphs :: proc(using ui: ^Renderer, page_index: u8) -> int {
+atlas_remove_page_glyphs :: proc(ui: ^Renderer, page_index: u8) -> int {
 	assert(page_index < u8(ATLAS_PAGE_CAPACITY), "atlas_remove_page_glyphs: no such page")
 	removed := 0
 	write := 0
-	for read in 0 ..< atlas.glyph_count {
-		glyph := atlas.glyphs[read]
+	for read in 0 ..< ui.atlas.glyph_count {
+		glyph := ui.atlas.glyphs[read]
 		if glyph.width > 0 && glyph.page == page_index {
 			removed += 1
 			continue
 		}
-		atlas.glyphs[write] = glyph
+		ui.atlas.glyphs[write] = glyph
 		write += 1
 	}
-	atlas.glyph_count = write
-	atlas.glyph_hash = {}
-	for i in 0 ..< atlas.glyph_count {
+	ui.atlas.glyph_count = write
+	ui.atlas.glyph_hash = {}
+	for i in 0 ..< ui.atlas.glyph_count {
 	    atlas_index_glyph(ui, i)
 	}
 	return removed
@@ -1620,9 +1619,9 @@ atlas_reserve_rect :: proc(page: ^AtlasPage, width: int, height: int) -> (x: int
 	return x, y
 }
 
-atlas_add_glyph :: proc(using ui: ^Renderer, fonts: ^Fonts, key: Glyph_Key) -> int {
+atlas_add_glyph :: proc(ui: ^Renderer, fonts: ^Fonts, key: Glyph_Key) -> int {
 	if fonts == nil { return -1 }
-	for atlas.glyph_count == GLYPH_CAPACITY {
+	for ui.atlas.glyph_count == GLYPH_CAPACITY {
 		if atlas_evict_page(ui) { continue }
 		gpu_report_atlas_full(ui)
 		return -1
@@ -1645,8 +1644,8 @@ atlas_add_glyph :: proc(using ui: ^Renderer, fonts: ^Fonts, key: Glyph_Key) -> i
 	})
 }
 
-gpu_create_image_sampler :: proc(using ui: ^Renderer) -> bool {
-	gpu.image_sampler = SDL.CreateGPUSampler(gpu.device, {
+gpu_create_image_sampler :: proc(ui: ^Renderer) -> bool {
+	ui.gpu.image_sampler = SDL.CreateGPUSampler(ui.gpu.device, {
 		min_filter     = .LINEAR,
 		mag_filter     = .LINEAR,
 		mipmap_mode    = .LINEAR,
@@ -1658,7 +1657,7 @@ gpu_create_image_sampler :: proc(using ui: ^Renderer) -> bool {
 
 		max_lod        = 1000,
 	})
-	if gpu.image_sampler == nil {
+	if ui.gpu.image_sampler == nil {
 		log_error(
 			"SDL_GPU: failed to create the image sampler",
 			sdl_error(),
@@ -1669,10 +1668,10 @@ gpu_create_image_sampler :: proc(using ui: ^Renderer) -> bool {
 	return true
 }
 
-gpu_image_entry :: proc(using ui: ^Renderer, image: rawptr) -> ^GpuImage {
+gpu_image_entry :: proc(ui: ^Renderer, image: rawptr) -> ^GpuImage {
 	if image == nil { return nil }
 	for i in 0 ..< IMAGE_CAPACITY {
-		if image_pool[i].handle == image { return &image_pool[i] }
+		if ui.image_pool[i].handle == image { return &ui.image_pool[i] }
 	}
 	return nil
 }
@@ -1705,7 +1704,7 @@ gpu_mip_level_count :: proc(width: u32, height: u32) -> u32 {
 }
 
 gpu_downsample_level :: proc(
-	using ui: ^Renderer,
+	ui: ^Renderer,
 	source: [^]u8,
 	source_width: u32,
 	source_height: u32,
@@ -1736,14 +1735,14 @@ gpu_downsample_level :: proc(
 			alpha_sum := u32(0)
 			for texel in texels {
 				for channel in 0 ..< IMAGE_ALPHA_CHANNEL {
-					linear_sum[channel] += u32(srgb_byte_to_linear[texel[channel]])
+					linear_sum[channel] += u32(ui.srgb_byte_to_linear[texel[channel]])
 				}
 				alpha_sum += u32(texel[IMAGE_ALPHA_CHANNEL])
 			}
 
 			target := destination[(y * width + x) * IMAGE_BYTES_PER_PIXEL:]
 			for channel in 0 ..< IMAGE_ALPHA_CHANNEL {
-				target[channel] = linear_to_srgb_byte[linear_sum[channel] / u32(len(texels))]
+				target[channel] = ui.linear_to_srgb_byte[linear_sum[channel] / u32(len(texels))]
 			}
 			target[IMAGE_ALPHA_CHANNEL] = u8(alpha_sum / u32(len(texels)))
 		}
@@ -1751,7 +1750,7 @@ gpu_downsample_level :: proc(
 	return width, height
 }
 
-gpu_upload_image :: proc(using ui: ^Renderer, image: Image_Pixels,
+gpu_upload_image :: proc(ui: ^Renderer, image: Image_Pixels,
 	texture: ^SDL.GPUTexture) -> bool {
 	assert(image.pixels != nil, "gpu_upload_image: pixels must not be nil")
 	assert(texture != nil, "gpu_upload_image: texture must not be nil")
@@ -1769,7 +1768,7 @@ gpu_upload_image :: proc(using ui: ^Renderer, image: Image_Pixels,
 		level_height = max(level_height / 2, 1)
 	}
 
-	transfer := SDL.CreateGPUTransferBuffer(gpu.device, {usage = .UPLOAD, size = size})
+	transfer := SDL.CreateGPUTransferBuffer(ui.gpu.device, {usage = .UPLOAD, size = size})
 	if transfer == nil {
 		log_error(
 			"SDL_GPU: failed to create the image upload buffer",
@@ -1778,9 +1777,9 @@ gpu_upload_image :: proc(using ui: ^Renderer, image: Image_Pixels,
 		)
 		return false
 	}
-	defer SDL.ReleaseGPUTransferBuffer(gpu.device, transfer)
+	defer SDL.ReleaseGPUTransferBuffer(ui.gpu.device, transfer)
 
-	mapped := SDL.MapGPUTransferBuffer(gpu.device, transfer, true)
+	mapped := SDL.MapGPUTransferBuffer(ui.gpu.device, transfer, true)
 	if mapped == nil {
 		log_error(
 			"SDL_GPU: failed to map the image upload buffer",
@@ -1791,7 +1790,7 @@ gpu_upload_image :: proc(using ui: ^Renderer, image: Image_Pixels,
 	}
 
 	if !gpu_copy_pixel_rows(image, cast([^]u8)mapped) {
-		SDL.UnmapGPUTransferBuffer(gpu.device, transfer)
+		SDL.UnmapGPUTransferBuffer(ui.gpu.device, transfer)
 		return false
 	}
 
@@ -1813,12 +1812,12 @@ gpu_upload_image :: proc(using ui: ^Renderer, image: Image_Pixels,
 		destination_offset += next_width * next_height * IMAGE_BYTES_PER_PIXEL
 	}
 
-	SDL.UnmapGPUTransferBuffer(gpu.device, transfer)
+	SDL.UnmapGPUTransferBuffer(ui.gpu.device, transfer)
 	return gpu_submit_image_copy(ui, transfer, texture, width, height, level_count)
 }
 
 gpu_submit_image_copy :: proc(
-	using ui: ^Renderer,
+	ui: ^Renderer,
 	transfer: ^SDL.GPUTransferBuffer,
 	texture: ^SDL.GPUTexture,
 	width: u32,
@@ -1829,7 +1828,7 @@ gpu_submit_image_copy :: proc(
 	assert(texture != nil, "gpu_submit_image_copy: texture must not be nil")
 	assert(level_count > 0, "gpu_submit_image_copy: a texture has at least one level")
 
-	command_buffer := SDL.AcquireGPUCommandBuffer(gpu.device)
+	command_buffer := SDL.AcquireGPUCommandBuffer(ui.gpu.device)
 	if command_buffer == nil {
 		log_error(
 			"SDL_GPU: failed to acquire a command buffer for the image upload",
@@ -1876,7 +1875,7 @@ gpu_submit_image_copy :: proc(
 		)
 		return false
 	}
-	if !SDL.WaitForGPUIdle(gpu.device) {
+	if !SDL.WaitForGPUIdle(ui.gpu.device) {
 		log_warning(
 			"SDL_GPU: the device did not go idle after an image upload",
 			sdl_error(),
@@ -1887,7 +1886,7 @@ gpu_submit_image_copy :: proc(
 }
 
 gpu_append_image :: proc(
-    using ui: ^Renderer,
+    ui: ^Renderer,
     command: ^Paint_Command,
     data: Paint_Image,
     clip: ClipRect,
@@ -1903,16 +1902,16 @@ gpu_append_image :: proc(
         return
     }
     if instance_count^ == QUAD_INSTANCE_CAPACITY {
-        gpu.instance_overflow = true
+        ui.gpu.instance_overflow = true
         gpu_report_overflow(ui)
         return
     }
     if instance_count^ == QUAD_INSTANCE_CAPACITY {
-        gpu.instance_overflow = true
+        ui.gpu.instance_overflow = true
         gpu_report_overflow(ui)
         return
     }
-    slot := gpu_sampler_slot(ui, entry.texture, gpu.image_sampler, u32(instance_count^))
+    slot := gpu_sampler_slot(ui, entry.texture, ui.gpu.image_sampler, u32(instance_count^))
     _ = gpu_append_instance(ui, {
         bounds = device_pixel_rect(command.bounds, scale),
         radii = quad_radii(command.radii, scale),
@@ -1921,31 +1920,31 @@ gpu_append_image :: proc(
     }, instance_count)
 }
 
-gpu_begin_batch :: proc(using ui: ^Renderer, first_instance: u32) {
-	assert(gpu.batch_count < GPU_BATCH_CAPACITY, "gpu_begin_batch: capacity exceeded")
+gpu_begin_batch :: proc(ui: ^Renderer, first_instance: u32) {
+	assert(ui.gpu.batch_count < GPU_BATCH_CAPACITY, "gpu_begin_batch: capacity exceeded")
 	assert(first_instance < QUAD_INSTANCE_CAPACITY, "gpu_begin_batch: no instance space left")
-	if gpu.batch_count > 0 {
-		previous := &gpu.batches[gpu.batch_count - 1]
+	if ui.gpu.batch_count > 0 {
+		previous := &ui.gpu.batches[ui.gpu.batch_count - 1]
 
 		assert(previous.texture_count == SAMPLER_SLOT_CAPACITY)
 		assert(previous.instance_count >= SAMPLER_SLOT_CAPACITY)
 		assert(previous.first_instance + previous.instance_count == first_instance)
 	}
-	gpu.batch_count += 1
-	batch := &gpu.batches[gpu.batch_count - 1]
+	ui.gpu.batch_count += 1
+	batch := &ui.gpu.batches[ui.gpu.batch_count - 1]
 	batch^ = {first_instance = first_instance}
 }
 
 gpu_sampler_slot :: proc(
-	using ui: ^Renderer,
+	ui: ^Renderer,
 	texture: ^SDL.GPUTexture,
 	sampler: ^SDL.GPUSampler,
 	instance_count: u32,
 ) -> int {
 	assert(texture != nil, "gpu_sampler_slot: texture must not be nil")
 	assert(sampler != nil, "gpu_sampler_slot: sampler must not be nil")
-	assert(gpu.batch_count > 0, "gpu_sampler_slot: no active batch")
-	batch := &gpu.batches[gpu.batch_count - 1]
+	assert(ui.gpu.batch_count > 0, "gpu_sampler_slot: no active batch")
+	batch := &ui.gpu.batches[ui.gpu.batch_count - 1]
 
 	for slot in 0 ..< batch.texture_count {
 		if batch.textures[slot] == texture {
@@ -1957,7 +1956,7 @@ gpu_sampler_slot :: proc(
 	}
 	if batch.texture_count == SAMPLER_SLOT_CAPACITY {
 		gpu_begin_batch(ui, instance_count)
-		batch = &gpu.batches[gpu.batch_count - 1]
+		batch = &ui.gpu.batches[ui.gpu.batch_count - 1]
 	}
 	batch.textures[batch.texture_count] = texture
 	batch.samplers[batch.texture_count] = sampler
@@ -1965,11 +1964,11 @@ gpu_sampler_slot :: proc(
 	return int(batch.texture_count - 1)
 }
 
-gpu_report_unknown_image :: proc(using ui: ^Renderer) {
-	if .Unknown_Image in warnings {
+gpu_report_unknown_image :: proc(ui: ^Renderer) {
+	if .Unknown_Image in ui.warnings {
 		return
 	}
-	warnings += {.Unknown_Image}
+	ui.warnings += {.Unknown_Image}
 	log_warning(
 		"SDL_GPU: an image command has no uploaded resource in this renderer",
 		"the image is not drawn",
