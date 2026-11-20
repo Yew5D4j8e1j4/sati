@@ -7,32 +7,25 @@ import "core:fmt"
 import "core:mem"
 import SDL "vendor:sdl3"
 
-// Initialize in place and do not copy a live context. Sati owns SDL's lifetime,
-// every window it creates, and its layout, scratch, fonts, images, and GPU resources.
 Context :: struct {
 	internal: rawptr,
 }
 
-// Convenience for single-window applications. It has the same explicit lifetime
-// as a caller-owned context; no resource is initialized merely by importing Sati.
 @(private)
 default_ui: Context
 
-// SDL is process-wide. Keep it alive until the last window context is released,
-// including contexts whose initialization must unwind after joining the session.
 @(private)
 sdl_context_count: u32
 
 Options :: struct {
-	// Zero creation values select the documented defaults. Fonts are loaded with
-	// load_font after startup; no face is implied by initialization.
+
 	title:         cstring,
 	width:         i32,
 	height:        i32,
 	window_flags:  SDL.WindowFlags,
 	allocator:     mem.Allocator,
 	scratch_bytes: u32,
-	// Headless mode creates real layout/input state without SDL or a GPU.
+
 	headless:      bool,
 	layout_size:   CLAY.Dimensions,
 }
@@ -68,8 +61,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 			"check the supplied allocator and available memory")
 		return .Out_Of_Memory
 	}
-	// Every field starts at zero: fonts, warnings, frame flags, and the renderer
-	// all rely on their empty representation being all-zero bits.
+
 	mem.zero(raw_data(memory), len(memory))
 	state := cast(^State)raw_data(memory)
 	state.owner = target
@@ -78,8 +70,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.headless = options.headless
 	state.pixel_density = 1
 	state.ui_clip_count = 1
-	// Handles are never reused, so they count up from one. Zero stays the alias
-	// for the context default.
+
 	state.next_font_handle = 1
 	target.internal = state
 	succeeded := false
@@ -239,14 +230,12 @@ deinit :: proc(ui: ^Context = nil) {
 	memory := state.memory
 	delete(state.clay_memory, allocator)
 	delete(state.scratch.data, allocator)
-	// The renderer must release its claim before a library-owned window dies.
+
 	deinit_platform(state)
 	target.internal = nil
 	delete(memory, allocator)
 }
 
-// Events are copied immediately; SDL's transient text pointers are not retained.
-// The application polls once and can feed the same event to multiple contexts.
 feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 	state := get_state(ui)
 	assert(!state.in_frame)
@@ -288,7 +277,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
 		assert(event.button.button != 0)
 		kind: Input_Event_Kind = event.type == .MOUSE_BUTTON_DOWN ? .Pointer_Down : .Pointer_Up
-		// Button events also repair a pointer level that missed its last motion.
+
 		state.input.pointer.pos = {event.button.x, event.button.y}
 		if event.button.button == SDL.BUTTON_LEFT {
 			state.input.pointer.down = kind == .Pointer_Down
@@ -301,9 +290,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		})
 
 	case .MOUSE_WHEEL:
-		// SDL flips the axes when the system's natural scrolling is on. The
-		// sign is corrected once, here, so every consumer sees one
-		// convention: positive is up and right.
+
 		direction : f32 = event.wheel.direction == .FLIPPED ? -1 : 1
 		delta := CLAY.Vector2{event.wheel.x, event.wheel.y} * direction
 		state.input.pointer.wheel += delta
@@ -322,18 +309,13 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		input_push_text(state, .Text_Editing, string(event.edit.text))
 
 	case:
-		// Everything else is an event the frame loop does not read. Leaving
-		// them out keeps a full queue meaning a real input burst rather than
-		// a stream of device hotplug and window manager chatter.
+
 	}
 }
 
-// False means stop: quit requests are silent; failures are reported by Sati.
-// Only a successful begin_frame must be paired with end_frame.
-begin_frame :: proc(delta_seconds: f32, ui: ^Context = nil) -> bool {
+frame_begin :: proc(ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	assert(!state.in_frame)
-	assert(delta_seconds >= 0)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -361,6 +343,12 @@ begin_frame :: proc(delta_seconds: f32, ui: ^Context = nil) -> bool {
 	if !running {
 		return false
 	}
+	now := SDL.GetTicksNS()
+	delta_seconds := f32(0)
+	if state.last_frame_ticks_ns != 0 && now >= state.last_frame_ticks_ns {
+		delta_seconds = f32(f64(now - state.last_frame_ticks_ns) / 1e9)
+	}
+	state.last_frame_ticks_ns = now
 	CLAY.SetPointerState(state.input.pointer.pos, state.input.pointer.down)
 	CLAY.UpdateScrollContainers(false, state.input.pointer.wheel, delta_seconds)
 	state.input.pointer.wheel = {}
@@ -372,13 +360,10 @@ begin_frame :: proc(delta_seconds: f32, ui: ^Context = nil) -> bool {
 	state.in_frame = true
 	CLAY.BeginLayout()
 	ui_begin_frame(state)
-	button_begin_frame(state)
 	return true
 }
 
-// A failed layout has already been reported by clay_error. Always closes the
-// active frame so the caller can safely deinit after a false result.
-end_frame :: proc(ui: ^Context = nil) -> bool {
+frame_end :: proc(ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	assert(state.in_frame)
 	assert(state.ui_box_depth == 0, "Sati: a box scope outlived its frame")
@@ -390,12 +375,25 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 	if state.layout_failed {
 		state.focus = {}
 		state.pointer_gesture = {}
-		state.scrollbar_drag = {}
-		state.buttons.key_owner = {}
 		return false
 	}
 	if !state.headless {
-		gpu_render(state, &commands, {0, 0, 0, 1}, state.pixel_density)
+		width, height: c.int
+		if !SDL.GetWindowSize(state.platform_window, &width, &height) ||
+		   width <= 0 || height <= 0 {
+			return false
+		}
+		frame := new(Paint_Frame, mem.arena_allocator(&state.scratch))
+		if frame == nil {
+			log_error("Sati: failed to allocate paint frame", "scratch exhausted",
+				"increase Options.scratch_bytes")
+			return false
+		}
+		viewport := ClipRect{0, 0, f32(width), f32(height)}
+		if !ui_paint_build(state, &commands, frame, viewport) {
+			return false
+		}
+		gpu_render(state, frame, {0, 0, 0, 1}, state.pixel_density)
 	}
 	return true
 }
@@ -409,12 +407,6 @@ text :: proc(value: string, config: CLAY.TextElementConfig, ui: ^Context = nil) 
 	CLAY.Text(value, config)
 }
 
-// A scroll container's current offset, looked up by the container's own id.
-// Clay's Clay_GetScrollOffset only names the element that is open at the call
-// site. Odin builds a box config before the box is opened, so calling it inside
-// `clip` would read the parent and always return zero. The id lookup has no
-// such ordering requirement, and works for several containers in one frame.
-// A container that has not been laid out yet reports zero.
 scroll_offset :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> CLAY.Vector2 {
 	state := get_state(ui)
 	assert(state.in_frame)
@@ -428,8 +420,6 @@ scroll_offset :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> CLAY.Vector2 {
 	return data.scrollPosition^
 }
 
-// Exact paths are cached per context, including failures. The first request
-// reads and uploads synchronously; deinit releases the remaining textures.
 img :: load_image
 
 load_image :: proc(path: cstring, ui: ^Context = nil) -> rawptr {
@@ -447,8 +437,6 @@ load_image :: proc(path: cstring, ui: ^Context = nil) -> rawptr {
 		}
 	}
 
-	// A failed device rebuild is retried at end_frame; do not cache that outage
-	// as a failed file load or prevent layout from reaching the recovery attempt.
 	if state.gpu.device == nil {
 		return nil
 	}
@@ -480,9 +468,6 @@ load_image :: proc(path: cstring, ui: ^Context = nil) -> rawptr {
 	return entry
 }
 
-// Releases a texture the layout is finished with. The pool slot is cleared but
-// not compacted: a live image handle is an address into the array, and moving
-// entries would invalidate it, while a hole costs one comparison to skip.
 destroy_image :: proc(image: rawptr, ui: ^Context = nil) {
 	state := get_state(ui)
 	assert(!state.in_frame)

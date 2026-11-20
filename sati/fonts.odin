@@ -1,49 +1,23 @@
 package sati
 
-// Fonts ----------------------------------------------------------------------
-//
-// Every context owns a registry of loaded faces. Clay addresses a face with a
-// u16 id in each text config, so the registry is the single authority on what an
-// id means: measurement and drawing both resolve through it.
-//
-// Id zero is not a face. It means "the context's default", so text declared
-// without a font follows set_default_font and an application can change its
-// body face at runtime. Registration hands out nonzero ids that are never
-// reused: a destroyed face stops resolving instead of silently naming whichever
-// face is registered next, which is also why the glyph atlas keys on the handle
-// rather than on a font pointer.
-//
-// The table is fixed-size, like every other bounded resource in the renderer,
-// so loading a font never allocates after startup.
-
 import CLAY "../clay"
 import "core:fmt"
 import SDL "vendor:sdl3"
 import SDL_TTF "vendor:sdl3/ttf"
 
-// The id Clay stores in a text config. Zero is the sentinel for the context's
-// default face, never a registered handle.
 Font :: distinct u16
 
 FONT_DEFAULT :: Font(0)
 
-// Sixteen faces cover a body font, a display font, a mono face, and room to
-// swap them while the application runs. A full table is reported, not grown.
 MAX_FONTS :: 16
 
-// Zero and the maximum are reserved: handles count up from one and the next
-// value after the maximum would not fit in Clay's u16 id.
 @(private)
 FONT_HANDLE_LIMIT :: 0xffff
 
-// SDL_ttf requires a size when a face is opened, but Sati sets the real size for
-// every measurement and draw, so this only has to be a value SDL_ttf accepts.
 FONT_POINT_SIZE_DEFAULT :: f32(20)
 
 Font_Options :: struct {
-	// Exactly one source. `data` is read lazily through an SDL IOStream, so the
-	// bytes must stay valid until destroy_font; embed them with #load for a
-	// binary that does not depend on the working directory.
+
 	path:       cstring,
 	data:       []u8,
 	point_size: f32,
@@ -53,16 +27,12 @@ Font_Options :: struct {
 Font_Entry :: struct {
 	handle: Font,
 	font:   ^SDL_TTF.Font,
-	// Present only for data-backed faces, where Sati owns the stream because
-	// SDL_ttf was told not to close it.
+
 	stream: ^SDL.IOStream,
-	// The size currently applied to this face. Cached per face so alternating
-	// between fonts no longer flushes each other's SDL_ttf glyph cache.
+
 	pixel_size: u16,
 }
 
-// Registers a face. The first face loaded becomes the default, which keeps a
-// one-font application from having to call set_default_font at all.
 load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 	state := get_state(ui)
 	assert(!state.in_frame, "Sati: load fonts between frames")
@@ -77,7 +47,7 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 		return FONT_DEFAULT, .Invalid_Options
 	}
 	if !state.ttf_initialized {
-		// Each context owns one SDL_ttf Init/Quit reference.
+
 		if !SDL_TTF.Init() {
 			log_error(
 				"SDL_ttf: failed to initialize",
@@ -104,8 +74,7 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 			)
 			return FONT_DEFAULT, .Out_Of_Memory
 		}
-		// Sati owns the stream: it is closed after SDL_ttf closes the face, so
-		// destroy_font has exactly one owner to release in exactly one order.
+
 		font = SDL_TTF.OpenFontIO(stream, false, point_size)
 		if font == nil {
 			SDL.CloseIO(stream)
@@ -140,16 +109,11 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 	if state.font_default == FONT_DEFAULT {
 		state.font_default = handle
 	}
-	// An id that was unknown when Clay last measured now has metrics, so any
-	// text that used it must be measured again.
+
 	font_reset_measure_cache(state)
 	return handle, .None
 }
 
-// Releases a face. Text configs still carrying its id fail to resolve and draw
-// nothing; they never fall through to another face. Destroying the default
-// clears the default, so text with id zero draws nothing until a new default is
-// set.
 destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	state := get_state(ui)
 	assert(!state.in_frame, "Sati: destroy fonts between frames")
@@ -183,9 +147,6 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	return .None
 }
 
-// Changes the face behind id zero. Text that explicitly names a face keeps it.
-// Passing FONT_DEFAULT clears the default, which is allowed but draws no text
-// until another face is set.
 set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	state := get_state(ui)
 	assert(!state.in_frame, "Sati: change the default font between frames")
@@ -201,13 +162,11 @@ set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 		return .None
 	}
 	state.font_default = font
-	// Every string using id zero may change width and height, so the next
-	// layout must measure them again.
+
 	font_reset_measure_cache(state)
 	return .None
 }
 
-// The face currently behind id zero, or FONT_DEFAULT when none is set.
 default_font :: proc(ui: ^Context = nil) -> Font {
 	return get_state(ui).font_default
 }
@@ -249,9 +208,6 @@ font_entry :: proc(state: ^State, handle: Font) -> ^Font_Entry {
 	return nil
 }
 
-// Resolves a Clay id to its entry and the concrete handle it named. Both
-// measurement and drawing call this, so they always agree about the face and
-// the atlas key. A nil entry means the id is not loaded.
 @(private)
 font_resolve :: proc(state: ^State, id: u16) -> (^Font_Entry, Font) {
 	handle := Font(id)
@@ -264,10 +220,6 @@ font_resolve :: proc(state: ^State, id: u16) -> (^Font_Entry, Font) {
 	return font_entry(state, handle), handle
 }
 
-
-// SDL_ttf flushes a face's glyph cache on every SetFontSize, so the size is set
-// only when it changes. The cache is per face: two faces no longer evict each
-// other merely because the renderer alternates between them.
 @(private)
 font_ensure_pixel_size :: proc(entry: ^Font_Entry, pixel_size: u16) -> bool {
 	assert(entry != nil)
@@ -276,7 +228,7 @@ font_ensure_pixel_size :: proc(entry: ^Font_Entry, pixel_size: u16) -> bool {
 		return true
 	}
 	if !SDL_TTF.SetFontSize(entry.font, f32(pixel_size)) {
-		// After a failure the face is left at an unknown size.
+
 		entry.pixel_size = 0
 		return false
 	}
@@ -296,8 +248,6 @@ font_reset_measure_cache :: proc(state: ^State) {
 	CLAY.ResetMeasureTextCache()
 }
 
-// Closes every face before the context releases SDL_ttf itself. Called from
-// deinit after the renderer has stopped using glyphs.
 @(private)
 font_shutdown :: proc(state: ^State) {
 	assert(state != nil)

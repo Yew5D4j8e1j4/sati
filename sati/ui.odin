@@ -1,10 +1,6 @@
 #+feature using-stmt
 package sati
 
-// The decoration layer: measuring text, and the box wrapper that carries
-// gradients, border rings, shadows and image crops. Nothing here knows about
-// SDL beyond SDL_ttf, and nothing here lays out a screen.
-
 import CLAY "../clay"
 import "base:runtime"
 import "core:c"
@@ -13,22 +9,12 @@ import "core:math"
 import "core:mem"
 import SDL_TTF "vendor:sdl3/ttf"
 
-// Rasterised text needs a whole number of device pixels per em, because a font
-// has no useful meaning at a fractional pixel size. Measuring and drawing both
-// go through this proc, so a string's measured width and its drawn width use the
-// same rounded size instead of drifting apart by a fraction per glyph.
 @(private)
 font_pixel_size :: proc(using ui: ^State, font_size: u16) -> u16 {
 	assert(font_size > 0, "font_pixel_size: font size must be positive")
 	assert(pixel_density > 0, "font_pixel_size: pixel density must be positive")
 	return max(u16(math.round(f32(font_size) * pixel_density)), 1)
 }
-
-// The font's live pixel size. SDL_ttf flushes its own glyph cache on every
-// SetFontSize, so a size is applied only when it changes. Both measuring and
-// drawing go through font_ensure_pixel_size, which remembers the real size per
-// face; the GPU atlas is keyed by size and never flushed, so a glyph rasterised
-// at the wrong size would stay wrong.
 
 @(private)
 measure_text :: proc "c" (
@@ -39,9 +25,7 @@ measure_text :: proc "c" (
 	context = runtime.default_context()
 	ui := cast(^State)user_data
 	using ui
-	// Measurement resolves the id through the same registry the renderer uses.
-	// An unknown id measures as zero instead of falling back, so layout and
-	// drawing agree on what is missing.
+
 	entry, _ := font_resolve(ui, config.fontId)
 	if entry == nil {
 		gpu_report_unknown_font(ui, config.fontId)
@@ -51,10 +35,6 @@ measure_text :: proc "c" (
 	assert(config.fontSize > 0, "Clay: font size must be greater than zero")
 	assert(pixel_density > 0, "Clay: pixel density must be positive")
 
-	// Measure at the size the glyphs are actually rasterised at, then convert
-	// the result back to layout units. Measuring at the layout size instead
-	// would let hinting round every advance differently from the raster and
-	// drift a long line away from the width Clay reserved for it.
 	pixel_size := font_pixel_size(ui, config.fontSize)
 	if !font_ensure_pixel_size(entry, pixel_size) {
 		log_error(
@@ -85,47 +65,9 @@ measure_text :: proc "c" (
 	return {f32(width) / pixel_density + spacing, height}
 }
 
-// Box decoration -------------------------------------------------------------
-//
-// Clay has no gradient, shadow or border list, so all three travel the way every
-// renderer extension does: through the element's custom command. The wrapper
-// below keeps the ordinary Clay syntax and adds fields, so each one is declared
-// next to the background and radius it belongs to rather than instead of them:
-//
-//   {
-//       sati.box({
-//       layout = { ... },
-//       backgroundColor = surface,
-//       gradient = linear_gradient(surface, deep, 90),
-//       borders  = borders({width = border_width_all(1), color = accent}),
-//       shadows  = shadows({color = {0, 0, 0, 120}, blur = 18}),
-//       }, CLAY.ID("card"))
-//       // Children go here; the box closes at the end of this block.
-//   }
-//
-// A decorated box stops using Clay's rectangle and border and paints the whole
-// box itself, in the order CSS specifies: outset shadows, then the fill or the
-// gradient, then inset shadows, then border rings, then the children. Clay skips
-// a rectangle with no alpha and a border with no width, so nothing is drawn
-// twice. A box with no decoration keeps that native path and costs nothing. The
-// fill stays useful on a decorated box: it is what a box shows under its inset
-// shadows when no gradient replaces it. A box that carries an `image` must not
-// set a fill or a gradient, because Clay paints the image before the custom
-// command and either one would cover it; rings and inset shadows are fine, since
-// they belong on the image's edge and inside it.
-//
-// All values are in layout units. The backend scales them, because a blur is a
-// distance in pixels and must grow with the display density like every other
-// distance.
-
-// The lists are fixed-size so a frame allocates nothing and a typo cannot walk
-// off the end. Four is enough for layered glows and rings; extra entries are
-// dropped by the same clamp the constructors apply.
 MAX_SHADOWS :: 4
 MAX_BORDERS :: 4
 
-// Index zero means no clip. 127 containers fit in a 6 KiB GPU uniform block;
-// nesting is bounded separately so shader work cannot grow with the whole screen.
 UI_CLIP_CAPACITY :: 128
 UI_BOX_DEPTH_MAX :: 256
 UI_CLIP_DEPTH_MAX :: 16
@@ -136,9 +78,7 @@ UI_Clip :: struct {
 	depth:  u32,
 	config: CLAY.ClipElementConfig,
 	radius: CLAY.CornerRadius,
-	bar:    Scrollbar_Style,
 }
-
 
 @(private)
 ui_begin_frame :: proc(using ui: ^State) {
@@ -147,8 +87,6 @@ ui_begin_frame :: proc(using ui: ^State) {
 	ui_clip_count = 1
 }
 
-// Point testing shares the renderer's circle-at-each-corner geometry, preventing
-// an invisible child in a rounded corner from taking focus or a click.
 @(private)
 ui_clip_contains :: proc(using ui: ^State, index: u32, pos: CLAY.Vector2) -> bool {
 	assert(index < ui_clip_count)
@@ -200,11 +138,10 @@ ui_clip_point_inside :: proc(
 
 Shadow :: struct {
 	color:  CLAY.Color,
-	offset: [2]f32, // displacement, +y down
-	blur:   f32, // CSS-style blur radius: sigma is half of it
-	spread: f32, // grows the shadow box before the blur is applied
-	// An inset shadow paints inside the box instead of behind it, and its
-	// spread pulls the hole at the centre in rather than growing the box.
+	offset: [2]f32, 
+	blur:   f32, 
+	spread: f32, 
+
 	inset:  bool,
 }
 
@@ -222,12 +159,6 @@ shadows :: proc(items: ..Shadow) -> Shadow_List {
 	return out
 }
 
-// Gradients -------------------------------------------------------------------
-//
-// One direction and two stops, which covers almost every UI gradient. The two
-// stops live on the element, so a gradient replaces the background colour rather
-// than layering over it: setting both paints only the gradient.
-
 Gradient_Kind :: enum {
 	None,
 	Linear,
@@ -237,7 +168,7 @@ Gradient :: struct {
 	kind:          Gradient_Kind,
 	start:         CLAY.Color,
 	end:           CLAY.Color,
-	angle_degrees: f32, // 0 = left to right, 90 = top to bottom (+y is down)
+	angle_degrees: f32, 
 }
 
 linear_gradient :: proc(start, end: CLAY.Color, angle_degrees: f32) -> Gradient {
@@ -249,13 +180,6 @@ linear_gradient :: proc(start, end: CLAY.Color, angle_degrees: f32) -> Gradient 
 	}
 }
 
-// Borders ---------------------------------------------------------------------
-//
-// A border is a list of rings, not one band: each entry is drawn inset from the
-// box edge by its own distance, so a 1px outline outside and a 4px accent band
-// inside are two entries. Rings paint in list order, so a list written from the
-// outside in ends with the innermost ring on top.
-
 Border_Width :: struct {
 	left, top, right, bottom: f32,
 }
@@ -265,8 +189,7 @@ border_width_all :: proc(width: f32) -> Border_Width {
 }
 
 Border :: struct {
-	// Distance from the box edge to the ring's outer edge: positive pulls the
-	// ring inside the box, negative pushes it outside.
+
 	inset: f32,
 	width: Border_Width,
 	color: CLAY.Color,
@@ -286,57 +209,34 @@ borders :: proc(items: ..Border) -> Border_List {
 	return out
 }
 
-// Images ---------------------------------------------------------------------
-//
-// A photograph is uploaded once, at its own pixel size, and drawn at whatever
-// size the layout gives its box. Those two are rarely the same shape, and
-// stretching a 3:4 portrait into a 1:1 circle flattens it and leaves the face
-// only a fraction of the pixels. Fit says what to do with the mismatch, focus
-// picks which part of the photograph the crop keeps, and zoom tightens the crop
-// onto it, which is how a 32px avatar shows a face instead of a whole figure.
-
 Image_Fit :: enum u8 {
-	Stretch, // the whole texture, distorted to the box: Clay's own behaviour
-	Cover,   // the box filled at the source's aspect ratio, the overflow cropped
+	Stretch, 
+	Cover,   
 }
 
-IMAGE_REF_MAGIC :: 0x494d_4752 // "IMGR"
+IMAGE_REF_MAGIC :: 0x494d_4752 
 
-// What Clay carries in imageData. The texture handle stays opaque, and this adds
-// the two things a handle cannot say: which part of the texture to draw. It
-// lives on the temp allocator for one frame, like the box style, because the
-// crop is derived from the layout of that frame.
 Image_Ref :: struct {
 	magic: u32,
 	image: rawptr,
 	fit:   Image_Fit,
-	focus: CLAY.Vector2, // 0..1 across the source, along each axis that is cropped
-	zoom:  f32,          // 1 keeps the whole cover crop, 2 halves it on each axis
+	focus: CLAY.Vector2, 
+	zoom:  f32,          
+	uv:    [4]f32,
 }
 
-// One Clay element that may carry gradients, borders or shadows. `using element`
-// keeps every ordinary field under its usual name, so a box is a UI_WithId call
-// with a few extra lines. With nothing set the wrapper configures the element
-// exactly as UI_WithId would, and no custom command is emitted at all.
 Box_Config :: struct {
 	using element: CLAY.ElementDeclaration,
 	gradient:      Gradient,
 	borders:       Border_List,
 	shadows:       Shadow_List,
-	scrollbar:     Scrollbar_Style,
-	// Read only when the box carries an image; the three fields together are the
-	// `object-fit`, `object-position` and `transform: scale` of the box.
+
 	image_fit:   Image_Fit,
 	image_focus: CLAY.Vector2,
 	image_zoom:  f32,
 }
 
-// What the renderer finds behind the custom command. The fill has to travel with
-// the style because Clay's copy is cleared: the custom command runs before Clay's
-// rectangle, so the box paints its own fill to keep it under the inset shadows
-// and rings. The magic word rejects custom commands that belong to some other
-// feature.
-BOX_STYLE_MAGIC :: 0x424f_5853 // "BOXS"
+BOX_STYLE_MAGIC :: 0x424f_5853 
 
 Box_Style :: struct {
 	magic:    u32,
@@ -346,8 +246,6 @@ Box_Style :: struct {
 	borders:  Border_List,
 }
 
-// Declare as a statement inside a block. Odin passes the returned context to
-// box_end at that block's exit, including early returns.
 @(deferred_out = box_end)
 box_auto_id :: proc(config: Box_Config, ui: ^Context = nil) -> ^Context {
 	return box_begin(ui, config, {})
@@ -391,15 +289,11 @@ box_begin :: proc(ui: ^Context, config: Box_Config, id: CLAY.ElementId) -> ^Cont
 		state.ui_clips[state.ui_clip_current] = {
 			id = {id = CLAY.GetOpenElementId()}, parent = parent, depth = depth,
 			config = element.clip,
-			bar = config.scrollbar,
 		}
-		// Rounding is a two-axis mask. A one-axis clip deliberately permits overflow
-		// along its other axis, so it keeps Clay's rectangular semantics.
+
 		if element.clip.horizontal && element.clip.vertical {
 			state.ui_clips[state.ui_clip_current].radius = element.cornerRadius
 		}
-	} else {
-		assert(config.scrollbar.width == 0, "ui: a scrollbar requires a clip container")
 	}
 	if element.image.imageData != nil {
 		ref := new(Image_Ref, mem.arena_allocator(&state.scratch))
@@ -415,7 +309,7 @@ box_begin :: proc(ui: ^Context, config: Box_Config, id: CLAY.ElementId) -> ^Cont
 	}
 
 	if config.gradient.kind != .None || config.borders.count > 0 || config.shadows.count > 0 {
-		// The renderer reads this style before the next frame resets scratch.
+
 		style := new(Box_Style, mem.arena_allocator(&state.scratch))
 		assert(style != nil, "Sati frame scratch exhausted")
 		style^ = {
@@ -426,7 +320,7 @@ box_begin :: proc(ui: ^Context, config: Box_Config, id: CLAY.ElementId) -> ^Cont
 			borders = config.borders,
 		}
 		element.custom = {customData = style}
-		// The custom command paints the fill and border itself; suppress duplicates.
+
 		element.backgroundColor = {0, 0, 0, 0}
 		element.border = {width = {left = 0, top = 0, right = 0, bottom = 0}}
 	}
@@ -445,4 +339,39 @@ box_end :: proc(ui: ^Context) {
 	state.ui_box_depth -= 1
 	state.ui_clip_current = state.ui_box_clips[state.ui_box_depth]
 	CLAY.CloseElement()
+}
+
+@(private)
+ui_image_uv :: proc(ref: ^Image_Ref, width, height: f32,
+    box: CLAY.BoundingBox) -> [4]f32 {
+    if ref.fit != .Cover || width <= 0 || height <= 0 ||
+       box.width <= 0 || box.height <= 0 {
+        return {0, 0, 1, 1}
+    }
+    scale := max(box.width / width, box.height / height)
+    zoom := max(ref.zoom, 1)
+    crop_w := min(box.width / (scale * zoom), width)
+    crop_h := min(box.height / (scale * zoom), height)
+    left := clamp(ref.focus.x, 0, 1) * (width - crop_w)
+    top := clamp(ref.focus.y, 0, 1) * (height - crop_h)
+    return {left / width, top / height, (left + crop_w) / width, (top + crop_h) / height}
+}
+
+@(private)
+ui_prepare_images :: proc(ui: ^State, source: ^CLAY.ClayArray(CLAY.RenderCommand)) {
+    for i in 0 ..< int(source.length) {
+        cmd := CLAY.RenderCommandArray_Get(source, i32(i))^
+        if cmd.commandType != .Image { continue }
+        ref := cast(^Image_Ref)cmd.renderData.image.imageData
+        if ref == nil || ref.magic != IMAGE_REF_MAGIC { continue }
+        w, h := image_size(ref.image, ui.owner)
+        ref.uv = ui_image_uv(ref, w, h, cmd.boundingBox)
+    }
+}
+
+@(private)
+ui_paint_build :: proc(ui: ^State, source: ^CLAY.ClayArray(CLAY.RenderCommand),
+    frame: ^Paint_Frame, viewport: ClipRect) -> bool {
+    ui_prepare_images(ui, source)
+    return paint_build(ui, source, frame, viewport)
 }

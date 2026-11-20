@@ -20,7 +20,6 @@ main :: proc() {
 		return
 	}
 
-	previous := SDL.GetTicksNS()
 	running := true
 	for running {
 		event: SDL.Event
@@ -32,14 +31,9 @@ main :: proc() {
 		}
 		if !running { break }
 
-		
-		now := SDL.GetTicksNS()
-		delta_time_seconds := f32(now - previous) / 1_000_000_000
-		previous = now
-
-		if !sati.begin_frame(delta_time_seconds) { break }
+		if !sati.frame_begin() { break }
 		render_frame()
-		if !sati.end_frame() { break }
+		if !sati.frame_end() { break }
 
 		free_all(context.temp_allocator)
 	}
