@@ -12,6 +12,25 @@ Context :: struct {
 }
 
 @(private)
+State :: struct {
+	owner:                     ^Context,
+	allocator:                 mem.Allocator,
+	memory:                    []u8,
+	scratch:                   mem.Arena,
+	in_frame:                  bool,
+	headless:                  bool,
+	platform_window:           ^SDL.Window,
+	sdl_acquired:              bool,
+	fonts:                     Fonts,
+	layout:                    Layout,
+	delta_seconds:             f32,
+	last_frame_ticks_ns:      u64,
+	interaction:               Interaction,
+	renderer:                  Renderer,
+	images:                    Images,
+}
+
+@(private)
 default_ui: Context
 
 @(private)
@@ -71,7 +90,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.layout.pixel_density = 1
 	state.layout.ui_clip_count = 1
 
-	state.fonts.next_font_handle = 1
+	state.fonts.font_handle_next = 1
 	state.renderer.allocator = allocator
 	target.internal = state
 	succeeded := false
@@ -235,190 +254,6 @@ deinit :: proc(ui: ^Context = nil) {
 	delete(memory, allocator)
 }
 
-feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
-	state := get_state(ui)
-	assert(!state.in_frame)
-	assert(event != nil)
-	if !state.headless && event.type != .QUIT {
-		window_id: SDL.WindowID
-		#partial switch event.type {
-		case .KEY_DOWN, .KEY_UP: window_id = event.key.windowID
-		case .MOUSE_MOTION: window_id = event.motion.windowID
-		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP: window_id = event.button.windowID
-		case .MOUSE_WHEEL: window_id = event.wheel.windowID
-		case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST, .WINDOW_CLOSE_REQUESTED:
-			window_id = event.window.windowID
-		case: return
-		}
-		if window_id != SDL.GetWindowID(state.platform_window) {
-			return
-		}
-	}
-	#partial switch event.type {
-	case .QUIT, .WINDOW_CLOSE_REQUESTED:
-		input_push(&state.interaction, {kind = .Quit})
-
-	case .KEY_DOWN, .KEY_UP:
-		input_push(&state.interaction, {
-			kind = event.key.down ? .Key_Down : .Key_Up,
-			scancode = event.key.scancode,
-			keycode = event.key.key,
-			mods = event.key.mod,
-			repeat = event.key.repeat,
-		})
-
-	case .MOUSE_MOTION:
-		state.interaction.input.pointer.pos = {event.motion.x, event.motion.y}
-		input_push(&state.interaction, {kind = .Pointer_Move, pos = state.interaction.input.pointer.pos})
-
-	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-		assert(event.button.button != 0)
-		kind: Input_Event_Kind = event.type == .MOUSE_BUTTON_DOWN ? .Pointer_Down : .Pointer_Up
-
-		state.interaction.input.pointer.pos = {event.button.x, event.button.y}
-		if event.button.button == SDL.BUTTON_LEFT {
-			state.interaction.input.pointer.down = kind == .Pointer_Down
-		}
-		input_push(&state.interaction, {
-			kind = kind,
-			pos = state.interaction.input.pointer.pos,
-			button = event.button.button,
-			clicks = event.button.clicks,
-		})
-
-	case .MOUSE_WHEEL:
-
-		direction : f32 = event.wheel.direction == .FLIPPED ? -1 : 1
-		delta := CLAY.Vector2{event.wheel.x, event.wheel.y} * direction
-		state.interaction.input.pointer.wheel += delta
-		input_push(&state.interaction, {kind = .Pointer_Wheel, wheel = delta})
-
-	case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST:
-		input_push(&state.interaction, {
-			kind = .Window_Focus,
-			focused = event.type == .WINDOW_FOCUS_GAINED,
-		})
-
-	case:
-
-	}
-}
-
-frame_begin :: proc(ui: ^Context = nil) -> bool {
-	state := get_state(ui)
-	assert(!state.in_frame)
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
-	if !state.headless {
-		width, height: c.int
-		if !SDL.GetWindowSize(state.platform_window, &width, &height) {
-			log_error("SDL: failed to get the window size for a frame", sdl_error(),
-				"the frame was not started; stop rendering and release the context")
-			return false
-		}
-		CLAY.SetLayoutDimensions({f32(width), f32(height)})
-		density := SDL.GetWindowPixelDensity(state.platform_window)
-		if density <= 0 {
-			density = 1
-		}
-		if density != state.layout.pixel_density {
-			state.layout.pixel_density = density
-			CLAY.ResetMeasureTextCache()
-		}
-	}
-	running := true
-	ui_resolve_pointer_targets(state)
-	input_route(&state.interaction, &running)
-	if !running {
-		state.interaction.input.event_count = 0
-		return false
-	}
-	now := SDL.GetTicksNS()
-	delta_seconds := f32(0)
-	if state.last_frame_ticks_ns != 0 && now >= state.last_frame_ticks_ns {
-		delta_seconds = f32(f64(now - state.last_frame_ticks_ns) / 1e9)
-	}
-	state.last_frame_ticks_ns = now
-	CLAY.SetPointerState(state.interaction.input.pointer.pos, state.interaction.input.pointer.down)
-	CLAY.UpdateScrollContainers(false, state.interaction.input.pointer.wheel, delta_seconds)
-	state.interaction.input.pointer.wheel = {}
-	state.interaction.focus.hovered = {focus_candidate_under_pointer(state, state.interaction.input.pointer.pos).id}
-	focus_begin_frame(&state.interaction)
-	free_all(mem.arena_allocator(&state.scratch))
-	state.layout.layout_failed = false
-	state.delta_seconds = delta_seconds
-	state.in_frame = true
-	layout_sync_fonts(state)
-	CLAY.BeginLayout()
-	ui_begin_frame(state)
-	return true
-}
-
-frame_end :: proc(ui: ^Context = nil) -> bool {
-	state := get_state(ui)
-	assert(state.in_frame)
-	// Consumers may inspect this frame's events until layout/composition finishes.
-	defer state.interaction.input.event_count = 0
-	assert(state.layout.ui_box_depth == 0, "Sati: a box scope outlived its frame")
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
-	commands := CLAY.EndLayout(state.delta_seconds)
-	state.in_frame = false
-	ui_resolve_hits(state)
-	if state.layout.layout_failed {
-		state.interaction.focus = {}
-		state.interaction.pointer_gesture = {}
-		return false
-	}
-	if !state.headless {
-		width, height: c.int
-		if !SDL.GetWindowSize(state.platform_window, &width, &height) ||
-		   width <= 0 || height <= 0 {
-			return false
-		}
-		frame := new(Paint_Frame, mem.arena_allocator(&state.scratch))
-		if frame == nil {
-			log_error("Sati: failed to allocate paint frame", "scratch exhausted",
-				"increase Options.scratch_bytes")
-			return false
-		}
-		viewport := ClipRect{0, 0, f32(width), f32(height)}
-		if !ui_paint_build(state, &commands, frame, viewport) {
-			return false
-		}
-		if gpu_prepare(&state.renderer) {
-			images_sync(&state.images, &state.renderer)
-			gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
-		}
-	}
-	return true
-}
-
-text :: proc(value: string, config: CLAY.TextElementConfig, ui: ^Context = nil) {
-	state := get_state(ui)
-	assert(state.in_frame)
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
-	CLAY.Text(value, config)
-}
-
-scroll_offset :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> CLAY.Vector2 {
-	state := get_state(ui)
-	assert(state.in_frame)
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
-	data := CLAY.GetScrollContainerData(id)
-	if !data.found || data.scrollPosition == nil {
-		return {}
-	}
-	return data.scrollPosition^
-}
-
-
 @(private)
 get_state :: proc(ui: ^Context) -> ^State {
 	target := ui != nil ? ui : &default_ui
@@ -435,4 +270,129 @@ clay_error :: proc "c" (error: CLAY.ErrorData) {
 	state.layout.layout_failed = true
 	message := string(error.errorText.chars[:int(error.errorText.length)])
 	log_error(fmt.tprintf("Clay: %v", error.errorType), message, "the frame is rejected")
+}
+
+@(private)
+log_error :: proc(operation, cause, help: string) {
+	fmt.eprintln("error:", operation)
+	if len(cause) > 0 {
+		fmt.eprintln("  cause:", cause)
+	}
+	if len(help) > 0 {
+		fmt.eprintln("  help:", help)
+	}
+}
+
+@(private)
+log_warning :: proc(operation, detail, help: string) {
+	fmt.eprintln("warning:", operation)
+	if len(detail) > 0 {
+		fmt.eprintln("  note:", detail)
+	}
+	if len(help) > 0 {
+		fmt.eprintln("  help:", help)
+	}
+}
+
+@(private)
+log_note :: proc(values: ..any) {
+	fmt.eprint("  note: ")
+	fmt.eprintln(..values)
+}
+
+@(private)
+sdl_error :: proc() -> string {
+	return string(SDL.GetError())
+}
+
+frame_begin :: proc(ui: ^Context = nil) -> bool {
+	state := get_state(ui)
+	assert(!state.in_frame)
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	if !state.headless {
+		window_width_units, window_height_units: c.int
+		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) {
+			log_error("SDL: failed to get the window size for a frame", sdl_error(),
+				"the frame was not started; stop rendering and release the context")
+			return false
+		}
+		CLAY.SetLayoutDimensions({f32(window_width_units), f32(window_height_units)})
+		pixel_density := SDL.GetWindowPixelDensity(state.platform_window)
+		if pixel_density <= 0 {
+			pixel_density = 1
+		}
+		if pixel_density != state.layout.pixel_density {
+			state.layout.pixel_density = pixel_density
+			CLAY.ResetMeasureTextCache()
+		}
+	}
+	running := true
+	ui_resolve_pointer_targets(state)
+	input_route(&state.interaction, &running)
+	if !running {
+		state.interaction.input.event_count = 0
+		return false
+	}
+	frame_ticks_ns := SDL.GetTicksNS()
+	delta_seconds := f32(0)
+	if state.last_frame_ticks_ns != 0 && frame_ticks_ns >= state.last_frame_ticks_ns {
+		delta_seconds = f32(f64(frame_ticks_ns - state.last_frame_ticks_ns) / 1e9)
+	}
+	state.last_frame_ticks_ns = frame_ticks_ns
+	CLAY.SetPointerState(state.interaction.input.pointer.position, state.interaction.input.pointer.down)
+	CLAY.UpdateScrollContainers(false, state.interaction.input.pointer.wheel, delta_seconds)
+	state.interaction.input.pointer.wheel = {}
+	state.interaction.focus.hovered = {focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id}
+	focus_begin_frame(&state.interaction)
+	free_all(mem.arena_allocator(&state.scratch))
+	state.layout.layout_failed = false
+	state.delta_seconds = delta_seconds
+	state.in_frame = true
+	layout_fonts_sync(state)
+	CLAY.BeginLayout()
+	ui_frame_begin(state)
+	return true
+}
+
+frame_end :: proc(ui: ^Context = nil) -> bool {
+	state := get_state(ui)
+	assert(state.in_frame)
+	// Consumers may inspect this frame's events until layout/composition finishes.
+	defer state.interaction.input.event_count = 0
+	assert(state.layout.ui_box_depth == 0, "Sati: a box scope outlived its frame")
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	commands := CLAY.EndLayout(state.delta_seconds)
+	state.in_frame = false
+	ui_hits_resolve(state)
+	if state.layout.layout_failed {
+		state.interaction.focus = {}
+		state.interaction.pointer_gesture = {}
+		return false
+	}
+	if !state.headless {
+		window_width_units, window_height_units: c.int
+		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) ||
+		   window_width_units <= 0 || window_height_units <= 0 {
+			return false
+		}
+		frame := new(Paint_Frame, mem.arena_allocator(&state.scratch))
+		if frame == nil {
+			log_error("Sati: failed to allocate paint frame", "scratch exhausted",
+				"increase Options.scratch_bytes")
+			return false
+		}
+		viewport := Clip_Rect{0, 0, f32(window_width_units), f32(window_height_units)}
+		if !ui_paint_build(state, &commands, frame, viewport) {
+			return false
+		}
+		if gpu_prepare(&state.renderer) {
+			images_sync(&state.images, &state.renderer)
+			gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
+		}
+	}
+	return true
 }

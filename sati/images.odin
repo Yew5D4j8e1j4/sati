@@ -5,11 +5,11 @@ import SDL "vendor:sdl3"
 import SDL_IMG "vendor:sdl3/image"
 
 IMAGE_CAPACITY :: 128
-IMAGE_PATH_MAX :: 256
+IMAGE_PATH_CAPACITY_BYTES :: 256
 
 Image_Resource :: struct {
-	path: [IMAGE_PATH_MAX]u8,
-	path_length: int,
+	path: [IMAGE_PATH_CAPACITY_BYTES]u8,
+	path_size_bytes: int,
 	width, height: u32,
 	version: u64,
 	failed: bool,
@@ -17,12 +17,12 @@ Image_Resource :: struct {
 
 Images :: struct {
 	entries: [IMAGE_CAPACITY]Image_Resource,
-	count: int,
+	entry_count: int,
 }
 
 Image_Pixels :: struct {
 	pixels: [^]u8,
-	width, height, pitch: int,
+	width, height, row_pitch_bytes: int,
 }
 
 Decoded_Image :: struct {
@@ -31,8 +31,8 @@ Decoded_Image :: struct {
 }
 
 image_resource :: proc(images: ^Images, handle: rawptr) -> ^Image_Resource {
-	for i in 0 ..< images.count {
-		if rawptr(&images.entries[i]) == handle { return &images.entries[i] }
+	for image_index in 0 ..< images.entry_count {
+		if rawptr(&images.entries[image_index]) == handle { return &images.entries[image_index] }
 	}
 	return nil
 }
@@ -59,25 +59,25 @@ image_decode :: proc(path: cstring) -> (Decoded_Image, bool) {
 // Resource identity and CPU metadata survive device loss. Only this layer opens files.
 images_acquire :: proc(images: ^Images, path: cstring) -> ^Image_Resource {
 	source := string(path)
-	for i in 0 ..< images.count {
-		entry := &images.entries[i]
-		if entry.path_length > 0 && string(entry.path[:entry.path_length]) == source {
+	for image_index in 0 ..< images.entry_count {
+		entry := &images.entries[image_index]
+		if entry.path_size_bytes > 0 && string(entry.path[:entry.path_size_bytes]) == source {
 			return entry
 		}
 	}
-	if images.count == IMAGE_CAPACITY || len(source) >= IMAGE_PATH_MAX { return nil }
-	entry := &images.entries[images.count]
+	if images.entry_count == IMAGE_CAPACITY || len(source) >= IMAGE_PATH_CAPACITY_BYTES { return nil }
+	entry := &images.entries[images.entry_count]
 	mem.copy(&entry.path[0], raw_data(source), len(source))
-	entry.path_length = len(source)
+	entry.path_size_bytes = len(source)
 	entry.version = 1
-	images.count += 1
+	images.entry_count += 1
 	return entry
 }
 
 // Coordinates CPU resources with the backend through upload/release functions,
 // never by reading or modifying texture records.
 image_upload :: proc(entry: ^Image_Resource, renderer: ^Renderer) -> bool {
-	if entry == nil || entry.path_length == 0 || entry.failed { return false }
+	if entry == nil || entry.path_size_bytes == 0 || entry.failed { return false }
 	if gpu_image_ready(renderer, entry, entry.version) { return true }
 	if !gpu_available(renderer) { return false }
 	pixels, ok := image_decode(cstring(&entry.path[0]))
@@ -89,13 +89,11 @@ image_upload :: proc(entry: ^Image_Resource, renderer: ^Renderer) -> bool {
 }
 
 images_sync :: proc(images: ^Images, renderer: ^Renderer) {
-	for i in 0 ..< images.count {
-		entry := &images.entries[i]
-		if entry.path_length > 0 && !entry.failed { _ = image_upload(entry, renderer) }
+	for image_index in 0 ..< images.entry_count {
+		entry := &images.entries[image_index]
+		if entry.path_size_bytes > 0 && !entry.failed { _ = image_upload(entry, renderer) }
 	}
 }
-
-img :: load_image
 
 load_image :: proc(path: cstring, ui: ^Context = nil) -> rawptr {
 	state := get_state(ui)

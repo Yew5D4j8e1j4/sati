@@ -19,8 +19,8 @@ const uint SAMPLER_SLOT_CAPACITY = 16u;
 
 // One descriptor array instead of one pipeline per texture. The instance
 // carries the index, so photographs, glyphs and shapes still share one draw.
-// This size must match SAMPLER_SLOT_CAPACITY in src/renderer_gpu.odin, which
-// creates the shader with exactly that many samplers.
+// This size must match SAMPLER_SLOT_CAPACITY in sati/renderer_quad.odin;
+// the pipeline creates the shader with exactly that many samplers.
 layout(set = 2, binding = 0) uniform sampler2D textures[SAMPLER_SLOT_CAPACITY];
 
 layout(location = 0) in vec2 in_position;  // pixels, local to the rectangle
@@ -39,7 +39,7 @@ layout(location = 12) flat in vec4 in_raw_uv;   // gradient direction or inset h
 layout(location = 13) flat in uint in_rounded_clip;
 layout(location = 14) in vec2 in_screen_position;
 
-// Must match UI_CLIP_CAPACITY, UI_CLIP_DEPTH_MAX and Gpu_Clip in Odin.
+// Must match CLIP_CAPACITY, CLIP_DEPTH_MAX and GPU_Clip in Odin.
 const uint CLIP_CAPACITY = 128u;
 const uint CLIP_DEPTH_MAX = 16u;
 struct ClipNode {

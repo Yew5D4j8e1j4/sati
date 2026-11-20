@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build sati.
 #
-#   ./build.sh              build into build/sati
+#   ./build.sh              build into builds/sati
 #   ./build.sh run          build, then run it
 #   ./build.sh --shaders    compile shaders/*.vert and *.frag before building
 #
@@ -9,13 +9,13 @@
 # shaders, builds, then runs.
 #
 # Shaders are opt-in because they change far less often than the code.
-# sati/renderer_gpu.odin #load-s them into the binary at compile time, so a stale
+# sati/renderer_pipeline.odin #load-s them into the binary at compile time, so a stale
 # .spv builds cleanly and silently draws the previous shader: after editing a
 # shader, the --shaders flag is what makes the change real.
 set -eu
 cd "$(dirname "$0")"
 
-OUT=build/sati
+OUT=builds/sati
 SHADER_TARGET=vulkan1.0
 
 action=build
@@ -53,7 +53,7 @@ if ! command -v odin >/dev/null 2>&1; then
 	exit 1
 fi
 
-mkdir -p build
+mkdir -p builds
 
 echo "build: $OUT"
 odin build src -out:"$OUT"

@@ -11,7 +11,7 @@ Font :: distinct u16
 
 FONT_DEFAULT :: Font(0)
 
-MAX_FONTS :: 16
+FONT_COUNT_MAX :: 16
 
 @(private)
 FONT_HANDLE_LIMIT :: 0xffff
@@ -36,10 +36,10 @@ Font_Entry :: struct {
 }
 
 Fonts :: struct {
-	fonts: [MAX_FONTS]Font_Entry,
+	fonts: [FONT_COUNT_MAX]Font_Entry,
 	font_count: u32,
 	font_default: Font,
-	next_font_handle: u16,
+	font_handle_next: u16,
 	ttf_initialized: bool,
 	version: u64,
 	engine: SDL_TTF.TextEngine,
@@ -99,27 +99,27 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	run := Text_Run{width = f32(width) / density, height = f32(height) / density}
 	data := text.internal
 	cluster_count := 0
-	previous := c.int(-1)
-	for i in 0 ..< int(data.num_ops) {
-		op := data.ops[i]
-		if op.cmd == .COPY && op.copy.text_offset != previous {
+	text_offset_previous := c.int(-1)
+	for operation_index in 0 ..< int(data.num_ops) {
+		operation := data.ops[operation_index]
+		if operation.cmd == .COPY && operation.copy.text_offset != text_offset_previous {
 			cluster_count += 1
-			previous = op.copy.text_offset
+			text_offset_previous = operation.copy.text_offset
 		}
 	}
 	run.width += f32(max(cluster_count - 1, 0)) * spacing
 	if !positions { return run, true }
 	glyphs, error := make([]Text_Glyph, int(data.num_ops), allocator)
 	if error != nil { return {}, false }
-	count, cluster := 0, -1
-	previous = -1
-	for i in 0 ..< int(data.num_ops) {
-		op := data.ops[i]
-		if op.cmd != .COPY { continue }
-		copy := op.copy
-		if copy.text_offset != previous {
-			cluster += 1
-			previous = copy.text_offset
+	glyph_count, cluster_index := 0, -1
+	text_offset_previous = -1
+	for operation_index in 0 ..< int(data.num_ops) {
+		operation := data.ops[operation_index]
+		if operation.cmd != .COPY { continue }
+		copy := operation.copy
+		if copy.text_offset != text_offset_previous {
+			cluster_index += 1
+			text_offset_previous = copy.text_offset
 		}
 		// All fonts available through Sati are registered here; no backend font pointers escape.
 		glyph_handle := handle
@@ -134,18 +134,18 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 			}
 			if !found { delete(glyphs, allocator); return {}, false }
 		}
-		glyphs[count] = {
+		glyphs[glyph_count] = {
 			key = {glyph_handle, copy.glyph_index, pixel_size},
 			source = {f32(copy.src.x), f32(copy.src.y), f32(copy.src.w), f32(copy.src.h)},
 			bounds = {
-				f32(copy.dst.x) / density + f32(cluster) * spacing,
+				f32(copy.dst.x) / density + f32(cluster_index) * spacing,
 				f32(copy.dst.y) / density,
 				f32(copy.dst.w) / density, f32(copy.dst.h) / density,
 			},
 		}
-		count += 1
+		glyph_count += 1
 	}
-	run.glyphs = glyphs[:count]
+	run.glyphs = glyphs[:glyph_count]
 	return run, true
 }
 
@@ -320,22 +320,22 @@ font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
 	stream: ^SDL.IOStream) -> (Font, Error) {
 	assert(state != nil)
 	assert(font != nil)
-	if state.font_count == MAX_FONTS {
+	if state.font_count == FONT_COUNT_MAX {
 		return FONT_DEFAULT, .Font_Table_Full
 	}
-	if u32(state.next_font_handle) >= u32(FONT_HANDLE_LIMIT) {
+	if u32(state.font_handle_next) >= u32(FONT_HANDLE_LIMIT) {
 		return FONT_DEFAULT, .Font_Table_Full
 	}
-	handle := Font(state.next_font_handle)
-	for i in 0 ..< MAX_FONTS {
-		if state.fonts[i].handle == FONT_DEFAULT {
-			state.fonts[i] = {handle = handle, font = font, stream = stream}
+	handle := Font(state.font_handle_next)
+	for font_index in 0 ..< FONT_COUNT_MAX {
+		if state.fonts[font_index].handle == FONT_DEFAULT {
+			state.fonts[font_index] = {handle = handle, font = font, stream = stream}
 			state.font_count += 1
-			state.next_font_handle += 1
+			state.font_handle_next += 1
 			return handle, .None
 		}
 	}
-	assert(false, "font_add: a free slot must exist when font_count < MAX_FONTS")
+	assert(false, "font_add: a free slot must exist when font_count < FONT_COUNT_MAX")
 	return FONT_DEFAULT, .Font_Table_Full
 }
 
@@ -344,9 +344,9 @@ font_entry :: proc(state: ^Fonts, handle: Font) -> ^Font_Entry {
 	if handle == FONT_DEFAULT {
 		return nil
 	}
-	for i in 0 ..< MAX_FONTS {
-		if state.fonts[i].handle == handle {
-			return &state.fonts[i]
+	for font_index in 0 ..< FONT_COUNT_MAX {
+		if state.fonts[font_index].handle == handle {
+			return &state.fonts[font_index]
 		}
 	}
 	return nil
@@ -383,8 +383,8 @@ font_ensure_pixel_size :: proc(entry: ^Font_Entry, pixel_size: u16) -> bool {
 @(private)
 font_shutdown :: proc(state: ^Fonts) {
 	assert(state != nil)
-	for i in 0 ..< MAX_FONTS {
-		entry := &state.fonts[i]
+	for font_index in 0 ..< FONT_COUNT_MAX {
+		entry := &state.fonts[font_index]
 		if entry.handle == FONT_DEFAULT {
 			continue
 		}

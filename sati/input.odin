@@ -1,18 +1,13 @@
-#+private
 package sati
 
+import CLAY "../clay"
 import "core:fmt"
 import SDL "vendor:sdl3"
 
-MAX_INPUT_EVENTS :: 64
+@(private)
+INPUT_EVENT_COUNT_MAX :: 64
 
-CLICK_SLOP_UNITS :: f32(6)
-
-
-MAX_FOCUSABLES :: 128
-
-TAB_SHORTCUT_MODS :: SDL.KMOD_CTRL | SDL.KMOD_ALT | SDL.KMOD_GUI
-
+@(private)
 Input_Event_Kind :: enum u8 {
 	Pointer_Move,
 	Pointer_Down,
@@ -25,75 +20,132 @@ Input_Event_Kind :: enum u8 {
 	Quit,
 }
 
+@(private)
 Input_Event :: struct {
 	kind: Input_Event_Kind,
 
-	pos:   [2]f32,
-	wheel: [2]f32,
+	position: [2]f32,
+	wheel:    [2]f32,
 
-	scancode: SDL.Scancode,
-	keycode:  SDL.Keycode,
-	mods:     SDL.Keymod,
+	scancode:  SDL.Scancode,
+	keycode:   SDL.Keycode,
+	modifiers: SDL.Keymod,
 
 	repeat: bool,
 
-	button: u8,
-	clicks: u8, 
+	button:      u8,
+	click_count: u8,
 
 
 	focused: bool,
 	target: Element_ID,
 }
 
-Pointer_State :: struct {
-	pos:   [2]f32,
-	wheel: [2]f32,
-	down:  bool,
-}
-
+@(private)
 Input :: struct {
-	events:      [MAX_INPUT_EVENTS]Input_Event,
+	events:      [INPUT_EVENT_COUNT_MAX]Input_Event,
 	event_count: u32,
 	pointer:     Pointer_State,
 }
 
-Focus :: struct {
-	id:      Element_ID,
-	hovered: Element_ID,
-	visible: bool,
+@(private)
+Element_ID :: struct { id: u32 }
 
-	candidates: [MAX_FOCUSABLES]Element_ID,
-	count:      u32,
+@(private)
+Interaction :: struct {
+	input: Input,
+	focus: Focus,
+	pointer_gesture: Pointer_Gesture,
+	warnings: bit_set[Input_Warning],
 }
 
-Pointer_Gesture :: struct {
-	owner:         Element_ID,
-	pressed:       [MAX_INPUT_EVENTS]Element_ID,
-	clicked:       [MAX_INPUT_EVENTS]Element_ID,
-	pressed_count: u32,
-	clicked_count: u32,
-	origin:        [2]f32,
-	cancelled:     bool,
-	clicks:        u8,
-	click_counts:  [MAX_INPUT_EVENTS]u8,
-	press_counts:  [MAX_INPUT_EVENTS]u8,
-	last_clicked:  Element_ID,
+@(private)
+Input_Warning :: enum { Input_Overflow, Focus_Overflow }
+
+feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
+	state := get_state(ui)
+	assert(!state.in_frame)
+	assert(event != nil)
+	if !state.headless && event.type != .QUIT {
+		window_id: SDL.WindowID
+		#partial switch event.type {
+		case .KEY_DOWN, .KEY_UP: window_id = event.key.windowID
+		case .MOUSE_MOTION: window_id = event.motion.windowID
+		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP: window_id = event.button.windowID
+		case .MOUSE_WHEEL: window_id = event.wheel.windowID
+		case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST, .WINDOW_CLOSE_REQUESTED:
+			window_id = event.window.windowID
+		case: return
+		}
+		if window_id != SDL.GetWindowID(state.platform_window) {
+			return
+		}
+	}
+	#partial switch event.type {
+	case .QUIT, .WINDOW_CLOSE_REQUESTED:
+		input_push(&state.interaction, {kind = .Quit})
+
+	case .KEY_DOWN, .KEY_UP:
+		input_push(&state.interaction, {
+			kind = event.key.down ? .Key_Down : .Key_Up,
+			scancode = event.key.scancode,
+			keycode = event.key.key,
+			modifiers = event.key.mod,
+			repeat = event.key.repeat,
+		})
+
+	case .MOUSE_MOTION:
+		state.interaction.input.pointer.position = {event.motion.x, event.motion.y}
+		input_push(&state.interaction, {kind = .Pointer_Move, position = state.interaction.input.pointer.position})
+
+	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
+		assert(event.button.button != 0)
+		kind: Input_Event_Kind = event.type == .MOUSE_BUTTON_DOWN ? .Pointer_Down : .Pointer_Up
+
+		state.interaction.input.pointer.position = {event.button.x, event.button.y}
+		if event.button.button == SDL.BUTTON_LEFT {
+			state.interaction.input.pointer.down = kind == .Pointer_Down
+		}
+		input_push(&state.interaction, {
+			kind = kind,
+			position = state.interaction.input.pointer.position,
+			button = event.button.button,
+			click_count = event.button.clicks,
+		})
+
+	case .MOUSE_WHEEL:
+
+		direction : f32 = event.wheel.direction == .FLIPPED ? -1 : 1
+		delta := CLAY.Vector2{event.wheel.x, event.wheel.y} * direction
+		state.interaction.input.pointer.wheel += delta
+		input_push(&state.interaction, {kind = .Pointer_Wheel, wheel = delta})
+
+	case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST:
+		input_push(&state.interaction, {
+			kind = .Window_Focus,
+			focused = event.type == .WINDOW_FOCUS_GAINED,
+		})
+
+	case:
+
+	}
 }
 
+@(private)
 input_route :: proc(ui: ^Interaction, running: ^bool) {
 
 	ui.pointer_gesture.pressed_count = 0
 	ui.pointer_gesture.clicked_count = 0
 
-	for i in 0 ..< int(ui.input.event_count) {
-		event := &ui.input.events[i]
+	for event_index in 0 ..< int(ui.input.event_count) {
+		event := &ui.input.events[event_index]
 
 		switch event.kind {
 		case .Key_Down, .Key_Up:
 
 			if event.kind == .Key_Down && event.scancode == .TAB {
-				if (event.mods & TAB_SHORTCUT_MODS) == SDL.KMOD_NONE {
-					focus_step(ui, event.mods)
+				if (event.modifiers & TAB_SHORTCUT_MODIFIERS) == SDL.KMOD_NONE {
+					focus_step(ui, event.modifiers)
 				}
 			}
 
@@ -104,7 +156,7 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 			input_route_pointer_up(ui, event)
 
 		case .Pointer_Move:
-			pointer_check_slop(ui, event.pos)
+			pointer_check_slop(ui, event.position)
 
 		case .Window_Focus:
 			if !event.focused {
@@ -123,6 +175,201 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 	}
 }
 
+@(private)
+input_push :: proc(ui: ^Interaction, event: Input_Event) {
+	if int(ui.input.event_count) == INPUT_EVENT_COUNT_MAX {
+		input_overflow_warn(ui)
+		return
+	}
+	ui.input.events[ui.input.event_count] = event
+	ui.input.event_count += 1
+}
+
+@(private)
+input_overflow_warn :: proc(ui: ^Interaction) {
+	if .Input_Overflow in ui.warnings {
+		return
+	}
+	ui.warnings += {.Input_Overflow}
+	log_warning(
+		"input: event queue full",
+		fmt.tprintf("more than %v events arrived in one frame; the rest were dropped",
+			INPUT_EVENT_COUNT_MAX),
+		"raise INPUT_EVENT_COUNT_MAX if a frame legitimately carries more input",
+	)
+}
+
+@(private)
+FOCUSABLE_COUNT_MAX :: 128
+
+@(private)
+TAB_SHORTCUT_MODIFIERS :: SDL.KMOD_CTRL | SDL.KMOD_ALT | SDL.KMOD_GUI
+
+@(private)
+Focus :: struct {
+	id:      Element_ID,
+	hovered: Element_ID,
+	visible: bool,
+
+	candidates:      [FOCUSABLE_COUNT_MAX]Element_ID,
+	candidate_count: u32,
+}
+
+focus_register :: proc(ui: ^State, id: CLAY.ElementId) {
+	interaction_register(&ui.interaction, {id.id})
+	for candidate_index: u32 = 0; candidate_index < ui.interaction.focus.candidate_count; candidate_index += 1 {
+		if ui.interaction.focus.candidates[candidate_index].id == id.id {
+			ui.layout.focus_clip_indices[candidate_index] = ui.layout.ui_clip_current_index
+			break
+		}
+	}
+}
+
+focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLAY.ElementId {
+	// Only the Clay integration knows its floating/capture and pointer-over semantics.
+	// Interaction receives the resulting ID, not this query or the layout tables.
+	CLAY.SetPointerState(position, ui.interaction.input.pointer.down)
+	defer CLAY.SetPointerState(ui.interaction.input.pointer.position, ui.interaction.input.pointer.down)
+	over := CLAY.GetPointerOverIds()
+	scene := &ui.layout.hit_scene
+	for pointer_over_index := int(over.length) - 1; pointer_over_index >= 0; pointer_over_index -= 1 {
+		id := over.internalArray[pointer_over_index]
+		for entry_index: u32 = 0; entry_index < scene.entry_count; entry_index += 1 {
+			entry := &scene.entries[entry_index]
+			if entry.id.id != id.id { continue }
+			clip_index := entry.clip_index
+			inside := true
+			for depth := 0; clip_index != 0 && depth < CLIP_DEPTH_MAX; depth += 1 {
+				if clip_index >= scene.clip_count || !clip_contains_point(scene.clips[clip_index], position) {
+					inside = false
+					break
+				}
+				clip_index = scene.clips[clip_index].parent_index
+			}
+			if inside && clip_index == 0 { return id }
+		}
+	}
+	return {}
+}
+
+@(private)
+interaction_register :: proc(ui: ^Interaction, id: Element_ID) {
+	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
+
+	for candidate_index in 0 ..< int(ui.focus.candidate_count) {
+		if ui.focus.candidates[candidate_index].id == id.id {
+			return
+		}
+	}
+	if int(ui.focus.candidate_count) == FOCUSABLE_COUNT_MAX {
+		focus_full_warn(ui)
+		return
+	}
+	ui.focus.candidates[ui.focus.candidate_count] = id
+	ui.focus.candidate_count += 1
+}
+
+@(private)
+focus_begin_frame :: proc(ui: ^Interaction) {
+	ui.focus.candidate_count = 0
+}
+
+@(private)
+focus_index_of :: proc(ui: ^Interaction, id: Element_ID) -> int {
+	for candidate_index in 0 ..< int(ui.focus.candidate_count) {
+		if ui.focus.candidates[candidate_index].id == id.id {
+			return candidate_index
+		}
+	}
+	return -1
+}
+
+@(private)
+focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
+	assert(ui.focus.candidate_count <= FOCUSABLE_COUNT_MAX)
+	if ui.focus.candidate_count == 0 {
+		return
+	}
+	candidate_count := int(ui.focus.candidate_count)
+	step := 1
+	if (modifiers & SDL.KMOD_SHIFT) != SDL.KMOD_NONE {
+		step = -1
+	}
+	index := focus_index_of(ui, ui.focus.id)
+	if index < 0 {
+		ui.focus.id = ui.focus.candidates[step > 0 ? 0 : candidate_count - 1]
+	} else {
+		ui.focus.id = ui.focus.candidates[(index + step + candidate_count) % candidate_count]
+	}
+	ui.focus.visible = true
+}
+
+@(private)
+focus_full_warn :: proc(ui: ^Interaction) {
+	if .Focus_Overflow in ui.warnings {
+		return
+	}
+	ui.warnings += {.Focus_Overflow}
+	log_warning(
+		"input: focus list full",
+		fmt.tprintf("more than %v elements asked to be focusable in one frame",
+			FOCUSABLE_COUNT_MAX),
+		"raise FOCUSABLE_COUNT_MAX; the list is rebuilt from the declared elements each frame",
+	)
+}
+
+@(private)
+CLICK_SLOP_UNITS :: f32(6)
+
+@(private)
+Pointer_State :: struct {
+	position: [2]f32,
+	wheel:    [2]f32,
+	down:     bool,
+}
+
+@(private)
+Pointer_Gesture :: struct {
+	owner:         Element_ID,
+	pressed:       [INPUT_EVENT_COUNT_MAX]Element_ID,
+	clicked:       [INPUT_EVENT_COUNT_MAX]Element_ID,
+	pressed_count: u32,
+	clicked_count: u32,
+	origin:        [2]f32,
+	cancelled:     bool,
+	click_count:   u8,
+	click_counts:  [INPUT_EVENT_COUNT_MAX]u8,
+	press_counts:  [INPUT_EVENT_COUNT_MAX]u8,
+	last_clicked:  Element_ID,
+}
+
+ui_resolve_pointer_targets :: proc(ui: ^State) {
+	for event_index: u32 = 0; event_index < ui.interaction.input.event_count; event_index += 1 {
+		event := &ui.interaction.input.events[event_index]
+		if event.kind == .Pointer_Down || event.kind == .Pointer_Up {
+			event.target = {focus_candidate_under_pointer(ui, event.position).id}
+		}
+	}
+	CLAY.SetPointerState(ui.interaction.input.pointer.position, ui.interaction.input.pointer.down)
+}
+
+pointer_pressed :: proc(id: CLAY.ElementId, click_count: u8 = 1, ui: ^Context = nil) -> bool {
+	return interaction_pressed(&get_state(ui).interaction, {id.id}, click_count)
+}
+
+pointer_clicked :: proc(id: CLAY.ElementId, click_count: u8 = 1, ui: ^Context = nil) -> bool {
+	return interaction_clicked(&get_state(ui).interaction, {id.id}, click_count)
+}
+
+pointer_held :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
+	return interaction_held(&get_state(ui).interaction, {id.id})
+}
+
+pointer_hovered :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
+	return get_state(ui).interaction.focus.hovered.id == id.id
+}
+
+@(private)
 input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	if event.button != SDL.BUTTON_LEFT {
 		return
@@ -135,33 +382,34 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	ui.focus.visible = false
 
 	ui.pointer_gesture.owner = candidate
-	ui.pointer_gesture.origin = event.pos
+	ui.pointer_gesture.origin = event.position
 	ui.pointer_gesture.cancelled = false
-	ui.pointer_gesture.clicks = event.clicks
+	ui.pointer_gesture.click_count = event.click_count
 	if ui.pointer_gesture.last_clicked.id != candidate.id {
-	   ui.pointer_gesture.clicks = 1
+	   ui.pointer_gesture.click_count = 1
 	}
-	ui.pointer_gesture.clicks = max(ui.pointer_gesture.clicks, 1)
-	assert(ui.pointer_gesture.pressed_count < MAX_INPUT_EVENTS)
+	ui.pointer_gesture.click_count = max(ui.pointer_gesture.click_count, 1)
+	assert(ui.pointer_gesture.pressed_count < INPUT_EVENT_COUNT_MAX)
 	ui.pointer_gesture.pressed[ui.pointer_gesture.pressed_count] = candidate
-	ui.pointer_gesture.press_counts[ui.pointer_gesture.pressed_count] = ui.pointer_gesture.clicks
+	ui.pointer_gesture.press_counts[ui.pointer_gesture.pressed_count] = ui.pointer_gesture.click_count
 	ui.pointer_gesture.pressed_count += 1
 }
 
+@(private)
 input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
 	if event.button != SDL.BUTTON_LEFT {
 		return
 	}
 
 	assert(event.kind == .Pointer_Up)
-	pointer_check_slop(ui, event.pos)
+	pointer_check_slop(ui, event.position)
 	ui.pointer_gesture.last_clicked = {}
 	if ui.pointer_gesture.owner.id != 0 {
 		if !ui.pointer_gesture.cancelled &&
 		   ui.pointer_gesture.owner.id == event.target.id {
-			assert(ui.pointer_gesture.clicked_count < MAX_INPUT_EVENTS)
+			assert(ui.pointer_gesture.clicked_count < INPUT_EVENT_COUNT_MAX)
 			ui.pointer_gesture.clicked[ui.pointer_gesture.clicked_count] = ui.pointer_gesture.owner
-			ui.pointer_gesture.click_counts[ui.pointer_gesture.clicked_count] = ui.pointer_gesture.clicks
+			ui.pointer_gesture.click_counts[ui.pointer_gesture.clicked_count] = ui.pointer_gesture.click_count
 			ui.pointer_gesture.clicked_count += 1
 			ui.pointer_gesture.last_clicked = ui.pointer_gesture.owner
 		}
@@ -169,133 +417,43 @@ input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
 	ui.pointer_gesture.owner = {}
 }
 
-pointer_check_slop :: proc(ui: ^Interaction, pos: [2]f32) {
+@(private)
+pointer_check_slop :: proc(ui: ^Interaction, position: [2]f32) {
 	assert(CLICK_SLOP_UNITS > 0)
-	delta := pos - ui.pointer_gesture.origin
+	delta := position - ui.pointer_gesture.origin
 	if delta.x * delta.x + delta.y * delta.y > CLICK_SLOP_UNITS * CLICK_SLOP_UNITS {
 		ui.pointer_gesture.cancelled = true
 	}
 }
 
-input_push :: proc(ui: ^Interaction, event: Input_Event) {
-	if int(ui.input.event_count) == MAX_INPUT_EVENTS {
-		input_overflow_warn(ui)
-		return
-	}
-	ui.input.events[ui.input.event_count] = event
-	ui.input.event_count += 1
-}
-
-interaction_register :: proc(ui: ^Interaction, id: Element_ID) {
-	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
-
-	for i in 0 ..< int(ui.focus.count) {
-		if ui.focus.candidates[i].id == id.id {
-			return
-		}
-	}
-	if int(ui.focus.count) == MAX_FOCUSABLES {
-		focus_full_warn(ui)
-		return
-	}
-	ui.focus.candidates[ui.focus.count] = id
-	ui.focus.count += 1
-}
-
-focus_begin_frame :: proc(ui: ^Interaction) {
-	ui.focus.count = 0
-}
-
-focus_index_of :: proc(ui: ^Interaction, id: Element_ID) -> int {
-	for i in 0 ..< int(ui.focus.count) {
-		if ui.focus.candidates[i].id == id.id {
-			return i
-		}
-	}
-	return -1
-}
-
-focus_step :: proc(ui: ^Interaction, mods: SDL.Keymod) {
-	assert(ui.focus.count <= MAX_FOCUSABLES)
-	if ui.focus.count == 0 {
-		return
-	}
-	count := int(ui.focus.count)
-	step := 1
-	if (mods & SDL.KMOD_SHIFT) != SDL.KMOD_NONE {
-		step = -1
-	}
-	index := focus_index_of(ui, ui.focus.id)
-	if index < 0 {
-		ui.focus.id = ui.focus.candidates[step > 0 ? 0 : count - 1]
-	} else {
-		ui.focus.id = ui.focus.candidates[(index + step + count) % count]
-	}
-	ui.focus.visible = true
-}
-
-interaction_pressed :: proc(ui: ^Interaction, id: Element_ID, clicks: u8 = 1) -> bool {
+@(private)
+interaction_pressed :: proc(ui: ^Interaction, id: Element_ID, click_count: u8 = 1) -> bool {
 	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
-	assert(clicks > 0)
-	for i in 0 ..< ui.pointer_gesture.pressed_count {
-		if ui.pointer_gesture.pressed[i].id == id.id &&
-		   ui.pointer_gesture.press_counts[i] >= clicks {
+	assert(click_count > 0)
+	for press_index in 0 ..< ui.pointer_gesture.pressed_count {
+		if ui.pointer_gesture.pressed[press_index].id == id.id &&
+		   ui.pointer_gesture.press_counts[press_index] >= click_count {
 			return true
 		}
 	}
 	return false
 }
 
-interaction_clicked :: proc(ui: ^Interaction, id: Element_ID, clicks: u8 = 1) -> bool {
+@(private)
+interaction_clicked :: proc(ui: ^Interaction, id: Element_ID, click_count: u8 = 1) -> bool {
 	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
-	assert(clicks > 0)
-	for i in 0 ..< ui.pointer_gesture.clicked_count {
-		if ui.pointer_gesture.clicked[i].id == id.id &&
-		   ui.pointer_gesture.click_counts[i] >= clicks {
+	assert(click_count > 0)
+	for click_index in 0 ..< ui.pointer_gesture.clicked_count {
+		if ui.pointer_gesture.clicked[click_index].id == id.id &&
+		   ui.pointer_gesture.click_counts[click_index] >= click_count {
 			return true
 		}
 	}
 	return false
 }
 
+@(private)
 interaction_held :: proc(ui: ^Interaction, id: Element_ID) -> bool {
 	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
 	return ui.input.pointer.down && !ui.pointer_gesture.cancelled && ui.pointer_gesture.owner.id == id.id
 }
-
-input_overflow_warn :: proc(ui: ^Interaction) {
-	if .Input_Overflow in ui.warnings {
-		return
-	}
-	ui.warnings += {.Input_Overflow}
-	log_warning(
-		"input: event queue full",
-		fmt.tprintf("more than %v events arrived in one frame; the rest were dropped",
-			MAX_INPUT_EVENTS),
-		"raise MAX_INPUT_EVENTS if a frame legitimately carries more input",
-	)
-}
-
-focus_full_warn :: proc(ui: ^Interaction) {
-	if .Focus_Overflow in ui.warnings {
-		return
-	}
-	ui.warnings += {.Focus_Overflow}
-	log_warning(
-		"input: focus list full",
-		fmt.tprintf("more than %v elements asked to be focusable in one frame",
-			MAX_FOCUSABLES),
-		"raise MAX_FOCUSABLES; the list is rebuilt from the declared elements each frame",
-	)
-}
-
-Element_ID :: struct { id: u32 }
-
-Interaction :: struct {
-	input: Input,
-	focus: Focus,
-	pointer_gesture: Pointer_Gesture,
-	warnings: bit_set[Input_Warning],
-}
-
-Input_Warning :: enum { Input_Overflow, Focus_Overflow }

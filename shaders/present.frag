@@ -16,7 +16,7 @@ layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
 // The IEC 61966-2-1 encoding, the inverse of the decode in
-// src/renderer_gpu.odin. The two pieces meet at 0.0031308 linear. The linear
+// sati/renderer_image.odin. The two pieces meet at 0.0031308 linear. The linear
 // segment is expressed as a multiplication rather than the division the
 // decoder uses, because this is the encode direction.
 vec3 linear_to_srgb(vec3 linear) {

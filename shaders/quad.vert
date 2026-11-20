@@ -7,8 +7,8 @@
 // is no per-vertex buffer: each ordered batch draws four vertices per instance
 // from its own range of the shared instance buffer.
 //
-// The attribute locations and types must match QuadInstance in
-// src/renderer_gpu.odin, which asserts the byte layout.
+// The attribute locations and types must match Quad_Instance in
+// sati/renderer_quad.odin, which asserts the byte layout.
 
 layout(location = 0) in vec4 in_bounds;        // x, y, width, height in pixels
 layout(location = 1) in vec4 in_radii;         // top-left, top-right, bottom-right, bottom-left
