@@ -1,5 +1,6 @@
 package main
 
+import "core:fmt"
 import sati "../sati"
 import SDL "vendor:sdl3"
 
@@ -9,30 +10,25 @@ FONT_COLOR    :: sati.Color{255, 255, 255, 255}
 FONT_PATH     :: "assets/NotoSans-Regular.ttf"
 
 main :: proc() {
-	if sati.init({ title = "Sati", width = WINDOW_WIDTH, height = WINDOW_HEIGHT,}) != .None {
-		return
-	}
+	if sati.init({ title = "Sati", width = WINDOW_WIDTH, height = WINDOW_HEIGHT,}) != .None {return}
 	defer sati.deinit()
 
 	_, font_error := sati.load_font({path = FONT_PATH})
-	if font_error != .None {
-		return
-	}
+	if font_error != .None {return}
+	fmt.println("")
 
 	running := true
 	for running {
 		event: SDL.Event
 		for SDL.PollEvent(&event) {
-			if event.type == .KEY_UP && event.key.scancode == .ESCAPE {
-				running = false
-			}
+			if event.type == .KEY_UP && event.key.scancode == .ESCAPE {running = false}
 			sati.feed_event(&event)
 		}
 		if !running { break }
 
 		if !sati.frame_begin() { break }
 		render_frame()
-		if !sati.frame_end() { break }
+		if !sati.frame_end()   { break }
 
 		free_all(context.temp_allocator)
 	}

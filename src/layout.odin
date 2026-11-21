@@ -12,12 +12,13 @@ button_color_index: int
 render_frame :: proc() {
 	{
 		sati.box({
-			sizing = {width = sati.sizing_grow(), height = sati.sizing_grow()},
+			sizing  = {width = sati.sizing_grow(), height = sati.sizing_grow()},
 			padding = sati.all(24),
 			child_gap = 20,
 			layout_direction = .TopToBottom,
 			gradient = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
-		}, sati.id("root"))
+			clip = {vertical = true, horizontal = true, childOffset = sati.scroll_offset(sati.id("root"))}
+		},  sati.id("root"))
 
 		sati.text("Clay, one draw call", {
 			color = FONT_COLOR,
@@ -48,8 +49,8 @@ render_frame :: proc() {
 				})
 			}
 
-			{
-				sati.box({
+			{   
+				sati.box(id = sati.id("circle"), config = {
 					sizing = {width = sati.sizing_fixed(88), height = sati.sizing_fixed(88)},
 					corner_radius = sati.all(44),
 					gradient = sati.gradient_linear({255, 230, 255, 255}, {104, 40, 148, 255}, 45),
@@ -114,7 +115,7 @@ render_frame :: proc() {
 				"Clay measures this paragraph once, then breaks it at word boundaries " +
 				"to fit the card, so the renderer only draws whole lines.",
 				{
-					color = {168, 166, 200, 255},
+					color = {255, 255, 255, 155},
 					font = sati.FONT_DEFAULT,
 					font_size = 15,
 					line_height = 24,
@@ -137,10 +138,12 @@ render_frame :: proc() {
 			config.color = button_colors[button_color_index]
 			config.color_hovered = config.color
 			config.color_pressed = config.color
+			
 			if sati.button(sati.id("color"), "color", config) {
 				offset := 1 + rand.int_max(len(button_colors) - 1)
 				button_color_index = (button_color_index + offset) % len(button_colors)
 			}
 		}
+		
 	} // Root close
 }
