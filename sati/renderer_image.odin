@@ -280,13 +280,7 @@ gpu_submit_image_copy :: proc(
 		)
 		return false
 	}
-	if !SDL.WaitForGPUIdle(renderer.gpu.device) {
-		log_warning(
-			"SDL_GPU: the device did not go idle after an image upload",
-			sdl_error(),
-			"the upload buffer is released anyway; the driver may report in-flight use",
-		)
-	}
+	// Later draws follow this submission; SDL defers freeing the transfer buffer until safe.
 	return true
 }
 

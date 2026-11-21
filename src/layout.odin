@@ -12,12 +12,13 @@ button_color_index: int
 render_frame :: proc() {
 	{
 		sati.box({
-			sizing  = {width = sati.sizing_grow(), height = sati.sizing_grow()},
+			width = sati.grow(),
+			height = sati.grow(),
 			padding = sati.all(24),
 			child_gap = 20,
 			layout_direction = .TopToBottom,
 			gradient = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
-			clip = {vertical = true, horizontal = true, childOffset = sati.scroll_offset(sati.id("root"))}
+			clip = {vertical = true, horizontal = true, childOffset = sati.scroll_offset(sati.id("root"))},
 		},  sati.id("root"))
 
 		sati.text("Clay, one draw call", {
@@ -57,47 +58,43 @@ render_frame :: proc() {
 				})
 			}
 
-			{
-				sati.box({
+			{	sati.box({
 					sizing = {width = sati.sizing_fixed(88), height = sati.sizing_fixed(88)},
 					background_color = {48, 46, 84, 255},
 					corner_radius = sati.Corner_Radius{topLeft = 44, bottomRight = 44},
 					borders = sati.borders(
 						{inset = 0, width = sati.all(1), color = {255, 230, 255, 255}},
-						{inset = 8, width = sati.all(2), color = {168, 166, 200, 255}},
-					),
+						{inset = 8, width = sati.all(2), color = {168, 166, 200, 255}},),
 				})
 			}
 
-			{
-				photo := sati.load_image("assets/Graves.png")
-				photo_width, photo_height := sati.image_size(photo)
-				if photo_width > 0 && photo_height > 0 {
-					scale := min(120 / photo_width, 160 / photo_height)
-					photo_width *= scale
-					photo_height *= scale
-				} else {
-					photo_width, photo_height = 120, 160
-				}
-
-				sati.box({
-					sizing = {
-						width = sati.sizing_fixed(photo_width),
-						height = sati.sizing_fixed(photo_height),
-					},
+			{	graves  := sati.load_image("assets/Graves.png")
+				sati.box({ 
+					image = graves,
 					corner_radius = sati.all(12),
-					image = photo,
-					borders = sati.borders({
-						inset = 0,
-						color = {255, 230, 255, 255},
-					}),
+					sizing = sati.image_sizing(graves, 120, 160),
 				})
 			}
-		}
+			{	graves2 := sati.load_image("assets/graves.jpg")
+				sati.box({
+					image = graves2,
+					corner_radius = sati.all(6),
+					sizing = sati.image_sizing(graves2,260.0, 260.0),
+					
+				})
+			}
+			{	magik   := sati.load_image("assets/magik.jpg")
+				sati.box({
+					image = magik,
+					corner_radius = sati.all(12),
+					sizing = sati.image_sizing(magik, 120, 160),
+				})
+			}
+		}// HBox close
 
 		{
 			sati.box({
-				sizing = {width = sati.sizing_fixed(340)},
+				width   = sati.fixed(340),
 				padding = sati.all(14),
 				background_color = {48, 46, 84, 255},
 				corner_radius = sati.all(12),
@@ -115,7 +112,7 @@ render_frame :: proc() {
 				"Clay measures this paragraph once, then breaks it at word boundaries " +
 				"to fit the card, so the renderer only draws whole lines.",
 				{
-					color = {255, 255, 255, 155},
+					color = {255, 255, 255, 200},
 					font = sati.FONT_DEFAULT,
 					font_size = 15,
 					line_height = 24,

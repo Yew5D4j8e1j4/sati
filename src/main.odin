@@ -1,6 +1,5 @@
 package main
 
-import "core:fmt"
 import sati "../sati"
 import SDL "vendor:sdl3"
 
@@ -15,7 +14,6 @@ main :: proc() {
 
 	_, font_error := sati.load_font({path = FONT_PATH})
 	if font_error != .None {return}
-	fmt.println("")
 
 	running := true
 	for running {

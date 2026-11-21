@@ -20,6 +20,7 @@ State :: struct {
 	in_frame:                  bool,
 	headless:                  bool,
 	platform_window:           ^SDL.Window,
+	show_on_first_frame:       bool,
 	sdl_acquired:              bool,
 	fonts:                     Fonts,
 	layout:                    Layout,
@@ -153,6 +154,10 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 	flags := options.window_flags
 	if flags == (SDL.WindowFlags{}) {
 		flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY}
+	}
+	if .HIDDEN not_in flags && .MINIMIZED not_in flags {
+		flags += {.HIDDEN}
+		state.show_on_first_frame = true
 	}
 	state.platform_window = SDL.CreateWindow(title, c.int(width), c.int(height), flags)
 	if state.platform_window == nil {
@@ -391,6 +396,14 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 		}
 		if gpu_prepare(&state.renderer) {
 			images_sync(&state.images, &state.renderer)
+			// Some backends cannot acquire a swapchain texture until the window is visible.
+			if state.show_on_first_frame {
+				if !SDL.ShowWindow(state.platform_window) {
+					log_error("SDL: failed to show the first frame", sdl_error(), "check the window and video driver")
+					return false
+				}
+				state.show_on_first_frame = false
+			}
 			gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
 		}
 	}

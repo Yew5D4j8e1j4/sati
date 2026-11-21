@@ -27,7 +27,7 @@ Element_Border :: struct {
 }
 
 Element_Config :: struct {
-	sizing:           Sizing,
+	using sizing:     Sizing,
 	padding:          Edge_Value(Padding),
 	child_gap:        u16,
 	child_alignment:  CLAY.ChildAlignment,
@@ -48,6 +48,7 @@ Element_Config :: struct {
 
 @(private)
 clay_element :: proc(config: Element_Config) -> CLAY.ElementDeclaration {
+
 	return {
 		layout = {
 			sizing          = clay_sizing(config.sizing),

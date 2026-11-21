@@ -50,15 +50,6 @@ GPU_RECOVERY_IDLE_MS  :: 16
 gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 	assert(window != nil, "gpu_create_device: window must not be nil")
 
-	shader_formats : SDL.GPUShaderFormat = {.SPIRV}
-	if !SDL.GPUSupportsShaderFormats(shader_formats, nil) {
-		log_error(
-			"SDL_GPU: no driver can run SPIR-V shaders",
-			sdl_error(),
-			"the Vulkan backend needs Vulkan 1.0 and a working ICD",
-		)
-		return false
-	}
 
 	device_properties := SDL.CreateProperties()
 	if device_properties == 0 {
