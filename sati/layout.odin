@@ -37,11 +37,6 @@ percent :: proc(fraction: f32) -> Sizing_Axis {
 	return CLAY.SizingPercent(fraction)
 }
 
-sizing_fit :: fit
-sizing_grow :: grow
-sizing_fixed :: fixed
-sizing_percent :: percent
-
 // Final, logical-coordinate geometry shared by painting and hit testing.
 CLIP_CAPACITY :: 128
 CLIP_DEPTH_MAX :: 16

@@ -153,8 +153,7 @@ font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key,
 	allocator: mem.Allocator) -> (Glyph_Bitmap, bool) {
 	entry := font_entry(fonts, key.font)
 	if entry == nil || !font_ensure_pixel_size(entry, key.pixel_size) { return {}, false }
-	image_type := SDL_TTF.ImageType.ALPHA
-	image := SDL_TTF.GetGlyphImageForIndex(entry.font, key.index, &image_type)
+	image := SDL_TTF.GetGlyphImageForIndex(entry.font, key.index, nil)
 	if image == nil { return {}, false }
 	defer SDL.DestroySurface(image)
 	surface := SDL.ConvertSurface(image, .ARGB8888)
