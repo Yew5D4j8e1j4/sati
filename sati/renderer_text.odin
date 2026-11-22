@@ -28,9 +28,6 @@ Glyph :: struct {
 	width            : u16,
 	height           : u16,
 	page_index       : u8,
-
-	frame_last_used  : u32,
-
 }
 
 Atlas_Page :: struct {
@@ -273,8 +270,6 @@ atlas_lookup_glyph :: proc(renderer: ^Renderer, font: Font,
         glyph_index := renderer.atlas.glyph_hash_slots[hash_slot] - 1
         glyph := &renderer.atlas.glyphs[glyph_index]
         if glyph.font == font && glyph.font_glyph_index == font_glyph_index && glyph.pixel_size == pixel_size {
-            glyph.frame_last_used = renderer.atlas.frame_index
-
             if glyph.width > 0 {
                 renderer.atlas.pages[glyph.page_index].frame_last_used = renderer.atlas.frame_index
             }
@@ -289,7 +284,6 @@ atlas_commit_glyph :: proc(renderer: ^Renderer, glyph: Glyph) -> int {
 	assert(renderer.atlas.glyph_count < GLYPH_CAPACITY, "atlas_commit_glyph: capacity exceeded")
 	glyph_index := renderer.atlas.glyph_count
 	renderer.atlas.glyphs[glyph_index] = glyph
-	renderer.atlas.glyphs[glyph_index].frame_last_used = renderer.atlas.frame_index
 	if glyph.width > 0 {
 		renderer.atlas.pages[glyph.page_index].glyph_count += 1
 

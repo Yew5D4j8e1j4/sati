@@ -16,23 +16,7 @@ gpu_render :: proc(
 ) {
 	assert(scale > 0, "gpu_render: scale must be positive")
 
-	if renderer.gpu.device_lost {
-		if SDL.GetTicks() < renderer.gpu_recovery_not_before_ms {
-			SDL.Delay(GPU_RECOVERY_IDLE_MS)
-			return
-		}
-		if !gpu_recover_device(renderer) {
-			renderer.gpu_recovery_not_before_ms = SDL.GetTicks() + GPU_RECOVERY_RETRY_MS
-			log_warning(
-				"SDL_GPU: the device could not be rebuilt",
-				"nothing is drawn until a rebuild succeeds",
-				fmt.tprintf("it is retried every %d ms; the errors above say what failed",
-					GPU_RECOVERY_RETRY_MS),
-			)
-			return
-		}
-	}
-	assert(renderer.gpu.device != nil, "gpu_render: gpu_init must succeed first")
+	assert(gpu_available(renderer), "gpu_render: gpu_init must succeed first")
 
 	renderer.atlas.frame_index += 1
 

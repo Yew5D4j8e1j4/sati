@@ -44,7 +44,6 @@ Renderer :: struct {
 Render_Warning :: enum { Device_Lost, Instance_Overflow, Atlas_Full, Unknown_Image }
 
 GPU_RECOVERY_RETRY_MS :: 1000
-GPU_RECOVERY_IDLE_MS  :: 16
 
 gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 	assert(window != nil, "gpu_create_device: window must not be nil")
@@ -121,16 +120,15 @@ gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 
 gpu_recover_device :: proc(renderer: ^Renderer) -> bool {
 	assert(renderer.gpu.device_lost, "gpu_recover_device: called without a lost device")
-	window := renderer.gpu.window
 	gpu_release_device(renderer, false)
-	renderer.gpu.window = window
 
+	// gpu_release_device clears this state; keep the lost flag until a new device exists.
 	renderer.gpu.device_lost = true
 
-	if !gpu_create_device(renderer, window) {
+	if !gpu_create_device(renderer, renderer.gpu.window) {
 		return false
 	}
-	renderer.gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(renderer.gpu.device, window)
+	renderer.gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(renderer.gpu.device, renderer.gpu.window)
 	if !gpu_create_quad_pipeline(renderer) || !gpu_create_present_pipeline(renderer) ||
 	   !gpu_create_buffers(renderer) || !gpu_create_atlas(renderer) || !gpu_create_image_sampler(renderer) {
 		gpu_release_device(renderer, false)

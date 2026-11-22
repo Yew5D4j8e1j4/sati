@@ -145,18 +145,18 @@ gpu_collect_primitive :: proc(
         return
     case Paint_Gradient:
         instance = quad_instance_from_gradient(
-            renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+            element_bounds, command.radii, data, clip, scale, command.overlay)
     case Paint_Shadow:
         if data.inset {
             instance, visible = quad_instance_from_inset_shadow(
-                renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+                element_bounds, command.radii, data, clip, scale, command.overlay)
         } else {
             instance, visible = quad_instance_from_shadow(
-                renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+                element_bounds, command.radii, data, clip, scale, command.overlay)
         }
     case Paint_Border:
         instance, visible = quad_instance_from_ring(
-            renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+            element_bounds, command.radii, data, clip, scale, command.overlay)
     }
     if visible {
         instance.rounded_clip_index = command.rounded_clip_index
@@ -180,7 +180,6 @@ gpu_append_instance :: proc(renderer: ^Renderer, instance: Quad_Instance, instan
 }
 
 quad_instance_from_shadow :: proc(
-	renderer: ^Renderer,
 	element_bounds: SDL.FRect,
 	corner_radii: [4]f32,
 	shadow: Paint_Shadow,
@@ -229,7 +228,6 @@ quad_instance_from_shadow :: proc(
 }
 
 quad_instance_from_gradient :: proc(
-	renderer: ^Renderer,
 	element_bounds: SDL.FRect,
 	corner_radii: [4]f32,
 	gradient: Paint_Gradient,
@@ -254,7 +252,6 @@ quad_instance_from_gradient :: proc(
 }
 
 quad_instance_from_ring :: proc(
-	renderer: ^Renderer,
 	element_bounds: SDL.FRect,
 	corner_radii: [4]f32,
 	border: Paint_Border,
@@ -296,7 +293,6 @@ quad_instance_from_ring :: proc(
 }
 
 quad_instance_from_inset_shadow :: proc(
-	renderer: ^Renderer,
 	element_bounds: SDL.FRect,
 	corner_radii: [4]f32,
 	shadow: Paint_Shadow,

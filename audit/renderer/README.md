@@ -49,15 +49,15 @@ Eviction is per page (`renderer_text.odin:341-372`); no glyph-level LRU exists. 
 
 **Change:** delete the glyph field and its two assignments. Keep the page field.
 
-### 3. `gpu_recover_device` rewrites state that is already correct — delete redundant writes
+### 3. Redundant window save/restore in `gpu_recover_device` — delete
 
-`gpu_recover_device` begins with `assert(renderer.gpu.device_lost)` (`renderer_gpu.odin:123`). `gpu_release_device` never writes `device_lost`; its only `window` references are `renderer_gpu.odin:208,209,213-215`, where it releases, saves, clears `renderer.gpu`, and restores the window.
+`gpu_recover_device` begins with `assert(renderer.gpu.device_lost)` (`renderer_gpu.odin:123`). `gpu_release_device` clears `renderer.gpu` at `renderer_gpu.odin:214` but saves the window at `:213` and restores it at `:215`. The local `window := renderer.gpu.window` and `renderer.gpu.window = window` at `:124,126` therefore protect a value that is already preserved.
 
-All `window` references: `renderer_gpu.odin:9` (field), `:94` (init), `:124`, `:126`, `:208`, `:209`, `:213-215`, and `renderer_frame.odin:52,59`. The save/restore at `:124,126` only protects the window across a function that already preserves it. The `device_lost = true` writes at `:128,137` repeat the invariant from `:123`.
+The original report also marked the `device_lost = true` writes at `:128,137` redundant. That was wrong: clearing `renderer.gpu` also resets `device_lost` to false. Those two writes keep the lost flag true until a replacement device exists, so deleting them would stop `gpu_prepare` from retrying after a failed recovery.
 
-**Change:** delete `renderer_gpu.odin:124,126,128,137`. Keep the final `device_lost = false` at `:147`.
+**Change:** delete `renderer_gpu.odin:124,126`. Call `gpu_create_device` and `SDL.GetGPUSwapchainTextureFormat` with `renderer.gpu.window`. Keep `:128`, `:137`, and the final `device_lost = false` at `:147`.
 
-**Verification:** no device-loss injection was available, so this needs a debug-device run before or alongside implementation.
+**Verification:** no device-loss injection was available; a debug-device run is still needed for the recovery path. The redundant window save/restore is covered by the successful recovery path's preserved window pointer.
 
 ### 4. Four instance constructors take an unread `renderer` parameter — delete parameter
 
@@ -186,7 +186,7 @@ Unconditional:
 - `sati/renderer_frame.odin:19-34` — dead recovery/retry branch.
 - `sati/renderer_gpu.odin:47` — `GPU_RECOVERY_IDLE_MS`, only used by that branch.
 - `sati/renderer_text.odin:32,276,292` — glyph-level `frame_last_used`.
-- `sati/renderer_gpu.odin:124,126,128,137` — redundant recovery writes.
+- `sati/renderer_gpu.odin:124,126` — redundant local window save/restore; keep the two `device_lost = true` writes at `:128,137`.
 - `sati/renderer_quad.odin:183,232,257,299` — unread constructor parameters and their four call arguments.
 
 ## Ordered plan
