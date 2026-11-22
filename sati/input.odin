@@ -12,7 +12,6 @@ Input_Event_Kind :: enum u8 {
 	Pointer_Move,
 	Pointer_Down,
 	Pointer_Up,
-	Pointer_Wheel,
 	Key_Down,
 	Key_Up,
 
@@ -25,10 +24,8 @@ Input_Event :: struct {
 	kind: Input_Event_Kind,
 
 	position: [2]f32,
-	wheel:    [2]f32,
 
 	scancode:  SDL.Scancode,
-	keycode:   SDL.Keycode,
 	modifiers: SDL.Keymod,
 
 	repeat: bool,
@@ -89,7 +86,6 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		input_push(&state.interaction, {
 			kind = event.key.down ? .Key_Down : .Key_Up,
 			scancode = event.key.scancode,
-			keycode = event.key.key,
 			modifiers = event.key.mod,
 			repeat = event.key.repeat,
 		})
@@ -114,11 +110,9 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		})
 
 	case .MOUSE_WHEEL:
-
 		direction : f32 = event.wheel.direction == .FLIPPED ? -1 : 1
 		delta := CLAY.Vector2{event.wheel.x, event.wheel.y} * direction
 		state.interaction.input.pointer.wheel += delta
-		input_push(&state.interaction, {kind = .Pointer_Wheel, wheel = delta})
 
 	case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST:
 		input_push(&state.interaction, {
@@ -168,9 +162,6 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 
 		case .Quit:
 			running^ = false
-
-		case .Pointer_Wheel:
-
 		}
 	}
 }
@@ -398,7 +389,6 @@ input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
 
 @(private)
 pointer_check_slop :: proc(ui: ^Interaction, position: [2]f32) {
-	assert(CLICK_SLOP_UNITS > 0)
 	delta := position - ui.pointer_gesture.origin
 	if delta.x * delta.x + delta.y * delta.y > CLICK_SLOP_UNITS * CLICK_SLOP_UNITS {
 		ui.pointer_gesture.cancelled = true
