@@ -34,8 +34,6 @@ Renderer :: struct {
 	gpu: GPU_Renderer,
 	atlas: Glyph_Atlas,
 	image_pool: [IMAGE_CAPACITY]GPU_Image,
-	srgb_byte_to_linear: [256]u16,
-	linear_to_srgb_byte: [LINEAR_FRACTION_MAX + 1]u8,
 	gpu_clips: [CLIP_CAPACITY]GPU_Clip,
 	gpu_recovery_not_before_ms: u64,
 	warnings: bit_set[Render_Warning],
@@ -95,8 +93,6 @@ gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 	if !gpu_create_device(renderer, window) {
 		return false
 	}
-
-	gpu_build_color_tables(renderer)
 
 	renderer.gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(renderer.gpu.device, window)
 	renderer.gpu.device_lost = false

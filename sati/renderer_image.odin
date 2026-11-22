@@ -2,7 +2,6 @@
 package sati
 
 import "core:fmt"
-import "core:math"
 import "core:mem"
 import SDL "vendor:sdl3"
 
@@ -12,40 +11,7 @@ GPU_Image :: struct {
 
 IMAGE_BYTES_PER_PIXEL :: 4
 
-IMAGE_ALPHA_CHANNEL_INDEX :: IMAGE_BYTES_PER_PIXEL - 1
-
-LINEAR_FRACTION_MAX :: 65535
-
 IMAGE_TEXTURE_FORMAT :: SDL.GPUTextureFormat.R8G8B8A8_UNORM_SRGB
-
-gpu_build_color_tables :: proc(renderer: ^Renderer) {
-	for code in 0 ..= 255 {
-		linear := srgb_to_linear_f32(f32(code) / 255.0)
-		renderer.srgb_byte_to_linear[code] = u16(math.round(linear * LINEAR_FRACTION_MAX))
-	}
-
-	for fraction in 0 ..= LINEAR_FRACTION_MAX {
-		linear := f32(fraction) / LINEAR_FRACTION_MAX
-		encoded := f32(0)
-		if linear <= 0.0031308 {
-			encoded = linear * 12.92
-		} else {
-			encoded = 1.055 * math.pow(linear, 1.0 / 2.4) - 0.055
-		}
-		renderer.linear_to_srgb_byte[fraction] = u8(clamp(math.round(encoded * 255.0), 0, 255))
-	}
-
-	assert(renderer.srgb_byte_to_linear[0] == 0, "sRGB table: code 0 must decode to black")
-	assert(
-		renderer.srgb_byte_to_linear[255] == LINEAR_FRACTION_MAX,
-		"sRGB table: code 255 must decode to white",
-	)
-	assert(renderer.linear_to_srgb_byte[0] == 0, "sRGB table: black must encode to code 0")
-	assert(
-		renderer.linear_to_srgb_byte[LINEAR_FRACTION_MAX] == 255,
-		"sRGB table: white must encode to code 255",
-	)
-}
 
 gpu_create_image_sampler :: proc(renderer: ^Renderer) -> bool {
 	renderer.gpu.image_sampler = SDL.CreateGPUSampler(renderer.gpu.device, {
@@ -103,77 +69,22 @@ gpu_mip_level_count :: proc(width: u32, height: u32) -> u32 {
 	return level_count
 }
 
-gpu_downsample_level :: proc(
-	renderer: ^Renderer,
-	source: [^]u8,
-	source_width: u32,
-	source_height: u32,
-	destination: [^]u8,
-) -> (width: u32, height: u32) {
-	assert(source != nil, "gpu_downsample_level: source must not be nil")
-	assert(destination != nil, "gpu_downsample_level: destination must not be nil")
-	assert(source_width > 0, "gpu_downsample_level: source width must be positive")
-	assert(source_height > 0, "gpu_downsample_level: source height must be positive")
-	assert(source_width > 1 || source_height > 1, "gpu_downsample_level: no mip below 1x1")
-
-	width = max(source_width / 2, 1)
-	height = max(source_height / 2, 1)
-
-	for y in 0 ..< height {
-		row_below := min(y * 2 + 1, source_height - 1)
-		for x in 0 ..< width {
-			column_right := min(x * 2 + 1, source_width - 1)
-
-			texels := [4][^]u8{
-				source[(y * 2 * source_width + x * 2) * IMAGE_BYTES_PER_PIXEL:],
-				source[(y * 2 * source_width + column_right) * IMAGE_BYTES_PER_PIXEL:],
-				source[(row_below * source_width + x * 2) * IMAGE_BYTES_PER_PIXEL:],
-				source[(row_below * source_width + column_right) * IMAGE_BYTES_PER_PIXEL:],
-			}
-
-			linear_sum := [IMAGE_ALPHA_CHANNEL_INDEX]u32{}
-			alpha_sum := u32(0)
-			for texel in texels {
-				for channel_index in 0 ..< IMAGE_ALPHA_CHANNEL_INDEX {
-					linear_sum[channel_index] += u32(renderer.srgb_byte_to_linear[texel[channel_index]])
-				}
-				alpha_sum += u32(texel[IMAGE_ALPHA_CHANNEL_INDEX])
-			}
-
-			target := destination[(y * width + x) * IMAGE_BYTES_PER_PIXEL:]
-			for channel_index in 0 ..< IMAGE_ALPHA_CHANNEL_INDEX {
-				target[channel_index] = renderer.linear_to_srgb_byte[linear_sum[channel_index] / u32(len(texels))]
-			}
-			target[IMAGE_ALPHA_CHANNEL_INDEX] = u8(alpha_sum / u32(len(texels)))
-		}
-	}
-	return width, height
-}
-
 gpu_upload_image :: proc(renderer: ^Renderer, image: Image_Pixels,
-	texture: ^SDL.GPUTexture) -> bool {
+	texture: ^SDL.GPUTexture, level_count: u32) -> bool {
 	assert(image.pixels != nil, "gpu_upload_image: pixels must not be nil")
 	assert(texture != nil, "gpu_upload_image: texture must not be nil")
+	assert(level_count > 0, "gpu_upload_image: a texture has at least one level")
 
 	width := u32(image.width)
 	height := u32(image.height)
-	level_count := gpu_mip_level_count(width, height)
-
-	upload_size_bytes := u32(0)
-	level_width := width
-	level_height := height
-	for _ in 0 ..< level_count {
-		upload_size_bytes += level_width * level_height * IMAGE_BYTES_PER_PIXEL
-		level_width = max(level_width / 2, 1)
-		level_height = max(level_height / 2, 1)
-	}
+	upload_size_bytes := width * height * IMAGE_BYTES_PER_PIXEL
 
 	transfer_buffer := SDL.CreateGPUTransferBuffer(renderer.gpu.device, {usage = .UPLOAD, size = upload_size_bytes})
 	if transfer_buffer == nil {
 		log_error(
 			"SDL_GPU: failed to create the image upload buffer",
 			sdl_error(),
-			fmt.tprintf("one %dx%d image plus its mips needs %v bytes", width, height, upload_size_bytes),
+			fmt.tprintf("one %dx%d image needs %v bytes", width, height, upload_size_bytes),
 		)
 		return false
 	}
@@ -192,24 +103,6 @@ gpu_upload_image :: proc(renderer: ^Renderer, image: Image_Pixels,
 	if !gpu_copy_pixel_rows(image, cast([^]u8)mapped) {
 		SDL.UnmapGPUTransferBuffer(renderer.gpu.device, transfer_buffer)
 		return false
-	}
-
-	pixels := cast([^]u8)mapped
-	source_offset_bytes := u32(0)
-	source_width := width
-	source_height := height
-	destination_offset_bytes := width * height * IMAGE_BYTES_PER_PIXEL
-	for _ in 1 ..< level_count {
-		next_width, next_height := gpu_downsample_level(
-			renderer, pixels[source_offset_bytes:],
-			source_width,
-			source_height,
-			pixels[destination_offset_bytes:],
-		)
-		source_offset_bytes = destination_offset_bytes
-		source_width = next_width
-		source_height = next_height
-		destination_offset_bytes += next_width * next_height * IMAGE_BYTES_PER_PIXEL
 	}
 
 	SDL.UnmapGPUTransferBuffer(renderer.gpu.device, transfer_buffer)
@@ -239,33 +132,29 @@ gpu_submit_image_copy :: proc(
 	}
 
 	copy_pass := SDL.BeginGPUCopyPass(command_buffer)
-	offset_bytes := u32(0)
-	level_width := width
-	level_height := height
-	for level_index in 0 ..< level_count {
-		SDL.UploadToGPUTexture(
-			copy_pass,
-			{
-				transfer_buffer = transfer_buffer,
-				offset          = offset_bytes,
-				pixels_per_row  = level_width,
-				rows_per_layer  = level_height,
-			},
-			{
-				texture   = texture,
-				mip_level = level_index,
-				w         = level_width,
-				h         = level_height,
-				d         = 1,
-			},
+	SDL.UploadToGPUTexture(
+		copy_pass,
+		{
+			transfer_buffer = transfer_buffer,
+			offset          = 0,
+			pixels_per_row  = width,
+			rows_per_layer  = height,
+		},
+		{
+			texture   = texture,
+			mip_level = 0,
+			w         = width,
+			h         = height,
+			d         = 1,
+		},
 
-			false,
-		)
-		offset_bytes += level_width * level_height * IMAGE_BYTES_PER_PIXEL
-		level_width = max(level_width / 2, 1)
-		level_height = max(level_height / 2, 1)
-	}
+		false,
+	)
 	SDL.EndGPUCopyPass(copy_pass)
+
+	if level_count > 1 {
+		SDL.GenerateMipmapsForGPUTexture(command_buffer, texture)
+	}
 
 	if !SDL.SubmitGPUCommandBuffer(command_buffer) {
 		log_error(
@@ -340,13 +229,14 @@ gpu_store_image :: proc(renderer: ^Renderer, handle: Image_Handle, image: Image_
 	entry := gpu_image_slot(renderer, handle)
 	if entry == nil || !gpu_available(renderer) { return false }
 	width, height := u32(image.width), u32(image.height)
+	level_count := gpu_mip_level_count(width, height)
 	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
 		type = .D2, format = IMAGE_TEXTURE_FORMAT, usage = {.SAMPLER},
 		width = width, height = height, layer_count_or_depth = 1,
-		num_levels = gpu_mip_level_count(width, height), sample_count = ._1,
+		num_levels = level_count, sample_count = ._1,
 	})
 	if texture == nil { return false }
-	if !gpu_upload_image(renderer, image, texture) {
+	if !gpu_upload_image(renderer, image, texture, level_count) {
 		SDL.ReleaseGPUTexture(renderer.gpu.device, texture)
 		return false
 	}

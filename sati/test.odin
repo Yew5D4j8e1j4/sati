@@ -47,6 +47,11 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, image_from_rawptr(image_to_rawptr(h2)) == h2)
 	testing.expect(t, gpu_image_slot(&state.renderer, INVALID_IMAGE_HANDLE) == nil)
 
+	testing.expect(t, gpu_mip_level_count(1, 1) == 1)
+	testing.expect(t, gpu_mip_level_count(2, 1) == 2)
+	testing.expect(t, gpu_mip_level_count(3, 3) == 2)
+	testing.expect(t, gpu_mip_level_count(4096, 4096) == 13)
+
 	scene := &state.layout.hit_scene
 	if !testing.expect(t, scene.entry_count == 3 && scene.clip_count == 3) { return }
 	testing.expect(t, scene.clips[2].parent_index == 1)
