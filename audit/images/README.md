@@ -45,7 +45,7 @@ The only other `version` references are SDL ABI fields in `fonts.odin:87,89` and
 
 Every live entry has version 1. The increment at `images.odin:114` replaces the whole entry with `{version = old + 1}`, clearing `path_size_bytes`; `image_upload` rejects that entry at `:80`, `images_sync` skips it at `:94`, and `images_acquire` only matches entries with a nonzero path at `:64` and appends fresh entries at `:69-73`. No code revives a cleared entry.
 
-**Change:** delete both fields and both parameters, the initialization, the increment, and the comparison. `gpu_image_ready(renderer, handle)` becomes `entry != nil && entry.texture != nil`.
+**Change:** delete both fields and both parameters, the initialization, the increment, and the comparison. Replace `destroy_image`'s `entry^ = {version = entry.version + 1}` with `entry^ = {}` so the CPU entry is still cleared. `gpu_image_ready(renderer, handle)` becomes `entry != nil && entry.texture != nil`.
 
 **Tradeoff:** when CPU/GPU slot reuse is implemented, a real generation field will be needed to reject stale handles.
 

@@ -11,7 +11,6 @@ Image_Resource :: struct {
 	path: [IMAGE_PATH_CAPACITY_BYTES]u8,
 	path_size_bytes: int,
 	width, height: u32,
-	version: u64,
 	failed: bool,
 }
 
@@ -69,7 +68,6 @@ images_acquire :: proc(images: ^Images, path: cstring) -> ^Image_Resource {
 	entry := &images.entries[images.entry_count]
 	mem.copy(&entry.path[0], raw_data(source), len(source))
 	entry.path_size_bytes = len(source)
-	entry.version = 1
 	images.entry_count += 1
 	return entry
 }
@@ -78,14 +76,14 @@ images_acquire :: proc(images: ^Images, path: cstring) -> ^Image_Resource {
 // never by reading or modifying texture records.
 image_upload :: proc(entry: ^Image_Resource, renderer: ^Renderer) -> bool {
 	if entry == nil || entry.path_size_bytes == 0 || entry.failed { return false }
-	if gpu_image_ready(renderer, entry, entry.version) { return true }
+	if gpu_image_ready(renderer, entry) { return true }
 	if !gpu_available(renderer) { return false }
 	pixels, ok := image_decode(cstring(&entry.path[0]))
 	if !ok { entry.failed = true; return false }
 	defer SDL.DestroySurface(pixels.surface)
 	defer SDL.UnlockSurface(pixels.surface)
 	entry.width, entry.height = u32(pixels.pixels.width), u32(pixels.pixels.height)
-	return gpu_store_image(renderer, entry, entry.version, pixels.pixels)
+	return gpu_store_image(renderer, entry, pixels.pixels)
 }
 
 images_sync :: proc(images: ^Images, renderer: ^Renderer) {
@@ -111,7 +109,8 @@ destroy_image :: proc(handle: rawptr, ui: ^Context = nil) {
 	entry := image_resource(&state.images, handle)
 	if entry == nil { return }
 	gpu_forget_image(&state.renderer, handle)
-	entry^ = {version = entry.version + 1}
+	// Clear the CPU entry so acquire can reuse the slot and image_size no longer resolves it.
+	entry^ = {}
 }
 
 image_size :: proc(handle: rawptr, ui: ^Context = nil) -> (f32, f32) {

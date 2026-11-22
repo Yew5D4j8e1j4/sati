@@ -8,8 +8,7 @@ import SDL "vendor:sdl3"
 
 GPU_Image :: struct {
 	handle: rawptr,
-	version: u64,
-	texture     : ^SDL.GPUTexture,
+	texture : ^SDL.GPUTexture,
 }
 
 IMAGE_BYTES_PER_PIXEL :: 4
@@ -327,9 +326,9 @@ gpu_report_unknown_image :: proc(renderer: ^Renderer) {
 	)
 }
 
-gpu_image_ready :: proc(renderer: ^Renderer, handle: rawptr, version: u64) -> bool {
+gpu_image_ready :: proc(renderer: ^Renderer, handle: rawptr) -> bool {
 	entry := gpu_image_entry(renderer, handle)
-	return entry != nil && entry.version == version && entry.texture != nil
+	return entry != nil && entry.texture != nil
 }
 
 gpu_forget_image :: proc(renderer: ^Renderer, handle: rawptr) {
@@ -341,8 +340,7 @@ gpu_forget_image :: proc(renderer: ^Renderer, handle: rawptr) {
 	entry^ = {}
 }
 
-gpu_store_image :: proc(renderer: ^Renderer, handle: rawptr, version: u64,
-	image: Image_Pixels) -> bool {
+gpu_store_image :: proc(renderer: ^Renderer, handle: rawptr, image: Image_Pixels) -> bool {
 	entry := gpu_image_entry(renderer, handle)
 	if entry == nil {
 		for image_index in 0 ..< IMAGE_CAPACITY {
@@ -362,6 +360,6 @@ gpu_store_image :: proc(renderer: ^Renderer, handle: rawptr, version: u64,
 		return false
 	}
 	if entry.texture != nil { SDL.ReleaseGPUTexture(renderer.gpu.device, entry.texture) }
-	entry^ = {handle = handle, version = version, texture = texture}
+	entry^ = {handle = handle, texture = texture}
 	return true
 }
