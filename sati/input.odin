@@ -13,7 +13,6 @@ Input_Event_Kind :: enum u8 {
 	Pointer_Down,
 	Pointer_Up,
 	Key_Down,
-	Key_Up,
 
 	Window_Focus,
 	Quit,
@@ -66,7 +65,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 	if !state.headless && event.type != .QUIT {
 		window_id: SDL.WindowID
 		#partial switch event.type {
-		case .KEY_DOWN, .KEY_UP: window_id = event.key.windowID
+		case .KEY_DOWN: window_id = event.key.windowID
 		case .MOUSE_MOTION: window_id = event.motion.windowID
 		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP: window_id = event.button.windowID
 		case .MOUSE_WHEEL: window_id = event.wheel.windowID
@@ -82,13 +81,16 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 	case .QUIT, .WINDOW_CLOSE_REQUESTED:
 		input_push(&state.interaction, {kind = .Quit})
 
-	case .KEY_DOWN, .KEY_UP:
+	case .KEY_DOWN:
 		input_push(&state.interaction, {
-			kind = event.key.down ? .Key_Down : .Key_Up,
+			kind = .Key_Down,
 			scancode = event.key.scancode,
 			modifiers = event.key.mod,
 			repeat = event.key.repeat,
 		})
+
+	case .KEY_UP:
+		return
 
 	case .MOUSE_MOTION:
 		state.interaction.input.pointer.position = {event.motion.x, event.motion.y}
@@ -135,9 +137,9 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 		event := &ui.input.events[event_index]
 
 		switch event.kind {
-		case .Key_Down, .Key_Up:
+		case .Key_Down:
 
-			if event.kind == .Key_Down && event.scancode == .TAB && !event.repeat {
+			if event.scancode == .TAB && !event.repeat {
 				if (event.modifiers & TAB_SHORTCUT_MODIFIERS) == SDL.KMOD_NONE {
 					focus_step(ui, event.modifiers)
 				}

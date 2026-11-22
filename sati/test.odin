@@ -67,4 +67,28 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, !keyboard_focused(nested, &ui))
 	{ button(nested, ui = &ui) }
 	testing.expect(t, frame_end(&ui))
+
+	// Key releases are not routed, so they must not consume queue slots.
+	for _ in 0 ..< INPUT_EVENT_COUNT_MAX {
+		event: SDL.Event
+		event.key = {
+			type = .KEY_UP,
+			scancode = .A,
+			mod = SDL.KMOD_NONE,
+			down = false,
+		}
+		feed_event(&event, &ui)
+	}
+	left: SDL.Event
+	left.button = {
+		type = .MOUSE_BUTTON_DOWN,
+		button = SDL.BUTTON_LEFT,
+		clicks = 1,
+		x = 10,
+		y = 10,
+		down = true,
+	}
+	feed_event(&left, &ui)
+	testing.expect(t, state.interaction.input.event_count == 1)
+	testing.expect(t, .Input_Overflow not_in state.interaction.warnings)
 }

@@ -124,9 +124,9 @@ No other code reads `Input_Event.wheel`. The useful value is the accumulated `Po
 
 **Verification:** build/test; drive more than 64 wheel events in one frame and confirm no spurious overflow warning while scroll offset from `app.odin:380` is identical.
 
-### 6. Key-up and non-left pointer events are queued and discarded by routing
+### 6. Key-up is filtered; non-left pointer filtering is a separate decision
 
-Evidence:
+Evidence from the audited baseline:
 
 - `Key_Up`: enum arm `input.odin:17`; selected by the ternary at `:90`; grouped with `Key_Down` in `input_route` at `:144`; the only body condition checks `event.kind == .Key_Down` at `:146`. No `Key_Up` read exists. `src/main.odin:22` checks the raw `SDL.Event`, which is a different struct and value.
 - Non-left pointer events: `feed_event` pushes every `MOUSE_BUTTON_DOWN` and `MOUSE_BUTTON_UP` at `input.odin:101-114`; `input_route_pointer_down` returns immediately for non-left at `:353-355`; `input_route_pointer_up` does the same at `:379-381`. `Pointer_State.down` is gated on left at `:106-108`.
@@ -134,13 +134,15 @@ Evidence:
 
 These events consume queue capacity and can force `input_overflow_warn` (`input.odin:180-199`) without affecting UI state. The behavior probe confirmed a right-button press produces no gesture owner, no `pointer.down`, and no focus change (`audit/behavior/probe-results.txt:12`).
 
-**Missing-read check:** key-release and right/middle-click handling are plausible missing features, not just dead stores. No public API or widget reads either event today. Treat filtering as a feature decision; delete the `Key_Up` arm and `button` field only after choosing not to add readers.
+**Missing-read check:** key-release and right/middle-click handling are plausible missing features, not just dead stores. No public API or widget reads either event today. Each filter is therefore an explicit feature decision, not a pure delete.
 
-**Change:** filter in `feed_event`: return early for `.KEY_UP` in the key case at `input.odin:88`, and push a pointer event at `:109` only when `event.button.button == SDL.BUTTON_LEFT`. Defer deleting the enum arm and field until that feature decision is made.
+**Decision applied for key-up:** Sati has no key-release consumer, while `src/main.odin:22` already handles raw Escape key-up before `feed_event`. `feed_event` now returns on `.KEY_UP`; the `Key_Up` enum arm is deleted and `input_route` handles only `.Key_Down`. The raw SDL event is unchanged.
 
-**Tradeoff:** removes the hook for future key-release or right/middle-click handling. Escape already bypasses Sati at `src/main.odin:22`.
+**Tradeoff:** a future key-release feature must restore the capture path. No current widget or public API loses behavior.
 
-**Verification:** queue more than 64 key-up or right-click events in one frame and confirm no overflow warning; confirm left-button click styling at `widgets.odin:36,52` and Tab traversal at `sati/test.odin:35-38` are unchanged.
+**Verification:** the probe fed 64 key-ups and one left press. Before the change, `event_count = 64`, `Input_Overflow` was set, and the press was dropped. After the change, `event_count = 1`, no overflow warning, and the extended `sati/test.odin` test asserts both. Tab traversal and Escape handling still pass.
+
+**Pending decision for non-left pointers:** right/middle clicks are still captured and discarded by routing. Decide separately whether to add a widget/API reader or filter them at capture.
 
 ### 7. `Input_Event.keycode` is written and never read
 
