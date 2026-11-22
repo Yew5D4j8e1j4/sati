@@ -2,11 +2,12 @@
 
 Scope: input event capture and filtering, pointer/keyboard state, hit and focus state, pointer gestures, UI context and box/text helpers, widget interaction, the frame loop, and the public boundaries around those paths. Primary files are `sati/input.odin`, `sati/ui.odin`, `sati/widgets.odin`, `sati/app.odin`, and `src/main.odin`; boundaries were traced through `sati/layout.odin`, `sati/paint.odin`, `sati/renderer_frame.odin`, `sati/renderer_gpu.odin`, `clay/clay.odin`, and `sati/test.odin`.
 
-Earlier audits already covered Clay layout translation and clip resolution, paint command building, GPU device/resource lifecycle, font shaping/measurement, glyph atlas behavior, and image loading/mips/samplers. Those are not repeated here. In this audit every finding is classified unconditional; tradeoffs and verification steps are constraints, not optionality. No production code was changed.
+Earlier audits already covered Clay layout translation and clip resolution, paint command building, GPU device/resource lifecycle, font shaping/measurement, glyph atlas behavior, and image loading/mips/samplers. Those are not repeated here. In this audit every finding is classified unconditional; tradeoffs and verification steps are constraints, not optionality. No production code was changed by the audit.
 
 ## Baseline and inventories
 
-- Clean baseline: `git archive c7e7424` passed `odin test sati` and `odin build src`.
+- Clean baseline: a fresh `git archive c7e7424` extraction diffed clean against the audited baseline for all production files; `odin test sati` and `odin build src` passed.
+- Disposable probes were run in a separate copy, never in the audited baseline. The `repeat` probe used two headless buttons and pushed a synthetic Tab key-down with `repeat = true`; focus still moved, confirming the flag is ignored.
 - Inventories in this directory:
   - `file_sizes.txt` — exact line counts for every `.odin` file and shader at the pinned commit.
   - `procs_by_refs.txt`, `types_by_refs.txt`, `fields_by_refs.txt` — every textual whole-word occurrence in all `.odin` files, with every `file:line`. Counts include definitions, comments, strings, and homonyms; they are not semantic call counts.
@@ -32,92 +33,161 @@ Pointer hit testing deliberately uses the previous frame's geometry: `ui_hits_re
 
 ## Unconditional findings
 
-### 1. Press tracking is dead behind an uncalled public wrapper
+### 1. Held Tab is captured as a repeat but routed as a fresh press
 
-Every reference to the press-tracking path:
+Every reference to `repeat`:
 
-- `pointer_pressed`: definition only at `input.odin:335`. `odin doc ./sati` lists it, but there are no callers in `sati/`, `src/`, or `clay/`.
-- `interaction_pressed`: definition at `input.odin:409`; sole call at `input.odin:336` from `pointer_pressed`.
+- `input.odin:34` — `Input_Event.repeat: bool` declaration.
+- `input.odin:94` — assignment from `event.key.repeat`.
+- No reads. `input_route` handles key events at `input.odin:144-150` and checks only `event.kind == .Key_Down` at `:146` and `event.scancode == .TAB` there; it never tests `event.repeat`.
+
+The temporary two-button headless probe pushed `{kind = .Key_Down, scancode = .TAB, repeat = true}` and focus moved from `0` to `id("a").id` after `frame_begin`. The captured flag is the exact signal needed to suppress auto-repeat.
+
+`focus_step` (`input.odin:267-284`) advances the focus label on every accepted Tab down. With OS key auto-repeat, holding Tab rapidly walks every focusable widget instead of stepping once; `Shift+Tab` reverse traversal (`input.odin:274-276`) has the same issue.
+
+**Change:** add `&& !event.repeat` to the condition at `input.odin:146` before `focus_step(ui, event.modifiers)` at `:148`. Keep the field and the assignment.
+
+**Tradeoff:** synthesized repeated Tab events would no longer walk multiple steps in one frame; no such caller exists in this tree. `sati/test.odin:35` synthesizes one non-repeat event.
+
+**Verification:** rerun the two-button probe with `repeat = false` and `repeat = true`; the latter must leave `focus.id` unchanged. Check both Shift and non-Shift modifiers at `:274`, and confirm `TAB_SHORTCUT_MODIFIERS` filtering at `:206` is unaffected.
+
+### 2. `frame_end` reports success when the render gate skips the frame
+
+Evidence:
+
+- `app.odin:439` wraps image sync, first-frame show, and `gpu_render` in `if gpu_prepare(&state.renderer)`; there is no `else`.
+- `app.odin:462` returns `true` unconditionally afterward.
+- `gpu_prepare` returns false when the device is nil, in the backoff window, or after a failed rebuild: `renderer_gpu.odin:252`, `:253`, `:255`.
+- The headless path skips the whole block at `app.odin:418`.
+- The caller treats false as fatal: `src/main.odin:29` breaks the loop on `!sati.frame_end()`.
+
+During device loss or backoff the application receives `true` and keeps presenting a stale image with no signal that drawing was skipped. Layout/input still advance (`app.odin:412`, `:405`), so UI state and the screen can diverge.
+
+**Change:** return an explicit render status from the skipped-render branch, or at minimum emit a one-time warning at the `app.odin:439` else path. Do not simply return `false`: `src/main.odin:29` would terminate on a transient GPU failure. Keep the existing distinction between layout failure (`app.odin:413-417`), paint failure (`:436-438`), and window-size failure (`:420-423`).
+
+**Tradeoff:** an explicit status is a public API change. A warning-only change makes the skip observable but does not let callers react.
+
+**Verification:** device-loss injection is needed. Force `gpu_prepare` to false with a temporary stub, assert the chosen status, then confirm `src/main.odin:19-32` still behaves as intended.
+
+### 3. Frame delta is unclamped
+
+Evidence:
+
+- `app.odin:370-375` computes `delta_seconds` directly from `SDL.GetTicksNS()`.
+- The only guards are first frame and non-monotonic time at `app.odin:372`, which yield `0`; there is no upper bound.
+- The value feeds `CLAY.UpdateScrollContainers` at `app.odin:380`, is stored at `:388`, and is passed to `CLAY.EndLayout` at `:410`.
+
+After a long stall such as a debugger pause, suspended window, or blocking image decode (`app.odin:440`; `images.odin:98-105`), one frame carries a multi-second delta into Clay's scroll interpolation and transitions.
+
+**Change:** clamp the computed value at `app.odin:373`, for example `delta_seconds = min(raw, 0.1)`, before both consumers.
+
+**Tradeoff:** animations and scroll settle more slowly after a real stall; a low cap changes fast-scroll feel. The cap should be configurable if exposed.
+
+**Verification:** temporary probe that overrides the tick source with a 10 s gap; compare scroll-container state and emitted command geometry with and without the clamp. No such probe was run in this audit.
+
+### 4. Public press tracking and its entire backing store are never called in-tree
+
+Every reference to the press-only path:
+
+- `pointer_pressed`: definition only at `input.odin:335`. Unlike the private helpers at `:351`, `:377`, `:399`, `:408`, `:421`, and `:434`, it has no `@(private)` attribute. `odin doc ./sati` lists it, but there are no callers in `sati/`, `src/`, or `clay/`.
+- `interaction_pressed`: sole call `input.odin:336` inside `pointer_pressed`; definition `:409`; `press_counts` comparison `:414`.
 - `Pointer_Gesture.pressed`: field `input.odin:313`; write `:372`; read `:413`.
 - `Pointer_Gesture.press_counts`: field `input.odin:321`; write `:373`; read `:414`.
-- `Pointer_Gesture.pressed_count`: field `input.odin:315`; reset `:137`; bound assert `:371`; index/write `:372-374`; loop bound `:412`.
+- `Pointer_Gesture.pressed_count`: reset `input.odin:137`; field `:315`; bound assert `:371`; index/write `:372-374`; loop bound `:412`.
+- The forwarded `click_count` parameter is distinct from the live click path: press side `input.odin:335-336`, `:409-419`; click side `input.odin:37`, `:113`, `:319`, `:339`, `:366-373`, `:391`, `:422-432`.
 
-The live widget path uses `pointer_clicked`, `pointer_hovered`, and `pointer_held` at `widgets.odin:36,51,52`. Those map to `interaction_clicked` (`input.odin:422`), `focus.hovered.id` (`input.odin:348`), and `interaction_held` (`input.odin:435`). None reads the press arrays.
+`input_route_pointer_down` unconditionally builds this state on every left press at `input.odin:371-374`. The live widget path uses only `pointer_clicked`, `pointer_hovered`, and `pointer_held` at `widgets.odin:36,51,52`.
 
-**Change:** delete `pointer_pressed`, `interaction_pressed`, the `pressed` and `press_counts` arrays, `pressed_count`, and every write/assert that maintains them. Keep click, hover, and held tracking unchanged.
+**Change:** delete `pointer_pressed`, `interaction_pressed`, the `pressed`, `press_counts`, and `pressed_count` fields, the reset at `input.odin:137`, and the writes/assert at `:371-374`. Keep the clicked path.
 
-**Tradeoff:** removes a public helper. No in-tree consumer exists; downstream source users would need to switch to `pointer_clicked` or `pointer_held`.
+**Tradeoff:** breaks out-of-tree callers of `pointer_pressed`; no in-tree caller exists. If "pressed this frame" is a supported feature, keep the API and add a test that exercises `input.odin:409-419` instead.
 
-**Verification:** build/test after deletion; exercise `sati.button` with and without a label, including hover and held states, to confirm `widgets.odin:36,51,52` still drive colors and activation.
+**Verification:** build/test; press/release a button in a windowed frame and confirm hover/held/clicked styling at `widgets.odin:51-52` and the click return at `:36` are unchanged.
 
-### 2. Wheel events duplicate accumulated wheel state and are ignored
+### 5. Wheel events duplicate accumulated wheel state and are ignored
 
 Every reference to the event-side wheel payload:
 
 - `Input_Event_Kind.Pointer_Wheel`: enum case `input.odin:15`.
 - `Input_Event.wheel`: field `input.odin:28`.
-- `feed_event` `MOUSE_WHEEL` case: delta computed `input.odin:118-119`, accumulated into `Pointer_State.wheel` `:120`, and pushed as an event `:121`.
+- `feed_event` `MOUSE_WHEEL` case: delta computed `input.odin:118-119`, accumulated into `Pointer_State.wheel` at `:120`, and pushed as an event at `:121`.
 - `input_route`: empty `.Pointer_Wheel` case at `input.odin:172-173`.
 - `Pointer_State.wheel`: field `input.odin:306`; consumed by `CLAY.UpdateScrollContainers` at `app.odin:380`; cleared at `app.odin:381`.
 
-No other code reads `Input_Event.wheel`. The useful value is the accumulated `Pointer_State.wheel`; the queued event only consumes one of 64 slots.
+No other code reads `Input_Event.wheel`. The useful value is the accumulated `Pointer_State.wheel`; the queued event only occupies one of 64 slots (`input.odin:8`, `:180-185`) and can trigger `input_overflow_warn` (`:189-199`) for wheel traffic that has no effect on routing.
 
-**Change:** delete the `Pointer_Wheel` enum case, the `Input_Event.wheel` field, the `input_push` call at `input.odin:121`, and the empty switch case at `:172-173`. Keep the accumulation at `:118-120`.
+**Change:** delete the `Pointer_Wheel` enum case, the `Input_Event.wheel` field, the `input_push` call at `input.odin:121`, and the empty switch case at `:172-173`. Keep `input.odin:118-120` and `app.odin:380-381`.
 
-**Tradeoff:** removes per-event wheel deltas. There is no public event-queue accessor, so no current consumer can observe them.
+**Tradeoff:** removes per-event wheel introspection; none exists because `Input` is private at `input.odin:44-49`.
 
-**Verification:** feed a wheel event, run `frame_begin`, and confirm `scroll_offset` (`layout.odin:141-152`) still reflects the Clay scroll container update from `app.odin:380`.
+**Verification:** build/test; drive more than 64 wheel events in one frame and confirm no spurious overflow warning while scroll offset from `app.odin:380` is identical.
 
-### 3. Non-left button events are recorded but cannot produce interaction
+### 6. Key-up and non-left pointer events are queued and discarded by routing
 
-Every reference to `Input_Event.button`:
+Evidence:
 
-- Field definition: `input.odin:36`.
-- Assignment from SDL: `input.odin:113`.
-- Read/guard in pointer down: `input.odin:353-355`.
-- Read/guard in pointer up: `input.odin:379-381`.
+- `Key_Up`: enum arm `input.odin:17`; selected by the ternary at `:90`; grouped with `Key_Down` in `input_route` at `:144`; the only body condition checks `event.kind == .Key_Down` at `:146`. No `Key_Up` read exists. `src/main.odin:22` checks the raw `SDL.Event`, which is a different struct and value.
+- Non-left pointer events: `feed_event` pushes every `MOUSE_BUTTON_DOWN` and `MOUSE_BUTTON_UP` at `input.odin:101-114`; `input_route_pointer_down` returns immediately for non-left at `:353-355`; `input_route_pointer_up` does the same at `:379-381`. `Pointer_State.down` is gated on left at `:106-108`.
+- `Input_Event.button` itself is live at `input.odin:36`, `:112`, `:353`, and `:379`; only its non-left values are inert.
 
-`feed_event` pushes every `MOUSE_BUTTON_DOWN` and `MOUSE_BUTTON_UP` event at `input.odin:101-114`, but both routing functions immediately return unless `event.button == SDL.BUTTON_LEFT`. `Pointer_State.down` is also updated only for the left button at `input.odin:106-108`. Right and middle button events therefore occupy queue slots and can only be discarded by the guards.
+These events consume queue capacity and can force `input_overflow_warn` (`input.odin:180-199`) without affecting UI state.
 
-**Change:** filter non-left button events in `feed_event` before `input_push`, then delete the `button` field and the two guards that exist only to reject those events.
+**Change:** filter in `feed_event`: return early for `.KEY_UP` in the key case at `input.odin:88`, and push a pointer event at `:109` only when `event.button.button == SDL.BUTTON_LEFT`. Delete the now-unused `Key_Up` enum arm and the `button` field/guards if no future reader is planned.
 
-**Tradeoff:** no current API consumes right or middle clicks; filtering makes that limitation explicit instead of silently dropping the events later. A future multi-button API needs a new event design.
+**Tradeoff:** removes the hook for future key-release or right/middle-click handling. Escape already bypasses Sati at `src/main.odin:22`.
 
-**Verification:** synthesize left, right, and middle button events; confirm only left events set `pointer.down`, fill gesture owner state, and produce `pointer_clicked` results.
+**Verification:** queue more than 64 key-up or right-click events in one frame and confirm no overflow warning; confirm left-button click styling at `widgets.odin:36,52` and Tab traversal at `sati/test.odin:35-38` are unchanged.
 
-### 4. Keyboard payload fields `keycode` and `repeat` are write-only
-
-Every reference to each field:
-
-- `Input_Event.keycode`: field `input.odin:31`; assignment `input.odin:92`; no reads.
-- `Input_Event.repeat`: field `input.odin:34`; assignment `input.odin:94`; no reads.
-
-Key events are consumed only by `input_route` at `input.odin:144-150`. That branch reads `event.scancode` at `:146` and `event.modifiers` at `:147` to implement Tab focus traversal. It never reads `keycode` or `repeat`.
-
-**Change:** delete both fields and their assignments in `feed_event`.
-
-**Tradeoff:** future text input or auto-repeat policy will need an explicit event/payload design. The current queue exposes no keyboard event data publicly.
-
-**Verification:** build/test; send Tab, Shift+Tab, Ctrl+Tab, plain key down, and repeated key down events; confirm focus traversal still depends only on scancode and modifiers.
-
-### 5. `Focus.visible` is write-only
+### 7. `Input_Event.keycode` is written and never read
 
 Every reference:
 
-- Field definition: `input.odin:212`.
-- Set to `true` by Tab focus: `input.odin:283`.
-- Set to `false` by pointer press: `input.odin:361`.
-- No reads anywhere. `pointer_hovered` reads `focus.hovered.id` at `input.odin:348`; Tab traversal reads and writes `focus.id` at `input.odin:277-282`.
+- `input.odin:31` — `keycode: SDL.Keycode` field.
+- `input.odin:92` — assignment from `event.key.key`.
+- No reads. `input_route` uses only scancode at `input.odin:146`; `src/main.odin:22` uses the raw `SDL.Event` field before feeding.
 
-No widget, paint path, or app path draws a focus ring from this flag.
+`Input_Event` is private at `input.odin:23-24`, so no external consumer can read the field either.
 
-**Change:** delete the field and both writes.
+**Change:** delete `input.odin:31` and `:92`.
 
-**Tradeoff:** if focus-ring rendering is added later, add explicit state at that time. Keeping a write-only flag does not preserve behavior.
+**Tradeoff:** reintroduce keycode only when adding character/keymap-dependent handling.
 
-**Verification:** build/test; confirm Tab still moves `focus.id` and pointer down still sets `focus.id` to the pressed candidate.
+**Verification:** build/test; Tab traversal (`sati/test.odin:34-37`) and Escape handling (`src/main.odin:22`) are unaffected.
 
-### 6. `Box_Config.custom` is unusable and silently overwritten
+### 8. `Focus.visible` is written twice and never read
+
+Every reference:
+
+- `input.odin:212` — `Focus.visible: bool` declaration.
+- `input.odin:283` — set `true` in `focus_step`.
+- `input.odin:361` — set `false` in `input_route_pointer_down`.
+- No reads. The `visible` locals at `renderer_frame.odin:127,151,154,158` are unrelated GPU-instance visibility flags.
+
+`focus.id` is the only focus state a widget can influence (`widgets.odin:47`; `input.odin:359`, `:277-282`).
+
+**Change:** delete `input.odin:212`, `:283`, and `:361`.
+
+**Tradeoff:** if a focus-ring feature is planned, keep the flag only while adding a `pointer_focused` or `keyboard_focused` query at the same time.
+
+**Verification:** build/test; confirm the two focus tests at `sati/test.odin:35-38` still pass and no `visible` reference remains in `sati/input.odin`.
+
+### 9. Tautological slop assertion
+
+Every reference to `CLICK_SLOP_UNITS`:
+
+- `input.odin:301` — `CLICK_SLOP_UNITS :: f32(6)`.
+- `input.odin:401` — `assert(CLICK_SLOP_UNITS > 0)`.
+- `input.odin:403` — real use in the squared-distance test.
+
+The assertion compares a compile-time constant to zero and can never fail. The same pattern was already removed elsewhere (`renderer_frame.odin:136-138` in the paint audit).
+
+**Change:** delete `input.odin:401`.
+
+**Tradeoff:** none. Restore the assertion when slop becomes configurable, at the configuration boundary.
+
+**Verification:** build; drag beyond 6 units and confirm `cancelled` still becomes true at `input.odin:404`.
+
+### 10. `Box_Config.custom` is unusable and silently overwritten
 
 Every relevant reference:
 
@@ -142,36 +212,50 @@ A caller that sets `Box_Config.custom` gets either a warning and no rendering, o
 - `Pointer_State.wheel` is the actual scroll input and is consumed at `app.odin:380`.
 - Repeated `CLAY.SetPointerState` calls are intentional ambient-state handling and are not flagged: `input.odin:221-222`, `:332`, `app.odin:376-379`.
 - Repeated Clay current-context save/restore is intentional and is not flagged: `ui.odin:84-86`, `:157-159`, `:193-195`, `:144-146`; `app.odin:231-233`, `:340-342`, `:407-409`.
+- Focus registration and clip joining are already implemented: `widgets.odin:47` passes `state.layout.ui_clip_current_index` into `focus_register` (`input.odin:241-254`).
+- Clip resolution is single-stage: `app.odin:412` resolves once via `layout.odin:126-139`; `app.odin:436` passes the slice to paint.
 - The one-frame hit-scene latency is inherent to the layout order; `ui_hits_resolve` at `app.odin:412` feeds the next frame's pointer resolution.
+- Deferred box/button scopes are correct: `@(deferred_out = box_close)` at `ui.odin:75` and `widgets.odin:39`; `widgets.odin:34-35` declares text before the close.
 - `sdl_context_count`, `sdl_acquired`, and `deinit_platform` are coherent across failed and successful init: `app.odin:147-160`, `:185-200`, `:98-101`.
-- `button_with_label` deferred close semantics are intentional composition, not a leak of scope: `widgets.odin:39-54`; `ui.odin:75-81`.
-- `measure_text` double shaping and `measure_cache_dirty` are text-phase findings and are not repeated.
-- Clip construction, `clip_contains_point`, and `Hit_Scene.clips` are layout/paint-phase findings and are not repeated.
+- Headless init skips SDL setup at `app.odin:136-138`, yet `app.odin:370` calls `SDL.GetTicksNS()`. The in-tree headless test initializes and runs two frames (`sati/test.odin:8,10,36`); there is no failure evidence.
+- `show_on_first_frame` deliberately hides then shows the window: `app.odin:23`, `:168-171`, `:442-452`.
+- `color_clicked` is absent from `Button_Config`; the layout audit's deletion is already applied (`widgets.odin:5-10`).
+- `focus.hovered` one-frame staleness is consistent with target resolution at `input.odin:325-333`.
+- Renderer, text, image, and paint internals are outside this pass and already covered by their own audits.
+- `input.odin:218` and `:325` take private `^State` parameters, matching the pattern already reported in `audit/renderer/README.md`; not repeated.
 - `FUTURE.txt` feature plans such as frame pacing, text input, screenshot regression, and stress demos are product work, not audit findings, and were deliberately not converted into findings.
 
-## Delete list
+## Delete / fix list
 
-- `pointer_pressed`: `input.odin:335`.
-- `interaction_pressed`: `input.odin:409`.
-- Press gesture state: `input.odin:137`, `:313`, `:315`, `:321`, `:371-374`, `:412-414`.
-- Wheel event path: `input.odin:15`, `:28`, `:118-121`, `:172-173`.
-- Non-left button event path and field: `input.odin:36`, `:101-114`, `:353-355`, `:379-381`.
-- Keyboard payload fields: `input.odin:31`, `:34`, `:92`, `:94`.
+Fixes:
+
+- Suppress repeated Tab traversal: `input.odin:146` (add `!event.repeat`; keep `input.odin:34,94`).
+- Add a render-skip signal or warning: `app.odin:439-462`, `renderer_gpu.odin:251-258`, `src/main.odin:29`.
+- Clamp frame delta: `app.odin:371-375`, before `app.odin:380,388,410`.
+
+Deletions:
+
+- Press-only API and store: `input.odin:335-336`, `:313`, `:315`, `:321`, `:137`, `:371-374`, `:409-419`.
+- Wheel event path: `input.odin:15`, `:28`, `:121`, `:172-173`.
+- Key-up and non-left event path: `input.odin:17`, `:88-95`, `:106-114`, `:144`, `:353-355`, `:379-381`.
+- `Input_Event.keycode`: `input.odin:31`, `:92`.
 - `Focus.visible`: `input.odin:212`, `:283`, `:361`.
+- Tautological slop assertion: `input.odin:401`.
 - `Box_Config.custom`: `ui.odin:38`, `:67`.
 
 ## Ordered plan
 
-1. Delete the dead press-tracking path. Build, test, and confirm the reference lists for `pointer_pressed`, `interaction_pressed`, and `press_counts` disappear.
-2. Delete the wheel event path while keeping `Pointer_State.wheel`. Build, test, and verify scroll offsets still update.
-3. Filter non-left button events in `feed_event` and remove the button field/guards. Build, test, and verify left-click activation.
-4. Delete `keycode` and `repeat`. Build, test, and verify Tab focus traversal.
-5. Delete `Focus.visible`. Build, test, and verify Tab/pointer focus IDs still change.
-6. Delete `Box_Config.custom` and its assignment. Build, test, and verify decorated boxes still paint.
+1. Apply the Tab repeat fix and the simple deletions: wheel event path, keycode, `Focus.visible`, and the slop assertion. Build, test, and rerun the repeat probe.
+2. Re-run the reference greps to confirm every listed site is gone and no new textual reference remains.
+3. Delete press tracking and filter key-up/non-left events. Build, test, and run the queue-overflow probe.
+4. Delete `Box_Config.custom`. Build, test, and verify decorated boxes still paint.
+5. Clamp frame delta. Build, test, and run the 10 s tick-gap probe.
+6. Add the render-skip signal after device-loss injection is available; do not bundle it with the behavioral deletions.
 7. Regenerate the inventories and `rg` evidence; confirm every deleted symbol is absent except historical mentions in audit files.
 
 ## Verification still needed before implementation
 
-- External consumers of the public `pointer_pressed` and `Box_Config.custom` symbols were not searched beyond this repository.
-- No synthetic SDL event probe was run for right/middle buttons, wheel scrolling, or key repeat; the proposed probes are listed with each finding.
-- No framebuffer or pixel-level comparison was run; verification so far is frame data, reference inventories, and build/test results.
+- External consumers of public `pointer_pressed` and `Box_Config.custom` were not searched beyond this repository.
+- Device-loss injection is needed for the render-skip signal; no such probe was run.
+- The 10 s tick-gap probe for delta clamping was not run.
+- No framebuffer or pixel-level comparison was run; verification so far is frame data, synthetic event probes, reference inventories, and build/test results.
