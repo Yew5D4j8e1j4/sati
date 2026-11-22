@@ -6,18 +6,11 @@ import "core:mem"
 
 PAINT_COMMAND_CAPACITY :: #config(SATI_PAINT_COMMAND_CAPACITY, 4096)
 #assert(PAINT_COMMAND_CAPACITY > 0)
-PAINT_CLIP_DEPTH_MAX :: CLIP_DEPTH_MAX
 PAINT_OVERLAY_DEPTH_MAX :: 16
-
-Paint_Bounds :: Bounds
 
 Clip_Rect :: struct {
     left, top, right, bottom: f32,
 }
-
-Paint_Axes :: Clip_Axes
-
-Paint_Clip :: Clip_Geometry
 
 Paint_Color :: struct {
     r, g, b, a: f32,
@@ -71,7 +64,7 @@ Paint_Data :: union {
 }
 
 Paint_Command :: struct {
-    bounds: Paint_Bounds,
+    bounds: Bounds,
     radii: [4]f32,
     clip: Clip_Rect,
     rounded_clip_index: u32,
@@ -82,14 +75,14 @@ Paint_Command :: struct {
 Paint_Frame :: struct {
     commands: [PAINT_COMMAND_CAPACITY]Paint_Command,
     command_count: u32,
-    clips: [CLIP_CAPACITY]Paint_Clip,
+    clips: [CLIP_CAPACITY]Clip_Geometry,
     clip_count: u32,
 }
 
 PAINT_OVERLAY_NONE :: [4]f32{0, 0, 0, 1}
 
 
-paint_clip_rect :: proc(box: Paint_Bounds, axes: Paint_Axes,
+paint_clip_rect :: proc(box: Bounds, axes: Clip_Axes,
     viewport: Clip_Rect) -> Clip_Rect {
     rect := Clip_Rect{
         left = box.x, top = box.y,
@@ -119,15 +112,13 @@ Paint_Source_Command :: struct {
 	kind: Paint_Source_Kind,
 	command: Paint_Command,
 	clip_index: u32,
-	axes: Paint_Axes,
+	axes: Clip_Axes,
 	color: Paint_Color,
 }
 
 Paint_Source :: struct {
 	commands: [PAINT_COMMAND_CAPACITY]Paint_Source_Command,
 	command_count: u32,
-	clips: [CLIP_CAPACITY]Clip_Geometry,
-	clip_count: u32,
 }
 
 paint_source_add :: proc(source: ^Paint_Source, command: Paint_Command) -> bool {
@@ -145,8 +136,8 @@ paint_source_scope :: proc(source: ^Paint_Source, command: Paint_Source_Command)
 }
 
 Paint_Clip_Stack :: struct {
-    rects: [PAINT_CLIP_DEPTH_MAX]Clip_Rect,
-    saved_rounded_indices: [PAINT_CLIP_DEPTH_MAX]u32,
+    rects: [CLIP_DEPTH_MAX]Clip_Rect,
+    saved_rounded_indices: [CLIP_DEPTH_MAX]u32,
     depth: u32,
     rounded_index: u32,
 }
@@ -170,11 +161,11 @@ paint_overlay_color :: proc(color: Paint_Color) -> [4]f32 {
     }
 }
 
-paint_build :: proc(source: ^Paint_Source, frame: ^Paint_Frame, viewport: Clip_Rect) -> bool {
+paint_build :: proc(source: ^Paint_Source, frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
 	assert(source != nil && frame != nil)
 	frame.command_count = 0
-	frame.clip_count = source.clip_count
-	frame.clips = source.clips
+	frame.clip_count = u32(len(geometry))
+	copy(frame.clips[:frame.clip_count], geometry)
 	clips: Paint_Clip_Stack
 	overlays := Paint_Overlay_Stack{value = PAINT_OVERLAY_NONE}
 	for command_index: u32 = 0; command_index < source.command_count; command_index += 1 {
@@ -187,7 +178,7 @@ paint_build :: proc(source: ^Paint_Source, frame: ^Paint_Frame, viewport: Clip_R
 			command.overlay = overlays.value
 			if !paint_add(frame, command) { frame.command_count = 0; return false }
 		case .Clip_Start:
-			if clips.depth == PAINT_CLIP_DEPTH_MAX || item.clip_index >= frame.clip_count {
+			if clips.depth == CLIP_DEPTH_MAX || item.clip_index >= frame.clip_count {
 				frame.command_count = 0; return false
 			}
 			next := paint_clip_rect(item.command.bounds, item.axes, viewport)
@@ -231,10 +222,9 @@ paint_build :: proc(source: ^Paint_Source, frame: ^Paint_Frame, viewport: Clip_R
 }
 
 @(private)
-ui_image_uv :: proc(image_reference: ^Image_Reference, width, height: f32,
+cover_image_uv :: proc(image_reference: ^Image_Reference, width, height: f32,
     box: CLAY.BoundingBox) -> [4]f32 {
-    if image_reference.fit != .Cover || width <= 0 || height <= 0 ||
-       box.width <= 0 || box.height <= 0 {
+    if width <= 0 || height <= 0 || box.width <= 0 || box.height <= 0 {
         return {0, 0, 1, 1}
     }
     scale := max(box.width / width, box.height / height)
@@ -252,10 +242,6 @@ paint_color :: proc(color: CLAY.Color) -> Paint_Color {
     return {color.r, color.g, color.b, color.a}
 }
 
-paint_bounds :: proc(box: CLAY.BoundingBox) -> Paint_Bounds {
-    return {box.x, box.y, box.width, box.height}
-}
-
 paint_radii :: proc(radius: CLAY.CornerRadius) -> [4]f32 {
     return {radius.topLeft, radius.topRight, radius.bottomRight, radius.bottomLeft}
 }
@@ -263,7 +249,7 @@ paint_radii :: proc(radius: CLAY.CornerRadius) -> [4]f32 {
 ui_paint_command :: proc(box: CLAY.BoundingBox, radius: CLAY.CornerRadius,
     data: Paint_Data) -> Paint_Command {
     return {
-        bounds = paint_bounds(box), radii = paint_radii(radius),
+        bounds = box, radii = paint_radii(radius),
         data = data,
     }
 }
@@ -311,7 +297,7 @@ ui_paint_box :: proc(frame: ^Paint_Source, command: CLAY.RenderCommand) -> bool 
     }
     for border_index in 0 ..< style.borders.count {
         ring := style.borders.items[border_index]
-        width := resolve_edges(ring.width)
+        width := ring.width
         if !paint_source_add(frame, ui_paint_command(box, radius,
             Paint_Border{
                 inset = ring.inset,
@@ -327,11 +313,9 @@ ui_paint_box :: proc(frame: ^Paint_Source, command: CLAY.RenderCommand) -> bool 
 }
 
 ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
-	frame: ^Paint_Frame, viewport: Clip_Rect) -> bool {
+	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
 	source := new(Paint_Source, mem.arena_allocator(&ui.scratch))
 	if source == nil { return false }
-	source.clip_count = ui.layout.ui_clip_count
-	ui_clips_resolve(ui, &source.clips)
 	for command_index in 0 ..< int(commands.length) {
 		command := CLAY.RenderCommandArray_Get(commands, i32(command_index))^
 		ok := true
@@ -361,10 +345,14 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 			data := command.renderData.image
 			image_reference := cast(^Image_Reference)data.imageData
 			if image_reference != nil && image_reference.magic == IMAGE_REFERENCE_MAGIC {
-				width, height := image_size(image_reference.image, ui.owner)
+				uv := [4]f32{0, 0, 1, 1}
+				if image_reference.fit == .Cover {
+					width, height := image_size(image_reference.image, ui.owner)
+					uv = cover_image_uv(image_reference, width, height, command.boundingBox)
+				}
 				ok = paint_source_add(source, ui_paint_command(command.boundingBox, data.cornerRadius,
 					Paint_Image{
-						handle = image_reference.image, uv = ui_image_uv(image_reference, width, height, command.boundingBox),
+						handle = image_reference.image, uv = uv,
 					}))
 			}
 		case .Custom:
@@ -372,12 +360,12 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 		case .ScissorStart:
 			clip_index: u32
 			for candidate_index: u32 = 1; candidate_index < ui.layout.ui_clip_count; candidate_index += 1 {
-				if ui.layout.ui_clips[candidate_index].id.id == command.id { clip_index = candidate_index; break }
+				if ui.layout.ui_clips[candidate_index].id == command.id { clip_index = candidate_index; break }
 			}
-			axes := Paint_Axes{command.renderData.clip.horizontal, command.renderData.clip.vertical}
+			axes := Clip_Axes{command.renderData.clip.horizontal, command.renderData.clip.vertical}
 			if !axes.horizontal && !axes.vertical { axes = {true, true} }
 			ok = paint_source_scope(source, {
-				kind = .Clip_Start, command = {bounds = paint_bounds(command.boundingBox)},
+				kind = .Clip_Start, command = {bounds = command.boundingBox},
 				clip_index = clip_index, axes = axes,
 			})
 		case .ScissorEnd:
@@ -391,5 +379,5 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 		}
 		if !ok { return false }
 	}
-	return paint_build(source, frame, viewport)
+	return paint_build(source, frame, viewport, geometry)
 }

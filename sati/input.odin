@@ -211,18 +211,8 @@ Focus :: struct {
 	hovered: Element_ID,
 	visible: bool,
 
-	candidates:      [FOCUSABLE_COUNT_MAX]Element_ID,
+	candidates:      [FOCUSABLE_COUNT_MAX]Hit_Entry,
 	candidate_count: u32,
-}
-
-focus_register :: proc(ui: ^State, id: CLAY.ElementId) {
-	interaction_register(&ui.interaction, {id.id})
-	for candidate_index: u32 = 0; candidate_index < ui.interaction.focus.candidate_count; candidate_index += 1 {
-		if ui.interaction.focus.candidates[candidate_index].id == id.id {
-			ui.layout.focus_clip_indices[candidate_index] = ui.layout.ui_clip_current_index
-			break
-		}
-	}
 }
 
 focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLAY.ElementId {
@@ -238,46 +228,35 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 			entry := &scene.entries[entry_index]
 			if entry.id.id != id.id { continue }
 			clip_index := entry.clip_index
-			inside := true
-			for depth := 0; clip_index != 0 && depth < CLIP_DEPTH_MAX; depth += 1 {
-				if clip_index >= scene.clip_count || !clip_contains_point(scene.clips[clip_index], position) {
-					inside = false
-					break
-				}
+			for clip_index != 0 && clip_contains_point(scene.clips[clip_index], position) {
 				clip_index = scene.clips[clip_index].parent_index
 			}
-			if inside && clip_index == 0 { return id }
+			if clip_index == 0 { return id }
 		}
 	}
 	return {}
 }
 
 @(private)
-interaction_register :: proc(ui: ^Interaction, id: Element_ID) {
+focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32) {
 	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
 
-	for candidate_index in 0 ..< int(ui.focus.candidate_count) {
-		if ui.focus.candidates[candidate_index].id == id.id {
-			return
-		}
+	if i := focus_index_of(ui, id); i >= 0 {
+		ui.focus.candidates[i].clip_index = clip_index
+		return
 	}
 	if int(ui.focus.candidate_count) == FOCUSABLE_COUNT_MAX {
 		focus_full_warn(ui)
 		return
 	}
-	ui.focus.candidates[ui.focus.candidate_count] = id
+	ui.focus.candidates[ui.focus.candidate_count] = {id, clip_index}
 	ui.focus.candidate_count += 1
-}
-
-@(private)
-focus_begin_frame :: proc(ui: ^Interaction) {
-	ui.focus.candidate_count = 0
 }
 
 @(private)
 focus_index_of :: proc(ui: ^Interaction, id: Element_ID) -> int {
 	for candidate_index in 0 ..< int(ui.focus.candidate_count) {
-		if ui.focus.candidates[candidate_index].id == id.id {
+		if ui.focus.candidates[candidate_index].id == id {
 			return candidate_index
 		}
 	}
@@ -297,9 +276,9 @@ focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
 	}
 	index := focus_index_of(ui, ui.focus.id)
 	if index < 0 {
-		ui.focus.id = ui.focus.candidates[step > 0 ? 0 : candidate_count - 1]
+		ui.focus.id = ui.focus.candidates[step > 0 ? 0 : candidate_count - 1].id
 	} else {
-		ui.focus.id = ui.focus.candidates[(index + step + candidate_count) % candidate_count]
+		ui.focus.id = ui.focus.candidates[(index + step + candidate_count) % candidate_count].id
 	}
 	ui.focus.visible = true
 }

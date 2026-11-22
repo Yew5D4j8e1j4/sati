@@ -121,7 +121,7 @@ image_size :: proc(handle: rawptr, ui: ^Context = nil) -> (f32, f32) {
 }
 
 // Fit proportionally inside the maxima. A minimum takes precedence if the aspect ratio
-// makes the bounds incompatible. Without image dimensions, reserve the maximum box.
+// makes the bounds incompatible. Without image dimensions, reserve a 100 x 100 box.
 image_sizing :: proc(image: rawptr, width_max: f32 = 200.0, height_max: f32 = 200.0,
 	width_min: f32 = 0.0, height_min: f32 = 0.0, ui: ^Context = nil) -> Sizing {
 		
@@ -130,10 +130,10 @@ image_sizing :: proc(image: rawptr, width_max: f32 = 200.0, height_max: f32 = 20
 	
 	width, height := image_size(image, ui)
 	if width <= 0 || height <= 0 {
-		return sizing(fixed(100), fixed(100))
+		return {fixed(100), fixed(100)}
 	}
 	scale_max := min(f64(width_max) / f64(width), f64(height_max) / f64(height))
 	scale_min := max(f64(width_min) / f64(width), f64(height_min) / f64(height))
 	scale := max(scale_min, scale_max)
-	return sizing(fixed(f32(f64(width) * scale)), fixed(f32(f64(height) * scale)))
+	return {fixed(f32(f64(width) * scale)), fixed(f32(f64(height) * scale))}
 }

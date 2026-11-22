@@ -89,7 +89,6 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.memory = memory
 	state.headless = options.headless
 	state.layout.pixel_density = 1
-	state.layout.ui_clip_count = 1
 
 	state.fonts.font_handle_next = 1
 	state.renderer.allocator = allocator
@@ -350,14 +349,19 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 	CLAY.UpdateScrollContainers(false, state.interaction.input.pointer.wheel, delta_seconds)
 	state.interaction.input.pointer.wheel = {}
 	state.interaction.focus.hovered = {focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id}
-	focus_begin_frame(&state.interaction)
+	state.interaction.focus.candidate_count = 0
 	free_all(mem.arena_allocator(&state.scratch))
 	state.layout.layout_failed = false
 	state.delta_seconds = delta_seconds
 	state.in_frame = true
-	layout_fonts_sync(state)
+	if state.fonts.measure_cache_dirty {
+		CLAY.ResetMeasureTextCache()
+		state.fonts.measure_cache_dirty = false
+	}
 	CLAY.BeginLayout()
-	ui_frame_begin(state)
+	assert(state.layout.ui_box_depth == 0, "ui: a box was not closed")
+	assert(state.layout.ui_clip_current_index == 0)
+	state.layout.ui_clip_count = 1
 	return true
 }
 
@@ -391,7 +395,8 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 			return false
 		}
 		viewport := Clip_Rect{0, 0, f32(window_width_units), f32(window_height_units)}
-		if !ui_paint_build(state, &commands, frame, viewport) {
+		scene := &state.layout.hit_scene
+		if !ui_paint_build(state, &commands, frame, viewport, scene.clips[:scene.clip_count]) {
 			return false
 		}
 		if gpu_prepare(&state.renderer) {

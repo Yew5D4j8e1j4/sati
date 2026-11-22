@@ -104,7 +104,6 @@ gpu_collect_instances :: proc(
     for command_index: u32 = 0; command_index < frame.command_count; command_index += 1 {
         command := &frame.commands[command_index]
         assert(command.rounded_clip_index < frame.clip_count)
-        renderer.gpu_clip_active_index = command.rounded_clip_index
         clip := Clip_Rect{
             max(viewport.left, math.round(command.clip.left * scale)),
             max(viewport.top, math.round(command.clip.top * scale)),
@@ -161,6 +160,7 @@ gpu_collect_primitive :: proc(
         return
     }
     if visible {
+        instance.rounded_clip_index = command.rounded_clip_index
         _ = gpu_append_instance(renderer, instance, instance_count)
     }
 }
@@ -175,7 +175,6 @@ gpu_append_instance :: proc(renderer: ^Renderer, instance: Quad_Instance, instan
 	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
 	assert(batch.instance_start_index + batch.instance_count == u32(instance_count^))
 	renderer.gpu.instances[instance_count^] = instance
-	renderer.gpu.instances[instance_count^].rounded_clip_index = renderer.gpu_clip_active_index
 	batch.instance_count += 1
 	instance_count^ += 1
 	return true
@@ -346,7 +345,7 @@ quad_instance_from_inset_shadow :: proc(
 	}, true
 }
 
-device_pixel_rect :: proc(bounding_box: Paint_Bounds, scale: f32) -> SDL.FRect {
+device_pixel_rect :: proc(bounding_box: Bounds, scale: f32) -> SDL.FRect {
     assert(scale > 0)
     left := math.round(bounding_box.x * scale)
     top := math.round(bounding_box.y * scale)

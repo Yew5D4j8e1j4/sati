@@ -37,7 +37,6 @@ Renderer :: struct {
 	srgb_byte_to_linear: [256]u16,
 	linear_to_srgb_byte: [LINEAR_FRACTION_MAX + 1]u8,
 	gpu_clips: [CLIP_CAPACITY]GPU_Clip,
-	gpu_clip_active_index: u32,
 	gpu_recovery_not_before_ms: u64,
 	warnings: bit_set[Render_Warning],
 }

@@ -41,7 +41,7 @@ Fonts :: struct {
 	font_default: Font,
 	font_handle_next: u16,
 	ttf_initialized: bool,
-	version: u64,
+	measure_cache_dirty: bool,
 	engine: SDL_TTF.TextEngine,
 }
 
@@ -252,7 +252,7 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 		state.font_default = handle
 	}
 
-	state.version += 1
+	state.measure_cache_dirty = true
 	return handle, .None
 }
 
@@ -286,7 +286,7 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	if state.font_default == font {
 		state.font_default = FONT_DEFAULT
 	}
-	state.version += 1
+	state.measure_cache_dirty = true
 	return .None
 }
 
@@ -307,7 +307,7 @@ set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	}
 	state.font_default = font
 
-	state.version += 1
+	state.measure_cache_dirty = true
 	return .None
 }
 

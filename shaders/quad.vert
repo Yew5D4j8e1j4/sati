@@ -76,8 +76,7 @@ void main() {
     // cannot be interpolated, so this copy stays flat while out_uv ramps.
     out_raw_uv = in_uv_rect;
 
-    // The clip arrives in absolute pixels, because that is how Clay reports a
-    // scissor, while every other test the fragment shader makes is in pixels
+    // The renderer supplies the clip in absolute pixels; the fragment tests use pixels
     // local to this rectangle. Rebasing here costs one subtract per instance
     // instead of one per pixel. Flat, since all four corners share it.
     out_clip = vec4(in_clip.xy - in_bounds.xy, in_clip.zw - in_bounds.xy);

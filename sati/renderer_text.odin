@@ -81,6 +81,7 @@ gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
 		if !gpu_append_instance(renderer, {
 			bounds = device_pixel_rect(bounds, scale),
 			fill = color_to_fcolor(data.color), clip = clip, kind = KIND_GLYPH,
+			rounded_clip_index = command.rounded_clip_index,
 			texture_slot = u32(slot), overlay = command.overlay,
 			uv_rect = {
 				(f32(glyph.x) + source.x) / ATLAS_PAGE_SIZE_PX,

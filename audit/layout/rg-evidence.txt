@@ -1,0 +1,1142 @@
+
+[SIZING]
+$ rg --sort path -n -g '*.odin' '\b(sizing|Sizing|SizingAxis|Sizing_Axis|Sizing_Kind|SizingType|SizingFit|SizingGrow|SizingFixed|SizingPercent|SizingConstraints\w*|sizing_fit|sizing_grow|sizing_fixed|sizing_percent|clay_sizing_axis|clay_sizing|grow|fixed|fit|percent|Fit|Grow|Fixed|Percent|image_sizing|width_min|height_min)\b' .
+./clay/clay.odin:363:SizingType :: enum EnumBackingType {
+./clay/clay.odin:364:	Fit,
+./clay/clay.odin:365:	Grow,
+./clay/clay.odin:366:	Percent,
+./clay/clay.odin:367:	Fixed,
+./clay/clay.odin:370:SizingConstraintsMinMax :: struct {
+./clay/clay.odin:375:SizingConstraints :: struct #raw_union {
+./clay/clay.odin:376:	sizeMinMax:  SizingConstraintsMinMax,
+./clay/clay.odin:380:SizingAxis :: struct {
+./clay/clay.odin:382:	constraints: SizingConstraints,
+./clay/clay.odin:383:	type:        SizingType,
+./clay/clay.odin:386:Sizing :: struct {
+./clay/clay.odin:387:	width:  SizingAxis,
+./clay/clay.odin:388:	height: SizingAxis,
+./clay/clay.odin:421:	sizing:          Sizing,
+./clay/clay.odin:589:SizingFit :: proc(sizeMinMax: SizingConstraintsMinMax = {}) -> SizingAxis {
+./clay/clay.odin:590:	return SizingAxis{type = SizingType.Fit, constraints = {sizeMinMax = sizeMinMax}}
+./clay/clay.odin:593:SizingGrow :: proc(sizeMinMax: SizingConstraintsMinMax = {}) -> SizingAxis {
+./clay/clay.odin:594:	return SizingAxis{type = SizingType.Grow, constraints = {sizeMinMax = sizeMinMax}}
+./clay/clay.odin:597:SizingFixed :: proc(size: c.float) -> SizingAxis {
+./clay/clay.odin:598:	return SizingAxis{type = SizingType.Fixed, constraints = {sizeMinMax = {size, size}}}
+./clay/clay.odin:601:SizingPercent :: proc(sizePercent: c.float) -> SizingAxis {
+./clay/clay.odin:602:	return SizingAxis{type = SizingType.Percent, constraints = {sizePercent = sizePercent}}
+./sati/images.odin:123:// Fit proportionally inside the maxima. A minimum takes precedence if the aspect ratio
+./sati/images.odin:125:image_sizing :: proc(image: rawptr, width_max: f32 = 200.0, height_max: f32 = 200.0,
+./sati/images.odin:126:	width_min: f32 = 0.0, height_min: f32 = 0.0, ui: ^Context = nil) -> Sizing {
+./sati/images.odin:128:	assert(0 <= width_min && width_min <= width_max, "Sati: image width cannot be less than zero")
+./sati/images.odin:129:	assert(0 <= height_min && height_min <= height_max, "Sati: image height cannot be less than zero")
+./sati/images.odin:133:		return sizing(fixed(100), fixed(100))
+./sati/images.odin:136:	scale_min := max(f64(width_min) / f64(width), f64(height_min) / f64(height))
+./sati/images.odin:138:	return sizing(fixed(f32(f64(width) * scale)), fixed(f32(f64(height) * scale)))
+./sati/layout.odin:60:Sizing_Kind :: enum u8 {
+./sati/layout.odin:61:	Fit,
+./sati/layout.odin:62:	Grow,
+./sati/layout.odin:63:	Percent,
+./sati/layout.odin:64:	Fixed,
+./sati/layout.odin:67:// min/max are only used by .Fit and .Grow; max == 0 means no upper bound.
+./sati/layout.odin:68:Sizing_Axis :: struct {
+./sati/layout.odin:69:	kind:  Sizing_Kind,
+./sati/layout.odin:75:Sizing :: struct {
+./sati/layout.odin:76:	width:  Sizing_Axis,
+./sati/layout.odin:77:	height: Sizing_Axis,
+./sati/layout.odin:81:sizing_fit :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis {
+./sati/layout.odin:82:	assert(min >= 0, "Sati: fit minimum cannot be negative")
+./sati/layout.odin:83:	assert(max >= 0, "Sati: fit maximum cannot be negative")
+./sati/layout.odin:84:	assert(max == 0 || min <= max, "Sati: fit minimum cannot exceed its maximum")
+./sati/layout.odin:85:	return {kind = .Fit, min = min, max = max}
+./sati/layout.odin:88:sizing_grow :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis {
+./sati/layout.odin:89:	assert(min >= 0, "Sati: grow minimum cannot be negative")
+./sati/layout.odin:90:	assert(max >= 0, "Sati: grow maximum cannot be negative")
+./sati/layout.odin:91:	assert(max == 0 || min <= max, "Sati: grow minimum cannot exceed its maximum")
+./sati/layout.odin:92:	return {kind = .Grow, min = min, max = max}
+./sati/layout.odin:95:sizing_fixed :: proc(size: f32) -> Sizing_Axis {
+./sati/layout.odin:96:	assert(size >= 0, "Sati: fixed size cannot be negative")
+./sati/layout.odin:97:	return {kind = .Fixed, value = size}
+./sati/layout.odin:100:sizing_percent :: proc(fraction: f32) -> Sizing_Axis {
+./sati/layout.odin:101:	assert(fraction >= 0 && fraction <= 1, "Sati: percent must be a 0..1 fraction")
+./sati/layout.odin:102:	return {kind = .Percent, value = fraction}
+./sati/layout.odin:105:fit :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis {
+./sati/layout.odin:106:	return sizing_fit(min, max)
+./sati/layout.odin:109:grow :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis {
+./sati/layout.odin:110:	return sizing_grow(min, max)
+./sati/layout.odin:113:fixed :: proc(size: f32) -> Sizing_Axis {
+./sati/layout.odin:114:	return sizing_fixed(size)
+./sati/layout.odin:117:percent :: proc(fraction: f32) -> Sizing_Axis {
+./sati/layout.odin:118:	return sizing_percent(fraction)
+./sati/layout.odin:121:sizing :: proc(width: Sizing_Axis, height: Sizing_Axis) -> Sizing {
+./sati/layout.odin:126:clay_sizing_axis :: proc(axis: Sizing_Axis) -> CLAY.SizingAxis {
+./sati/layout.odin:128:	case .Fit:
+./sati/layout.odin:129:		return CLAY.SizingFit({axis.min, axis.max})
+./sati/layout.odin:130:	case .Grow:
+./sati/layout.odin:131:		return CLAY.SizingGrow({axis.min, axis.max})
+./sati/layout.odin:132:	case .Fixed:
+./sati/layout.odin:133:		return CLAY.SizingFixed(axis.value)
+./sati/layout.odin:134:	case .Percent:
+./sati/layout.odin:135:		return CLAY.SizingPercent(axis.value)
+./sati/layout.odin:137:	assert(false, "Sati: unknown sizing kind")
+./sati/layout.odin:142:clay_sizing :: proc(value: Sizing) -> CLAY.Sizing {
+./sati/layout.odin:144:		width  = clay_sizing_axis(value.width),
+./sati/layout.odin:145:		height = clay_sizing_axis(value.height),
+./sati/paint.odin:236:    if image_reference.fit != .Cover || width <= 0 || height <= 0 ||
+./sati/renderer_text.odin:128:	// The fixed shader sampler array needs a valid binding even in shape-only batches.
+./sati/ui.odin:30:	using sizing:     Sizing,
+./sati/ui.odin:54:			sizing          = clay_sizing(config.sizing),
+./sati/ui.odin:141:			fit = config.image_fit,
+./sati/ui.odin:292:	fit:   Image_Fit,
+./sati/widgets.odin:14:	sizing = {
+./sati/widgets.odin:15:		width  = {kind = .Fixed, value = 160},
+./sati/widgets.odin:16:		height = {kind = .Fixed, value = 44},
+./src/layout.odin:15:			width = sati.grow(),
+./src/layout.odin:16:			height = sati.grow(),
+./src/layout.odin:32:				sizing = {width = sati.sizing_fit(), height = sati.sizing_fit()},
+./src/layout.odin:40:					sizing = {width = sati.sizing_fixed(88), height = sati.sizing_fixed(88)},
+./src/layout.odin:55:					sizing = {width = sati.sizing_fixed(88), height = sati.sizing_fixed(88)},
+./src/layout.odin:62:					sizing = {width = sati.sizing_fixed(88), height = sati.sizing_fixed(88)},
+./src/layout.odin:75:					sizing = sati.image_sizing(graves, 120, 160),
+./src/layout.odin:82:					sizing = sati.image_sizing(graves2,260.0, 260.0),
+./src/layout.odin:90:					sizing = sati.image_sizing(magik, 120, 160),
+./src/layout.odin:97:				width   = sati.fixed(340),
+./src/layout.odin:113:				"to fit the card, so the renderer only draws whole lines.",
+
+[EDGES]
+$ rg --sort path -n -g '*.odin' '\b(intrinsics|Edge_Value|Uniform_Value|all_uniform|all_u16|all_f32|resolve_edges|all|padding_all|corner_radius_all|border_width_all|PaddingAll|CornerRadiusAll|BorderAll|Border_Width|Clay_Border_Width|Corner_Radius|Padding)\b' .
+./clay/clay.odin:227:	childOffset: Vector2, // offsets the [X,Y] positions of all child elements, primarily for scrolling containers
+./clay/clay.odin:391:Padding :: struct {
+./clay/clay.odin:422:	padding:         Padding,
+./clay/clay.odin:573:PaddingAll :: proc(allPadding: u16) -> Padding {
+./clay/clay.odin:581:BorderAll :: proc(width: u16) -> BorderWidth {
+./clay/clay.odin:585:CornerRadiusAll :: proc(radius: f32) -> CornerRadius {
+./sati/layout.odin:4:import "base:intrinsics"
+./sati/layout.odin:6:Padding :: CLAY.Padding
+./sati/layout.odin:7:Corner_Radius :: CLAY.CornerRadius
+./sati/layout.odin:8:Clay_Border_Width :: CLAY.BorderWidth
+./sati/layout.odin:10:padding_all :: CLAY.PaddingAll
+./sati/layout.odin:11:corner_radius_all :: CLAY.CornerRadiusAll
+./sati/layout.odin:13:Uniform_Value :: distinct f64
+./sati/layout.odin:14:Edge_Value :: union($T: typeid) {T, Uniform_Value}
+./sati/layout.odin:16:all :: proc{all_uniform, all_u16, all_f32}
+./sati/layout.odin:19:all_uniform :: proc "contextless" (value: $N) -> Uniform_Value where intrinsics.type_is_integer(N) || intrinsics.type_is_float(N) {
+./sati/layout.odin:20:	return Uniform_Value(value)
+./sati/layout.odin:24:resolve_edges :: proc(edges: Edge_Value($T)) -> T {
+./sati/layout.odin:28:	case Uniform_Value:
+./sati/layout.odin:29:		when T == Padding || T == Clay_Border_Width {
+./sati/layout.odin:31:			if !(0 <= value && value <= 65535) || Uniform_Value(u16(value)) != value {
+./sati/layout.odin:34:			return all(T, u16(value))
+./sati/layout.odin:36:			return all(T, f32(value))
+./sati/layout.odin:43:all_u16 :: proc($T: typeid, value: u16) -> T where T == Padding || T == Clay_Border_Width {
+./sati/layout.odin:44:	when T == Padding {
+./sati/layout.odin:45:		return padding_all(value)
+./sati/layout.odin:47:		return CLAY.BorderAll(value)
+./sati/layout.odin:52:all_f32 :: proc($T: typeid, value: f32) -> T where T == Corner_Radius || T == Border_Width {
+./sati/layout.odin:53:	when T == Corner_Radius {
+./sati/layout.odin:54:		return corner_radius_all(value)
+./sati/layout.odin:56:		return border_width_all(value)
+./sati/paint.odin:314:        width := resolve_edges(ring.width)
+./sati/test.odin:2:// all tests go in here
+./sati/ui.odin:26:	width: Edge_Value(Clay_Border_Width),
+./sati/ui.odin:31:	padding:          Edge_Value(Padding),
+./sati/ui.odin:38:	corner_radius:    Edge_Value(Corner_Radius),
+./sati/ui.odin:55:			padding         = resolve_edges(config.padding),
+./sati/ui.odin:62:		cornerRadius    = resolve_edges(config.corner_radius),
+./sati/ui.odin:68:		border          = {color = config.border.color, width = resolve_edges(config.border.width)},
+./sati/ui.odin:253:Border_Width :: struct {
+./sati/ui.odin:257:border_width_all :: proc(width: f32) -> Border_Width {
+./sati/ui.odin:264:	width: Edge_Value(Border_Width),
+./sati/widgets.odin:19:	corner_radius   = all(8),
+./src/layout.odin:17:			padding = sati.all(24),
+./src/layout.odin:44:						width = sati.all(2),
+./src/layout.odin:56:					corner_radius = sati.all(44),
+./src/layout.odin:64:					corner_radius = sati.Corner_Radius{topLeft = 44, bottomRight = 44},
+./src/layout.odin:66:						{inset = 0, width = sati.all(1), color = {255, 230, 255, 255}},
+./src/layout.odin:67:						{inset = 8, width = sati.all(2), color = {168, 166, 200, 255}},),
+./src/layout.odin:74:					corner_radius = sati.all(12),
+./src/layout.odin:81:					corner_radius = sati.all(6),
+./src/layout.odin:89:					corner_radius = sati.all(12),
+./src/layout.odin:98:				padding = sati.all(14),
+./src/layout.odin:100:				corner_radius = sati.all(12),
+./src/layout.odin:103:					width = sati.all(1),
+
+[CONFIG]
+$ rg --sort path -n -g '*.odin' '\b(Element_Config|Element_Border|clay_element|Box_Config|Text_Config|Button_Config|button_config_default|box|button|text|element|overlay_color|aspect_ratio|floating|transition|user_data|custom|border|alignment|letter_spacing|wrap_mode|color_clicked|image_fit|image_focus|image_zoom|Image_Fit|Image_Reference|IMAGE_REFERENCE_MAGIC|ui_image_uv|image_size|Stretch|Cover|label_style)\b' .
+./clay/clay.odin:243:	element: FloatingAttachPointType,
+./clay/clay.odin:318:	text:         TextRenderData,
+./clay/clay.odin:320:	custom:       CustomRenderData,
+./clay/clay.odin:321:	border:       BorderRenderData,
+./clay/clay.odin:441:	floating:        FloatingElementConfig,
+./clay/clay.odin:442:	custom:          CustomElementConfig,
+./clay/clay.odin:444:	border:          BorderElementConfig,
+./clay/clay.odin:445:	transition:      TransitionElementConfig,
+./clay/clay.odin:500:	SetMeasureTextFunction :: proc(measureTextFunction: proc "c" (text: StringSlice, config: ^TextElementConfig, userData: rawptr) -> Dimensions, userData: rawptr) ---
+./clay/clay.odin:519:	_OpenTextElement :: proc(text: String, textConfig: TextElementConfig) ---
+./clay/clay.odin:527:// Public wrappers for a caller that manages the element lifetime itself, such as
+./clay/clay.odin:563:TextStatic :: proc($text: string, config: TextElementConfig) {
+./clay/clay.odin:564:	wrapped := MakeString(text)
+./clay/clay.odin:569:TextDynamic :: proc(text: string, config: TextElementConfig) {
+./clay/clay.odin:570:	_OpenTextElement(MakeString(text), config)
+./sati/app.odin:76:		size_of(State), alignment = align_of(State), allocator = allocator,
+./sati/app.odin:106:		int(scratch_bytes), alignment = 16, allocator = allocator,
+./sati/app.odin:217:		int(CLAY.MinMemorySize()), alignment = 16, allocator = state.allocator,
+./sati/app.odin:369:	assert(state.layout.ui_box_depth == 0, "Sati: a box scope outlived its frame")
+./sati/fonts.odin:72:font_engine_create :: proc "c" (data: rawptr, text: ^SDL_TTF.Text) -> bool {
+./sati/fonts.odin:73:	text.internal.engine_text = data
+./sati/fonts.odin:77:font_engine_destroy :: proc "c" (data: rawptr, text: ^SDL_TTF.Text) {
+./sati/fonts.odin:78:	text.internal.engine_text = nil
+./sati/fonts.odin:93:	text := SDL_TTF.CreateText(&fonts.engine, entry.font, raw_data(value), c.size_t(len(value)))
+./sati/fonts.odin:94:	if text == nil { return {}, false }
+./sati/fonts.odin:95:	defer SDL_TTF.DestroyText(text)
+./sati/fonts.odin:96:	if !SDL_TTF.UpdateText(text) { return {}, false }
+./sati/fonts.odin:98:	if !SDL_TTF.GetTextSize(text, &width, &height) { return {}, false }
+./sati/fonts.odin:100:	data := text.internal
+./sati/images.odin:117:image_size :: proc(handle: rawptr, ui: ^Context = nil) -> (f32, f32) {
+./sati/images.odin:124:// makes the bounds incompatible. Without image dimensions, reserve the maximum box.
+./sati/images.odin:131:	width, height := image_size(image, ui)
+./sati/input.odin:36:	button:      u8,
+./sati/input.odin:74:		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP: window_id = event.button.windowID
+./sati/input.odin:102:		assert(event.button.button != 0)
+./sati/input.odin:105:		state.interaction.input.pointer.position = {event.button.x, event.button.y}
+./sati/input.odin:106:		if event.button.button == SDL.BUTTON_LEFT {
+./sati/input.odin:112:			button = event.button.button,
+./sati/input.odin:113:			click_count = event.button.clicks,
+./sati/input.odin:229:	// Only the Clay integration knows its floating/capture and pointer-over semantics.
+./sati/input.odin:257:	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
+./sati/input.odin:374:	if event.button != SDL.BUTTON_LEFT {
+./sati/input.odin:400:	if event.button != SDL.BUTTON_LEFT {
+./sati/input.odin:431:	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
+./sati/input.odin:444:	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
+./sati/input.odin:457:	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
+./sati/layout.odin:32:				panic("Sati: uniform padding and Clay border widths must be whole numbers in 0..65535")
+./sati/layout.odin:169:	box := clip.bounds
+./sati/layout.odin:170:	x, y := position.x - box.x, position.y - box.y
+./sati/layout.odin:171:	if clip.axes.horizontal && (x < 0 || x >= box.width) { return false }
+./sati/layout.odin:172:	if clip.axes.vertical && (y < 0 || y >= box.height) { return false }
+./sati/layout.odin:174:	right, bottom := x >= box.width / 2, y >= box.height / 2
+./sati/layout.odin:177:	radius = clamp(radius, 0, min(box.width, box.height) / 2)
+./sati/layout.odin:178:	distance_x := max(radius - (right ? box.width - x : x), 0)
+./sati/layout.odin:179:	distance_y := max(radius - (bottom ? box.height - y : y), 0)
+./sati/layout.odin:224:	assert(state.layout.ui_box_depth == 0, "ui: a box was not closed")
+./sati/layout.odin:230:ui_clip_point_inside :: proc(box: CLAY.BoundingBox,
+./sati/layout.odin:233:		bounds = paint_bounds(box), radii = paint_radii(radius),
+./sati/paint.odin:92:paint_clip_rect :: proc(box: Paint_Bounds, axes: Paint_Axes,
+./sati/paint.odin:95:        left = box.x, top = box.y,
+./sati/paint.odin:96:        right = box.x + box.width, bottom = box.y + box.height,
+./sati/paint.odin:234:ui_image_uv :: proc(image_reference: ^Image_Reference, width, height: f32,
+./sati/paint.odin:235:    box: CLAY.BoundingBox) -> [4]f32 {
+./sati/paint.odin:236:    if image_reference.fit != .Cover || width <= 0 || height <= 0 ||
+./sati/paint.odin:237:       box.width <= 0 || box.height <= 0 {
+./sati/paint.odin:240:    scale := max(box.width / width, box.height / height)
+./sati/paint.odin:242:    crop_width := min(box.width / (scale * zoom), width)
+./sati/paint.odin:243:    crop_height := min(box.height / (scale * zoom), height)
+./sati/paint.odin:255:paint_bounds :: proc(box: CLAY.BoundingBox) -> Paint_Bounds {
+./sati/paint.odin:256:    return {box.x, box.y, box.width, box.height}
+./sati/paint.odin:263:ui_paint_command :: proc(box: CLAY.BoundingBox, radius: CLAY.CornerRadius,
+./sati/paint.odin:266:        bounds = paint_bounds(box), radii = paint_radii(radius),
+./sati/paint.odin:272:    box: CLAY.BoundingBox, radius: CLAY.CornerRadius, inset: bool) -> bool {
+./sati/paint.odin:276:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/paint.odin:288:    style := cast(^Box_Style)command.renderData.custom.customData
+./sati/paint.odin:290:        log_warning("Paint: unknown custom style", "custom command ignored",
+./sati/paint.odin:291:            "BOX_STYLE_MAGIC identifies Sati's box decoration")
+./sati/paint.odin:294:    box := command.boundingBox
+./sati/paint.odin:295:    radius := command.renderData.custom.cornerRadius
+./sati/paint.odin:296:    if !ui_paint_box_shadows(frame, style, box, radius, false) {
+./sati/paint.odin:300:        if !paint_source_add(frame, ui_paint_command(box, radius, Paint_Gradient{
+./sati/paint.odin:305:    } else if style.fill.a > 0 && box.width > 0 && box.height > 0 {
+./sati/paint.odin:306:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/paint.odin:309:    if !ui_paint_box_shadows(frame, style, box, radius, true) {
+./sati/paint.odin:315:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/paint.odin:345:			data := command.renderData.border
+./sati/paint.odin:353:			data := command.renderData.text
+./sati/paint.odin:362:			image_reference := cast(^Image_Reference)data.imageData
+./sati/paint.odin:363:			if image_reference != nil && image_reference.magic == IMAGE_REFERENCE_MAGIC {
+./sati/paint.odin:364:				width, height := image_size(image_reference.image, ui.owner)
+./sati/paint.odin:367:						handle = image_reference.image, uv = ui_image_uv(image_reference, width, height, command.boundingBox),
+./sati/renderer_quad.odin:262:	border: Paint_Border,
+./sati/renderer_quad.odin:267:	inset := border.inset * scale
+./sati/renderer_quad.odin:274:	if border.color.a <= 0 || outer.w <= 0 || outer.h <= 0 {
+./sati/renderer_quad.odin:287:		border_color = color_to_fcolor(border.color),
+./sati/renderer_quad.odin:289:			border.width.left * scale,
+./sati/renderer_quad.odin:290:			border.width.top * scale,
+./sati/renderer_quad.odin:291:			border.width.right * scale,
+./sati/renderer_quad.odin:292:			border.width.bottom * scale,
+./sati/renderer_text.odin:102:		"later glyphs are not rasterised, so some text is missing",
+./sati/renderer_text.odin:129:	// A one-texel placeholder avoids allocating a glyph page before any text is drawn.
+./sati/renderer_text.odin:145:		ATLAS_PAGE_SIZE_PX * ATLAS_PAGE_SIZE_PX, alignment = 16, allocator = renderer.allocator,
+./sati/renderer_text.odin:150:			"text that needs this page is not drawn",
+./sati/ui.odin:13:Text_Config :: struct {
+./sati/ui.odin:17:	letter_spacing: u16,
+./sati/ui.odin:19:	wrap_mode:      Text_Wrap_Mode,
+./sati/ui.odin:20:	alignment:      Text_Alignment,
+./sati/ui.odin:21:	user_data:      rawptr,
+./sati/ui.odin:24:Element_Border :: struct {
+./sati/ui.odin:29:Element_Config :: struct {
+./sati/ui.odin:37:	overlay_color:    Color,
+./sati/ui.odin:39:	aspect_ratio:     CLAY.AspectRatioElementConfig,
+./sati/ui.odin:41:	floating:         CLAY.FloatingElementConfig,
+./sati/ui.odin:42:	custom:           CLAY.CustomElementConfig,
+./sati/ui.odin:44:	border:           Element_Border,
+./sati/ui.odin:45:	transition:       CLAY.TransitionElementConfig,
+./sati/ui.odin:46:	user_data:        rawptr,
+./sati/ui.odin:50:clay_element :: proc(config: Element_Config) -> CLAY.ElementDeclaration {
+./sati/ui.odin:61:		overlayColor    = config.overlay_color,
+./sati/ui.odin:63:		aspectRatio     = config.aspect_ratio,
+./sati/ui.odin:65:		floating        = config.floating,
+./sati/ui.odin:66:		custom          = config.custom,
+./sati/ui.odin:68:		border          = {color = config.border.color, width = resolve_edges(config.border.width)},
+./sati/ui.odin:69:		transition      = config.transition,
+./sati/ui.odin:70:		userData        = config.user_data,
+./sati/ui.odin:74:Box_Config :: struct {
+./sati/ui.odin:75:	using element: Element_Config,
+./sati/ui.odin:80:	image_fit:   Image_Fit,
+./sati/ui.odin:81:	image_focus: CLAY.Vector2,
+./sati/ui.odin:82:	image_zoom:  f32,
+./sati/ui.odin:86:box_auto_id :: proc(config: Box_Config, ui: ^Context = nil) -> ^Context {
+./sati/ui.odin:91:box_with_id :: proc(config: Box_Config, id: CLAY.ElementId,
+./sati/ui.odin:96:box :: proc {
+./sati/ui.odin:101:// Same arguments as box(), without the deferred close. Composition helpers own box_close.
+./sati/ui.odin:102:box_open :: proc(config: Box_Config, id: CLAY.ElementId,
+./sati/ui.odin:114:	element := clay_element(config.element)
+./sati/ui.odin:116:	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
+./sati/ui.odin:119:	if element.clip.horizontal || element.clip.vertical {
+./sati/ui.odin:128:			config = element.clip,
+./sati/ui.odin:131:		if element.clip.horizontal && element.clip.vertical {
+./sati/ui.odin:132:			state.layout.ui_clips[state.layout.ui_clip_current_index].radius = element.cornerRadius
+./sati/ui.odin:135:	if element.image.imageData != nil {
+./sati/ui.odin:136:		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
+./sati/ui.odin:139:			magic = IMAGE_REFERENCE_MAGIC,
+./sati/ui.odin:140:			image = element.image.imageData,
+./sati/ui.odin:141:			fit = config.image_fit,
+./sati/ui.odin:142:			focus = config.image_focus,
+./sati/ui.odin:143:			zoom = max(config.image_zoom, 1),
+./sati/ui.odin:145:		element.image.imageData = image_reference
+./sati/ui.odin:153:			fill = element.backgroundColor,
+./sati/ui.odin:158:		element.custom = {customData = style}
+./sati/ui.odin:160:		element.backgroundColor = {0, 0, 0, 0}
+./sati/ui.odin:161:		element.border = {width = {left = 0, top = 0, right = 0, bottom = 0}}
+./sati/ui.odin:164:	_ = CLAY.ConfigureOpenElement(element)
+./sati/ui.odin:172:	assert(state.layout.ui_box_depth > 0, "ui: closing a box that was never opened")
+./sati/ui.odin:182:measure_text :: proc "c" (text: CLAY.StringSlice,
+./sati/ui.odin:187:		f32(config.letterSpacing), string(text.chars[:int(text.length)]),
+./sati/ui.odin:193:text :: proc(value: string, config: Text_Config, ui: ^Context = nil) {
+./sati/ui.odin:201:			letterSpacing = config.letter_spacing, lineHeight = config.line_height,
+./sati/ui.odin:202:			wrapMode = config.wrap_mode, textAlignment = config.alignment, userData = config.user_data,
+./sati/ui.odin:282:Image_Fit :: enum u8 {
+./sati/ui.odin:283:	Stretch, 
+./sati/ui.odin:284:	Cover,   
+./sati/ui.odin:287:IMAGE_REFERENCE_MAGIC :: 0x494d_4752 
+./sati/ui.odin:289:Image_Reference :: struct {
+./sati/ui.odin:292:	fit:   Image_Fit,
+./sati/widgets.odin:5:Button_Config :: struct {
+./sati/widgets.odin:6:	using box:     Box_Config,
+./sati/widgets.odin:10:	color_clicked: CLAY.Color,
+./sati/widgets.odin:13:button_config_default: Button_Config = {
+./sati/widgets.odin:25:button :: proc {
+./sati/widgets.odin:31:button_with_label :: proc(id: CLAY.ElementId, label: string, config: Button_Config = button_config_default,
+./sati/widgets.odin:32:	ui: ^Context = nil, label_style: Text_Config = {color = {255, 255, 255, 255}, font_size = 18}) -> bool {
+./sati/widgets.odin:34:	text(label, label_style, ui)
+./sati/widgets.odin:39:button_with_content :: proc(id: CLAY.ElementId, config: Button_Config = button_config_default,
+./sati/widgets.odin:45:	style := config.box
+./src/layout.odin:14:		sati.box({
+./src/layout.odin:24:		sati.text("Clay, one draw call", {
+./src/layout.odin:31:			sati.box({
+./src/layout.odin:39:				sati.box({
+./src/layout.odin:54:				sati.box(id = sati.id("circle"), config = {
+./src/layout.odin:61:			{	sati.box({
+./src/layout.odin:72:				sati.box({ 
+./src/layout.odin:79:				sati.box({
+./src/layout.odin:87:				sati.box({
+./src/layout.odin:96:			sati.box({
+./src/layout.odin:111:			sati.text(
+./src/layout.odin:119:					wrap_mode = .Words,
+./src/layout.odin:125:			sati.button(sati.id("demo_button"))
+./src/layout.odin:126:			sati.text("Button", {
+./src/layout.odin:134:			config := sati.button_config_default
+./src/layout.odin:139:			if sati.button(sati.id("color"), "color", config) {
+
+[BOX BINDING]
+$ rg --sort path -n -g '*.odin' '\b(UI|UI_AutoId|UI_WithId|box_auto_id|box_with_id|box_open|box_close|box|ConfigureOpenElement|_ConfigureOpenElement|OpenElement|_OpenElement|OpenElementWithId|_OpenElementWithId|CloseElement|_CloseElement)\b' .
+./clay/clay.odin:476:	_OpenElement :: proc() ---
+./clay/clay.odin:477:	_OpenElementWithId :: proc(id: ElementId) ---
+./clay/clay.odin:478:	_CloseElement :: proc() ---
+./clay/clay.odin:516:	_ConfigureOpenElement :: proc(config: ElementDeclaration) ---
+./clay/clay.odin:522:ConfigureOpenElement :: proc(config: ElementDeclaration) -> bool {
+./clay/clay.odin:523:	_ConfigureOpenElement(config)
+./clay/clay.odin:529:OpenElement :: proc() {
+./clay/clay.odin:530:	_OpenElement()
+./clay/clay.odin:533:OpenElementWithId :: proc(id: ElementId) {
+./clay/clay.odin:534:	_OpenElementWithId(id)
+./clay/clay.odin:537:CloseElement :: proc() {
+./clay/clay.odin:538:	_CloseElement()
+./clay/clay.odin:541:@(deferred_none = _CloseElement)
+./clay/clay.odin:542:UI_WithId :: proc(id: ElementId) -> proc(config: ElementDeclaration) -> bool {
+./clay/clay.odin:543:	_OpenElementWithId(id)
+./clay/clay.odin:544:	return ConfigureOpenElement
+./clay/clay.odin:547:@(deferred_none = _CloseElement)
+./clay/clay.odin:548:UI_AutoId :: proc() -> proc(config: ElementDeclaration) -> bool {
+./clay/clay.odin:549:	_OpenElement()
+./clay/clay.odin:550:	return ConfigureOpenElement
+./clay/clay.odin:553:UI :: proc {
+./clay/clay.odin:554:	UI_WithId,
+./clay/clay.odin:555:	UI_AutoId,
+./sati/app.odin:369:	assert(state.layout.ui_box_depth == 0, "Sati: a box scope outlived its frame")
+./sati/images.odin:124:// makes the bounds incompatible. Without image dimensions, reserve the maximum box.
+./sati/layout.odin:169:	box := clip.bounds
+./sati/layout.odin:170:	x, y := position.x - box.x, position.y - box.y
+./sati/layout.odin:171:	if clip.axes.horizontal && (x < 0 || x >= box.width) { return false }
+./sati/layout.odin:172:	if clip.axes.vertical && (y < 0 || y >= box.height) { return false }
+./sati/layout.odin:174:	right, bottom := x >= box.width / 2, y >= box.height / 2
+./sati/layout.odin:177:	radius = clamp(radius, 0, min(box.width, box.height) / 2)
+./sati/layout.odin:178:	distance_x := max(radius - (right ? box.width - x : x), 0)
+./sati/layout.odin:179:	distance_y := max(radius - (bottom ? box.height - y : y), 0)
+./sati/layout.odin:224:	assert(state.layout.ui_box_depth == 0, "ui: a box was not closed")
+./sati/layout.odin:230:ui_clip_point_inside :: proc(box: CLAY.BoundingBox,
+./sati/layout.odin:233:		bounds = paint_bounds(box), radii = paint_radii(radius),
+./sati/paint.odin:92:paint_clip_rect :: proc(box: Paint_Bounds, axes: Paint_Axes,
+./sati/paint.odin:95:        left = box.x, top = box.y,
+./sati/paint.odin:96:        right = box.x + box.width, bottom = box.y + box.height,
+./sati/paint.odin:235:    box: CLAY.BoundingBox) -> [4]f32 {
+./sati/paint.odin:237:       box.width <= 0 || box.height <= 0 {
+./sati/paint.odin:240:    scale := max(box.width / width, box.height / height)
+./sati/paint.odin:242:    crop_width := min(box.width / (scale * zoom), width)
+./sati/paint.odin:243:    crop_height := min(box.height / (scale * zoom), height)
+./sati/paint.odin:255:paint_bounds :: proc(box: CLAY.BoundingBox) -> Paint_Bounds {
+./sati/paint.odin:256:    return {box.x, box.y, box.width, box.height}
+./sati/paint.odin:263:ui_paint_command :: proc(box: CLAY.BoundingBox, radius: CLAY.CornerRadius,
+./sati/paint.odin:266:        bounds = paint_bounds(box), radii = paint_radii(radius),
+./sati/paint.odin:272:    box: CLAY.BoundingBox, radius: CLAY.CornerRadius, inset: bool) -> bool {
+./sati/paint.odin:276:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/paint.odin:291:            "BOX_STYLE_MAGIC identifies Sati's box decoration")
+./sati/paint.odin:294:    box := command.boundingBox
+./sati/paint.odin:296:    if !ui_paint_box_shadows(frame, style, box, radius, false) {
+./sati/paint.odin:300:        if !paint_source_add(frame, ui_paint_command(box, radius, Paint_Gradient{
+./sati/paint.odin:305:    } else if style.fill.a > 0 && box.width > 0 && box.height > 0 {
+./sati/paint.odin:306:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/paint.odin:309:    if !ui_paint_box_shadows(frame, style, box, radius, true) {
+./sati/paint.odin:315:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/renderer_quad.odin:393:		"the frame is rejected to avoid drawing partial UI",
+./sati/ui.odin:85:@(deferred_out = box_close)
+./sati/ui.odin:86:box_auto_id :: proc(config: Box_Config, ui: ^Context = nil) -> ^Context {
+./sati/ui.odin:87:	return box_open(config, {}, ui)
+./sati/ui.odin:90:@(deferred_out = box_close)
+./sati/ui.odin:91:box_with_id :: proc(config: Box_Config, id: CLAY.ElementId,
+./sati/ui.odin:93:	return box_open(config, id, ui)
+./sati/ui.odin:96:box :: proc {
+./sati/ui.odin:97:	box_auto_id,
+./sati/ui.odin:98:	box_with_id,
+./sati/ui.odin:101:// Same arguments as box(), without the deferred close. Composition helpers own box_close.
+./sati/ui.odin:102:box_open :: proc(config: Box_Config, id: CLAY.ElementId,
+./sati/ui.odin:110:		CLAY.OpenElement()
+./sati/ui.odin:112:		CLAY.OpenElementWithId(id)
+./sati/ui.odin:116:	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
+./sati/ui.odin:164:	_ = CLAY.ConfigureOpenElement(element)
+./sati/ui.odin:169:box_close :: proc(ui: ^Context) {
+./sati/ui.odin:172:	assert(state.layout.ui_box_depth > 0, "ui: closing a box that was never opened")
+./sati/ui.odin:178:	CLAY.CloseElement()
+./sati/widgets.odin:6:	using box:     Box_Config,
+./sati/widgets.odin:38:@(private, deferred_out = box_close)
+./sati/widgets.odin:45:	style := config.box
+./sati/widgets.odin:50:	return box_open(style, id, ui)
+./src/layout.odin:14:		sati.box({
+./src/layout.odin:31:			sati.box({
+./src/layout.odin:39:				sati.box({
+./src/layout.odin:54:				sati.box(id = sati.id("circle"), config = {
+./src/layout.odin:61:			{	sati.box({
+./src/layout.odin:72:				sati.box({ 
+./src/layout.odin:79:				sati.box({
+./src/layout.odin:87:				sati.box({
+./src/layout.odin:96:			sati.box({
+
+[CLIPS & FOCUS]
+$ rg --sort path -n -g '*.odin' '\b(ui_clip_point_inside|ui_frame_begin|clip_contains_point|ui_hits_resolve|ui_clips_resolve|Hit_Scene|Hit_Entry|Clip_Geometry|Clip_Axes|UI_Clip|ui_clips|ui_clip_current_index|ui_box_clip_indices|ui_clip_count|ui_box_depth|focus_clip_indices|Focus|candidates|candidate_count|entry_count|clip_count|focus_register|interaction_register|focus_candidate_under_pointer|focus_index_of|focus_begin_frame|hit_scene|parent_index|clip_index|CLIP_DEPTH_MAX|CLIP_CAPACITY|UI_BOX_DEPTH_MAX|UI_CLIP_COUNT_MAX|UI_CLIP_DEPTH_MAX|PAINT_CLIP_DEPTH_MAX|childOffset|GetElementData|paint_radii|Paint_Axes|Paint_Clip|Paint_Bounds|paint_bounds|Bounds|BoundingBox)\b|\bclip\.config|\bscene\.|\bsource\.clips|\bframe\.clips' .
+./clay/clay.odin:44:BoundingBox :: struct {
+./clay/clay.odin:145:	boundingBox:     BoundingBox,
+./clay/clay.odin:227:	childOffset: Vector2, // offsets the [X,Y] positions of all child elements, primarily for scrolling containers
+./clay/clay.odin:327:	boundingBox: BoundingBox,
+./clay/clay.odin:347:	boundingBox: BoundingBox,
+./clay/clay.odin:493:	GetElementData :: proc(id: ElementId) -> ElementData ---
+./sati/app.odin:92:	state.layout.ui_clip_count = 1
+./sati/app.odin:352:	state.interaction.focus.hovered = {focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id}
+./sati/app.odin:353:	focus_begin_frame(&state.interaction)
+./sati/app.odin:360:	ui_frame_begin(state)
+./sati/app.odin:369:	assert(state.layout.ui_box_depth == 0, "Sati: a box scope outlived its frame")
+./sati/app.odin:375:	ui_hits_resolve(state)
+./sati/fonts.odin:56:	source: Bounds,
+./sati/fonts.odin:57:	bounds: Bounds,
+./sati/images.odin:20:	entry_count: int,
+./sati/images.odin:34:	for image_index in 0 ..< images.entry_count {
+./sati/images.odin:62:	for image_index in 0 ..< images.entry_count {
+./sati/images.odin:68:	if images.entry_count == IMAGE_CAPACITY || len(source) >= IMAGE_PATH_CAPACITY_BYTES { return nil }
+./sati/images.odin:69:	entry := &images.entries[images.entry_count]
+./sati/images.odin:73:	images.entry_count += 1
+./sati/images.odin:92:	for image_index in 0 ..< images.entry_count {
+./sati/input.odin:57:	focus: Focus,
+./sati/input.odin:209:Focus :: struct {
+./sati/input.odin:214:	candidates:      [FOCUSABLE_COUNT_MAX]Element_ID,
+./sati/input.odin:215:	candidate_count: u32,
+./sati/input.odin:218:focus_register :: proc(ui: ^State, id: CLAY.ElementId) {
+./sati/input.odin:219:	interaction_register(&ui.interaction, {id.id})
+./sati/input.odin:220:	for candidate_index: u32 = 0; candidate_index < ui.interaction.focus.candidate_count; candidate_index += 1 {
+./sati/input.odin:221:		if ui.interaction.focus.candidates[candidate_index].id == id.id {
+./sati/input.odin:222:			ui.layout.focus_clip_indices[candidate_index] = ui.layout.ui_clip_current_index
+./sati/input.odin:228:focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLAY.ElementId {
+./sati/input.odin:234:	scene := &ui.layout.hit_scene
+./sati/input.odin:237:		for entry_index: u32 = 0; entry_index < scene.entry_count; entry_index += 1 {
+./sati/input.odin:238:			entry := &scene.entries[entry_index]
+./sati/input.odin:240:			clip_index := entry.clip_index
+./sati/input.odin:242:			for depth := 0; clip_index != 0 && depth < CLIP_DEPTH_MAX; depth += 1 {
+./sati/input.odin:243:				if clip_index >= scene.clip_count || !clip_contains_point(scene.clips[clip_index], position) {
+./sati/input.odin:247:				clip_index = scene.clips[clip_index].parent_index
+./sati/input.odin:249:			if inside && clip_index == 0 { return id }
+./sati/input.odin:256:interaction_register :: proc(ui: ^Interaction, id: Element_ID) {
+./sati/input.odin:259:	for candidate_index in 0 ..< int(ui.focus.candidate_count) {
+./sati/input.odin:260:		if ui.focus.candidates[candidate_index].id == id.id {
+./sati/input.odin:264:	if int(ui.focus.candidate_count) == FOCUSABLE_COUNT_MAX {
+./sati/input.odin:268:	ui.focus.candidates[ui.focus.candidate_count] = id
+./sati/input.odin:269:	ui.focus.candidate_count += 1
+./sati/input.odin:273:focus_begin_frame :: proc(ui: ^Interaction) {
+./sati/input.odin:274:	ui.focus.candidate_count = 0
+./sati/input.odin:278:focus_index_of :: proc(ui: ^Interaction, id: Element_ID) -> int {
+./sati/input.odin:279:	for candidate_index in 0 ..< int(ui.focus.candidate_count) {
+./sati/input.odin:280:		if ui.focus.candidates[candidate_index].id == id.id {
+./sati/input.odin:289:	assert(ui.focus.candidate_count <= FOCUSABLE_COUNT_MAX)
+./sati/input.odin:290:	if ui.focus.candidate_count == 0 {
+./sati/input.odin:293:	candidate_count := int(ui.focus.candidate_count)
+./sati/input.odin:298:	index := focus_index_of(ui, ui.focus.id)
+./sati/input.odin:300:		ui.focus.id = ui.focus.candidates[step > 0 ? 0 : candidate_count - 1]
+./sati/input.odin:302:		ui.focus.id = ui.focus.candidates[(index + step + candidate_count) % candidate_count]
+./sati/input.odin:350:			event.target = {focus_candidate_under_pointer(ui, event.position).id}
+./sati/layout.odin:150:CLIP_CAPACITY :: 128
+./sati/layout.odin:151:CLIP_DEPTH_MAX :: 16
+./sati/layout.odin:153:Bounds :: struct {
+./sati/layout.odin:157:Clip_Axes :: struct {
+./sati/layout.odin:161:Clip_Geometry :: struct {
+./sati/layout.odin:162:	bounds: Bounds,
+./sati/layout.odin:164:	parent_index: u32,
+./sati/layout.odin:165:	axes: Clip_Axes,
+./sati/layout.odin:168:clip_contains_point :: proc(clip: Clip_Geometry, position: [2]f32) -> bool {
+./sati/layout.odin:183:UI_CLIP_COUNT_MAX :: CLIP_CAPACITY
+./sati/layout.odin:184:UI_BOX_DEPTH_MAX :: 256
+./sati/layout.odin:185:UI_CLIP_DEPTH_MAX :: CLIP_DEPTH_MAX
+./sati/layout.odin:187:UI_Clip :: struct {
+./sati/layout.odin:189:	parent_index: u32,
+./sati/layout.odin:201:	ui_clips: [UI_CLIP_COUNT_MAX]UI_Clip,
+./sati/layout.odin:202:	ui_clip_count: u32,
+./sati/layout.odin:203:	ui_clip_current_index: u32,
+./sati/layout.odin:204:	ui_box_clip_indices: [UI_BOX_DEPTH_MAX]u32,
+./sati/layout.odin:205:	ui_box_depth: u32,
+./sati/layout.odin:206:	hit_scene: Hit_Scene,
+./sati/layout.odin:207:	focus_clip_indices: [FOCUSABLE_COUNT_MAX]u32,
+./sati/layout.odin:210:Hit_Entry :: struct {
+./sati/layout.odin:212:	clip_index: u32,
+./sati/layout.odin:215:Hit_Scene :: struct {
+./sati/layout.odin:216:	entries: [FOCUSABLE_COUNT_MAX]Hit_Entry,
+./sati/layout.odin:217:	entry_count: u32,
+./sati/layout.odin:218:	clips: [CLIP_CAPACITY]Clip_Geometry,
+./sati/layout.odin:219:	clip_count: u32,
+./sati/layout.odin:223:ui_frame_begin :: proc(state: ^State) {
+./sati/layout.odin:224:	assert(state.layout.ui_box_depth == 0, "ui: a box was not closed")
+./sati/layout.odin:225:	assert(state.layout.ui_clip_current_index == 0)
+./sati/layout.odin:226:	state.layout.ui_clip_count = 1
+./sati/layout.odin:230:ui_clip_point_inside :: proc(box: CLAY.BoundingBox,
+./sati/layout.odin:232:	return clip_contains_point({
+./sati/layout.odin:233:		bounds = paint_bounds(box), radii = paint_radii(radius),
+./sati/layout.odin:245:ui_clips_resolve :: proc(ui: ^State, clips: ^[CLIP_CAPACITY]Clip_Geometry) {
+./sati/layout.odin:247:	for clip_index: u32 = 1; clip_index < ui.layout.ui_clip_count; clip_index += 1 {
+./sati/layout.odin:248:		clip := &ui.layout.ui_clips[clip_index]
+./sati/layout.odin:249:		data := CLAY.GetElementData(clip.id)
+./sati/layout.odin:250:		clips[clip_index] = {
+./sati/layout.odin:251:			bounds = data.found ? paint_bounds(data.boundingBox) : Paint_Bounds{},
+./sati/layout.odin:252:			radii = paint_radii(clip.radius), parent_index = clip.parent_index,
+./sati/layout.odin:253:			axes = {clip.config.horizontal, clip.config.vertical},
+./sati/layout.odin:259:ui_hits_resolve :: proc(ui: ^State) {
+./sati/layout.odin:260:	scene := &ui.layout.hit_scene
+./sati/layout.odin:262:	scene.entry_count = 0
+./sati/layout.odin:263:	scene.clip_count = ui.layout.ui_clip_count
+./sati/layout.odin:264:	ui_clips_resolve(ui, &scene.clips)
+./sati/layout.odin:265:	for candidate_index: u32 = 0; candidate_index < focus.candidate_count; candidate_index += 1 {
+./sati/layout.odin:266:		id := focus.candidates[candidate_index]
+./sati/layout.odin:267:		data := CLAY.GetElementData({id = id.id})
+./sati/layout.odin:269:		scene.entries[scene.entry_count] = {
+./sati/layout.odin:270:			id = id, clip_index = ui.layout.focus_clip_indices[candidate_index],
+./sati/layout.odin:272:		scene.entry_count += 1
+./sati/paint.odin:9:PAINT_CLIP_DEPTH_MAX :: CLIP_DEPTH_MAX
+./sati/paint.odin:12:Paint_Bounds :: Bounds
+./sati/paint.odin:18:Paint_Axes :: Clip_Axes
+./sati/paint.odin:20:Paint_Clip :: Clip_Geometry
+./sati/paint.odin:74:    bounds: Paint_Bounds,
+./sati/paint.odin:85:    clips: [CLIP_CAPACITY]Paint_Clip,
+./sati/paint.odin:86:    clip_count: u32,
+./sati/paint.odin:92:paint_clip_rect :: proc(box: Paint_Bounds, axes: Paint_Axes,
+./sati/paint.odin:121:	clip_index: u32,
+./sati/paint.odin:122:	axes: Paint_Axes,
+./sati/paint.odin:129:	clips: [CLIP_CAPACITY]Clip_Geometry,
+./sati/paint.odin:130:	clip_count: u32,
+./sati/paint.odin:148:    rects: [PAINT_CLIP_DEPTH_MAX]Clip_Rect,
+./sati/paint.odin:149:    saved_rounded_indices: [PAINT_CLIP_DEPTH_MAX]u32,
+./sati/paint.odin:176:	frame.clip_count = source.clip_count
+./sati/paint.odin:177:	frame.clips = source.clips
+./sati/paint.odin:190:			if clips.depth == PAINT_CLIP_DEPTH_MAX || item.clip_index >= frame.clip_count {
+./sati/paint.odin:201:			if item.clip_index != 0 { clips.rounded_index = item.clip_index }
+./sati/paint.odin:235:    box: CLAY.BoundingBox) -> [4]f32 {
+./sati/paint.odin:255:paint_bounds :: proc(box: CLAY.BoundingBox) -> Paint_Bounds {
+./sati/paint.odin:259:paint_radii :: proc(radius: CLAY.CornerRadius) -> [4]f32 {
+./sati/paint.odin:263:ui_paint_command :: proc(box: CLAY.BoundingBox, radius: CLAY.CornerRadius,
+./sati/paint.odin:266:        bounds = paint_bounds(box), radii = paint_radii(radius),
+./sati/paint.odin:272:    box: CLAY.BoundingBox, radius: CLAY.CornerRadius, inset: bool) -> bool {
+./sati/paint.odin:333:	source.clip_count = ui.layout.ui_clip_count
+./sati/paint.odin:334:	ui_clips_resolve(ui, &source.clips)
+./sati/paint.odin:373:			clip_index: u32
+./sati/paint.odin:374:			for candidate_index: u32 = 1; candidate_index < ui.layout.ui_clip_count; candidate_index += 1 {
+./sati/paint.odin:375:				if ui.layout.ui_clips[candidate_index].id.id == command.id { clip_index = candidate_index; break }
+./sati/paint.odin:377:			axes := Paint_Axes{command.renderData.clip.horizontal, command.renderData.clip.vertical}
+./sati/paint.odin:380:				kind = .Clip_Start, command = {bounds = paint_bounds(command.boundingBox)},
+./sati/paint.odin:381:				clip_index = clip_index, axes = axes,
+./sati/renderer_gpu.odin:39:	gpu_clips: [CLIP_CAPACITY]GPU_Clip,
+./sati/renderer_quad.odin:13:#assert(CLIP_CAPACITY * size_of(GPU_Clip) <= 16384)
+./sati/renderer_quad.odin:75:    assert(frame.clip_count <= CLIP_CAPACITY)
+./sati/renderer_quad.odin:77:    for clip_index: u32 = 1; clip_index < frame.clip_count; clip_index += 1 {
+./sati/renderer_quad.odin:78:        clip := &frame.clips[clip_index]
+./sati/renderer_quad.odin:79:        assert(clip.parent_index < frame.clip_count)
+./sati/renderer_quad.odin:88:        renderer.gpu_clips[clip_index] = {
+./sati/renderer_quad.odin:91:            link = {clip.parent_index, 0, 0, 0},
+./sati/renderer_quad.odin:106:        assert(command.rounded_clip_index < frame.clip_count)
+./sati/renderer_quad.odin:349:device_pixel_rect :: proc(bounding_box: Paint_Bounds, scale: f32) -> SDL.FRect {
+./sati/ui.odin:116:	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
+./sati/ui.odin:117:	state.layout.ui_box_clip_indices[state.layout.ui_box_depth] = state.layout.ui_clip_current_index
+./sati/ui.odin:118:	state.layout.ui_box_depth += 1
+./sati/ui.odin:120:		assert(state.layout.ui_clip_count < UI_CLIP_COUNT_MAX, "ui: clip container limit exceeded")
+./sati/ui.odin:121:		parent_index := state.layout.ui_clip_current_index
+./sati/ui.odin:122:		depth := state.layout.ui_clips[parent_index].depth + 1
+./sati/ui.odin:123:		assert(depth <= UI_CLIP_DEPTH_MAX, "ui: clip nesting limit exceeded")
+./sati/ui.odin:124:		state.layout.ui_clip_current_index = state.layout.ui_clip_count
+./sati/ui.odin:125:		state.layout.ui_clip_count += 1
+./sati/ui.odin:126:		state.layout.ui_clips[state.layout.ui_clip_current_index] = {
+./sati/ui.odin:127:			id = {id = CLAY.GetOpenElementId()}, parent_index = parent_index, depth = depth,
+./sati/ui.odin:132:			state.layout.ui_clips[state.layout.ui_clip_current_index].radius = element.cornerRadius
+./sati/ui.odin:172:	assert(state.layout.ui_box_depth > 0, "ui: closing a box that was never opened")
+./sati/ui.odin:176:	state.layout.ui_box_depth -= 1
+./sati/ui.odin:177:	state.layout.ui_clip_current_index = state.layout.ui_box_clip_indices[state.layout.ui_box_depth]
+./sati/widgets.odin:43:	focus_register(state, id)
+./src/layout.odin:21:			clip = {vertical = true, horizontal = true, childOffset = sati.scroll_offset(sati.id("root"))},
+
+[FLOW & OWNERSHIP]
+$ rg --sort path -n -g '*.odin' '\b(Layout|layout|clay|clay_memory|layout_failed|layout_font_version|version|layout_fonts_sync|density|pixel_density|ResetMeasureTextCache|state\.version|load_font|destroy_font|set_default_font|SetMeasureTextFunction|BeginLayout|EndLayout|ConfigureOpenElement|scroll_offset|GetCurrentContext|SetCurrentContext|GetScrollContainerData|SetPointerState|GetPointerOverIds|UpdateScrollContainers|frame_begin|frame_end|in_frame|get_state|default_ui|internal|owner|Options|headless|new|scratch|scratch_bytes|arena_allocator|font_shape|positions|temp_allocator|GetWindowSize|GetWindowPixelDensity|ui_resolve_pointer_targets|input_route|focus_register|ui_paint_build|gpu_render)\b' .
+./clay/clay.odin:1:package clay
+./clay/clay.odin:6:	foreign import Clay "windows/clay.lib"
+./clay/clay.odin:8:	foreign import Clay "linux/clay.a"
+./clay/clay.odin:11:		foreign import Clay "macos-arm64/clay.a"
+./clay/clay.odin:13:		foreign import Clay "macos/clay.a"
+./clay/clay.odin:16:	foreign import Clay "wasm/clay.o"
+./clay/clay.odin:227:	childOffset: Vector2, // offsets the [X,Y] positions of all child elements, primarily for scrolling containers
+./clay/clay.odin:336:	// Note: This is a pointer to the real internal scroll position, mutating it may cause a change in final layout.
+./clay/clay.odin:381:	// Note: `min` is used for CLAY_SIZING_PERCENT, slightly different to clay.h due to lack of C anonymous unions
+./clay/clay.odin:435:	layout:          LayoutConfig,
+./clay/clay.odin:481:	SetPointerState :: proc(position: Vector2, pointerDown: bool) ---
+./clay/clay.odin:484:	GetCurrentContext :: proc() -> ^Context ---
+./clay/clay.odin:485:	SetCurrentContext :: proc(ctx: ^Context) ---
+./clay/clay.odin:486:	UpdateScrollContainers :: proc(enableDragScrolling: bool, scrollDelta: Vector2, deltaTime: c.float) ---
+./clay/clay.odin:488:	BeginLayout :: proc() ---
+./clay/clay.odin:489:	EndLayout :: proc(deltaTime: c.float) -> ClayArray(RenderCommand) ---
+./clay/clay.odin:497:	GetPointerOverIds :: proc() -> ElementIdArray ---
+./clay/clay.odin:499:	GetScrollContainerData :: proc(id: ElementId) -> ScrollContainerData ---
+./clay/clay.odin:500:	SetMeasureTextFunction :: proc(measureTextFunction: proc "c" (text: StringSlice, config: ^TextElementConfig, userData: rawptr) -> Dimensions, userData: rawptr) ---
+./clay/clay.odin:510:	ResetMeasureTextCache :: proc() ---
+./clay/clay.odin:522:ConfigureOpenElement :: proc(config: ElementDeclaration) -> bool {
+./clay/clay.odin:544:	return ConfigureOpenElement
+./clay/clay.odin:550:	return ConfigureOpenElement
+./sati/app.odin:3:import CLAY "../clay"
+./sati/app.odin:11:	internal: rawptr,
+./sati/app.odin:16:	owner:                     ^Context,
+./sati/app.odin:19:	scratch:                   mem.Arena,
+./sati/app.odin:20:	in_frame:                  bool,
+./sati/app.odin:21:	headless:                  bool,
+./sati/app.odin:26:	layout:                    Layout,
+./sati/app.odin:35:default_ui: Context
+./sati/app.odin:40:Options :: struct {
+./sati/app.odin:47:	scratch_bytes: u32,
+./sati/app.odin:49:	headless:      bool,
+./sati/app.odin:68:init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
+./sati/app.odin:69:	target := ui != nil ? ui : &default_ui
+./sati/app.odin:70:	assert(target.internal == nil, "Sati: context is already initialized")
+./sati/app.odin:87:	state.owner = target
+./sati/app.odin:90:	state.headless = options.headless
+./sati/app.odin:91:	state.layout.pixel_density = 1
+./sati/app.odin:92:	state.layout.ui_clip_count = 1
+./sati/app.odin:96:	target.internal = state
+./sati/app.odin:104:	scratch_bytes := options.scratch_bytes > 0 ? options.scratch_bytes : u32(2 * 1024 * 1024)
+./sati/app.odin:106:		int(scratch_bytes), alignment = 16, allocator = allocator,
+./sati/app.odin:109:		log_error("Sati: failed to allocate frame scratch",
+./sati/app.odin:110:			"the allocator could not provide the requested scratch buffer",
+./sati/app.odin:111:			"check Options.scratch_bytes, the allocator and available memory")
+./sati/app.odin:114:	mem.arena_init(&state.scratch, scratch_memory)
+./sati/app.odin:118:	if !options.headless {
+./sati/app.odin:128:init_platform :: proc(state: ^State, options: Options) -> Error {
+./sati/app.odin:131:	if options.headless {
+./sati/app.odin:190:init_layout :: proc(state: ^State, options: Options) -> Error {
+./sati/app.odin:192:	assert(state.layout.clay == nil)
+./sati/app.odin:194:	if options.headless {
+./sati/app.odin:200:		if !SDL.GetWindowSize(state.platform_window, &width, &height) {
+./sati/app.odin:208:		log_error("Sati: invalid layout dimensions",
+./sati/app.odin:209:			"layout width and height must both be positive",
+./sati/app.odin:210:			"set Options.layout_size to a positive size, or leave it zero for the default")
+./sati/app.odin:213:	previous := CLAY.GetCurrentContext()
+./sati/app.odin:214:	CLAY.SetCurrentContext(nil)
+./sati/app.odin:215:	defer CLAY.SetCurrentContext(previous)
+./sati/app.odin:225:	state.layout.clay_memory = memory
+./sati/app.odin:227:	state.layout.clay = CLAY.Initialize(arena, size, {handler = clay_error, userData = state})
+./sati/app.odin:228:	if state.layout.clay == nil || state.layout.layout_failed {
+./sati/app.odin:229:		if !state.layout.layout_failed {
+./sati/app.odin:230:			log_error("Clay: failed to initialize the layout context",
+./sati/app.odin:236:	CLAY.SetMeasureTextFunction(measure_text, state)
+./sati/app.odin:241:	target := ui != nil ? ui : &default_ui
+./sati/app.odin:242:	if target.internal == nil {
+./sati/app.odin:245:	state := get_state(target)
+./sati/app.odin:246:	assert(!state.in_frame, "Sati: end the frame before deinit")
+./sati/app.odin:249:	if CLAY.GetCurrentContext() == state.layout.clay {
+./sati/app.odin:250:		CLAY.SetCurrentContext(nil)
+./sati/app.odin:254:	delete(state.layout.clay_memory, allocator)
+./sati/app.odin:255:	delete(state.scratch.data, allocator)
+./sati/app.odin:258:	target.internal = nil
+./sati/app.odin:263:get_state :: proc(ui: ^Context) -> ^State {
+./sati/app.odin:264:	target := ui != nil ? ui : &default_ui
+./sati/app.odin:265:	assert(target.internal != nil, "Sati: init must succeed first")
+./sati/app.odin:266:	state := cast(^State)target.internal
+./sati/app.odin:267:	assert(state.owner == target, "Sati: a live context was copied or moved")
+./sati/app.odin:275:	state.layout.layout_failed = true
+./sati/app.odin:313:frame_begin :: proc(ui: ^Context = nil) -> bool {
+./sati/app.odin:314:	state := get_state(ui)
+./sati/app.odin:315:	assert(!state.in_frame)
+./sati/app.odin:316:	previous := CLAY.GetCurrentContext()
+./sati/app.odin:317:	CLAY.SetCurrentContext(state.layout.clay)
+./sati/app.odin:318:	defer CLAY.SetCurrentContext(previous)
+./sati/app.odin:319:	if !state.headless {
+./sati/app.odin:321:		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) {
+./sati/app.odin:327:		pixel_density := SDL.GetWindowPixelDensity(state.platform_window)
+./sati/app.odin:328:		if pixel_density <= 0 {
+./sati/app.odin:329:			pixel_density = 1
+./sati/app.odin:331:		if pixel_density != state.layout.pixel_density {
+./sati/app.odin:332:			state.layout.pixel_density = pixel_density
+./sati/app.odin:333:			CLAY.ResetMeasureTextCache()
+./sati/app.odin:337:	ui_resolve_pointer_targets(state)
+./sati/app.odin:338:	input_route(&state.interaction, &running)
+./sati/app.odin:349:	CLAY.SetPointerState(state.interaction.input.pointer.position, state.interaction.input.pointer.down)
+./sati/app.odin:350:	CLAY.UpdateScrollContainers(false, state.interaction.input.pointer.wheel, delta_seconds)
+./sati/app.odin:354:	free_all(mem.arena_allocator(&state.scratch))
+./sati/app.odin:355:	state.layout.layout_failed = false
+./sati/app.odin:357:	state.in_frame = true
+./sati/app.odin:358:	layout_fonts_sync(state)
+./sati/app.odin:359:	CLAY.BeginLayout()
+./sati/app.odin:364:frame_end :: proc(ui: ^Context = nil) -> bool {
+./sati/app.odin:365:	state := get_state(ui)
+./sati/app.odin:366:	assert(state.in_frame)
+./sati/app.odin:367:	// Consumers may inspect this frame's events until layout/composition finishes.
+./sati/app.odin:369:	assert(state.layout.ui_box_depth == 0, "Sati: a box scope outlived its frame")
+./sati/app.odin:370:	previous := CLAY.GetCurrentContext()
+./sati/app.odin:371:	CLAY.SetCurrentContext(state.layout.clay)
+./sati/app.odin:372:	defer CLAY.SetCurrentContext(previous)
+./sati/app.odin:373:	commands := CLAY.EndLayout(state.delta_seconds)
+./sati/app.odin:374:	state.in_frame = false
+./sati/app.odin:376:	if state.layout.layout_failed {
+./sati/app.odin:381:	if !state.headless {
+./sati/app.odin:383:		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) ||
+./sati/app.odin:387:		frame := new(Paint_Frame, mem.arena_allocator(&state.scratch))
+./sati/app.odin:389:			log_error("Sati: failed to allocate paint frame", "scratch exhausted",
+./sati/app.odin:390:				"increase Options.scratch_bytes")
+./sati/app.odin:394:		if !ui_paint_build(state, &commands, frame, viewport) {
+./sati/app.odin:407:			gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
+./sati/fonts.odin:44:	version: u64,
+./sati/fonts.odin:71:// This engine captures positions only; it never allocates GPU resources.
+./sati/fonts.odin:73:	text.internal.engine_text = data
+./sati/fonts.odin:78:	text.internal.engine_text = nil
+./sati/fonts.odin:81:font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
+./sati/fonts.odin:82:	value: string, allocator: mem.Allocator, positions: bool = true) -> (Text_Run, bool) {
+./sati/fonts.odin:84:	if entry == nil || size == 0 || density <= 0 { return {}, false }
+./sati/fonts.odin:85:	pixel_size := max(u16(math.round(f32(size) * density)), 1)
+./sati/fonts.odin:87:	if fonts.engine.version == 0 {
+./sati/fonts.odin:89:			version = u32(size_of(SDL_TTF.TextEngine)), userdata = fonts,
+./sati/fonts.odin:99:	run := Text_Run{width = f32(width) / density, height = f32(height) / density}
+./sati/fonts.odin:100:	data := text.internal
+./sati/fonts.odin:111:	if !positions { return run, true }
+./sati/fonts.odin:141:				f32(copy.dst.x) / density + f32(cluster_index) * spacing,
+./sati/fonts.odin:142:				f32(copy.dst.y) / density,
+./sati/fonts.odin:143:				f32(copy.dst.w) / density, f32(copy.dst.h) / density,
+./sati/fonts.odin:177:load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
+./sati/fonts.odin:178:	owner := get_state(ui)
+./sati/fonts.odin:179:	state := &owner.fonts
+./sati/fonts.odin:180:	assert(!owner.in_frame, "Sati: load fonts between frames")
+./sati/fonts.odin:185:			"Sati: load_font needs exactly one source",
+./sati/fonts.odin:255:	state.version += 1
+./sati/fonts.odin:259:destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
+./sati/fonts.odin:260:	owner := get_state(ui)
+./sati/fonts.odin:261:	state := &owner.fonts
+./sati/fonts.odin:262:	assert(!owner.in_frame, "Sati: destroy fonts between frames")
+./sati/fonts.odin:265:			"Sati: destroy_font received the default sentinel",
+./sati/fonts.odin:267:			"pass a handle returned by load_font",
+./sati/fonts.odin:276:			"use the handle returned by load_font on this context",
+./sati/fonts.odin:289:	state.version += 1
+./sati/fonts.odin:293:set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
+./sati/fonts.odin:294:	owner := get_state(ui)
+./sati/fonts.odin:295:	state := &owner.fonts
+./sati/fonts.odin:296:	assert(!owner.in_frame, "Sati: change the default font between frames")
+./sati/fonts.odin:310:	state.version += 1
+./sati/fonts.odin:315:	return get_state(ui).fonts.font_default
+./sati/images.odin:14:	version: u64,
+./sati/images.odin:72:	entry.version = 1
+./sati/images.odin:81:	if gpu_image_ready(renderer, entry, entry.version) { return true }
+./sati/images.odin:88:	return gpu_store_image(renderer, entry, entry.version, pixels.pixels)
+./sati/images.odin:99:	state := get_state(ui)
+./sati/images.odin:100:	assert(!state.headless)
+./sati/images.odin:109:	state := get_state(ui)
+./sati/images.odin:110:	assert(!state.in_frame)
+./sati/images.odin:114:	entry^ = {version = entry.version + 1}
+./sati/images.odin:118:	entry := image_resource(&get_state(ui).images, handle)
+./sati/input.odin:3:import CLAY "../clay"
+./sati/input.odin:66:	state := get_state(ui)
+./sati/input.odin:67:	assert(!state.in_frame)
+./sati/input.odin:69:	if !state.headless && event.type != .QUIT {
+./sati/input.odin:135:input_route :: proc(ui: ^Interaction, running: ^bool) {
+./sati/input.odin:165:				ui.pointer_gesture.owner = {}
+./sati/input.odin:218:focus_register :: proc(ui: ^State, id: CLAY.ElementId) {
+./sati/input.odin:222:			ui.layout.focus_clip_indices[candidate_index] = ui.layout.ui_clip_current_index
+./sati/input.odin:230:	// Interaction receives the resulting ID, not this query or the layout tables.
+./sati/input.odin:231:	CLAY.SetPointerState(position, ui.interaction.input.pointer.down)
+./sati/input.odin:232:	defer CLAY.SetPointerState(ui.interaction.input.pointer.position, ui.interaction.input.pointer.down)
+./sati/input.odin:233:	over := CLAY.GetPointerOverIds()
+./sati/input.odin:234:	scene := &ui.layout.hit_scene
+./sati/input.odin:333:	owner:         Element_ID,
+./sati/input.odin:346:ui_resolve_pointer_targets :: proc(ui: ^State) {
+./sati/input.odin:353:	CLAY.SetPointerState(ui.interaction.input.pointer.position, ui.interaction.input.pointer.down)
+./sati/input.odin:357:	return interaction_pressed(&get_state(ui).interaction, {id.id}, click_count)
+./sati/input.odin:361:	return interaction_clicked(&get_state(ui).interaction, {id.id}, click_count)
+./sati/input.odin:365:	return interaction_held(&get_state(ui).interaction, {id.id})
+./sati/input.odin:369:	return get_state(ui).interaction.focus.hovered.id == id.id
+./sati/input.odin:384:	ui.pointer_gesture.owner = candidate
+./sati/input.odin:407:	if ui.pointer_gesture.owner.id != 0 {
+./sati/input.odin:409:		   ui.pointer_gesture.owner.id == event.target.id {
+./sati/input.odin:411:			ui.pointer_gesture.clicked[ui.pointer_gesture.clicked_count] = ui.pointer_gesture.owner
+./sati/input.odin:414:			ui.pointer_gesture.last_clicked = ui.pointer_gesture.owner
+./sati/input.odin:417:	ui.pointer_gesture.owner = {}
+./sati/input.odin:458:	return ui.input.pointer.down && !ui.pointer_gesture.cancelled && ui.pointer_gesture.owner.id == id.id
+./sati/layout.odin:3:import CLAY "../clay"
+./sati/layout.odin:195:Layout :: struct {
+./sati/layout.odin:196:	clay: ^CLAY.Context,
+./sati/layout.odin:197:	clay_memory: []u8,
+./sati/layout.odin:198:	layout_failed: bool,
+./sati/layout.odin:199:	layout_font_version: u64,
+./sati/layout.odin:200:	pixel_density: f32,
+./sati/layout.odin:224:	assert(state.layout.ui_box_depth == 0, "ui: a box was not closed")
+./sati/layout.odin:225:	assert(state.layout.ui_clip_current_index == 0)
+./sati/layout.odin:226:	state.layout.ui_clip_count = 1
+./sati/layout.odin:238:layout_fonts_sync :: proc(ui: ^State) {
+./sati/layout.odin:239:	if ui.layout.layout_font_version != ui.fonts.version {
+./sati/layout.odin:240:		CLAY.ResetMeasureTextCache()
+./sati/layout.odin:241:		ui.layout.layout_font_version = ui.fonts.version
+./sati/layout.odin:247:	for clip_index: u32 = 1; clip_index < ui.layout.ui_clip_count; clip_index += 1 {
+./sati/layout.odin:248:		clip := &ui.layout.ui_clips[clip_index]
+./sati/layout.odin:260:	scene := &ui.layout.hit_scene
+./sati/layout.odin:263:	scene.clip_count = ui.layout.ui_clip_count
+./sati/layout.odin:270:			id = id, clip_index = ui.layout.focus_clip_indices[candidate_index],
+./sati/layout.odin:276:scroll_offset :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> CLAY.Vector2 {
+./sati/layout.odin:277:	state := get_state(ui)
+./sati/layout.odin:278:	assert(state.in_frame)
+./sati/layout.odin:279:	previous := CLAY.GetCurrentContext()
+./sati/layout.odin:280:	CLAY.SetCurrentContext(state.layout.clay)
+./sati/layout.odin:281:	defer CLAY.SetCurrentContext(previous)
+./sati/layout.odin:282:	data := CLAY.GetScrollContainerData(id)
+./sati/paint.odin:4:import CLAY "../clay"
+./sati/paint.odin:329:ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
+./sati/paint.odin:331:	source := new(Paint_Source, mem.arena_allocator(&ui.scratch))
+./sati/paint.odin:333:	source.clip_count = ui.layout.ui_clip_count
+./sati/paint.odin:355:			run, shaped := font_shape(&ui.fonts, data.fontId, data.fontSize, ui.layout.pixel_density,
+./sati/paint.odin:356:				f32(data.letterSpacing), value, mem.arena_allocator(&ui.scratch))
+./sati/paint.odin:364:				width, height := image_size(image_reference.image, ui.owner)
+./sati/paint.odin:374:			for candidate_index: u32 = 1; candidate_index < ui.layout.ui_clip_count; candidate_index += 1 {
+./sati/paint.odin:375:				if ui.layout.ui_clips[candidate_index].id.id == command.id { clip_index = candidate_index; break }
+./sati/renderer_frame.odin:10:gpu_render :: proc(
+./sati/renderer_frame.odin:17:	assert(scale > 0, "gpu_render: scale must be positive")
+./sati/renderer_frame.odin:35:	assert(renderer.gpu.device != nil, "gpu_render: gpu_init must succeed first")
+./sati/renderer_image.odin:11:	version: u64,
+./sati/renderer_image.odin:334:gpu_image_ready :: proc(renderer: ^Renderer, handle: rawptr, version: u64) -> bool {
+./sati/renderer_image.odin:336:	return entry != nil && entry.version == version && entry.texture != nil
+./sati/renderer_image.odin:348:gpu_store_image :: proc(renderer: ^Renderer, handle: rawptr, version: u64,
+./sati/renderer_image.odin:369:	entry^ = {handle = handle, version = version, texture = texture}
+./sati/ui.odin:3:import CLAY "../clay"
+./sati/ui.odin:53:		layout = {
+./sati/ui.odin:104:	state := get_state(ui)
+./sati/ui.odin:105:	assert(state.in_frame)
+./sati/ui.odin:106:	previous := CLAY.GetCurrentContext()
+./sati/ui.odin:107:	CLAY.SetCurrentContext(state.layout.clay)
+./sati/ui.odin:108:	defer CLAY.SetCurrentContext(previous)
+./sati/ui.odin:116:	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
+./sati/ui.odin:117:	state.layout.ui_box_clip_indices[state.layout.ui_box_depth] = state.layout.ui_clip_current_index
+./sati/ui.odin:118:	state.layout.ui_box_depth += 1
+./sati/ui.odin:120:		assert(state.layout.ui_clip_count < UI_CLIP_COUNT_MAX, "ui: clip container limit exceeded")
+./sati/ui.odin:121:		parent_index := state.layout.ui_clip_current_index
+./sati/ui.odin:122:		depth := state.layout.ui_clips[parent_index].depth + 1
+./sati/ui.odin:124:		state.layout.ui_clip_current_index = state.layout.ui_clip_count
+./sati/ui.odin:125:		state.layout.ui_clip_count += 1
+./sati/ui.odin:126:		state.layout.ui_clips[state.layout.ui_clip_current_index] = {
+./sati/ui.odin:132:			state.layout.ui_clips[state.layout.ui_clip_current_index].radius = element.cornerRadius
+./sati/ui.odin:136:		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
+./sati/ui.odin:137:		assert(image_reference != nil, "Sati frame scratch exhausted")
+./sati/ui.odin:149:		style := new(Box_Style, mem.arena_allocator(&state.scratch))
+./sati/ui.odin:150:		assert(style != nil, "Sati frame scratch exhausted")
+./sati/ui.odin:164:	_ = CLAY.ConfigureOpenElement(element)
+./sati/ui.odin:165:	return state.owner
+./sati/ui.odin:170:	state := get_state(ui)
+./sati/ui.odin:171:	assert(state.in_frame)
+./sati/ui.odin:172:	assert(state.layout.ui_box_depth > 0, "ui: closing a box that was never opened")
+./sati/ui.odin:173:	previous := CLAY.GetCurrentContext()
+./sati/ui.odin:174:	CLAY.SetCurrentContext(state.layout.clay)
+./sati/ui.odin:175:	defer CLAY.SetCurrentContext(previous)
+./sati/ui.odin:176:	state.layout.ui_box_depth -= 1
+./sati/ui.odin:177:	state.layout.ui_clip_current_index = state.layout.ui_box_clip_indices[state.layout.ui_box_depth]
+./sati/ui.odin:186:	run, ok := font_shape(&ui.fonts, config.fontId, config.fontSize, ui.layout.pixel_density,
+./sati/ui.odin:188:		context.temp_allocator, false)
+./sati/ui.odin:194:	state := get_state(ui)
+./sati/ui.odin:195:	assert(state.in_frame)
+./sati/ui.odin:196:	previous := CLAY.GetCurrentContext()
+./sati/ui.odin:197:	CLAY.SetCurrentContext(state.layout.clay)
+./sati/ui.odin:198:	defer CLAY.SetCurrentContext(previous)
+./sati/widgets.odin:3:import CLAY "../clay"
+./sati/widgets.odin:42:	state := get_state(ui)
+./sati/widgets.odin:43:	focus_register(state, id)
+./src/layout.odin:21:			clip = {vertical = true, horizontal = true, childOffset = sati.scroll_offset(sati.id("root"))},
+./src/main.odin:15:	_, font_error := sati.load_font({path = FONT_PATH})
+./src/main.odin:27:		if !sati.frame_begin() { break }
+./src/main.odin:29:		if !sati.frame_end()   { break }
+./src/main.odin:31:		free_all(context.temp_allocator)
+
+[PAINT STREAM]
+$ rg --sort path -n -g '*.odin' '\b(Paint_Source|Paint_Source_Kind|Paint_Source_Command|Paint_Frame|paint_source_add|paint_source_scope|paint_build|paint_add|ui_paint_build|ui_paint_box|ui_paint_box_shadows|PAINT_COMMAND_CAPACITY|source|frame\.clips|frame\.clip_count|Clip_Start|Clip_End|Overlay_Start|Overlay_End|paint_clip_rect|gpu_prepare_clips|gpu_collect_instances)\b' .
+./sati/app.odin:387:		frame := new(Paint_Frame, mem.arena_allocator(&state.scratch))
+./sati/app.odin:394:		if !ui_paint_build(state, &commands, frame, viewport) {
+./sati/fonts.odin:56:	source: Bounds,
+./sati/fonts.odin:139:			source = {f32(copy.src.x), f32(copy.src.y), f32(copy.src.w), f32(copy.src.h)},
+./sati/fonts.odin:167:	source := cast([^]u8)surface.pixels
+./sati/fonts.odin:170:			pixel := (cast([^]u32)source[y * int(surface.pitch):])[x]
+./sati/fonts.odin:185:			"Sati: load_font needs exactly one source",
+./sati/images.odin:41:	source := SDL_IMG.Load(path)
+./sati/images.odin:42:	if source == nil {
+./sati/images.odin:46:	defer SDL.DestroySurface(source)
+./sati/images.odin:47:	surface := SDL.ConvertSurface(source, .RGBA32)
+./sati/images.odin:61:	source := string(path)
+./sati/images.odin:64:		if entry.path_size_bytes > 0 && string(entry.path[:entry.path_size_bytes]) == source {
+./sati/images.odin:68:	if images.entry_count == IMAGE_CAPACITY || len(source) >= IMAGE_PATH_CAPACITY_BYTES { return nil }
+./sati/images.odin:70:	mem.copy(&entry.path[0], raw_data(source), len(source))
+./sati/images.odin:71:	entry.path_size_bytes = len(source)
+./sati/paint.odin:7:PAINT_COMMAND_CAPACITY :: #config(SATI_PAINT_COMMAND_CAPACITY, 4096)
+./sati/paint.odin:8:#assert(PAINT_COMMAND_CAPACITY > 0)
+./sati/paint.odin:82:Paint_Frame :: struct {
+./sati/paint.odin:83:    commands: [PAINT_COMMAND_CAPACITY]Paint_Command,
+./sati/paint.odin:92:paint_clip_rect :: proc(box: Paint_Bounds, axes: Paint_Axes,
+./sati/paint.odin:107:paint_add :: proc(frame: ^Paint_Frame, command: Paint_Command) -> bool {
+./sati/paint.odin:108:    if frame.command_count >= PAINT_COMMAND_CAPACITY {
+./sati/paint.odin:116:Paint_Source_Kind :: enum { Shape, Clip_Start, Clip_End, Overlay_Start, Overlay_End }
+./sati/paint.odin:118:Paint_Source_Command :: struct {
+./sati/paint.odin:119:	kind: Paint_Source_Kind,
+./sati/paint.odin:126:Paint_Source :: struct {
+./sati/paint.odin:127:	commands: [PAINT_COMMAND_CAPACITY]Paint_Source_Command,
+./sati/paint.odin:133:paint_source_add :: proc(source: ^Paint_Source, command: Paint_Command) -> bool {
+./sati/paint.odin:134:	if source.command_count == PAINT_COMMAND_CAPACITY { return false }
+./sati/paint.odin:135:	source.commands[source.command_count] = {kind = .Shape, command = command}
+./sati/paint.odin:136:	source.command_count += 1
+./sati/paint.odin:140:paint_source_scope :: proc(source: ^Paint_Source, command: Paint_Source_Command) -> bool {
+./sati/paint.odin:141:	if source.command_count == PAINT_COMMAND_CAPACITY { return false }
+./sati/paint.odin:142:	source.commands[source.command_count] = command
+./sati/paint.odin:143:	source.command_count += 1
+./sati/paint.odin:173:paint_build :: proc(source: ^Paint_Source, frame: ^Paint_Frame, viewport: Clip_Rect) -> bool {
+./sati/paint.odin:174:	assert(source != nil && frame != nil)
+./sati/paint.odin:176:	frame.clip_count = source.clip_count
+./sati/paint.odin:177:	frame.clips = source.clips
+./sati/paint.odin:180:	for command_index: u32 = 0; command_index < source.command_count; command_index += 1 {
+./sati/paint.odin:181:		item := &source.commands[command_index]
+./sati/paint.odin:188:			if !paint_add(frame, command) { frame.command_count = 0; return false }
+./sati/paint.odin:189:		case .Clip_Start:
+./sati/paint.odin:190:			if clips.depth == PAINT_CLIP_DEPTH_MAX || item.clip_index >= frame.clip_count {
+./sati/paint.odin:193:			next := paint_clip_rect(item.command.bounds, item.axes, viewport)
+./sati/paint.odin:203:		case .Clip_End:
+./sati/paint.odin:207:		case .Overlay_Start:
+./sati/paint.odin:219:		case .Overlay_End:
+./sati/paint.odin:271:ui_paint_box_shadows :: proc(frame: ^Paint_Source, style: ^Box_Style,
+./sati/paint.odin:276:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/paint.odin:287:ui_paint_box :: proc(frame: ^Paint_Source, command: CLAY.RenderCommand) -> bool {
+./sati/paint.odin:296:    if !ui_paint_box_shadows(frame, style, box, radius, false) {
+./sati/paint.odin:300:        if !paint_source_add(frame, ui_paint_command(box, radius, Paint_Gradient{
+./sati/paint.odin:306:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/paint.odin:309:    if !ui_paint_box_shadows(frame, style, box, radius, true) {
+./sati/paint.odin:315:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/paint.odin:329:ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
+./sati/paint.odin:330:	frame: ^Paint_Frame, viewport: Clip_Rect) -> bool {
+./sati/paint.odin:331:	source := new(Paint_Source, mem.arena_allocator(&ui.scratch))
+./sati/paint.odin:332:	if source == nil { return false }
+./sati/paint.odin:333:	source.clip_count = ui.layout.ui_clip_count
+./sati/paint.odin:334:	ui_clips_resolve(ui, &source.clips)
+./sati/paint.odin:342:			ok = paint_source_add(source, ui_paint_command(command.boundingBox, data.cornerRadius,
+./sati/paint.odin:346:			ok = paint_source_add(source, ui_paint_command(command.boundingBox, data.cornerRadius,
+./sati/paint.odin:358:			ok = paint_source_add(source, ui_paint_command(command.boundingBox, {},
+./sati/paint.odin:365:				ok = paint_source_add(source, ui_paint_command(command.boundingBox, data.cornerRadius,
+./sati/paint.odin:371:			ok = ui_paint_box(source, command)
+./sati/paint.odin:379:			ok = paint_source_scope(source, {
+./sati/paint.odin:380:				kind = .Clip_Start, command = {bounds = paint_bounds(command.boundingBox)},
+./sati/paint.odin:384:			ok = paint_source_scope(source, {kind = .Clip_End})
+./sati/paint.odin:386:			ok = paint_source_scope(source, {
+./sati/paint.odin:387:				kind = .Overlay_Start, color = paint_color(command.renderData.overlayColor.color),
+./sati/paint.odin:390:			ok = paint_source_scope(source, {kind = .Overlay_End})
+./sati/paint.odin:394:	return paint_build(source, frame, viewport)
+./sati/renderer_frame.odin:12:	paint_frame: ^Paint_Frame,
+./sati/renderer_frame.odin:77:	instance_count := gpu_collect_instances(renderer, paint_frame, viewport, scale, fonts)
+./sati/renderer_image.odin:113:	source: [^]u8,
+./sati/renderer_image.odin:118:	assert(source != nil, "gpu_downsample_level: source must not be nil")
+./sati/renderer_image.odin:120:	assert(source_width > 0, "gpu_downsample_level: source width must be positive")
+./sati/renderer_image.odin:121:	assert(source_height > 0, "gpu_downsample_level: source height must be positive")
+./sati/renderer_image.odin:133:				source[(y * 2 * source_width + x * 2) * IMAGE_BYTES_PER_PIXEL:],
+./sati/renderer_image.odin:134:				source[(y * 2 * source_width + column_right) * IMAGE_BYTES_PER_PIXEL:],
+./sati/renderer_image.odin:135:				source[(row_below * source_width + x * 2) * IMAGE_BYTES_PER_PIXEL:],
+./sati/renderer_image.odin:136:				source[(row_below * source_width + column_right) * IMAGE_BYTES_PER_PIXEL:],
+./sati/renderer_quad.odin:74:gpu_prepare_clips :: proc(renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32) {
+./sati/renderer_quad.odin:75:    assert(frame.clip_count <= CLIP_CAPACITY)
+./sati/renderer_quad.odin:77:    for clip_index: u32 = 1; clip_index < frame.clip_count; clip_index += 1 {
+./sati/renderer_quad.odin:78:        clip := &frame.clips[clip_index]
+./sati/renderer_quad.odin:79:        assert(clip.parent_index < frame.clip_count)
+./sati/renderer_quad.odin:80:        rect := paint_clip_rect(clip.bounds, clip.axes, {
+./sati/renderer_quad.odin:96:gpu_collect_instances :: proc(
+./sati/renderer_quad.odin:97:    renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32, fonts: ^Fonts = nil,
+./sati/renderer_quad.odin:100:    assert(frame.command_count <= PAINT_COMMAND_CAPACITY)
+./sati/renderer_quad.odin:101:    gpu_prepare_clips(renderer, frame, viewport, scale)
+./sati/renderer_quad.odin:106:        assert(command.rounded_clip_index < frame.clip_count)
+./sati/renderer_text.odin:80:		source := placed.source
+./sati/renderer_text.odin:86:				(f32(glyph.x) + source.x) / ATLAS_PAGE_SIZE_PX,
+./sati/renderer_text.odin:87:				(f32(glyph.y) + source.y) / ATLAS_PAGE_SIZE_PX,
+./sati/renderer_text.odin:88:				(f32(glyph.x) + source.x + source.width) / ATLAS_PAGE_SIZE_PX,
+./sati/renderer_text.odin:89:				(f32(glyph.y) + source.y + source.height) / ATLAS_PAGE_SIZE_PX,
+
+[CLIP EMISSION]
+$ rg --sort path -n -g '*.odin' '\b(gpu_append_instance|gpu_clip_active_index|rounded_clip_index|gpu_append_text|gpu_append_image|gpu_collect_primitive)\b|command\.clip\.(left|top|right|bottom)' .
+./sati/paint.odin:77:    rounded_clip_index: u32,
+./sati/paint.odin:186:			command.rounded_clip_index = clips.rounded_index
+./sati/renderer_gpu.odin:40:	gpu_clip_active_index: u32,
+./sati/renderer_image.odin:287:gpu_append_image :: proc(
+./sati/renderer_image.odin:314:    _ = gpu_append_instance(renderer, {
+./sati/renderer_pipeline.odin:77:		gpu_instance_attribute(11, .UINT, offset_of(Quad_Instance, rounded_clip_index)),
+./sati/renderer_quad.odin:30:	rounded_clip_index : u32,        
+./sati/renderer_quad.odin:57:#assert(offset_of(Quad_Instance, rounded_clip_index) == 152)
+./sati/renderer_quad.odin:106:        assert(command.rounded_clip_index < frame.clip_count)
+./sati/renderer_quad.odin:107:        renderer.gpu_clip_active_index = command.rounded_clip_index
+./sati/renderer_quad.odin:109:            max(viewport.left, math.round(command.clip.left * scale)),
+./sati/renderer_quad.odin:110:            max(viewport.top, math.round(command.clip.top * scale)),
+./sati/renderer_quad.odin:111:            min(viewport.right, math.round(command.clip.right * scale)),
+./sati/renderer_quad.odin:112:            min(viewport.bottom, math.round(command.clip.bottom * scale)),
+./sati/renderer_quad.odin:114:        gpu_collect_primitive(renderer, command, clip, scale, &instance_count, fonts)
+./sati/renderer_quad.odin:122:gpu_collect_primitive :: proc(
+./sati/renderer_quad.odin:141:        gpu_append_text(renderer, command, data, clip, scale, instance_count, fonts)
+./sati/renderer_quad.odin:144:        gpu_append_image(renderer, command, data, clip, scale, instance_count)
+./sati/renderer_quad.odin:164:        _ = gpu_append_instance(renderer, instance, instance_count)
+./sati/renderer_quad.odin:168:gpu_append_instance :: proc(renderer: ^Renderer, instance: Quad_Instance, instance_count: ^int) -> bool {
+./sati/renderer_quad.odin:174:	assert(renderer.gpu.batch_count > 0, "gpu_append_instance: no active batch")
+./sati/renderer_quad.odin:178:	renderer.gpu.instances[instance_count^].rounded_clip_index = renderer.gpu_clip_active_index
+./sati/renderer_text.odin:60:gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
+./sati/renderer_text.odin:81:		if !gpu_append_instance(renderer, {
+
+[CROP]
+$ rg --sort path -n -g '*.odin' '\b(image_reference|image_fit|image_zoom|image_focus|Image_Reference|IMAGE_REFERENCE_MAGIC|ui_image_uv|zoom|image_size|Cover|Stretch)\b' .
+./sati/images.odin:117:image_size :: proc(handle: rawptr, ui: ^Context = nil) -> (f32, f32) {
+./sati/images.odin:131:	width, height := image_size(image, ui)
+./sati/paint.odin:234:ui_image_uv :: proc(image_reference: ^Image_Reference, width, height: f32,
+./sati/paint.odin:236:    if image_reference.fit != .Cover || width <= 0 || height <= 0 ||
+./sati/paint.odin:241:    zoom := max(image_reference.zoom, 1)
+./sati/paint.odin:242:    crop_width := min(box.width / (scale * zoom), width)
+./sati/paint.odin:243:    crop_height := min(box.height / (scale * zoom), height)
+./sati/paint.odin:244:    left := clamp(image_reference.focus.x, 0, 1) * (width - crop_width)
+./sati/paint.odin:245:    top := clamp(image_reference.focus.y, 0, 1) * (height - crop_height)
+./sati/paint.odin:362:			image_reference := cast(^Image_Reference)data.imageData
+./sati/paint.odin:363:			if image_reference != nil && image_reference.magic == IMAGE_REFERENCE_MAGIC {
+./sati/paint.odin:364:				width, height := image_size(image_reference.image, ui.owner)
+./sati/paint.odin:367:						handle = image_reference.image, uv = ui_image_uv(image_reference, width, height, command.boundingBox),
+./sati/ui.odin:80:	image_fit:   Image_Fit,
+./sati/ui.odin:81:	image_focus: CLAY.Vector2,
+./sati/ui.odin:82:	image_zoom:  f32,
+./sati/ui.odin:136:		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
+./sati/ui.odin:137:		assert(image_reference != nil, "Sati frame scratch exhausted")
+./sati/ui.odin:138:		image_reference^ = {
+./sati/ui.odin:139:			magic = IMAGE_REFERENCE_MAGIC,
+./sati/ui.odin:141:			fit = config.image_fit,
+./sati/ui.odin:142:			focus = config.image_focus,
+./sati/ui.odin:143:			zoom = max(config.image_zoom, 1),
+./sati/ui.odin:145:		element.image.imageData = image_reference
+./sati/ui.odin:283:	Stretch, 
+./sati/ui.odin:284:	Cover,   
+./sati/ui.odin:287:IMAGE_REFERENCE_MAGIC :: 0x494d_4752 
+./sati/ui.odin:289:Image_Reference :: struct {
+./sati/ui.odin:294:	zoom:  f32,          
+
+[SHADER]
+$ rg -n CLIP|clip_coverage|index = node|clips.nodes|Clay reports shaders/quad.frag shaders/quad.vert
+shaders/quad.vert:79:    // The clip arrives in absolute pixels, because that is how Clay reports a
+shaders/quad.frag:42:// Must match CLIP_CAPACITY, CLIP_DEPTH_MAX and GPU_Clip in Odin.
+shaders/quad.frag:43:const uint CLIP_CAPACITY = 128u;
+shaders/quad.frag:44:const uint CLIP_DEPTH_MAX = 16u;
+shaders/quad.frag:51:    ClipNode nodes[CLIP_CAPACITY];
+shaders/quad.frag:142:float clip_coverage() {
+shaders/quad.frag:145:    for (uint depth = 0u; depth < CLIP_DEPTH_MAX && index != 0u; ++depth) {
+shaders/quad.frag:146:        if (index >= CLIP_CAPACITY) return 0.0;
+shaders/quad.frag:147:        ClipNode node = clips.nodes[index];
+shaders/quad.frag:154:        index = node.link.x;
+shaders/quad.frag:420:    out_color = vec4(premultiplied, painted.a) * clip_coverage();
+
+[TESTS]
+$ rg -n @\(test\)|.* sati/test.odin
+1:package sati
+2:// all tests go in here
+3:import "core:testing"
+
+[HISTORY — not working-tree callers]
+$ git show HEAD:sati/layout_test.odin
+HEAD:sati/layout_test.odin:1:package sati
+HEAD:sati/layout_test.odin:2:
+HEAD:sati/layout_test.odin:3:import "core:testing"
+HEAD:sati/layout_test.odin:4:
+HEAD:sati/layout_test.odin:5:@(test)
+HEAD:sati/layout_test.odin:6:uniform_edges :: proc(t: ^testing.T) {
+HEAD:sati/layout_test.odin:7:	element := clay_element({padding = all(8), corner_radius = all(2.5), border = {width = all(3)}})
+HEAD:sati/layout_test.odin:8:	testing.expect(t, element.layout.padding == padding_all(8))
+HEAD:sati/layout_test.odin:9:	testing.expect(t, element.cornerRadius == corner_radius_all(2.5))
+HEAD:sati/layout_test.odin:10:	testing.expect(t, element.border.width == Clay_Border_Width{3, 3, 3, 3, 3})
+HEAD:sati/layout_test.odin:11:	border := Border{width = all(1.5)}
+HEAD:sati/layout_test.odin:12:	testing.expect(t, resolve_edges(border.width) == border_width_all(1.5))
+HEAD:sati/layout_test.odin:13:}
+HEAD:sati/layout_test.odin:14:
+HEAD:sati/layout_test.odin:15:@(test)
+HEAD:sati/layout_test.odin:16:proportional_image_sizing :: proc(t: ^testing.T) {
+HEAD:sati/layout_test.odin:17:	ui: Context
+HEAD:sati/layout_test.odin:18:	if !testing.expect(t, init({headless = true}, &ui) == .None) { return }
+HEAD:sati/layout_test.odin:19:	defer deinit(&ui)
+HEAD:sati/layout_test.odin:20:	images := &get_state(&ui).images
+HEAD:sati/layout_test.odin:21:	image := images_acquire(images, "test-image")
+HEAD:sati/layout_test.odin:22:	image.width, image.height = 400, 100
+HEAD:sati/layout_test.odin:23:	testing.expect(t, image_sizing(image, 120, 160, ui = &ui) == sizing(fixed(120), fixed(30)))
+HEAD:sati/layout_test.odin:24:	testing.expect(t, image_sizing(image, 120, 160, height_min = 40, ui = &ui) == sizing(fixed(160), fixed(40)))
+HEAD:sati/layout_test.odin:25:	image.width, image.height = 50, 200
+HEAD:sati/layout_test.odin:26:	testing.expect(t, image_sizing(image, 120, 160, width_min = 80, ui = &ui) == sizing(fixed(80), fixed(320)))
+HEAD:sati/layout_test.odin:27:	testing.expect(t, image_sizing(nil, 120, 160, ui = &ui) == sizing(fixed(120), fixed(160)))
+HEAD:sati/layout_test.odin:28:}
+HEAD:sati/layout_test.odin:29:
+HEAD:sati/layout_test.odin:30:@(test)
+HEAD:sati/layout_test.odin:31:direct_sizing_axes :: proc(t: ^testing.T) {
+HEAD:sati/layout_test.odin:32:	box := Box_Config{width = grow(20, 100), height = percent(0.5)}
+HEAD:sati/layout_test.odin:33:	testing.expect(t, box.sizing == sizing(grow(20, 100), percent(0.5)))
+HEAD:sati/layout_test.odin:34:	box.sizing = sizing(fit(max = 80), fixed(0))
+HEAD:sati/layout_test.odin:35:	testing.expect(t, box.width == fit(max = 80))
+HEAD:sati/layout_test.odin:36:	testing.expect(t, box.height == fixed(0))
+HEAD:sati/layout_test.odin:37:}
+HEAD:sati/layout_test.odin:38:
+HEAD:sati/layout_test.odin:39:@(test)
+HEAD:sati/layout_test.odin:40:explicit_edges :: proc(t: ^testing.T) {
+HEAD:sati/layout_test.odin:41:	padding := Padding{left = 2, bottom = 4}
+HEAD:sati/layout_test.odin:42:	element := clay_element({padding = padding})
+HEAD:sati/layout_test.odin:43:	testing.expect(t, element.layout.padding == padding)
+HEAD:sati/layout_test.odin:44:	testing.expect(t, element.cornerRadius == Corner_Radius{})
+HEAD:sati/layout_test.odin:45:	testing.expect(t, element.border.width == Clay_Border_Width{})
+HEAD:sati/layout_test.odin:46:}

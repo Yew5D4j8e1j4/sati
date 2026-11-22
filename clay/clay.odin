@@ -378,7 +378,6 @@ SizingConstraints :: struct #raw_union {
 }
 
 SizingAxis :: struct {
-	// Note: `min` is used for CLAY_SIZING_PERCENT, slightly different to clay.h due to lack of C anonymous unions
 	constraints: SizingConstraints,
 	type:        SizingType,
 }
@@ -526,17 +525,9 @@ ConfigureOpenElement :: proc(config: ElementDeclaration) -> bool {
 
 // Public wrappers for a caller that manages the element lifetime itself, such as
 // a style wrapper whose close is deferred at the call site.
-OpenElement :: proc() {
-	_OpenElement()
-}
-
-OpenElementWithId :: proc(id: ElementId) {
-	_OpenElementWithId(id)
-}
-
-CloseElement :: proc() {
-	_CloseElement()
-}
+OpenElement :: _OpenElement
+OpenElementWithId :: _OpenElementWithId
+CloseElement :: _CloseElement
 
 @(deferred_none = _CloseElement)
 UI_WithId :: proc(id: ElementId) -> proc(config: ElementDeclaration) -> bool {
@@ -582,7 +573,7 @@ BorderAll :: proc(width: u16) -> BorderWidth {
 	return {width, width, width, width, width}
 }
 
-CornerRadiusAll :: proc(radius: f32) -> CornerRadius {
+CornerRadiusAll :: proc "contextless" (radius: f32) -> CornerRadius {
 	return CornerRadius{radius, radius, radius, radius}
 }
 
@@ -594,7 +585,7 @@ SizingGrow :: proc(sizeMinMax: SizingConstraintsMinMax = {}) -> SizingAxis {
 	return SizingAxis{type = SizingType.Grow, constraints = {sizeMinMax = sizeMinMax}}
 }
 
-SizingFixed :: proc(size: c.float) -> SizingAxis {
+SizingFixed :: proc "contextless" (size: c.float) -> SizingAxis {
 	return SizingAxis{type = SizingType.Fixed, constraints = {sizeMinMax = {size, size}}}
 }
 

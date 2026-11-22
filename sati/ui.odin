@@ -21,21 +21,18 @@ Text_Config :: struct {
 	user_data:      rawptr,
 }
 
-Element_Border :: struct {
-	color: Color,
-	width: Edge_Value(Clay_Border_Width),
-}
+Element_Border :: CLAY.BorderElementConfig
 
-Element_Config :: struct {
+Box_Config :: struct {
 	using sizing:     Sizing,
-	padding:          Edge_Value(Padding),
+	padding:          Padding,
 	child_gap:        u16,
 	child_alignment:  CLAY.ChildAlignment,
 	layout_direction: CLAY.LayoutDirection,
 
 	background_color: Color,
 	overlay_color:    Color,
-	corner_radius:    Edge_Value(Corner_Radius),
+	corner_radius:    Corner_Radius,
 	aspect_ratio:     CLAY.AspectRatioElementConfig,
 	image:            rawptr,
 	floating:         CLAY.FloatingElementConfig,
@@ -44,61 +41,46 @@ Element_Config :: struct {
 	border:           Element_Border,
 	transition:       CLAY.TransitionElementConfig,
 	user_data:        rawptr,
+
+	gradient:         Gradient,
+	borders:          Border_List,
+	shadows:          Shadow_List,
+	image_fit:        Image_Fit,
+	image_focus:      CLAY.Vector2,
+	image_zoom:       f32,
 }
 
 @(private)
-clay_element :: proc(config: Element_Config) -> CLAY.ElementDeclaration {
-
+clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 	return {
 		layout = {
-			sizing          = clay_sizing(config.sizing),
-			padding         = resolve_edges(config.padding),
+			sizing          = config.sizing,
+			padding         = config.padding,
 			childGap        = config.child_gap,
 			childAlignment  = config.child_alignment,
 			layoutDirection = config.layout_direction,
 		},
 		backgroundColor = config.background_color,
 		overlayColor    = config.overlay_color,
-		cornerRadius    = resolve_edges(config.corner_radius),
+		cornerRadius    = config.corner_radius,
 		aspectRatio     = config.aspect_ratio,
 		image           = {imageData = config.image},
 		floating        = config.floating,
 		custom          = config.custom,
 		clip            = config.clip,
-		border          = {color = config.border.color, width = resolve_edges(config.border.width)},
+		border          = config.border,
 		transition      = config.transition,
 		userData        = config.user_data,
 	}
 }
 
-Box_Config :: struct {
-	using element: Element_Config,
-	gradient:      Gradient,
-	borders:       Border_List,
-	shadows:       Shadow_List,
-
-	image_fit:   Image_Fit,
-	image_focus: CLAY.Vector2,
-	image_zoom:  f32,
-}
-
 @(deferred_out = box_close)
-box_auto_id :: proc(config: Box_Config, ui: ^Context = nil) -> ^Context {
-	return box_open(config, {}, ui)
-}
-
-@(deferred_out = box_close)
-box_with_id :: proc(config: Box_Config, id: CLAY.ElementId,
+box :: proc(config: Box_Config, id: CLAY.ElementId = {},
 	ui: ^Context = nil) -> ^Context {
 	return box_open(config, id, ui)
 }
 
-box :: proc {
-	box_auto_id,
-	box_with_id,
-}
-
-// Same arguments as box(), without the deferred close. Composition helpers own box_close.
+// Composition helpers attach the deferred close to their caller's scope.
 box_open :: proc(config: Box_Config, id: CLAY.ElementId,
 	ui: ^Context = nil) -> ^Context {
 	state := get_state(ui)
@@ -111,21 +93,21 @@ box_open :: proc(config: Box_Config, id: CLAY.ElementId,
 	} else {
 		CLAY.OpenElementWithId(id)
 	}
-	element := clay_element(config.element)
+	element := clay_element(config)
 
 	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
-	state.layout.ui_box_clip_indices[state.layout.ui_box_depth] = state.layout.ui_clip_current_index
 	state.layout.ui_box_depth += 1
 	if element.clip.horizontal || element.clip.vertical {
-		assert(state.layout.ui_clip_count < UI_CLIP_COUNT_MAX, "ui: clip container limit exceeded")
+		assert(state.layout.ui_clip_count < CLIP_CAPACITY, "ui: clip container limit exceeded")
 		parent_index := state.layout.ui_clip_current_index
 		depth := state.layout.ui_clips[parent_index].depth + 1
-		assert(depth <= UI_CLIP_DEPTH_MAX, "ui: clip nesting limit exceeded")
+		assert(depth <= CLIP_DEPTH_MAX, "ui: clip nesting limit exceeded")
 		state.layout.ui_clip_current_index = state.layout.ui_clip_count
 		state.layout.ui_clip_count += 1
 		state.layout.ui_clips[state.layout.ui_clip_current_index] = {
-			id = {id = CLAY.GetOpenElementId()}, parent_index = parent_index, depth = depth,
-			config = element.clip,
+			id = CLAY.GetOpenElementId(), parent_index = parent_index, depth = depth,
+			box_depth = state.layout.ui_box_depth,
+			axes = {element.clip.horizontal, element.clip.vertical},
 		}
 
 		if element.clip.horizontal && element.clip.vertical {
@@ -140,7 +122,7 @@ box_open :: proc(config: Box_Config, id: CLAY.ElementId,
 			image = element.image.imageData,
 			fit = config.image_fit,
 			focus = config.image_focus,
-			zoom = max(config.image_zoom, 1),
+			zoom = config.image_zoom,
 		}
 		element.image.imageData = image_reference
 	}
@@ -173,8 +155,11 @@ box_close :: proc(ui: ^Context) {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
+	clip := &state.layout.ui_clips[state.layout.ui_clip_current_index]
+	if clip.box_depth == state.layout.ui_box_depth {
+		state.layout.ui_clip_current_index = clip.parent_index
+	}
 	state.layout.ui_box_depth -= 1
-	state.layout.ui_clip_current_index = state.layout.ui_box_clip_indices[state.layout.ui_box_depth]
 	CLAY.CloseElement()
 }
 
@@ -261,7 +246,7 @@ border_width_all :: proc(width: f32) -> Border_Width {
 Border :: struct {
 
 	inset: f32,
-	width: Edge_Value(Border_Width),
+	width: Border_Width,
 	color: CLAY.Color,
 }
 

@@ -1,0 +1,40 @@
+package sati
+// all tests go in here
+import "core:testing"
+
+@(test)
+nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) { return }
+	defer deinit(&ui)
+	if !testing.expect(t, frame_begin(&ui)) { return }
+	{
+		box({width = fixed(180), height = fixed(80), clip = {horizontal = true, vertical = true},
+		     corner_radius = corner_radius_all(16)}, id("outer"), &ui)
+		{
+			box({width = grow(), height = grow()}, ui = &ui)
+			{
+				box({width = grow(), height = grow(), clip = {vertical = true}}, id("inner"), &ui)
+				{button(id("nested"), ui = &ui)}
+			}
+		}
+		{button(id("outer_sibling"), ui = &ui)}
+	}
+	{button(id("unclipped"), ui = &ui)}
+	if !testing.expect(t, frame_end(&ui)) { return }
+
+	state := get_state(&ui)
+	scene := &state.layout.hit_scene
+	if !testing.expect(t, scene.entry_count == 3 && scene.clip_count == 3) { return }
+	testing.expect(t, scene.clips[2].parent_index == 1)
+	testing.expect(t, scene.entries[0] == Hit_Entry{{id("nested").id}, 2})
+	testing.expect(t, scene.entries[1] == Hit_Entry{{id("outer_sibling").id}, 1})
+	testing.expect(t, scene.entries[2] == Hit_Entry{{id("unclipped").id}, 0})
+
+	// Keyboard routing happens before the now-empty declaration list replaces the old one.
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+	if !testing.expect(t, frame_begin(&ui)) { return }
+	testing.expect(t, state.interaction.focus.id.id == id("nested").id)
+	testing.expect(t, frame_end(&ui))
+	testing.expect(t, scene.entry_count == 0 && scene.clip_count == 1)
+}

@@ -7,16 +7,15 @@ Button_Config :: struct {
 	color:         CLAY.Color,
 	color_hovered: CLAY.Color,
 	color_pressed: CLAY.Color,
-	color_clicked: CLAY.Color,
 }
 
 button_config_default: Button_Config = {
 	sizing = {
-		width  = {kind = .Fixed, value = 160},
-		height = {kind = .Fixed, value = 44},
+		width  = CLAY.SizingFixed(160),
+		height = CLAY.SizingFixed(44),
 	},
 	child_alignment = {x = .Center, y = .Center},
-	corner_radius   = all(8),
+	corner_radius   = corner_radius_all(8),
 	color           = {48, 46, 84, 255},
 	color_hovered   = {80, 176, 128, 255},
 	color_pressed   = {104, 40, 148, 255},
@@ -40,7 +39,7 @@ button_with_content :: proc(id: CLAY.ElementId, config: Button_Config = button_c
 	ui: ^Context = nil) -> ^Context {
 
 	state := get_state(ui)
-	focus_register(state, id)
+	focus_register(&state.interaction, {id.id}, state.layout.ui_clip_current_index)
 
 	style := config.box
 	style.background_color = config.color

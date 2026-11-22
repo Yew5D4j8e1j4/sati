@@ -14,7 +14,7 @@ render_frame :: proc() {
 		sati.box({
 			width = sati.grow(),
 			height = sati.grow(),
-			padding = sati.all(24),
+			padding = sati.padding_all(24),
 			child_gap = 20,
 			layout_direction = .TopToBottom,
 			gradient = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
@@ -29,7 +29,6 @@ render_frame :: proc() {
 
 		{
 			sati.box({
-				sizing = {width = sati.sizing_fit(), height = sati.sizing_fit()},
 				child_gap = 12,
 				child_alignment = {y = .Center},
 				layout_direction = .LeftToRight,
@@ -37,11 +36,11 @@ render_frame :: proc() {
 
 			{
 				sati.box({
-					sizing = {width = sati.sizing_fixed(88), height = sati.sizing_fixed(88)},
+					sizing = {width = sati.fixed(88), height = sati.fixed(88)},
 					background_color = {255, 230, 255, 255},
 					borders = sati.borders({
 						inset = -3,
-						width = sati.all(2),
+						width = sati.border_width_all(2),
 						color = {255, 230, 255, 255},
 					}),
 					shadows = sati.shadows({
@@ -52,33 +51,33 @@ render_frame :: proc() {
 
 			{   
 				sati.box(id = sati.id("circle"), config = {
-					sizing = {width = sati.sizing_fixed(88), height = sati.sizing_fixed(88)},
-					corner_radius = sati.all(44),
+					sizing = {width = sati.fixed(88), height = sati.fixed(88)},
+					corner_radius = sati.corner_radius_all(44),
 					gradient = sati.gradient_linear({255, 230, 255, 255}, {104, 40, 148, 255}, 45),
 				})
 			}
 
 			{	sati.box({
-					sizing = {width = sati.sizing_fixed(88), height = sati.sizing_fixed(88)},
+					sizing = {width = sati.fixed(88), height = sati.fixed(88)},
 					background_color = {48, 46, 84, 255},
 					corner_radius = sati.Corner_Radius{topLeft = 44, bottomRight = 44},
 					borders = sati.borders(
-						{inset = 0, width = sati.all(1), color = {255, 230, 255, 255}},
-						{inset = 8, width = sati.all(2), color = {168, 166, 200, 255}},),
+						{inset = 0, width = sati.border_width_all(1), color = {255, 230, 255, 255}},
+						{inset = 8, width = sati.border_width_all(2), color = {168, 166, 200, 255}},),
 				})
 			}
 
 			{	graves  := sati.load_image("assets/Graves.png")
 				sati.box({ 
 					image = graves,
-					corner_radius = sati.all(12),
+					corner_radius = sati.corner_radius_all(12),
 					sizing = sati.image_sizing(graves, 120, 160),
 				})
 			}
 			{	graves2 := sati.load_image("assets/graves.jpg")
 				sati.box({
 					image = graves2,
-					corner_radius = sati.all(6),
+					corner_radius = sati.corner_radius_all(6),
 					sizing = sati.image_sizing(graves2,260.0, 260.0),
 					
 				})
@@ -86,7 +85,7 @@ render_frame :: proc() {
 			{	magik   := sati.load_image("assets/magik.jpg")
 				sati.box({
 					image = magik,
-					corner_radius = sati.all(12),
+					corner_radius = sati.corner_radius_all(12),
 					sizing = sati.image_sizing(magik, 120, 160),
 				})
 			}
@@ -95,12 +94,12 @@ render_frame :: proc() {
 		{
 			sati.box({
 				width   = sati.fixed(340),
-				padding = sati.all(14),
+				padding = sati.padding_all(14),
 				background_color = {48, 46, 84, 255},
-				corner_radius = sati.all(12),
+				corner_radius = sati.corner_radius_all(12),
 				borders = sati.borders({
 					inset = 0,
-					width = sati.all(1),
+					width = sati.border_width_all(1),
 					color = {255, 230, 255, 255},
 				}),
 				shadows = sati.shadows({
