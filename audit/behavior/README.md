@@ -77,7 +77,7 @@ The input reference audit correctly found the `repeat` field but labelled it del
 
 1. **Pure deletes only.** Compile, test, and commit after each batch. From existing reports: paint #1, #2, #8; renderer #1–#4; text #1, #2; images dead `version`; layout #10–#12; input wheel payload, `keycode`, and slop assertion.
 2. **Behavior fixes.** First the one-line Tab repeat guard. Then frame-delta clamping and the render-skip signal only with their probes.
-3. **Missing-read decisions.** Decide `Focus.visible` and key-up/non-left filtering separately; do not hide feature choices inside cleanup commits.
+3. **Missing-read decisions.** Done in three separate commits: keep `Focus.visible` with a public query and focus style; filter key-up; filter non-left pointer events. Feature choices were not hidden inside cleanup commits.
 4. **Structural changes, one per session.** Layout #1 (second sizing language), layout #4 (parallel arrays), images #3 (handles), and GPU mipmaps.
 5. **Skip optional/profile items** until a profile asks for them.
 6. **Audit hygiene.** Once findings are implemented, keep the generator scripts and delete generated audit outputs, as requested.
