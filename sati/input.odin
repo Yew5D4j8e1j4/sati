@@ -339,6 +339,11 @@ pointer_hovered :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
 	return get_state(ui).interaction.focus.hovered.id == id.id
 }
 
+keyboard_focused :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
+	focus := &get_state(ui).interaction.focus
+	return focus.visible && focus.id.id == id.id
+}
+
 @(private)
 input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	if event.button != SDL.BUTTON_LEFT {

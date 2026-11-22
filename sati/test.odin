@@ -1,6 +1,17 @@
 package sati
 // all tests go in here
+import CLAY "../clay"
 import "core:testing"
+import SDL "vendor:sdl3"
+
+test_element_center :: proc(state: ^State, element_id: u32) -> [2]f32 {
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	data := CLAY.GetElementData({id = element_id})
+	return {data.boundingBox.x + data.boundingBox.width / 2,
+	        data.boundingBox.y + data.boundingBox.height / 2}
+}
 
 @(test)
 nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
@@ -37,4 +48,23 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, state.interaction.focus.id.id == id("nested").id)
 	testing.expect(t, frame_end(&ui))
 	testing.expect(t, scene.entry_count == 0 && scene.clip_count == 1)
+
+	// Keyboard focus is queryable and is cleared by pointer focus.
+	nested := id("nested")
+	testing.expect(t, state.interaction.focus.visible)
+	testing.expect(t, keyboard_focused(nested, &ui))
+	if !testing.expect(t, frame_begin(&ui)) { return }
+	{ button(nested, ui = &ui) }
+	if !testing.expect(t, frame_end(&ui)) { return }
+
+	center := test_element_center(state, nested.id)
+	input_push(&state.interaction, {
+		kind = .Pointer_Down, position = center, button = SDL.BUTTON_LEFT, click_count = 1,
+	})
+	if !testing.expect(t, frame_begin(&ui)) { return }
+	testing.expect(t, state.interaction.focus.id.id == nested.id)
+	testing.expect(t, !state.interaction.focus.visible)
+	testing.expect(t, !keyboard_focused(nested, &ui))
+	{ button(nested, ui = &ui) }
+	testing.expect(t, frame_end(&ui))
 }

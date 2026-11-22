@@ -169,11 +169,11 @@ Every reference:
 
 The behavior scenario probe confirms the writes are meaningful: Tab sets `focus.id` and `visible = true` (`audit/behavior/probe-results.txt:5-7`); pointer-down sets the same `focus.id` and `visible = false` (`:22`). That is exactly "show a focus ring for keyboard focus, not pointer focus". `widgets.odin:51-52` currently styles only hover and held states, so keyboard focus has no visual affordance.
 
-**Change:** do not delete yet. Either add a public `keyboard_focused(id)` query and use it in widget styling, or explicitly decide that keyboard focus should be invisible and delete `input.odin:212`, `:283`, and `:361` in the same change.
+**Decision applied:** keep `Focus.visible` and add the public `keyboard_focused(id, ui)` query at `input.odin:342-345`. `button_with_content` now uses it at `widgets.odin:53` to paint `Button_Config.color_focused`; the default is amber. Pointer-down still clears `visible`, so the style is keyboard-only.
 
-**Tradeoff:** adding the query is feature work, not a pure delete. Deleting the field loses the recorded intent and makes a later focus-ring feature restart from scratch.
+**Tradeoff:** this is feature work, not a pure delete. `Button_Config` gains a field, and keyboard focus now has a visible affordance where none existed.
 
-**Verification:** build/test; with a query added, confirm Tab produces the focus style and pointer-down removes it; if deleted, confirm no focus-ring was intended.
+**Verification:** the probe failed to compile against `HEAD` because `keyboard_focused` did not exist. After the change, the extended `nested_focus_clips_survive_until_next_frame` test passed: Tab made the query true and a left pointer-down made it false while leaving `focus.id` unchanged.
 
 ### 9. Tautological slop assertion
 

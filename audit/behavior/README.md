@@ -88,6 +88,12 @@ The input reference audit correctly found the `repeat` field but labelled it del
 - Frame delta is clamped at `app.odin:373` by `FRAME_DELTA_MAX_SECONDS = 0.1`. The 1 s tick-gap probe changed `delta_seconds` from `1.000025` to `0.1`.
 - Skipped renders now emit a one-time `Frame_Skipped` warning from `app.odin:463-471` instead of being silent. The probe stubbed `gpu_init` so `gpu_prepare` returned false; `frame_end` still returned `true`, and the warning appeared once. Returning `false` was rejected because `src/main.odin:29` treats it as fatal.
 
+## Stage 3 outcome — keyboard focus
+
+- `Focus.visible` was kept. The public `keyboard_focused(id, ui)` query at `input.odin:342-345` reads it, and `widgets.odin:53` applies `Button_Config.color_focused` (default amber) to keyboard-focused buttons.
+- The focus query probe failed to compile against `HEAD` with `Undeclared name: keyboard_focused`. After the change, the extended `nested_focus_clips_survive_until_next_frame` test passed: Tab set the query true; a left pointer-down set it false without changing `focus.id`.
+- Key-up and non-left filtering are separate decisions and are not included in this outcome.
+
 ## Not verified here
 
 - No real device-loss injection; the render-skip probe stubbed `gpu_init` with a nil device.
