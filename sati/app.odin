@@ -13,22 +13,22 @@ Context :: struct {
 
 @(private)
 State :: struct {
-	owner:                     ^Context,
-	allocator:                 mem.Allocator,
-	memory:                    []u8,
-	scratch:                   mem.Arena,
-	in_frame:                  bool,
-	headless:                  bool,
-	platform_window:           ^SDL.Window,
-	show_on_first_frame:       bool,
-	sdl_acquired:              bool,
-	fonts:                     Fonts,
-	layout:                    Layout,
-	delta_seconds:             f32,
-	last_frame_ticks_ns:      u64,
-	interaction:               Interaction,
-	renderer:                  Renderer,
-	images:                    Images,
+	owner:               ^Context,
+	allocator:           mem.Allocator,
+	memory:              []u8,
+	scratch:             mem.Arena,
+	in_frame:            bool,
+	headless:            bool,
+	platform_window:     ^SDL.Window,
+	show_on_first_frame: bool,
+	sdl_acquired:        bool,
+	fonts:               Fonts,
+	layout:              Layout,
+	delta_seconds:       f32,
+	last_frame_ticks_ns: u64,
+	interaction:         Interaction,
+	renderer:            Renderer,
+	images:              Images,
 }
 
 @(private)
@@ -38,14 +38,12 @@ default_ui: Context
 sdl_context_count: u32
 
 Options :: struct {
-
 	title:         cstring,
 	width:         i32,
 	height:        i32,
 	window_flags:  SDL.WindowFlags,
 	allocator:     mem.Allocator,
 	scratch_bytes: u32,
-
 	headless:      bool,
 	layout_size:   CLAY.Dimensions,
 }
@@ -73,12 +71,16 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 		allocator = context.allocator
 	}
 	memory, allocation_error := mem.alloc_bytes(
-		size_of(State), alignment = align_of(State), allocator = allocator,
+		size_of(State),
+		alignment = align_of(State),
+		allocator = allocator,
 	)
 	if allocation_error != nil || memory == nil {
-		log_error("Sati: failed to allocate context state",
+		log_error(
+			"Sati: failed to allocate context state",
 			"the allocator could not provide the context's memory",
-			"check the supplied allocator and available memory")
+			"check the supplied allocator and available memory",
+		)
 		return .Out_Of_Memory
 	}
 
@@ -102,12 +104,16 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	}
 	scratch_bytes := options.scratch_bytes > 0 ? options.scratch_bytes : u32(2 * 1024 * 1024)
 	scratch_memory, scratch_error := mem.alloc_bytes(
-		int(scratch_bytes), alignment = 16, allocator = allocator,
+		int(scratch_bytes),
+		alignment = 16,
+		allocator = allocator,
 	)
 	if scratch_error != nil || scratch_memory == nil {
-		log_error("Sati: failed to allocate frame scratch",
+		log_error(
+			"Sati: failed to allocate frame scratch",
 			"the allocator could not provide the requested scratch buffer",
-			"check Options.scratch_bytes, the allocator and available memory")
+			"check Options.scratch_bytes, the allocator and available memory",
+		)
 		return .Out_Of_Memory
 	}
 	mem.arena_init(&state.scratch, scratch_memory)
@@ -131,16 +137,21 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 		return .None
 	}
 	if options.width < 0 || options.height < 0 {
-		log_error("Sati: invalid window dimensions",
+		log_error(
+			"Sati: invalid window dimensions",
 			"window width and height cannot be negative",
-			"use positive dimensions or zero for the default size")
+			"use positive dimensions or zero for the default size",
+		)
 		return .Invalid_Options
 	}
 	assert(sdl_context_count < 0xffff_ffff, "Sati: too many live SDL contexts")
 	if sdl_context_count == 0 {
 		if !SDL.Init({.VIDEO}) {
-			log_error("SDL: failed to initialize video", sdl_error(),
-				"check the display server and SDL video driver")
+			log_error(
+				"SDL: failed to initialize video",
+				sdl_error(),
+				"check the display server and SDL video driver",
+			)
 			SDL.Quit()
 			return .SDL_Init
 		}
@@ -160,8 +171,11 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 	}
 	state.platform_window = SDL.CreateWindow(title, c.int(width), c.int(height), flags)
 	if state.platform_window == nil {
-		log_error("SDL: failed to create the window", sdl_error(),
-			"check the requested dimensions and window flags")
+		log_error(
+			"SDL: failed to create the window",
+			sdl_error(),
+			"check the requested dimensions and window flags",
+		)
 		return .Window_Create
 	}
 	return .None
@@ -197,28 +211,37 @@ init_layout :: proc(state: ^State, options: Options) -> Error {
 	} else {
 		width, height: c.int
 		if !SDL.GetWindowSize(state.platform_window, &width, &height) {
-			log_error("SDL: failed to get the initial window size", sdl_error(),
-				"check that the window and video driver are available")
+			log_error(
+				"SDL: failed to get the initial window size",
+				sdl_error(),
+				"check that the window and video driver are available",
+			)
 			return .Window_Size
 		}
 		size = {f32(width), f32(height)}
 	}
 	if !(size.width > 0 && size.height > 0) {
-		log_error("Sati: invalid layout dimensions",
+		log_error(
+			"Sati: invalid layout dimensions",
 			"layout width and height must both be positive",
-			"set Options.layout_size to a positive size, or leave it zero for the default")
+			"set Options.layout_size to a positive size, or leave it zero for the default",
+		)
 		return .Invalid_Options
 	}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(nil)
 	defer CLAY.SetCurrentContext(previous)
 	memory, error := mem.alloc_bytes(
-		int(CLAY.MinMemorySize()), alignment = 16, allocator = state.allocator,
+		int(CLAY.MinMemorySize()),
+		alignment = 16,
+		allocator = state.allocator,
 	)
 	if error != nil || memory == nil {
-		log_error("Sati: failed to allocate the Clay arena",
+		log_error(
+			"Sati: failed to allocate the Clay arena",
 			"the allocator could not provide Clay's minimum memory budget",
-			"check the supplied allocator and available memory")
+			"check the supplied allocator and available memory",
+		)
 		return .Out_Of_Memory
 	}
 	state.layout.clay_memory = memory
@@ -226,9 +249,11 @@ init_layout :: proc(state: ^State, options: Options) -> Error {
 	state.layout.clay = CLAY.Initialize(arena, size, {handler = clay_error, userData = state})
 	if state.layout.clay == nil || state.layout.layout_failed {
 		if !state.layout.layout_failed {
-			log_error("Clay: failed to initialize the layout context",
+			log_error(
+				"Clay: failed to initialize the layout context",
 				"Clay returned no context",
-				"check the arena capacity and Clay binding compatibility")
+				"check the arena capacity and Clay binding compatibility",
+			)
 		}
 		return .Layout_Init
 	}
@@ -318,8 +343,11 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 	if !state.headless {
 		window_width_units, window_height_units: c.int
 		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) {
-			log_error("SDL: failed to get the window size for a frame", sdl_error(),
-				"the frame was not started; stop rendering and release the context")
+			log_error(
+				"SDL: failed to get the window size for a frame",
+				sdl_error(),
+				"the frame was not started; stop rendering and release the context",
+			)
 			return false
 		}
 		CLAY.SetLayoutDimensions({f32(window_width_units), f32(window_height_units)})
@@ -345,10 +373,15 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 		delta_seconds = f32(f64(frame_ticks_ns - state.last_frame_ticks_ns) / 1e9)
 	}
 	state.last_frame_ticks_ns = frame_ticks_ns
-	CLAY.SetPointerState(state.interaction.input.pointer.position, state.interaction.input.pointer.down)
+	CLAY.SetPointerState(
+		state.interaction.input.pointer.position,
+		state.interaction.input.pointer.down,
+	)
 	CLAY.UpdateScrollContainers(false, state.interaction.input.pointer.wheel, delta_seconds)
 	state.interaction.input.pointer.wheel = {}
-	state.interaction.focus.hovered = {focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id}
+	state.interaction.focus.hovered = {
+		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
+	}
 	state.interaction.focus.candidate_count = 0
 	free_all(mem.arena_allocator(&state.scratch))
 	state.layout.layout_failed = false
@@ -385,13 +418,17 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	if !state.headless {
 		window_width_units, window_height_units: c.int
 		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) ||
-		   window_width_units <= 0 || window_height_units <= 0 {
+		   window_width_units <= 0 ||
+		   window_height_units <= 0 {
 			return false
 		}
 		frame := new(Paint_Frame, mem.arena_allocator(&state.scratch))
 		if frame == nil {
-			log_error("Sati: failed to allocate paint frame", "scratch exhausted",
-				"increase Options.scratch_bytes")
+			log_error(
+				"Sati: failed to allocate paint frame",
+				"scratch exhausted",
+				"increase Options.scratch_bytes",
+			)
 			return false
 		}
 		viewport := Clip_Rect{0, 0, f32(window_width_units), f32(window_height_units)}
@@ -404,12 +441,22 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 			// Some backends cannot acquire a swapchain texture until the window is visible.
 			if state.show_on_first_frame {
 				if !SDL.ShowWindow(state.platform_window) {
-					log_error("SDL: failed to show the first frame", sdl_error(), "check the window and video driver")
+					log_error(
+						"SDL: failed to show the first frame",
+						sdl_error(),
+						"check the window and video driver",
+					)
 					return false
 				}
 				state.show_on_first_frame = false
 			}
-			gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
+			gpu_render(
+				&state.renderer,
+				frame,
+				{0, 0, 0, 1},
+				state.layout.pixel_density,
+				&state.fonts,
+			)
 		}
 	}
 	return true

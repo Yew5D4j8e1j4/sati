@@ -3,13 +3,13 @@ package main
 import sati "../sati"
 import SDL "vendor:sdl3"
 
-WINDOW_WIDTH  :: 900
+WINDOW_WIDTH :: 900
 WINDOW_HEIGHT :: 600
-FONT_COLOR    :: sati.Color{255, 255, 255, 255}
-FONT_PATH     :: "assets/NotoSans-Regular.ttf"
+FONT_COLOR :: sati.Color{255, 255, 255, 255}
+FONT_PATH :: "assets/NotoSans-Regular.ttf"
 
 main :: proc() {
-	if sati.init({ title = "Sati", width = WINDOW_WIDTH, height = WINDOW_HEIGHT,}) != .None {return}
+	if sati.init({title = "Sati", width = WINDOW_WIDTH, height = WINDOW_HEIGHT}) != .None {return}
 	defer sati.deinit()
 
 	_, font_error := sati.load_font({path = FONT_PATH})
@@ -22,11 +22,11 @@ main :: proc() {
 			if event.type == .KEY_UP && event.key.scancode == .ESCAPE {running = false}
 			sati.feed_event(&event)
 		}
-		if !running { break }
+		if !running {break}
 
-		if !sati.frame_begin() { break }
+		if !sati.frame_begin() {break}
 		render_frame()
-		if !sati.frame_end()   { break }
+		if !sati.frame_end() {break}
 
 		free_all(context.temp_allocator)
 	}

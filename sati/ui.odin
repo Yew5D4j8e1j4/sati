@@ -29,7 +29,6 @@ Box_Config :: struct {
 	child_gap:        u16,
 	child_alignment:  CLAY.ChildAlignment,
 	layout_direction: CLAY.LayoutDirection,
-
 	background_color: Color,
 	overlay_color:    Color,
 	corner_radius:    Corner_Radius,
@@ -41,7 +40,6 @@ Box_Config :: struct {
 	border:           Element_Border,
 	transition:       CLAY.TransitionElementConfig,
 	user_data:        rawptr,
-
 	gradient:         Gradient,
 	borders:          Border_List,
 	shadows:          Shadow_List,
@@ -54,35 +52,33 @@ Box_Config :: struct {
 clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 	return {
 		layout = {
-			sizing          = config.sizing,
-			padding         = config.padding,
-			childGap        = config.child_gap,
-			childAlignment  = config.child_alignment,
+			sizing = config.sizing,
+			padding = config.padding,
+			childGap = config.child_gap,
+			childAlignment = config.child_alignment,
 			layoutDirection = config.layout_direction,
 		},
 		backgroundColor = config.background_color,
-		overlayColor    = config.overlay_color,
-		cornerRadius    = config.corner_radius,
-		aspectRatio     = config.aspect_ratio,
-		image           = {imageData = config.image},
-		floating        = config.floating,
-		custom          = config.custom,
-		clip            = config.clip,
-		border          = config.border,
-		transition      = config.transition,
-		userData        = config.user_data,
+		overlayColor = config.overlay_color,
+		cornerRadius = config.corner_radius,
+		aspectRatio = config.aspect_ratio,
+		image = {imageData = config.image},
+		floating = config.floating,
+		custom = config.custom,
+		clip = config.clip,
+		border = config.border,
+		transition = config.transition,
+		userData = config.user_data,
 	}
 }
 
 @(deferred_out = box_close)
-box :: proc(config: Box_Config, id: CLAY.ElementId = {},
-	ui: ^Context = nil) -> ^Context {
+box :: proc(config: Box_Config, id: CLAY.ElementId = {}, ui: ^Context = nil) -> ^Context {
 	return box_open(config, id, ui)
 }
 
 // Composition helpers attach the deferred close to their caller's scope.
-box_open :: proc(config: Box_Config, id: CLAY.ElementId,
-	ui: ^Context = nil) -> ^Context {
+box_open :: proc(config: Box_Config, id: CLAY.ElementId, ui: ^Context = nil) -> ^Context {
 	state := get_state(ui)
 	assert(state.in_frame)
 	previous := CLAY.GetCurrentContext()
@@ -105,9 +101,11 @@ box_open :: proc(config: Box_Config, id: CLAY.ElementId,
 		state.layout.ui_clip_current_index = state.layout.ui_clip_count
 		state.layout.ui_clip_count += 1
 		state.layout.ui_clips[state.layout.ui_clip_current_index] = {
-			id = CLAY.GetOpenElementId(), parent_index = parent_index, depth = depth,
-			box_depth = state.layout.ui_box_depth,
-			axes = {element.clip.horizontal, element.clip.vertical},
+			id           = CLAY.GetOpenElementId(),
+			parent_index = parent_index,
+			depth        = depth,
+			box_depth    = state.layout.ui_box_depth,
+			axes         = {element.clip.horizontal, element.clip.vertical},
 		}
 
 		if element.clip.horizontal && element.clip.vertical {
@@ -120,9 +118,9 @@ box_open :: proc(config: Box_Config, id: CLAY.ElementId,
 		image_reference^ = {
 			magic = IMAGE_REFERENCE_MAGIC,
 			image = element.image.imageData,
-			fit = config.image_fit,
+			fit   = config.image_fit,
 			focus = config.image_focus,
-			zoom = config.image_zoom,
+			zoom  = config.image_zoom,
 		}
 		element.image.imageData = image_reference
 	}
@@ -131,18 +129,22 @@ box_open :: proc(config: Box_Config, id: CLAY.ElementId,
 		style := new(Box_Style, mem.arena_allocator(&state.scratch))
 		assert(style != nil, "Sati frame scratch exhausted")
 		style^ = {
-			magic = BOX_STYLE_MAGIC,
-			fill = element.backgroundColor,
+			magic    = BOX_STYLE_MAGIC,
+			fill     = element.backgroundColor,
 			gradient = config.gradient,
-			shadows = config.shadows,
-			borders = config.borders,
+			shadows  = config.shadows,
+			borders  = config.borders,
 		}
-		element.custom = {customData = style}
+		element.custom = {
+			customData = style,
+		}
 
 		element.backgroundColor = {0, 0, 0, 0}
-		element.border = {width = {left = 0, top = 0, right = 0, bottom = 0}}
+		element.border = {
+			width = {left = 0, top = 0, right = 0, bottom = 0},
+		}
 	}
-	
+
 	_ = CLAY.ConfigureOpenElement(element)
 	return state.owner
 }
@@ -164,14 +166,24 @@ box_close :: proc(ui: ^Context) {
 }
 
 @(private)
-measure_text :: proc "c" (text: CLAY.StringSlice,
-	config: ^CLAY.TextElementConfig, data: rawptr) -> CLAY.Dimensions {
+measure_text :: proc "c" (
+	text: CLAY.StringSlice,
+	config: ^CLAY.TextElementConfig,
+	data: rawptr,
+) -> CLAY.Dimensions {
 	context = runtime.default_context()
 	ui := cast(^State)data
-	run, ok := font_shape(&ui.fonts, config.fontId, config.fontSize, ui.layout.pixel_density,
-		f32(config.letterSpacing), string(text.chars[:int(text.length)]),
-		context.temp_allocator, false)
-	if !ok { return {} }
+	run, ok := font_shape(
+		&ui.fonts,
+		config.fontId,
+		config.fontSize,
+		ui.layout.pixel_density,
+		f32(config.letterSpacing),
+		string(text.chars[:int(text.length)]),
+		context.temp_allocator,
+		false,
+	)
+	if !ok {return {}}
 	return {run.width, run.height}
 }
 
@@ -181,11 +193,19 @@ text :: proc(value: string, config: Text_Config, ui: ^Context = nil) {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	CLAY.Text(value, {
-			textColor = config.color, fontId = u16(config.font), fontSize = config.font_size,
-			letterSpacing = config.letter_spacing, lineHeight = config.line_height,
-			wrapMode = config.wrap_mode, textAlignment = config.alignment, userData = config.user_data,
-		})
+	CLAY.Text(
+		value,
+		{
+			textColor = config.color,
+			fontId = u16(config.font),
+			fontSize = config.font_size,
+			letterSpacing = config.letter_spacing,
+			lineHeight = config.line_height,
+			wrapMode = config.wrap_mode,
+			textAlignment = config.alignment,
+			userData = config.user_data,
+		},
+	)
 }
 
 SHADOW_COUNT_MAX :: 4
@@ -193,10 +213,9 @@ BORDER_COUNT_MAX :: 4
 
 Shadow :: struct {
 	color:  CLAY.Color,
-	offset: [2]f32, 
-	blur:   f32, 
-	spread: f32, 
-
+	offset: [2]f32,
+	blur:   f32,
+	spread: f32,
 	inset:  bool,
 }
 
@@ -223,16 +242,11 @@ Gradient :: struct {
 	kind:          Gradient_Kind,
 	start:         CLAY.Color,
 	end:           CLAY.Color,
-	angle_degrees: f32, 
+	angle_degrees: f32,
 }
 
 gradient_linear :: proc(start, end: CLAY.Color, angle_degrees: f32) -> Gradient {
-	return {
-		kind          = .Linear,
-		start         = start,
-		end           = end,
-		angle_degrees = angle_degrees,
-	}
+	return {kind = .Linear, start = start, end = end, angle_degrees = angle_degrees}
 }
 
 Border_Width :: struct {
@@ -244,7 +258,6 @@ border_width_all :: proc(width: f32) -> Border_Width {
 }
 
 Border :: struct {
-
 	inset: f32,
 	width: Border_Width,
 	color: CLAY.Color,
@@ -265,21 +278,21 @@ borders :: proc(items: ..Border) -> Border_List {
 }
 
 Image_Fit :: enum u8 {
-	Stretch, 
-	Cover,   
+	Stretch,
+	Cover,
 }
 
-IMAGE_REFERENCE_MAGIC :: 0x494d_4752 
+IMAGE_REFERENCE_MAGIC :: 0x494d_4752
 
 Image_Reference :: struct {
 	magic: u32,
 	image: rawptr,
 	fit:   Image_Fit,
-	focus: CLAY.Vector2, 
-	zoom:  f32,          
+	focus: CLAY.Vector2,
+	zoom:  f32,
 }
 
-BOX_STYLE_MAGIC :: 0x424f_5853 
+BOX_STYLE_MAGIC :: 0x424f_5853
 
 Box_Style :: struct {
 	magic:    u32,
