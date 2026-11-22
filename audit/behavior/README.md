@@ -86,10 +86,10 @@ The input reference audit correctly found the `repeat` field but labelled it del
 
 - Held Tab is fixed at `input.odin:140` with `!event.repeat`. The focused probe changed `tab_repeat_focus` from `id("a")` to `0` while a non-repeat Tab still passes the existing test.
 - Frame delta is clamped at `app.odin:373` by `FRAME_DELTA_MAX_SECONDS = 0.1`. The 1 s tick-gap probe changed `delta_seconds` from `1.000025` to `0.1`.
-- Render-skip signaling is deferred: it still needs device-loss injection, and returning `false` from `frame_end` would make `src/main.odin` exit on a transient failure.
+- Skipped renders now emit a one-time `Frame_Skipped` warning from `app.odin:463-471` instead of being silent. The probe stubbed `gpu_init` so `gpu_prepare` returned false; `frame_end` still returned `true`, and the warning appeared once. Returning `false` was rejected because `src/main.odin:29` treats it as fatal.
 
 ## Not verified here
 
-- No device-loss injection for the `frame_end` render-skip signal.
+- No real device-loss injection; the render-skip probe stubbed `gpu_init` with a nil device.
 - No real SDL wheel/key-up event pump; wheel and button scenarios used synthetic `Input_Event` values.
 - No framebuffer or pixel comparison.

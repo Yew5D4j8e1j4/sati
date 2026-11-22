@@ -234,7 +234,7 @@ A caller that sets `Box_Config.custom` gets either a warning and no rendering, o
 Behavior fixes:
 
 - Suppress repeated Tab traversal: `input.odin:146` (add `!event.repeat`; keep `input.odin:34,94`).
-- Add a render-skip signal or warning: `app.odin:439-462`, `renderer_gpu.odin:251-258`, `src/main.odin:29`.
+- Emit a one-time `Frame_Skipped` warning when the render gate skips: `app.odin:463-471`, `renderer_gpu.odin:44`, `src/main.odin:29` (warning applied; public status enum intentionally not added).
 - Clamp frame delta: `app.odin:371-375`, before `app.odin:380,388,410`.
 
 Pure deletions:
@@ -257,12 +257,12 @@ Feature decisions, not pure deletions:
 3. Decide the `Focus.visible` and event-filtering feature questions separately from pure deletions.
 4. Delete `Box_Config.custom`. Build, test, and verify decorated boxes still paint.
 5. Clamp frame delta. Build, test, and run the 10 s tick-gap probe.
-6. Add the render-skip signal after device-loss injection is available; do not bundle it with the behavioral deletions.
+6. Keep the one-time render-skip warning; add a public status enum only if a caller needs to react, and do not bundle it with cleanup.
 7. Regenerate the inventories and `rg` evidence; confirm every deleted symbol is absent except historical mentions in audit files.
 
 ## Verification still needed before implementation
 
 - External consumers of public `pointer_pressed` and `Box_Config.custom` were not searched beyond this repository.
-- Device-loss injection is needed for the render-skip signal; no such probe was run.
+- Real device-loss injection is still needed for the recovery path; the render-skip warning was probed with a stubbed nil-device `gpu_init`.
 - The 10 s tick-gap probe for delta clamping was not run.
 - No framebuffer or pixel-level comparison was run; verification so far is frame data, synthetic event probes, reference inventories, and build/test results.

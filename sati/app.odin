@@ -460,6 +460,13 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 				state.layout.pixel_density,
 				&state.fonts,
 			)
+		} else if .Frame_Skipped not_in state.renderer.warnings {
+			state.renderer.warnings += {.Frame_Skipped}
+			log_warning(
+				"Sati: frame skipped",
+				"the renderer was not ready; nothing was drawn",
+				"layout and input advanced; drawing resumes when the device is available",
+			)
 		}
 	}
 	return true

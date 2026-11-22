@@ -41,7 +41,7 @@ Renderer :: struct {
 	warnings: bit_set[Render_Warning],
 }
 
-Render_Warning :: enum { Device_Lost, Instance_Overflow, Atlas_Full, Unknown_Image }
+Render_Warning :: enum { Device_Lost, Instance_Overflow, Atlas_Full, Unknown_Image, Frame_Skipped }
 
 GPU_RECOVERY_RETRY_MS :: 1000
 
