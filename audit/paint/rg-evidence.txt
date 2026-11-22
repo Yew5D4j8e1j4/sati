@@ -1,0 +1,1191 @@
+
+[PAINT STREAM]
+$ rg --sort path -n -g '*.odin' '\b(Paint_Source|Paint_Source_Kind|Paint_Source_Command|Paint_Frame|paint_source_add|paint_source_scope|paint_build|paint_add|ui_paint_build|ui_paint_box|ui_paint_box_shadows|PAINT_COMMAND_CAPACITY|SATI_PAINT_COMMAND_CAPACITY|source|command_count|Clip_Start|Clip_End|Overlay_Start|Overlay_End|paint_clip_rect)\b' .
+./sati/app.odin:391:		frame := new(Paint_Frame, mem.arena_allocator(&state.scratch))
+./sati/app.odin:399:		if !ui_paint_build(state, &commands, frame, viewport, scene.clips[:scene.clip_count]) {
+./sati/fonts.odin:56:	source: Bounds,
+./sati/fonts.odin:139:			source = {f32(copy.src.x), f32(copy.src.y), f32(copy.src.w), f32(copy.src.h)},
+./sati/fonts.odin:167:	source := cast([^]u8)surface.pixels
+./sati/fonts.odin:170:			pixel := (cast([^]u32)source[y * int(surface.pitch):])[x]
+./sati/fonts.odin:185:			"Sati: load_font needs exactly one source",
+./sati/images.odin:41:	source := SDL_IMG.Load(path)
+./sati/images.odin:42:	if source == nil {
+./sati/images.odin:46:	defer SDL.DestroySurface(source)
+./sati/images.odin:47:	surface := SDL.ConvertSurface(source, .RGBA32)
+./sati/images.odin:61:	source := string(path)
+./sati/images.odin:64:		if entry.path_size_bytes > 0 && string(entry.path[:entry.path_size_bytes]) == source {
+./sati/images.odin:68:	if images.entry_count == IMAGE_CAPACITY || len(source) >= IMAGE_PATH_CAPACITY_BYTES { return nil }
+./sati/images.odin:70:	mem.copy(&entry.path[0], raw_data(source), len(source))
+./sati/images.odin:71:	entry.path_size_bytes = len(source)
+./sati/paint.odin:7:PAINT_COMMAND_CAPACITY :: #config(SATI_PAINT_COMMAND_CAPACITY, 4096)
+./sati/paint.odin:8:#assert(PAINT_COMMAND_CAPACITY > 0)
+./sati/paint.odin:75:Paint_Frame :: struct {
+./sati/paint.odin:76:    commands: [PAINT_COMMAND_CAPACITY]Paint_Command,
+./sati/paint.odin:77:    command_count: u32,
+./sati/paint.odin:85:paint_clip_rect :: proc(box: Bounds, axes: Clip_Axes,
+./sati/paint.odin:100:paint_add :: proc(frame: ^Paint_Frame, command: Paint_Command) -> bool {
+./sati/paint.odin:101:    if frame.command_count >= PAINT_COMMAND_CAPACITY {
+./sati/paint.odin:104:    frame.commands[frame.command_count] = command
+./sati/paint.odin:105:    frame.command_count += 1
+./sati/paint.odin:109:Paint_Source_Kind :: enum { Shape, Clip_Start, Clip_End, Overlay_Start, Overlay_End }
+./sati/paint.odin:111:Paint_Source_Command :: struct {
+./sati/paint.odin:112:	kind: Paint_Source_Kind,
+./sati/paint.odin:119:Paint_Source :: struct {
+./sati/paint.odin:120:	commands: [PAINT_COMMAND_CAPACITY]Paint_Source_Command,
+./sati/paint.odin:121:	command_count: u32,
+./sati/paint.odin:124:paint_source_add :: proc(source: ^Paint_Source, command: Paint_Command) -> bool {
+./sati/paint.odin:125:	if source.command_count == PAINT_COMMAND_CAPACITY { return false }
+./sati/paint.odin:126:	source.commands[source.command_count] = {kind = .Shape, command = command}
+./sati/paint.odin:127:	source.command_count += 1
+./sati/paint.odin:131:paint_source_scope :: proc(source: ^Paint_Source, command: Paint_Source_Command) -> bool {
+./sati/paint.odin:132:	if source.command_count == PAINT_COMMAND_CAPACITY { return false }
+./sati/paint.odin:133:	source.commands[source.command_count] = command
+./sati/paint.odin:134:	source.command_count += 1
+./sati/paint.odin:164:paint_build :: proc(source: ^Paint_Source, frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
+./sati/paint.odin:165:	assert(source != nil && frame != nil)
+./sati/paint.odin:166:	frame.command_count = 0
+./sati/paint.odin:171:	for command_index: u32 = 0; command_index < source.command_count; command_index += 1 {
+./sati/paint.odin:172:		item := &source.commands[command_index]
+./sati/paint.odin:179:			if !paint_add(frame, command) { frame.command_count = 0; return false }
+./sati/paint.odin:180:		case .Clip_Start:
+./sati/paint.odin:182:				frame.command_count = 0; return false
+./sati/paint.odin:184:			next := paint_clip_rect(item.command.bounds, item.axes, viewport)
+./sati/paint.odin:194:		case .Clip_End:
+./sati/paint.odin:195:			if clips.depth == 0 { frame.command_count = 0; return false }
+./sati/paint.odin:198:		case .Overlay_Start:
+./sati/paint.odin:199:			if overlays.depth == PAINT_OVERLAY_DEPTH_MAX { frame.command_count = 0; return false }
+./sati/paint.odin:210:		case .Overlay_End:
+./sati/paint.odin:211:			if overlays.depth == 0 { frame.command_count = 0; return false }
+./sati/paint.odin:217:		frame.command_count = 0
+./sati/paint.odin:257:ui_paint_box_shadows :: proc(frame: ^Paint_Source, style: ^Box_Style,
+./sati/paint.odin:262:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/paint.odin:273:ui_paint_box :: proc(frame: ^Paint_Source, command: CLAY.RenderCommand) -> bool {
+./sati/paint.odin:282:    if !ui_paint_box_shadows(frame, style, box, radius, false) {
+./sati/paint.odin:286:        if !paint_source_add(frame, ui_paint_command(box, radius, Paint_Gradient{
+./sati/paint.odin:292:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/paint.odin:295:    if !ui_paint_box_shadows(frame, style, box, radius, true) {
+./sati/paint.odin:301:        if !paint_source_add(frame, ui_paint_command(box, radius,
+./sati/paint.odin:315:ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
+./sati/paint.odin:316:	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
+./sati/paint.odin:317:	source := new(Paint_Source, mem.arena_allocator(&ui.scratch))
+./sati/paint.odin:318:	if source == nil { return false }
+./sati/paint.odin:326:			ok = paint_source_add(source, ui_paint_command(command.boundingBox, data.cornerRadius,
+./sati/paint.odin:330:			ok = paint_source_add(source, ui_paint_command(command.boundingBox, data.cornerRadius,
+./sati/paint.odin:342:			ok = paint_source_add(source, ui_paint_command(command.boundingBox, {},
+./sati/paint.odin:353:				ok = paint_source_add(source, ui_paint_command(command.boundingBox, data.cornerRadius,
+./sati/paint.odin:359:			ok = ui_paint_box(source, command)
+./sati/paint.odin:367:			ok = paint_source_scope(source, {
+./sati/paint.odin:368:				kind = .Clip_Start, command = {bounds = command.boundingBox},
+./sati/paint.odin:372:			ok = paint_source_scope(source, {kind = .Clip_End})
+./sati/paint.odin:374:			ok = paint_source_scope(source, {
+./sati/paint.odin:375:				kind = .Overlay_Start, color = paint_color(command.renderData.overlayColor.color),
+./sati/paint.odin:378:			ok = paint_source_scope(source, {kind = .Overlay_End})
+./sati/paint.odin:382:	return paint_build(source, frame, viewport, geometry)
+./sati/renderer_frame.odin:12:	paint_frame: ^Paint_Frame,
+./sati/renderer_image.odin:113:	source: [^]u8,
+./sati/renderer_image.odin:118:	assert(source != nil, "gpu_downsample_level: source must not be nil")
+./sati/renderer_image.odin:120:	assert(source_width > 0, "gpu_downsample_level: source width must be positive")
+./sati/renderer_image.odin:121:	assert(source_height > 0, "gpu_downsample_level: source height must be positive")
+./sati/renderer_image.odin:133:				source[(y * 2 * source_width + x * 2) * IMAGE_BYTES_PER_PIXEL:],
+./sati/renderer_image.odin:134:				source[(y * 2 * source_width + column_right) * IMAGE_BYTES_PER_PIXEL:],
+./sati/renderer_image.odin:135:				source[(row_below * source_width + x * 2) * IMAGE_BYTES_PER_PIXEL:],
+./sati/renderer_image.odin:136:				source[(row_below * source_width + column_right) * IMAGE_BYTES_PER_PIXEL:],
+./sati/renderer_quad.odin:74:gpu_prepare_clips :: proc(renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32) {
+./sati/renderer_quad.odin:80:        rect := paint_clip_rect(clip.bounds, clip.axes, {
+./sati/renderer_quad.odin:97:    renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32, fonts: ^Fonts = nil,
+./sati/renderer_quad.odin:100:    assert(frame.command_count <= PAINT_COMMAND_CAPACITY)
+./sati/renderer_quad.odin:104:    for command_index: u32 = 0; command_index < frame.command_count; command_index += 1 {
+./sati/renderer_text.odin:80:		source := placed.source
+./sati/renderer_text.odin:87:				(f32(glyph.x) + source.x) / ATLAS_PAGE_SIZE_PX,
+./sati/renderer_text.odin:88:				(f32(glyph.y) + source.y) / ATLAS_PAGE_SIZE_PX,
+./sati/renderer_text.odin:89:				(f32(glyph.x) + source.x + source.width) / ATLAS_PAGE_SIZE_PX,
+./sati/renderer_text.odin:90:				(f32(glyph.y) + source.y + source.height) / ATLAS_PAGE_SIZE_PX,
+
+[COLORS]
+$ rg --sort path -n -g '*.odin' '\b(Paint_Color|Paint_Gradient|Paint_Shadow|Paint_Width|Paint_Rect|paint_color|paint_overlay_color|srgb_to_linear_f32|color_to_fcolor|fcolor_to_linear|PAINT_OVERLAY_NONE|overlay)\b|\.r|\.g|\.b|\.a' .
+./clay/clay.odin:8:	foreign import Clay "linux/clay.a"
+./clay/clay.odin:10:	when ODIN_ARCH == .arm64 {
+./clay/clay.odin:11:		foreign import Clay "macos-arm64/clay.a"
+./clay/clay.odin:13:		foreign import Clay "macos/clay.a"
+./clay/clay.odin:20:	isStaticallyAllocated: c.bool,
+./sati/app.odin:71:	allocator := options.allocator
+./sati/app.odin:73:		allocator = context.allocator
+./sati/app.odin:75:	memory, allocation_error := mem.alloc_bytes(
+./sati/app.odin:88:	state.allocator = allocator
+./sati/app.odin:94:	state.renderer.allocator = allocator
+./sati/app.odin:104:	scratch_memory, scratch_error := mem.alloc_bytes(
+./sati/app.odin:113:	mem.arena_init(&state.scratch, scratch_memory)
+./sati/app.odin:118:		if !gpu_init(&state.renderer, state.platform_window) {
+./sati/app.odin:215:	memory, error := mem.alloc_bytes(
+./sati/app.odin:216:		int(CLAY.MinMemorySize()), alignment = 16, allocator = state.allocator,
+./sati/app.odin:246:	gpu_shutdown(&state.renderer)
+./sati/app.odin:251:	allocator := state.allocator
+./sati/app.odin:302:log_note :: proc(values: ..any) {
+./sati/app.odin:353:	free_all(mem.arena_allocator(&state.scratch))
+./sati/app.odin:391:		frame := new(Paint_Frame, mem.arena_allocator(&state.scratch))
+./sati/app.odin:402:		if gpu_prepare(&state.renderer) {
+./sati/app.odin:403:			images_sync(&state.images, &state.renderer)
+./sati/app.odin:412:			gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
+./sati/fonts.odin:85:	pixel_size := max(u16(math.round(f32(size) * density)), 1)
+./sati/fonts.odin:126:		if copy.glyph_font != entry.font {
+./sati/fonts.odin:129:				if candidate.font == copy.glyph_font {
+./sati/fonts.odin:138:			key = {glyph_handle, copy.glyph_index, pixel_size},
+./sati/fonts.odin:148:	run.glyphs = glyphs[:glyph_count]
+./sati/images.odin:102:	if !gpu_available(&state.renderer) { return nil }
+./sati/images.odin:104:	if !image_upload(entry, &state.renderer) { return nil }
+./sati/images.odin:113:	gpu_forget_image(&state.renderer, handle)
+./sati/input.odin:74:		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP: window_id = event.button.windowID
+./sati/input.odin:94:			repeat = event.key.repeat,
+./sati/input.odin:102:		assert(event.button.button != 0)
+./sati/input.odin:105:		state.interaction.input.pointer.position = {event.button.x, event.button.y}
+./sati/input.odin:106:		if event.button.button == SDL.BUTTON_LEFT {
+./sati/input.odin:112:			button = event.button.button,
+./sati/input.odin:113:			click_count = event.button.clicks,
+./sati/input.odin:353:	if event.button != SDL.BUTTON_LEFT {
+./sati/input.odin:379:	if event.button != SDL.BUTTON_LEFT {
+./sati/layout.odin:63:	box := clip.bounds
+./sati/layout.odin:65:	if clip.axes.horizontal && (x < 0 || x >= box.width) { return false }
+./sati/layout.odin:66:	if clip.axes.vertical && (y < 0 || y >= box.height) { return false }
+./sati/layout.odin:67:	if !clip.axes.horizontal || !clip.axes.vertical { return true }
+./sati/layout.odin:69:	radius := bottom ? clip.radii[3] : clip.radii[0]
+./sati/layout.odin:70:	if right { radius = bottom ? clip.radii[2] : clip.radii[1] }
+./sati/layout.odin:118:			bounds = data.found ? data.boundingBox : Bounds{},
+./sati/layout.odin:119:			radii = paint_radii(clip.radius), parent_index = clip.parent_index,
+./sati/layout.odin:120:			axes = clip.axes,
+./sati/paint.odin:15:Paint_Color :: struct {
+./sati/paint.odin:19:Paint_Gradient :: struct {
+./sati/paint.odin:20:    start, end: Paint_Color,
+./sati/paint.odin:24:Paint_Shadow :: struct {
+./sati/paint.odin:25:    color: Paint_Color,
+./sati/paint.odin:31:Paint_Width :: struct {
+./sati/paint.odin:35:Paint_Rect :: struct {
+./sati/paint.odin:36:    fill: Paint_Color,
+./sati/paint.odin:37:    border_color: Paint_Color,
+./sati/paint.odin:38:    border_width: Paint_Width,
+./sati/paint.odin:43:    color: Paint_Color,
+./sati/paint.odin:53:    width: Paint_Width,
+./sati/paint.odin:54:    color: Paint_Color,
+./sati/paint.odin:58:    Paint_Rect,
+./sati/paint.odin:61:    Paint_Gradient,
+./sati/paint.odin:62:    Paint_Shadow,
+./sati/paint.odin:71:    overlay: [4]f32,
+./sati/paint.odin:82:PAINT_OVERLAY_NONE :: [4]f32{0, 0, 0, 1}
+./sati/paint.odin:92:        rect.left, rect.right = viewport.left, viewport.right
+./sati/paint.odin:95:        rect.top, rect.bottom = viewport.top, viewport.bottom
+./sati/paint.odin:116:	color: Paint_Color,
+./sati/paint.odin:150:srgb_to_linear_f32 :: proc(encoded: f32) -> f32 {
+./sati/paint.odin:155:paint_overlay_color :: proc(color: Paint_Color) -> [4]f32 {
+./sati/paint.odin:157:        srgb_to_linear_f32(clamp(color.r, 0, 255) / 255),
+./sati/paint.odin:158:        srgb_to_linear_f32(clamp(color.g, 0, 255) / 255),
+./sati/paint.odin:159:        srgb_to_linear_f32(clamp(color.b, 0, 255) / 255),
+./sati/paint.odin:160:        clamp(color.a / 255, 0, 1),
+./sati/paint.odin:170:	overlays := Paint_Overlay_Stack{value = PAINT_OVERLAY_NONE}
+./sati/paint.odin:176:			command.clip = clips.depth > 0 ? clips.rects[clips.depth - 1] : viewport
+./sati/paint.odin:177:			command.rounded_clip_index = clips.rounded_index
+./sati/paint.odin:178:			command.overlay = overlays.value
+./sati/paint.odin:184:			next := paint_clip_rect(item.command.bounds, item.axes, viewport)
+./sati/paint.odin:186:				outer := clips.rects[clips.depth - 1]
+./sati/paint.odin:188:				        min(next.right, outer.right), min(next.bottom, outer.bottom)}
+./sati/paint.odin:190:			clips.rects[clips.depth] = next
+./sati/paint.odin:191:			clips.saved_rounded_indices[clips.depth] = clips.rounded_index
+./sati/paint.odin:192:			if item.clip_index != 0 { clips.rounded_index = item.clip_index }
+./sati/paint.odin:197:			clips.rounded_index = clips.saved_rounded_indices[clips.depth]
+./sati/paint.odin:202:			tint := paint_overlay_color(item.color)
+./sati/paint.odin:241:paint_color :: proc(color: CLAY.Color) -> Paint_Color {
+./sati/paint.odin:242:    return {color.r, color.g, color.b, color.a}
+./sati/paint.odin:246:    return {radius.topLeft, radius.topRight, radius.bottomRight, radius.bottomLeft}
+./sati/paint.odin:263:            Paint_Shadow{
+./sati/paint.odin:264:                color = paint_color(shadow.color), offset = shadow.offset,
+./sati/paint.odin:265:                blur = shadow.blur, spread = shadow.spread, inset = shadow.inset,
+./sati/paint.odin:274:    style := cast(^Box_Style)command.renderData.custom.customData
+./sati/paint.odin:280:    box := command.boundingBox
+./sati/paint.odin:281:    radius := command.renderData.custom.cornerRadius
+./sati/paint.odin:285:    if style.gradient.kind == .Linear {
+./sati/paint.odin:286:        if !paint_source_add(frame, ui_paint_command(box, radius, Paint_Gradient{
+./sati/paint.odin:287:                start = paint_color(style.gradient.start),
+./sati/paint.odin:288:                end = paint_color(style.gradient.end),
+./sati/paint.odin:289:                angle_degrees = style.gradient.angle_degrees,
+./sati/paint.odin:291:    } else if style.fill.a > 0 && box.width > 0 && box.height > 0 {
+./sati/paint.odin:293:            Paint_Rect{fill = paint_color(style.fill)})) { return false }
+./sati/paint.odin:298:    for border_index in 0 ..< style.borders.count {
+./sati/paint.odin:299:        ring := style.borders.items[border_index]
+./sati/paint.odin:305:                    width.left, width.top, width.right, width.bottom,
+./sati/paint.odin:307:                color = paint_color(ring.color),
+./sati/paint.odin:317:	source := new(Paint_Source, mem.arena_allocator(&ui.scratch))
+./sati/paint.odin:325:			data := command.renderData.rectangle
+./sati/paint.odin:326:			ok = paint_source_add(source, ui_paint_command(command.boundingBox, data.cornerRadius,
+./sati/paint.odin:327:				Paint_Rect{fill = paint_color(data.backgroundColor)}))
+./sati/paint.odin:329:			data := command.renderData.border
+./sati/paint.odin:330:			ok = paint_source_add(source, ui_paint_command(command.boundingBox, data.cornerRadius,
+./sati/paint.odin:331:				Paint_Rect{
+./sati/paint.odin:332:					border_color = paint_color(data.color),
+./sati/paint.odin:334:					                f32(data.width.right), f32(data.width.bottom)},
+./sati/paint.odin:337:			data := command.renderData.text
+./sati/paint.odin:340:				f32(data.letterSpacing), value, mem.arena_allocator(&ui.scratch))
+./sati/paint.odin:342:			ok = paint_source_add(source, ui_paint_command(command.boundingBox, {},
+./sati/paint.odin:343:				Paint_Text{run = run, color = paint_color(data.textColor)}))
+./sati/paint.odin:345:			data := command.renderData.image
+./sati/paint.odin:351:					uv = cover_image_uv(image_reference, width, height, command.boundingBox)
+./sati/paint.odin:353:				ok = paint_source_add(source, ui_paint_command(command.boundingBox, data.cornerRadius,
+./sati/paint.odin:365:			axes := Clip_Axes{command.renderData.clip.horizontal, command.renderData.clip.vertical}
+./sati/paint.odin:368:				kind = .Clip_Start, command = {bounds = command.boundingBox},
+./sati/paint.odin:375:				kind = .Overlay_Start, color = paint_color(command.renderData.overlayColor.color),
+./sati/renderer_frame.odin:19:	if renderer.gpu.device_lost {
+./sati/renderer_frame.odin:20:		if SDL.GetTicks() < renderer.gpu_recovery_not_before_ms {
+./sati/renderer_frame.odin:25:			renderer.gpu_recovery_not_before_ms = SDL.GetTicks() + GPU_RECOVERY_RETRY_MS
+./sati/renderer_frame.odin:35:	assert(renderer.gpu.device != nil, "gpu_render: gpu_init must succeed first")
+./sati/renderer_frame.odin:37:	renderer.atlas.frame_index += 1
+./sati/renderer_frame.odin:39:	command_buffer := SDL.AcquireGPUCommandBuffer(renderer.gpu.device)
+./sati/renderer_frame.odin:52:		renderer.gpu.window,
+./sati/renderer_frame.odin:59:		if .MINIMIZED in SDL.GetWindowFlags(renderer.gpu.window) {
+./sati/renderer_frame.odin:74:	renderer.gpu.batch_count = 0
+./sati/renderer_frame.odin:122:		SDL.PushGPUFragmentUniformData(command_buffer, 0, &renderer.gpu_clips, u32(size_of(renderer.gpu_clips)))
+./sati/renderer_frame.odin:142:		mapped := SDL.MapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.transfer_buffer, true)
+./sati/renderer_frame.odin:144:		mem.copy(mapped, raw_data(renderer.gpu.instances[:]), int(upload_size_bytes))
+./sati/renderer_frame.odin:145:		SDL.UnmapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.transfer_buffer)
+./sati/renderer_frame.odin:149:			{transfer_buffer = renderer.gpu.transfer_buffer, offset = 0},
+./sati/renderer_frame.odin:150:			{buffer = renderer.gpu.vertex_buffer, offset = 0, size = upload_size_bytes},
+./sati/renderer_frame.odin:163:	assert(renderer.gpu.offscreen_texture != nil, "gpu_draw_scene: no offscreen target")
+./sati/renderer_frame.odin:165:		texture     = renderer.gpu.offscreen_texture,
+./sati/renderer_frame.odin:166:		clear_color = fcolor_to_linear(clear_color),
+./sati/renderer_frame.odin:176:		SDL.BindGPUGraphicsPipeline(render_pass, renderer.gpu.quad_pipeline)
+./sati/renderer_frame.odin:177:		for batch_index in 0 ..< renderer.gpu.batch_count {
+./sati/renderer_frame.odin:178:			gpu_draw_batch(renderer, render_pass, &renderer.gpu.batches[batch_index])
+./sati/renderer_frame.odin:189:	assert(renderer.gpu.offscreen_texture != nil, "gpu_present_scene: no offscreen texture")
+./sati/renderer_frame.odin:200:	SDL.BindGPUGraphicsPipeline(render_pass, renderer.gpu.present_pipeline)
+./sati/renderer_frame.odin:202:		texture = renderer.gpu.offscreen_texture,
+./sati/renderer_frame.odin:203:		sampler = renderer.gpu.present_sampler,
+./sati/renderer_frame.odin:213:	if renderer.gpu.offscreen_texture != nil && renderer.gpu.offscreen_width_px == width_px &&
+./sati/renderer_frame.odin:214:	   renderer.gpu.offscreen_height_px == height_px {
+./sati/renderer_frame.odin:218:	if renderer.gpu.offscreen_texture != nil {
+./sati/renderer_frame.odin:219:		SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.gpu.offscreen_texture)
+./sati/renderer_frame.odin:220:		renderer.gpu.offscreen_texture = nil
+./sati/renderer_frame.odin:222:	renderer.gpu.offscreen_width_px = 0
+./sati/renderer_frame.odin:223:	renderer.gpu.offscreen_height_px = 0
+./sati/renderer_frame.odin:225:	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
+./sati/renderer_frame.odin:243:	renderer.gpu.offscreen_texture = texture
+./sati/renderer_frame.odin:244:	renderer.gpu.offscreen_width_px = width_px
+./sati/renderer_frame.odin:245:	renderer.gpu.offscreen_height_px = height_px
+./sati/renderer_frame.odin:256:		buffer = renderer.gpu.vertex_buffer,
+./sati/renderer_frame.odin:264:			texture = renderer.gpu.fallback_texture,
+./sati/renderer_frame.odin:265:			sampler = renderer.atlas.sampler,
+./sati/renderer_gpu.odin:69:	renderer.gpu.device = SDL.CreateGPUDeviceWithProperties(device_properties)
+./sati/renderer_gpu.odin:70:	if renderer.gpu.device == nil {
+./sati/renderer_gpu.odin:79:	if !SDL.ClaimWindowForGPUDevice(renderer.gpu.device, window) {
+./sati/renderer_gpu.odin:85:		SDL.DestroyGPUDevice(renderer.gpu.device)
+./sati/renderer_gpu.odin:86:		renderer.gpu.device = nil
+./sati/renderer_gpu.odin:94:	renderer.gpu.window = window
+./sati/renderer_gpu.odin:102:	renderer.gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(renderer.gpu.device, window)
+./sati/renderer_gpu.odin:103:	renderer.gpu.device_lost = false
+./sati/renderer_gpu.odin:112:		"SDL_GPU:", SDL.GetGPUDeviceDriver(renderer.gpu.device),
+./sati/renderer_gpu.odin:114:			SDL.GetGPUDeviceProperties(renderer.gpu.device), SDL.PROP_GPU_DEVICE_NAME_STRING, "unknown",
+./sati/renderer_gpu.odin:116:		"| swapchain:", renderer.gpu.swapchain_format,
+./sati/renderer_gpu.odin:123:	assert(renderer.gpu.device_lost, "gpu_recover_device: called without a lost device")
+./sati/renderer_gpu.odin:124:	window := renderer.gpu.window
+./sati/renderer_gpu.odin:126:	renderer.gpu.window = window
+./sati/renderer_gpu.odin:128:	renderer.gpu.device_lost = true
+./sati/renderer_gpu.odin:133:	renderer.gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(renderer.gpu.device, window)
+./sati/renderer_gpu.odin:137:		renderer.gpu.device_lost = true
+./sati/renderer_gpu.odin:142:		if renderer.atlas.pages[page_index].used_height_px > 0 {
+./sati/renderer_gpu.odin:143:			renderer.atlas.pages[page_index].dirty = true
+./sati/renderer_gpu.odin:147:	renderer.gpu.device_lost = false
+./sati/renderer_gpu.odin:153:	if renderer.gpu.device == nil {
+./sati/renderer_gpu.odin:158:		if !SDL.WaitForGPUIdle(renderer.gpu.device) {
+./sati/renderer_gpu.odin:167:	if renderer.gpu.vertex_buffer != nil {
+./sati/renderer_gpu.odin:168:		SDL.ReleaseGPUBuffer(renderer.gpu.device, renderer.gpu.vertex_buffer)
+./sati/renderer_gpu.odin:170:	if renderer.gpu.transfer_buffer != nil {
+./sati/renderer_gpu.odin:171:		SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, renderer.gpu.transfer_buffer)
+./sati/renderer_gpu.odin:174:		if renderer.atlas.pages[page_index].texture != nil {
+./sati/renderer_gpu.odin:175:			SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.atlas.pages[page_index].texture)
+./sati/renderer_gpu.odin:178:	if renderer.atlas.sampler != nil {
+./sati/renderer_gpu.odin:179:		SDL.ReleaseGPUSampler(renderer.gpu.device, renderer.atlas.sampler)
+./sati/renderer_gpu.odin:181:	if renderer.atlas.transfer_buffer != nil {
+./sati/renderer_gpu.odin:182:		SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, renderer.atlas.transfer_buffer)
+./sati/renderer_gpu.odin:186:			SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.image_pool[image_index].texture)
+./sati/renderer_gpu.odin:190:	if renderer.gpu.image_sampler != nil {
+./sati/renderer_gpu.odin:191:		SDL.ReleaseGPUSampler(renderer.gpu.device, renderer.gpu.image_sampler)
+./sati/renderer_gpu.odin:193:	if renderer.gpu.fallback_texture != nil {
+./sati/renderer_gpu.odin:194:		SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.gpu.fallback_texture)
+./sati/renderer_gpu.odin:196:	if renderer.gpu.present_sampler != nil {
+./sati/renderer_gpu.odin:197:		SDL.ReleaseGPUSampler(renderer.gpu.device, renderer.gpu.present_sampler)
+./sati/renderer_gpu.odin:199:	if renderer.gpu.offscreen_texture != nil {
+./sati/renderer_gpu.odin:200:		SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.gpu.offscreen_texture)
+./sati/renderer_gpu.odin:202:	if renderer.gpu.quad_pipeline != nil {
+./sati/renderer_gpu.odin:203:		SDL.ReleaseGPUGraphicsPipeline(renderer.gpu.device, renderer.gpu.quad_pipeline)
+./sati/renderer_gpu.odin:205:	if renderer.gpu.present_pipeline != nil {
+./sati/renderer_gpu.odin:206:		SDL.ReleaseGPUGraphicsPipeline(renderer.gpu.device, renderer.gpu.present_pipeline)
+./sati/renderer_gpu.odin:208:	if renderer.gpu.window != nil {
+./sati/renderer_gpu.odin:209:		SDL.ReleaseWindowFromGPUDevice(renderer.gpu.device, renderer.gpu.window)
+./sati/renderer_gpu.odin:211:	SDL.DestroyGPUDevice(renderer.gpu.device)
+./sati/renderer_gpu.odin:213:	window := renderer.gpu.window
+./sati/renderer_gpu.odin:214:	renderer.gpu = {}
+./sati/renderer_gpu.odin:215:	renderer.gpu.window = window
+./sati/renderer_gpu.odin:217:	renderer.atlas.sampler = nil
+./sati/renderer_gpu.odin:218:	renderer.atlas.transfer_buffer = nil
+./sati/renderer_gpu.odin:220:		renderer.atlas.pages[page_index].texture = nil
+./sati/renderer_gpu.odin:227:		if len(renderer.atlas.pages[page_index].pixels) > 0 {
+./sati/renderer_gpu.odin:228:			_ = mem.free_bytes(renderer.atlas.pages[page_index].pixels, renderer.allocator)
+./sati/renderer_gpu.odin:231:	renderer.gpu = {}
+./sati/renderer_gpu.odin:232:	renderer.atlas = {}
+./sati/renderer_gpu.odin:238:	renderer.gpu.device_lost = true
+./sati/renderer_gpu.odin:248:	return renderer.gpu.device != nil && !renderer.gpu.device_lost
+./sati/renderer_gpu.odin:252:	if !renderer.gpu.device_lost { return renderer.gpu.device != nil }
+./sati/renderer_gpu.odin:253:	if SDL.GetTicks() < renderer.gpu_recovery_not_before_ms { return false }
+./sati/renderer_gpu.odin:255:		renderer.gpu_recovery_not_before_ms = SDL.GetTicks() + GPU_RECOVERY_RETRY_MS
+./sati/renderer_image.odin:25:		linear := srgb_to_linear_f32(f32(code) / 255.0)
+./sati/renderer_image.odin:26:		renderer.srgb_byte_to_linear[code] = u16(math.round(linear * LINEAR_FRACTION_MAX))
+./sati/renderer_image.odin:37:		renderer.linear_to_srgb_byte[fraction] = u8(clamp(math.round(encoded * 255.0), 0, 255))
+./sati/renderer_image.odin:53:	renderer.gpu.image_sampler = SDL.CreateGPUSampler(renderer.gpu.device, {
+./sati/renderer_image.odin:65:	if renderer.gpu.image_sampler == nil {
+./sati/renderer_image.odin:89:	if image.row_pitch_bytes < row_size_bytes { return false }
+./sati/renderer_image.odin:91:		mem.copy(destination[row_index * row_size_bytes:], image.pixels[row_index * image.row_pitch_bytes:], row_size_bytes)
+./sati/renderer_image.odin:176:	transfer_buffer := SDL.CreateGPUTransferBuffer(renderer.gpu.device, {usage = .UPLOAD, size = upload_size_bytes})
+./sati/renderer_image.odin:185:	defer SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, transfer_buffer)
+./sati/renderer_image.odin:187:	mapped := SDL.MapGPUTransferBuffer(renderer.gpu.device, transfer_buffer, true)
+./sati/renderer_image.odin:198:		SDL.UnmapGPUTransferBuffer(renderer.gpu.device, transfer_buffer)
+./sati/renderer_image.odin:220:	SDL.UnmapGPUTransferBuffer(renderer.gpu.device, transfer_buffer)
+./sati/renderer_image.odin:236:	command_buffer := SDL.AcquireGPUCommandBuffer(renderer.gpu.device)
+./sati/renderer_image.odin:304:        renderer.gpu.instance_overflow = true
+./sati/renderer_image.odin:309:        renderer.gpu.instance_overflow = true
+./sati/renderer_image.odin:313:    slot := gpu_sampler_slot(renderer, entry.texture, renderer.gpu.image_sampler, u32(instance_count^))
+./sati/renderer_image.odin:315:        bounds = device_pixel_rect(command.bounds, scale),
+./sati/renderer_image.odin:316:        radii = quad_radii(command.radii, scale),
+./sati/renderer_image.odin:318:        rounded_clip_index = command.rounded_clip_index,
+./sati/renderer_image.odin:319:        kind = KIND_IMAGE, texture_slot = u32(slot), overlay = command.overlay,
+./sati/renderer_image.odin:343:	if entry.texture != nil && renderer.gpu.device != nil {
+./sati/renderer_image.odin:344:		SDL.ReleaseGPUTexture(renderer.gpu.device, entry.texture)
+./sati/renderer_image.odin:359:	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
+./sati/renderer_image.odin:366:		SDL.ReleaseGPUTexture(renderer.gpu.device, texture)
+./sati/renderer_image.odin:369:	if entry.texture != nil { SDL.ReleaseGPUTexture(renderer.gpu.device, entry.texture) }
+./sati/renderer_pipeline.odin:22:	vertex_shader := SDL.CreateGPUShader(renderer.gpu.device, {
+./sati/renderer_pipeline.odin:38:	defer SDL.ReleaseGPUShader(renderer.gpu.device, vertex_shader)
+./sati/renderer_pipeline.odin:40:	fragment_shader := SDL.CreateGPUShader(renderer.gpu.device, {
+./sati/renderer_pipeline.odin:57:	defer SDL.ReleaseGPUShader(renderer.gpu.device, fragment_shader)
+./sati/renderer_pipeline.odin:75:		gpu_instance_attribute(9, .FLOAT4, offset_of(Quad_Instance, overlay)),
+./sati/renderer_pipeline.odin:95:	renderer.gpu.quad_pipeline = SDL.CreateGPUGraphicsPipeline(renderer.gpu.device, {
+./sati/renderer_pipeline.odin:118:	if renderer.gpu.quad_pipeline == nil {
+./sati/renderer_pipeline.odin:130:	vertex_shader := SDL.CreateGPUShader(renderer.gpu.device, {
+./sati/renderer_pipeline.odin:145:	defer SDL.ReleaseGPUShader(renderer.gpu.device, vertex_shader)
+./sati/renderer_pipeline.odin:147:	fragment_shader := SDL.CreateGPUShader(renderer.gpu.device, {
+./sati/renderer_pipeline.odin:163:	defer SDL.ReleaseGPUShader(renderer.gpu.device, fragment_shader)
+./sati/renderer_pipeline.odin:165:	renderer.gpu.present_sampler = SDL.CreateGPUSampler(renderer.gpu.device, {
+./sati/renderer_pipeline.odin:176:	if renderer.gpu.present_sampler == nil {
+./sati/renderer_pipeline.odin:186:		format      = renderer.gpu.swapchain_format,
+./sati/renderer_pipeline.odin:190:	renderer.gpu.present_pipeline = SDL.CreateGPUGraphicsPipeline(renderer.gpu.device, {
+./sati/renderer_pipeline.odin:206:	if renderer.gpu.present_pipeline == nil {
+./sati/renderer_pipeline.odin:231:	renderer.gpu.vertex_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {
+./sati/renderer_pipeline.odin:235:	if renderer.gpu.vertex_buffer == nil {
+./sati/renderer_pipeline.odin:244:	renderer.gpu.transfer_buffer = SDL.CreateGPUTransferBuffer(renderer.gpu.device, {
+./sati/renderer_pipeline.odin:248:	if renderer.gpu.transfer_buffer == nil {
+./sati/renderer_quad.odin:27:	overlay      : [4]f32,     
+./sati/renderer_quad.odin:56:#assert(offset_of(Quad_Instance, overlay) == 120)
+./sati/renderer_quad.odin:76:    renderer.gpu_clips[0] = {}
+./sati/renderer_quad.odin:80:        rect := paint_clip_rect(clip.bounds, clip.axes, {
+./sati/renderer_quad.odin:82:            viewport.right / scale, viewport.bottom / scale,
+./sati/renderer_quad.odin:84:        left := max(viewport.left, math.round(rect.left * scale))
+./sati/renderer_quad.odin:85:        top := max(viewport.top, math.round(rect.top * scale))
+./sati/renderer_quad.odin:86:        right := min(viewport.right, math.round(rect.right * scale))
+./sati/renderer_quad.odin:87:        bottom := min(viewport.bottom, math.round(rect.bottom * scale))
+./sati/renderer_quad.odin:88:        renderer.gpu_clips[clip_index] = {
+./sati/renderer_quad.odin:90:            radii = quad_radii(clip.radii, scale),
+./sati/renderer_quad.odin:102:    renderer.gpu.instance_overflow = false
+./sati/renderer_quad.odin:106:        assert(command.rounded_clip_index < frame.clip_count)
+./sati/renderer_quad.odin:108:            max(viewport.left, math.round(command.clip.left * scale)),
+./sati/renderer_quad.odin:109:            max(viewport.top, math.round(command.clip.top * scale)),
+./sati/renderer_quad.odin:110:            min(viewport.right, math.round(command.clip.right * scale)),
+./sati/renderer_quad.odin:111:            min(viewport.bottom, math.round(command.clip.bottom * scale)),
+./sati/renderer_quad.odin:114:        if renderer.gpu.instance_overflow {
+./sati/renderer_quad.odin:124:    element_bounds := device_pixel_rect(command.bounds, scale)
+./sati/renderer_quad.odin:128:    case Paint_Rect:
+./sati/renderer_quad.odin:130:            bounds = element_bounds, radii = quad_radii(command.radii, scale),
+./sati/renderer_quad.odin:131:            fill = color_to_fcolor(data.fill),
+./sati/renderer_quad.odin:132:            border_color = color_to_fcolor(data.border_color),
+./sati/renderer_quad.odin:134:                data.border_width.left * scale, data.border_width.top * scale,
+./sati/renderer_quad.odin:135:                data.border_width.right * scale, data.border_width.bottom * scale,
+./sati/renderer_quad.odin:137:            clip = clip, kind = KIND_RECT, overlay = command.overlay,
+./sati/renderer_quad.odin:145:    case Paint_Gradient:
+./sati/renderer_quad.odin:147:            renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+./sati/renderer_quad.odin:148:    case Paint_Shadow:
+./sati/renderer_quad.odin:151:                renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+./sati/renderer_quad.odin:154:                renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+./sati/renderer_quad.odin:158:            renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+./sati/renderer_quad.odin:163:        instance.rounded_clip_index = command.rounded_clip_index
+./sati/renderer_quad.odin:170:		renderer.gpu.instance_overflow = true
+./sati/renderer_quad.odin:174:	assert(renderer.gpu.batch_count > 0, "gpu_append_instance: no active batch")
+./sati/renderer_quad.odin:175:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+./sati/renderer_quad.odin:177:	renderer.gpu.instances[instance_count^] = instance
+./sati/renderer_quad.odin:187:	shadow: Paint_Shadow,
+./sati/renderer_quad.odin:190:	overlay: [4]f32,
+./sati/renderer_quad.odin:192:	if shadow.color.a <= 0 || element_bounds.w <= 0 || element_bounds.h <= 0 {
+./sati/renderer_quad.odin:197:	sigma  := max(shadow.blur * scale * 0.5, 0)
+./sati/renderer_quad.odin:220:		fill         = color_to_fcolor(shadow.color),
+./sati/renderer_quad.odin:227:		overlay      = overlay,
+./sati/renderer_quad.odin:236:	gradient: Paint_Gradient,
+./sati/renderer_quad.odin:239:	overlay: [4]f32,
+./sati/renderer_quad.odin:241:	angle_radians := gradient.angle_degrees * math.RAD_PER_DEG
+./sati/renderer_quad.odin:248:		fill         = color_to_fcolor(gradient.start),
+./sati/renderer_quad.odin:249:		border_color = color_to_fcolor(gradient.end),
+./sati/renderer_quad.odin:253:		overlay      = overlay,
+./sati/renderer_quad.odin:264:	overlay: [4]f32,
+./sati/renderer_quad.odin:273:	if border.color.a <= 0 || outer.w <= 0 || outer.h <= 0 {
+./sati/renderer_quad.odin:286:		border_color = color_to_fcolor(border.color),
+./sati/renderer_quad.odin:290:			border.width.right * scale,
+./sati/renderer_quad.odin:291:			border.width.bottom * scale,
+./sati/renderer_quad.odin:295:		overlay      = overlay,
+./sati/renderer_quad.odin:303:	shadow: Paint_Shadow,
+./sati/renderer_quad.odin:306:	overlay: [4]f32,
+./sati/renderer_quad.odin:308:	if shadow.color.a <= 0 || element_bounds.w <= 0 || element_bounds.h <= 0 {
+./sati/renderer_quad.odin:313:	sigma  := max(shadow.blur * scale * 0.5, 0)
+./sati/renderer_quad.odin:324:			fill = color_to_fcolor(shadow.color),
+./sati/renderer_quad.odin:327:			overlay = overlay,
+./sati/renderer_quad.odin:340:		fill         = color_to_fcolor(shadow.color),
+./sati/renderer_quad.odin:343:		overlay      = overlay,
+./sati/renderer_quad.odin:350:    left := math.round(bounding_box.x * scale)
+./sati/renderer_quad.odin:351:    top := math.round(bounding_box.y * scale)
+./sati/renderer_quad.odin:352:    right := math.round((bounding_box.x + bounding_box.width) * scale)
+./sati/renderer_quad.odin:353:    bottom := math.round((bounding_box.y + bounding_box.height) * scale)
+./sati/renderer_quad.odin:367:color_to_fcolor :: proc(color: Paint_Color) -> SDL.FColor {
+./sati/renderer_quad.odin:369:        srgb_to_linear_f32(clamp(color.r, 0, 255) / 255),
+./sati/renderer_quad.odin:370:        srgb_to_linear_f32(clamp(color.g, 0, 255) / 255),
+./sati/renderer_quad.odin:371:        srgb_to_linear_f32(clamp(color.b, 0, 255) / 255),
+./sati/renderer_quad.odin:372:        clamp(color.a / 255, 0, 1),
+./sati/renderer_quad.odin:376:fcolor_to_linear :: proc(color: SDL.FColor) -> SDL.FColor {
+./sati/renderer_quad.odin:378:		srgb_to_linear_f32(color.r),
+./sati/renderer_quad.odin:379:		srgb_to_linear_f32(color.g),
+./sati/renderer_quad.odin:380:		srgb_to_linear_f32(color.b),
+./sati/renderer_quad.odin:381:		color.a,
+./sati/renderer_quad.odin:398:	assert(renderer.gpu.batch_count < GPU_BATCH_CAPACITY, "gpu_begin_batch: capacity exceeded")
+./sati/renderer_quad.odin:400:	if renderer.gpu.batch_count > 0 {
+./sati/renderer_quad.odin:401:		previous := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+./sati/renderer_quad.odin:407:	renderer.gpu.batch_count += 1
+./sati/renderer_quad.odin:408:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+./sati/renderer_quad.odin:420:	assert(renderer.gpu.batch_count > 0, "gpu_sampler_slot: no active batch")
+./sati/renderer_quad.odin:421:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+./sati/renderer_quad.odin:433:		batch = &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+./sati/renderer_text.odin:62:	for placed in data.run.glyphs {
+./sati/renderer_text.odin:67:		glyph := renderer.atlas.glyphs[glyph_index]
+./sati/renderer_text.odin:69:			renderer.gpu.instance_overflow = true
+./sati/renderer_text.odin:73:		page := &renderer.atlas.pages[glyph.page_index]
+./sati/renderer_text.odin:74:		if renderer.gpu.device != nil && !atlas_page_ensure_texture(renderer, glyph.page_index) { return }
+./sati/renderer_text.odin:75:		if renderer.gpu.device == nil { continue }
+./sati/renderer_text.odin:76:		slot := gpu_sampler_slot(renderer, page.texture, renderer.atlas.sampler, u32(instance_count^))
+./sati/renderer_text.odin:77:		bounds := placed.bounds
+./sati/renderer_text.odin:78:		bounds.x += command.bounds.x
+./sati/renderer_text.odin:79:		bounds.y += command.bounds.y
+./sati/renderer_text.odin:83:			fill = color_to_fcolor(data.color), clip = clip, kind = KIND_GLYPH,
+./sati/renderer_text.odin:84:			rounded_clip_index = command.rounded_clip_index,
+./sati/renderer_text.odin:85:			texture_slot = u32(slot), overlay = command.overlay,
+./sati/renderer_text.odin:109:	renderer.atlas.sampler = SDL.CreateGPUSampler(renderer.gpu.device, {
+./sati/renderer_text.odin:120:	if renderer.atlas.sampler == nil {
+./sati/renderer_text.odin:131:	renderer.gpu.fallback_texture = SDL.CreateGPUTexture(renderer.gpu.device, {
+./sati/renderer_text.odin:136:	return renderer.gpu.fallback_texture != nil
+./sati/renderer_text.odin:141:	page := &renderer.atlas.pages[page_index]
+./sati/renderer_text.odin:145:	pixels, error := mem.alloc_bytes(
+./sati/renderer_text.odin:146:		ATLAS_PAGE_SIZE_PX * ATLAS_PAGE_SIZE_PX, alignment = 16, allocator = renderer.allocator,
+./sati/renderer_text.odin:164:	page := &renderer.atlas.pages[page_index]
+./sati/renderer_text.odin:168:	if renderer.gpu.device == nil {
+./sati/renderer_text.odin:171:	if renderer.atlas.transfer_buffer == nil {
+./sati/renderer_text.odin:172:		renderer.atlas.transfer_buffer = SDL.CreateGPUTransferBuffer(renderer.gpu.device, {
+./sati/renderer_text.odin:175:		if renderer.atlas.transfer_buffer == nil { return false }
+./sati/renderer_text.odin:177:	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
+./sati/renderer_text.odin:203:		if renderer.atlas.pages[page_index].dirty {
+./sati/renderer_text.odin:212:		page := &renderer.atlas.pages[page_index]
+./sati/renderer_text.odin:230:		mapped := SDL.MapGPUTransferBuffer(renderer.gpu.device, renderer.atlas.transfer_buffer, true)
+./sati/renderer_text.odin:233:		SDL.UnmapGPUTransferBuffer(renderer.gpu.device, renderer.atlas.transfer_buffer)
+./sati/renderer_text.odin:238:				transfer_buffer = renderer.atlas.transfer_buffer,
+./sati/renderer_text.odin:261:    glyph := &renderer.atlas.glyphs[glyph_index]
+./sati/renderer_text.odin:263:    for renderer.atlas.glyph_hash_slots[hash_slot] != 0 {
+./sati/renderer_text.odin:266:    renderer.atlas.glyph_hash_slots[hash_slot] = glyph_index + 1
+./sati/renderer_text.odin:272:    for renderer.atlas.glyph_hash_slots[hash_slot] != 0 {
+./sati/renderer_text.odin:273:        glyph_index := renderer.atlas.glyph_hash_slots[hash_slot] - 1
+./sati/renderer_text.odin:274:        glyph := &renderer.atlas.glyphs[glyph_index]
+./sati/renderer_text.odin:276:            glyph.frame_last_used = renderer.atlas.frame_index
+./sati/renderer_text.odin:279:                renderer.atlas.pages[glyph.page_index].frame_last_used = renderer.atlas.frame_index
+./sati/renderer_text.odin:289:	assert(renderer.atlas.glyph_count < GLYPH_CAPACITY, "atlas_commit_glyph: capacity exceeded")
+./sati/renderer_text.odin:290:	glyph_index := renderer.atlas.glyph_count
+./sati/renderer_text.odin:291:	renderer.atlas.glyphs[glyph_index] = glyph
+./sati/renderer_text.odin:292:	renderer.atlas.glyphs[glyph_index].frame_last_used = renderer.atlas.frame_index
+./sati/renderer_text.odin:294:		renderer.atlas.pages[glyph.page_index].glyph_count += 1
+./sati/renderer_text.odin:296:		renderer.atlas.pages[glyph.page_index].frame_last_used = renderer.atlas.frame_index
+./sati/renderer_text.odin:298:	renderer.atlas.glyph_count += 1
+./sati/renderer_text.odin:323:			page := &renderer.atlas.pages[page_index]
+./sati/renderer_text.odin:328:				if renderer.gpu.device != nil && !atlas_page_ensure_texture(renderer, u8(page_index)) {
+./sati/renderer_text.odin:344:		page := &renderer.atlas.pages[page_index]
+./sati/renderer_text.odin:345:		if page.glyph_count == 0 || page.frame_last_used == renderer.atlas.frame_index {
+./sati/renderer_text.odin:348:		if oldest_page_index < 0 || page.frame_last_used < renderer.atlas.pages[oldest_page_index].frame_last_used {
+./sati/renderer_text.odin:357:	page := &renderer.atlas.pages[oldest_page_index]
+./sati/renderer_text.odin:366:	page.glyph_count = 0
+./sati/renderer_text.odin:378:	for read_index in 0 ..< renderer.atlas.glyph_count {
+./sati/renderer_text.odin:379:		glyph := renderer.atlas.glyphs[read_index]
+./sati/renderer_text.odin:384:		renderer.atlas.glyphs[write_index] = glyph
+./sati/renderer_text.odin:387:	renderer.atlas.glyph_count = write_index
+./sati/renderer_text.odin:388:	renderer.atlas.glyph_hash_slots = {}
+./sati/renderer_text.odin:389:	for glyph_index in 0 ..< renderer.atlas.glyph_count {
+./sati/renderer_text.odin:418:	for renderer.atlas.glyph_count == GLYPH_CAPACITY {
+./sati/renderer_text.odin:423:	bitmap, ok := font_rasterize(fonts, key, renderer.allocator)
+./sati/renderer_text.odin:425:	defer delete(bitmap.pixels, renderer.allocator)
+./sati/ui.odin:63:		backgroundColor = config.background_color,
+./sati/ui.odin:66:		aspectRatio     = config.aspect_ratio,
+./sati/ui.odin:71:		border          = config.border,
+./sati/ui.odin:114:			state.layout.ui_clips[state.layout.ui_clip_current_index].radius = element.cornerRadius
+./sati/ui.odin:118:		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
+./sati/ui.odin:130:	if config.gradient.kind != .None || config.borders.count > 0 || config.shadows.count > 0 {
+./sati/ui.odin:131:		style := new(Box_Style, mem.arena_allocator(&state.scratch))
+./sati/ui.odin:135:			fill = element.backgroundColor,
+./sati/ui.odin:136:			gradient = config.gradient,
+./sati/ui.odin:138:			borders = config.borders,
+./sati/ui.odin:142:		element.backgroundColor = {0, 0, 0, 0}
+./sati/ui.odin:143:		element.border = {width = {left = 0, top = 0, right = 0, bottom = 0}}
+./sati/ui.odin:159:	if clip.box_depth == state.layout.ui_box_depth {
+./sati/ui.odin:187:			wrapMode = config.wrap_mode, textAlignment = config.alignment, userData = config.user_data,
+./sati/widgets.odin:44:	style := config.box
+./sati/widgets.odin:45:	style.background_color = config.color
+./sati/widgets.odin:46:	if pointer_hovered(id, ui) {style.background_color = config.color_hovered}
+./sati/widgets.odin:47:	if pointer_held(id, ui) {style.background_color = config.color_pressed}
+./src/layout.odin:14:		sati.box({
+./src/layout.odin:15:			width = sati.grow(),
+./src/layout.odin:16:			height = sati.grow(),
+./src/layout.odin:20:			gradient = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
+./src/layout.odin:31:			sati.box({
+./src/layout.odin:38:				sati.box({
+./src/layout.odin:41:					borders = sati.borders({
+./src/layout.odin:43:						width = sati.border_width_all(2),
+./src/layout.odin:53:				sati.box(id = sati.id("circle"), config = {
+./src/layout.odin:56:					gradient = sati.gradient_linear({255, 230, 255, 255}, {104, 40, 148, 255}, 45),
+./src/layout.odin:60:			{	sati.box({
+./src/layout.odin:64:					borders = sati.borders(
+./src/layout.odin:65:						{inset = 0, width = sati.border_width_all(1), color = {255, 230, 255, 255}},
+./src/layout.odin:66:						{inset = 8, width = sati.border_width_all(2), color = {168, 166, 200, 255}},),
+./src/layout.odin:71:				sati.box({ 
+./src/layout.odin:78:				sati.box({
+./src/layout.odin:86:				sati.box({
+./src/layout.odin:95:			sati.box({
+./src/layout.odin:100:				borders = sati.borders({
+./src/layout.odin:102:					width = sati.border_width_all(1),
+./src/layout.odin:124:			sati.button(sati.id("demo_button"))
+./src/layout.odin:133:			config := sati.button_config_default
+./src/layout.odin:138:			if sati.button(sati.id("color"), "color", config) {
+
+[CLIP GEOMETRY]
+$ rg --sort path -n -g '*.odin' '\b(Clip_Rect|Clip_Geometry|Clip_Axes|clip_count|clips|ui_clips|ui_clip_count|ui_clips_resolve|scene\.clips|frame\.clips|gpu_clips|gpu_prepare_clips|rounded_clip_index|rounded_index|saved_rounded_indices|Paint_Clip_Stack|parent_index|clip_index|paint_clip_rect|clip_contains_point|CLIP_CAPACITY|CLIP_DEPTH_MAX)\b' .
+./sati/app.odin:364:	state.layout.ui_clip_count = 1
+./sati/app.odin:397:		viewport := Clip_Rect{0, 0, f32(window_width_units), f32(window_height_units)}
+./sati/app.odin:399:		if !ui_paint_build(state, &commands, frame, viewport, scene.clips[:scene.clip_count]) {
+./sati/input.odin:230:			clip_index := entry.clip_index
+./sati/input.odin:231:			for clip_index != 0 && clip_contains_point(scene.clips[clip_index], position) {
+./sati/input.odin:232:				clip_index = scene.clips[clip_index].parent_index
+./sati/input.odin:234:			if clip_index == 0 { return id }
+./sati/input.odin:241:focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32) {
+./sati/input.odin:245:		ui.focus.candidates[i].clip_index = clip_index
+./sati/input.odin:252:	ui.focus.candidates[ui.focus.candidate_count] = {id, clip_index}
+./sati/layout.odin:46:CLIP_CAPACITY :: 128
+./sati/layout.odin:47:CLIP_DEPTH_MAX :: 16
+./sati/layout.odin:51:Clip_Axes :: struct {
+./sati/layout.odin:55:Clip_Geometry :: struct {
+./sati/layout.odin:58:	parent_index: u32,
+./sati/layout.odin:59:	axes: Clip_Axes,
+./sati/layout.odin:62:clip_contains_point :: proc(clip: Clip_Geometry, position: [2]f32) -> bool {
+./sati/layout.odin:81:	parent_index: u32,
+./sati/layout.odin:84:	axes:         Clip_Axes,
+./sati/layout.odin:93:	ui_clips: [CLIP_CAPACITY]UI_Clip,
+./sati/layout.odin:94:	ui_clip_count: u32,
+./sati/layout.odin:102:	clip_index: u32,
+./sati/layout.odin:108:	clips: [CLIP_CAPACITY]Clip_Geometry,
+./sati/layout.odin:109:	clip_count: u32,
+./sati/layout.odin:112:ui_clips_resolve :: proc(ui: ^State, clips: ^[CLIP_CAPACITY]Clip_Geometry) {
+./sati/layout.odin:113:	clips[0] = {}
+./sati/layout.odin:114:	for clip_index: u32 = 1; clip_index < ui.layout.ui_clip_count; clip_index += 1 {
+./sati/layout.odin:115:		clip := &ui.layout.ui_clips[clip_index]
+./sati/layout.odin:117:		clips[clip_index] = {
+./sati/layout.odin:119:			radii = paint_radii(clip.radius), parent_index = clip.parent_index,
+./sati/layout.odin:130:	scene.clip_count = ui.layout.ui_clip_count
+./sati/layout.odin:131:	ui_clips_resolve(ui, &scene.clips)
+./sati/paint.odin:11:Clip_Rect :: struct {
+./sati/paint.odin:69:    clip: Clip_Rect,
+./sati/paint.odin:70:    rounded_clip_index: u32,
+./sati/paint.odin:78:    clips: [CLIP_CAPACITY]Clip_Geometry,
+./sati/paint.odin:79:    clip_count: u32,
+./sati/paint.odin:85:paint_clip_rect :: proc(box: Bounds, axes: Clip_Axes,
+./sati/paint.odin:86:    viewport: Clip_Rect) -> Clip_Rect {
+./sati/paint.odin:87:    rect := Clip_Rect{
+./sati/paint.odin:114:	clip_index: u32,
+./sati/paint.odin:115:	axes: Clip_Axes,
+./sati/paint.odin:138:Paint_Clip_Stack :: struct {
+./sati/paint.odin:139:    rects: [CLIP_DEPTH_MAX]Clip_Rect,
+./sati/paint.odin:140:    saved_rounded_indices: [CLIP_DEPTH_MAX]u32,
+./sati/paint.odin:142:    rounded_index: u32,
+./sati/paint.odin:164:paint_build :: proc(source: ^Paint_Source, frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
+./sati/paint.odin:167:	frame.clip_count = u32(len(geometry))
+./sati/paint.odin:168:	copy(frame.clips[:frame.clip_count], geometry)
+./sati/paint.odin:169:	clips: Paint_Clip_Stack
+./sati/paint.odin:176:			command.clip = clips.depth > 0 ? clips.rects[clips.depth - 1] : viewport
+./sati/paint.odin:177:			command.rounded_clip_index = clips.rounded_index
+./sati/paint.odin:181:			if clips.depth == CLIP_DEPTH_MAX || item.clip_index >= frame.clip_count {
+./sati/paint.odin:184:			next := paint_clip_rect(item.command.bounds, item.axes, viewport)
+./sati/paint.odin:185:			if clips.depth > 0 {
+./sati/paint.odin:186:				outer := clips.rects[clips.depth - 1]
+./sati/paint.odin:190:			clips.rects[clips.depth] = next
+./sati/paint.odin:191:			clips.saved_rounded_indices[clips.depth] = clips.rounded_index
+./sati/paint.odin:192:			if item.clip_index != 0 { clips.rounded_index = item.clip_index }
+./sati/paint.odin:193:			clips.depth += 1
+./sati/paint.odin:195:			if clips.depth == 0 { frame.command_count = 0; return false }
+./sati/paint.odin:196:			clips.depth -= 1
+./sati/paint.odin:197:			clips.rounded_index = clips.saved_rounded_indices[clips.depth]
+./sati/paint.odin:216:	if clips.depth != 0 || overlays.depth != 0 {
+./sati/paint.odin:316:	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
+./sati/paint.odin:361:			clip_index: u32
+./sati/paint.odin:362:			for candidate_index: u32 = 1; candidate_index < ui.layout.ui_clip_count; candidate_index += 1 {
+./sati/paint.odin:363:				if ui.layout.ui_clips[candidate_index].id == command.id { clip_index = candidate_index; break }
+./sati/paint.odin:365:			axes := Clip_Axes{command.renderData.clip.horizontal, command.renderData.clip.vertical}
+./sati/paint.odin:369:				clip_index = clip_index, axes = axes,
+./sati/renderer_frame.odin:76:	viewport := Clip_Rect{left = 0, top = 0, right = f32(width_px), bottom = f32(height_px)}
+./sati/renderer_frame.odin:122:		SDL.PushGPUFragmentUniformData(command_buffer, 0, &renderer.gpu_clips, u32(size_of(renderer.gpu_clips)))
+./sati/renderer_gpu.odin:39:	gpu_clips: [CLIP_CAPACITY]GPU_Clip,
+./sati/renderer_image.odin:291:    clip: Clip_Rect,
+./sati/renderer_image.odin:318:        rounded_clip_index = command.rounded_clip_index,
+./sati/renderer_pipeline.odin:77:		gpu_instance_attribute(11, .UINT, offset_of(Quad_Instance, rounded_clip_index)),
+./sati/renderer_quad.odin:13:#assert(CLIP_CAPACITY * size_of(GPU_Clip) <= 16384)
+./sati/renderer_quad.odin:23:	clip         : Clip_Rect,
+./sati/renderer_quad.odin:30:	rounded_clip_index : u32,        
+./sati/renderer_quad.odin:50:#assert(size_of(Clip_Rect) == QUAD_VECTOR_BYTES)
+./sati/renderer_quad.odin:57:#assert(offset_of(Quad_Instance, rounded_clip_index) == 152)
+./sati/renderer_quad.odin:74:gpu_prepare_clips :: proc(renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32) {
+./sati/renderer_quad.odin:75:    assert(frame.clip_count <= CLIP_CAPACITY)
+./sati/renderer_quad.odin:76:    renderer.gpu_clips[0] = {}
+./sati/renderer_quad.odin:77:    for clip_index: u32 = 1; clip_index < frame.clip_count; clip_index += 1 {
+./sati/renderer_quad.odin:78:        clip := &frame.clips[clip_index]
+./sati/renderer_quad.odin:79:        assert(clip.parent_index < frame.clip_count)
+./sati/renderer_quad.odin:80:        rect := paint_clip_rect(clip.bounds, clip.axes, {
+./sati/renderer_quad.odin:88:        renderer.gpu_clips[clip_index] = {
+./sati/renderer_quad.odin:91:            link = {clip.parent_index, 0, 0, 0},
+./sati/renderer_quad.odin:97:    renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32, fonts: ^Fonts = nil,
+./sati/renderer_quad.odin:101:    gpu_prepare_clips(renderer, frame, viewport, scale)
+./sati/renderer_quad.odin:106:        assert(command.rounded_clip_index < frame.clip_count)
+./sati/renderer_quad.odin:107:        clip := Clip_Rect{
+./sati/renderer_quad.odin:122:    renderer: ^Renderer, command: ^Paint_Command, clip: Clip_Rect, scale: f32, instance_count: ^int, fonts: ^Fonts,
+./sati/renderer_quad.odin:163:        instance.rounded_clip_index = command.rounded_clip_index
+./sati/renderer_quad.odin:188:	clip: Clip_Rect,
+./sati/renderer_quad.odin:237:	clip: Clip_Rect,
+./sati/renderer_quad.odin:262:	clip: Clip_Rect,
+./sati/renderer_quad.odin:304:	clip: Clip_Rect,
+./sati/renderer_text.odin:61:	data: Paint_Text, clip: Clip_Rect, scale: f32, instance_count: ^int, fonts: ^Fonts) {
+./sati/renderer_text.odin:84:			rounded_clip_index = command.rounded_clip_index,
+./sati/test.odin:28:	if !testing.expect(t, scene.entry_count == 3 && scene.clip_count == 3) { return }
+./sati/test.odin:29:	testing.expect(t, scene.clips[2].parent_index == 1)
+./sati/test.odin:39:	testing.expect(t, scene.entry_count == 0 && scene.clip_count == 1)
+./sati/ui.odin:101:		assert(state.layout.ui_clip_count < CLIP_CAPACITY, "ui: clip container limit exceeded")
+./sati/ui.odin:102:		parent_index := state.layout.ui_clip_current_index
+./sati/ui.odin:103:		depth := state.layout.ui_clips[parent_index].depth + 1
+./sati/ui.odin:104:		assert(depth <= CLIP_DEPTH_MAX, "ui: clip nesting limit exceeded")
+./sati/ui.odin:105:		state.layout.ui_clip_current_index = state.layout.ui_clip_count
+./sati/ui.odin:106:		state.layout.ui_clip_count += 1
+./sati/ui.odin:107:		state.layout.ui_clips[state.layout.ui_clip_current_index] = {
+./sati/ui.odin:108:			id = CLAY.GetOpenElementId(), parent_index = parent_index, depth = depth,
+./sati/ui.odin:114:			state.layout.ui_clips[state.layout.ui_clip_current_index].radius = element.cornerRadius
+./sati/ui.odin:158:	clip := &state.layout.ui_clips[state.layout.ui_clip_current_index]
+./sati/ui.odin:160:		state.layout.ui_clip_current_index = clip.parent_index
+
+[GPU INSTANCES]
+$ rg --sort path -n -g '*.odin' '\b(Quad_Instance|QUAD_INSTANCE_CAPACITY|QUAD_INSTANCE_BYTES|gpu_append_instance|gpu_collect_instances|gpu_collect_primitive|gpu_begin_batch|gpu_sampler_slot|GPU_Batch|GPU_BATCH_CAPACITY|SAMPLER_SLOT_CAPACITY|instance_overflow|instance_count|batch_count|gpu_report_overflow|KIND_RECT|KIND_GLYPH|KIND_IMAGE|KIND_SHADOW|KIND_GRADIENT|gpu_render|gpu_upload_frame)\b' .
+./sati/app.odin:412:			gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
+./sati/renderer_frame.odin:10:gpu_render :: proc(
+./sati/renderer_frame.odin:17:	assert(scale > 0, "gpu_render: scale must be positive")
+./sati/renderer_frame.odin:35:	assert(renderer.gpu.device != nil, "gpu_render: gpu_init must succeed first")
+./sati/renderer_frame.odin:74:	renderer.gpu.batch_count = 0
+./sati/renderer_frame.odin:75:	gpu_begin_batch(renderer, 0)
+./sati/renderer_frame.odin:77:	instance_count := gpu_collect_instances(renderer, paint_frame, viewport, scale, fonts)
+./sati/renderer_frame.odin:78:	if instance_count < 0 {
+./sati/renderer_frame.odin:82:			instance_count, clear_color)
+./sati/renderer_frame.odin:98:	instance_count: int,
+./sati/renderer_frame.odin:104:	gpu_upload_frame(renderer, command_buffer, instance_count)
+./sati/renderer_frame.odin:113:	if instance_count > 0 {
+./sati/renderer_frame.odin:125:	gpu_draw_scene(renderer, command_buffer, instance_count, clear_color)
+./sati/renderer_frame.odin:129:gpu_upload_frame :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUCommandBuffer,
+./sati/renderer_frame.odin:130:	instance_count: int) {
+./sati/renderer_frame.odin:131:	if instance_count == 0 && !atlas_has_pending_upload(renderer) {
+./sati/renderer_frame.odin:136:	if instance_count > 0 {
+./sati/renderer_frame.odin:137:		assert(instance_count > 0, "gpu_upload_frame: nothing to upload")
+./sati/renderer_frame.odin:138:		assert(instance_count <= QUAD_INSTANCE_CAPACITY, "gpu_upload_frame: capacity exceeded")
+./sati/renderer_frame.odin:140:		upload_size_bytes := u32(instance_count * QUAD_INSTANCE_BYTES)
+./sati/renderer_frame.odin:143:		assert(mapped != nil, "gpu_upload_frame: failed to map transfer buffer")
+./sati/renderer_frame.odin:160:	instance_count: int,
+./sati/renderer_frame.odin:175:	if instance_count > 0 {
+./sati/renderer_frame.odin:177:		for batch_index in 0 ..< renderer.gpu.batch_count {
+./sati/renderer_frame.odin:249:gpu_draw_batch :: proc(renderer: ^Renderer, render_pass: ^SDL.GPURenderPass, batch: ^GPU_Batch) {
+./sati/renderer_frame.odin:250:	assert(batch.instance_count > 0, "gpu_draw_batch: empty batch")
+./sati/renderer_frame.odin:252:	assert(batch.texture_count <= SAMPLER_SLOT_CAPACITY, "gpu_draw_batch: too many textures")
+./sati/renderer_frame.odin:253:	assert(batch.instance_start_index + batch.instance_count <= QUAD_INSTANCE_CAPACITY)
+./sati/renderer_frame.odin:257:		offset = batch.instance_start_index * QUAD_INSTANCE_BYTES,
+./sati/renderer_frame.odin:261:	sampler_bindings: [SAMPLER_SLOT_CAPACITY]SDL.GPUTextureSamplerBinding
+./sati/renderer_frame.odin:262:	for slot in 0 ..< SAMPLER_SLOT_CAPACITY {
+./sati/renderer_frame.odin:275:		render_pass, GPU_TEXTURE_SAMPLER_SLOT, &sampler_bindings[0], SAMPLER_SLOT_CAPACITY,
+./sati/renderer_frame.odin:277:	SDL.DrawGPUPrimitives(render_pass, QUAD_VERTEX_COUNT, batch.instance_count, 0, 0)
+./sati/renderer_gpu.odin:23:	instances          : [QUAD_INSTANCE_CAPACITY]Quad_Instance,
+./sati/renderer_gpu.odin:24:	batches            : [GPU_BATCH_CAPACITY]GPU_Batch,
+./sati/renderer_gpu.odin:25:	batch_count        : u32,
+./sati/renderer_gpu.odin:28:	instance_overflow  : bool,
+./sati/renderer_image.odin:293:    instance_count: ^int,
+./sati/renderer_image.odin:303:    if instance_count^ == QUAD_INSTANCE_CAPACITY {
+./sati/renderer_image.odin:304:        renderer.gpu.instance_overflow = true
+./sati/renderer_image.odin:305:        gpu_report_overflow(renderer)
+./sati/renderer_image.odin:308:    if instance_count^ == QUAD_INSTANCE_CAPACITY {
+./sati/renderer_image.odin:309:        renderer.gpu.instance_overflow = true
+./sati/renderer_image.odin:310:        gpu_report_overflow(renderer)
+./sati/renderer_image.odin:313:    slot := gpu_sampler_slot(renderer, entry.texture, renderer.gpu.image_sampler, u32(instance_count^))
+./sati/renderer_image.odin:314:    _ = gpu_append_instance(renderer, {
+./sati/renderer_image.odin:319:        kind = KIND_IMAGE, texture_slot = u32(slot), overlay = command.overlay,
+./sati/renderer_image.odin:320:    }, instance_count)
+./sati/renderer_pipeline.odin:12:QUAD_VERTEX_BUFFER_BYTES :: u32(QUAD_INSTANCE_CAPACITY * QUAD_INSTANCE_BYTES)
+./sati/renderer_pipeline.odin:46:		num_samplers = SAMPLER_SLOT_CAPACITY, 
+./sati/renderer_pipeline.odin:61:		pitch              = u32(size_of(Quad_Instance)),
+./sati/renderer_pipeline.odin:66:		gpu_instance_attribute(0, .FLOAT4, offset_of(Quad_Instance, bounds)),
+./sati/renderer_pipeline.odin:67:		gpu_instance_attribute(1, .FLOAT4, offset_of(Quad_Instance, radii)),
+./sati/renderer_pipeline.odin:68:		gpu_instance_attribute(2, .FLOAT4, offset_of(Quad_Instance, fill)),
+./sati/renderer_pipeline.odin:69:		gpu_instance_attribute(3, .FLOAT4, offset_of(Quad_Instance, border_color)),
+./sati/renderer_pipeline.odin:70:		gpu_instance_attribute(4, .FLOAT4, offset_of(Quad_Instance, border_width)),
+./sati/renderer_pipeline.odin:71:		gpu_instance_attribute(5, .FLOAT4, offset_of(Quad_Instance, uv_rect)),
+./sati/renderer_pipeline.odin:72:		gpu_instance_attribute(6, .FLOAT4, offset_of(Quad_Instance, clip)),
+./sati/renderer_pipeline.odin:73:		gpu_instance_attribute(7, .UINT, offset_of(Quad_Instance, kind)),
+./sati/renderer_pipeline.odin:74:		gpu_instance_attribute(8, .UINT, offset_of(Quad_Instance, texture_slot)),
+./sati/renderer_pipeline.odin:75:		gpu_instance_attribute(9, .FLOAT4, offset_of(Quad_Instance, overlay)),
+./sati/renderer_pipeline.odin:76:		gpu_instance_attribute(10, .FLOAT4, offset_of(Quad_Instance, effect)),
+./sati/renderer_pipeline.odin:77:		gpu_instance_attribute(11, .UINT, offset_of(Quad_Instance, rounded_clip_index)),
+./sati/renderer_pipeline.odin:239:			fmt.tprintf("QUAD_INSTANCE_CAPACITY reserves %v bytes", QUAD_VERTEX_BUFFER_BYTES),
+./sati/renderer_pipeline.odin:252:			fmt.tprintf("QUAD_INSTANCE_CAPACITY reserves %v bytes", QUAD_VERTEX_BUFFER_BYTES),
+./sati/renderer_quad.odin:15:Quad_Instance :: struct {
+./sati/renderer_quad.odin:33:KIND_RECT     :: 0
+./sati/renderer_quad.odin:34:KIND_GLYPH    :: 1
+./sati/renderer_quad.odin:35:KIND_IMAGE    :: 2
+./sati/renderer_quad.odin:36:KIND_SHADOW   :: 3
+./sati/renderer_quad.odin:37:KIND_GRADIENT :: 4
+./sati/renderer_quad.odin:39:SAMPLER_SLOT_CAPACITY :: 16
+./sati/renderer_quad.odin:44:QUAD_INSTANCE_BYTES :: 156
+./sati/renderer_quad.odin:47:#assert(size_of(Quad_Instance) == QUAD_INSTANCE_BYTES)
+./sati/renderer_quad.odin:51:#assert(offset_of(Quad_Instance, uv_rect) == 80)
+./sati/renderer_quad.odin:52:#assert(offset_of(Quad_Instance, clip) == 96)
+./sati/renderer_quad.odin:53:#assert(offset_of(Quad_Instance, effect) == 136)
+./sati/renderer_quad.odin:54:#assert(offset_of(Quad_Instance, kind) == 112)
+./sati/renderer_quad.odin:55:#assert(offset_of(Quad_Instance, texture_slot) == 116)
+./sati/renderer_quad.odin:56:#assert(offset_of(Quad_Instance, overlay) == 120)
+./sati/renderer_quad.odin:57:#assert(offset_of(Quad_Instance, rounded_clip_index) == 152)
+./sati/renderer_quad.odin:59:QUAD_INSTANCE_CAPACITY   :: 2048
+./sati/renderer_quad.odin:61:GPU_BATCH_CAPACITY :: (QUAD_INSTANCE_CAPACITY + SAMPLER_SLOT_CAPACITY - 1) /
+./sati/renderer_quad.odin:62:                     SAMPLER_SLOT_CAPACITY
+./sati/renderer_quad.odin:63:#assert(GPU_BATCH_CAPACITY * SAMPLER_SLOT_CAPACITY >= QUAD_INSTANCE_CAPACITY)
+./sati/renderer_quad.odin:65:GPU_Batch :: struct {
+./sati/renderer_quad.odin:67:	instance_count : u32,
+./sati/renderer_quad.odin:68:	textures       : [SAMPLER_SLOT_CAPACITY]^SDL.GPUTexture,
+./sati/renderer_quad.odin:70:	samplers       : [SAMPLER_SLOT_CAPACITY]^SDL.GPUSampler,
+./sati/renderer_quad.odin:96:gpu_collect_instances :: proc(
+./sati/renderer_quad.odin:102:    renderer.gpu.instance_overflow = false
+./sati/renderer_quad.odin:103:    instance_count := 0
+./sati/renderer_quad.odin:113:        gpu_collect_primitive(renderer, command, clip, scale, &instance_count, fonts)
+./sati/renderer_quad.odin:114:        if renderer.gpu.instance_overflow {
+./sati/renderer_quad.odin:118:    return instance_count
+./sati/renderer_quad.odin:121:gpu_collect_primitive :: proc(
+./sati/renderer_quad.odin:122:    renderer: ^Renderer, command: ^Paint_Command, clip: Clip_Rect, scale: f32, instance_count: ^int, fonts: ^Fonts,
+./sati/renderer_quad.odin:125:    instance: Quad_Instance
+./sati/renderer_quad.odin:137:            clip = clip, kind = KIND_RECT, overlay = command.overlay,
+./sati/renderer_quad.odin:140:        gpu_append_text(renderer, command, data, clip, scale, instance_count, fonts)
+./sati/renderer_quad.odin:143:        gpu_append_image(renderer, command, data, clip, scale, instance_count)
+./sati/renderer_quad.odin:164:        _ = gpu_append_instance(renderer, instance, instance_count)
+./sati/renderer_quad.odin:168:gpu_append_instance :: proc(renderer: ^Renderer, instance: Quad_Instance, instance_count: ^int) -> bool {
+./sati/renderer_quad.odin:169:	if instance_count^ == QUAD_INSTANCE_CAPACITY {
+./sati/renderer_quad.odin:170:		renderer.gpu.instance_overflow = true
+./sati/renderer_quad.odin:171:		gpu_report_overflow(renderer)
+./sati/renderer_quad.odin:174:	assert(renderer.gpu.batch_count > 0, "gpu_append_instance: no active batch")
+./sati/renderer_quad.odin:175:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+./sati/renderer_quad.odin:176:	assert(batch.instance_start_index + batch.instance_count == u32(instance_count^))
+./sati/renderer_quad.odin:177:	renderer.gpu.instances[instance_count^] = instance
+./sati/renderer_quad.odin:178:	batch.instance_count += 1
+./sati/renderer_quad.odin:179:	instance_count^ += 1
+./sati/renderer_quad.odin:191:) -> (Quad_Instance, bool) {
+./sati/renderer_quad.odin:225:		kind         = KIND_SHADOW,
+./sati/renderer_quad.odin:240:) -> Quad_Instance {
+./sati/renderer_quad.odin:252:		kind         = KIND_GRADIENT,
+./sati/renderer_quad.odin:265:) -> (Quad_Instance, bool) {
+./sati/renderer_quad.odin:294:		kind         = KIND_RECT,
+./sati/renderer_quad.odin:307:) -> (Quad_Instance, bool) {
+./sati/renderer_quad.odin:326:			kind = KIND_RECT,
+./sati/renderer_quad.odin:342:		kind         = KIND_SHADOW,
+./sati/renderer_quad.odin:385:gpu_report_overflow :: proc(renderer: ^Renderer) {
+./sati/renderer_quad.odin:391:		"SDL_GPU: the frame needs more instances than QUAD_INSTANCE_CAPACITY allows",
+./sati/renderer_quad.odin:393:		"raise QUAD_INSTANCE_CAPACITY; the vertex buffer size is derived from it",
+./sati/renderer_quad.odin:397:gpu_begin_batch :: proc(renderer: ^Renderer, instance_start_index: u32) {
+./sati/renderer_quad.odin:398:	assert(renderer.gpu.batch_count < GPU_BATCH_CAPACITY, "gpu_begin_batch: capacity exceeded")
+./sati/renderer_quad.odin:399:	assert(instance_start_index < QUAD_INSTANCE_CAPACITY, "gpu_begin_batch: no instance space left")
+./sati/renderer_quad.odin:400:	if renderer.gpu.batch_count > 0 {
+./sati/renderer_quad.odin:401:		previous := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+./sati/renderer_quad.odin:403:		assert(previous.texture_count == SAMPLER_SLOT_CAPACITY)
+./sati/renderer_quad.odin:404:		assert(previous.instance_count >= SAMPLER_SLOT_CAPACITY)
+./sati/renderer_quad.odin:405:		assert(previous.instance_start_index + previous.instance_count == instance_start_index)
+./sati/renderer_quad.odin:407:	renderer.gpu.batch_count += 1
+./sati/renderer_quad.odin:408:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+./sati/renderer_quad.odin:412:gpu_sampler_slot :: proc(
+./sati/renderer_quad.odin:416:	instance_count: u32,
+./sati/renderer_quad.odin:418:	assert(texture != nil, "gpu_sampler_slot: texture must not be nil")
+./sati/renderer_quad.odin:419:	assert(sampler != nil, "gpu_sampler_slot: sampler must not be nil")
+./sati/renderer_quad.odin:420:	assert(renderer.gpu.batch_count > 0, "gpu_sampler_slot: no active batch")
+./sati/renderer_quad.odin:421:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+./sati/renderer_quad.odin:427:				"gpu_sampler_slot: one texture bound with two samplers")
+./sati/renderer_quad.odin:431:	if batch.texture_count == SAMPLER_SLOT_CAPACITY {
+./sati/renderer_quad.odin:432:		gpu_begin_batch(renderer, instance_count)
+./sati/renderer_quad.odin:433:		batch = &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+./sati/renderer_text.odin:61:	data: Paint_Text, clip: Clip_Rect, scale: f32, instance_count: ^int, fonts: ^Fonts) {
+./sati/renderer_text.odin:68:		if instance_count^ == QUAD_INSTANCE_CAPACITY {
+./sati/renderer_text.odin:69:			renderer.gpu.instance_overflow = true
+./sati/renderer_text.odin:70:			gpu_report_overflow(renderer)
+./sati/renderer_text.odin:76:		slot := gpu_sampler_slot(renderer, page.texture, renderer.atlas.sampler, u32(instance_count^))
+./sati/renderer_text.odin:81:		if !gpu_append_instance(renderer, {
+./sati/renderer_text.odin:83:			fill = color_to_fcolor(data.color), clip = clip, kind = KIND_GLYPH,
+./sati/renderer_text.odin:92:		}, instance_count) { return }
+
+[SHADOW BORDER GRADIENT]
+$ rg --sort path -n -g '*.odin' '\b(quad_instance_from_shadow|quad_instance_from_inset_shadow|quad_instance_from_gradient|quad_instance_from_ring|Paint_Shadow|Paint_Gradient|Paint_Border|Box_Style|BOX_STYLE_MAGIC|shadows|borders|gradient|inset|blur|spread|angle_degrees|magic)\b' .
+./sati/paint.odin:19:Paint_Gradient :: struct {
+./sati/paint.odin:21:    angle_degrees: f32,
+./sati/paint.odin:24:Paint_Shadow :: struct {
+./sati/paint.odin:27:    blur, spread: f32,
+./sati/paint.odin:28:    inset: bool,
+./sati/paint.odin:51:Paint_Border :: struct {
+./sati/paint.odin:52:    inset: f32,
+./sati/paint.odin:61:    Paint_Gradient,
+./sati/paint.odin:62:    Paint_Shadow,
+./sati/paint.odin:63:    Paint_Border,
+./sati/paint.odin:257:ui_paint_box_shadows :: proc(frame: ^Paint_Source, style: ^Box_Style,
+./sati/paint.odin:258:    box: CLAY.BoundingBox, radius: CLAY.CornerRadius, inset: bool) -> bool {
+./sati/paint.odin:259:    for shadow_index := style.shadows.count - 1; shadow_index >= 0; shadow_index -= 1 {
+./sati/paint.odin:260:        shadow := style.shadows.items[shadow_index]
+./sati/paint.odin:261:        if shadow.inset != inset { continue }
+./sati/paint.odin:263:            Paint_Shadow{
+./sati/paint.odin:265:                blur = shadow.blur, spread = shadow.spread, inset = shadow.inset,
+./sati/paint.odin:274:    style := cast(^Box_Style)command.renderData.custom.customData
+./sati/paint.odin:275:    if style == nil || style.magic != BOX_STYLE_MAGIC {
+./sati/paint.odin:277:            "BOX_STYLE_MAGIC identifies Sati's box decoration")
+./sati/paint.odin:285:    if style.gradient.kind == .Linear {
+./sati/paint.odin:286:        if !paint_source_add(frame, ui_paint_command(box, radius, Paint_Gradient{
+./sati/paint.odin:287:                start = paint_color(style.gradient.start),
+./sati/paint.odin:288:                end = paint_color(style.gradient.end),
+./sati/paint.odin:289:                angle_degrees = style.gradient.angle_degrees,
+./sati/paint.odin:298:    for border_index in 0 ..< style.borders.count {
+./sati/paint.odin:299:        ring := style.borders.items[border_index]
+./sati/paint.odin:302:            Paint_Border{
+./sati/paint.odin:303:                inset = ring.inset,
+./sati/paint.odin:347:			if image_reference != nil && image_reference.magic == IMAGE_REFERENCE_MAGIC {
+./sati/renderer_quad.odin:145:    case Paint_Gradient:
+./sati/renderer_quad.odin:146:        instance = quad_instance_from_gradient(
+./sati/renderer_quad.odin:148:    case Paint_Shadow:
+./sati/renderer_quad.odin:149:        if data.inset {
+./sati/renderer_quad.odin:150:            instance, visible = quad_instance_from_inset_shadow(
+./sati/renderer_quad.odin:153:            instance, visible = quad_instance_from_shadow(
+./sati/renderer_quad.odin:156:    case Paint_Border:
+./sati/renderer_quad.odin:157:        instance, visible = quad_instance_from_ring(
+./sati/renderer_quad.odin:183:quad_instance_from_shadow :: proc(
+./sati/renderer_quad.odin:187:	shadow: Paint_Shadow,
+./sati/renderer_quad.odin:196:	spread := shadow.spread * scale
+./sati/renderer_quad.odin:197:	sigma  := max(shadow.blur * scale * 0.5, 0)
+./sati/renderer_quad.odin:200:	shape_left   := element_bounds.x + shadow.offset.x * scale - spread
+./sati/renderer_quad.odin:201:	shape_top    := element_bounds.y + shadow.offset.y * scale - spread
+./sati/renderer_quad.odin:202:	shape_width  := element_bounds.w + 2 * spread
+./sati/renderer_quad.odin:203:	shape_height := element_bounds.h + 2 * spread
+./sati/renderer_quad.odin:217:			max(radii[0] + spread, 0), max(radii[1] + spread, 0),
+./sati/renderer_quad.odin:218:			max(radii[2] + spread, 0), max(radii[3] + spread, 0),
+./sati/renderer_quad.odin:232:quad_instance_from_gradient :: proc(
+./sati/renderer_quad.odin:236:	gradient: Paint_Gradient,
+./sati/renderer_quad.odin:241:	angle_radians := gradient.angle_degrees * math.RAD_PER_DEG
+./sati/renderer_quad.odin:248:		fill         = color_to_fcolor(gradient.start),
+./sati/renderer_quad.odin:249:		border_color = color_to_fcolor(gradient.end),
+./sati/renderer_quad.odin:257:quad_instance_from_ring :: proc(
+./sati/renderer_quad.odin:261:	border: Paint_Border,
+./sati/renderer_quad.odin:266:	inset := border.inset * scale
+./sati/renderer_quad.odin:268:		x = element_bounds.x + inset,
+./sati/renderer_quad.odin:269:		y = element_bounds.y + inset,
+./sati/renderer_quad.odin:270:		w = element_bounds.w - 2 * inset,
+./sati/renderer_quad.odin:271:		h = element_bounds.h - 2 * inset,
+./sati/renderer_quad.odin:279:		max(radii[0] - inset, 0), max(radii[1] - inset, 0),
+./sati/renderer_quad.odin:280:		max(radii[2] - inset, 0), max(radii[3] - inset, 0),
+./sati/renderer_quad.odin:299:quad_instance_from_inset_shadow :: proc(
+./sati/renderer_quad.odin:303:	shadow: Paint_Shadow,
+./sati/renderer_quad.odin:312:	spread := shadow.spread * scale
+./sati/renderer_quad.odin:313:	sigma  := max(shadow.blur * scale * 0.5, 0)
+./sati/renderer_quad.odin:315:		x = element_bounds.x + shadow.offset.x * scale + spread,
+./sati/renderer_quad.odin:316:		y = element_bounds.y + shadow.offset.y * scale + spread,
+./sati/renderer_quad.odin:317:		w = element_bounds.w - 2 * spread,
+./sati/renderer_quad.odin:318:		h = element_bounds.h - 2 * spread,
+./sati/renderer_quad.odin:336:			max(radii[0] - spread, 0), max(radii[1] - spread, 0),
+./sati/renderer_quad.odin:337:			max(radii[2] - spread, 0), max(radii[3] - spread, 0),
+./sati/ui.odin:45:	gradient:         Gradient,
+./sati/ui.odin:46:	borders:          Border_List,
+./sati/ui.odin:47:	shadows:          Shadow_List,
+./sati/ui.odin:121:			magic = IMAGE_REFERENCE_MAGIC,
+./sati/ui.odin:130:	if config.gradient.kind != .None || config.borders.count > 0 || config.shadows.count > 0 {
+./sati/ui.odin:131:		style := new(Box_Style, mem.arena_allocator(&state.scratch))
+./sati/ui.odin:134:			magic = BOX_STYLE_MAGIC,
+./sati/ui.odin:136:			gradient = config.gradient,
+./sati/ui.odin:137:			shadows = config.shadows,
+./sati/ui.odin:138:			borders = config.borders,
+./sati/ui.odin:197:	blur:   f32, 
+./sati/ui.odin:198:	spread: f32, 
+./sati/ui.odin:200:	inset:  bool,
+./sati/ui.odin:208:shadows :: proc(items: ..Shadow) -> Shadow_List {
+./sati/ui.odin:226:	angle_degrees: f32, 
+./sati/ui.odin:229:gradient_linear :: proc(start, end: CLAY.Color, angle_degrees: f32) -> Gradient {
+./sati/ui.odin:234:		angle_degrees = angle_degrees,
+./sati/ui.odin:248:	inset: f32,
+./sati/ui.odin:258:borders :: proc(items: ..Border) -> Border_List {
+./sati/ui.odin:275:	magic: u32,
+./sati/ui.odin:282:BOX_STYLE_MAGIC :: 0x424f_5853 
+./sati/ui.odin:284:Box_Style :: struct {
+./sati/ui.odin:285:	magic:    u32,
+./sati/ui.odin:287:	gradient: Gradient,
+./sati/ui.odin:288:	shadows:  Shadow_List,
+./sati/ui.odin:289:	borders:  Border_List,
+./src/layout.odin:20:			gradient = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
+./src/layout.odin:41:					borders = sati.borders({
+./src/layout.odin:42:						inset = -3,
+./src/layout.odin:46:					shadows = sati.shadows({
+./src/layout.odin:47:						color = {0, 0, 0, 160}, offset = {0, 6}, blur = 16,
+./src/layout.odin:56:					gradient = sati.gradient_linear({255, 230, 255, 255}, {104, 40, 148, 255}, 45),
+./src/layout.odin:64:					borders = sati.borders(
+./src/layout.odin:65:						{inset = 0, width = sati.border_width_all(1), color = {255, 230, 255, 255}},
+./src/layout.odin:66:						{inset = 8, width = sati.border_width_all(2), color = {168, 166, 200, 255}},),
+./src/layout.odin:100:				borders = sati.borders({
+./src/layout.odin:101:					inset = 0,
+./src/layout.odin:105:				shadows = sati.shadows({
+./src/layout.odin:106:					color = {0, 0, 0, 160}, blur = 20, spread = 2, inset = false,
+
+[IMAGE CROP]
+$ rg --sort path -n -g '*.odin' '\b(Image_Reference|IMAGE_REFERENCE_MAGIC|cover_image_uv|image_size|image_fit|image_focus|image_zoom|zoom|fit|Cover|Stretch|gpu_append_image|gpu_report_unknown_image|Paint_Image|uv)\b' .
+./sati/images.odin:117:image_size :: proc(handle: rawptr, ui: ^Context = nil) -> (f32, f32) {
+./sati/images.odin:131:	width, height := image_size(image, ui)
+./sati/layout.odin:16:fit :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis {
+./sati/layout.odin:17:	assert(min >= 0, "Sati: fit minimum cannot be negative")
+./sati/layout.odin:18:	assert(max >= 0, "Sati: fit maximum cannot be negative")
+./sati/layout.odin:19:	assert(max == 0 || min <= max, "Sati: fit minimum cannot exceed its maximum")
+./sati/layout.odin:40:sizing_fit :: fit
+./sati/paint.odin:46:Paint_Image :: struct {
+./sati/paint.odin:48:    uv: [4]f32,
+./sati/paint.odin:60:    Paint_Image,
+./sati/paint.odin:225:cover_image_uv :: proc(image_reference: ^Image_Reference, width, height: f32,
+./sati/paint.odin:231:    zoom := max(image_reference.zoom, 1)
+./sati/paint.odin:232:    crop_width := min(box.width / (scale * zoom), width)
+./sati/paint.odin:233:    crop_height := min(box.height / (scale * zoom), height)
+./sati/paint.odin:346:			image_reference := cast(^Image_Reference)data.imageData
+./sati/paint.odin:347:			if image_reference != nil && image_reference.magic == IMAGE_REFERENCE_MAGIC {
+./sati/paint.odin:348:				uv := [4]f32{0, 0, 1, 1}
+./sati/paint.odin:349:				if image_reference.fit == .Cover {
+./sati/paint.odin:350:					width, height := image_size(image_reference.image, ui.owner)
+./sati/paint.odin:351:					uv = cover_image_uv(image_reference, width, height, command.boundingBox)
+./sati/paint.odin:354:					Paint_Image{
+./sati/paint.odin:355:						handle = image_reference.image, uv = uv,
+./sati/renderer_image.odin:287:gpu_append_image :: proc(
+./sati/renderer_image.odin:290:    data: Paint_Image,
+./sati/renderer_image.odin:297:        gpu_report_unknown_image(renderer)
+./sati/renderer_image.odin:317:        uv_rect = data.uv, clip = clip,
+./sati/renderer_image.odin:323:gpu_report_unknown_image :: proc(renderer: ^Renderer) {
+./sati/renderer_quad.odin:142:    case Paint_Image:
+./sati/renderer_quad.odin:143:        gpu_append_image(renderer, command, data, clip, scale, instance_count)
+./sati/ui.odin:48:	image_fit:        Image_Fit,
+./sati/ui.odin:49:	image_focus:      CLAY.Vector2,
+./sati/ui.odin:50:	image_zoom:       f32,
+./sati/ui.odin:118:		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
+./sati/ui.odin:121:			magic = IMAGE_REFERENCE_MAGIC,
+./sati/ui.odin:123:			fit = config.image_fit,
+./sati/ui.odin:124:			focus = config.image_focus,
+./sati/ui.odin:125:			zoom = config.image_zoom,
+./sati/ui.odin:268:	Stretch, 
+./sati/ui.odin:269:	Cover,   
+./sati/ui.odin:272:IMAGE_REFERENCE_MAGIC :: 0x494d_4752 
+./sati/ui.odin:274:Image_Reference :: struct {
+./sati/ui.odin:277:	fit:   Image_Fit,
+./sati/ui.odin:279:	zoom:  f32,          
+./src/layout.odin:112:				"to fit the card, so the renderer only draws whole lines.",
+
+[TEXT]
+$ rg --sort path -n -g '*.odin' '\b(font_shape|Text_Run|Text_Glyph|gpu_append_text|Paint_Text|glyph|atlas_lookup_glyph|atlas_add_glyph)\b' .
+./sati/fonts.odin:54:Text_Glyph :: struct {
+./sati/fonts.odin:60:Text_Run :: struct {
+./sati/fonts.odin:61:	glyphs: []Text_Glyph,
+./sati/fonts.odin:81:font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
+./sati/fonts.odin:82:	value: string, allocator: mem.Allocator, positions: bool = true) -> (Text_Run, bool) {
+./sati/fonts.odin:99:	run := Text_Run{width = f32(width) / density, height = f32(height) / density}
+./sati/fonts.odin:112:	glyphs, error := make([]Text_Glyph, int(data.num_ops), allocator)
+./sati/paint.odin:41:Paint_Text :: struct {
+./sati/paint.odin:42:    run: Text_Run,
+./sati/paint.odin:59:    Paint_Text,
+./sati/paint.odin:339:			run, shaped := font_shape(&ui.fonts, data.fontId, data.fontSize, ui.layout.pixel_density,
+./sati/paint.odin:343:				Paint_Text{run = run, color = paint_color(data.textColor)}))
+./sati/renderer_quad.odin:139:    case Paint_Text:
+./sati/renderer_quad.odin:140:        gpu_append_text(renderer, command, data, clip, scale, instance_count, fonts)
+./sati/renderer_text.odin:60:gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
+./sati/renderer_text.odin:61:	data: Paint_Text, clip: Clip_Rect, scale: f32, instance_count: ^int, fonts: ^Fonts) {
+./sati/renderer_text.odin:64:		glyph_index := atlas_lookup_glyph(renderer, key.font, key.index, key.pixel_size)
+./sati/renderer_text.odin:65:		if glyph_index < 0 { glyph_index = atlas_add_glyph(renderer, fonts, key) }
+./sati/renderer_text.odin:67:		glyph := renderer.atlas.glyphs[glyph_index]
+./sati/renderer_text.odin:73:		page := &renderer.atlas.pages[glyph.page_index]
+./sati/renderer_text.odin:74:		if renderer.gpu.device != nil && !atlas_page_ensure_texture(renderer, glyph.page_index) { return }
+./sati/renderer_text.odin:87:				(f32(glyph.x) + source.x) / ATLAS_PAGE_SIZE_PX,
+./sati/renderer_text.odin:88:				(f32(glyph.y) + source.y) / ATLAS_PAGE_SIZE_PX,
+./sati/renderer_text.odin:89:				(f32(glyph.x) + source.x + source.width) / ATLAS_PAGE_SIZE_PX,
+./sati/renderer_text.odin:90:				(f32(glyph.y) + source.y + source.height) / ATLAS_PAGE_SIZE_PX,
+./sati/renderer_text.odin:102:		"SDL_GPU: every glyph atlas page is full and none is free to reuse",
+./sati/renderer_text.odin:122:			"SDL_GPU: failed to create the glyph atlas sampler",
+./sati/renderer_text.odin:130:	// A one-texel placeholder avoids allocating a glyph page before any text is drawn.
+./sati/renderer_text.odin:150:			"SDL_GPU: could not allocate a glyph atlas page",
+./sati/renderer_text.odin:189:			fmt.tprintf("SDL_GPU: failed to create glyph atlas page %d", page_index),
+./sati/renderer_text.odin:221:				"SDL_GPU: failed to create a glyph atlas page",
+./sati/renderer_text.odin:261:    glyph := &renderer.atlas.glyphs[glyph_index]
+./sati/renderer_text.odin:262:    hash_slot := atlas_glyph_hash(glyph.font, glyph.font_glyph_index, glyph.pixel_size)
+./sati/renderer_text.odin:269:atlas_lookup_glyph :: proc(renderer: ^Renderer, font: Font,
+./sati/renderer_text.odin:274:        glyph := &renderer.atlas.glyphs[glyph_index]
+./sati/renderer_text.odin:275:        if glyph.font == font && glyph.font_glyph_index == font_glyph_index && glyph.pixel_size == pixel_size {
+./sati/renderer_text.odin:276:            glyph.frame_last_used = renderer.atlas.frame_index
+./sati/renderer_text.odin:278:            if glyph.width > 0 {
+./sati/renderer_text.odin:279:                renderer.atlas.pages[glyph.page_index].frame_last_used = renderer.atlas.frame_index
+./sati/renderer_text.odin:288:atlas_commit_glyph :: proc(renderer: ^Renderer, glyph: Glyph) -> int {
+./sati/renderer_text.odin:291:	renderer.atlas.glyphs[glyph_index] = glyph
+./sati/renderer_text.odin:293:	if glyph.width > 0 {
+./sati/renderer_text.odin:294:		renderer.atlas.pages[glyph.page_index].glyph_count += 1
+./sati/renderer_text.odin:296:		renderer.atlas.pages[glyph.page_index].frame_last_used = renderer.atlas.frame_index
+./sati/renderer_text.odin:369:		"SDL_GPU: evicted glyph atlas page", oldest_page_index, "releasing", released_glyph_count, "glyph(s)",
+./sati/renderer_text.odin:379:		glyph := renderer.atlas.glyphs[read_index]
+./sati/renderer_text.odin:380:		if glyph.width > 0 && glyph.page_index == page_index {
+./sati/renderer_text.odin:384:		renderer.atlas.glyphs[write_index] = glyph
+./sati/renderer_text.odin:416:atlas_add_glyph :: proc(renderer: ^Renderer, fonts: ^Fonts, key: Glyph_Key) -> int {
+./sati/ui.odin:171:	run, ok := font_shape(&ui.fonts, config.fontId, config.fontSize, ui.layout.pixel_density,
+
+[DEAD/WASTE]
+$ rg --sort path -n -g '*.odin' '\bfcolor_to_linear\b|\bPaint_Source_Command\b|\bpaint_add\b|\bPaint_Frame\b|\bPaint_Source\b|\bmax\(image_reference.zoom, 1\)|instance_count\^ == QUAD_INSTANCE_CAPACITY|case:\s*$' .
+./sati/app.odin:391:		frame := new(Paint_Frame, mem.arena_allocator(&state.scratch))
+./sati/input.odin:129:	case:
+./sati/paint.odin:75:Paint_Frame :: struct {
+./sati/paint.odin:100:paint_add :: proc(frame: ^Paint_Frame, command: Paint_Command) -> bool {
+./sati/paint.odin:111:Paint_Source_Command :: struct {
+./sati/paint.odin:119:Paint_Source :: struct {
+./sati/paint.odin:120:	commands: [PAINT_COMMAND_CAPACITY]Paint_Source_Command,
+./sati/paint.odin:124:paint_source_add :: proc(source: ^Paint_Source, command: Paint_Command) -> bool {
+./sati/paint.odin:131:paint_source_scope :: proc(source: ^Paint_Source, command: Paint_Source_Command) -> bool {
+./sati/paint.odin:164:paint_build :: proc(source: ^Paint_Source, frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
+./sati/paint.odin:179:			if !paint_add(frame, command) { frame.command_count = 0; return false }
+./sati/paint.odin:231:    zoom := max(image_reference.zoom, 1)
+./sati/paint.odin:257:ui_paint_box_shadows :: proc(frame: ^Paint_Source, style: ^Box_Style,
+./sati/paint.odin:273:ui_paint_box :: proc(frame: ^Paint_Source, command: CLAY.RenderCommand) -> bool {
+./sati/paint.odin:316:	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
+./sati/paint.odin:317:	source := new(Paint_Source, mem.arena_allocator(&ui.scratch))
+./sati/renderer_frame.odin:12:	paint_frame: ^Paint_Frame,
+./sati/renderer_frame.odin:166:		clear_color = fcolor_to_linear(clear_color),
+./sati/renderer_image.odin:303:    if instance_count^ == QUAD_INSTANCE_CAPACITY {
+./sati/renderer_image.odin:308:    if instance_count^ == QUAD_INSTANCE_CAPACITY {
+./sati/renderer_quad.odin:74:gpu_prepare_clips :: proc(renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32) {
+./sati/renderer_quad.odin:97:    renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32, fonts: ^Fonts = nil,
+./sati/renderer_quad.odin:159:    case:
+./sati/renderer_quad.odin:169:	if instance_count^ == QUAD_INSTANCE_CAPACITY {
+./sati/renderer_quad.odin:376:fcolor_to_linear :: proc(color: SDL.FColor) -> SDL.FColor {
+./sati/renderer_text.odin:68:		if instance_count^ == QUAD_INSTANCE_CAPACITY {
+
+[SHADER]
+$ rg -n KIND_|clip_coverage|in_effect|in_overlay|linear_to_encoded|rounded_clip shaders/quad.frag shaders/quad.vert
+shaders/quad.vert:20:layout(location = 7) in uint in_kind;          // KIND_RECT, KIND_GLYPH, KIND_IMAGE, ...
+shaders/quad.vert:22:layout(location = 9) in vec4 in_overlay;       // tint: add.rgb, scale
+shaders/quad.vert:23:layout(location = 10) in vec4 in_effect;       // shadow: sigma, shape width, shape height, inset
+shaders/quad.vert:24:layout(location = 11) in uint in_rounded_clip;
+shaders/quad.vert:43:layout(location = 13) flat out uint out_rounded_clip;
+shaders/quad.vert:86:    out_overlay = in_overlay;
+shaders/quad.vert:87:    out_effect = in_effect;
+shaders/quad.vert:88:    out_rounded_clip = in_rounded_clip;
+shaders/quad.frag:36:layout(location = 10) flat in vec4 in_overlay;  // tint: add.rgb, scale
+shaders/quad.frag:37:layout(location = 11) flat in vec4 in_effect;   // shadow: sigma, shape width, shape height, inset
+shaders/quad.frag:39:layout(location = 13) flat in uint in_rounded_clip;
+shaders/quad.frag:56:const uint KIND_RECT = 0u;
+shaders/quad.frag:57:const uint KIND_GLYPH = 1u;
+shaders/quad.frag:58:const uint KIND_IMAGE = 2u;
+shaders/quad.frag:59:const uint KIND_SHADOW = 3u;
+shaders/quad.frag:60:const uint KIND_GRADIENT = 4u;
+shaders/quad.frag:142:float clip_coverage() {
+shaders/quad.frag:143:    uint index = in_rounded_clip;
+shaders/quad.frag:258:    float sigma = in_effect.x;
+shaders/quad.frag:259:    vec2 shape_size = in_effect.yz;
+shaders/quad.frag:261:    if (in_effect.w > 0.5) {
+shaders/quad.frag:284:vec3 linear_to_encoded(vec3 linear) {
+shaders/quad.frag:335:    vec3 encoded = linear_to_encoded(colour.rgb)
+shaders/quad.frag:375:    if (in_kind == KIND_SHADOW) {
+shaders/quad.frag:377:    } else if (in_kind == KIND_GLYPH) {
+shaders/quad.frag:400:        if (in_kind == KIND_IMAGE) {
+shaders/quad.frag:402:        } else if (in_kind == KIND_GRADIENT) {
+shaders/quad.frag:415:    vec3 premultiplied = painted.rgb * in_overlay.a + in_overlay.rgb * painted.a;
+shaders/quad.frag:420:    out_color = vec4(premultiplied, painted.a) * clip_coverage();
+
+[PROBE]
+$ cat audit/paint/probe.odin.txt
+package sati
+
+import c "../clay"
+import "core:fmt"
+import "core:testing"
+
+// Baseline probe for 6c4f073. Run in a disposable copy; see README.
+@(test)
+paint_baseline :: proc(t: ^testing.T) {
+	source := new(Paint_Source)
+	defer free(source)
+	frame := new(Paint_Frame)
+	defer free(frame)
+	geometry: [2]Clip_Geometry
+	viewport := Clip_Rect{0, 0, 100, 100}
+	rect := Paint_Command{data = Paint_Rect{}}
+	fmt.println("capacity / item / command / source / frame:",
+		PAINT_COMMAND_CAPACITY, size_of(Paint_Source_Command), size_of(Paint_Command),
+		size_of(Paint_Source), size_of(Paint_Frame))
+
+	// Compare exact-capacity streams. Scopes consume the same budget as shapes.
+	for i in 0..<PAINT_COMMAND_CAPACITY {assert(paint_source_add(source, rect))}
+	testing.expect(t, !paint_source_add(source, rect))
+	assert(paint_build(source, frame, viewport, geometry[:]))
+	testing.expect(t, frame.command_count == PAINT_COMMAND_CAPACITY)
+	source.command_count = 0
+	assert(paint_source_scope(source, {kind = .Overlay_Start}))
+	for i in 0..<PAINT_COMMAND_CAPACITY-2 {assert(paint_source_add(source, rect))}
+	assert(paint_source_scope(source, {kind = .Overlay_End}))
+	testing.expect(t, !paint_source_add(source, rect))
+	assert(paint_build(source, frame, viewport, geometry[:]))
+	testing.expect(t, frame.command_count == PAINT_COMMAND_CAPACITY-2)
+
+	// The first clip is not intersected with the viewport on its enabled axes.
+	// An unmapped scissor (index 0) keeps the previous rounded-clip index.
+	source.command_count = 0
+	assert(paint_source_scope(source, {kind=.Clip_Start, command={bounds={-10, 5, 60, 40}}, axes={true,true}, clip_index=1}))
+	assert(paint_source_scope(source, {kind=.Clip_Start, command={bounds={0, 9, 15, 10}}, axes={false,true}}))
+	assert(paint_source_scope(source, {kind=.Overlay_Start, color={255,0,0,255}}))
+	assert(paint_source_add(source, rect))
+	assert(paint_source_scope(source, {kind=.Overlay_End}))
+	assert(paint_source_scope(source, {kind=.Clip_End}))
+	assert(paint_source_add(source, rect))
+	assert(paint_source_scope(source, {kind=.Clip_End}))
+	assert(paint_build(source, frame, viewport, geometry[:]))
+	testing.expect(t, frame.commands[0].clip == Clip_Rect{0,9,50,19})
+	testing.expect(t, frame.commands[0].rounded_clip_index == 1)
+	testing.expect(t, frame.commands[0].overlay == [4]f32{1,0,0,0})
+	testing.expect(t, frame.commands[1].clip == Clip_Rect{-10,5,50,45})
+	testing.expect(t, frame.commands[1].overlay == PAINT_OVERLAY_NONE)
+
+	source.command_count = 0
+	assert(paint_source_add(source, rect))
+	assert(paint_source_scope(source, {kind=.Clip_End}))
+	testing.expect(t, !paint_build(source, frame, viewport, geometry[:]) && frame.command_count == 0)
+
+	// Two overlapping outer shadows let us distinguish reverse iteration from source order.
+	source.command_count = 0
+	style := Box_Style{magic=BOX_STYLE_MAGIC, fill={255,255,255,255},
+		shadows=shadows({blur=1}, {blur=2}, {blur=3, inset=true}),
+		borders=borders({inset=4}, {inset=5})}
+	cmd := c.RenderCommand{boundingBox={0,0,30,30}, commandType=.Custom}
+	cmd.renderData.custom.customData = &style
+	assert(ui_paint_box(source, cmd) && paint_build(source, frame, viewport, geometry[:]))
+	testing.expect(t, frame.command_count == 6)
+	testing.expect(t, frame.commands[0].data.(Paint_Shadow).blur == 2)
+	testing.expect(t, frame.commands[1].data.(Paint_Shadow).blur == 1)
+	testing.expect(t, frame.commands[2].data.(Paint_Rect).fill.a == 255)
+	testing.expect(t, frame.commands[3].data.(Paint_Shadow).inset)
+	testing.expect(t, frame.commands[4].data.(Paint_Border).inset == 4)
+	testing.expect(t, frame.commands[5].data.(Paint_Border).inset == 5)
+}

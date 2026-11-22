@@ -1,0 +1,72 @@
+package sati
+
+import c "../clay"
+import "core:fmt"
+import "core:testing"
+
+// Baseline probe for 6c4f073. Run in a disposable copy; see README.
+@(test)
+paint_baseline :: proc(t: ^testing.T) {
+	source := new(Paint_Source)
+	defer free(source)
+	frame := new(Paint_Frame)
+	defer free(frame)
+	geometry: [2]Clip_Geometry
+	viewport := Clip_Rect{0, 0, 100, 100}
+	rect := Paint_Command{data = Paint_Rect{}}
+	fmt.println("capacity / item / command / source / frame:",
+		PAINT_COMMAND_CAPACITY, size_of(Paint_Source_Command), size_of(Paint_Command),
+		size_of(Paint_Source), size_of(Paint_Frame))
+
+	// Compare exact-capacity streams. Scopes consume the same budget as shapes.
+	for i in 0..<PAINT_COMMAND_CAPACITY {assert(paint_source_add(source, rect))}
+	testing.expect(t, !paint_source_add(source, rect))
+	assert(paint_build(source, frame, viewport, geometry[:]))
+	testing.expect(t, frame.command_count == PAINT_COMMAND_CAPACITY)
+	source.command_count = 0
+	assert(paint_source_scope(source, {kind = .Overlay_Start}))
+	for i in 0..<PAINT_COMMAND_CAPACITY-2 {assert(paint_source_add(source, rect))}
+	assert(paint_source_scope(source, {kind = .Overlay_End}))
+	testing.expect(t, !paint_source_add(source, rect))
+	assert(paint_build(source, frame, viewport, geometry[:]))
+	testing.expect(t, frame.command_count == PAINT_COMMAND_CAPACITY-2)
+
+	// The first clip is not intersected with the viewport on its enabled axes.
+	// An unmapped scissor (index 0) keeps the previous rounded-clip index.
+	source.command_count = 0
+	assert(paint_source_scope(source, {kind=.Clip_Start, command={bounds={-10, 5, 60, 40}}, axes={true,true}, clip_index=1}))
+	assert(paint_source_scope(source, {kind=.Clip_Start, command={bounds={0, 9, 15, 10}}, axes={false,true}}))
+	assert(paint_source_scope(source, {kind=.Overlay_Start, color={255,0,0,255}}))
+	assert(paint_source_add(source, rect))
+	assert(paint_source_scope(source, {kind=.Overlay_End}))
+	assert(paint_source_scope(source, {kind=.Clip_End}))
+	assert(paint_source_add(source, rect))
+	assert(paint_source_scope(source, {kind=.Clip_End}))
+	assert(paint_build(source, frame, viewport, geometry[:]))
+	testing.expect(t, frame.commands[0].clip == Clip_Rect{0,9,50,19})
+	testing.expect(t, frame.commands[0].rounded_clip_index == 1)
+	testing.expect(t, frame.commands[0].overlay == [4]f32{1,0,0,0})
+	testing.expect(t, frame.commands[1].clip == Clip_Rect{-10,5,50,45})
+	testing.expect(t, frame.commands[1].overlay == PAINT_OVERLAY_NONE)
+
+	source.command_count = 0
+	assert(paint_source_add(source, rect))
+	assert(paint_source_scope(source, {kind=.Clip_End}))
+	testing.expect(t, !paint_build(source, frame, viewport, geometry[:]) && frame.command_count == 0)
+
+	// Two overlapping outer shadows let us distinguish reverse iteration from source order.
+	source.command_count = 0
+	style := Box_Style{magic=BOX_STYLE_MAGIC, fill={255,255,255,255},
+		shadows=shadows({blur=1}, {blur=2}, {blur=3, inset=true}),
+		borders=borders({inset=4}, {inset=5})}
+	cmd := c.RenderCommand{boundingBox={0,0,30,30}, commandType=.Custom}
+	cmd.renderData.custom.customData = &style
+	assert(ui_paint_box(source, cmd) && paint_build(source, frame, viewport, geometry[:]))
+	testing.expect(t, frame.command_count == 6)
+	testing.expect(t, frame.commands[0].data.(Paint_Shadow).blur == 2)
+	testing.expect(t, frame.commands[1].data.(Paint_Shadow).blur == 1)
+	testing.expect(t, frame.commands[2].data.(Paint_Rect).fill.a == 255)
+	testing.expect(t, frame.commands[3].data.(Paint_Shadow).inset)
+	testing.expect(t, frame.commands[4].data.(Paint_Border).inset == 4)
+	testing.expect(t, frame.commands[5].data.(Paint_Border).inset == 5)
+}
