@@ -137,7 +137,7 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 		switch event.kind {
 		case .Key_Down, .Key_Up:
 
-			if event.kind == .Key_Down && event.scancode == .TAB {
+			if event.kind == .Key_Down && event.scancode == .TAB && !event.repeat {
 				if (event.modifiers & TAB_SHORTCUT_MODIFIERS) == SDL.KMOD_NONE {
 					focus_step(ui, event.modifiers)
 				}
