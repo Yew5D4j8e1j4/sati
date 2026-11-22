@@ -82,9 +82,14 @@ The input reference audit correctly found the `repeat` field but labelled it del
 5. **Skip optional/profile items** until a profile asks for them.
 6. **Audit hygiene.** Once findings are implemented, keep the generator scripts and delete generated audit outputs, as requested.
 
+## Stage 2 outcome
+
+- Held Tab is fixed at `input.odin:140` with `!event.repeat`. The focused probe changed `tab_repeat_focus` from `id("a")` to `0` while a non-repeat Tab still passes the existing test.
+- Frame delta is clamped at `app.odin:373` by `FRAME_DELTA_MAX_SECONDS = 0.1`. The 1 s tick-gap probe changed `delta_seconds` from `1.000025` to `0.1`.
+- Render-skip signaling is deferred: it still needs device-loss injection, and returning `false` from `frame_end` would make `src/main.odin` exit on a transient failure.
+
 ## Not verified here
 
 - No device-loss injection for the `frame_end` render-skip signal.
-- No 10 s tick-gap probe for delta clamping.
 - No real SDL wheel/key-up event pump; wheel and button scenarios used synthetic `Input_Event` values.
 - No framebuffer or pixel comparison.

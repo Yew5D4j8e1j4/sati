@@ -7,6 +7,9 @@ import "core:fmt"
 import "core:mem"
 import SDL "vendor:sdl3"
 
+@(private)
+FRAME_DELTA_MAX_SECONDS :: 0.1
+
 Context :: struct {
 	internal: rawptr,
 }
@@ -370,7 +373,7 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 	frame_ticks_ns := SDL.GetTicksNS()
 	delta_seconds := f32(0)
 	if state.last_frame_ticks_ns != 0 && frame_ticks_ns >= state.last_frame_ticks_ns {
-		delta_seconds = f32(f64(frame_ticks_ns - state.last_frame_ticks_ns) / 1e9)
+		delta_seconds = min(f32(f64(frame_ticks_ns - state.last_frame_ticks_ns) / 1e9), FRAME_DELTA_MAX_SECONDS)
 	}
 	state.last_frame_ticks_ns = frame_ticks_ns
 	CLAY.SetPointerState(
