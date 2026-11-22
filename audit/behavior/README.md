@@ -94,7 +94,8 @@ The input reference audit correctly found the `repeat` field but labelled it del
 - The focus query probe failed to compile against `HEAD` with `Undeclared name: keyboard_focused`. After the change, the extended `nested_focus_clips_survive_until_next_frame` test passed: Tab set the query true; a left pointer-down set it false without changing `focus.id`.
 - Key-up filtering was the next separate decision. Sati has no key-release reader and `src/main.odin:22` handles raw Escape before `feed_event`, so `.KEY_UP` now returns early and the private `Key_Up` event arm is gone.
 - The key-up probe fed 64 key-ups plus one left press. Before: `event_count = 64`, `Input_Overflow` set, press dropped. After: `event_count = 1`, no warning; the extended `sati/test.odin` test asserts both.
-- Non-left pointer filtering remains a separate decision and is not included in this outcome.
+- Non-left pointer filtering was the final separate decision. No widget or public API reads right/middle clicks, so `feed_event` now records pointer position but queues only left-button events. The private `Input_Event.button` field and both non-left routing guards were deleted.
+- The non-left probe fed 64 right-button downs plus one left press. Before: `event_count = 64`, `Input_Overflow` set, press dropped. After: `event_count = 1`, no warning; the extended `sati/test.odin` test asserts both.
 
 ## Not verified here
 

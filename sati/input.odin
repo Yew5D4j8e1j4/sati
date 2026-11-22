@@ -29,9 +29,7 @@ Input_Event :: struct {
 
 	repeat: bool,
 
-	button:      u8,
 	click_count: u8,
-
 
 	focused: bool,
 	target: Element_ID,
@@ -98,16 +96,15 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 
 	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
 		assert(event.button.button != 0)
-		kind: Input_Event_Kind = event.type == .MOUSE_BUTTON_DOWN ? .Pointer_Down : .Pointer_Up
-
 		state.interaction.input.pointer.position = {event.button.x, event.button.y}
-		if event.button.button == SDL.BUTTON_LEFT {
-			state.interaction.input.pointer.down = kind == .Pointer_Down
+		if event.button.button != SDL.BUTTON_LEFT {
+			return
 		}
+		kind: Input_Event_Kind = event.type == .MOUSE_BUTTON_DOWN ? .Pointer_Down : .Pointer_Up
+		state.interaction.input.pointer.down = kind == .Pointer_Down
 		input_push(&state.interaction, {
 			kind = kind,
 			position = state.interaction.input.pointer.position,
-			button = event.button.button,
 			click_count = event.button.clicks,
 		})
 
@@ -348,9 +345,6 @@ keyboard_focused :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
 
 @(private)
 input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
-	if event.button != SDL.BUTTON_LEFT {
-		return
-	}
 	assert(event.kind == .Pointer_Down)
 
 	candidate := event.target
@@ -374,10 +368,6 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 
 @(private)
 input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
-	if event.button != SDL.BUTTON_LEFT {
-		return
-	}
-
 	assert(event.kind == .Pointer_Up)
 	pointer_check_slop(ui, event.position)
 	ui.pointer_gesture.last_clicked = {}

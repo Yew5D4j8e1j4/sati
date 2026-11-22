@@ -142,7 +142,11 @@ These events consume queue capacity and can force `input_overflow_warn` (`input.
 
 **Verification:** the probe fed 64 key-ups and one left press. Before the change, `event_count = 64`, `Input_Overflow` was set, and the press was dropped. After the change, `event_count = 1`, no overflow warning, and the extended `sati/test.odin` test asserts both. Tab traversal and Escape handling still pass.
 
-**Pending decision for non-left pointers:** right/middle clicks are still captured and discarded by routing. Decide separately whether to add a widget/API reader or filter them at capture.
+**Decision applied for non-left pointers:** no widget or public API reads right/middle clicks; `src/main.odin` only checks Escape. `feed_event` still records the pointer position from every button event, but now returns before queueing unless `event.button.button == SDL.BUTTON_LEFT`. The private `Input_Event.button` field and the two non-left guards in `input_route_pointer_down` / `input_route_pointer_up` are deleted.
+
+**Tradeoff:** a future right/middle-click feature must restore capture and the event field. Left press, release, hover, and click behavior is unchanged.
+
+**Verification:** the probe fed 64 right-button downs and one left press. Before: `event_count = 64`, `Input_Overflow` set, press dropped. After: `event_count = 1`, no warning; the extended `sati/test.odin` test asserts both.
 
 ### 7. `Input_Event.keycode` is written and never read
 

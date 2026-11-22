@@ -59,7 +59,7 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 
 	center := test_element_center(state, nested.id)
 	input_push(&state.interaction, {
-		kind = .Pointer_Down, position = center, button = SDL.BUTTON_LEFT, click_count = 1,
+		kind = .Pointer_Down, position = center, click_count = 1,
 	})
 	if !testing.expect(t, frame_begin(&ui)) { return }
 	testing.expect(t, state.interaction.focus.id.id == nested.id)
@@ -88,6 +88,27 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 		y = 10,
 		down = true,
 	}
+	feed_event(&left, &ui)
+	testing.expect(t, state.interaction.input.event_count == 1)
+	testing.expect(t, .Input_Overflow not_in state.interaction.warnings)
+
+	if !testing.expect(t, frame_begin(&ui)) { return }
+	if !testing.expect(t, frame_end(&ui)) { return }
+
+	// Non-left pointer presses are not routed, so they must not consume queue slots.
+	for _ in 0 ..< INPUT_EVENT_COUNT_MAX {
+		event: SDL.Event
+		event.button = {
+			type = .MOUSE_BUTTON_DOWN,
+			button = SDL.BUTTON_RIGHT,
+			clicks = 1,
+			x = 10,
+			y = 10,
+			down = true,
+		}
+		feed_event(&event, &ui)
+	}
+	left.button.type = .MOUSE_BUTTON_DOWN
 	feed_event(&left, &ui)
 	testing.expect(t, state.interaction.input.event_count == 1)
 	testing.expect(t, .Input_Overflow not_in state.interaction.warnings)
