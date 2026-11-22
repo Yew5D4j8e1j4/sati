@@ -1,0 +1,34 @@
+[INFO ] --- [2026-11-22 04:56:26] Starting test runner with 1 thread.
+[INFO ] --- [2026-11-22 04:56:26] The random seed sent to every test is: 451539831530939. Set with -define:ODIN_TEST_RANDOM_SEED=n.
+[INFO ] --- [2026-11-22 04:56:26] Memory tracking is enabled. Tests will log their memory usage if there's an issue.
+[INFO ] --- [2026-11-22 04:56:26] < Final Mem/ Total Mem> <  Peak Mem> (#Free/Alloc) :: [package.test_name]
+BEHAVIOR tab_ids a 3392050243 b 14385564 initial 0 visible false
+BEHAVIOR tab_repeat_focus_id 3392050243 visible true
+BEHAVIOR tab_single_focus_id 3392050243 visible true
+warning: input: event queue full
+  note: more than 64 events arrived in one frame; the rest were dropped
+  help: raise INPUT_EVENT_COUNT_MAX if a frame legitimately carries more input
+BEHAVIOR ignored_queue_before 64 max 64 wheel [0, 64]
+BEHAVIOR ignored_queue_after 64 wheel [0, 0] owner 0 down false
+BEHAVIOR non_left_down owner 0 down false focus 0 visible false
+BEHAVIOR overlap_ids outer 1072715681 inner 3750032524
+BEHAVIOR overlap_focus_id 3750032524
+BEHAVIOR overlap_owner 3750032524 target 3750032524
+BEHAVIOR overlap_hovered_outer false inner true
+BEHAVIOR overlap_up_target 3750032524 clicked_count 1
+BEHAVIOR overlap_clicked outer false inner true
+BEHAVIOR outside_geometry 30 15 130 75
+BEHAVIOR press_clicked false
+BEHAVIOR pointer_focus_id 14385564 visible false b 14385564
+BEHAVIOR outside_cancelled true
+BEHAVIOR outside_clicked false
+BEHAVIOR slop_geometry 2 2 7 2
+BEHAVIOR slop_cancelled false
+BEHAVIOR slop_clicked false
+BEHAVIOR resize_stale_owner 0 bg 1067684016
+BEHAVIOR resize_fresh_owner 1067684016 bg 1067684016
+BEHAVIOR resize_fresh_clicked true
+BEHAVIOR resize_final_center [200, 100]
+
+Finished 8 tests in 4.832429ms. All tests were successful.
+

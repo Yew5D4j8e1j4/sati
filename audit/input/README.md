@@ -2,7 +2,7 @@
 
 Scope: input event capture and filtering, pointer/keyboard state, hit and focus state, pointer gestures, UI context and box/text helpers, widget interaction, the frame loop, and the public boundaries around those paths. Primary files are `sati/input.odin`, `sati/ui.odin`, `sati/widgets.odin`, `sati/app.odin`, and `src/main.odin`; boundaries were traced through `sati/layout.odin`, `sati/paint.odin`, `sati/renderer_frame.odin`, `sati/renderer_gpu.odin`, `clay/clay.odin`, and `sati/test.odin`.
 
-Earlier audits already covered Clay layout translation and clip resolution, paint command building, GPU device/resource lifecycle, font shaping/measurement, glyph atlas behavior, and image loading/mips/samplers. Those are not repeated here. In this audit every finding is classified unconditional; tradeoffs and verification steps are constraints, not optionality. No production code was changed by the audit.
+Earlier audits already covered Clay layout translation and clip resolution, paint command building, GPU device/resource lifecycle, font shaping/measurement, glyph atlas behavior, and image loading/mips/samplers. Those are not repeated here. Findings are ranked by action, not equal weight: behavior fix, missing-read decision, pure deletion, or design change. The companion `audit/behavior/README.md` supersedes the earlier blanket "unconditional" label on the focus, wheel, and event-filtering items. No production code was changed by the audit.
 
 ## Baseline and inventories
 
@@ -114,7 +114,9 @@ Every reference to the event-side wheel payload:
 - `input_route`: empty `.Pointer_Wheel` case at `input.odin:172-173`.
 - `Pointer_State.wheel`: field `input.odin:306`; consumed by `CLAY.UpdateScrollContainers` at `app.odin:380`; cleared at `app.odin:381`.
 
-No other code reads `Input_Event.wheel`. The useful value is the accumulated `Pointer_State.wheel`; the queued event only occupies one of 64 slots (`input.odin:8`, `:180-185`) and can trigger `input_overflow_warn` (`:189-199`) for wheel traffic that has no effect on routing.
+No other code reads `Input_Event.wheel`. The useful value is the accumulated `Pointer_State.wheel`; the queued event only occupies one of 64 slots (`input.odin:8`, `:180-185`) and can trigger `input_overflow_warn` (`:189-199`) for wheel traffic that has no effect on routing. The behavior probe reproduced this: 64 wheel events filled the queue, a following left press was dropped, and the accumulated wheel still went from `[0, 64]` to `[0, 0]` through `app.odin:380-381` (`audit/behavior/probe-results.txt:8-12`).
+
+**Missing-read check:** no read is missing in the current design. The real wheel value is already read from `Pointer_State.wheel`; the per-event payload has no public path because `Input` is private. If per-event wheel introspection becomes public API, keep the kind and add the reader instead of deleting it.
 
 **Change:** delete the `Pointer_Wheel` enum case, the `Input_Event.wheel` field, the `input_push` call at `input.odin:121`, and the empty switch case at `:172-173`. Keep `input.odin:118-120` and `app.odin:380-381`.
 
@@ -130,9 +132,11 @@ Evidence:
 - Non-left pointer events: `feed_event` pushes every `MOUSE_BUTTON_DOWN` and `MOUSE_BUTTON_UP` at `input.odin:101-114`; `input_route_pointer_down` returns immediately for non-left at `:353-355`; `input_route_pointer_up` does the same at `:379-381`. `Pointer_State.down` is gated on left at `:106-108`.
 - `Input_Event.button` itself is live at `input.odin:36`, `:112`, `:353`, and `:379`; only its non-left values are inert.
 
-These events consume queue capacity and can force `input_overflow_warn` (`input.odin:180-199`) without affecting UI state.
+These events consume queue capacity and can force `input_overflow_warn` (`input.odin:180-199`) without affecting UI state. The behavior probe confirmed a right-button press produces no gesture owner, no `pointer.down`, and no focus change (`audit/behavior/probe-results.txt:12`).
 
-**Change:** filter in `feed_event`: return early for `.KEY_UP` in the key case at `input.odin:88`, and push a pointer event at `:109` only when `event.button.button == SDL.BUTTON_LEFT`. Delete the now-unused `Key_Up` enum arm and the `button` field/guards if no future reader is planned.
+**Missing-read check:** key-release and right/middle-click handling are plausible missing features, not just dead stores. No public API or widget reads either event today. Treat filtering as a feature decision; delete the `Key_Up` arm and `button` field only after choosing not to add readers.
+
+**Change:** filter in `feed_event`: return early for `.KEY_UP` in the key case at `input.odin:88`, and push a pointer event at `:109` only when `event.button.button == SDL.BUTTON_LEFT`. Defer deleting the enum arm and field until that feature decision is made.
 
 **Tradeoff:** removes the hook for future key-release or right/middle-click handling. Escape already bypasses Sati at `src/main.odin:22`.
 
@@ -154,7 +158,7 @@ Every reference:
 
 **Verification:** build/test; Tab traversal (`sati/test.odin:34-37`) and Escape handling (`src/main.odin:22`) are unaffected.
 
-### 8. `Focus.visible` is written twice and never read
+### 8. `Focus.visible` is an unanswered missing-read question
 
 Every reference:
 
@@ -163,13 +167,13 @@ Every reference:
 - `input.odin:361` — set `false` in `input_route_pointer_down`.
 - No reads. The `visible` locals at `renderer_frame.odin:127,151,154,158` are unrelated GPU-instance visibility flags.
 
-`focus.id` is the only focus state a widget can influence (`widgets.odin:47`; `input.odin:359`, `:277-282`).
+The behavior scenario probe confirms the writes are meaningful: Tab sets `focus.id` and `visible = true` (`audit/behavior/probe-results.txt:5-7`); pointer-down sets the same `focus.id` and `visible = false` (`:22`). That is exactly "show a focus ring for keyboard focus, not pointer focus". `widgets.odin:51-52` currently styles only hover and held states, so keyboard focus has no visual affordance.
 
-**Change:** delete `input.odin:212`, `:283`, and `:361`.
+**Change:** do not delete yet. Either add a public `keyboard_focused(id)` query and use it in widget styling, or explicitly decide that keyboard focus should be invisible and delete `input.odin:212`, `:283`, and `:361` in the same change.
 
-**Tradeoff:** if a focus-ring feature is planned, keep the flag only while adding a `pointer_focused` or `keyboard_focused` query at the same time.
+**Tradeoff:** adding the query is feature work, not a pure delete. Deleting the field loses the recorded intent and makes a later focus-ring feature restart from scratch.
 
-**Verification:** build/test; confirm the two focus tests at `sati/test.odin:35-38` still pass and no `visible` reference remains in `sati/input.odin`.
+**Verification:** build/test; with a query added, confirm Tab produces the focus style and pointer-down removes it; if deleted, confirm no focus-ring was intended.
 
 ### 9. Tautological slop assertion
 
@@ -225,29 +229,32 @@ A caller that sets `Box_Config.custom` gets either a warning and no rendering, o
 - `input.odin:218` and `:325` take private `^State` parameters, matching the pattern already reported in `audit/renderer/README.md`; not repeated.
 - `FUTURE.txt` feature plans such as frame pacing, text input, screenshot regression, and stress demos are product work, not audit findings, and were deliberately not converted into findings.
 
-## Delete / fix list
+## Fix / delete / decide list
 
-Fixes:
+Behavior fixes:
 
 - Suppress repeated Tab traversal: `input.odin:146` (add `!event.repeat`; keep `input.odin:34,94`).
 - Add a render-skip signal or warning: `app.odin:439-462`, `renderer_gpu.odin:251-258`, `src/main.odin:29`.
 - Clamp frame delta: `app.odin:371-375`, before `app.odin:380,388,410`.
 
-Deletions:
+Pure deletions:
 
 - Press-only API and store: `input.odin:335-336`, `:313`, `:315`, `:321`, `:137`, `:371-374`, `:409-419`.
 - Wheel event path: `input.odin:15`, `:28`, `:121`, `:172-173`.
-- Key-up and non-left event path: `input.odin:17`, `:88-95`, `:106-114`, `:144`, `:353-355`, `:379-381`.
 - `Input_Event.keycode`: `input.odin:31`, `:92`.
-- `Focus.visible`: `input.odin:212`, `:283`, `:361`.
 - Tautological slop assertion: `input.odin:401`.
 - `Box_Config.custom`: `ui.odin:38`, `:67`.
 
+Feature decisions, not pure deletions:
+
+- `Focus.visible`: `input.odin:212`, `:283`, `:361` — add a keyboard-focus query, or explicitly choose invisible focus and delete.
+- Key-up and non-left events: `input.odin:17`, `:88-95`, `:106-114`, `:144`, `:353-355`, `:379-381` — add readers or filter the events; do not delete only because they are unused.
+
 ## Ordered plan
 
-1. Apply the Tab repeat fix and the simple deletions: wheel event path, keycode, `Focus.visible`, and the slop assertion. Build, test, and rerun the repeat probe.
-2. Re-run the reference greps to confirm every listed site is gone and no new textual reference remains.
-3. Delete press tracking and filter key-up/non-left events. Build, test, and run the queue-overflow probe.
+1. Apply the Tab repeat fix. Build, test, and rerun the repeat probe.
+2. Apply pure deletions in small batches, building and testing after each. Re-run the reference greps to confirm each deleted symbol is gone.
+3. Decide the `Focus.visible` and event-filtering feature questions separately from pure deletions.
 4. Delete `Box_Config.custom`. Build, test, and verify decorated boxes still paint.
 5. Clamp frame delta. Build, test, and run the 10 s tick-gap probe.
 6. Add the render-skip signal after device-loss injection is available; do not bundle it with the behavioral deletions.
