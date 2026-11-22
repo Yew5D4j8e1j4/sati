@@ -1,0 +1,1200 @@
+# Commit c7e7424. Raw rg evidence for renderer/GPU lifecycle audit.
+[RENDERER STATE]
+$ rg rg --sort path -n -g *.odin \b(Renderer|GPU_Renderer|GPU_State|GPU_Batch|GPU_Clip|Quad_Instance|Glyph_Atlas|Glyph_Page|Image_Resource|Image_Entries|Renderer_Warning|renderer|gpu|atlas|images)\b \b(Renderer|GPU_Renderer|GPU_State|GPU_Batch|GPU_Clip|Quad_Instance|Glyph_Atlas|Glyph_Page|Image_Resource|Image_Entries|Renderer_Warning|renderer|gpu|atlas|images)\b
+sati/app.odin:30:	renderer:            Renderer,
+sati/app.odin:31:	images:              Images,
+sati/app.odin:96:	state.renderer.allocator = allocator
+sati/app.odin:124:		if !gpu_init(&state.renderer, state.platform_window) {
+sati/app.odin:271:	gpu_shutdown(&state.renderer)
+sati/app.odin:439:		if gpu_prepare(&state.renderer) {
+sati/app.odin:440:			images_sync(&state.images, &state.renderer)
+sati/app.odin:454:				&state.renderer,
+sati/images.odin:10:Image_Resource :: struct {
+sati/images.odin:19:	entries: [IMAGE_CAPACITY]Image_Resource,
+sati/images.odin:33:image_resource :: proc(images: ^Images, handle: rawptr) -> ^Image_Resource {
+sati/images.odin:34:	for image_index in 0 ..< images.entry_count {
+sati/images.odin:35:		if rawptr(&images.entries[image_index]) == handle { return &images.entries[image_index] }
+sati/images.odin:60:images_acquire :: proc(images: ^Images, path: cstring) -> ^Image_Resource {
+sati/images.odin:62:	for image_index in 0 ..< images.entry_count {
+sati/images.odin:63:		entry := &images.entries[image_index]
+sati/images.odin:68:	if images.entry_count == IMAGE_CAPACITY || len(source) >= IMAGE_PATH_CAPACITY_BYTES { return nil }
+sati/images.odin:69:	entry := &images.entries[images.entry_count]
+sati/images.odin:73:	images.entry_count += 1
+sati/images.odin:79:image_upload :: proc(entry: ^Image_Resource, renderer: ^Renderer) -> bool {
+sati/images.odin:81:	if gpu_image_ready(renderer, entry, entry.version) { return true }
+sati/images.odin:82:	if !gpu_available(renderer) { return false }
+sati/images.odin:88:	return gpu_store_image(renderer, entry, entry.version, pixels.pixels)
+sati/images.odin:91:images_sync :: proc(images: ^Images, renderer: ^Renderer) {
+sati/images.odin:92:	for image_index in 0 ..< images.entry_count {
+sati/images.odin:93:		entry := &images.entries[image_index]
+sati/images.odin:94:		if entry.path_size_bytes > 0 && !entry.failed { _ = image_upload(entry, renderer) }
+sati/images.odin:102:	if !gpu_available(&state.renderer) { return nil }
+sati/images.odin:103:	entry := images_acquire(&state.images, path)
+sati/images.odin:104:	if !image_upload(entry, &state.renderer) { return nil }
+sati/images.odin:111:	entry := image_resource(&state.images, handle)
+sati/images.odin:113:	gpu_forget_image(&state.renderer, handle)
+sati/images.odin:118:	entry := image_resource(&get_state(ui).images, handle)
+sati/renderer_frame.odin:11:	renderer: ^Renderer,
+sati/renderer_frame.odin:19:	if renderer.gpu.device_lost {
+sati/renderer_frame.odin:20:		if SDL.GetTicks() < renderer.gpu_recovery_not_before_ms {
+sati/renderer_frame.odin:24:		if !gpu_recover_device(renderer) {
+sati/renderer_frame.odin:25:			renderer.gpu_recovery_not_before_ms = SDL.GetTicks() + GPU_RECOVERY_RETRY_MS
+sati/renderer_frame.odin:35:	assert(renderer.gpu.device != nil, "gpu_render: gpu_init must succeed first")
+sati/renderer_frame.odin:37:	renderer.atlas.frame_index += 1
+sati/renderer_frame.odin:39:	command_buffer := SDL.AcquireGPUCommandBuffer(renderer.gpu.device)
+sati/renderer_frame.odin:41:		gpu_mark_device_lost(renderer,
+sati/renderer_frame.odin:52:		renderer.gpu.window,
+sati/renderer_frame.odin:59:		if .MINIMIZED in SDL.GetWindowFlags(renderer.gpu.window) {
+sati/renderer_frame.odin:62:		gpu_mark_device_lost(renderer,
+sati/renderer_frame.odin:74:	renderer.gpu.batch_count = 0
+sati/renderer_frame.odin:75:	gpu_begin_batch(renderer, 0)
+sati/renderer_frame.odin:77:	instance_count := gpu_collect_instances(renderer, paint_frame, viewport, scale, fonts)
+sati/renderer_frame.odin:78:	gpu_render_target(renderer, command_buffer, swapchain_texture, width_px, height_px,
+sati/renderer_frame.odin:82:		gpu_mark_device_lost(renderer,
+sati/renderer_frame.odin:90:	renderer: ^Renderer,
+sati/renderer_frame.odin:100:	gpu_upload_frame(renderer, command_buffer, instance_count)
+sati/renderer_frame.odin:101:	if !gpu_ensure_offscreen(renderer, width_px, height_px) {
+sati/renderer_frame.odin:102:		gpu_mark_device_lost(renderer,
+sati/renderer_frame.odin:118:		SDL.PushGPUFragmentUniformData(command_buffer, 0, &renderer.gpu_clips, u32(size_of(renderer.gpu_clips)))
+sati/renderer_frame.odin:121:	gpu_draw_scene(renderer, command_buffer, instance_count, clear_color)
+sati/renderer_frame.odin:122:	gpu_present_scene(renderer, command_buffer, swapchain_texture)
+sati/renderer_frame.odin:125:gpu_upload_frame :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUCommandBuffer,
+sati/renderer_frame.odin:127:	if instance_count == 0 && !atlas_has_pending_upload(renderer) {
+sati/renderer_frame.odin:131:	atlas_upload(renderer, copy_pass)
+sati/renderer_frame.odin:137:		mapped := SDL.MapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.transfer_buffer, true)
+sati/renderer_frame.odin:139:		mem.copy(mapped, raw_data(renderer.gpu.instances[:]), int(upload_size_bytes))
+sati/renderer_frame.odin:140:		SDL.UnmapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.transfer_buffer)
+sati/renderer_frame.odin:144:			{transfer_buffer = renderer.gpu.transfer_buffer, offset = 0},
+sati/renderer_frame.odin:145:			{buffer = renderer.gpu.vertex_buffer, offset = 0, size = upload_size_bytes},
+sati/renderer_frame.odin:153:	renderer: ^Renderer,
+sati/renderer_frame.odin:158:	assert(renderer.gpu.offscreen_texture != nil, "gpu_draw_scene: no offscreen target")
+sati/renderer_frame.odin:160:		texture     = renderer.gpu.offscreen_texture,
+sati/renderer_frame.odin:176:		SDL.BindGPUGraphicsPipeline(render_pass, renderer.gpu.quad_pipeline)
+sati/renderer_frame.odin:177:		for batch_index in 0 ..< renderer.gpu.batch_count {
+sati/renderer_frame.odin:178:			gpu_draw_batch(renderer, render_pass, &renderer.gpu.batches[batch_index])
+sati/renderer_frame.odin:185:	renderer: ^Renderer,
+sati/renderer_frame.odin:189:	assert(renderer.gpu.offscreen_texture != nil, "gpu_present_scene: no offscreen texture")
+sati/renderer_frame.odin:200:	SDL.BindGPUGraphicsPipeline(render_pass, renderer.gpu.present_pipeline)
+sati/renderer_frame.odin:202:		texture = renderer.gpu.offscreen_texture,
+sati/renderer_frame.odin:203:		sampler = renderer.gpu.present_sampler,
+sati/renderer_frame.odin:210:gpu_ensure_offscreen :: proc(renderer: ^Renderer, width_px, height_px: u32) -> bool {
+sati/renderer_frame.odin:213:	if renderer.gpu.offscreen_texture != nil && renderer.gpu.offscreen_width_px == width_px &&
+sati/renderer_frame.odin:214:	   renderer.gpu.offscreen_height_px == height_px {
+sati/renderer_frame.odin:218:	if renderer.gpu.offscreen_texture != nil {
+sati/renderer_frame.odin:219:		SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.gpu.offscreen_texture)
+sati/renderer_frame.odin:220:		renderer.gpu.offscreen_texture = nil
+sati/renderer_frame.odin:222:	renderer.gpu.offscreen_width_px = 0
+sati/renderer_frame.odin:223:	renderer.gpu.offscreen_height_px = 0
+sati/renderer_frame.odin:225:	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
+sati/renderer_frame.odin:243:	renderer.gpu.offscreen_texture = texture
+sati/renderer_frame.odin:244:	renderer.gpu.offscreen_width_px = width_px
+sati/renderer_frame.odin:245:	renderer.gpu.offscreen_height_px = height_px
+sati/renderer_frame.odin:249:gpu_draw_batch :: proc(renderer: ^Renderer, render_pass: ^SDL.GPURenderPass, batch: ^GPU_Batch) {
+sati/renderer_frame.odin:256:		buffer = renderer.gpu.vertex_buffer,
+sati/renderer_frame.odin:264:			texture = renderer.gpu.fallback_texture,
+sati/renderer_frame.odin:265:			sampler = renderer.atlas.sampler,
+sati/renderer_gpu.odin:8:GPU_Renderer :: struct {
+sati/renderer_gpu.odin:23:	instances          : [QUAD_INSTANCE_CAPACITY]Quad_Instance,
+sati/renderer_gpu.odin:24:	batches            : [GPU_BATCH_CAPACITY]GPU_Batch,
+sati/renderer_gpu.odin:31:// Only renderer-owned storage is reachable by backend functions.
+sati/renderer_gpu.odin:32:Renderer :: struct {
+sati/renderer_gpu.odin:34:	gpu: GPU_Renderer,
+sati/renderer_gpu.odin:35:	atlas: Glyph_Atlas,
+sati/renderer_gpu.odin:39:	gpu_clips: [CLIP_CAPACITY]GPU_Clip,
+sati/renderer_gpu.odin:49:gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
+sati/renderer_gpu.odin:69:	renderer.gpu.device = SDL.CreateGPUDeviceWithProperties(device_properties)
+sati/renderer_gpu.odin:70:	if renderer.gpu.device == nil {
+sati/renderer_gpu.odin:79:	if !SDL.ClaimWindowForGPUDevice(renderer.gpu.device, window) {
+sati/renderer_gpu.odin:85:		SDL.DestroyGPUDevice(renderer.gpu.device)
+sati/renderer_gpu.odin:86:		renderer.gpu.device = nil
+sati/renderer_gpu.odin:92:gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
+sati/renderer_gpu.odin:94:	renderer.gpu.window = window
+sati/renderer_gpu.odin:96:	if !gpu_create_device(renderer, window) {
+sati/renderer_gpu.odin:100:	gpu_build_color_tables(renderer)
+sati/renderer_gpu.odin:102:	renderer.gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(renderer.gpu.device, window)
+sati/renderer_gpu.odin:103:	renderer.gpu.device_lost = false
+sati/renderer_gpu.odin:105:	if !gpu_create_quad_pipeline(renderer) || !gpu_create_present_pipeline(renderer) ||
+sati/renderer_gpu.odin:106:	   !gpu_create_buffers(renderer) || !gpu_create_atlas(renderer) || !gpu_create_image_sampler(renderer) {
+sati/renderer_gpu.odin:107:		gpu_shutdown(renderer)
+sati/renderer_gpu.odin:112:		"SDL_GPU:", SDL.GetGPUDeviceDriver(renderer.gpu.device),
+sati/renderer_gpu.odin:114:			SDL.GetGPUDeviceProperties(renderer.gpu.device), SDL.PROP_GPU_DEVICE_NAME_STRING, "unknown",
+sati/renderer_gpu.odin:116:		"| swapchain:", renderer.gpu.swapchain_format,
+sati/renderer_gpu.odin:122:gpu_recover_device :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_gpu.odin:123:	assert(renderer.gpu.device_lost, "gpu_recover_device: called without a lost device")
+sati/renderer_gpu.odin:124:	window := renderer.gpu.window
+sati/renderer_gpu.odin:125:	gpu_release_device(renderer, false)
+sati/renderer_gpu.odin:126:	renderer.gpu.window = window
+sati/renderer_gpu.odin:128:	renderer.gpu.device_lost = true
+sati/renderer_gpu.odin:130:	if !gpu_create_device(renderer, window) {
+sati/renderer_gpu.odin:133:	renderer.gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(renderer.gpu.device, window)
+sati/renderer_gpu.odin:134:	if !gpu_create_quad_pipeline(renderer) || !gpu_create_present_pipeline(renderer) ||
+sati/renderer_gpu.odin:135:	   !gpu_create_buffers(renderer) || !gpu_create_atlas(renderer) || !gpu_create_image_sampler(renderer) {
+sati/renderer_gpu.odin:136:		gpu_release_device(renderer, false)
+sati/renderer_gpu.odin:137:		renderer.gpu.device_lost = true
+sati/renderer_gpu.odin:142:		if renderer.atlas.pages[page_index].used_height_px > 0 {
+sati/renderer_gpu.odin:143:			renderer.atlas.pages[page_index].dirty = true
+sati/renderer_gpu.odin:147:	renderer.gpu.device_lost = false
+sati/renderer_gpu.odin:152:gpu_release_device :: proc(renderer: ^Renderer, wait_for_idle: bool) {
+sati/renderer_gpu.odin:153:	if renderer.gpu.device == nil {
+sati/renderer_gpu.odin:158:		if !SDL.WaitForGPUIdle(renderer.gpu.device) {
+sati/renderer_gpu.odin:167:	if renderer.gpu.vertex_buffer != nil {
+sati/renderer_gpu.odin:168:		SDL.ReleaseGPUBuffer(renderer.gpu.device, renderer.gpu.vertex_buffer)
+sati/renderer_gpu.odin:170:	if renderer.gpu.transfer_buffer != nil {
+sati/renderer_gpu.odin:171:		SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, renderer.gpu.transfer_buffer)
+sati/renderer_gpu.odin:174:		if renderer.atlas.pages[page_index].texture != nil {
+sati/renderer_gpu.odin:175:			SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.atlas.pages[page_index].texture)
+sati/renderer_gpu.odin:178:	if renderer.atlas.sampler != nil {
+sati/renderer_gpu.odin:179:		SDL.ReleaseGPUSampler(renderer.gpu.device, renderer.atlas.sampler)
+sati/renderer_gpu.odin:181:	if renderer.atlas.transfer_buffer != nil {
+sati/renderer_gpu.odin:182:		SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, renderer.atlas.transfer_buffer)
+sati/renderer_gpu.odin:185:		if renderer.image_pool[image_index].texture != nil {
+sati/renderer_gpu.odin:186:			SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.image_pool[image_index].texture)
+sati/renderer_gpu.odin:187:			renderer.image_pool[image_index].texture = nil
+sati/renderer_gpu.odin:190:	if renderer.gpu.image_sampler != nil {
+sati/renderer_gpu.odin:191:		SDL.ReleaseGPUSampler(renderer.gpu.device, renderer.gpu.image_sampler)
+sati/renderer_gpu.odin:193:	if renderer.gpu.fallback_texture != nil {
+sati/renderer_gpu.odin:194:		SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.gpu.fallback_texture)
+sati/renderer_gpu.odin:196:	if renderer.gpu.present_sampler != nil {
+sati/renderer_gpu.odin:197:		SDL.ReleaseGPUSampler(renderer.gpu.device, renderer.gpu.present_sampler)
+sati/renderer_gpu.odin:199:	if renderer.gpu.offscreen_texture != nil {
+sati/renderer_gpu.odin:200:		SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.gpu.offscreen_texture)
+sati/renderer_gpu.odin:202:	if renderer.gpu.quad_pipeline != nil {
+sati/renderer_gpu.odin:203:		SDL.ReleaseGPUGraphicsPipeline(renderer.gpu.device, renderer.gpu.quad_pipeline)
+sati/renderer_gpu.odin:205:	if renderer.gpu.present_pipeline != nil {
+sati/renderer_gpu.odin:206:		SDL.ReleaseGPUGraphicsPipeline(renderer.gpu.device, renderer.gpu.present_pipeline)
+sati/renderer_gpu.odin:208:	if renderer.gpu.window != nil {
+sati/renderer_gpu.odin:209:		SDL.ReleaseWindowFromGPUDevice(renderer.gpu.device, renderer.gpu.window)
+sati/renderer_gpu.odin:211:	SDL.DestroyGPUDevice(renderer.gpu.device)
+sati/renderer_gpu.odin:213:	window := renderer.gpu.window
+sati/renderer_gpu.odin:214:	renderer.gpu = {}
+sati/renderer_gpu.odin:215:	renderer.gpu.window = window
+sati/renderer_gpu.odin:217:	renderer.atlas.sampler = nil
+sati/renderer_gpu.odin:218:	renderer.atlas.transfer_buffer = nil
+sati/renderer_gpu.odin:220:		renderer.atlas.pages[page_index].texture = nil
+sati/renderer_gpu.odin:224:gpu_shutdown :: proc(renderer: ^Renderer) {
+sati/renderer_gpu.odin:225:	gpu_release_device(renderer, true)
+sati/renderer_gpu.odin:227:		if len(renderer.atlas.pages[page_index].pixels) > 0 {
+sati/renderer_gpu.odin:228:			_ = mem.free_bytes(renderer.atlas.pages[page_index].pixels, renderer.allocator)
+sati/renderer_gpu.odin:231:	renderer.gpu = {}
+sati/renderer_gpu.odin:232:	renderer.atlas = {}
+sati/renderer_gpu.odin:233:	renderer.image_pool = {}
+sati/renderer_gpu.odin:236:gpu_mark_device_lost :: proc(renderer: ^Renderer, operation: string, help: string) {
+sati/renderer_gpu.odin:238:	renderer.gpu.device_lost = true
+sati/renderer_gpu.odin:240:	if .Device_Lost in renderer.warnings {
+sati/renderer_gpu.odin:243:	renderer.warnings += {.Device_Lost}
+sati/renderer_gpu.odin:247:gpu_available :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_gpu.odin:248:	return renderer.gpu.device != nil && !renderer.gpu.device_lost
+sati/renderer_gpu.odin:251:gpu_prepare :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_gpu.odin:252:	if !renderer.gpu.device_lost { return renderer.gpu.device != nil }
+sati/renderer_gpu.odin:253:	if SDL.GetTicks() < renderer.gpu_recovery_not_before_ms { return false }
+sati/renderer_gpu.odin:254:	if !gpu_recover_device(renderer) {
+sati/renderer_gpu.odin:255:		renderer.gpu_recovery_not_before_ms = SDL.GetTicks() + GPU_RECOVERY_RETRY_MS
+sati/renderer_image.odin:23:gpu_build_color_tables :: proc(renderer: ^Renderer) {
+sati/renderer_image.odin:26:		renderer.srgb_byte_to_linear[code] = u16(math.round(linear * LINEAR_FRACTION_MAX))
+sati/renderer_image.odin:37:		renderer.linear_to_srgb_byte[fraction] = u8(clamp(math.round(encoded * 255.0), 0, 255))
+sati/renderer_image.odin:40:	assert(renderer.srgb_byte_to_linear[0] == 0, "sRGB table: code 0 must decode to black")
+sati/renderer_image.odin:42:		renderer.srgb_byte_to_linear[255] == LINEAR_FRACTION_MAX,
+sati/renderer_image.odin:45:	assert(renderer.linear_to_srgb_byte[0] == 0, "sRGB table: black must encode to code 0")
+sati/renderer_image.odin:47:		renderer.linear_to_srgb_byte[LINEAR_FRACTION_MAX] == 255,
+sati/renderer_image.odin:52:gpu_create_image_sampler :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_image.odin:53:	renderer.gpu.image_sampler = SDL.CreateGPUSampler(renderer.gpu.device, {
+sati/renderer_image.odin:65:	if renderer.gpu.image_sampler == nil {
+sati/renderer_image.odin:76:gpu_image_entry :: proc(renderer: ^Renderer, image: rawptr) -> ^GPU_Image {
+sati/renderer_image.odin:79:		if renderer.image_pool[image_index].handle == image { return &renderer.image_pool[image_index] }
+sati/renderer_image.odin:112:	renderer: ^Renderer,
+sati/renderer_image.odin:143:					linear_sum[channel_index] += u32(renderer.srgb_byte_to_linear[texel[channel_index]])
+sati/renderer_image.odin:150:				target[channel_index] = renderer.linear_to_srgb_byte[linear_sum[channel_index] / u32(len(texels))]
+sati/renderer_image.odin:158:gpu_upload_image :: proc(renderer: ^Renderer, image: Image_Pixels,
+sati/renderer_image.odin:176:	transfer_buffer := SDL.CreateGPUTransferBuffer(renderer.gpu.device, {usage = .UPLOAD, size = upload_size_bytes})
+sati/renderer_image.odin:185:	defer SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, transfer_buffer)
+sati/renderer_image.odin:187:	mapped := SDL.MapGPUTransferBuffer(renderer.gpu.device, transfer_buffer, true)
+sati/renderer_image.odin:198:		SDL.UnmapGPUTransferBuffer(renderer.gpu.device, transfer_buffer)
+sati/renderer_image.odin:209:			renderer, pixels[source_offset_bytes:],
+sati/renderer_image.odin:220:	SDL.UnmapGPUTransferBuffer(renderer.gpu.device, transfer_buffer)
+sati/renderer_image.odin:221:	return gpu_submit_image_copy(renderer, transfer_buffer, texture, width, height, level_count)
+sati/renderer_image.odin:225:	renderer: ^Renderer,
+sati/renderer_image.odin:236:	command_buffer := SDL.AcquireGPUCommandBuffer(renderer.gpu.device)
+sati/renderer_image.odin:288:    renderer: ^Renderer,
+sati/renderer_image.odin:295:    entry := gpu_image_entry(renderer, data.handle)
+sati/renderer_image.odin:297:        gpu_report_unknown_image(renderer)
+sati/renderer_image.odin:304:        renderer.gpu.instance_overflow = true
+sati/renderer_image.odin:305:        gpu_report_overflow(renderer)
+sati/renderer_image.odin:308:    slot := gpu_sampler_slot(renderer, entry.texture, renderer.gpu.image_sampler, u32(instance_count^))
+sati/renderer_image.odin:309:    _ = gpu_append_instance(renderer, {
+sati/renderer_image.odin:318:gpu_report_unknown_image :: proc(renderer: ^Renderer) {
+sati/renderer_image.odin:319:	if .Unknown_Image in renderer.warnings {
+sati/renderer_image.odin:322:	renderer.warnings += {.Unknown_Image}
+sati/renderer_image.odin:324:		"SDL_GPU: an image command has no uploaded resource in this renderer",
+sati/renderer_image.odin:326:		"load images with img",
+sati/renderer_image.odin:330:gpu_image_ready :: proc(renderer: ^Renderer, handle: rawptr, version: u64) -> bool {
+sati/renderer_image.odin:331:	entry := gpu_image_entry(renderer, handle)
+sati/renderer_image.odin:335:gpu_forget_image :: proc(renderer: ^Renderer, handle: rawptr) {
+sati/renderer_image.odin:336:	entry := gpu_image_entry(renderer, handle)
+sati/renderer_image.odin:338:	if entry.texture != nil && renderer.gpu.device != nil {
+sati/renderer_image.odin:339:		SDL.ReleaseGPUTexture(renderer.gpu.device, entry.texture)
+sati/renderer_image.odin:344:gpu_store_image :: proc(renderer: ^Renderer, handle: rawptr, version: u64,
+sati/renderer_image.odin:346:	entry := gpu_image_entry(renderer, handle)
+sati/renderer_image.odin:349:			if renderer.image_pool[image_index].handle == nil { entry = &renderer.image_pool[image_index]; break }
+sati/renderer_image.odin:352:	if entry == nil || !gpu_available(renderer) { return false }
+sati/renderer_image.odin:354:	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
+sati/renderer_image.odin:360:	if !gpu_upload_image(renderer, image, texture) {
+sati/renderer_image.odin:361:		SDL.ReleaseGPUTexture(renderer.gpu.device, texture)
+sati/renderer_image.odin:364:	if entry.texture != nil { SDL.ReleaseGPUTexture(renderer.gpu.device, entry.texture) }
+sati/renderer_pipeline.odin:21:gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_pipeline.odin:22:	vertex_shader := SDL.CreateGPUShader(renderer.gpu.device, {
+sati/renderer_pipeline.odin:38:	defer SDL.ReleaseGPUShader(renderer.gpu.device, vertex_shader)
+sati/renderer_pipeline.odin:40:	fragment_shader := SDL.CreateGPUShader(renderer.gpu.device, {
+sati/renderer_pipeline.odin:57:	defer SDL.ReleaseGPUShader(renderer.gpu.device, fragment_shader)
+sati/renderer_pipeline.odin:61:		pitch              = u32(size_of(Quad_Instance)),
+sati/renderer_pipeline.odin:66:		gpu_instance_attribute(0, .FLOAT4, offset_of(Quad_Instance, bounds)),
+sati/renderer_pipeline.odin:67:		gpu_instance_attribute(1, .FLOAT4, offset_of(Quad_Instance, radii)),
+sati/renderer_pipeline.odin:68:		gpu_instance_attribute(2, .FLOAT4, offset_of(Quad_Instance, fill)),
+sati/renderer_pipeline.odin:69:		gpu_instance_attribute(3, .FLOAT4, offset_of(Quad_Instance, border_color)),
+sati/renderer_pipeline.odin:70:		gpu_instance_attribute(4, .FLOAT4, offset_of(Quad_Instance, border_width)),
+sati/renderer_pipeline.odin:71:		gpu_instance_attribute(5, .FLOAT4, offset_of(Quad_Instance, uv_rect)),
+sati/renderer_pipeline.odin:72:		gpu_instance_attribute(6, .FLOAT4, offset_of(Quad_Instance, clip)),
+sati/renderer_pipeline.odin:73:		gpu_instance_attribute(7, .UINT, offset_of(Quad_Instance, kind)),
+sati/renderer_pipeline.odin:74:		gpu_instance_attribute(8, .UINT, offset_of(Quad_Instance, texture_slot)),
+sati/renderer_pipeline.odin:75:		gpu_instance_attribute(9, .FLOAT4, offset_of(Quad_Instance, overlay)),
+sati/renderer_pipeline.odin:76:		gpu_instance_attribute(10, .FLOAT4, offset_of(Quad_Instance, effect)),
+sati/renderer_pipeline.odin:77:		gpu_instance_attribute(11, .UINT, offset_of(Quad_Instance, rounded_clip_index)),
+sati/renderer_pipeline.odin:95:	renderer.gpu.quad_pipeline = SDL.CreateGPUGraphicsPipeline(renderer.gpu.device, {
+sati/renderer_pipeline.odin:118:	if renderer.gpu.quad_pipeline == nil {
+sati/renderer_pipeline.odin:129:gpu_create_present_pipeline :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_pipeline.odin:130:	vertex_shader := SDL.CreateGPUShader(renderer.gpu.device, {
+sati/renderer_pipeline.odin:145:	defer SDL.ReleaseGPUShader(renderer.gpu.device, vertex_shader)
+sati/renderer_pipeline.odin:147:	fragment_shader := SDL.CreateGPUShader(renderer.gpu.device, {
+sati/renderer_pipeline.odin:163:	defer SDL.ReleaseGPUShader(renderer.gpu.device, fragment_shader)
+sati/renderer_pipeline.odin:165:	renderer.gpu.present_sampler = SDL.CreateGPUSampler(renderer.gpu.device, {
+sati/renderer_pipeline.odin:176:	if renderer.gpu.present_sampler == nil {
+sati/renderer_pipeline.odin:186:		format      = renderer.gpu.swapchain_format,
+sati/renderer_pipeline.odin:190:	renderer.gpu.present_pipeline = SDL.CreateGPUGraphicsPipeline(renderer.gpu.device, {
+sati/renderer_pipeline.odin:206:	if renderer.gpu.present_pipeline == nil {
+sati/renderer_pipeline.odin:230:gpu_create_buffers :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_pipeline.odin:231:	renderer.gpu.vertex_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {
+sati/renderer_pipeline.odin:235:	if renderer.gpu.vertex_buffer == nil {
+sati/renderer_pipeline.odin:244:	renderer.gpu.transfer_buffer = SDL.CreateGPUTransferBuffer(renderer.gpu.device, {
+sati/renderer_pipeline.odin:248:	if renderer.gpu.transfer_buffer == nil {
+sati/renderer_quad.odin:7:GPU_Clip :: struct {
+sati/renderer_quad.odin:12:#assert(size_of(GPU_Clip) == 48)
+sati/renderer_quad.odin:13:#assert(CLIP_CAPACITY * size_of(GPU_Clip) <= 16384)
+sati/renderer_quad.odin:15:Quad_Instance :: struct {
+sati/renderer_quad.odin:47:#assert(size_of(Quad_Instance) == QUAD_INSTANCE_BYTES)
+sati/renderer_quad.odin:51:#assert(offset_of(Quad_Instance, uv_rect) == 80)
+sati/renderer_quad.odin:52:#assert(offset_of(Quad_Instance, clip) == 96)
+sati/renderer_quad.odin:53:#assert(offset_of(Quad_Instance, effect) == 136)
+sati/renderer_quad.odin:54:#assert(offset_of(Quad_Instance, kind) == 112)
+sati/renderer_quad.odin:55:#assert(offset_of(Quad_Instance, texture_slot) == 116)
+sati/renderer_quad.odin:56:#assert(offset_of(Quad_Instance, overlay) == 120)
+sati/renderer_quad.odin:57:#assert(offset_of(Quad_Instance, rounded_clip_index) == 152)
+sati/renderer_quad.odin:65:GPU_Batch :: struct {
+sati/renderer_quad.odin:74:gpu_prepare_clips :: proc(renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32) {
+sati/renderer_quad.odin:77:    renderer.gpu_clips[0] = {}
+sati/renderer_quad.odin:89:        renderer.gpu_clips[clip_index] = {
+sati/renderer_quad.odin:98:    renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32, fonts: ^Fonts = nil,
+sati/renderer_quad.odin:102:    gpu_prepare_clips(renderer, frame, viewport, scale)
+sati/renderer_quad.odin:103:    renderer.gpu.instance_overflow = false
+sati/renderer_quad.odin:114:        gpu_collect_primitive(renderer, command, clip, scale, &instance_count, fonts)
+sati/renderer_quad.odin:115:        if renderer.gpu.instance_overflow {
+sati/renderer_quad.odin:123:    renderer: ^Renderer, command: ^Paint_Command, clip: Clip_Rect, scale: f32, instance_count: ^int, fonts: ^Fonts,
+sati/renderer_quad.odin:126:    instance: Quad_Instance
+sati/renderer_quad.odin:141:        gpu_append_text(renderer, command, data, clip, scale, instance_count, fonts)
+sati/renderer_quad.odin:144:        gpu_append_image(renderer, command, data, clip, scale, instance_count)
+sati/renderer_quad.odin:148:            renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+sati/renderer_quad.odin:152:                renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+sati/renderer_quad.odin:155:                renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+sati/renderer_quad.odin:159:            renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
+sati/renderer_quad.odin:163:        _ = gpu_append_instance(renderer, instance, instance_count)
+sati/renderer_quad.odin:167:gpu_append_instance :: proc(renderer: ^Renderer, instance: Quad_Instance, instance_count: ^int) -> bool {
+sati/renderer_quad.odin:169:		renderer.gpu.instance_overflow = true
+sati/renderer_quad.odin:170:		gpu_report_overflow(renderer)
+sati/renderer_quad.odin:173:	assert(renderer.gpu.batch_count > 0, "gpu_append_instance: no active batch")
+sati/renderer_quad.odin:174:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+sati/renderer_quad.odin:176:	renderer.gpu.instances[instance_count^] = instance
+sati/renderer_quad.odin:183:	renderer: ^Renderer,
+sati/renderer_quad.odin:190:) -> (Quad_Instance, bool) {
+sati/renderer_quad.odin:232:	renderer: ^Renderer,
+sati/renderer_quad.odin:239:) -> Quad_Instance {
+sati/renderer_quad.odin:257:	renderer: ^Renderer,
+sati/renderer_quad.odin:264:) -> (Quad_Instance, bool) {
+sati/renderer_quad.odin:299:	renderer: ^Renderer,
+sati/renderer_quad.odin:306:) -> (Quad_Instance, bool) {
+sati/renderer_quad.odin:370:gpu_report_overflow :: proc(renderer: ^Renderer) {
+sati/renderer_quad.odin:371:	if .Instance_Overflow in renderer.warnings {
+sati/renderer_quad.odin:374:	renderer.warnings += {.Instance_Overflow}
+sati/renderer_quad.odin:382:gpu_begin_batch :: proc(renderer: ^Renderer, instance_start_index: u32) {
+sati/renderer_quad.odin:383:	assert(renderer.gpu.batch_count < GPU_BATCH_CAPACITY, "gpu_begin_batch: capacity exceeded")
+sati/renderer_quad.odin:385:	if renderer.gpu.batch_count > 0 {
+sati/renderer_quad.odin:386:		previous := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+sati/renderer_quad.odin:392:	renderer.gpu.batch_count += 1
+sati/renderer_quad.odin:393:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+sati/renderer_quad.odin:398:	renderer: ^Renderer,
+sati/renderer_quad.odin:405:	assert(renderer.gpu.batch_count > 0, "gpu_sampler_slot: no active batch")
+sati/renderer_quad.odin:406:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+sati/renderer_quad.odin:417:		gpu_begin_batch(renderer, instance_count)
+sati/renderer_quad.odin:418:		batch = &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+sati/renderer_text.odin:49:Glyph_Atlas :: struct {
+sati/renderer_text.odin:60:gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
+sati/renderer_text.odin:64:		glyph_index := atlas_lookup_glyph(renderer, key.font, key.index, key.pixel_size)
+sati/renderer_text.odin:65:		if glyph_index < 0 { glyph_index = atlas_add_glyph(renderer, fonts, key) }
+sati/renderer_text.odin:67:		glyph := renderer.atlas.glyphs[glyph_index]
+sati/renderer_text.odin:69:			renderer.gpu.instance_overflow = true
+sati/renderer_text.odin:70:			gpu_report_overflow(renderer)
+sati/renderer_text.odin:73:		page := &renderer.atlas.pages[glyph.page_index]
+sati/renderer_text.odin:74:		if renderer.gpu.device != nil && !atlas_page_ensure_texture(renderer, glyph.page_index) { return }
+sati/renderer_text.odin:75:		if renderer.gpu.device == nil { continue }
+sati/renderer_text.odin:76:		slot := gpu_sampler_slot(renderer, page.texture, renderer.atlas.sampler, u32(instance_count^))
+sati/renderer_text.odin:81:		if !gpu_append_instance(renderer, {
+sati/renderer_text.odin:96:gpu_report_atlas_full :: proc(renderer: ^Renderer) {
+sati/renderer_text.odin:97:	if .Atlas_Full in renderer.warnings {
+sati/renderer_text.odin:100:	renderer.warnings += {.Atlas_Full}
+sati/renderer_text.odin:102:		"SDL_GPU: every glyph atlas page is full and none is free to reuse",
+sati/renderer_text.odin:108:gpu_create_atlas :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_text.odin:109:	renderer.atlas.sampler = SDL.CreateGPUSampler(renderer.gpu.device, {
+sati/renderer_text.odin:120:	if renderer.atlas.sampler == nil {
+sati/renderer_text.odin:122:			"SDL_GPU: failed to create the glyph atlas sampler",
+sati/renderer_text.odin:131:	renderer.gpu.fallback_texture = SDL.CreateGPUTexture(renderer.gpu.device, {
+sati/renderer_text.odin:136:	return renderer.gpu.fallback_texture != nil
+sati/renderer_text.odin:139:atlas_page_ensure_pixels :: proc(renderer: ^Renderer, page_index: u8) -> bool {
+sati/renderer_text.odin:141:	page := &renderer.atlas.pages[page_index]
+sati/renderer_text.odin:146:		ATLAS_PAGE_SIZE_PX * ATLAS_PAGE_SIZE_PX, alignment = 16, allocator = renderer.allocator,
+sati/renderer_text.odin:150:			"SDL_GPU: could not allocate a glyph atlas page",
+sati/renderer_text.odin:162:atlas_page_ensure_texture :: proc(renderer: ^Renderer, page_index: u8) -> bool {
+sati/renderer_text.odin:164:	page := &renderer.atlas.pages[page_index]
+sati/renderer_text.odin:168:	if renderer.gpu.device == nil {
+sati/renderer_text.odin:171:	if renderer.atlas.transfer_buffer == nil {
+sati/renderer_text.odin:172:		renderer.atlas.transfer_buffer = SDL.CreateGPUTransferBuffer(renderer.gpu.device, {
+sati/renderer_text.odin:175:		if renderer.atlas.transfer_buffer == nil { return false }
+sati/renderer_text.odin:177:	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
+sati/renderer_text.odin:189:			fmt.tprintf("SDL_GPU: failed to create glyph atlas page %d", page_index),
+sati/renderer_text.odin:201:atlas_has_pending_upload :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_text.odin:203:		if renderer.atlas.pages[page_index].dirty {
+sati/renderer_text.odin:210:atlas_upload :: proc(renderer: ^Renderer, copy_pass: ^SDL.GPUCopyPass) {
+sati/renderer_text.odin:212:		page := &renderer.atlas.pages[page_index]
+sati/renderer_text.odin:219:		if !atlas_page_ensure_texture(renderer, u8(page_index)) {
+sati/renderer_text.odin:220:			gpu_mark_device_lost(renderer,
+sati/renderer_text.odin:221:				"SDL_GPU: failed to create a glyph atlas page",
+sati/renderer_text.odin:230:		mapped := SDL.MapGPUTransferBuffer(renderer.gpu.device, renderer.atlas.transfer_buffer, true)
+sati/renderer_text.odin:233:		SDL.UnmapGPUTransferBuffer(renderer.gpu.device, renderer.atlas.transfer_buffer)
+sati/renderer_text.odin:238:				transfer_buffer = renderer.atlas.transfer_buffer,
+sati/renderer_text.odin:260:atlas_index_glyph :: proc(renderer: ^Renderer, glyph_index: int) {
+sati/renderer_text.odin:261:    glyph := &renderer.atlas.glyphs[glyph_index]
+sati/renderer_text.odin:263:    for renderer.atlas.glyph_hash_slots[hash_slot] != 0 {
+sati/renderer_text.odin:266:    renderer.atlas.glyph_hash_slots[hash_slot] = glyph_index + 1
+sati/renderer_text.odin:269:atlas_lookup_glyph :: proc(renderer: ^Renderer, font: Font,
+sati/renderer_text.odin:272:    for renderer.atlas.glyph_hash_slots[hash_slot] != 0 {
+sati/renderer_text.odin:273:        glyph_index := renderer.atlas.glyph_hash_slots[hash_slot] - 1
+sati/renderer_text.odin:274:        glyph := &renderer.atlas.glyphs[glyph_index]
+sati/renderer_text.odin:276:            glyph.frame_last_used = renderer.atlas.frame_index
+sati/renderer_text.odin:279:                renderer.atlas.pages[glyph.page_index].frame_last_used = renderer.atlas.frame_index
+sati/renderer_text.odin:288:atlas_commit_glyph :: proc(renderer: ^Renderer, glyph: Glyph) -> int {
+sati/renderer_text.odin:289:	assert(renderer.atlas.glyph_count < GLYPH_CAPACITY, "atlas_commit_glyph: capacity exceeded")
+sati/renderer_text.odin:290:	glyph_index := renderer.atlas.glyph_count
+sati/renderer_text.odin:291:	renderer.atlas.glyphs[glyph_index] = glyph
+sati/renderer_text.odin:292:	renderer.atlas.glyphs[glyph_index].frame_last_used = renderer.atlas.frame_index
+sati/renderer_text.odin:294:		renderer.atlas.pages[glyph.page_index].glyph_count += 1
+sati/renderer_text.odin:296:		renderer.atlas.pages[glyph.page_index].frame_last_used = renderer.atlas.frame_index
+sati/renderer_text.odin:298:	renderer.atlas.glyph_count += 1
+sati/renderer_text.odin:299:	atlas_index_glyph(renderer, glyph_index)
+sati/renderer_text.odin:317:atlas_select_page :: proc(renderer: ^Renderer, width: int, height: int) -> (^Atlas_Page, u8) {
+sati/renderer_text.odin:323:			page := &renderer.atlas.pages[page_index]
+sati/renderer_text.odin:325:				if !atlas_page_ensure_pixels(renderer, u8(page_index)) {
+sati/renderer_text.odin:328:				if renderer.gpu.device != nil && !atlas_page_ensure_texture(renderer, u8(page_index)) {
+sati/renderer_text.odin:334:		if !atlas_evict_page(renderer) {
+sati/renderer_text.odin:341:atlas_evict_page :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_text.odin:344:		page := &renderer.atlas.pages[page_index]
+sati/renderer_text.odin:345:		if page.glyph_count == 0 || page.frame_last_used == renderer.atlas.frame_index {
+sati/renderer_text.odin:348:		if oldest_page_index < 0 || page.frame_last_used < renderer.atlas.pages[oldest_page_index].frame_last_used {
+sati/renderer_text.odin:356:	released_glyph_count := atlas_remove_page_glyphs(renderer, u8(oldest_page_index))
+sati/renderer_text.odin:357:	page := &renderer.atlas.pages[oldest_page_index]
+sati/renderer_text.odin:369:		"SDL_GPU: evicted glyph atlas page", oldest_page_index, "releasing", released_glyph_count, "glyph(s)",
+sati/renderer_text.odin:374:atlas_remove_page_glyphs :: proc(renderer: ^Renderer, page_index: u8) -> int {
+sati/renderer_text.odin:378:	for read_index in 0 ..< renderer.atlas.glyph_count {
+sati/renderer_text.odin:379:		glyph := renderer.atlas.glyphs[read_index]
+sati/renderer_text.odin:384:		renderer.atlas.glyphs[write_index] = glyph
+sati/renderer_text.odin:387:	renderer.atlas.glyph_count = write_index
+sati/renderer_text.odin:388:	renderer.atlas.glyph_hash_slots = {}
+sati/renderer_text.odin:389:	for glyph_index in 0 ..< renderer.atlas.glyph_count {
+sati/renderer_text.odin:390:	    atlas_index_glyph(renderer, glyph_index)
+sati/renderer_text.odin:416:atlas_add_glyph :: proc(renderer: ^Renderer, fonts: ^Fonts, key: Glyph_Key) -> int {
+sati/renderer_text.odin:418:	for renderer.atlas.glyph_count == GLYPH_CAPACITY {
+sati/renderer_text.odin:419:		if atlas_evict_page(renderer) { continue }
+sati/renderer_text.odin:420:		gpu_report_atlas_full(renderer)
+sati/renderer_text.odin:423:	bitmap, ok := font_rasterize(fonts, key, renderer.allocator)
+sati/renderer_text.odin:425:	defer delete(bitmap.pixels, renderer.allocator)
+sati/renderer_text.odin:427:	page, page_index := atlas_select_page(renderer, bitmap.width, bitmap.height)
+sati/renderer_text.odin:428:	if page == nil { gpu_report_atlas_full(renderer); return -1 }
+sati/renderer_text.odin:434:	return atlas_commit_glyph(renderer, {
+src/layout.odin:151:				"to fit the card, so the renderer only draws whole lines.",
+
+[INIT DEINIT RECOVERY]
+$ rg rg --sort path -n -g *.odin \b(gpu_init|gpu_shutdown|gpu_create_device|gpu_release_device|gpu_recover_device|gpu_prepare|gpu_available|gpu_mark_device_lost|device_lost|gpu_recovery_not_before_ms|DEVICE_RECOVERY_MS|init_renderer|deinit_renderer)\b \b(gpu_init|gpu_shutdown|gpu_create_device|gpu_release_device|gpu_recover_device|gpu_prepare|gpu_available|gpu_mark_device_lost|device_lost|gpu_recovery_not_before_ms|DEVICE_RECOVERY_MS|init_renderer|deinit_renderer)\b
+sati/app.odin:124:		if !gpu_init(&state.renderer, state.platform_window) {
+sati/app.odin:271:	gpu_shutdown(&state.renderer)
+sati/app.odin:439:		if gpu_prepare(&state.renderer) {
+sati/images.odin:82:	if !gpu_available(renderer) { return false }
+sati/images.odin:102:	if !gpu_available(&state.renderer) { return nil }
+sati/renderer_frame.odin:19:	if renderer.gpu.device_lost {
+sati/renderer_frame.odin:20:		if SDL.GetTicks() < renderer.gpu_recovery_not_before_ms {
+sati/renderer_frame.odin:24:		if !gpu_recover_device(renderer) {
+sati/renderer_frame.odin:25:			renderer.gpu_recovery_not_before_ms = SDL.GetTicks() + GPU_RECOVERY_RETRY_MS
+sati/renderer_frame.odin:35:	assert(renderer.gpu.device != nil, "gpu_render: gpu_init must succeed first")
+sati/renderer_frame.odin:41:		gpu_mark_device_lost(renderer,
+sati/renderer_frame.odin:62:		gpu_mark_device_lost(renderer,
+sati/renderer_frame.odin:82:		gpu_mark_device_lost(renderer,
+sati/renderer_frame.odin:102:		gpu_mark_device_lost(renderer,
+sati/renderer_gpu.odin:27:	device_lost        : bool,
+sati/renderer_gpu.odin:40:	gpu_recovery_not_before_ms: u64,
+sati/renderer_gpu.odin:49:gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
+sati/renderer_gpu.odin:50:	assert(window != nil, "gpu_create_device: window must not be nil")
+sati/renderer_gpu.odin:92:gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
+sati/renderer_gpu.odin:93:	assert(window != nil, "gpu_init: window must not be nil")
+sati/renderer_gpu.odin:96:	if !gpu_create_device(renderer, window) {
+sati/renderer_gpu.odin:103:	renderer.gpu.device_lost = false
+sati/renderer_gpu.odin:107:		gpu_shutdown(renderer)
+sati/renderer_gpu.odin:122:gpu_recover_device :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_gpu.odin:123:	assert(renderer.gpu.device_lost, "gpu_recover_device: called without a lost device")
+sati/renderer_gpu.odin:125:	gpu_release_device(renderer, false)
+sati/renderer_gpu.odin:128:	renderer.gpu.device_lost = true
+sati/renderer_gpu.odin:130:	if !gpu_create_device(renderer, window) {
+sati/renderer_gpu.odin:136:		gpu_release_device(renderer, false)
+sati/renderer_gpu.odin:137:		renderer.gpu.device_lost = true
+sati/renderer_gpu.odin:147:	renderer.gpu.device_lost = false
+sati/renderer_gpu.odin:152:gpu_release_device :: proc(renderer: ^Renderer, wait_for_idle: bool) {
+sati/renderer_gpu.odin:224:gpu_shutdown :: proc(renderer: ^Renderer) {
+sati/renderer_gpu.odin:225:	gpu_release_device(renderer, true)
+sati/renderer_gpu.odin:236:gpu_mark_device_lost :: proc(renderer: ^Renderer, operation: string, help: string) {
+sati/renderer_gpu.odin:237:	assert(len(operation) > 0, "gpu_mark_device_lost: operation must not be empty")
+sati/renderer_gpu.odin:238:	renderer.gpu.device_lost = true
+sati/renderer_gpu.odin:247:gpu_available :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_gpu.odin:248:	return renderer.gpu.device != nil && !renderer.gpu.device_lost
+sati/renderer_gpu.odin:251:gpu_prepare :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_gpu.odin:252:	if !renderer.gpu.device_lost { return renderer.gpu.device != nil }
+sati/renderer_gpu.odin:253:	if SDL.GetTicks() < renderer.gpu_recovery_not_before_ms { return false }
+sati/renderer_gpu.odin:254:	if !gpu_recover_device(renderer) {
+sati/renderer_gpu.odin:255:		renderer.gpu_recovery_not_before_ms = SDL.GetTicks() + GPU_RECOVERY_RETRY_MS
+sati/renderer_image.odin:352:	if entry == nil || !gpu_available(renderer) { return false }
+sati/renderer_text.odin:220:			gpu_mark_device_lost(renderer,
+
+[PIPELINE SHADERS BUFFERS]
+$ rg rg --sort path -n -g *.odin \b(gpu_create_quad_pipeline|gpu_create_present_pipeline|gpu_create_buffers|gpu_instance_attribute|GPU_INSTANCE_BUFFER_SLOT|GPU_VIEWPORT_UNIFORM_SLOT|GPU_TEXTURE_SAMPLER_SLOT|vertex_buffer|upload_buffer|quad_pipeline|present_pipeline|present_sampler|SAMPLER_SLOT_CAPACITY|QUAD_INSTANCE_CAPACITY|QUAD_INSTANCE_BYTES)\b \b(gpu_create_quad_pipeline|gpu_create_present_pipeline|gpu_create_buffers|gpu_instance_attribute|GPU_INSTANCE_BUFFER_SLOT|GPU_VIEWPORT_UNIFORM_SLOT|GPU_TEXTURE_SAMPLER_SLOT|vertex_buffer|upload_buffer|quad_pipeline|present_pipeline|present_sampler|SAMPLER_SLOT_CAPACITY|QUAD_INSTANCE_CAPACITY|QUAD_INSTANCE_BYTES)\b
+sati/renderer_frame.odin:114:			GPU_VIEWPORT_UNIFORM_SLOT,
+sati/renderer_frame.odin:133:		assert(instance_count <= QUAD_INSTANCE_CAPACITY, "gpu_upload_frame: capacity exceeded")
+sati/renderer_frame.odin:135:		upload_size_bytes := u32(instance_count * QUAD_INSTANCE_BYTES)
+sati/renderer_frame.odin:145:			{buffer = renderer.gpu.vertex_buffer, offset = 0, size = upload_size_bytes},
+sati/renderer_frame.odin:176:		SDL.BindGPUGraphicsPipeline(render_pass, renderer.gpu.quad_pipeline)
+sati/renderer_frame.odin:200:	SDL.BindGPUGraphicsPipeline(render_pass, renderer.gpu.present_pipeline)
+sati/renderer_frame.odin:203:		sampler = renderer.gpu.present_sampler,
+sati/renderer_frame.odin:252:	assert(batch.texture_count <= SAMPLER_SLOT_CAPACITY, "gpu_draw_batch: too many textures")
+sati/renderer_frame.odin:253:	assert(batch.instance_start_index + batch.instance_count <= QUAD_INSTANCE_CAPACITY)
+sati/renderer_frame.odin:256:		buffer = renderer.gpu.vertex_buffer,
+sati/renderer_frame.odin:257:		offset = batch.instance_start_index * QUAD_INSTANCE_BYTES,
+sati/renderer_frame.odin:259:	SDL.BindGPUVertexBuffers(render_pass, GPU_INSTANCE_BUFFER_SLOT, &vertex_binding, 1)
+sati/renderer_frame.odin:261:	sampler_bindings: [SAMPLER_SLOT_CAPACITY]SDL.GPUTextureSamplerBinding
+sati/renderer_frame.odin:262:	for slot in 0 ..< SAMPLER_SLOT_CAPACITY {
+sati/renderer_frame.odin:275:		render_pass, GPU_TEXTURE_SAMPLER_SLOT, &sampler_bindings[0], SAMPLER_SLOT_CAPACITY,
+sati/renderer_gpu.odin:12:	quad_pipeline      : ^SDL.GPUGraphicsPipeline,
+sati/renderer_gpu.odin:13:	present_pipeline   : ^SDL.GPUGraphicsPipeline,
+sati/renderer_gpu.odin:14:	present_sampler    : ^SDL.GPUSampler,
+sati/renderer_gpu.odin:15:	vertex_buffer      : ^SDL.GPUBuffer,
+sati/renderer_gpu.odin:23:	instances          : [QUAD_INSTANCE_CAPACITY]Quad_Instance,
+sati/renderer_gpu.odin:105:	if !gpu_create_quad_pipeline(renderer) || !gpu_create_present_pipeline(renderer) ||
+sati/renderer_gpu.odin:106:	   !gpu_create_buffers(renderer) || !gpu_create_atlas(renderer) || !gpu_create_image_sampler(renderer) {
+sati/renderer_gpu.odin:134:	if !gpu_create_quad_pipeline(renderer) || !gpu_create_present_pipeline(renderer) ||
+sati/renderer_gpu.odin:135:	   !gpu_create_buffers(renderer) || !gpu_create_atlas(renderer) || !gpu_create_image_sampler(renderer) {
+sati/renderer_gpu.odin:167:	if renderer.gpu.vertex_buffer != nil {
+sati/renderer_gpu.odin:168:		SDL.ReleaseGPUBuffer(renderer.gpu.device, renderer.gpu.vertex_buffer)
+sati/renderer_gpu.odin:196:	if renderer.gpu.present_sampler != nil {
+sati/renderer_gpu.odin:197:		SDL.ReleaseGPUSampler(renderer.gpu.device, renderer.gpu.present_sampler)
+sati/renderer_gpu.odin:202:	if renderer.gpu.quad_pipeline != nil {
+sati/renderer_gpu.odin:203:		SDL.ReleaseGPUGraphicsPipeline(renderer.gpu.device, renderer.gpu.quad_pipeline)
+sati/renderer_gpu.odin:205:	if renderer.gpu.present_pipeline != nil {
+sati/renderer_gpu.odin:206:		SDL.ReleaseGPUGraphicsPipeline(renderer.gpu.device, renderer.gpu.present_pipeline)
+sati/renderer_image.odin:303:    if instance_count^ == QUAD_INSTANCE_CAPACITY {
+sati/renderer_pipeline.odin:7:GPU_INSTANCE_BUFFER_SLOT    :: 0
+sati/renderer_pipeline.odin:8:GPU_VIEWPORT_UNIFORM_SLOT   :: 0
+sati/renderer_pipeline.odin:10:GPU_TEXTURE_SAMPLER_SLOT    :: 0
+sati/renderer_pipeline.odin:12:QUAD_VERTEX_BUFFER_BYTES :: u32(QUAD_INSTANCE_CAPACITY * QUAD_INSTANCE_BYTES)
+sati/renderer_pipeline.odin:21:gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_pipeline.odin:46:		num_samplers = SAMPLER_SLOT_CAPACITY, 
+sati/renderer_pipeline.odin:60:		slot               = GPU_INSTANCE_BUFFER_SLOT,
+sati/renderer_pipeline.odin:66:		gpu_instance_attribute(0, .FLOAT4, offset_of(Quad_Instance, bounds)),
+sati/renderer_pipeline.odin:67:		gpu_instance_attribute(1, .FLOAT4, offset_of(Quad_Instance, radii)),
+sati/renderer_pipeline.odin:68:		gpu_instance_attribute(2, .FLOAT4, offset_of(Quad_Instance, fill)),
+sati/renderer_pipeline.odin:69:		gpu_instance_attribute(3, .FLOAT4, offset_of(Quad_Instance, border_color)),
+sati/renderer_pipeline.odin:70:		gpu_instance_attribute(4, .FLOAT4, offset_of(Quad_Instance, border_width)),
+sati/renderer_pipeline.odin:71:		gpu_instance_attribute(5, .FLOAT4, offset_of(Quad_Instance, uv_rect)),
+sati/renderer_pipeline.odin:72:		gpu_instance_attribute(6, .FLOAT4, offset_of(Quad_Instance, clip)),
+sati/renderer_pipeline.odin:73:		gpu_instance_attribute(7, .UINT, offset_of(Quad_Instance, kind)),
+sati/renderer_pipeline.odin:74:		gpu_instance_attribute(8, .UINT, offset_of(Quad_Instance, texture_slot)),
+sati/renderer_pipeline.odin:75:		gpu_instance_attribute(9, .FLOAT4, offset_of(Quad_Instance, overlay)),
+sati/renderer_pipeline.odin:76:		gpu_instance_attribute(10, .FLOAT4, offset_of(Quad_Instance, effect)),
+sati/renderer_pipeline.odin:77:		gpu_instance_attribute(11, .UINT, offset_of(Quad_Instance, rounded_clip_index)),
+sati/renderer_pipeline.odin:95:	renderer.gpu.quad_pipeline = SDL.CreateGPUGraphicsPipeline(renderer.gpu.device, {
+sati/renderer_pipeline.odin:118:	if renderer.gpu.quad_pipeline == nil {
+sati/renderer_pipeline.odin:129:gpu_create_present_pipeline :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_pipeline.odin:165:	renderer.gpu.present_sampler = SDL.CreateGPUSampler(renderer.gpu.device, {
+sati/renderer_pipeline.odin:176:	if renderer.gpu.present_sampler == nil {
+sati/renderer_pipeline.odin:190:	renderer.gpu.present_pipeline = SDL.CreateGPUGraphicsPipeline(renderer.gpu.device, {
+sati/renderer_pipeline.odin:206:	if renderer.gpu.present_pipeline == nil {
+sati/renderer_pipeline.odin:217:gpu_instance_attribute :: proc(
+sati/renderer_pipeline.odin:224:		buffer_slot = GPU_INSTANCE_BUFFER_SLOT,
+sati/renderer_pipeline.odin:230:gpu_create_buffers :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_pipeline.odin:231:	renderer.gpu.vertex_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {
+sati/renderer_pipeline.odin:235:	if renderer.gpu.vertex_buffer == nil {
+sati/renderer_pipeline.odin:239:			fmt.tprintf("QUAD_INSTANCE_CAPACITY reserves %v bytes", QUAD_VERTEX_BUFFER_BYTES),
+sati/renderer_pipeline.odin:252:			fmt.tprintf("QUAD_INSTANCE_CAPACITY reserves %v bytes", QUAD_VERTEX_BUFFER_BYTES),
+sati/renderer_quad.odin:39:SAMPLER_SLOT_CAPACITY :: 16
+sati/renderer_quad.odin:44:QUAD_INSTANCE_BYTES :: 156
+sati/renderer_quad.odin:47:#assert(size_of(Quad_Instance) == QUAD_INSTANCE_BYTES)
+sati/renderer_quad.odin:59:QUAD_INSTANCE_CAPACITY   :: 2048
+sati/renderer_quad.odin:61:GPU_BATCH_CAPACITY :: (QUAD_INSTANCE_CAPACITY + SAMPLER_SLOT_CAPACITY - 1) /
+sati/renderer_quad.odin:62:                     SAMPLER_SLOT_CAPACITY
+sati/renderer_quad.odin:63:#assert(GPU_BATCH_CAPACITY * SAMPLER_SLOT_CAPACITY >= QUAD_INSTANCE_CAPACITY)
+sati/renderer_quad.odin:68:	textures       : [SAMPLER_SLOT_CAPACITY]^SDL.GPUTexture,
+sati/renderer_quad.odin:70:	samplers       : [SAMPLER_SLOT_CAPACITY]^SDL.GPUSampler,
+sati/renderer_quad.odin:168:	if instance_count^ == QUAD_INSTANCE_CAPACITY {
+sati/renderer_quad.odin:376:		"SDL_GPU: the frame needs more instances than QUAD_INSTANCE_CAPACITY allows",
+sati/renderer_quad.odin:378:		"raise QUAD_INSTANCE_CAPACITY; the vertex buffer size is derived from it",
+sati/renderer_quad.odin:384:	assert(instance_start_index < QUAD_INSTANCE_CAPACITY, "gpu_begin_batch: no instance space left")
+sati/renderer_quad.odin:388:		assert(previous.texture_count == SAMPLER_SLOT_CAPACITY)
+sati/renderer_quad.odin:389:		assert(previous.instance_count >= SAMPLER_SLOT_CAPACITY)
+sati/renderer_quad.odin:416:	if batch.texture_count == SAMPLER_SLOT_CAPACITY {
+sati/renderer_text.odin:68:		if instance_count^ == QUAD_INSTANCE_CAPACITY {
+
+[RENDER TARGETS]
+$ rg rg --sort path -n -g *.odin \b(gpu_render|gpu_render_target|gpu_draw_scene|gpu_present_scene|gpu_ensure_offscreen|offscreen_texture|swapchain_texture|clear_color|GPUColorTargetInfo|BeginGPURenderPass|EndGPURenderPass)\b \b(gpu_render|gpu_render_target|gpu_draw_scene|gpu_present_scene|gpu_ensure_offscreen|offscreen_texture|swapchain_texture|clear_color|GPUColorTargetInfo|BeginGPURenderPass|EndGPURenderPass)\b
+sati/app.odin:453:			gpu_render(
+sati/renderer_frame.odin:10:gpu_render :: proc(
+sati/renderer_frame.odin:13:	clear_color: SDL.FColor,
+sati/renderer_frame.odin:17:	assert(scale > 0, "gpu_render: scale must be positive")
+sati/renderer_frame.odin:35:	assert(renderer.gpu.device != nil, "gpu_render: gpu_init must succeed first")
+sati/renderer_frame.odin:48:	swapchain_texture : ^SDL.GPUTexture
+sati/renderer_frame.odin:53:		&swapchain_texture,
+sati/renderer_frame.odin:69:	if swapchain_texture == nil {
+sati/renderer_frame.odin:78:	gpu_render_target(renderer, command_buffer, swapchain_texture, width_px, height_px,
+sati/renderer_frame.odin:79:		max(instance_count, 0), clear_color)
+sati/renderer_frame.odin:89:gpu_render_target :: proc(
+sati/renderer_frame.odin:92:	swapchain_texture: ^SDL.GPUTexture,
+sati/renderer_frame.odin:95:	clear_color: SDL.FColor,
+sati/renderer_frame.odin:97:	assert(command_buffer != nil, "gpu_render_target: command buffer must not be nil")
+sati/renderer_frame.odin:98:	assert(swapchain_texture != nil, "gpu_render_target: target must not be nil")
+sati/renderer_frame.odin:101:	if !gpu_ensure_offscreen(renderer, width_px, height_px) {
+sati/renderer_frame.odin:121:	gpu_draw_scene(renderer, command_buffer, instance_count, clear_color)
+sati/renderer_frame.odin:122:	gpu_present_scene(renderer, command_buffer, swapchain_texture)
+sati/renderer_frame.odin:152:gpu_draw_scene :: proc(
+sati/renderer_frame.odin:156:	clear_color: SDL.FColor,
+sati/renderer_frame.odin:158:	assert(renderer.gpu.offscreen_texture != nil, "gpu_draw_scene: no offscreen target")
+sati/renderer_frame.odin:159:	color_target := SDL.GPUColorTargetInfo{
+sati/renderer_frame.odin:160:		texture     = renderer.gpu.offscreen_texture,
+sati/renderer_frame.odin:161:		clear_color = {
+sati/renderer_frame.odin:162:			srgb_to_linear_f32(clear_color.r),
+sati/renderer_frame.odin:163:			srgb_to_linear_f32(clear_color.g),
+sati/renderer_frame.odin:164:			srgb_to_linear_f32(clear_color.b),
+sati/renderer_frame.odin:165:			clear_color.a,
+sati/renderer_frame.odin:172:	render_pass := SDL.BeginGPURenderPass(command_buffer, &color_target, 1, nil)
+sati/renderer_frame.odin:173:	assert(render_pass != nil, "gpu_draw_scene: BeginGPURenderPass returned nil")
+sati/renderer_frame.odin:181:	SDL.EndGPURenderPass(render_pass)
+sati/renderer_frame.odin:184:gpu_present_scene :: proc(
+sati/renderer_frame.odin:187:	swapchain_texture: ^SDL.GPUTexture,
+sati/renderer_frame.odin:189:	assert(renderer.gpu.offscreen_texture != nil, "gpu_present_scene: no offscreen texture")
+sati/renderer_frame.odin:190:	color_target := SDL.GPUColorTargetInfo{
+sati/renderer_frame.odin:191:		texture     = swapchain_texture,
+sati/renderer_frame.odin:192:		clear_color = {0, 0, 0, 1},
+sati/renderer_frame.odin:197:	render_pass := SDL.BeginGPURenderPass(command_buffer, &color_target, 1, nil)
+sati/renderer_frame.odin:198:	assert(render_pass != nil, "gpu_present_scene: BeginGPURenderPass returned nil")
+sati/renderer_frame.odin:202:		texture = renderer.gpu.offscreen_texture,
+sati/renderer_frame.odin:207:	SDL.EndGPURenderPass(render_pass)
+sati/renderer_frame.odin:210:gpu_ensure_offscreen :: proc(renderer: ^Renderer, width_px, height_px: u32) -> bool {
+sati/renderer_frame.odin:211:	assert(width_px > 0, "gpu_ensure_offscreen: width must be positive")
+sati/renderer_frame.odin:212:	assert(height_px > 0, "gpu_ensure_offscreen: height must be positive")
+sati/renderer_frame.odin:213:	if renderer.gpu.offscreen_texture != nil && renderer.gpu.offscreen_width_px == width_px &&
+sati/renderer_frame.odin:218:	if renderer.gpu.offscreen_texture != nil {
+sati/renderer_frame.odin:219:		SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.gpu.offscreen_texture)
+sati/renderer_frame.odin:220:		renderer.gpu.offscreen_texture = nil
+sati/renderer_frame.odin:243:	renderer.gpu.offscreen_texture = texture
+sati/renderer_gpu.odin:20:	offscreen_texture  : ^SDL.GPUTexture,
+sati/renderer_gpu.odin:199:	if renderer.gpu.offscreen_texture != nil {
+sati/renderer_gpu.odin:200:		SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.gpu.offscreen_texture)
+
+[UPLOAD BATCH INSTANCES]
+$ rg rg --sort path -n -g *.odin \b(gpu_upload_frame|gpu_collect_instances|gpu_collect_primitive|gpu_begin_batch|gpu_draw_batch|gpu_append_instance|gpu_append_image|gpu_append_text|gpu_report_overflow|instance_count|instance_overflow|batch_count|batches|instance_start_index)\b \b(gpu_upload_frame|gpu_collect_instances|gpu_collect_primitive|gpu_begin_batch|gpu_draw_batch|gpu_append_instance|gpu_append_image|gpu_append_text|gpu_report_overflow|instance_count|instance_overflow|batch_count|batches|instance_start_index)\b
+sati/renderer_frame.odin:74:	renderer.gpu.batch_count = 0
+sati/renderer_frame.odin:75:	gpu_begin_batch(renderer, 0)
+sati/renderer_frame.odin:77:	instance_count := gpu_collect_instances(renderer, paint_frame, viewport, scale, fonts)
+sati/renderer_frame.odin:79:		max(instance_count, 0), clear_color)
+sati/renderer_frame.odin:94:	instance_count: int,
+sati/renderer_frame.odin:100:	gpu_upload_frame(renderer, command_buffer, instance_count)
+sati/renderer_frame.odin:109:	if instance_count > 0 {
+sati/renderer_frame.odin:121:	gpu_draw_scene(renderer, command_buffer, instance_count, clear_color)
+sati/renderer_frame.odin:125:gpu_upload_frame :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUCommandBuffer,
+sati/renderer_frame.odin:126:	instance_count: int) {
+sati/renderer_frame.odin:127:	if instance_count == 0 && !atlas_has_pending_upload(renderer) {
+sati/renderer_frame.odin:132:	if instance_count > 0 {
+sati/renderer_frame.odin:133:		assert(instance_count <= QUAD_INSTANCE_CAPACITY, "gpu_upload_frame: capacity exceeded")
+sati/renderer_frame.odin:135:		upload_size_bytes := u32(instance_count * QUAD_INSTANCE_BYTES)
+sati/renderer_frame.odin:138:		assert(mapped != nil, "gpu_upload_frame: failed to map transfer buffer")
+sati/renderer_frame.odin:155:	instance_count: int,
+sati/renderer_frame.odin:175:	if instance_count > 0 {
+sati/renderer_frame.odin:177:		for batch_index in 0 ..< renderer.gpu.batch_count {
+sati/renderer_frame.odin:178:			gpu_draw_batch(renderer, render_pass, &renderer.gpu.batches[batch_index])
+sati/renderer_frame.odin:249:gpu_draw_batch :: proc(renderer: ^Renderer, render_pass: ^SDL.GPURenderPass, batch: ^GPU_Batch) {
+sati/renderer_frame.odin:250:	assert(batch.instance_count > 0, "gpu_draw_batch: empty batch")
+sati/renderer_frame.odin:252:	assert(batch.texture_count <= SAMPLER_SLOT_CAPACITY, "gpu_draw_batch: too many textures")
+sati/renderer_frame.odin:253:	assert(batch.instance_start_index + batch.instance_count <= QUAD_INSTANCE_CAPACITY)
+sati/renderer_frame.odin:257:		offset = batch.instance_start_index * QUAD_INSTANCE_BYTES,
+sati/renderer_frame.odin:277:	SDL.DrawGPUPrimitives(render_pass, QUAD_VERTEX_COUNT, batch.instance_count, 0, 0)
+sati/renderer_gpu.odin:24:	batches            : [GPU_BATCH_CAPACITY]GPU_Batch,
+sati/renderer_gpu.odin:25:	batch_count        : u32,
+sati/renderer_gpu.odin:28:	instance_overflow  : bool,
+sati/renderer_image.odin:287:gpu_append_image :: proc(
+sati/renderer_image.odin:293:    instance_count: ^int,
+sati/renderer_image.odin:303:    if instance_count^ == QUAD_INSTANCE_CAPACITY {
+sati/renderer_image.odin:304:        renderer.gpu.instance_overflow = true
+sati/renderer_image.odin:305:        gpu_report_overflow(renderer)
+sati/renderer_image.odin:308:    slot := gpu_sampler_slot(renderer, entry.texture, renderer.gpu.image_sampler, u32(instance_count^))
+sati/renderer_image.odin:309:    _ = gpu_append_instance(renderer, {
+sati/renderer_image.odin:315:    }, instance_count)
+sati/renderer_quad.odin:66:	instance_start_index : u32,
+sati/renderer_quad.odin:67:	instance_count : u32,
+sati/renderer_quad.odin:97:gpu_collect_instances :: proc(
+sati/renderer_quad.odin:103:    renderer.gpu.instance_overflow = false
+sati/renderer_quad.odin:104:    instance_count := 0
+sati/renderer_quad.odin:114:        gpu_collect_primitive(renderer, command, clip, scale, &instance_count, fonts)
+sati/renderer_quad.odin:115:        if renderer.gpu.instance_overflow {
+sati/renderer_quad.odin:119:    return instance_count
+sati/renderer_quad.odin:122:gpu_collect_primitive :: proc(
+sati/renderer_quad.odin:123:    renderer: ^Renderer, command: ^Paint_Command, clip: Clip_Rect, scale: f32, instance_count: ^int, fonts: ^Fonts,
+sati/renderer_quad.odin:141:        gpu_append_text(renderer, command, data, clip, scale, instance_count, fonts)
+sati/renderer_quad.odin:144:        gpu_append_image(renderer, command, data, clip, scale, instance_count)
+sati/renderer_quad.odin:163:        _ = gpu_append_instance(renderer, instance, instance_count)
+sati/renderer_quad.odin:167:gpu_append_instance :: proc(renderer: ^Renderer, instance: Quad_Instance, instance_count: ^int) -> bool {
+sati/renderer_quad.odin:168:	if instance_count^ == QUAD_INSTANCE_CAPACITY {
+sati/renderer_quad.odin:169:		renderer.gpu.instance_overflow = true
+sati/renderer_quad.odin:170:		gpu_report_overflow(renderer)
+sati/renderer_quad.odin:173:	assert(renderer.gpu.batch_count > 0, "gpu_append_instance: no active batch")
+sati/renderer_quad.odin:174:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+sati/renderer_quad.odin:175:	assert(batch.instance_start_index + batch.instance_count == u32(instance_count^))
+sati/renderer_quad.odin:176:	renderer.gpu.instances[instance_count^] = instance
+sati/renderer_quad.odin:177:	batch.instance_count += 1
+sati/renderer_quad.odin:178:	instance_count^ += 1
+sati/renderer_quad.odin:370:gpu_report_overflow :: proc(renderer: ^Renderer) {
+sati/renderer_quad.odin:382:gpu_begin_batch :: proc(renderer: ^Renderer, instance_start_index: u32) {
+sati/renderer_quad.odin:383:	assert(renderer.gpu.batch_count < GPU_BATCH_CAPACITY, "gpu_begin_batch: capacity exceeded")
+sati/renderer_quad.odin:384:	assert(instance_start_index < QUAD_INSTANCE_CAPACITY, "gpu_begin_batch: no instance space left")
+sati/renderer_quad.odin:385:	if renderer.gpu.batch_count > 0 {
+sati/renderer_quad.odin:386:		previous := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+sati/renderer_quad.odin:389:		assert(previous.instance_count >= SAMPLER_SLOT_CAPACITY)
+sati/renderer_quad.odin:390:		assert(previous.instance_start_index + previous.instance_count == instance_start_index)
+sati/renderer_quad.odin:392:	renderer.gpu.batch_count += 1
+sati/renderer_quad.odin:393:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+sati/renderer_quad.odin:394:	batch^ = {instance_start_index = instance_start_index}
+sati/renderer_quad.odin:401:	instance_count: u32,
+sati/renderer_quad.odin:405:	assert(renderer.gpu.batch_count > 0, "gpu_sampler_slot: no active batch")
+sati/renderer_quad.odin:406:	batch := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+sati/renderer_quad.odin:417:		gpu_begin_batch(renderer, instance_count)
+sati/renderer_quad.odin:418:		batch = &renderer.gpu.batches[renderer.gpu.batch_count - 1]
+sati/renderer_text.odin:60:gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
+sati/renderer_text.odin:61:	data: Paint_Text, clip: Clip_Rect, scale: f32, instance_count: ^int, fonts: ^Fonts) {
+sati/renderer_text.odin:68:		if instance_count^ == QUAD_INSTANCE_CAPACITY {
+sati/renderer_text.odin:69:			renderer.gpu.instance_overflow = true
+sati/renderer_text.odin:70:			gpu_report_overflow(renderer)
+sati/renderer_text.odin:76:		slot := gpu_sampler_slot(renderer, page.texture, renderer.atlas.sampler, u32(instance_count^))
+sati/renderer_text.odin:81:		if !gpu_append_instance(renderer, {
+sati/renderer_text.odin:92:		}, instance_count) { return }
+sati/renderer_text.odin:129:	// The fixed shader sampler array needs a valid binding even in shape-only batches.
+
+[TEXTURE SAMPLER ATLAS]
+$ rg rg --sort path -n -g *.odin \b(gpu_create_atlas|gpu_create_image_sampler|gpu_image_entry|gpu_image_ready|gpu_store_image|gpu_forget_image|gpu_upload_image|gpu_submit_image_copy|gpu_copy_pixel_rows|gpu_mip_level_count|gpu_downsample_level|gpu_sampler_slot|atlas_add_glyph|atlas_lookup_glyph|atlas_commit_glyph|atlas_select_page|atlas_evict_page|atlas_upload|atlas_has_pending_upload|texture_slot|sampler|texture)\b \b(gpu_create_atlas|gpu_create_image_sampler|gpu_image_entry|gpu_image_ready|gpu_store_image|gpu_forget_image|gpu_upload_image|gpu_submit_image_copy|gpu_copy_pixel_rows|gpu_mip_level_count|gpu_downsample_level|gpu_sampler_slot|atlas_add_glyph|atlas_lookup_glyph|atlas_commit_glyph|atlas_select_page|atlas_evict_page|atlas_upload|atlas_has_pending_upload|texture_slot|sampler|texture)\b
+sati/app.odin:441:			// Some backends cannot acquire a swapchain texture until the window is visible.
+sati/images.odin:78:// never by reading or modifying texture records.
+sati/images.odin:81:	if gpu_image_ready(renderer, entry, entry.version) { return true }
+sati/images.odin:88:	return gpu_store_image(renderer, entry, entry.version, pixels.pixels)
+sati/images.odin:113:	gpu_forget_image(&state.renderer, handle)
+sati/renderer_frame.odin:63:			"SDL_GPU: failed to acquire the swapchain texture",
+sati/renderer_frame.odin:127:	if instance_count == 0 && !atlas_has_pending_upload(renderer) {
+sati/renderer_frame.odin:131:	atlas_upload(renderer, copy_pass)
+sati/renderer_frame.odin:160:		texture     = renderer.gpu.offscreen_texture,
+sati/renderer_frame.odin:189:	assert(renderer.gpu.offscreen_texture != nil, "gpu_present_scene: no offscreen texture")
+sati/renderer_frame.odin:191:		texture     = swapchain_texture,
+sati/renderer_frame.odin:202:		texture = renderer.gpu.offscreen_texture,
+sati/renderer_frame.odin:203:		sampler = renderer.gpu.present_sampler,
+sati/renderer_frame.odin:225:	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
+sati/renderer_frame.odin:235:	if texture == nil {
+sati/renderer_frame.odin:237:			fmt.tprintf("SDL_GPU: failed to allocate a %dx%d scene texture", width_px, height_px),
+sati/renderer_frame.odin:239:			"R8G8B8A8_UNORM_SRGB as a render target and sampler is core Vulkan support",
+sati/renderer_frame.odin:243:	renderer.gpu.offscreen_texture = texture
+sati/renderer_frame.odin:264:			texture = renderer.gpu.fallback_texture,
+sati/renderer_frame.odin:265:			sampler = renderer.atlas.sampler,
+sati/renderer_frame.odin:270:			texture = batch.textures[slot],
+sati/renderer_frame.odin:271:			sampler = batch.samplers[slot],
+sati/renderer_gpu.odin:106:	   !gpu_create_buffers(renderer) || !gpu_create_atlas(renderer) || !gpu_create_image_sampler(renderer) {
+sati/renderer_gpu.odin:135:	   !gpu_create_buffers(renderer) || !gpu_create_atlas(renderer) || !gpu_create_image_sampler(renderer) {
+sati/renderer_gpu.odin:174:		if renderer.atlas.pages[page_index].texture != nil {
+sati/renderer_gpu.odin:175:			SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.atlas.pages[page_index].texture)
+sati/renderer_gpu.odin:178:	if renderer.atlas.sampler != nil {
+sati/renderer_gpu.odin:179:		SDL.ReleaseGPUSampler(renderer.gpu.device, renderer.atlas.sampler)
+sati/renderer_gpu.odin:185:		if renderer.image_pool[image_index].texture != nil {
+sati/renderer_gpu.odin:186:			SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.image_pool[image_index].texture)
+sati/renderer_gpu.odin:187:			renderer.image_pool[image_index].texture = nil
+sati/renderer_gpu.odin:217:	renderer.atlas.sampler = nil
+sati/renderer_gpu.odin:220:		renderer.atlas.pages[page_index].texture = nil
+sati/renderer_image.odin:12:	texture     : ^SDL.GPUTexture,
+sati/renderer_image.odin:52:gpu_create_image_sampler :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_image.odin:67:			"SDL_GPU: failed to create the image sampler",
+sati/renderer_image.odin:76:gpu_image_entry :: proc(renderer: ^Renderer, image: rawptr) -> ^GPU_Image {
+sati/renderer_image.odin:84:gpu_copy_pixel_rows :: proc(image: Image_Pixels, destination: [^]u8) -> bool {
+sati/renderer_image.odin:85:	assert(image.pixels != nil, "gpu_copy_pixel_rows: pixels must not be nil")
+sati/renderer_image.odin:86:	assert(destination != nil, "gpu_copy_pixel_rows: destination must not be nil")
+sati/renderer_image.odin:96:gpu_mip_level_count :: proc(width: u32, height: u32) -> u32 {
+sati/renderer_image.odin:97:	assert(width > 0, "gpu_mip_level_count: width must be positive")
+sati/renderer_image.odin:98:	assert(height > 0, "gpu_mip_level_count: height must be positive")
+sati/renderer_image.odin:111:gpu_downsample_level :: proc(
+sati/renderer_image.odin:118:	assert(source != nil, "gpu_downsample_level: source must not be nil")
+sati/renderer_image.odin:119:	assert(destination != nil, "gpu_downsample_level: destination must not be nil")
+sati/renderer_image.odin:120:	assert(source_width > 0, "gpu_downsample_level: source width must be positive")
+sati/renderer_image.odin:121:	assert(source_height > 0, "gpu_downsample_level: source height must be positive")
+sati/renderer_image.odin:122:	assert(source_width > 1 || source_height > 1, "gpu_downsample_level: no mip below 1x1")
+sati/renderer_image.odin:158:gpu_upload_image :: proc(renderer: ^Renderer, image: Image_Pixels,
+sati/renderer_image.odin:159:	texture: ^SDL.GPUTexture) -> bool {
+sati/renderer_image.odin:160:	assert(image.pixels != nil, "gpu_upload_image: pixels must not be nil")
+sati/renderer_image.odin:161:	assert(texture != nil, "gpu_upload_image: texture must not be nil")
+sati/renderer_image.odin:165:	level_count := gpu_mip_level_count(width, height)
+sati/renderer_image.odin:197:	if !gpu_copy_pixel_rows(image, cast([^]u8)mapped) {
+sati/renderer_image.odin:208:		next_width, next_height := gpu_downsample_level(
+sati/renderer_image.odin:221:	return gpu_submit_image_copy(renderer, transfer_buffer, texture, width, height, level_count)
+sati/renderer_image.odin:224:gpu_submit_image_copy :: proc(
+sati/renderer_image.odin:227:	texture: ^SDL.GPUTexture,
+sati/renderer_image.odin:232:	assert(transfer_buffer != nil, "gpu_submit_image_copy: transfer must not be nil")
+sati/renderer_image.odin:233:	assert(texture != nil, "gpu_submit_image_copy: texture must not be nil")
+sati/renderer_image.odin:234:	assert(level_count > 0, "gpu_submit_image_copy: a texture has at least one level")
+sati/renderer_image.odin:260:				texture   = texture,
+sati/renderer_image.odin:295:    entry := gpu_image_entry(renderer, data.handle)
+sati/renderer_image.odin:300:    if entry.texture == nil {
+sati/renderer_image.odin:308:    slot := gpu_sampler_slot(renderer, entry.texture, renderer.gpu.image_sampler, u32(instance_count^))
+sati/renderer_image.odin:314:        kind = KIND_IMAGE, texture_slot = u32(slot), overlay = command.overlay,
+sati/renderer_image.odin:330:gpu_image_ready :: proc(renderer: ^Renderer, handle: rawptr, version: u64) -> bool {
+sati/renderer_image.odin:331:	entry := gpu_image_entry(renderer, handle)
+sati/renderer_image.odin:332:	return entry != nil && entry.version == version && entry.texture != nil
+sati/renderer_image.odin:335:gpu_forget_image :: proc(renderer: ^Renderer, handle: rawptr) {
+sati/renderer_image.odin:336:	entry := gpu_image_entry(renderer, handle)
+sati/renderer_image.odin:338:	if entry.texture != nil && renderer.gpu.device != nil {
+sati/renderer_image.odin:339:		SDL.ReleaseGPUTexture(renderer.gpu.device, entry.texture)
+sati/renderer_image.odin:344:gpu_store_image :: proc(renderer: ^Renderer, handle: rawptr, version: u64,
+sati/renderer_image.odin:346:	entry := gpu_image_entry(renderer, handle)
+sati/renderer_image.odin:354:	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
+sati/renderer_image.odin:357:		num_levels = gpu_mip_level_count(width, height), sample_count = ._1,
+sati/renderer_image.odin:359:	if texture == nil { return false }
+sati/renderer_image.odin:360:	if !gpu_upload_image(renderer, image, texture) {
+sati/renderer_image.odin:361:		SDL.ReleaseGPUTexture(renderer.gpu.device, texture)
+sati/renderer_image.odin:364:	if entry.texture != nil { SDL.ReleaseGPUTexture(renderer.gpu.device, entry.texture) }
+sati/renderer_image.odin:365:	entry^ = {handle = handle, version = version, texture = texture}
+sati/renderer_pipeline.odin:74:		gpu_instance_attribute(8, .UINT, offset_of(Quad_Instance, texture_slot)),
+sati/renderer_pipeline.odin:178:			"SDL_GPU: failed to create the present sampler",
+sati/renderer_pipeline.odin:180:			"the scene texture and the swapchain are the same size, so NEAREST is exact",
+sati/renderer_pipeline.odin:210:			"the swapchain format may not be renderable with this sampler count",
+sati/renderer_quad.odin:25:	texture_slot : u32,        
+sati/renderer_quad.odin:55:#assert(offset_of(Quad_Instance, texture_slot) == 116)
+sati/renderer_quad.odin:225:		texture_slot = 0,
+sati/renderer_quad.odin:397:gpu_sampler_slot :: proc(
+sati/renderer_quad.odin:399:	texture: ^SDL.GPUTexture,
+sati/renderer_quad.odin:400:	sampler: ^SDL.GPUSampler,
+sati/renderer_quad.odin:403:	assert(texture != nil, "gpu_sampler_slot: texture must not be nil")
+sati/renderer_quad.odin:404:	assert(sampler != nil, "gpu_sampler_slot: sampler must not be nil")
+sati/renderer_quad.odin:405:	assert(renderer.gpu.batch_count > 0, "gpu_sampler_slot: no active batch")
+sati/renderer_quad.odin:409:		if batch.textures[slot] == texture {
+sati/renderer_quad.odin:411:			assert(batch.samplers[slot] == sampler,
+sati/renderer_quad.odin:412:				"gpu_sampler_slot: one texture bound with two samplers")
+sati/renderer_quad.odin:420:	batch.textures[batch.texture_count] = texture
+sati/renderer_quad.odin:421:	batch.samplers[batch.texture_count] = sampler
+sati/renderer_text.odin:46:	texture         : ^SDL.GPUTexture,
+sati/renderer_text.odin:56:	sampler          : ^SDL.GPUSampler,
+sati/renderer_text.odin:64:		glyph_index := atlas_lookup_glyph(renderer, key.font, key.index, key.pixel_size)
+sati/renderer_text.odin:65:		if glyph_index < 0 { glyph_index = atlas_add_glyph(renderer, fonts, key) }
+sati/renderer_text.odin:76:		slot := gpu_sampler_slot(renderer, page.texture, renderer.atlas.sampler, u32(instance_count^))
+sati/renderer_text.odin:85:			texture_slot = u32(slot), overlay = command.overlay,
+sati/renderer_text.odin:108:gpu_create_atlas :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_text.odin:109:	renderer.atlas.sampler = SDL.CreateGPUSampler(renderer.gpu.device, {
+sati/renderer_text.odin:120:	if renderer.atlas.sampler == nil {
+sati/renderer_text.odin:122:			"SDL_GPU: failed to create the glyph atlas sampler",
+sati/renderer_text.odin:129:	// The fixed shader sampler array needs a valid binding even in shape-only batches.
+sati/renderer_text.odin:165:	if page.texture != nil {
+sati/renderer_text.odin:177:	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
+sati/renderer_text.odin:187:	if texture == nil {
+sati/renderer_text.odin:197:	page.texture = texture
+sati/renderer_text.odin:201:atlas_has_pending_upload :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_text.odin:210:atlas_upload :: proc(renderer: ^Renderer, copy_pass: ^SDL.GPUCopyPass) {
+sati/renderer_text.odin:216:		assert(page.used_height_px > 0, "atlas_upload: dirty page with no glyphs")
+sati/renderer_text.odin:218:			"atlas_upload: dirty page without pixel storage")
+sati/renderer_text.odin:231:		assert(mapped != nil, "atlas_upload: failed to map transfer buffer")
+sati/renderer_text.odin:243:			{texture = page.texture, w = u32(ATLAS_PAGE_SIZE_PX), h = upload_height_px, d = 1},
+sati/renderer_text.odin:269:atlas_lookup_glyph :: proc(renderer: ^Renderer, font: Font,
+sati/renderer_text.odin:288:atlas_commit_glyph :: proc(renderer: ^Renderer, glyph: Glyph) -> int {
+sati/renderer_text.odin:289:	assert(renderer.atlas.glyph_count < GLYPH_CAPACITY, "atlas_commit_glyph: capacity exceeded")
+sati/renderer_text.odin:317:atlas_select_page :: proc(renderer: ^Renderer, width: int, height: int) -> (^Atlas_Page, u8) {
+sati/renderer_text.odin:318:	assert(width > 0, "atlas_select_page: width must be positive")
+sati/renderer_text.odin:319:	assert(height > 0, "atlas_select_page: height must be positive")
+sati/renderer_text.odin:334:		if !atlas_evict_page(renderer) {
+sati/renderer_text.odin:341:atlas_evict_page :: proc(renderer: ^Renderer) -> bool {
+sati/renderer_text.odin:416:atlas_add_glyph :: proc(renderer: ^Renderer, fonts: ^Fonts, key: Glyph_Key) -> int {
+sati/renderer_text.odin:419:		if atlas_evict_page(renderer) { continue }
+sati/renderer_text.odin:427:	page, page_index := atlas_select_page(renderer, bitmap.width, bitmap.height)
+sati/renderer_text.odin:434:	return atlas_commit_glyph(renderer, {
+
+[OVERFLOW ERROR PATHS]
+$ rg rg --sort path -n -g *.odin \b(instance_overflow|gpu_report_overflow|gpu_report_atlas_full|gpu_report_unknown_image|gpu_mark_device_lost|log_error|log_warning|log_error|assert\() \b(instance_overflow|gpu_report_overflow|gpu_report_atlas_full|gpu_report_unknown_image|gpu_mark_device_lost|log_error|log_warning|log_error|assert\()
+sati/app.odin:68:	assert(target.internal == nil, "Sati: context is already initialized")
+sati/app.odin:79:		log_error(
+sati/app.odin:112:		log_error(
+sati/app.odin:134:	assert(state.platform_window == nil)
+sati/app.odin:135:	assert(!state.sdl_acquired)
+sati/app.odin:140:		log_error(
+sati/app.odin:147:	assert(sdl_context_count < 0xffff_ffff, "Sati: too many live SDL contexts")
+sati/app.odin:150:			log_error(
+sati/app.odin:174:		log_error(
+sati/app.odin:186:	assert(state != nil)
+sati/app.odin:188:		assert(state.sdl_acquired)
+sati/app.odin:193:		assert(sdl_context_count > 0)
+sati/app.odin:204:	assert(state != nil)
+sati/app.odin:205:	assert(state.layout.clay == nil)
+sati/app.odin:214:			log_error(
+sati/app.odin:224:		log_error(
+sati/app.odin:240:		log_error(
+sati/app.odin:252:			log_error(
+sati/app.odin:270:	assert(!state.in_frame, "Sati: end the frame before deinit")
+sati/app.odin:289:	assert(target.internal != nil, "Sati: init must succeed first")
+sati/app.odin:291:	assert(state.owner == target, "Sati: a live context was copied or moved")
+sati/app.odin:301:	log_error(fmt.tprintf("Clay: %v", error.errorType), message, "the frame is rejected")
+sati/app.odin:305:log_error :: proc(operation, cause, help: string) {
+sati/app.odin:316:log_warning :: proc(operation, detail, help: string) {
+sati/app.odin:339:	assert(!state.in_frame)
+sati/app.odin:346:			log_error(
+sati/app.odin:395:	assert(state.layout.ui_box_depth == 0, "ui: a box was not closed")
+sati/app.odin:396:	assert(state.layout.ui_clip_current_index == 0)
+sati/app.odin:403:	assert(state.in_frame)
+sati/app.odin:406:	assert(state.layout.ui_box_depth == 0, "Sati: a box scope outlived its frame")
+sati/app.odin:427:			log_error(
+sati/app.odin:444:					log_error(
+sati/fonts.odin:180:	assert(!owner.in_frame, "Sati: load fonts between frames")
+sati/fonts.odin:184:		log_error(
+sati/fonts.odin:194:			log_error(
+sati/fonts.odin:212:			log_error(
+sati/fonts.odin:230:		log_error(
+sati/fonts.odin:240:		log_error(
+sati/fonts.odin:262:	assert(!owner.in_frame, "Sati: destroy fonts between frames")
+sati/fonts.odin:264:		log_error(
+sati/fonts.odin:273:		log_error(
+sati/fonts.odin:296:	assert(!owner.in_frame, "Sati: change the default font between frames")
+sati/fonts.odin:298:		log_error(
+sati/fonts.odin:321:	assert(state != nil)
+sati/fonts.odin:322:	assert(font != nil)
+sati/fonts.odin:338:	assert(false, "font_add: a free slot must exist when font_count < FONT_COUNT_MAX")
+sati/fonts.odin:369:	assert(entry != nil)
+sati/fonts.odin:370:	assert(pixel_size > 0, "font_ensure_pixel_size: size must be positive")
+sati/fonts.odin:385:	assert(state != nil)
+sati/images.odin:43:		log_error("Image: failed to decode file", sdl_error(), string(path))
+sati/images.odin:100:	assert(!state.headless)
+sati/images.odin:101:	assert(path != nil)
+sati/images.odin:110:	assert(!state.in_frame)
+sati/images.odin:128:	assert(0 <= width_min && width_min <= width_max, "Sati: image width cannot be less than zero")
+sati/images.odin:129:	assert(0 <= height_min && height_min <= height_max, "Sati: image height cannot be less than zero")
+sati/input.odin:67:	assert(!state.in_frame)
+sati/input.odin:68:	assert(event != nil)
+sati/input.odin:102:		assert(event.button.button != 0)
+sati/input.odin:194:	log_warning(
+sati/input.odin:242:	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
+sati/input.odin:268:	assert(ui.focus.candidate_count <= FOCUSABLE_COUNT_MAX)
+sati/input.odin:292:	log_warning(
+sati/input.odin:356:	assert(event.kind == .Pointer_Down)
+sati/input.odin:371:	assert(ui.pointer_gesture.pressed_count < INPUT_EVENT_COUNT_MAX)
+sati/input.odin:383:	assert(event.kind == .Pointer_Up)
+sati/input.odin:389:			assert(ui.pointer_gesture.clicked_count < INPUT_EVENT_COUNT_MAX)
+sati/input.odin:401:	assert(CLICK_SLOP_UNITS > 0)
+sati/input.odin:410:	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
+sati/input.odin:411:	assert(click_count > 0)
+sati/input.odin:423:	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
+sati/input.odin:424:	assert(click_count > 0)
+sati/input.odin:436:	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
+sati/layout.odin:17:	assert(min >= 0, "Sati: fit minimum cannot be negative")
+sati/layout.odin:18:	assert(max >= 0, "Sati: fit maximum cannot be negative")
+sati/layout.odin:19:	assert(max == 0 || min <= max, "Sati: fit minimum cannot exceed its maximum")
+sati/layout.odin:24:	assert(min >= 0, "Sati: grow minimum cannot be negative")
+sati/layout.odin:25:	assert(max >= 0, "Sati: grow maximum cannot be negative")
+sati/layout.odin:26:	assert(max == 0 || min <= max, "Sati: grow minimum cannot exceed its maximum")
+sati/layout.odin:31:	assert(size >= 0, "Sati: fixed size cannot be negative")
+sati/layout.odin:36:	assert(fraction >= 0 && fraction <= 1, "Sati: percent must be a 0..1 fraction")
+sati/layout.odin:143:	assert(state.in_frame)
+sati/paint.odin:8:#assert(PAINT_COMMAND_CAPACITY > 0)
+sati/paint.odin:233:        log_warning("Paint: unknown custom style", "custom command ignored",
+sati/paint.odin:339:		log_warning("Paint: unbalanced scopes", "frame discarded", "check scope nesting")
+sati/renderer_frame.odin:17:	assert(scale > 0, "gpu_render: scale must be positive")
+sati/renderer_frame.odin:26:			log_warning(
+sati/renderer_frame.odin:35:	assert(renderer.gpu.device != nil, "gpu_render: gpu_init must succeed first")
+sati/renderer_frame.odin:41:		gpu_mark_device_lost(renderer,
+sati/renderer_frame.odin:62:		gpu_mark_device_lost(renderer,
+sati/renderer_frame.odin:82:		gpu_mark_device_lost(renderer,
+sati/renderer_frame.odin:97:	assert(command_buffer != nil, "gpu_render_target: command buffer must not be nil")
+sati/renderer_frame.odin:98:	assert(swapchain_texture != nil, "gpu_render_target: target must not be nil")
+sati/renderer_frame.odin:102:		gpu_mark_device_lost(renderer,
+sati/renderer_frame.odin:133:		assert(instance_count <= QUAD_INSTANCE_CAPACITY, "gpu_upload_frame: capacity exceeded")
+sati/renderer_frame.odin:138:		assert(mapped != nil, "gpu_upload_frame: failed to map transfer buffer")
+sati/renderer_frame.odin:158:	assert(renderer.gpu.offscreen_texture != nil, "gpu_draw_scene: no offscreen target")
+sati/renderer_frame.odin:173:	assert(render_pass != nil, "gpu_draw_scene: BeginGPURenderPass returned nil")
+sati/renderer_frame.odin:189:	assert(renderer.gpu.offscreen_texture != nil, "gpu_present_scene: no offscreen texture")
+sati/renderer_frame.odin:198:	assert(render_pass != nil, "gpu_present_scene: BeginGPURenderPass returned nil")
+sati/renderer_frame.odin:211:	assert(width_px > 0, "gpu_ensure_offscreen: width must be positive")
+sati/renderer_frame.odin:212:	assert(height_px > 0, "gpu_ensure_offscreen: height must be positive")
+sati/renderer_frame.odin:236:		log_error(
+sati/renderer_frame.odin:250:	assert(batch.instance_count > 0, "gpu_draw_batch: empty batch")
+sati/renderer_frame.odin:252:	assert(batch.texture_count <= SAMPLER_SLOT_CAPACITY, "gpu_draw_batch: too many textures")
+sati/renderer_frame.odin:253:	assert(batch.instance_start_index + batch.instance_count <= QUAD_INSTANCE_CAPACITY)
+sati/renderer_gpu.odin:28:	instance_overflow  : bool,
+sati/renderer_gpu.odin:50:	assert(window != nil, "gpu_create_device: window must not be nil")
+sati/renderer_gpu.odin:55:		log_error(
+sati/renderer_gpu.odin:71:		log_error(
+sati/renderer_gpu.odin:80:		log_error(
+sati/renderer_gpu.odin:93:	assert(window != nil, "gpu_init: window must not be nil")
+sati/renderer_gpu.odin:123:	assert(renderer.gpu.device_lost, "gpu_recover_device: called without a lost device")
+sati/renderer_gpu.odin:159:			log_warning(
+sati/renderer_gpu.odin:236:gpu_mark_device_lost :: proc(renderer: ^Renderer, operation: string, help: string) {
+sati/renderer_gpu.odin:237:	assert(len(operation) > 0, "gpu_mark_device_lost: operation must not be empty")
+sati/renderer_gpu.odin:244:	log_error(operation, cause, help)
+sati/renderer_image.odin:40:	assert(renderer.srgb_byte_to_linear[0] == 0, "sRGB table: code 0 must decode to black")
+sati/renderer_image.odin:41:	assert(
+sati/renderer_image.odin:45:	assert(renderer.linear_to_srgb_byte[0] == 0, "sRGB table: black must encode to code 0")
+sati/renderer_image.odin:46:	assert(
+sati/renderer_image.odin:66:		log_error(
+sati/renderer_image.odin:85:	assert(image.pixels != nil, "gpu_copy_pixel_rows: pixels must not be nil")
+sati/renderer_image.odin:86:	assert(destination != nil, "gpu_copy_pixel_rows: destination must not be nil")
+sati/renderer_image.odin:97:	assert(width > 0, "gpu_mip_level_count: width must be positive")
+sati/renderer_image.odin:98:	assert(height > 0, "gpu_mip_level_count: height must be positive")
+sati/renderer_image.odin:118:	assert(source != nil, "gpu_downsample_level: source must not be nil")
+sati/renderer_image.odin:119:	assert(destination != nil, "gpu_downsample_level: destination must not be nil")
+sati/renderer_image.odin:120:	assert(source_width > 0, "gpu_downsample_level: source width must be positive")
+sati/renderer_image.odin:121:	assert(source_height > 0, "gpu_downsample_level: source height must be positive")
+sati/renderer_image.odin:122:	assert(source_width > 1 || source_height > 1, "gpu_downsample_level: no mip below 1x1")
+sati/renderer_image.odin:160:	assert(image.pixels != nil, "gpu_upload_image: pixels must not be nil")
+sati/renderer_image.odin:161:	assert(texture != nil, "gpu_upload_image: texture must not be nil")
+sati/renderer_image.odin:178:		log_error(
+sati/renderer_image.odin:189:		log_error(
+sati/renderer_image.odin:232:	assert(transfer_buffer != nil, "gpu_submit_image_copy: transfer must not be nil")
+sati/renderer_image.odin:233:	assert(texture != nil, "gpu_submit_image_copy: texture must not be nil")
+sati/renderer_image.odin:234:	assert(level_count > 0, "gpu_submit_image_copy: a texture has at least one level")
+sati/renderer_image.odin:238:		log_error(
+sati/renderer_image.odin:276:		log_error(
+sati/renderer_image.odin:297:        gpu_report_unknown_image(renderer)
+sati/renderer_image.odin:304:        renderer.gpu.instance_overflow = true
+sati/renderer_image.odin:305:        gpu_report_overflow(renderer)
+sati/renderer_image.odin:318:gpu_report_unknown_image :: proc(renderer: ^Renderer) {
+sati/renderer_image.odin:323:	log_warning(
+sati/renderer_pipeline.odin:31:		log_error(
+sati/renderer_pipeline.odin:50:		log_error(
+sati/renderer_pipeline.odin:119:		log_error(
+sati/renderer_pipeline.odin:138:		log_error(
+sati/renderer_pipeline.odin:156:		log_error(
+sati/renderer_pipeline.odin:177:		log_error(
+sati/renderer_pipeline.odin:207:		log_error(
+sati/renderer_pipeline.odin:236:		log_error(
+sati/renderer_pipeline.odin:249:		log_error(
+sati/renderer_quad.odin:12:#assert(size_of(GPU_Clip) == 48)
+sati/renderer_quad.odin:13:#assert(CLIP_CAPACITY * size_of(GPU_Clip) <= 16384)
+sati/renderer_quad.odin:47:#assert(size_of(Quad_Instance) == QUAD_INSTANCE_BYTES)
+sati/renderer_quad.odin:48:#assert(size_of(SDL.FRect) == QUAD_VECTOR_BYTES)
+sati/renderer_quad.odin:49:#assert(size_of(SDL.FColor) == QUAD_VECTOR_BYTES)
+sati/renderer_quad.odin:50:#assert(size_of(Clip_Rect) == QUAD_VECTOR_BYTES)
+sati/renderer_quad.odin:51:#assert(offset_of(Quad_Instance, uv_rect) == 80)
+sati/renderer_quad.odin:52:#assert(offset_of(Quad_Instance, clip) == 96)
+sati/renderer_quad.odin:53:#assert(offset_of(Quad_Instance, effect) == 136)
+sati/renderer_quad.odin:54:#assert(offset_of(Quad_Instance, kind) == 112)
+sati/renderer_quad.odin:55:#assert(offset_of(Quad_Instance, texture_slot) == 116)
+sati/renderer_quad.odin:56:#assert(offset_of(Quad_Instance, overlay) == 120)
+sati/renderer_quad.odin:57:#assert(offset_of(Quad_Instance, rounded_clip_index) == 152)
+sati/renderer_quad.odin:63:#assert(GPU_BATCH_CAPACITY * SAMPLER_SLOT_CAPACITY >= QUAD_INSTANCE_CAPACITY)
+sati/renderer_quad.odin:76:    assert(clip_count <= CLIP_CAPACITY)
+sati/renderer_quad.odin:80:        assert(clip.parent_index < clip_count)
+sati/renderer_quad.odin:100:    assert(scale > 0)
+sati/renderer_quad.odin:101:    assert(frame.command_count <= PAINT_COMMAND_CAPACITY)
+sati/renderer_quad.odin:103:    renderer.gpu.instance_overflow = false
+sati/renderer_quad.odin:107:        assert(command.rounded_clip_index < u32(len(frame.clips)))
+sati/renderer_quad.odin:115:        if renderer.gpu.instance_overflow {
+sati/renderer_quad.odin:169:		renderer.gpu.instance_overflow = true
+sati/renderer_quad.odin:170:		gpu_report_overflow(renderer)
+sati/renderer_quad.odin:173:	assert(renderer.gpu.batch_count > 0, "gpu_append_instance: no active batch")
+sati/renderer_quad.odin:175:	assert(batch.instance_start_index + batch.instance_count == u32(instance_count^))
+sati/renderer_quad.odin:348:    assert(scale > 0)
+sati/renderer_quad.odin:357:    assert(scale > 0)
+sati/renderer_quad.odin:370:gpu_report_overflow :: proc(renderer: ^Renderer) {
+sati/renderer_quad.odin:375:	log_warning(
+sati/renderer_quad.odin:383:	assert(renderer.gpu.batch_count < GPU_BATCH_CAPACITY, "gpu_begin_batch: capacity exceeded")
+sati/renderer_quad.odin:384:	assert(instance_start_index < QUAD_INSTANCE_CAPACITY, "gpu_begin_batch: no instance space left")
+sati/renderer_quad.odin:388:		assert(previous.texture_count == SAMPLER_SLOT_CAPACITY)
+sati/renderer_quad.odin:389:		assert(previous.instance_count >= SAMPLER_SLOT_CAPACITY)
+sati/renderer_quad.odin:390:		assert(previous.instance_start_index + previous.instance_count == instance_start_index)
+sati/renderer_quad.odin:403:	assert(texture != nil, "gpu_sampler_slot: texture must not be nil")
+sati/renderer_quad.odin:404:	assert(sampler != nil, "gpu_sampler_slot: sampler must not be nil")
+sati/renderer_quad.odin:405:	assert(renderer.gpu.batch_count > 0, "gpu_sampler_slot: no active batch")
+sati/renderer_quad.odin:411:			assert(batch.samplers[slot] == sampler,
+sati/renderer_text.odin:17:#assert(ATLAS_PAGE_CAPACITY > 0)
+sati/renderer_text.odin:18:#assert(GLYPH_CAPACITY >= ATLAS_PAGE_CAPACITY)
+sati/renderer_text.odin:19:#assert(GLYPH_HASH_CAPACITY >= GLYPH_CAPACITY * 2)
+sati/renderer_text.odin:69:			renderer.gpu.instance_overflow = true
+sati/renderer_text.odin:70:			gpu_report_overflow(renderer)
+sati/renderer_text.odin:96:gpu_report_atlas_full :: proc(renderer: ^Renderer) {
+sati/renderer_text.odin:101:	log_warning(
+sati/renderer_text.odin:121:		log_error(
+sati/renderer_text.odin:140:	assert(page_index < u8(ATLAS_PAGE_CAPACITY))
+sati/renderer_text.odin:149:		log_error(
+sati/renderer_text.odin:163:	assert(page_index < u8(ATLAS_PAGE_CAPACITY))
+sati/renderer_text.odin:188:		log_error(
+sati/renderer_text.odin:216:		assert(page.used_height_px > 0, "atlas_upload: dirty page with no glyphs")
+sati/renderer_text.odin:217:		assert(len(page.pixels) == ATLAS_PAGE_SIZE_PX * ATLAS_PAGE_SIZE_PX,
+sati/renderer_text.odin:220:			gpu_mark_device_lost(renderer,
+sati/renderer_text.odin:231:		assert(mapped != nil, "atlas_upload: failed to map transfer buffer")
+sati/renderer_text.odin:289:	assert(renderer.atlas.glyph_count < GLYPH_CAPACITY, "atlas_commit_glyph: capacity exceeded")
+sati/renderer_text.odin:304:	assert(width > 0, "atlas_page_fits: width must be positive")
+sati/renderer_text.odin:305:	assert(height > 0, "atlas_page_fits: height must be positive")
+sati/renderer_text.odin:318:	assert(width > 0, "atlas_select_page: width must be positive")
+sati/renderer_text.odin:319:	assert(height > 0, "atlas_select_page: height must be positive")
+sati/renderer_text.odin:375:	assert(page_index < u8(ATLAS_PAGE_CAPACITY), "atlas_remove_page_glyphs: no such page")
+sati/renderer_text.odin:396:	assert(width > 0, "atlas_reserve_rect: width must be positive")
+sati/renderer_text.odin:397:	assert(height > 0, "atlas_reserve_rect: height must be positive")
+sati/renderer_text.odin:404:	assert(page.cursor_y_px + height + ATLAS_GAP_PX <= ATLAS_PAGE_SIZE_PX,
+sati/renderer_text.odin:420:		gpu_report_atlas_full(renderer)
+sati/renderer_text.odin:428:	if page == nil { gpu_report_atlas_full(renderer); return -1 }
+sati/ui.odin:83:	assert(state.in_frame)
+sati/ui.odin:94:	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
+sati/ui.odin:97:		assert(state.layout.ui_clip_count < CLIP_CAPACITY, "ui: clip container limit exceeded")
+sati/ui.odin:100:		assert(depth <= CLIP_DEPTH_MAX, "ui: clip nesting limit exceeded")
+sati/ui.odin:117:		assert(image_reference != nil, "Sati frame scratch exhausted")
+sati/ui.odin:130:		assert(style != nil, "Sati frame scratch exhausted")
+sati/ui.odin:155:	assert(state.in_frame)
+sati/ui.odin:156:	assert(state.layout.ui_box_depth > 0, "ui: closing a box that was never opened")
+sati/ui.odin:192:	assert(state.in_frame)
+
+[CONFIG CONSTANTS]
+$ rg rg --sort path -n -g *.odin #config\((SATI_[A-Z0-9_]+) #config\((SATI_[A-Z0-9_]+)
+sati/paint.odin:7:PAINT_COMMAND_CAPACITY :: #config(SATI_PAINT_COMMAND_CAPACITY, 4096)
+
+[SHADER INTERFACE]
+$ rg rg --sort path -n -g *.odin -g *.vert -g *.frag \b(GPU_INSTANCE_BUFFER_SLOT|GPU_VIEWPORT_UNIFORM_SLOT|GPU_TEXTURE_SAMPLER_SLOT|SAMPLER_SLOT_CAPACITY|CLIP_CAPACITY|CLIP_DEPTH_MAX|GPU_Clip|location\s*=|set\s*=|binding\s*=|layout\() \b(GPU_INSTANCE_BUFFER_SLOT|GPU_VIEWPORT_UNIFORM_SLOT|GPU_TEXTURE_SAMPLER_SLOT|SAMPLER_SLOT_CAPACITY|CLIP_CAPACITY|CLIP_DEPTH_MAX|GPU_Clip|location\s*=|set\s*=|binding\s*=|layout\()
+sati/layout.odin:46:CLIP_CAPACITY :: 128
+sati/layout.odin:47:CLIP_DEPTH_MAX :: 16
+sati/layout.odin:93:	ui_clips: [CLIP_CAPACITY]UI_Clip,
+sati/layout.odin:108:	clips: [CLIP_CAPACITY]Clip_Geometry,
+sati/layout.odin:112:ui_clips_resolve :: proc(ui: ^State, clips: ^[CLIP_CAPACITY]Clip_Geometry) {
+sati/paint.odin:95:    rects: [CLIP_DEPTH_MAX]Clip_Rect,
+sati/paint.odin:96:    saved_rounded_indices: [CLIP_DEPTH_MAX]u32,
+sati/paint.odin:142:    if build.clips.depth == CLIP_DEPTH_MAX || clip_index >= u32(len(build.frame.clips)) {
+sati/renderer_frame.odin:114:			GPU_VIEWPORT_UNIFORM_SLOT,
+sati/renderer_frame.odin:252:	assert(batch.texture_count <= SAMPLER_SLOT_CAPACITY, "gpu_draw_batch: too many textures")
+sati/renderer_frame.odin:259:	SDL.BindGPUVertexBuffers(render_pass, GPU_INSTANCE_BUFFER_SLOT, &vertex_binding, 1)
+sati/renderer_frame.odin:261:	sampler_bindings: [SAMPLER_SLOT_CAPACITY]SDL.GPUTextureSamplerBinding
+sati/renderer_frame.odin:262:	for slot in 0 ..< SAMPLER_SLOT_CAPACITY {
+sati/renderer_frame.odin:275:		render_pass, GPU_TEXTURE_SAMPLER_SLOT, &sampler_bindings[0], SAMPLER_SLOT_CAPACITY,
+sati/renderer_gpu.odin:39:	gpu_clips: [CLIP_CAPACITY]GPU_Clip,
+sati/renderer_pipeline.odin:7:GPU_INSTANCE_BUFFER_SLOT    :: 0
+sati/renderer_pipeline.odin:8:GPU_VIEWPORT_UNIFORM_SLOT   :: 0
+sati/renderer_pipeline.odin:10:GPU_TEXTURE_SAMPLER_SLOT    :: 0
+sati/renderer_pipeline.odin:46:		num_samplers = SAMPLER_SLOT_CAPACITY, 
+sati/renderer_pipeline.odin:60:		slot               = GPU_INSTANCE_BUFFER_SLOT,
+sati/renderer_pipeline.odin:223:		location    = location,
+sati/renderer_pipeline.odin:224:		buffer_slot = GPU_INSTANCE_BUFFER_SLOT,
+sati/renderer_quad.odin:7:GPU_Clip :: struct {
+sati/renderer_quad.odin:12:#assert(size_of(GPU_Clip) == 48)
+sati/renderer_quad.odin:13:#assert(CLIP_CAPACITY * size_of(GPU_Clip) <= 16384)
+sati/renderer_quad.odin:39:SAMPLER_SLOT_CAPACITY :: 16
+sati/renderer_quad.odin:61:GPU_BATCH_CAPACITY :: (QUAD_INSTANCE_CAPACITY + SAMPLER_SLOT_CAPACITY - 1) /
+sati/renderer_quad.odin:62:                     SAMPLER_SLOT_CAPACITY
+sati/renderer_quad.odin:63:#assert(GPU_BATCH_CAPACITY * SAMPLER_SLOT_CAPACITY >= QUAD_INSTANCE_CAPACITY)
+sati/renderer_quad.odin:68:	textures       : [SAMPLER_SLOT_CAPACITY]^SDL.GPUTexture,
+sati/renderer_quad.odin:70:	samplers       : [SAMPLER_SLOT_CAPACITY]^SDL.GPUSampler,
+sati/renderer_quad.odin:76:    assert(clip_count <= CLIP_CAPACITY)
+sati/renderer_quad.odin:388:		assert(previous.texture_count == SAMPLER_SLOT_CAPACITY)
+sati/renderer_quad.odin:389:		assert(previous.instance_count >= SAMPLER_SLOT_CAPACITY)
+sati/renderer_quad.odin:416:	if batch.texture_count == SAMPLER_SLOT_CAPACITY {
+sati/ui.odin:97:		assert(state.layout.ui_clip_count < CLIP_CAPACITY, "ui: clip container limit exceeded")
+sati/ui.odin:100:		assert(depth <= CLIP_DEPTH_MAX, "ui: clip nesting limit exceeded")
+shaders/present.frag:13:layout(set = 2, binding = 0) uniform sampler2D scene;
+shaders/present.frag:15:layout(location = 0) in vec2 in_uv;
+shaders/present.frag:16:layout(location = 0) out vec4 out_color;
+shaders/present.vert:16:layout(location = 0) out vec2 out_uv;
+shaders/quad.frag:18:const uint SAMPLER_SLOT_CAPACITY = 16u;
+shaders/quad.frag:22:// This size must match SAMPLER_SLOT_CAPACITY in sati/renderer_quad.odin;
+shaders/quad.frag:24:layout(set = 2, binding = 0) uniform sampler2D textures[SAMPLER_SLOT_CAPACITY];
+shaders/quad.frag:26:layout(location = 0) in vec2 in_position;  // pixels, local to the rectangle
+shaders/quad.frag:27:layout(location = 1) in vec4 in_radii;
+shaders/quad.frag:28:layout(location = 2) in vec4 in_fill;
+shaders/quad.frag:29:layout(location = 3) in vec4 in_border_color;
+shaders/quad.frag:30:layout(location = 4) in vec4 in_border_width;
+shaders/quad.frag:31:layout(location = 5) in vec2 in_size;
+shaders/quad.frag:32:layout(location = 6) in vec2 in_uv;
+shaders/quad.frag:33:layout(location = 7) flat in uint in_kind;
+shaders/quad.frag:34:layout(location = 8) flat in uint in_texture_slot;
+shaders/quad.frag:35:layout(location = 9) flat in vec4 in_clip;  // left, top, right, bottom, local pixels
+shaders/quad.frag:36:layout(location = 10) flat in vec4 in_overlay;  // tint: add.rgb, scale
+shaders/quad.frag:37:layout(location = 11) flat in vec4 in_effect;   // shadow: sigma, shape width, shape height, inset
+shaders/quad.frag:38:layout(location = 12) flat in vec4 in_raw_uv;   // gradient direction or inset hole
+shaders/quad.frag:39:layout(location = 13) flat in uint in_rounded_clip;
+shaders/quad.frag:40:layout(location = 14) in vec2 in_screen_position;
+shaders/quad.frag:42:// Must match CLIP_CAPACITY, CLIP_DEPTH_MAX and GPU_Clip in Odin.
+shaders/quad.frag:43:const uint CLIP_CAPACITY = 128u;
+shaders/quad.frag:44:const uint CLIP_DEPTH_MAX = 16u;
+shaders/quad.frag:50:layout(std140, set = 3, binding = 0) uniform ClipTable {
+shaders/quad.frag:51:    ClipNode nodes[CLIP_CAPACITY];
+shaders/quad.frag:54:layout(location = 0) out vec4 out_color;
+shaders/quad.frag:145:    for (uint depth = 0u; depth < CLIP_DEPTH_MAX && index != 0u; ++depth) {
+shaders/quad.frag:146:        if (index >= CLIP_CAPACITY) return 0.0;
+shaders/quad.vert:13:layout(location = 0) in vec4 in_bounds;        // x, y, width, height in pixels
+shaders/quad.vert:14:layout(location = 1) in vec4 in_radii;         // top-left, top-right, bottom-right, bottom-left
+shaders/quad.vert:15:layout(location = 2) in vec4 in_fill;          // straight alpha, rgba 0..1
+shaders/quad.vert:16:layout(location = 3) in vec4 in_border_color;  // straight alpha, rgba 0..1
+shaders/quad.vert:17:layout(location = 4) in vec4 in_border_width;  // left, top, right, bottom in pixels
+shaders/quad.vert:18:layout(location = 5) in vec4 in_uv_rect;       // atlas cell, image rect, gradient or hole
+shaders/quad.vert:19:layout(location = 6) in vec4 in_clip;          // left, top, right, bottom in pixels
+shaders/quad.vert:20:layout(location = 7) in uint in_kind;          // KIND_RECT, KIND_GLYPH, KIND_IMAGE, ...
+shaders/quad.vert:21:layout(location = 8) in uint in_texture_slot;  // index into the sampler array
+shaders/quad.vert:22:layout(location = 9) in vec4 in_overlay;       // tint: add.rgb, scale
+shaders/quad.vert:23:layout(location = 10) in vec4 in_effect;       // shadow: sigma, shape width, shape height, inset
+shaders/quad.vert:24:layout(location = 11) in uint in_rounded_clip;
+shaders/quad.vert:26:layout(set = 1, binding = 0) uniform Viewport {
+shaders/quad.vert:30:layout(location = 0) out vec2 out_position;  // pixels, local to the rectangle
+shaders/quad.vert:31:layout(location = 1) out vec4 out_radii;
+shaders/quad.vert:32:layout(location = 2) out vec4 out_fill;
+shaders/quad.vert:33:layout(location = 3) out vec4 out_border_color;
+shaders/quad.vert:34:layout(location = 4) out vec4 out_border_width;
+shaders/quad.vert:35:layout(location = 5) out vec2 out_size;
+shaders/quad.vert:36:layout(location = 6) out vec2 out_uv;
+shaders/quad.vert:37:layout(location = 7) flat out uint out_kind;
+shaders/quad.vert:38:layout(location = 8) flat out uint out_texture_slot;
+shaders/quad.vert:39:layout(location = 9) flat out vec4 out_clip;
+shaders/quad.vert:40:layout(location = 10) flat out vec4 out_overlay;
+shaders/quad.vert:41:layout(location = 11) flat out vec4 out_effect;
+shaders/quad.vert:42:layout(location = 12) flat out vec4 out_raw_uv;
+shaders/quad.vert:43:layout(location = 13) flat out uint out_rounded_clip;
+shaders/quad.vert:44:layout(location = 14) out vec2 out_screen_position;
+
+[SHARED CACHE WRITES]
+$ rg rg --sort path -n -g *.odin \b(measure_cache_dirty|reset_measure_cache|ResetMeasureTextCache|font_shape|atlas_add_glyph|texture_slot|pending_upload)\b \b(measure_cache_dirty|reset_measure_cache|ResetMeasureTextCache|font_shape|atlas_add_glyph|texture_slot|pending_upload)\b
+clay/clay.odin:509:	ResetMeasureTextCache :: proc() ---
+sati/app.odin:360:			CLAY.ResetMeasureTextCache()
+sati/app.odin:390:	if state.fonts.measure_cache_dirty {
+sati/app.odin:391:		CLAY.ResetMeasureTextCache()
+sati/app.odin:392:		state.fonts.measure_cache_dirty = false
+sati/fonts.odin:44:	measure_cache_dirty: bool,
+sati/fonts.odin:81:font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
+sati/fonts.odin:255:	state.measure_cache_dirty = true
+sati/fonts.odin:289:	state.measure_cache_dirty = true
+sati/fonts.odin:310:	state.measure_cache_dirty = true
+sati/paint.odin:299:			run, shaped := font_shape(&ui.fonts, data.fontId, data.fontSize, ui.layout.pixel_density,
+sati/renderer_image.odin:314:        kind = KIND_IMAGE, texture_slot = u32(slot), overlay = command.overlay,
+sati/renderer_pipeline.odin:74:		gpu_instance_attribute(8, .UINT, offset_of(Quad_Instance, texture_slot)),
+sati/renderer_quad.odin:25:	texture_slot : u32,        
+sati/renderer_quad.odin:55:#assert(offset_of(Quad_Instance, texture_slot) == 116)
+sati/renderer_quad.odin:225:		texture_slot = 0,
+sati/renderer_text.odin:65:		if glyph_index < 0 { glyph_index = atlas_add_glyph(renderer, fonts, key) }
+sati/renderer_text.odin:85:			texture_slot = u32(slot), overlay = command.overlay,
+sati/renderer_text.odin:416:atlas_add_glyph :: proc(renderer: ^Renderer, fonts: ^Fonts, key: Glyph_Key) -> int {
+sati/ui.odin:176:	run, ok := font_shape(
+
+[ZERO OR ONE REFERENCE SYMBOLS]
+# Commit c7e7424. Renderer definitions with zero or one textual reference overall.

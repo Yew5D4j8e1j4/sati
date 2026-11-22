@@ -1,0 +1,24 @@
+# Images types and constants.
+# Commit c7e7424. Exact case-sensitive word occurrences in all .odin text (includes definitions, comments, strings, homonyms). Not a semantic call count.
+   2 Decoded_Image                    sati/images.odin:28  struct
+     refs: sati/images.odin:28 sati/images.odin:40
+   2 IMAGE_TEXTURE_FORMAT             sati/renderer_image.odin:21  const
+     refs: sati/renderer_image.odin:21 sati/renderer_image.odin:355
+   3 GPU_Image                        sati/renderer_image.odin:9  struct
+     refs: sati/renderer_gpu.odin:36 sati/renderer_image.odin:9 sati/renderer_image.odin:76
+   3 IMAGE_PATH_CAPACITY_BYTES        sati/images.odin:8  const
+     refs: sati/images.odin:8 sati/images.odin:11 sati/images.odin:68
+   5 Image_Pixels                     sati/images.odin:23  struct
+     refs: sati/images.odin:23 sati/images.odin:29 sati/renderer_image.odin:84 sati/renderer_image.odin:158 sati/renderer_image.odin:345
+   5 Image_Resource                   sati/images.odin:10  struct
+     refs: sati/images.odin:10 sati/images.odin:19 sati/images.odin:33 sati/images.odin:60 sati/images.odin:79
+   5 Images                           sati/images.odin:18  struct
+     refs: sati/app.odin:31 sati/images.odin:18 sati/images.odin:33 sati/images.odin:60 sati/images.odin:91
+   6 IMAGE_ALPHA_CHANNEL_INDEX        sati/renderer_image.odin:17  const
+     refs: sati/renderer_image.odin:17 sati/renderer_image.odin:139 sati/renderer_image.odin:142 sati/renderer_image.odin:145 sati/renderer_image.odin:149 sati/renderer_image.odin:152
+   7 IMAGE_CAPACITY                   sati/images.odin:7  const
+     refs: sati/images.odin:7 sati/images.odin:19 sati/images.odin:68 sati/renderer_gpu.odin:36 sati/renderer_gpu.odin:184 sati/renderer_image.odin:78 sati/renderer_image.odin:348
+   7 LINEAR_FRACTION_MAX              sati/renderer_image.odin:19  const
+     refs: sati/renderer_gpu.odin:38 sati/renderer_image.odin:19 sati/renderer_image.odin:26 sati/renderer_image.odin:29 sati/renderer_image.odin:30 sati/renderer_image.odin:42 sati/renderer_image.odin:47
+  12 IMAGE_BYTES_PER_PIXEL            sati/renderer_image.odin:15  const
+     refs: sati/renderer_image.odin:15 sati/renderer_image.odin:17 sati/renderer_image.odin:88 sati/renderer_image.odin:133 sati/renderer_image.odin:134 sati/renderer_image.odin:135 sati/renderer_image.odin:136 sati/renderer_image.odin:148 sati/renderer_image.odin:171 sati/renderer_image.odin:206 sati/renderer_image.odin:217 sati/renderer_image.odin:269

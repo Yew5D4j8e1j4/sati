@@ -1,0 +1,46 @@
+# Images procedures.
+# Commit c7e7424. Exact case-sensitive word occurrences in all .odin text (includes definitions, comments, strings, homonyms). Not a semantic call count.
+   1 destroy_image                    sati/images.odin:108  proc
+     refs: sati/images.odin:108
+   2 gpu_append_image                 sati/renderer_image.odin:287  proc
+     refs: sati/renderer_image.odin:287 sati/renderer_quad.odin:144
+   2 gpu_build_color_tables           sati/renderer_image.odin:23  proc
+     refs: sati/renderer_gpu.odin:100 sati/renderer_image.odin:23
+   2 gpu_forget_image                 sati/renderer_image.odin:335  proc
+     refs: sati/images.odin:113 sati/renderer_image.odin:335
+   2 gpu_image_ready                  sati/renderer_image.odin:330  proc
+     refs: sati/images.odin:81 sati/renderer_image.odin:330
+   2 gpu_report_unknown_image         sati/renderer_image.odin:318  proc
+     refs: sati/renderer_image.odin:297 sati/renderer_image.odin:318
+   2 gpu_store_image                  sati/renderer_image.odin:344  proc
+     refs: sati/images.odin:88 sati/renderer_image.odin:344
+   2 image_decode                     sati/images.odin:40  proc
+     refs: sati/images.odin:40 sati/images.odin:83
+   2 images_acquire                   sati/images.odin:60  proc
+     refs: sati/images.odin:60 sati/images.odin:103
+   2 images_sync                      sati/images.odin:91  proc
+     refs: sati/app.odin:440 sati/images.odin:91
+   3 gpu_create_image_sampler         sati/renderer_image.odin:52  proc
+     refs: sati/renderer_gpu.odin:106 sati/renderer_gpu.odin:135 sati/renderer_image.odin:52
+   3 image_resource                   sati/images.odin:33  proc
+     refs: sati/images.odin:33 sati/images.odin:111 sati/images.odin:118
+   3 image_size                       sati/images.odin:117  proc
+     refs: sati/images.odin:117 sati/images.odin:131 sati/paint.odin:310
+   3 image_upload                     sati/images.odin:79  proc
+     refs: sati/images.odin:79 sati/images.odin:94 sati/images.odin:104
+   4 gpu_copy_pixel_rows              sati/renderer_image.odin:84  proc
+     refs: sati/renderer_image.odin:84 sati/renderer_image.odin:85 sati/renderer_image.odin:86 sati/renderer_image.odin:197
+   4 gpu_upload_image                 sati/renderer_image.odin:158  proc
+     refs: sati/renderer_image.odin:158 sati/renderer_image.odin:160 sati/renderer_image.odin:161 sati/renderer_image.odin:360
+   4 image_sizing                     sati/images.odin:125  proc
+     refs: sati/images.odin:125 src/layout.odin:105 src/layout.odin:114 src/layout.odin:123
+   4 load_image                       sati/images.odin:98  proc
+     refs: sati/images.odin:98 src/layout.odin:100 src/layout.odin:109 src/layout.odin:118
+   5 gpu_image_entry                  sati/renderer_image.odin:76  proc
+     refs: sati/renderer_image.odin:76 sati/renderer_image.odin:295 sati/renderer_image.odin:331 sati/renderer_image.odin:336 sati/renderer_image.odin:346
+   5 gpu_mip_level_count              sati/renderer_image.odin:96  proc
+     refs: sati/renderer_image.odin:96 sati/renderer_image.odin:97 sati/renderer_image.odin:98 sati/renderer_image.odin:165 sati/renderer_image.odin:357
+   5 gpu_submit_image_copy            sati/renderer_image.odin:224  proc
+     refs: sati/renderer_image.odin:221 sati/renderer_image.odin:224 sati/renderer_image.odin:232 sati/renderer_image.odin:233 sati/renderer_image.odin:234
+   7 gpu_downsample_level             sati/renderer_image.odin:111  proc
+     refs: sati/renderer_image.odin:111 sati/renderer_image.odin:118 sati/renderer_image.odin:119 sati/renderer_image.odin:120 sati/renderer_image.odin:121 sati/renderer_image.odin:122 sati/renderer_image.odin:208

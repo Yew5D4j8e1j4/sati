@@ -1,0 +1,42 @@
+# Text/font types and constants.
+# Commit c7e7424. Exact case-sensitive word occurrences in all .odin text (includes definitions, comments, strings, homonyms). Not a semantic call count.
+   2 FONT_HANDLE_LIMIT                sati/fonts.odin:17  const
+     refs: sati/fonts.odin:17 sati/fonts.odin:326
+   2 FONT_POINT_SIZE_DEFAULT          sati/fonts.odin:19  const
+     refs: sati/fonts.odin:19 sati/fonts.odin:204
+   2 Glyph_Atlas                      sati/renderer_text.odin:49  struct
+     refs: sati/renderer_gpu.odin:35 sati/renderer_text.odin:49
+   2 Glyph_Bitmap                     sati/fonts.odin:65  struct
+     refs: sati/fonts.odin:65 sati/fonts.odin:153
+   3 Glyph                            sati/renderer_text.odin:21  struct
+     refs: sati/renderer_text.odin:21 sati/renderer_text.odin:51 sati/renderer_text.odin:288
+   3 Text_Glyph                       sati/fonts.odin:54  struct
+     refs: sati/fonts.odin:54 sati/fonts.odin:61 sati/fonts.odin:112
+   4 Glyph_Key                        sati/fonts.odin:48  struct
+     refs: sati/fonts.odin:48 sati/fonts.odin:55 sati/fonts.odin:152 sati/renderer_text.odin:416
+   4 Text_Run                         sati/fonts.odin:60  struct
+     refs: sati/fonts.odin:60 sati/fonts.odin:82 sati/fonts.odin:99 sati/paint.odin:38
+   5 Atlas_Page                       sati/renderer_text.odin:36  struct
+     refs: sati/renderer_text.odin:36 sati/renderer_text.odin:50 sati/renderer_text.odin:303 sati/renderer_text.odin:317 sati/renderer_text.odin:395
+   5 Font_Entry                       sati/fonts.odin:29  struct
+     refs: sati/fonts.odin:29 sati/fonts.odin:39 sati/fonts.odin:343 sati/fonts.odin:356 sati/fonts.odin:368
+   5 Font_Options                     sati/fonts.odin:21  struct
+     refs: sati/fonts.odin:21 sati/fonts.odin:177 sati/fonts.odin:186 sati/fonts.odin:226 sati/fonts.odin:228
+   6 GLYPH_CAPACITY                   sati/renderer_text.odin:14  const
+     refs: sati/renderer_text.odin:14 sati/renderer_text.odin:18 sati/renderer_text.odin:19 sati/renderer_text.odin:51 sati/renderer_text.odin:289 sati/renderer_text.odin:418
+   6 GLYPH_HASH_CAPACITY              sati/renderer_text.odin:15  const
+     refs: sati/renderer_text.odin:15 sati/renderer_text.odin:19 sati/renderer_text.odin:53 sati/renderer_text.odin:257 sati/renderer_text.odin:264 sati/renderer_text.odin:283
+   7 FONT_COUNT_MAX                   sati/fonts.odin:14  const
+     refs: sati/fonts.odin:14 sati/fonts.odin:39 sati/fonts.odin:323 sati/fonts.odin:330 sati/fonts.odin:338 sati/fonts.odin:347 sati/fonts.odin:386
+   8 ATLAS_GAP_PX                     sati/renderer_text.odin:12  const
+     refs: sati/renderer_text.odin:12 sati/renderer_text.odin:310 sati/renderer_text.odin:312 sati/renderer_text.odin:314 sati/renderer_text.odin:399 sati/renderer_text.odin:401 sati/renderer_text.odin:404 sati/renderer_text.odin:409
+  13 Fonts                            sati/fonts.odin:38  struct
+     refs: sati/app.odin:25 sati/fonts.odin:38 sati/fonts.odin:81 sati/fonts.odin:152 sati/fonts.odin:319 sati/fonts.odin:343 sati/fonts.odin:356 sati/fonts.odin:384 sati/renderer_frame.odin:15 sati/renderer_quad.odin:98 sati/renderer_quad.odin:123 sati/renderer_text.odin:61 sati/renderer_text.odin:416
+  20 ATLAS_PAGE_CAPACITY              sati/renderer_text.odin:10  const
+     refs: sati/renderer_gpu.odin:141 sati/renderer_gpu.odin:173 sati/renderer_gpu.odin:219 sati/renderer_gpu.odin:226 sati/renderer_text.odin:10 sati/renderer_text.odin:17 sati/renderer_text.odin:18 sati/renderer_text.odin:50 sati/renderer_text.odin:104 sati/renderer_text.odin:140 sati/renderer_text.odin:163 sati/renderer_text.odin:191 sati/renderer_text.odin:192 sati/renderer_text.odin:193 sati/renderer_text.odin:202 sati/renderer_text.odin:211 sati/renderer_text.odin:321 sati/renderer_text.odin:322 sati/renderer_text.odin:343 sati/renderer_text.odin:375
+  21 Font                             sati/fonts.odin:10  distinct
+     refs: sati/fonts.odin:10 sati/fonts.odin:12 sati/fonts.odin:30 sati/fonts.odin:31 sati/fonts.odin:41 sati/fonts.odin:49 sati/fonts.odin:177 sati/fonts.odin:205 sati/fonts.odin:259 sati/fonts.odin:293 sati/fonts.odin:314 sati/fonts.odin:319 sati/fonts.odin:320 sati/fonts.odin:329 sati/fonts.odin:343 sati/fonts.odin:356 sati/fonts.odin:357 sati/renderer_text.odin:23 sati/renderer_text.odin:250 sati/renderer_text.odin:269 sati/ui.odin:15
+  22 ATLAS_PAGE_SIZE_PX               sati/renderer_text.odin:8  const
+     refs: sati/renderer_text.odin:8 sati/renderer_text.odin:87 sati/renderer_text.odin:88 sati/renderer_text.odin:89 sati/renderer_text.odin:90 sati/renderer_text.odin:104 sati/renderer_text.odin:146 sati/renderer_text.odin:152 sati/renderer_text.odin:153 sati/renderer_text.odin:173 sati/renderer_text.odin:181 sati/renderer_text.odin:182 sati/renderer_text.odin:193 sati/renderer_text.odin:217 sati/renderer_text.odin:228 sati/renderer_text.odin:240 sati/renderer_text.odin:243 sati/renderer_text.odin:310 sati/renderer_text.odin:314 sati/renderer_text.odin:399 sati/renderer_text.odin:404 sati/renderer_text.odin:431
+  24 FONT_DEFAULT                     sati/fonts.odin:12  const
+     refs: sati/fonts.odin:12 sati/fonts.odin:189 sati/fonts.odin:199 sati/fonts.odin:217 sati/fonts.odin:235 sati/fonts.odin:249 sati/fonts.odin:251 sati/fonts.odin:263 sati/fonts.odin:287 sati/fonts.odin:297 sati/fonts.odin:301 sati/fonts.odin:324 sati/fonts.odin:327 sati/fonts.odin:331 sati/fonts.odin:339 sati/fonts.odin:344 sati/fonts.odin:358 sati/fonts.odin:361 sati/fonts.odin:362 sati/fonts.odin:388 sati/fonts.odin:398 src/layout.odin:36 src/layout.odin:154 src/layout.odin:164

@@ -1,0 +1,882 @@
+# Commit c7e7424. Raw rg evidence for input/UI/app audit.
+[FRAME LOOP LIFECYCLE]
+$ rg --sort path -n -g *.odin \b(init|deinit|init_platform|deinit_platform|init_layout|frame_begin|frame_end|get_state|sdl_context_count|sdl_acquired|headless|show_on_first_frame|in_frame|last_frame_ticks_ns|delta_seconds|running|PollEvent|feed_event)\b
+sati/app.odin:20:	in_frame:            bool,
+sati/app.odin:21:	headless:            bool,
+sati/app.odin:23:	show_on_first_frame: bool,
+sati/app.odin:24:	sdl_acquired:        bool,
+sati/app.odin:27:	delta_seconds:       f32,
+sati/app.odin:28:	last_frame_ticks_ns: u64,
+sati/app.odin:38:sdl_context_count: u32
+sati/app.odin:47:	headless:      bool,
+sati/app.odin:66:init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
+sati/app.odin:92:	state.headless = options.headless
+sati/app.odin:100:		deinit(target)
+sati/app.odin:102:	if error := init_platform(state, options); error != .None {
+sati/app.odin:120:	if error := init_layout(state, options); error != .None {
+sati/app.odin:123:	if !options.headless {
+sati/app.odin:133:init_platform :: proc(state: ^State, options: Options) -> Error {
+sati/app.odin:135:	assert(!state.sdl_acquired)
+sati/app.odin:136:	if options.headless {
+sati/app.odin:147:	assert(sdl_context_count < 0xffff_ffff, "Sati: too many live SDL contexts")
+sati/app.odin:148:	if sdl_context_count == 0 {
+sati/app.odin:159:	sdl_context_count += 1
+sati/app.odin:160:	state.sdl_acquired = true
+sati/app.odin:170:		state.show_on_first_frame = true
+sati/app.odin:185:deinit_platform :: proc(state: ^State) {
+sati/app.odin:188:		assert(state.sdl_acquired)
+sati/app.odin:192:	if state.sdl_acquired {
+sati/app.odin:193:		assert(sdl_context_count > 0)
+sati/app.odin:194:		state.sdl_acquired = false
+sati/app.odin:195:		sdl_context_count -= 1
+sati/app.odin:196:		if sdl_context_count == 0 {
+sati/app.odin:203:init_layout :: proc(state: ^State, options: Options) -> Error {
+sati/app.odin:207:	if options.headless {
+sati/app.odin:264:deinit :: proc(ui: ^Context = nil) {
+sati/app.odin:269:	state := get_state(target)
+sati/app.odin:270:	assert(!state.in_frame, "Sati: end the frame before deinit")
+sati/app.odin:281:	deinit_platform(state)
+sati/app.odin:287:get_state :: proc(ui: ^Context) -> ^State {
+sati/app.odin:289:	assert(target.internal != nil, "Sati: init must succeed first")
+sati/app.odin:337:frame_begin :: proc(ui: ^Context = nil) -> bool {
+sati/app.odin:338:	state := get_state(ui)
+sati/app.odin:339:	assert(!state.in_frame)
+sati/app.odin:343:	if !state.headless {
+sati/app.odin:363:	running := true
+sati/app.odin:365:	input_route(&state.interaction, &running)
+sati/app.odin:366:	if !running {
+sati/app.odin:371:	delta_seconds := f32(0)
+sati/app.odin:372:	if state.last_frame_ticks_ns != 0 && frame_ticks_ns >= state.last_frame_ticks_ns {
+sati/app.odin:373:		delta_seconds = f32(f64(frame_ticks_ns - state.last_frame_ticks_ns) / 1e9)
+sati/app.odin:375:	state.last_frame_ticks_ns = frame_ticks_ns
+sati/app.odin:380:	CLAY.UpdateScrollContainers(false, state.interaction.input.pointer.wheel, delta_seconds)
+sati/app.odin:388:	state.delta_seconds = delta_seconds
+sati/app.odin:389:	state.in_frame = true
+sati/app.odin:401:frame_end :: proc(ui: ^Context = nil) -> bool {
+sati/app.odin:402:	state := get_state(ui)
+sati/app.odin:403:	assert(state.in_frame)
+sati/app.odin:410:	commands := CLAY.EndLayout(state.delta_seconds)
+sati/app.odin:411:	state.in_frame = false
+sati/app.odin:418:	if !state.headless {
+sati/app.odin:442:			if state.show_on_first_frame {
+sati/app.odin:451:				state.show_on_first_frame = false
+sati/fonts.odin:178:	owner := get_state(ui)
+sati/fonts.odin:180:	assert(!owner.in_frame, "Sati: load fonts between frames")
+sati/fonts.odin:260:	owner := get_state(ui)
+sati/fonts.odin:262:	assert(!owner.in_frame, "Sati: destroy fonts between frames")
+sati/fonts.odin:294:	owner := get_state(ui)
+sati/fonts.odin:296:	assert(!owner.in_frame, "Sati: change the default font between frames")
+sati/fonts.odin:315:	return get_state(ui).fonts.font_default
+sati/images.odin:99:	state := get_state(ui)
+sati/images.odin:100:	assert(!state.headless)
+sati/images.odin:109:	state := get_state(ui)
+sati/images.odin:110:	assert(!state.in_frame)
+sati/images.odin:118:	entry := image_resource(&get_state(ui).images, handle)
+sati/input.odin:65:feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
+sati/input.odin:66:	state := get_state(ui)
+sati/input.odin:67:	assert(!state.in_frame)
+sati/input.odin:69:	if !state.headless && event.type != .QUIT {
+sati/input.odin:135:input_route :: proc(ui: ^Interaction, running: ^bool) {
+sati/input.odin:170:			running^ = false
+sati/input.odin:336:	return interaction_pressed(&get_state(ui).interaction, {id.id}, click_count)
+sati/input.odin:340:	return interaction_clicked(&get_state(ui).interaction, {id.id}, click_count)
+sati/input.odin:344:	return interaction_held(&get_state(ui).interaction, {id.id})
+sati/input.odin:348:	return get_state(ui).interaction.focus.hovered.id == id.id
+sati/layout.odin:142:	state := get_state(ui)
+sati/layout.odin:143:	assert(state.in_frame)
+sati/test.odin:8:	if !testing.expect(t, init({headless = true}, &ui) == .None) { return }
+sati/test.odin:9:	defer deinit(&ui)
+sati/test.odin:10:	if !testing.expect(t, frame_begin(&ui)) { return }
+sati/test.odin:24:	if !testing.expect(t, frame_end(&ui)) { return }
+sati/test.odin:26:	state := get_state(&ui)
+sati/test.odin:36:	if !testing.expect(t, frame_begin(&ui)) { return }
+sati/test.odin:38:	testing.expect(t, frame_end(&ui))
+sati/ui.odin:82:	state := get_state(ui)
+sati/ui.odin:83:	assert(state.in_frame)
+sati/ui.odin:154:	state := get_state(ui)
+sati/ui.odin:155:	assert(state.in_frame)
+sati/ui.odin:191:	state := get_state(ui)
+sati/ui.odin:192:	assert(state.in_frame)
+sati/widgets.odin:46:	state := get_state(ui)
+src/main.odin:12:	if sati.init({title = "Sati", width = WINDOW_WIDTH, height = WINDOW_HEIGHT}) != .None {return}
+src/main.odin:13:	defer sati.deinit()
+src/main.odin:18:	running := true
+src/main.odin:19:	for running {
+src/main.odin:21:		for SDL.PollEvent(&event) {
+src/main.odin:22:			if event.type == .KEY_UP && event.key.scancode == .ESCAPE {running = false}
+src/main.odin:23:			sati.feed_event(&event)
+src/main.odin:25:		if !running {break}
+src/main.odin:27:		if !sati.frame_begin() {break}
+src/main.odin:29:		if !sati.frame_end() {break}
+
+[INPUT EVENT QUEUE]
+$ rg --sort path -n -g *.odin \b(feed_event|input_route|input_push|input_overflow_warn|Input_Event|Input_Event_Kind|Input|event_count|INPUT_EVENT_COUNT_MAX|keycode|scancode|modifiers|repeat|click_count|focused|wheel|position|button|target|Quit|Window_Focus|Pointer_Wheel|Key_Down|Key_Up)\b
+clay/clay.odin:181:	target:          TransitionData,
+clay/clay.odin:336:	// Note: This is a pointer to the real internal scroll position, mutating it may cause a change in final layout.
+clay/clay.odin:337:	// Intended for use with external functionality that modifies scroll position, such as scroll bars or auto scrolling.
+clay/clay.odin:359:	position: Vector2,
+clay/clay.odin:480:	SetPointerState :: proc(position: Vector2, pointerDown: bool) ---
+sati/app.odin:67:	target := ui != nil ? ui : &default_ui
+sati/app.odin:68:	assert(target.internal == nil, "Sati: context is already initialized")
+sati/app.odin:89:	state.owner = target
+sati/app.odin:97:	target.internal = state
+sati/app.odin:100:		deinit(target)
+sati/app.odin:155:			SDL.Quit()
+sati/app.odin:197:			SDL.Quit()
+sati/app.odin:265:	target := ui != nil ? ui : &default_ui
+sati/app.odin:266:	if target.internal == nil {
+sati/app.odin:269:	state := get_state(target)
+sati/app.odin:282:	target.internal = nil
+sati/app.odin:288:	target := ui != nil ? ui : &default_ui
+sati/app.odin:289:	assert(target.internal != nil, "Sati: init must succeed first")
+sati/app.odin:290:	state := cast(^State)target.internal
+sati/app.odin:291:	assert(state.owner == target, "Sati: a live context was copied or moved")
+sati/app.odin:365:	input_route(&state.interaction, &running)
+sati/app.odin:367:		state.interaction.input.event_count = 0
+sati/app.odin:377:		state.interaction.input.pointer.position,
+sati/app.odin:380:	CLAY.UpdateScrollContainers(false, state.interaction.input.pointer.wheel, delta_seconds)
+sati/app.odin:381:	state.interaction.input.pointer.wheel = {}
+sati/app.odin:383:		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
+sati/app.odin:405:	defer state.interaction.input.event_count = 0
+sati/fonts.odin:400:		SDL_TTF.Quit()
+sati/input.odin:8:INPUT_EVENT_COUNT_MAX :: 64
+sati/input.odin:11:Input_Event_Kind :: enum u8 {
+sati/input.odin:15:	Pointer_Wheel,
+sati/input.odin:16:	Key_Down,
+sati/input.odin:17:	Key_Up,
+sati/input.odin:19:	Window_Focus,
+sati/input.odin:20:	Quit,
+sati/input.odin:24:Input_Event :: struct {
+sati/input.odin:25:	kind: Input_Event_Kind,
+sati/input.odin:27:	position: [2]f32,
+sati/input.odin:28:	wheel:    [2]f32,
+sati/input.odin:30:	scancode:  SDL.Scancode,
+sati/input.odin:31:	keycode:   SDL.Keycode,
+sati/input.odin:32:	modifiers: SDL.Keymod,
+sati/input.odin:34:	repeat: bool,
+sati/input.odin:36:	button:      u8,
+sati/input.odin:37:	click_count: u8,
+sati/input.odin:40:	focused: bool,
+sati/input.odin:41:	target: Element_ID,
+sati/input.odin:45:Input :: struct {
+sati/input.odin:46:	events:      [INPUT_EVENT_COUNT_MAX]Input_Event,
+sati/input.odin:47:	event_count: u32,
+sati/input.odin:56:	input: Input,
+sati/input.odin:65:feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
+sati/input.odin:74:		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP: window_id = event.button.windowID
+sati/input.odin:75:		case .MOUSE_WHEEL: window_id = event.wheel.windowID
+sati/input.odin:86:		input_push(&state.interaction, {kind = .Quit})
+sati/input.odin:89:		input_push(&state.interaction, {
+sati/input.odin:90:			kind = event.key.down ? .Key_Down : .Key_Up,
+sati/input.odin:91:			scancode = event.key.scancode,
+sati/input.odin:92:			keycode = event.key.key,
+sati/input.odin:93:			modifiers = event.key.mod,
+sati/input.odin:94:			repeat = event.key.repeat,
+sati/input.odin:98:		state.interaction.input.pointer.position = {event.motion.x, event.motion.y}
+sati/input.odin:99:		input_push(&state.interaction, {kind = .Pointer_Move, position = state.interaction.input.pointer.position})
+sati/input.odin:102:		assert(event.button.button != 0)
+sati/input.odin:103:		kind: Input_Event_Kind = event.type == .MOUSE_BUTTON_DOWN ? .Pointer_Down : .Pointer_Up
+sati/input.odin:105:		state.interaction.input.pointer.position = {event.button.x, event.button.y}
+sati/input.odin:106:		if event.button.button == SDL.BUTTON_LEFT {
+sati/input.odin:109:		input_push(&state.interaction, {
+sati/input.odin:111:			position = state.interaction.input.pointer.position,
+sati/input.odin:112:			button = event.button.button,
+sati/input.odin:113:			click_count = event.button.clicks,
+sati/input.odin:118:		direction : f32 = event.wheel.direction == .FLIPPED ? -1 : 1
+sati/input.odin:119:		delta := CLAY.Vector2{event.wheel.x, event.wheel.y} * direction
+sati/input.odin:120:		state.interaction.input.pointer.wheel += delta
+sati/input.odin:121:		input_push(&state.interaction, {kind = .Pointer_Wheel, wheel = delta})
+sati/input.odin:124:		input_push(&state.interaction, {
+sati/input.odin:125:			kind = .Window_Focus,
+sati/input.odin:126:			focused = event.type == .WINDOW_FOCUS_GAINED,
+sati/input.odin:135:input_route :: proc(ui: ^Interaction, running: ^bool) {
+sati/input.odin:140:	for event_index in 0 ..< int(ui.input.event_count) {
+sati/input.odin:144:		case .Key_Down, .Key_Up:
+sati/input.odin:146:			if event.kind == .Key_Down && event.scancode == .TAB {
+sati/input.odin:147:				if (event.modifiers & TAB_SHORTCUT_MODIFIERS) == SDL.KMOD_NONE {
+sati/input.odin:148:					focus_step(ui, event.modifiers)
+sati/input.odin:159:			pointer_check_slop(ui, event.position)
+sati/input.odin:161:		case .Window_Focus:
+sati/input.odin:162:			if !event.focused {
+sati/input.odin:169:		case .Quit:
+sati/input.odin:172:		case .Pointer_Wheel:
+sati/input.odin:179:input_push :: proc(ui: ^Interaction, event: Input_Event) {
+sati/input.odin:180:	if int(ui.input.event_count) == INPUT_EVENT_COUNT_MAX {
+sati/input.odin:181:		input_overflow_warn(ui)
+sati/input.odin:184:	ui.input.events[ui.input.event_count] = event
+sati/input.odin:185:	ui.input.event_count += 1
+sati/input.odin:189:input_overflow_warn :: proc(ui: ^Interaction) {
+sati/input.odin:197:			INPUT_EVENT_COUNT_MAX),
+sati/input.odin:198:		"raise INPUT_EVENT_COUNT_MAX if a frame legitimately carries more input",
+sati/input.odin:218:focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLAY.ElementId {
+sati/input.odin:221:	CLAY.SetPointerState(position, ui.interaction.input.pointer.down)
+sati/input.odin:222:	defer CLAY.SetPointerState(ui.interaction.input.pointer.position, ui.interaction.input.pointer.down)
+sati/input.odin:231:			for clip_index != 0 && clip_contains_point(scene.clips[clip_index], position) {
+sati/input.odin:267:focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
+sati/input.odin:274:	if (modifiers & SDL.KMOD_SHIFT) != SDL.KMOD_NONE {
+sati/input.odin:305:	position: [2]f32,
+sati/input.odin:306:	wheel:    [2]f32,
+sati/input.odin:313:	pressed:       [INPUT_EVENT_COUNT_MAX]Element_ID,
+sati/input.odin:314:	clicked:       [INPUT_EVENT_COUNT_MAX]Element_ID,
+sati/input.odin:319:	click_count:   u8,
+sati/input.odin:320:	click_counts:  [INPUT_EVENT_COUNT_MAX]u8,
+sati/input.odin:321:	press_counts:  [INPUT_EVENT_COUNT_MAX]u8,
+sati/input.odin:326:	for event_index: u32 = 0; event_index < ui.interaction.input.event_count; event_index += 1 {
+sati/input.odin:329:			event.target = {focus_candidate_under_pointer(ui, event.position).id}
+sati/input.odin:332:	CLAY.SetPointerState(ui.interaction.input.pointer.position, ui.interaction.input.pointer.down)
+sati/input.odin:335:pointer_pressed :: proc(id: CLAY.ElementId, click_count: u8 = 1, ui: ^Context = nil) -> bool {
+sati/input.odin:336:	return interaction_pressed(&get_state(ui).interaction, {id.id}, click_count)
+sati/input.odin:339:pointer_clicked :: proc(id: CLAY.ElementId, click_count: u8 = 1, ui: ^Context = nil) -> bool {
+sati/input.odin:340:	return interaction_clicked(&get_state(ui).interaction, {id.id}, click_count)
+sati/input.odin:352:input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
+sati/input.odin:353:	if event.button != SDL.BUTTON_LEFT {
+sati/input.odin:358:	candidate := event.target
+sati/input.odin:364:	ui.pointer_gesture.origin = event.position
+sati/input.odin:366:	ui.pointer_gesture.click_count = event.click_count
+sati/input.odin:368:	   ui.pointer_gesture.click_count = 1
+sati/input.odin:370:	ui.pointer_gesture.click_count = max(ui.pointer_gesture.click_count, 1)
+sati/input.odin:371:	assert(ui.pointer_gesture.pressed_count < INPUT_EVENT_COUNT_MAX)
+sati/input.odin:373:	ui.pointer_gesture.press_counts[ui.pointer_gesture.pressed_count] = ui.pointer_gesture.click_count
+sati/input.odin:378:input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
+sati/input.odin:379:	if event.button != SDL.BUTTON_LEFT {
+sati/input.odin:384:	pointer_check_slop(ui, event.position)
+sati/input.odin:388:		   ui.pointer_gesture.owner.id == event.target.id {
+sati/input.odin:389:			assert(ui.pointer_gesture.clicked_count < INPUT_EVENT_COUNT_MAX)
+sati/input.odin:391:			ui.pointer_gesture.click_counts[ui.pointer_gesture.clicked_count] = ui.pointer_gesture.click_count
+sati/input.odin:400:pointer_check_slop :: proc(ui: ^Interaction, position: [2]f32) {
+sati/input.odin:402:	delta := position - ui.pointer_gesture.origin
+sati/input.odin:409:interaction_pressed :: proc(ui: ^Interaction, id: Element_ID, click_count: u8 = 1) -> bool {
+sati/input.odin:411:	assert(click_count > 0)
+sati/input.odin:414:		   ui.pointer_gesture.press_counts[press_index] >= click_count {
+sati/input.odin:422:interaction_clicked :: proc(ui: ^Interaction, id: Element_ID, click_count: u8 = 1) -> bool {
+sati/input.odin:424:	assert(click_count > 0)
+sati/input.odin:427:		   ui.pointer_gesture.click_counts[click_index] >= click_count {
+sati/layout.odin:62:clip_contains_point :: proc(clip: Clip_Geometry, position: [2]f32) -> bool {
+sati/layout.odin:64:	x, y := position.x - box.x, position.y - box.y
+sati/renderer_frame.odin:98:	assert(swapchain_texture != nil, "gpu_render_target: target must not be nil")
+sati/renderer_frame.odin:103:			"SDL_GPU: failed to create the offscreen scene target",
+sati/renderer_frame.odin:158:	assert(renderer.gpu.offscreen_texture != nil, "gpu_draw_scene: no offscreen target")
+sati/renderer_frame.odin:239:			"R8G8B8A8_UNORM_SRGB as a render target and sampler is core Vulkan support",
+sati/renderer_gpu.odin:117:		"| blending: linear, scene target R8G8B8A8_UNORM_SRGB",
+sati/renderer_image.odin:148:			target := destination[(y * width + x) * IMAGE_BYTES_PER_PIXEL:]
+sati/renderer_image.odin:150:				target[channel_index] = renderer.linear_to_srgb_byte[linear_sum[channel_index] / u32(len(texels))]
+sati/renderer_image.odin:152:			target[IMAGE_ALPHA_CHANNEL_INDEX] = u8(alpha_sum / u32(len(texels)))
+sati/test.odin:18:				{button(id("nested"), ui = &ui)}
+sati/test.odin:21:		{button(id("outer_sibling"), ui = &ui)}
+sati/test.odin:23:	{button(id("unclipped"), ui = &ui)}
+sati/test.odin:35:	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+sati/widgets.odin:21:button :: proc {
+src/layout.odin:163:			sati.button(sati.id("demo_button"))
+src/layout.odin:173:			if sati.button(sati.id("color"), "color", config) {
+src/main.odin:22:			if event.type == .KEY_UP && event.key.scancode == .ESCAPE {running = false}
+src/main.odin:23:			sati.feed_event(&event)
+
+[FOCUS HIT POINTER]
+$ rg --sort path -n -g *.odin \b(Element_ID|Interaction|Focus|focus_register|focus_index_of|focus_step|focus_full_warn|focus_candidate_under_pointer|Pointer_State|Pointer_Gesture|pointer_pressed|pointer_clicked|pointer_held|pointer_hovered|interaction_pressed|interaction_clicked|interaction_held|pointer_check_slop|ui_resolve_pointer_targets|ui_hits_resolve|Hit_Scene|Hit_Entry|hit_scene|candidate_count|pressed_count|clicked_count|owner|last_clicked|cancelled|click_slop|CLAY.SetPointerState|GetPointerOverIds)\b
+clay/clay.odin:496:	GetPointerOverIds :: proc() -> ElementIdArray ---
+sati/app.odin:16:	owner:               ^Context,
+sati/app.odin:29:	interaction:         Interaction,
+sati/app.odin:89:	state.owner = target
+sati/app.odin:291:	assert(state.owner == target, "Sati: a live context was copied or moved")
+sati/app.odin:364:	ui_resolve_pointer_targets(state)
+sati/app.odin:376:	CLAY.SetPointerState(
+sati/app.odin:383:		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
+sati/app.odin:385:	state.interaction.focus.candidate_count = 0
+sati/app.odin:412:	ui_hits_resolve(state)
+sati/app.odin:435:		scene := &state.layout.hit_scene
+sati/fonts.odin:178:	owner := get_state(ui)
+sati/fonts.odin:179:	state := &owner.fonts
+sati/fonts.odin:180:	assert(!owner.in_frame, "Sati: load fonts between frames")
+sati/fonts.odin:260:	owner := get_state(ui)
+sati/fonts.odin:261:	state := &owner.fonts
+sati/fonts.odin:262:	assert(!owner.in_frame, "Sati: destroy fonts between frames")
+sati/fonts.odin:294:	owner := get_state(ui)
+sati/fonts.odin:295:	state := &owner.fonts
+sati/fonts.odin:296:	assert(!owner.in_frame, "Sati: change the default font between frames")
+sati/input.odin:41:	target: Element_ID,
+sati/input.odin:48:	pointer:     Pointer_State,
+sati/input.odin:52:Element_ID :: struct { id: u32 }
+sati/input.odin:55:Interaction :: struct {
+sati/input.odin:57:	focus: Focus,
+sati/input.odin:58:	pointer_gesture: Pointer_Gesture,
+sati/input.odin:135:input_route :: proc(ui: ^Interaction, running: ^bool) {
+sati/input.odin:137:	ui.pointer_gesture.pressed_count = 0
+sati/input.odin:138:	ui.pointer_gesture.clicked_count = 0
+sati/input.odin:148:					focus_step(ui, event.modifiers)
+sati/input.odin:159:			pointer_check_slop(ui, event.position)
+sati/input.odin:165:				ui.pointer_gesture.owner = {}
+sati/input.odin:166:				ui.pointer_gesture.last_clicked = {}
+sati/input.odin:179:input_push :: proc(ui: ^Interaction, event: Input_Event) {
+sati/input.odin:189:input_overflow_warn :: proc(ui: ^Interaction) {
+sati/input.odin:209:Focus :: struct {
+sati/input.odin:210:	id:      Element_ID,
+sati/input.odin:211:	hovered: Element_ID,
+sati/input.odin:214:	candidates:      [FOCUSABLE_COUNT_MAX]Hit_Entry,
+sati/input.odin:215:	candidate_count: u32,
+sati/input.odin:218:focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLAY.ElementId {
+sati/input.odin:220:	// Interaction receives the resulting ID, not this query or the layout tables.
+sati/input.odin:221:	CLAY.SetPointerState(position, ui.interaction.input.pointer.down)
+sati/input.odin:222:	defer CLAY.SetPointerState(ui.interaction.input.pointer.position, ui.interaction.input.pointer.down)
+sati/input.odin:223:	over := CLAY.GetPointerOverIds()
+sati/input.odin:224:	scene := &ui.layout.hit_scene
+sati/input.odin:241:focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32) {
+sati/input.odin:244:	if i := focus_index_of(ui, id); i >= 0 {
+sati/input.odin:248:	if int(ui.focus.candidate_count) == FOCUSABLE_COUNT_MAX {
+sati/input.odin:249:		focus_full_warn(ui)
+sati/input.odin:252:	ui.focus.candidates[ui.focus.candidate_count] = {id, clip_index}
+sati/input.odin:253:	ui.focus.candidate_count += 1
+sati/input.odin:257:focus_index_of :: proc(ui: ^Interaction, id: Element_ID) -> int {
+sati/input.odin:258:	for candidate_index in 0 ..< int(ui.focus.candidate_count) {
+sati/input.odin:267:focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
+sati/input.odin:268:	assert(ui.focus.candidate_count <= FOCUSABLE_COUNT_MAX)
+sati/input.odin:269:	if ui.focus.candidate_count == 0 {
+sati/input.odin:272:	candidate_count := int(ui.focus.candidate_count)
+sati/input.odin:277:	index := focus_index_of(ui, ui.focus.id)
+sati/input.odin:279:		ui.focus.id = ui.focus.candidates[step > 0 ? 0 : candidate_count - 1].id
+sati/input.odin:281:		ui.focus.id = ui.focus.candidates[(index + step + candidate_count) % candidate_count].id
+sati/input.odin:287:focus_full_warn :: proc(ui: ^Interaction) {
+sati/input.odin:304:Pointer_State :: struct {
+sati/input.odin:311:Pointer_Gesture :: struct {
+sati/input.odin:312:	owner:         Element_ID,
+sati/input.odin:313:	pressed:       [INPUT_EVENT_COUNT_MAX]Element_ID,
+sati/input.odin:314:	clicked:       [INPUT_EVENT_COUNT_MAX]Element_ID,
+sati/input.odin:315:	pressed_count: u32,
+sati/input.odin:316:	clicked_count: u32,
+sati/input.odin:318:	cancelled:     bool,
+sati/input.odin:322:	last_clicked:  Element_ID,
+sati/input.odin:325:ui_resolve_pointer_targets :: proc(ui: ^State) {
+sati/input.odin:329:			event.target = {focus_candidate_under_pointer(ui, event.position).id}
+sati/input.odin:332:	CLAY.SetPointerState(ui.interaction.input.pointer.position, ui.interaction.input.pointer.down)
+sati/input.odin:335:pointer_pressed :: proc(id: CLAY.ElementId, click_count: u8 = 1, ui: ^Context = nil) -> bool {
+sati/input.odin:336:	return interaction_pressed(&get_state(ui).interaction, {id.id}, click_count)
+sati/input.odin:339:pointer_clicked :: proc(id: CLAY.ElementId, click_count: u8 = 1, ui: ^Context = nil) -> bool {
+sati/input.odin:340:	return interaction_clicked(&get_state(ui).interaction, {id.id}, click_count)
+sati/input.odin:343:pointer_held :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
+sati/input.odin:344:	return interaction_held(&get_state(ui).interaction, {id.id})
+sati/input.odin:347:pointer_hovered :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
+sati/input.odin:352:input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
+sati/input.odin:363:	ui.pointer_gesture.owner = candidate
+sati/input.odin:365:	ui.pointer_gesture.cancelled = false
+sati/input.odin:367:	if ui.pointer_gesture.last_clicked.id != candidate.id {
+sati/input.odin:371:	assert(ui.pointer_gesture.pressed_count < INPUT_EVENT_COUNT_MAX)
+sati/input.odin:372:	ui.pointer_gesture.pressed[ui.pointer_gesture.pressed_count] = candidate
+sati/input.odin:373:	ui.pointer_gesture.press_counts[ui.pointer_gesture.pressed_count] = ui.pointer_gesture.click_count
+sati/input.odin:374:	ui.pointer_gesture.pressed_count += 1
+sati/input.odin:378:input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
+sati/input.odin:384:	pointer_check_slop(ui, event.position)
+sati/input.odin:385:	ui.pointer_gesture.last_clicked = {}
+sati/input.odin:386:	if ui.pointer_gesture.owner.id != 0 {
+sati/input.odin:387:		if !ui.pointer_gesture.cancelled &&
+sati/input.odin:388:		   ui.pointer_gesture.owner.id == event.target.id {
+sati/input.odin:389:			assert(ui.pointer_gesture.clicked_count < INPUT_EVENT_COUNT_MAX)
+sati/input.odin:390:			ui.pointer_gesture.clicked[ui.pointer_gesture.clicked_count] = ui.pointer_gesture.owner
+sati/input.odin:391:			ui.pointer_gesture.click_counts[ui.pointer_gesture.clicked_count] = ui.pointer_gesture.click_count
+sati/input.odin:392:			ui.pointer_gesture.clicked_count += 1
+sati/input.odin:393:			ui.pointer_gesture.last_clicked = ui.pointer_gesture.owner
+sati/input.odin:396:	ui.pointer_gesture.owner = {}
+sati/input.odin:400:pointer_check_slop :: proc(ui: ^Interaction, position: [2]f32) {
+sati/input.odin:404:		ui.pointer_gesture.cancelled = true
+sati/input.odin:409:interaction_pressed :: proc(ui: ^Interaction, id: Element_ID, click_count: u8 = 1) -> bool {
+sati/input.odin:412:	for press_index in 0 ..< ui.pointer_gesture.pressed_count {
+sati/input.odin:422:interaction_clicked :: proc(ui: ^Interaction, id: Element_ID, click_count: u8 = 1) -> bool {
+sati/input.odin:425:	for click_index in 0 ..< ui.pointer_gesture.clicked_count {
+sati/input.odin:435:interaction_held :: proc(ui: ^Interaction, id: Element_ID) -> bool {
+sati/input.odin:437:	return ui.input.pointer.down && !ui.pointer_gesture.cancelled && ui.pointer_gesture.owner.id == id.id
+sati/layout.odin:97:	hit_scene: Hit_Scene,
+sati/layout.odin:100:Hit_Entry :: struct {
+sati/layout.odin:101:	id: Element_ID,
+sati/layout.odin:105:Hit_Scene :: struct {
+sati/layout.odin:106:	entries: [FOCUSABLE_COUNT_MAX]Hit_Entry,
+sati/layout.odin:126:ui_hits_resolve :: proc(ui: ^State) {
+sati/layout.odin:127:	scene := &ui.layout.hit_scene
+sati/layout.odin:132:	for candidate_index: u32 = 0; candidate_index < focus.candidate_count; candidate_index += 1 {
+sati/paint.odin:310:					width, height := image_size(image_reference.image, ui.owner)
+sati/test.odin:27:	scene := &state.layout.hit_scene
+sati/test.odin:30:	testing.expect(t, scene.entries[0] == Hit_Entry{{id("nested").id}, 2})
+sati/test.odin:31:	testing.expect(t, scene.entries[1] == Hit_Entry{{id("outer_sibling").id}, 1})
+sati/test.odin:32:	testing.expect(t, scene.entries[2] == Hit_Entry{{id("unclipped").id}, 0})
+sati/ui.odin:149:	return state.owner
+sati/widgets.odin:36:	return pointer_clicked(id, ui = ui)
+sati/widgets.odin:47:	focus_register(&state.interaction, {id.id}, state.layout.ui_clip_current_index)
+sati/widgets.odin:51:	if pointer_hovered(id, ui) {style.background_color = config.color_hovered}
+sati/widgets.odin:52:	if pointer_held(id, ui) {style.background_color = config.color_pressed}
+
+[UI CONTEXT BOX TEXT]
+$ rg --sort path -n -g *.odin \b(Context|State|default_ui|Options|Error|Box_Config|Text_Config|clay_element|box_open|box_close|measure_text|text|ui_clips|ui_clip_count|ui_clip_current_index|ui_box_depth|ui_clips_resolve|scroll_offset|CLIP_CAPACITY|UI_BOX_DEPTH_MAX|layout_failed)\b
+clay/clay.odin:318:	text:         TextRenderData,
+clay/clay.odin:471:Context :: struct {} // opaque structure, only use as a pointer
+clay/clay.odin:482:	Initialize :: proc(arena: Arena, layoutDimensions: Dimensions, errorHandler: ErrorHandler) -> ^Context ---
+clay/clay.odin:483:	GetCurrentContext :: proc() -> ^Context ---
+clay/clay.odin:484:	SetCurrentContext :: proc(ctx: ^Context) ---
+clay/clay.odin:499:	SetMeasureTextFunction :: proc(measureTextFunction: proc "c" (text: StringSlice, config: ^TextElementConfig, userData: rawptr) -> Dimensions, userData: rawptr) ---
+clay/clay.odin:518:	_OpenTextElement :: proc(text: String, textConfig: TextElementConfig) ---
+clay/clay.odin:554:TextStatic :: proc($text: string, config: TextElementConfig) {
+clay/clay.odin:555:	wrapped := MakeString(text)
+clay/clay.odin:560:TextDynamic :: proc(text: string, config: TextElementConfig) {
+clay/clay.odin:561:	_OpenTextElement(MakeString(text), config)
+sati/app.odin:10:Context :: struct {
+sati/app.odin:15:State :: struct {
+sati/app.odin:16:	owner:               ^Context,
+sati/app.odin:35:default_ui: Context
+sati/app.odin:40:Options :: struct {
+sati/app.odin:51:Error :: enum {
+sati/app.odin:66:init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
+sati/app.odin:67:	target := ui != nil ? ui : &default_ui
+sati/app.odin:74:		size_of(State),
+sati/app.odin:75:		alignment = align_of(State),
+sati/app.odin:88:	state := cast(^State)raw_data(memory)
+sati/app.odin:115:			"check Options.scratch_bytes, the allocator and available memory",
+sati/app.odin:133:init_platform :: proc(state: ^State, options: Options) -> Error {
+sati/app.odin:185:deinit_platform :: proc(state: ^State) {
+sati/app.odin:203:init_layout :: proc(state: ^State, options: Options) -> Error {
+sati/app.odin:227:			"set Options.layout_size to a positive size, or leave it zero for the default",
+sati/app.odin:250:	if state.layout.clay == nil || state.layout.layout_failed {
+sati/app.odin:251:		if !state.layout.layout_failed {
+sati/app.odin:260:	CLAY.SetMeasureTextFunction(measure_text, state)
+sati/app.odin:264:deinit :: proc(ui: ^Context = nil) {
+sati/app.odin:265:	target := ui != nil ? ui : &default_ui
+sati/app.odin:287:get_state :: proc(ui: ^Context) -> ^State {
+sati/app.odin:288:	target := ui != nil ? ui : &default_ui
+sati/app.odin:290:	state := cast(^State)target.internal
+sati/app.odin:298:	state := cast(^State)error.userData
+sati/app.odin:299:	state.layout.layout_failed = true
+sati/app.odin:337:frame_begin :: proc(ui: ^Context = nil) -> bool {
+sati/app.odin:387:	state.layout.layout_failed = false
+sati/app.odin:395:	assert(state.layout.ui_box_depth == 0, "ui: a box was not closed")
+sati/app.odin:396:	assert(state.layout.ui_clip_current_index == 0)
+sati/app.odin:397:	state.layout.ui_clip_count = 1
+sati/app.odin:401:frame_end :: proc(ui: ^Context = nil) -> bool {
+sati/app.odin:406:	assert(state.layout.ui_box_depth == 0, "Sati: a box scope outlived its frame")
+sati/app.odin:413:	if state.layout.layout_failed {
+sati/app.odin:430:				"increase Options.scratch_bytes",
+sati/fonts.odin:72:font_engine_create :: proc "c" (data: rawptr, text: ^SDL_TTF.Text) -> bool {
+sati/fonts.odin:73:	text.internal.engine_text = data
+sati/fonts.odin:77:font_engine_destroy :: proc "c" (data: rawptr, text: ^SDL_TTF.Text) {
+sati/fonts.odin:78:	text.internal.engine_text = nil
+sati/fonts.odin:93:	text := SDL_TTF.CreateText(&fonts.engine, entry.font, raw_data(value), c.size_t(len(value)))
+sati/fonts.odin:94:	if text == nil { return {}, false }
+sati/fonts.odin:95:	defer SDL_TTF.DestroyText(text)
+sati/fonts.odin:96:	if !SDL_TTF.UpdateText(text) { return {}, false }
+sati/fonts.odin:98:	if !SDL_TTF.GetTextSize(text, &width, &height) { return {}, false }
+sati/fonts.odin:100:	data := text.internal
+sati/fonts.odin:177:load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
+sati/fonts.odin:259:destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
+sati/fonts.odin:293:set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
+sati/fonts.odin:314:default_font :: proc(ui: ^Context = nil) -> Font {
+sati/fonts.odin:320:	stream: ^SDL.IOStream) -> (Font, Error) {
+sati/images.odin:98:load_image :: proc(path: cstring, ui: ^Context = nil) -> rawptr {
+sati/images.odin:108:destroy_image :: proc(handle: rawptr, ui: ^Context = nil) {
+sati/images.odin:117:image_size :: proc(handle: rawptr, ui: ^Context = nil) -> (f32, f32) {
+sati/images.odin:126:	width_min: f32 = 0.0, height_min: f32 = 0.0, ui: ^Context = nil) -> Sizing {
+sati/input.odin:65:feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
+sati/input.odin:218:focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLAY.ElementId {
+sati/input.odin:325:ui_resolve_pointer_targets :: proc(ui: ^State) {
+sati/input.odin:335:pointer_pressed :: proc(id: CLAY.ElementId, click_count: u8 = 1, ui: ^Context = nil) -> bool {
+sati/input.odin:339:pointer_clicked :: proc(id: CLAY.ElementId, click_count: u8 = 1, ui: ^Context = nil) -> bool {
+sati/input.odin:343:pointer_held :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
+sati/input.odin:347:pointer_hovered :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
+sati/layout.odin:46:CLIP_CAPACITY :: 128
+sati/layout.odin:77:UI_BOX_DEPTH_MAX :: 256
+sati/layout.odin:89:	clay: ^CLAY.Context,
+sati/layout.odin:91:	layout_failed: bool,
+sati/layout.odin:93:	ui_clips: [CLIP_CAPACITY]UI_Clip,
+sati/layout.odin:94:	ui_clip_count: u32,
+sati/layout.odin:95:	ui_clip_current_index: u32,
+sati/layout.odin:96:	ui_box_depth: u32,
+sati/layout.odin:108:	clips: [CLIP_CAPACITY]Clip_Geometry,
+sati/layout.odin:112:ui_clips_resolve :: proc(ui: ^State, clips: ^[CLIP_CAPACITY]Clip_Geometry) {
+sati/layout.odin:114:	for clip_index: u32 = 1; clip_index < ui.layout.ui_clip_count; clip_index += 1 {
+sati/layout.odin:115:		clip := &ui.layout.ui_clips[clip_index]
+sati/layout.odin:126:ui_hits_resolve :: proc(ui: ^State) {
+sati/layout.odin:130:	scene.clip_count = ui.layout.ui_clip_count
+sati/layout.odin:131:	ui_clips_resolve(ui, &scene.clips)
+sati/layout.odin:141:scroll_offset :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> CLAY.Vector2 {
+sati/paint.odin:272:ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
+sati/paint.odin:297:			data := command.renderData.text
+sati/paint.odin:322:			for candidate_index: u32 = 1; candidate_index < ui.layout.ui_clip_count; candidate_index += 1 {
+sati/paint.odin:323:				if ui.layout.ui_clips[candidate_index].id == command.id { clip_index = candidate_index; break }
+sati/renderer_gpu.odin:39:	gpu_clips: [CLIP_CAPACITY]GPU_Clip,
+sati/renderer_quad.odin:13:#assert(CLIP_CAPACITY * size_of(GPU_Clip) <= 16384)
+sati/renderer_quad.odin:76:    assert(clip_count <= CLIP_CAPACITY)
+sati/renderer_text.odin:103:		"later glyphs are not rasterised, so some text is missing",
+sati/renderer_text.odin:130:	// A one-texel placeholder avoids allocating a glyph page before any text is drawn.
+sati/renderer_text.odin:151:			"text that needs this page is not drawn",
+sati/test.odin:7:	ui: Context
+sati/ui.odin:13:Text_Config :: struct {
+sati/ui.odin:26:Box_Config :: struct {
+sati/ui.odin:52:clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
+sati/ui.odin:75:@(deferred_out = box_close)
+sati/ui.odin:76:box :: proc(config: Box_Config, id: CLAY.ElementId = {}, ui: ^Context = nil) -> ^Context {
+sati/ui.odin:77:	return box_open(config, id, ui)
+sati/ui.odin:81:box_open :: proc(config: Box_Config, id: CLAY.ElementId, ui: ^Context = nil) -> ^Context {
+sati/ui.odin:92:	element := clay_element(config)
+sati/ui.odin:94:	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
+sati/ui.odin:95:	state.layout.ui_box_depth += 1
+sati/ui.odin:97:		assert(state.layout.ui_clip_count < CLIP_CAPACITY, "ui: clip container limit exceeded")
+sati/ui.odin:98:		parent_index := state.layout.ui_clip_current_index
+sati/ui.odin:99:		depth := state.layout.ui_clips[parent_index].depth + 1
+sati/ui.odin:101:		state.layout.ui_clip_current_index = state.layout.ui_clip_count
+sati/ui.odin:102:		state.layout.ui_clip_count += 1
+sati/ui.odin:103:		state.layout.ui_clips[state.layout.ui_clip_current_index] = {
+sati/ui.odin:107:			box_depth    = state.layout.ui_box_depth,
+sati/ui.odin:112:			state.layout.ui_clips[state.layout.ui_clip_current_index].radius = element.cornerRadius
+sati/ui.odin:153:box_close :: proc(ui: ^Context) {
+sati/ui.odin:156:	assert(state.layout.ui_box_depth > 0, "ui: closing a box that was never opened")
+sati/ui.odin:160:	clip := &state.layout.ui_clips[state.layout.ui_clip_current_index]
+sati/ui.odin:161:	if clip.box_depth == state.layout.ui_box_depth {
+sati/ui.odin:162:		state.layout.ui_clip_current_index = clip.parent_index
+sati/ui.odin:164:	state.layout.ui_box_depth -= 1
+sati/ui.odin:169:measure_text :: proc "c" (
+sati/ui.odin:170:	text: CLAY.StringSlice,
+sati/ui.odin:175:	ui := cast(^State)data
+sati/ui.odin:182:		string(text.chars[:int(text.length)]),
+sati/ui.odin:190:text :: proc(value: string, config: Text_Config, ui: ^Context = nil) {
+sati/widgets.odin:6:	using box:     Box_Config,
+sati/widgets.odin:31:	ui: ^Context = nil,
+sati/widgets.odin:32:	label_style: Text_Config = {color = {255, 255, 255, 255}, font_size = 18},
+sati/widgets.odin:35:	text(label, label_style, ui)
+sati/widgets.odin:39:@(private, deferred_out = box_close)
+sati/widgets.odin:43:	ui: ^Context = nil,
+sati/widgets.odin:44:) -> ^Context {
+sati/widgets.odin:47:	focus_register(&state.interaction, {id.id}, state.layout.ui_clip_current_index)
+sati/widgets.odin:54:	return box_open(style, id, ui)
+src/layout.odin:28:					childOffset = sati.scroll_offset(sati.id("root")),
+src/layout.odin:34:		sati.text(
+src/layout.odin:149:			sati.text(
+src/layout.odin:164:			sati.text("Button", {color = FONT_COLOR, font = sati.FONT_DEFAULT, font_size = 18})
+
+[WIDGETS]
+$ rg --sort path -n -g *.odin \b(button|button_config_default|button_with_content|button_with_label|Button_Config|color_hovered|color_pressed|pointer_clicked|pointer_hovered|pointer_held|focus_register)\b
+sati/input.odin:36:	button:      u8,
+sati/input.odin:74:		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP: window_id = event.button.windowID
+sati/input.odin:102:		assert(event.button.button != 0)
+sati/input.odin:105:		state.interaction.input.pointer.position = {event.button.x, event.button.y}
+sati/input.odin:106:		if event.button.button == SDL.BUTTON_LEFT {
+sati/input.odin:112:			button = event.button.button,
+sati/input.odin:113:			click_count = event.button.clicks,
+sati/input.odin:241:focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32) {
+sati/input.odin:339:pointer_clicked :: proc(id: CLAY.ElementId, click_count: u8 = 1, ui: ^Context = nil) -> bool {
+sati/input.odin:343:pointer_held :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
+sati/input.odin:347:pointer_hovered :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
+sati/input.odin:353:	if event.button != SDL.BUTTON_LEFT {
+sati/input.odin:379:	if event.button != SDL.BUTTON_LEFT {
+sati/test.odin:18:				{button(id("nested"), ui = &ui)}
+sati/test.odin:21:		{button(id("outer_sibling"), ui = &ui)}
+sati/test.odin:23:	{button(id("unclipped"), ui = &ui)}
+sati/widgets.odin:5:Button_Config :: struct {
+sati/widgets.odin:8:	color_hovered: CLAY.Color,
+sati/widgets.odin:9:	color_pressed: CLAY.Color,
+sati/widgets.odin:12:button_config_default: Button_Config = {
+sati/widgets.odin:17:	color_hovered = {80, 176, 128, 255},
+sati/widgets.odin:18:	color_pressed = {104, 40, 148, 255},
+sati/widgets.odin:21:button :: proc {
+sati/widgets.odin:22:	button_with_content,
+sati/widgets.odin:23:	button_with_label,
+sati/widgets.odin:27:button_with_label :: proc(
+sati/widgets.odin:30:	config: Button_Config = button_config_default,
+sati/widgets.odin:34:	button_with_content(id, config, ui)
+sati/widgets.odin:36:	return pointer_clicked(id, ui = ui)
+sati/widgets.odin:40:button_with_content :: proc(
+sati/widgets.odin:42:	config: Button_Config = button_config_default,
+sati/widgets.odin:47:	focus_register(&state.interaction, {id.id}, state.layout.ui_clip_current_index)
+sati/widgets.odin:51:	if pointer_hovered(id, ui) {style.background_color = config.color_hovered}
+sati/widgets.odin:52:	if pointer_held(id, ui) {style.background_color = config.color_pressed}
+src/layout.odin:163:			sati.button(sati.id("demo_button"))
+src/layout.odin:168:			config := sati.button_config_default
+src/layout.odin:170:			config.color_hovered = config.color
+src/layout.odin:171:			config.color_pressed = config.color
+src/layout.odin:173:			if sati.button(sati.id("color"), "color", config) {
+
+[WARNINGS ERRORS CONFIG]
+$ rg --sort path -n -g *.odin \b(log_error|log_warning|log_note|sdl_error|clay_error|Input_Overflow|Focus_Overflow|warnings|assert\(|#config|@\(private\))\b
+sati/app.odin:68:	assert(target.internal == nil, "Sati: context is already initialized")
+sati/app.odin:79:		log_error(
+sati/app.odin:112:		log_error(
+sati/app.odin:134:	assert(state.platform_window == nil)
+sati/app.odin:140:		log_error(
+sati/app.odin:147:	assert(sdl_context_count < 0xffff_ffff, "Sati: too many live SDL contexts")
+sati/app.odin:150:			log_error(
+sati/app.odin:152:				sdl_error(),
+sati/app.odin:174:		log_error(
+sati/app.odin:176:			sdl_error(),
+sati/app.odin:186:	assert(state != nil)
+sati/app.odin:188:		assert(state.sdl_acquired)
+sati/app.odin:193:		assert(sdl_context_count > 0)
+sati/app.odin:204:	assert(state != nil)
+sati/app.odin:205:	assert(state.layout.clay == nil)
+sati/app.odin:214:			log_error(
+sati/app.odin:216:				sdl_error(),
+sati/app.odin:224:		log_error(
+sati/app.odin:240:		log_error(
+sati/app.odin:249:	state.layout.clay = CLAY.Initialize(arena, size, {handler = clay_error, userData = state})
+sati/app.odin:252:			log_error(
+sati/app.odin:289:	assert(target.internal != nil, "Sati: init must succeed first")
+sati/app.odin:291:	assert(state.owner == target, "Sati: a live context was copied or moved")
+sati/app.odin:296:clay_error :: proc "c" (error: CLAY.ErrorData) {
+sati/app.odin:301:	log_error(fmt.tprintf("Clay: %v", error.errorType), message, "the frame is rejected")
+sati/app.odin:305:log_error :: proc(operation, cause, help: string) {
+sati/app.odin:316:log_warning :: proc(operation, detail, help: string) {
+sati/app.odin:327:log_note :: proc(values: ..any) {
+sati/app.odin:333:sdl_error :: proc() -> string {
+sati/app.odin:346:			log_error(
+sati/app.odin:348:				sdl_error(),
+sati/app.odin:395:	assert(state.layout.ui_box_depth == 0, "ui: a box was not closed")
+sati/app.odin:396:	assert(state.layout.ui_clip_current_index == 0)
+sati/app.odin:403:	assert(state.in_frame)
+sati/app.odin:406:	assert(state.layout.ui_box_depth == 0, "Sati: a box scope outlived its frame")
+sati/app.odin:427:			log_error(
+sati/app.odin:444:					log_error(
+sati/app.odin:446:						sdl_error(),
+sati/fonts.odin:184:		log_error(
+sati/fonts.odin:194:			log_error(
+sati/fonts.odin:196:				sdl_error(),
+sati/fonts.odin:212:			log_error(
+sati/fonts.odin:214:				sdl_error(),
+sati/fonts.odin:230:		log_error(
+sati/fonts.odin:232:			sdl_error(),
+sati/fonts.odin:240:		log_error(
+sati/fonts.odin:264:		log_error(
+sati/fonts.odin:273:		log_error(
+sati/fonts.odin:298:		log_error(
+sati/fonts.odin:321:	assert(state != nil)
+sati/fonts.odin:322:	assert(font != nil)
+sati/fonts.odin:338:	assert(false, "font_add: a free slot must exist when font_count < FONT_COUNT_MAX")
+sati/fonts.odin:369:	assert(entry != nil)
+sati/fonts.odin:370:	assert(pixel_size > 0, "font_ensure_pixel_size: size must be positive")
+sati/fonts.odin:385:	assert(state != nil)
+sati/images.odin:43:		log_error("Image: failed to decode file", sdl_error(), string(path))
+sati/images.odin:101:	assert(path != nil)
+sati/images.odin:128:	assert(0 <= width_min && width_min <= width_max, "Sati: image width cannot be less than zero")
+sati/images.odin:129:	assert(0 <= height_min && height_min <= height_max, "Sati: image height cannot be less than zero")
+sati/input.odin:59:	warnings: bit_set[Input_Warning],
+sati/input.odin:63:Input_Warning :: enum { Input_Overflow, Focus_Overflow }
+sati/input.odin:68:	assert(event != nil)
+sati/input.odin:102:		assert(event.button.button != 0)
+sati/input.odin:190:	if .Input_Overflow in ui.warnings {
+sati/input.odin:193:	ui.warnings += {.Input_Overflow}
+sati/input.odin:194:	log_warning(
+sati/input.odin:242:	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
+sati/input.odin:268:	assert(ui.focus.candidate_count <= FOCUSABLE_COUNT_MAX)
+sati/input.odin:288:	if .Focus_Overflow in ui.warnings {
+sati/input.odin:291:	ui.warnings += {.Focus_Overflow}
+sati/input.odin:292:	log_warning(
+sati/input.odin:356:	assert(event.kind == .Pointer_Down)
+sati/input.odin:371:	assert(ui.pointer_gesture.pressed_count < INPUT_EVENT_COUNT_MAX)
+sati/input.odin:383:	assert(event.kind == .Pointer_Up)
+sati/input.odin:389:			assert(ui.pointer_gesture.clicked_count < INPUT_EVENT_COUNT_MAX)
+sati/input.odin:401:	assert(CLICK_SLOP_UNITS > 0)
+sati/input.odin:410:	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
+sati/input.odin:411:	assert(click_count > 0)
+sati/input.odin:423:	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
+sati/input.odin:424:	assert(click_count > 0)
+sati/input.odin:436:	assert(id.id != 0, "pointer: an element needs a stable, non-empty id")
+sati/layout.odin:17:	assert(min >= 0, "Sati: fit minimum cannot be negative")
+sati/layout.odin:18:	assert(max >= 0, "Sati: fit maximum cannot be negative")
+sati/layout.odin:19:	assert(max == 0 || min <= max, "Sati: fit minimum cannot exceed its maximum")
+sati/layout.odin:24:	assert(min >= 0, "Sati: grow minimum cannot be negative")
+sati/layout.odin:25:	assert(max >= 0, "Sati: grow maximum cannot be negative")
+sati/layout.odin:26:	assert(max == 0 || min <= max, "Sati: grow minimum cannot exceed its maximum")
+sati/layout.odin:31:	assert(size >= 0, "Sati: fixed size cannot be negative")
+sati/layout.odin:36:	assert(fraction >= 0 && fraction <= 1, "Sati: percent must be a 0..1 fraction")
+sati/layout.odin:143:	assert(state.in_frame)
+sati/paint.odin:8:#assert(PAINT_COMMAND_CAPACITY > 0)
+sati/paint.odin:233:        log_warning("Paint: unknown custom style", "custom command ignored",
+sati/paint.odin:339:		log_warning("Paint: unbalanced scopes", "frame discarded", "check scope nesting")
+sati/renderer_frame.odin:17:	assert(scale > 0, "gpu_render: scale must be positive")
+sati/renderer_frame.odin:26:			log_warning(
+sati/renderer_frame.odin:35:	assert(renderer.gpu.device != nil, "gpu_render: gpu_init must succeed first")
+sati/renderer_frame.odin:97:	assert(command_buffer != nil, "gpu_render_target: command buffer must not be nil")
+sati/renderer_frame.odin:98:	assert(swapchain_texture != nil, "gpu_render_target: target must not be nil")
+sati/renderer_frame.odin:133:		assert(instance_count <= QUAD_INSTANCE_CAPACITY, "gpu_upload_frame: capacity exceeded")
+sati/renderer_frame.odin:138:		assert(mapped != nil, "gpu_upload_frame: failed to map transfer buffer")
+sati/renderer_frame.odin:158:	assert(renderer.gpu.offscreen_texture != nil, "gpu_draw_scene: no offscreen target")
+sati/renderer_frame.odin:173:	assert(render_pass != nil, "gpu_draw_scene: BeginGPURenderPass returned nil")
+sati/renderer_frame.odin:189:	assert(renderer.gpu.offscreen_texture != nil, "gpu_present_scene: no offscreen texture")
+sati/renderer_frame.odin:198:	assert(render_pass != nil, "gpu_present_scene: BeginGPURenderPass returned nil")
+sati/renderer_frame.odin:211:	assert(width_px > 0, "gpu_ensure_offscreen: width must be positive")
+sati/renderer_frame.odin:212:	assert(height_px > 0, "gpu_ensure_offscreen: height must be positive")
+sati/renderer_frame.odin:236:		log_error(
+sati/renderer_frame.odin:238:			sdl_error(),
+sati/renderer_frame.odin:250:	assert(batch.instance_count > 0, "gpu_draw_batch: empty batch")
+sati/renderer_frame.odin:252:	assert(batch.texture_count <= SAMPLER_SLOT_CAPACITY, "gpu_draw_batch: too many textures")
+sati/renderer_frame.odin:253:	assert(batch.instance_start_index + batch.instance_count <= QUAD_INSTANCE_CAPACITY)
+sati/renderer_gpu.odin:41:	warnings: bit_set[Render_Warning],
+sati/renderer_gpu.odin:50:	assert(window != nil, "gpu_create_device: window must not be nil")
+sati/renderer_gpu.odin:55:		log_error(
+sati/renderer_gpu.odin:57:			sdl_error(),
+sati/renderer_gpu.odin:71:		log_error(
+sati/renderer_gpu.odin:73:			sdl_error(),
+sati/renderer_gpu.odin:80:		log_error(
+sati/renderer_gpu.odin:82:			sdl_error(),
+sati/renderer_gpu.odin:93:	assert(window != nil, "gpu_init: window must not be nil")
+sati/renderer_gpu.odin:123:	assert(renderer.gpu.device_lost, "gpu_recover_device: called without a lost device")
+sati/renderer_gpu.odin:148:	log_note("SDL_GPU: device rebuilt")
+sati/renderer_gpu.odin:159:			log_warning(
+sati/renderer_gpu.odin:161:				sdl_error(),
+sati/renderer_gpu.odin:237:	assert(len(operation) > 0, "gpu_mark_device_lost: operation must not be empty")
+sati/renderer_gpu.odin:239:	cause := sdl_error()
+sati/renderer_gpu.odin:240:	if .Device_Lost in renderer.warnings {
+sati/renderer_gpu.odin:243:	renderer.warnings += {.Device_Lost}
+sati/renderer_gpu.odin:244:	log_error(operation, cause, help)
+sati/renderer_image.odin:40:	assert(renderer.srgb_byte_to_linear[0] == 0, "sRGB table: code 0 must decode to black")
+sati/renderer_image.odin:45:	assert(renderer.linear_to_srgb_byte[0] == 0, "sRGB table: black must encode to code 0")
+sati/renderer_image.odin:66:		log_error(
+sati/renderer_image.odin:68:			sdl_error(),
+sati/renderer_image.odin:85:	assert(image.pixels != nil, "gpu_copy_pixel_rows: pixels must not be nil")
+sati/renderer_image.odin:86:	assert(destination != nil, "gpu_copy_pixel_rows: destination must not be nil")
+sati/renderer_image.odin:97:	assert(width > 0, "gpu_mip_level_count: width must be positive")
+sati/renderer_image.odin:98:	assert(height > 0, "gpu_mip_level_count: height must be positive")
+sati/renderer_image.odin:118:	assert(source != nil, "gpu_downsample_level: source must not be nil")
+sati/renderer_image.odin:119:	assert(destination != nil, "gpu_downsample_level: destination must not be nil")
+sati/renderer_image.odin:120:	assert(source_width > 0, "gpu_downsample_level: source width must be positive")
+sati/renderer_image.odin:121:	assert(source_height > 0, "gpu_downsample_level: source height must be positive")
+sati/renderer_image.odin:122:	assert(source_width > 1 || source_height > 1, "gpu_downsample_level: no mip below 1x1")
+sati/renderer_image.odin:160:	assert(image.pixels != nil, "gpu_upload_image: pixels must not be nil")
+sati/renderer_image.odin:161:	assert(texture != nil, "gpu_upload_image: texture must not be nil")
+sati/renderer_image.odin:178:		log_error(
+sati/renderer_image.odin:180:			sdl_error(),
+sati/renderer_image.odin:189:		log_error(
+sati/renderer_image.odin:191:			sdl_error(),
+sati/renderer_image.odin:232:	assert(transfer_buffer != nil, "gpu_submit_image_copy: transfer must not be nil")
+sati/renderer_image.odin:233:	assert(texture != nil, "gpu_submit_image_copy: texture must not be nil")
+sati/renderer_image.odin:234:	assert(level_count > 0, "gpu_submit_image_copy: a texture has at least one level")
+sati/renderer_image.odin:238:		log_error(
+sati/renderer_image.odin:240:			sdl_error(),
+sati/renderer_image.odin:276:		log_error(
+sati/renderer_image.odin:278:			sdl_error(),
+sati/renderer_image.odin:319:	if .Unknown_Image in renderer.warnings {
+sati/renderer_image.odin:322:	renderer.warnings += {.Unknown_Image}
+sati/renderer_image.odin:323:	log_warning(
+sati/renderer_pipeline.odin:31:		log_error(
+sati/renderer_pipeline.odin:33:			sdl_error(),
+sati/renderer_pipeline.odin:50:		log_error(
+sati/renderer_pipeline.odin:52:			sdl_error(),
+sati/renderer_pipeline.odin:119:		log_error(
+sati/renderer_pipeline.odin:121:			sdl_error(),
+sati/renderer_pipeline.odin:138:		log_error(
+sati/renderer_pipeline.odin:140:			sdl_error(),
+sati/renderer_pipeline.odin:156:		log_error(
+sati/renderer_pipeline.odin:158:			sdl_error(),
+sati/renderer_pipeline.odin:177:		log_error(
+sati/renderer_pipeline.odin:179:			sdl_error(),
+sati/renderer_pipeline.odin:207:		log_error(
+sati/renderer_pipeline.odin:209:			sdl_error(),
+sati/renderer_pipeline.odin:236:		log_error(
+sati/renderer_pipeline.odin:238:			sdl_error(),
+sati/renderer_pipeline.odin:249:		log_error(
+sati/renderer_pipeline.odin:251:			sdl_error(),
+sati/renderer_quad.odin:12:#assert(size_of(GPU_Clip) == 48)
+sati/renderer_quad.odin:13:#assert(CLIP_CAPACITY * size_of(GPU_Clip) <= 16384)
+sati/renderer_quad.odin:47:#assert(size_of(Quad_Instance) == QUAD_INSTANCE_BYTES)
+sati/renderer_quad.odin:48:#assert(size_of(SDL.FRect) == QUAD_VECTOR_BYTES)
+sati/renderer_quad.odin:49:#assert(size_of(SDL.FColor) == QUAD_VECTOR_BYTES)
+sati/renderer_quad.odin:50:#assert(size_of(Clip_Rect) == QUAD_VECTOR_BYTES)
+sati/renderer_quad.odin:51:#assert(offset_of(Quad_Instance, uv_rect) == 80)
+sati/renderer_quad.odin:52:#assert(offset_of(Quad_Instance, clip) == 96)
+sati/renderer_quad.odin:53:#assert(offset_of(Quad_Instance, effect) == 136)
+sati/renderer_quad.odin:54:#assert(offset_of(Quad_Instance, kind) == 112)
+sati/renderer_quad.odin:55:#assert(offset_of(Quad_Instance, texture_slot) == 116)
+sati/renderer_quad.odin:56:#assert(offset_of(Quad_Instance, overlay) == 120)
+sati/renderer_quad.odin:57:#assert(offset_of(Quad_Instance, rounded_clip_index) == 152)
+sati/renderer_quad.odin:63:#assert(GPU_BATCH_CAPACITY * SAMPLER_SLOT_CAPACITY >= QUAD_INSTANCE_CAPACITY)
+sati/renderer_quad.odin:76:    assert(clip_count <= CLIP_CAPACITY)
+sati/renderer_quad.odin:80:        assert(clip.parent_index < clip_count)
+sati/renderer_quad.odin:100:    assert(scale > 0)
+sati/renderer_quad.odin:101:    assert(frame.command_count <= PAINT_COMMAND_CAPACITY)
+sati/renderer_quad.odin:107:        assert(command.rounded_clip_index < u32(len(frame.clips)))
+sati/renderer_quad.odin:173:	assert(renderer.gpu.batch_count > 0, "gpu_append_instance: no active batch")
+sati/renderer_quad.odin:175:	assert(batch.instance_start_index + batch.instance_count == u32(instance_count^))
+sati/renderer_quad.odin:348:    assert(scale > 0)
+sati/renderer_quad.odin:357:    assert(scale > 0)
+sati/renderer_quad.odin:371:	if .Instance_Overflow in renderer.warnings {
+sati/renderer_quad.odin:374:	renderer.warnings += {.Instance_Overflow}
+sati/renderer_quad.odin:375:	log_warning(
+sati/renderer_quad.odin:383:	assert(renderer.gpu.batch_count < GPU_BATCH_CAPACITY, "gpu_begin_batch: capacity exceeded")
+sati/renderer_quad.odin:384:	assert(instance_start_index < QUAD_INSTANCE_CAPACITY, "gpu_begin_batch: no instance space left")
+sati/renderer_quad.odin:388:		assert(previous.texture_count == SAMPLER_SLOT_CAPACITY)
+sati/renderer_quad.odin:389:		assert(previous.instance_count >= SAMPLER_SLOT_CAPACITY)
+sati/renderer_quad.odin:390:		assert(previous.instance_start_index + previous.instance_count == instance_start_index)
+sati/renderer_quad.odin:403:	assert(texture != nil, "gpu_sampler_slot: texture must not be nil")
+sati/renderer_quad.odin:404:	assert(sampler != nil, "gpu_sampler_slot: sampler must not be nil")
+sati/renderer_quad.odin:405:	assert(renderer.gpu.batch_count > 0, "gpu_sampler_slot: no active batch")
+sati/renderer_quad.odin:411:			assert(batch.samplers[slot] == sampler,
+sati/renderer_text.odin:17:#assert(ATLAS_PAGE_CAPACITY > 0)
+sati/renderer_text.odin:18:#assert(GLYPH_CAPACITY >= ATLAS_PAGE_CAPACITY)
+sati/renderer_text.odin:19:#assert(GLYPH_HASH_CAPACITY >= GLYPH_CAPACITY * 2)
+sati/renderer_text.odin:97:	if .Atlas_Full in renderer.warnings {
+sati/renderer_text.odin:100:	renderer.warnings += {.Atlas_Full}
+sati/renderer_text.odin:101:	log_warning(
+sati/renderer_text.odin:121:		log_error(
+sati/renderer_text.odin:123:			sdl_error(),
+sati/renderer_text.odin:140:	assert(page_index < u8(ATLAS_PAGE_CAPACITY))
+sati/renderer_text.odin:149:		log_error(
+sati/renderer_text.odin:163:	assert(page_index < u8(ATLAS_PAGE_CAPACITY))
+sati/renderer_text.odin:188:		log_error(
+sati/renderer_text.odin:190:			sdl_error(),
+sati/renderer_text.odin:216:		assert(page.used_height_px > 0, "atlas_upload: dirty page with no glyphs")
+sati/renderer_text.odin:217:		assert(len(page.pixels) == ATLAS_PAGE_SIZE_PX * ATLAS_PAGE_SIZE_PX,
+sati/renderer_text.odin:231:		assert(mapped != nil, "atlas_upload: failed to map transfer buffer")
+sati/renderer_text.odin:289:	assert(renderer.atlas.glyph_count < GLYPH_CAPACITY, "atlas_commit_glyph: capacity exceeded")
+sati/renderer_text.odin:304:	assert(width > 0, "atlas_page_fits: width must be positive")
+sati/renderer_text.odin:305:	assert(height > 0, "atlas_page_fits: height must be positive")
+sati/renderer_text.odin:318:	assert(width > 0, "atlas_select_page: width must be positive")
+sati/renderer_text.odin:319:	assert(height > 0, "atlas_select_page: height must be positive")
+sati/renderer_text.odin:368:	log_note(
+sati/renderer_text.odin:375:	assert(page_index < u8(ATLAS_PAGE_CAPACITY), "atlas_remove_page_glyphs: no such page")
+sati/renderer_text.odin:396:	assert(width > 0, "atlas_reserve_rect: width must be positive")
+sati/renderer_text.odin:397:	assert(height > 0, "atlas_reserve_rect: height must be positive")
+sati/renderer_text.odin:404:	assert(page.cursor_y_px + height + ATLAS_GAP_PX <= ATLAS_PAGE_SIZE_PX,
+sati/ui.odin:83:	assert(state.in_frame)
+sati/ui.odin:94:	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
+sati/ui.odin:97:		assert(state.layout.ui_clip_count < CLIP_CAPACITY, "ui: clip container limit exceeded")
+sati/ui.odin:100:		assert(depth <= CLIP_DEPTH_MAX, "ui: clip nesting limit exceeded")
+sati/ui.odin:117:		assert(image_reference != nil, "Sati frame scratch exhausted")
+sati/ui.odin:130:		assert(style != nil, "Sati frame scratch exhausted")
+sati/ui.odin:155:	assert(state.in_frame)
+sati/ui.odin:156:	assert(state.layout.ui_box_depth > 0, "ui: closing a box that was never opened")
+sati/ui.odin:192:	assert(state.in_frame)
+
+[APP FRAME END BOUNDARY]
+$ rg --sort path -n -g *.odin \b(ui_paint_build|gpu_prepare|gpu_render|images_sync|font_shape|measure_cache_dirty|CLAY.EndLayout|CLAY.UpdateScrollContainers|CLAY.ResetMeasureTextCache|free_all|arena_allocator|scratch)\b
+sati/app.odin:19:	scratch:             mem.Arena,
+sati/app.odin:113:			"Sati: failed to allocate frame scratch",
+sati/app.odin:114:			"the allocator could not provide the requested scratch buffer",
+sati/app.odin:119:	mem.arena_init(&state.scratch, scratch_memory)
+sati/app.odin:279:	delete(state.scratch.data, allocator)
+sati/app.odin:360:			CLAY.ResetMeasureTextCache()
+sati/app.odin:380:	CLAY.UpdateScrollContainers(false, state.interaction.input.pointer.wheel, delta_seconds)
+sati/app.odin:386:	free_all(mem.arena_allocator(&state.scratch))
+sati/app.odin:390:	if state.fonts.measure_cache_dirty {
+sati/app.odin:391:		CLAY.ResetMeasureTextCache()
+sati/app.odin:392:		state.fonts.measure_cache_dirty = false
+sati/app.odin:410:	commands := CLAY.EndLayout(state.delta_seconds)
+sati/app.odin:425:		frame := new(Paint_Frame, mem.arena_allocator(&state.scratch))
+sati/app.odin:429:				"scratch exhausted",
+sati/app.odin:436:		if !ui_paint_build(state, &commands, frame, viewport, scene.clips[:scene.clip_count]) {
+sati/app.odin:439:		if gpu_prepare(&state.renderer) {
+sati/app.odin:440:			images_sync(&state.images, &state.renderer)
+sati/app.odin:453:			gpu_render(
+sati/fonts.odin:44:	measure_cache_dirty: bool,
+sati/fonts.odin:81:font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
+sati/fonts.odin:255:	state.measure_cache_dirty = true
+sati/fonts.odin:289:	state.measure_cache_dirty = true
+sati/fonts.odin:310:	state.measure_cache_dirty = true
+sati/images.odin:91:images_sync :: proc(images: ^Images, renderer: ^Renderer) {
+sati/paint.odin:272:ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
+sati/paint.odin:299:			run, shaped := font_shape(&ui.fonts, data.fontId, data.fontSize, ui.layout.pixel_density,
+sati/paint.odin:300:				f32(data.letterSpacing), value, mem.arena_allocator(&ui.scratch))
+sati/renderer_frame.odin:10:gpu_render :: proc(
+sati/renderer_frame.odin:17:	assert(scale > 0, "gpu_render: scale must be positive")
+sati/renderer_frame.odin:35:	assert(renderer.gpu.device != nil, "gpu_render: gpu_init must succeed first")
+sati/renderer_gpu.odin:251:gpu_prepare :: proc(renderer: ^Renderer) -> bool {
+sati/ui.odin:116:		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
+sati/ui.odin:117:		assert(image_reference != nil, "Sati frame scratch exhausted")
+sati/ui.odin:129:		style := new(Box_Style, mem.arena_allocator(&state.scratch))
+sati/ui.odin:130:		assert(style != nil, "Sati frame scratch exhausted")
+sati/ui.odin:176:	run, ok := font_shape(
+src/main.odin:31:		free_all(context.temp_allocator)
+
+[ZERO OR ONE REFERENCE SYMBOLS]
+# Commit c7e7424. Input/UI/app definitions with zero or one textual reference overall.
+1 pointer_pressed proc sati/input.odin:335
+   refs: sati/input.odin:335

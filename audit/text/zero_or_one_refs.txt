@@ -1,0 +1,5 @@
+# Commit c7e7424. Text/font definitions with zero or one textual reference overall.
+1 default_font proc sati/fonts.odin:314
+   refs: sati/fonts.odin:314
+1 set_default_font proc sati/fonts.odin:293
+   refs: sati/fonts.odin:293
