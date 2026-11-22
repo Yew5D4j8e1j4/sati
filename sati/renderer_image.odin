@@ -305,11 +305,6 @@ gpu_append_image :: proc(
         gpu_report_overflow(renderer)
         return
     }
-    if instance_count^ == QUAD_INSTANCE_CAPACITY {
-        renderer.gpu.instance_overflow = true
-        gpu_report_overflow(renderer)
-        return
-    }
     slot := gpu_sampler_slot(renderer, entry.texture, renderer.gpu.image_sampler, u32(instance_count^))
     _ = gpu_append_instance(renderer, {
         bounds = device_pixel_rect(command.bounds, scale),

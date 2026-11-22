@@ -80,3 +80,17 @@ Baseline for every step: `odin build` and `odin test` on a clean copy of `6c4f07
 - Whether any native caller can actually inject a non-Sati custom pointer into `Box_Style`/`Image_Reference` (finding 10). The guarded paths are only exercised by Sati wrappers in this tree.
 - Pixel-level effects of the color and clip refactors were not compared; the probe checks frame data, not framebuffer output.
 - The per-frame arena high-water mark was measured as struct sizes and probe output, not profiled in a live window.
+
+## Implementation outcome
+
+The findings above were implemented in a separate change without touching the unrelated edits in `app.odin`, `ui.odin`, `widgets.odin`, `src/layout.odin`, and `src/main.odin`.
+
+- Applied findings 1, 2, 8, and 9: removed the duplicate image capacity guard, the redundant upload assert, the unreachable `Paint_Data` switch case, and the `gpu_render` overflow branch.
+- Unified the 0..255 sRGB conversion in `paint_color_linear`; `color_to_fcolor` now delegates to it. Removed the single-use `fcolor_to_linear` wrapper and inlined its equivalent call in `renderer_frame.odin`.
+- Removed `Paint_Color` and `paint_color`; paint data now stores `CLAY.Color` directly.
+- Replaced the two full-capacity arrays with one pass in `ui_paint_build`. `Paint_Source`, `Paint_Source_Command`, `paint_source_add`, `paint_source_scope`, `paint_build`, and `paint_add` are gone. A 632-byte `Paint_Build` value holds the clip and overlay stacks while resolved commands are written straight into `Paint_Frame`.
+- `Paint_Frame.clips` is now a borrowed slice from `Hit_Scene`, so the verbatim `CLIP_CAPACITY` copy is gone. `gpu_prepare_clips` reads the slice length directly.
+- Measured sizes after the change: `Paint_Command` is still 128 bytes; `Paint_Frame` is 524,312 bytes instead of 529,416. The 655,368-byte `Paint_Source` allocation is removed, reducing the per-frame scratch high-water mark by 660,472 bytes (~645 KiB).
+- Intentional capacity change: clip and overlay scope markers no longer consume the 4096 shape-command budget. A stream with many scopes that previously failed at the source boundary can now succeed if the resolved shape count fits. Shape overflow and unbalanced scopes still discard the whole frame, and the renderer keeps its full-frame rejection policy on instance overflow.
+
+Verification: clean `odin build src`, `odin test sati`, and an app build with `SATI_PAINT_COMMAND_CAPACITY=8` all pass. A disposable probe covering capacity, nested clip/overlay resolution, invalid clip indices, unbalanced scopes, and shadow/border ordering passes at both default and overridden capacity. A headless command/GPU-instance snapshot matches the pre-change baseline after normalizing only the type-name formatting and the old fixed-array clip length. Framebuffer pixels were still not compared.

@@ -75,12 +75,8 @@ gpu_render :: proc(
 	gpu_begin_batch(renderer, 0)
 	viewport := Clip_Rect{left = 0, top = 0, right = f32(width_px), bottom = f32(height_px)}
 	instance_count := gpu_collect_instances(renderer, paint_frame, viewport, scale, fonts)
-	if instance_count < 0 {
-		gpu_render_target(renderer, command_buffer, swapchain_texture, width_px, height_px, 0, clear_color)
-	} else {
-		gpu_render_target(renderer, command_buffer, swapchain_texture, width_px, height_px,
-			instance_count, clear_color)
-	}
+	gpu_render_target(renderer, command_buffer, swapchain_texture, width_px, height_px,
+		max(instance_count, 0), clear_color)
 
 	if !SDL.SubmitGPUCommandBuffer(command_buffer) {
 		gpu_mark_device_lost(renderer,
@@ -134,7 +130,6 @@ gpu_upload_frame :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUCommandBuf
 	copy_pass := SDL.BeginGPUCopyPass(command_buffer)
 	atlas_upload(renderer, copy_pass)
 	if instance_count > 0 {
-		assert(instance_count > 0, "gpu_upload_frame: nothing to upload")
 		assert(instance_count <= QUAD_INSTANCE_CAPACITY, "gpu_upload_frame: capacity exceeded")
 
 		upload_size_bytes := u32(instance_count * QUAD_INSTANCE_BYTES)
@@ -163,7 +158,12 @@ gpu_draw_scene :: proc(
 	assert(renderer.gpu.offscreen_texture != nil, "gpu_draw_scene: no offscreen target")
 	color_target := SDL.GPUColorTargetInfo{
 		texture     = renderer.gpu.offscreen_texture,
-		clear_color = fcolor_to_linear(clear_color),
+		clear_color = {
+			srgb_to_linear_f32(clear_color.r),
+			srgb_to_linear_f32(clear_color.g),
+			srgb_to_linear_f32(clear_color.b),
+			clear_color.a,
+		},
 		load_op     = .CLEAR,
 		store_op    = .STORE,
 

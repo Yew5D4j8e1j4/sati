@@ -72,11 +72,12 @@ GPU_Batch :: struct {
 }
 
 gpu_prepare_clips :: proc(renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32) {
-    assert(frame.clip_count <= CLIP_CAPACITY)
+    clip_count := u32(len(frame.clips))
+    assert(clip_count <= CLIP_CAPACITY)
     renderer.gpu_clips[0] = {}
-    for clip_index: u32 = 1; clip_index < frame.clip_count; clip_index += 1 {
+    for clip_index: u32 = 1; clip_index < clip_count; clip_index += 1 {
         clip := &frame.clips[clip_index]
-        assert(clip.parent_index < frame.clip_count)
+        assert(clip.parent_index < clip_count)
         rect := paint_clip_rect(clip.bounds, clip.axes, {
             viewport.left / scale, viewport.top / scale,
             viewport.right / scale, viewport.bottom / scale,
@@ -103,7 +104,7 @@ gpu_collect_instances :: proc(
     instance_count := 0
     for command_index: u32 = 0; command_index < frame.command_count; command_index += 1 {
         command := &frame.commands[command_index]
-        assert(command.rounded_clip_index < frame.clip_count)
+        assert(command.rounded_clip_index < u32(len(frame.clips)))
         clip := Clip_Rect{
             max(viewport.left, math.round(command.clip.left * scale)),
             max(viewport.top, math.round(command.clip.top * scale)),
@@ -156,8 +157,6 @@ gpu_collect_primitive :: proc(
     case Paint_Border:
         instance, visible = quad_instance_from_ring(
             renderer, element_bounds, command.radii, data, clip, scale, command.overlay)
-    case:
-        return
     }
     if visible {
         instance.rounded_clip_index = command.rounded_clip_index
@@ -364,22 +363,8 @@ quad_radii :: proc(corner_radii: [4]f32, scale: f32) -> [4]f32 {
     }
 }
 
-color_to_fcolor :: proc(color: Paint_Color) -> SDL.FColor {
-    return {
-        srgb_to_linear_f32(clamp(color.r, 0, 255) / 255),
-        srgb_to_linear_f32(clamp(color.g, 0, 255) / 255),
-        srgb_to_linear_f32(clamp(color.b, 0, 255) / 255),
-        clamp(color.a / 255, 0, 1),
-    }
-}
-
-fcolor_to_linear :: proc(color: SDL.FColor) -> SDL.FColor {
-	return {
-		srgb_to_linear_f32(color.r),
-		srgb_to_linear_f32(color.g),
-		srgb_to_linear_f32(color.b),
-		color.a,
-	}
+color_to_fcolor :: proc(color: Color) -> SDL.FColor {
+    return SDL.FColor(paint_color_linear(color))
 }
 
 gpu_report_overflow :: proc(renderer: ^Renderer) {
