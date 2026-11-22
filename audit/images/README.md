@@ -4,6 +4,8 @@ Scope: image resource loading and metadata, sizing/cover UVs, GPU image-pool ide
 
 The renderer audit already covered fallback-texture ownership, nearest-sampler sharing, the full clip-table upload, and the high-level O(N²) image lookup/mip-count duplication. Those are not repeated as standalone findings here; this audit traces the full image lifecycle and identifies stronger replacements. No production code was changed by this audit.
 
+**Implementation follow-up — design change #3 only.** `Image_Handle` is now a 1-based `int` index; `INVALID_IMAGE_HANDLE` is `0`. `images_acquire` returns the index directly, `image_entry` replaces the rawptr scan with a bounds/liveness check, and `GPU_Image.handle` plus `gpu_image_entry` are gone. `gpu_image_slot` indexes `Renderer.image_pool` directly. Clay still requires a raw `imageData`, so `image_to_rawptr`/`image_from_rawptr` transport the index through `Box_Config.image`; the wrapped `Image_Reference` and `Paint_Image.handle` now carry `Image_Handle`. Slot reuse and generation counters remain deferred to design change #2, so a destroyed handle stays invalid because its CPU entry is cleared. The probe confirmed the pre-change API has no index-handle symbols; after the change, handle identity, invalid bounds, stale-handle rejection, and rawptr round-tripping pass alongside `odin test sati` and `odin build src`.
+
 ## Baseline and inventories
 
 - Clean baseline: `git archive c7e7424` passed `odin test sati` and `odin build src`.

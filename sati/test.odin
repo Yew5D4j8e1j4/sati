@@ -35,6 +35,18 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	if !testing.expect(t, frame_end(&ui)) { return }
 
 	state := get_state(&ui)
+
+	// Image handles are 1-based indices, and a cleared slot no longer resolves.
+	h1 := images_acquire(&state.images, "handle-a.png")
+	h2 := images_acquire(&state.images, "handle-b.png")
+	testing.expect(t, h1 == 1 && h2 == 2)
+	testing.expect(t, image_entry(&state.images, h1) != nil)
+	destroy_image(h1, &ui)
+	testing.expect(t, image_entry(&state.images, h1) == nil)
+	testing.expect(t, image_entry(&state.images, h2) != nil)
+	testing.expect(t, image_from_rawptr(image_to_rawptr(h2)) == h2)
+	testing.expect(t, gpu_image_slot(&state.renderer, INVALID_IMAGE_HANDLE) == nil)
+
 	scene := &state.layout.hit_scene
 	if !testing.expect(t, scene.entry_count == 3 && scene.clip_count == 3) { return }
 	testing.expect(t, scene.clips[2].parent_index == 1)

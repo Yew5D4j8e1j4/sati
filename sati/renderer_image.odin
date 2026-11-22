@@ -7,8 +7,7 @@ import "core:mem"
 import SDL "vendor:sdl3"
 
 GPU_Image :: struct {
-	handle: rawptr,
-	texture : ^SDL.GPUTexture,
+	texture: ^SDL.GPUTexture,
 }
 
 IMAGE_BYTES_PER_PIXEL :: 4
@@ -72,12 +71,9 @@ gpu_create_image_sampler :: proc(renderer: ^Renderer) -> bool {
 	return true
 }
 
-gpu_image_entry :: proc(renderer: ^Renderer, image: rawptr) -> ^GPU_Image {
-	if image == nil { return nil }
-	for image_index in 0 ..< IMAGE_CAPACITY {
-		if renderer.image_pool[image_index].handle == image { return &renderer.image_pool[image_index] }
-	}
-	return nil
+gpu_image_slot :: proc(renderer: ^Renderer, handle: Image_Handle) -> ^GPU_Image {
+	if handle <= 0 || handle > IMAGE_CAPACITY { return nil }
+	return &renderer.image_pool[handle - 1]
 }
 
 gpu_copy_pixel_rows :: proc(image: Image_Pixels, destination: [^]u8) -> bool {
@@ -291,7 +287,7 @@ gpu_append_image :: proc(
     scale: f32,
     instance_count: ^int,
 ) {
-    entry := gpu_image_entry(renderer, data.handle)
+    entry := gpu_image_slot(renderer, data.handle)
     if entry == nil {
         gpu_report_unknown_image(renderer)
         return
@@ -326,13 +322,13 @@ gpu_report_unknown_image :: proc(renderer: ^Renderer) {
 	)
 }
 
-gpu_image_ready :: proc(renderer: ^Renderer, handle: rawptr) -> bool {
-	entry := gpu_image_entry(renderer, handle)
+gpu_image_ready :: proc(renderer: ^Renderer, handle: Image_Handle) -> bool {
+	entry := gpu_image_slot(renderer, handle)
 	return entry != nil && entry.texture != nil
 }
 
-gpu_forget_image :: proc(renderer: ^Renderer, handle: rawptr) {
-	entry := gpu_image_entry(renderer, handle)
+gpu_forget_image :: proc(renderer: ^Renderer, handle: Image_Handle) {
+	entry := gpu_image_slot(renderer, handle)
 	if entry == nil { return }
 	if entry.texture != nil && renderer.gpu.device != nil {
 		SDL.ReleaseGPUTexture(renderer.gpu.device, entry.texture)
@@ -340,13 +336,8 @@ gpu_forget_image :: proc(renderer: ^Renderer, handle: rawptr) {
 	entry^ = {}
 }
 
-gpu_store_image :: proc(renderer: ^Renderer, handle: rawptr, image: Image_Pixels) -> bool {
-	entry := gpu_image_entry(renderer, handle)
-	if entry == nil {
-		for image_index in 0 ..< IMAGE_CAPACITY {
-			if renderer.image_pool[image_index].handle == nil { entry = &renderer.image_pool[image_index]; break }
-		}
-	}
+gpu_store_image :: proc(renderer: ^Renderer, handle: Image_Handle, image: Image_Pixels) -> bool {
+	entry := gpu_image_slot(renderer, handle)
 	if entry == nil || !gpu_available(renderer) { return false }
 	width, height := u32(image.width), u32(image.height)
 	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
@@ -360,6 +351,6 @@ gpu_store_image :: proc(renderer: ^Renderer, handle: rawptr, image: Image_Pixels
 		return false
 	}
 	if entry.texture != nil { SDL.ReleaseGPUTexture(renderer.gpu.device, entry.texture) }
-	entry^ = {handle = handle, texture = texture}
+	entry^ = {texture = texture}
 	return true
 }

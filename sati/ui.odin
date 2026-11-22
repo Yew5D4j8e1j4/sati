@@ -33,7 +33,7 @@ Box_Config :: struct {
 	overlay_color:    Color,
 	corner_radius:    Corner_Radius,
 	aspect_ratio:     CLAY.AspectRatioElementConfig,
-	image:            rawptr,
+	image:            Image_Handle,
 	floating:         CLAY.FloatingElementConfig,
 	custom:           CLAY.CustomElementConfig,
 	clip:             CLAY.ClipElementConfig,
@@ -62,7 +62,7 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 		overlayColor = config.overlay_color,
 		cornerRadius = config.corner_radius,
 		aspectRatio = config.aspect_ratio,
-		image = {imageData = config.image},
+		image = {imageData = image_to_rawptr(config.image)},
 		floating = config.floating,
 		custom = config.custom,
 		clip = config.clip,
@@ -112,12 +112,13 @@ box_open :: proc(config: Box_Config, id: CLAY.ElementId, ui: ^Context = nil) -> 
 			state.layout.ui_clips[state.layout.ui_clip_current_index].radius = element.cornerRadius
 		}
 	}
-	if element.image.imageData != nil {
+	image_handle := image_from_rawptr(element.image.imageData)
+	if image_handle != INVALID_IMAGE_HANDLE {
 		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
 		assert(image_reference != nil, "Sati frame scratch exhausted")
 		image_reference^ = {
 			magic = IMAGE_REFERENCE_MAGIC,
-			image = element.image.imageData,
+			image = image_handle,
 			fit   = config.image_fit,
 			focus = config.image_focus,
 			zoom  = config.image_zoom,
@@ -286,7 +287,7 @@ IMAGE_REFERENCE_MAGIC :: 0x494d_4752
 
 Image_Reference :: struct {
 	magic: u32,
-	image: rawptr,
+	image: Image_Handle,
 	fit:   Image_Fit,
 	focus: CLAY.Vector2,
 	zoom:  f32,

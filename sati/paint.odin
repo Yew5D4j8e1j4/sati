@@ -40,7 +40,7 @@ Paint_Text :: struct {
 }
 
 Paint_Image :: struct {
-    handle: rawptr,
+    handle: Image_Handle,
     uv: [4]f32,
 }
 
