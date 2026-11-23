@@ -3,11 +3,11 @@ package sati
 import CLAY "../clay"
 
 Button_Config :: struct {
-	using box:       Box_Config,
-	color:           CLAY.Color,
-	color_hovered:   CLAY.Color,
-	color_pressed:   CLAY.Color,
-	color_focused:   CLAY.Color,
+	using box:     Box_Config,
+	color:         CLAY.Color,
+	color_hovered: CLAY.Color,
+	color_pressed: CLAY.Color,
+	color_focused: CLAY.Color,
 }
 
 button_config_default: Button_Config = {

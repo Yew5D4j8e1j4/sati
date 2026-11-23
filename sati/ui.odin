@@ -72,12 +72,17 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 	}
 }
 
-@(deferred_out = box_close)
-box :: proc(config: Box_Config, id: CLAY.ElementId = {}, ui: ^Context = nil) -> ^Context {
-	return box_open(config, id, ui)
+@(deferred_in = box_end)
+box :: proc(config: Box_Config, id: CLAY.ElementId = {}, ui: ^Context = nil) -> bool {
+	box_open(config, id, ui)
+	return true
 }
 
-// Composition helpers attach the deferred close to their caller's scope.
+@(private)
+box_end :: proc(_: Box_Config, _: CLAY.ElementId, ui: ^Context) {
+	box_close(ui)
+}
+
 box_open :: proc(config: Box_Config, id: CLAY.ElementId, ui: ^Context = nil) -> ^Context {
 	state := get_state(ui)
 	assert(state.in_frame)
@@ -151,7 +156,7 @@ box_open :: proc(config: Box_Config, id: CLAY.ElementId, ui: ^Context = nil) -> 
 }
 
 @(private)
-box_close :: proc(ui: ^Context) {
+box_close :: proc(ui: ^Context = nil) {
 	state := get_state(ui)
 	assert(state.in_frame)
 	assert(state.layout.ui_box_depth > 0, "ui: closing a box that was never opened")
@@ -209,8 +214,8 @@ text :: proc(value: string, config: Text_Config, ui: ^Context = nil) {
 	)
 }
 
-SHADOW_COUNT_MAX :: 4
-BORDER_COUNT_MAX :: 4
+SHADOW_COUNT_MAX :: 8
+BORDER_COUNT_MAX :: 8
 
 Shadow :: struct {
 	color:  CLAY.Color,
