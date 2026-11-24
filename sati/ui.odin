@@ -244,15 +244,48 @@ Gradient_Kind :: enum {
 	Linear,
 }
 
+GRADIENT_STOP_MAX :: 4
+
+Gradient_Stop :: struct {
+	color:  CLAY.Color,
+	offset: f32,
+}
+
 Gradient :: struct {
 	kind:          Gradient_Kind,
-	start:         CLAY.Color,
-	end:           CLAY.Color,
+	stops:         [GRADIENT_STOP_MAX]Gradient_Stop,
+	count:         u8,
 	angle_degrees: f32,
 }
 
 gradient_linear :: proc(start, end: CLAY.Color, angle_degrees: f32) -> Gradient {
-	return {kind = .Linear, start = start, end = end, angle_degrees = angle_degrees}
+	return gradient_linear_stops(
+		angle_degrees,
+		{color = start, offset = 0},
+		{color = end, offset = 1},
+	)
+}
+
+gradient_linear_stops :: proc(angle_degrees: f32, stops: ..Gradient_Stop) -> Gradient {
+	assert(
+		len(stops) >= 2 && len(stops) <= GRADIENT_STOP_MAX,
+		"ui: a linear gradient needs 2..GRADIENT_STOP_MAX stops",
+	)
+	result := Gradient{kind = .Linear, count = u8(len(stops)), angle_degrees = angle_degrees}
+	for stop, index in stops {
+		result.stops[index] = {color = stop.color, offset = clamp(stop.offset, 0, 1)}
+	}
+	// Keep equal offsets in caller order: the later colour starts at the hard stop.
+	for index in 1 ..< int(result.count) {
+		stop := result.stops[index]
+		previous := index - 1
+		for previous >= 0 && result.stops[previous].offset > stop.offset {
+			result.stops[previous + 1] = result.stops[previous]
+			previous -= 1
+		}
+		result.stops[previous + 1] = stop
+	}
+	return result
 }
 
 Border_Width :: struct {

@@ -12,16 +12,18 @@
 
 layout(location = 0) in vec4 in_bounds;        // x, y, width, height in pixels
 layout(location = 1) in vec4 in_radii;         // top-left, top-right, bottom-right, bottom-left
-layout(location = 2) in vec4 in_fill;          // straight alpha, rgba 0..1
-layout(location = 3) in vec4 in_border_color;  // straight alpha, rgba 0..1
+layout(location = 2) in vec4 in_color0;        // fill, glyph colour, shadow, or gradient stop 0
+layout(location = 3) in vec4 in_color1;        // border colour or gradient stop 1
 layout(location = 4) in vec4 in_border_width;  // left, top, right, bottom in pixels
 layout(location = 5) in vec4 in_uv_rect;       // atlas cell, image rect, gradient or hole
 layout(location = 6) in vec4 in_clip;          // left, top, right, bottom in pixels
 layout(location = 7) in uint in_kind;          // KIND_RECT, KIND_GLYPH, KIND_IMAGE, ...
 layout(location = 8) in uint in_texture_slot;  // index into the sampler array
 layout(location = 9) in vec4 in_overlay;       // tint: add.rgb, scale
-layout(location = 10) in vec4 in_effect;       // shadow: sigma, shape width, shape height, inset
+layout(location = 10) in vec4 in_effect;       // shadow parameters or gradient stop offsets
 layout(location = 11) in uint in_rounded_clip;
+layout(location = 12) in vec4 in_color2;       // gradient stop 2
+layout(location = 13) in vec4 in_color3;       // gradient stop 3
 
 layout(set = 1, binding = 0) uniform Viewport {
     vec2 size;  // in pixels, +y down
@@ -29,11 +31,11 @@ layout(set = 1, binding = 0) uniform Viewport {
 
 layout(location = 0) out vec2 out_position;  // pixels, local to the rectangle
 layout(location = 1) out vec4 out_radii;
-layout(location = 2) out vec4 out_fill;
-layout(location = 3) out vec4 out_border_color;
+layout(location = 2) out vec4 out_color0;
+layout(location = 3) out vec4 out_color1;
 layout(location = 4) out vec4 out_border_width;
 layout(location = 5) out vec2 out_size;
-layout(location = 6) out vec2 out_uv;
+layout(location = 5, component = 2) out vec2 out_uv;
 layout(location = 7) flat out uint out_kind;
 layout(location = 8) flat out uint out_texture_slot;
 layout(location = 9) flat out vec4 out_clip;
@@ -42,6 +44,8 @@ layout(location = 11) flat out vec4 out_effect;
 layout(location = 12) flat out vec4 out_raw_uv;
 layout(location = 13) flat out uint out_rounded_clip;
 layout(location = 14) out vec2 out_screen_position;
+layout(location = 15) flat out vec4 out_color2;
+layout(location = 6) flat out vec4 out_color3;
 
 void main() {
     // A triangle strip visits the corners of the unit quad in this order:
@@ -60,8 +64,10 @@ void main() {
 
     out_position = corner * in_bounds.zw;
     out_radii = in_radii;
-    out_fill = in_fill;
-    out_border_color = in_border_color;
+    out_color0 = in_color0;
+    out_color1 = in_color1;
+    out_color2 = in_color2;
+    out_color3 = in_color3;
     out_border_width = in_border_width;
     out_size = in_bounds.zw;
 

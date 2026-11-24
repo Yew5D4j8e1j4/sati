@@ -62,11 +62,11 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		input_rate         = .INSTANCE,
 		instance_step_rate = 0,
 	}
-	vertex_attributes := [12]SDL.GPUVertexAttribute{
+	vertex_attributes := [14]SDL.GPUVertexAttribute{
 		gpu_instance_attribute(0, .FLOAT4, offset_of(Quad_Instance, bounds)),
 		gpu_instance_attribute(1, .FLOAT4, offset_of(Quad_Instance, radii)),
-		gpu_instance_attribute(2, .FLOAT4, offset_of(Quad_Instance, fill)),
-		gpu_instance_attribute(3, .FLOAT4, offset_of(Quad_Instance, border_color)),
+		gpu_instance_attribute(2, .FLOAT4, offset_of(Quad_Instance, color0)),
+		gpu_instance_attribute(3, .FLOAT4, offset_of(Quad_Instance, color1)),
 		gpu_instance_attribute(4, .FLOAT4, offset_of(Quad_Instance, border_width)),
 		gpu_instance_attribute(5, .FLOAT4, offset_of(Quad_Instance, uv_rect)),
 		gpu_instance_attribute(6, .FLOAT4, offset_of(Quad_Instance, clip)),
@@ -75,6 +75,8 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		gpu_instance_attribute(9, .FLOAT4, offset_of(Quad_Instance, overlay)),
 		gpu_instance_attribute(10, .FLOAT4, offset_of(Quad_Instance, effect)),
 		gpu_instance_attribute(11, .UINT, offset_of(Quad_Instance, rounded_clip_index)),
+		gpu_instance_attribute(12, .FLOAT4, offset_of(Quad_Instance, color2)),
+		gpu_instance_attribute(13, .FLOAT4, offset_of(Quad_Instance, color3)),
 	}
 
 	blend_state := SDL.GPUColorTargetBlendState{

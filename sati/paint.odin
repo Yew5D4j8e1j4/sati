@@ -12,10 +12,7 @@ Clip_Rect :: struct {
     left, top, right, bottom: f32,
 }
 
-Paint_Gradient :: struct {
-    start, end: CLAY.Color,
-    angle_degrees: f32,
-}
+Paint_Gradient :: Gradient
 
 Paint_Shadow :: struct {
     color: CLAY.Color,
@@ -240,11 +237,7 @@ ui_paint_box :: proc(build: ^Paint_Build, command: CLAY.RenderCommand) -> bool {
         return false
     }
     if style.gradient.kind == .Linear {
-        if !paint_append(build, ui_paint_command(box, radius, Paint_Gradient{
-                start = style.gradient.start,
-                end = style.gradient.end,
-                angle_degrees = style.gradient.angle_degrees,
-            })) { return false }
+        if !paint_append(build, ui_paint_command(box, radius, style.gradient)) { return false }
     } else if style.fill.a > 0 && box.width > 0 && box.height > 0 {
         if !paint_append(build, ui_paint_command(box, radius,
             Paint_Rect{fill = style.fill})) { return false }

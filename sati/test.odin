@@ -36,6 +36,44 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 
 	state := get_state(&ui)
 
+	// Gradient stops are clamped, sorted, and copied as neutral paint colours.
+	two_stop := gradient_linear({1, 2, 3, 4}, {5, 6, 7, 8}, 90)
+	testing.expect(t, two_stop.kind == .Linear && two_stop.count == 2)
+	testing.expect(t, two_stop.stops[0].offset == 0 && two_stop.stops[1].offset == 1)
+
+	gradient := gradient_linear_stops(
+		45,
+		{color = {104, 40, 148, 255}, offset = 1.5},
+		{color = {255, 196, 64, 255}, offset = -0.5},
+		{color = {255, 80, 80, 255}, offset = 0.5},
+		{color = {64, 200, 120, 255}, offset = 0.5},
+	)
+	testing.expect(t, gradient.kind == .Linear && gradient.count == 4)
+	testing.expect(t, gradient.stops[0].offset == 0)
+	testing.expect(t, gradient.stops[1].offset == 0.5)
+	testing.expect(t, gradient.stops[2].offset == 0.5)
+	testing.expect(t, gradient.stops[3].offset == 1)
+	testing.expect(t, gradient.stops[0].color == Color{255, 196, 64, 255})
+	testing.expect(t, gradient.stops[1].color == Color{255, 80, 80, 255})
+	testing.expect(t, gradient.stops[2].color == Color{64, 200, 120, 255})
+	testing.expect(t, gradient.stops[3].color == Color{104, 40, 148, 255})
+
+	instance := quad_instance_from_gradient(
+		{x = 10, y = 20, w = 100, h = 50},
+		{8, 8, 8, 8},
+		gradient,
+		{0, 0, 100, 100},
+		1,
+		{1, 1, 1, 0},
+	)
+	testing.expect(t, instance.kind == KIND_GRADIENT)
+	testing.expect(t, instance.color0 == color_to_fcolor(gradient.stops[0].color))
+	testing.expect(t, instance.color1 == color_to_fcolor(gradient.stops[1].color))
+	testing.expect(t, instance.color2 == color_to_fcolor(gradient.stops[2].color))
+	testing.expect(t, instance.color3 == color_to_fcolor(gradient.stops[3].color))
+	testing.expect(t, instance.uv_rect.z == 4)
+	testing.expect(t, instance.effect == [4]f32{0, 0.5, 0.5, 1})
+
 	// Image handles are 1-based indices, and a cleared slot no longer resolves.
 	h1 := images_acquire(&state.images, "handle-a.png")
 	h2 := images_acquire(&state.images, "handle-b.png")
