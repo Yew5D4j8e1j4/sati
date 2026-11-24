@@ -45,8 +45,7 @@ button_with_content :: proc(
 	ui: ^Context = nil,
 ) -> ^Context {
 
-	state := get_state(ui)
-	focus_register(&state.interaction, {id.id}, state.layout.ui_clip_current_index)
+	focusable(id, ui)
 
 	style := config.box
 	style.background_color = config.color

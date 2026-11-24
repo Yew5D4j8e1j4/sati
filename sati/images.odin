@@ -14,6 +14,7 @@ Image_Resource :: struct {
 	path: [IMAGE_PATH_CAPACITY_BYTES]u8,
 	path_size_bytes: int,
 	width, height: u32,
+	mipmaps: bool,
 	failed: bool,
 }
 
@@ -67,11 +68,12 @@ image_decode :: proc(path: cstring) -> (Decoded_Image, bool) {
 }
 
 // Resource identity and CPU metadata survive device loss. Only this layer opens files.
-images_acquire :: proc(images: ^Images, path: cstring) -> Image_Handle {
+images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_Handle {
 	source := string(path)
 	for image_index in 0 ..< images.entry_count {
 		entry := &images.entries[image_index]
-		if entry.path_size_bytes > 0 && string(entry.path[:entry.path_size_bytes]) == source {
+		if entry.path_size_bytes > 0 && entry.mipmaps == mipmaps &&
+		   string(entry.path[:entry.path_size_bytes]) == source {
 			return image_index + 1
 		}
 	}
@@ -79,6 +81,7 @@ images_acquire :: proc(images: ^Images, path: cstring) -> Image_Handle {
 	entry := &images.entries[images.entry_count]
 	mem.copy(&entry.path[0], raw_data(source), len(source))
 	entry.path_size_bytes = len(source)
+	entry.mipmaps = mipmaps
 	images.entry_count += 1
 	return images.entry_count
 }
@@ -95,7 +98,7 @@ image_upload :: proc(images: ^Images, handle: Image_Handle, renderer: ^Renderer)
 	defer SDL.DestroySurface(pixels.surface)
 	defer SDL.UnlockSurface(pixels.surface)
 	entry.width, entry.height = u32(pixels.pixels.width), u32(pixels.pixels.height)
-	return gpu_store_image(renderer, handle, pixels.pixels)
+	return gpu_store_image(renderer, handle, pixels.pixels, entry.mipmaps)
 }
 
 images_sync :: proc(images: ^Images, renderer: ^Renderer) {
@@ -105,12 +108,13 @@ images_sync :: proc(images: ^Images, renderer: ^Renderer) {
 	}
 }
 
-load_image :: proc(path: cstring, ui: ^Context = nil) -> Image_Handle {
+// Images use one texture level by default. Request mipmaps for smoother downscaling.
+load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_Handle {
 	state := get_state(ui)
 	assert(!state.headless)
 	assert(path != nil)
 	if !gpu_available(&state.renderer) { return INVALID_IMAGE_HANDLE }
-	handle := images_acquire(&state.images, path)
+	handle := images_acquire(&state.images, path, mipmaps)
 	if !image_upload(&state.images, handle, &state.renderer) { return INVALID_IMAGE_HANDLE }
 	return handle
 }

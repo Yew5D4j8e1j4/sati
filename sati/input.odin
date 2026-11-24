@@ -33,6 +33,8 @@ Input_Event :: struct {
 
 	focused: bool,
 	target: Element_ID,
+	drag_owner: Element_ID,
+	drag_delta: [2]f32,
 }
 
 @(private)
@@ -146,9 +148,11 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 			input_route_pointer_down(ui, event)
 
 		case .Pointer_Up:
+			input_route_drag(ui, event)
 			input_route_pointer_up(ui, event)
 
 		case .Pointer_Move:
+			input_route_drag(ui, event)
 			pointer_check_slop(ui, event.position)
 
 		case .Window_Focus:
@@ -305,6 +309,7 @@ Pointer_Gesture :: struct {
 	pressed_count: u32,
 	clicked_count: u32,
 	origin:        [2]f32,
+	last_position: [2]f32,
 	cancelled:     bool,
 	click_count:   u8,
 	click_counts:  [INPUT_EVENT_COUNT_MAX]u8,
@@ -334,6 +339,17 @@ pointer_held :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
 	return interaction_held(&get_state(ui).interaction, {id.id})
 }
 
+// Motion in layout units this frame, attributed to the element where the press began.
+pointer_drag_delta :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> [2]f32 {
+	assert(id.id != 0)
+	input := &get_state(ui).interaction.input
+	delta: [2]f32
+	for event in input.events[:input.event_count] {
+		if event.drag_owner.id == id.id { delta += event.drag_delta }
+	}
+	return delta
+}
+
 pointer_hovered :: proc(id: CLAY.ElementId, ui: ^Context = nil) -> bool {
 	return get_state(ui).interaction.focus.hovered.id == id.id
 }
@@ -354,6 +370,7 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 
 	ui.pointer_gesture.owner = candidate
 	ui.pointer_gesture.origin = event.position
+	ui.pointer_gesture.last_position = event.position
 	ui.pointer_gesture.cancelled = false
 	ui.pointer_gesture.click_count = event.click_count
 	if ui.pointer_gesture.last_clicked.id != candidate.id {
@@ -364,6 +381,15 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	ui.pointer_gesture.pressed[ui.pointer_gesture.pressed_count] = candidate
 	ui.pointer_gesture.press_counts[ui.pointer_gesture.pressed_count] = ui.pointer_gesture.click_count
 	ui.pointer_gesture.pressed_count += 1
+}
+
+@(private)
+input_route_drag :: proc(ui: ^Interaction, event: ^Input_Event) {
+	gesture := &ui.pointer_gesture
+	if gesture.owner.id == 0 { return }
+	event.drag_owner = gesture.owner
+	event.drag_delta = event.position - gesture.last_position
+	gesture.last_position = event.position
 }
 
 @(private)

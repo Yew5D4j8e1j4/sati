@@ -75,12 +75,17 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, instance.effect == [4]f32{0, 0.5, 0.5, 1})
 
 	// Image handles are 1-based indices, and a cleared slot no longer resolves.
-	h1 := images_acquire(&state.images, "handle-a.png")
-	h2 := images_acquire(&state.images, "handle-b.png")
+	h1 := images_acquire(&state.images, "handle-a.png", false)
+	h2 := images_acquire(&state.images, "handle-b.png", false)
 	testing.expect(t, h1 == 1 && h2 == 2)
+	with_mips := images_acquire(&state.images, "handle-a.png", true)
+	testing.expect(t, with_mips != INVALID_IMAGE_HANDLE && with_mips != h1 && with_mips != h2)
+	testing.expect(t, images_acquire(&state.images, "handle-a.png", false) == h1)
+	testing.expect(t, images_acquire(&state.images, "handle-a.png", true) == with_mips)
 	testing.expect(t, image_entry(&state.images, h1) != nil)
 	destroy_image(h1, &ui)
 	testing.expect(t, image_entry(&state.images, h1) == nil)
+	testing.expect(t, image_entry(&state.images, with_mips) != nil)
 	testing.expect(t, image_entry(&state.images, h2) != nil)
 	testing.expect(t, image_from_rawptr(image_to_rawptr(h2)) == h2)
 	testing.expect(t, gpu_image_slot(&state.renderer, INVALID_IMAGE_HANDLE) == nil)
@@ -122,6 +127,20 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, !keyboard_focused(nested, &ui))
 	{ button(nested, ui = &ui) }
 	testing.expect(t, frame_end(&ui))
+
+	// Dragging beyond the click slop keeps delivering motion to the press owner,
+	// including release outside its bounds, but never later unpressed motion.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = center + [2]f32{9, 0}})
+	if !testing.expect(t, frame_begin(&ui)) { return }
+	testing.expect(t, pointer_drag_delta(nested, &ui) == [2]f32{9, 0})
+	{ button(nested, ui = &ui) }
+	if !testing.expect(t, frame_end(&ui)) { return }
+	input_push(&state.interaction, {kind = .Pointer_Up, position = center + [2]f32{200, 4}})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = center})
+	if !testing.expect(t, frame_begin(&ui)) { return }
+	testing.expect(t, pointer_drag_delta(nested, &ui) == [2]f32{191, 4})
+	testing.expect(t, !pointer_clicked(nested, ui = &ui))
+	if !testing.expect(t, frame_end(&ui)) { return }
 
 	// Key releases are not routed, so they must not consume queue slots.
 	for _ in 0 ..< INPUT_EVENT_COUNT_MAX {

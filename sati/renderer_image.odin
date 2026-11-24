@@ -225,11 +225,11 @@ gpu_forget_image :: proc(renderer: ^Renderer, handle: Image_Handle) {
 	entry^ = {}
 }
 
-gpu_store_image :: proc(renderer: ^Renderer, handle: Image_Handle, image: Image_Pixels) -> bool {
+gpu_store_image :: proc(renderer: ^Renderer, handle: Image_Handle, image: Image_Pixels, mipmaps: bool) -> bool {
 	entry := gpu_image_slot(renderer, handle)
 	if entry == nil || !gpu_available(renderer) { return false }
 	width, height := u32(image.width), u32(image.height)
-	level_count := gpu_mip_level_count(width, height)
+	level_count := mipmaps ? gpu_mip_level_count(width, height) : u32(1)
 	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
 		type = .D2, format = IMAGE_TEXTURE_FORMAT, usage = {.SAMPLER},
 		width = width, height = height, layer_count_or_depth = 1,

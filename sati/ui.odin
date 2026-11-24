@@ -23,6 +23,13 @@ Text_Config :: struct {
 
 Element_Border :: CLAY.BorderElementConfig
 
+// Register an element declared in the current scope for focus and pointer routing.
+focusable :: proc(id: CLAY.ElementId, ui: ^Context = nil) {
+	state := get_state(ui)
+	assert(state.in_frame)
+	focus_register(&state.interaction, {id.id}, state.layout.ui_clip_current_index)
+}
+
 Box_Config :: struct {
 	using sizing:     Sizing,
 	padding:          Padding,
