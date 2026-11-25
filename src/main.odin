@@ -15,7 +15,6 @@ main :: proc() {
 	_, font_error := sati.load_font({path = FONT_PATH})
 	if font_error != .None {return}
 
-	viewer := Wallpaper_Viewer{zoom = 1.5, focus = {0.5, 0.5}}
 	running := true
 	for running {
 		event: SDL.Event
@@ -26,7 +25,7 @@ main :: proc() {
 		if !running {break}
 
 		if !sati.frame_begin() {break}
-		render_frame(&viewer)
+		render_frame()
 		if !sati.frame_end() {break}
 
 		free_all(context.temp_allocator)

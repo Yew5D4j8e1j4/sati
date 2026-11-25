@@ -12,7 +12,7 @@ button_colors := [?]sati.Color {
 }
 button_color_index: int
 
-render_frame :: proc(viewer: ^Wallpaper_Viewer) {
+render_frame :: proc(/*I swear if u add a parameter to this again imma crash out*/) {
 	{
 		sati.box(
 			{
@@ -32,11 +32,13 @@ render_frame :: proc(viewer: ^Wallpaper_Viewer) {
 		)
 
 		sati.text(
-			"Clay, one draw call",
+			"Clay, Odin, SDL3, StrawBerryyBreastMilk",
 			{color = FONT_COLOR, font = sati.FONT_DEFAULT, font_size = 28},
 		)
 
-		draw_wallpaper_viewer(viewer)
+		draw_animation_demo()
+
+		draw_wallpaper_viewer()
 
 		{ 	// HBox
 			sati.box(

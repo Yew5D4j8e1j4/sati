@@ -30,6 +30,7 @@ State :: struct {
 	delta_seconds:       f32,
 	last_frame_ticks_ns: u64,
 	interaction:         Interaction,
+	anims:               Anim_Table,
 	renderer:            Renderer,
 	images:              Images,
 }
@@ -389,6 +390,7 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 	free_all(mem.arena_allocator(&state.scratch))
 	state.layout.layout_failed = false
 	state.delta_seconds = delta_seconds
+	anim_begin_frame(&state.anims, delta_seconds)
 	state.in_frame = true
 	if state.fonts.measure_cache_dirty {
 		CLAY.ResetMeasureTextCache()

@@ -15,8 +15,9 @@ Wallpaper_Viewer :: struct {
 	zoom:    f32,
 	focus:   [2]f32,
 }
+view := Wallpaper_Viewer{zoom = 1.5, focus = {0.5, 0.5}}
 
-draw_wallpaper_viewer :: proc(view: ^Wallpaper_Viewer) {
+draw_wallpaper_viewer :: proc() {
 	sati.box({layout_direction = .TopToBottom, child_gap = 8})
 	{
 		sati.box({layout_direction = .LeftToRight, child_gap = 6})
