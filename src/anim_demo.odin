@@ -196,16 +196,16 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 
 	on_target: f32 = 0
 	if anim_demo.switch_on {on_target = 1}
-	on := sati.animate(track, on_target, sati.spring(0.3, bounce = 0.15))
+	on := sati.animate(track, on_target, sati.spring(0.2, bounce = 0.15))
 
 	// The knob squashes wider while pressed. Same id as above: call sites keep them apart.
 	knob_target: f32 = 24
-	if sati.pointer_held(track) {knob_target = 30}
+	if sati.pointer_held(track) {knob_target = 32}
 	knob := sati.animate(track, knob_target, sati.spring(0.18))
 
 	{
 		sati.box({
-				width = sati.fixed(56),
+				width  = sati.fixed(56),
 				height = sati.fixed(30),
 				padding = sati.all(3),
 				child_alignment = {y = .Center},
@@ -218,11 +218,11 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 		{sati.box({width = sati.fixed(clamp(on, 0, 1) * (50 - knob)), height = sati.fixed(24)})}
 		{
 			sati.box({
-				width = sati.fixed(knob),
-				height = sati.fixed(24),
-				corner_radius = sati.all(12),
+				width 			 = sati.fixed(knob),
+				height 			 = sati.fixed(24),
+				corner_radius 	 = sati.all(12),
 				background_color = {255, 255, 255, 255},
-				shadows = sati.shadows({color = {0, 0, 0, 110}, offset = {0, 2}, blur = 6}),
+				shadows 		 = sati.shadows({color = {0, 0, 0, 110}, offset = {0, 2}, blur = 6}),
 			})
 		}
 	}
