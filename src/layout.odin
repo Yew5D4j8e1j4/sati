@@ -18,7 +18,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 			{
 				width = sati.grow(),
 				height = sati.grow(),
-				padding = sati.padding_all(24),
+				padding = sati.all(24),
 				child_gap = 20,
 				layout_direction = .TopToBottom,
 				gradient = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
@@ -54,7 +54,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 						borders = sati.borders(
 							{
 								inset = -3,
-								width = sati.border_width_all(2),
+								width = sati.all(2),
 								color = {255, 230, 255, 255},
 							},
 						),
@@ -70,7 +70,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 					id = sati.id("circle"),
 					config = {
 						sizing = {width = sati.fixed(88), height = sati.fixed(88)},
-						corner_radius = sati.corner_radius_all(44),
+						corner_radius = sati.all(44),
 						gradient = sati.gradient_linear(
 							{255, 230, 255, 255},
 							{104, 40, 148, 255},
@@ -84,16 +84,16 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 					{
 						sizing = {width = sati.fixed(88), height = sati.fixed(88)},
 						background_color = {48, 46, 84, 255},
-						corner_radius = {topLeft = 44, bottomRight = 44},
+						corner_radius = sati.Corner_Radius{topLeft = 44, bottomRight = 44},
 						borders = sati.borders(
 							{
 								inset = 0,
-								width = sati.border_width_all(1),
+								width = sati.all(1),
 								color = {255, 230, 255, 255},
 							},
 							{
 								inset = 8,
-								width = sati.border_width_all(2),
+								width = sati.all(2),
 								color = {168, 166, 200, 255},
 							},
 						),
@@ -105,7 +105,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 				sati.box(
 					{
 						image = graves,
-						corner_radius = sati.corner_radius_all(12),
+						corner_radius = sati.all(12),
 						sizing = sati.image_sizing(graves, 120, 160),
 					},
 				)
@@ -114,7 +114,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 				sati.box(
 					{
 						image = graves,
-						corner_radius = sati.corner_radius_all(6),
+						corner_radius = sati.all(6),
 						sizing = sati.image_sizing(graves, 260.0, 260.0),
 					},
 				)
@@ -123,7 +123,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 				sati.box(
 					{
 						image = magik,
-						corner_radius = sati.corner_radius_all(12),
+						corner_radius = sati.all(12),
 						sizing = sati.image_sizing(magik, 120, 160),
 					},
 				)
@@ -134,13 +134,13 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 			sati.box(
 				{
 					width = sati.fixed(340),
-					padding = sati.padding_all(14),
+					padding = sati.all(14),
 					background_color = {48, 46, 84, 255},
-					corner_radius = sati.corner_radius_all(12),
+					corner_radius = sati.all(12),
 					borders = sati.borders(
 						{
 							inset = 0,
-							width = sati.border_width_all(1),
+							width = sati.all(1),
 							color = {255, 230, 255, 255},
 						},
 					),

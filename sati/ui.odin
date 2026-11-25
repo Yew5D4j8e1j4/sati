@@ -21,7 +21,10 @@ Text_Config :: struct {
 	user_data:      rawptr,
 }
 
-Element_Border :: CLAY.BorderElementConfig
+Element_Border :: struct {
+	color: Color,
+	width: Edge_Value(Clay_Border_Width),
+}
 
 // Register an element declared in the current scope for focus and pointer routing.
 focusable :: proc(id: CLAY.ElementId, ui: ^Context = nil) {
@@ -32,13 +35,13 @@ focusable :: proc(id: CLAY.ElementId, ui: ^Context = nil) {
 
 Box_Config :: struct {
 	using sizing:     Sizing,
-	padding:          Padding,
+	padding:          Edge_Value(Padding),
 	child_gap:        u16,
 	child_alignment:  CLAY.ChildAlignment,
 	layout_direction: CLAY.LayoutDirection,
 	background_color: Color,
 	overlay_color:    Color,
-	corner_radius:    Corner_Radius,
+	corner_radius:    Edge_Value(Corner_Radius),
 	aspect_ratio:     CLAY.AspectRatioElementConfig,
 	image:            Image_Handle,
 	floating:         CLAY.FloatingElementConfig,
@@ -59,20 +62,20 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 	return {
 		layout = {
 			sizing = config.sizing,
-			padding = config.padding,
+			padding = resolve_edges(config.padding),
 			childGap = config.child_gap,
 			childAlignment = config.child_alignment,
 			layoutDirection = config.layout_direction,
 		},
 		backgroundColor = config.background_color,
 		overlayColor = config.overlay_color,
-		cornerRadius = config.corner_radius,
+		cornerRadius = resolve_edges(config.corner_radius),
 		aspectRatio = config.aspect_ratio,
 		image = {imageData = image_to_rawptr(config.image)},
 		floating = config.floating,
 		custom = config.custom,
 		clip = config.clip,
-		border = config.border,
+		border = {color = config.border.color, width = resolve_edges(config.border.width)},
 		userData = config.user_data,
 	}
 }
@@ -303,7 +306,7 @@ border_width_all :: proc(width: f32) -> Border_Width {
 
 Border :: struct {
 	inset: f32,
-	width: Border_Width,
+	width: Edge_Value(Border_Width),
 	color: CLAY.Color,
 }
 

@@ -14,7 +14,7 @@ Button_Config :: struct {
 button_config_default: Button_Config = {
 	sizing = {width = CLAY.SizingFixed(160), height = CLAY.SizingFixed(44)},
 	child_alignment = {x = .Center, y = .Center},
-	corner_radius = corner_radius_all(8),
+	corner_radius = all(8),
 	color = {48, 46, 84, 255},
 	color_hovered = {80, 176, 128, 255},
 	color_pressed = {104, 40, 148, 255},

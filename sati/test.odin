@@ -14,6 +14,26 @@ test_element_center :: proc(state: ^State, element_id: u32) -> [2]f32 {
 }
 
 @(test)
+uniform_edges :: proc(t: ^testing.T) {
+	element := clay_element({
+		padding = all(12),
+		corner_radius = all(4.5),
+		border = {width = all(2)},
+	})
+	testing.expect(t, element.layout.padding == Padding{12, 12, 12, 12})
+	testing.expect(t, element.cornerRadius == Corner_Radius{4.5, 4.5, 4.5, 4.5})
+	testing.expect(t, element.border.width == Clay_Border_Width{2, 2, 2, 2, 2})
+
+	rings := borders(
+		{width = all(1.5)},
+		{width = Border_Width{left = 2, bottom = 3}},
+	)
+	testing.expect(t, resolve_edges(rings.items[0].width) == Border_Width{1.5, 1.5, 1.5, 1.5})
+	testing.expect(t, resolve_edges(rings.items[1].width) == Border_Width{left = 2, bottom = 3})
+	testing.expect(t, all(Padding, 12) == element.layout.padding)
+}
+
+@(test)
 animation_delay_and_idle :: proc(t: ^testing.T) {
 	table: Anim_Table
 	key := Anim_Key{id = 1, count = 1}
@@ -134,7 +154,7 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	if !testing.expect(t, frame_begin(&ui)) { return }
 	{
 		box({width = fixed(180), height = fixed(80), clip = {horizontal = true, vertical = true},
-		     corner_radius = corner_radius_all(16)}, id("outer"), &ui)
+		     corner_radius = all(16)}, id("outer"), &ui)
 		{
 			box({width = grow(), height = grow()}, ui = &ui)
 			{

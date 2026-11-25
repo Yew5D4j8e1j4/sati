@@ -1,6 +1,7 @@
 package sati
 
 import CLAY "../clay"
+import "base:intrinsics"
 
 Padding :: CLAY.Padding
 Corner_Radius :: CLAY.CornerRadius
@@ -9,6 +10,54 @@ Clay_Border_Width :: CLAY.BorderWidth
 padding_all :: CLAY.PaddingAll
 corner_radius_all :: CLAY.CornerRadiusAll
 clay_border_width_all :: CLAY.BorderAll
+
+Uniform_Value :: distinct f64
+Edge_Value :: union($T: typeid) {T, Uniform_Value}
+
+// Use all(value) in an edge field, or all(Type, value) for a concrete value.
+all :: proc{all_uniform, all_u16, all_f32}
+
+@(private)
+all_uniform :: proc "contextless" (value: $N) -> Uniform_Value
+	where intrinsics.type_is_integer(N) || intrinsics.type_is_float(N) {
+	return Uniform_Value(value)
+}
+
+@(private)
+all_u16 :: proc($T: typeid, value: u16) -> T where T == Padding || T == Clay_Border_Width {
+	when T == Padding {
+		return padding_all(value)
+	} else {
+		return clay_border_width_all(value)
+	}
+}
+
+@(private)
+all_f32 :: proc($T: typeid, value: f32) -> T where T == Corner_Radius || T == Border_Width {
+	when T == Corner_Radius {
+		return corner_radius_all(value)
+	} else {
+		return border_width_all(value)
+	}
+}
+
+@(private)
+resolve_edges :: proc(edges: Edge_Value($T)) -> T {
+	switch value in edges {
+	case T:
+		return value
+	case Uniform_Value:
+		when T == Padding || T == Clay_Border_Width {
+			if !(0 <= value && value <= 65535) || Uniform_Value(u16(value)) != value {
+				panic("Sati: uniform padding and Clay border widths must be whole numbers in 0..65535")
+			}
+			return all(T, u16(value))
+		} else {
+			return all(T, f32(value))
+		}
+	}
+	return {}
+}
 
 Sizing_Axis :: CLAY.SizingAxis
 Sizing :: CLAY.Sizing

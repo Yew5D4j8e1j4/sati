@@ -247,7 +247,7 @@ ui_paint_box :: proc(build: ^Paint_Build, command: CLAY.RenderCommand) -> bool {
     }
     for border_index in 0 ..< style.borders.count {
         ring := style.borders.items[border_index]
-        width := ring.width
+        width := resolve_edges(ring.width)
         if !paint_append(build, ui_paint_command(box, radius,
             Paint_Border{
                 inset = ring.inset,

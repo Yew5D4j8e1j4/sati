@@ -41,12 +41,12 @@ draw_animation_demo :: proc() {
 
 	sati.box({
 		width = sati.fixed(560),
-		padding = sati.padding_all(20),
+		padding = sati.all(20),
 		child_gap = 18,
 		layout_direction = .TopToBottom,
-		corner_radius = sati.corner_radius_all(16),
+		corner_radius = sati.all(16),
 		gradient = sati.gradient_linear({36, 32, 70, 255}, {20, 22, 44, 255}, 90),
-		borders = sati.borders({width = sati.border_width_all(1), color = {255, 255, 255, 40}}),
+		borders = sati.borders({width = sati.all(1), color = {255, 255, 255, 40}}),
 		shadows = sati.shadows({color = {0, 0, 0, 150}, offset = {0, 10}, blur = 28}),
 	})
 
@@ -65,7 +65,7 @@ draw_demo_tabs :: proc(accent: sati.Color) {
 			config := sati.button_config_default
 			config.width = sati.fixed(TAB_WIDTH)
 			config.height = sati.fixed(36)
-			config.corner_radius = sati.corner_radius_all(8)
+			config.corner_radius = sati.all(8)
 			config.color = {255, 255, 255, 0}
 			config.color_hovered = {255, 255, 255, 22}
 			config.color_pressed = {255, 255, 255, 40}
@@ -97,7 +97,7 @@ draw_demo_tabs :: proc(accent: sati.Color) {
 			sati.box({
 				width = sati.fixed(TAB_WIDTH),
 				height = sati.fixed(3),
-				corner_radius = sati.corner_radius_all(2),
+				corner_radius = sati.all(2),
 				gradient = sati.gradient_linear(accent, mix(accent, {255, 255, 255, 255}, 0.45), 0),
 			})
 		}
@@ -138,17 +138,17 @@ draw_demo_cards :: proc(accent: sati.Color) {
 			sati.box({
 				width = sati.grow(),
 				height = sati.grow(),
-				padding = sati.padding_all(14),
+				padding = sati.all(14),
 				child_gap = 8,
 				layout_direction = .TopToBottom,
-				corner_radius = sati.corner_radius_all(14),
+				corner_radius = sati.all(14),
 				gradient = sati.gradient_linear(
 					with_alpha(mix({44, 40, 84, 255}, accent, 0.25 + 0.55 * lift), appear),
 					with_alpha({26, 26, 52, 255}, appear),
 					135 + 50 * lift,
 				),
 				borders = sati.borders({
-					width = sati.border_width_all(1),
+					width = sati.all(1),
 					color = {255, 255, 255, (30 + 110 * lift) * appear},
 				}),
 				shadows = sati.shadows(
@@ -165,7 +165,7 @@ draw_demo_cards :: proc(accent: sati.Color) {
 				sati.box({
 					width = sati.fixed(10),
 					height = sati.fixed(10),
-					corner_radius = sati.corner_radius_all(5),
+					corner_radius = sati.all(5),
 					background_color = with_alpha(mix(accent, {255, 255, 255, 255}, 0.3 * lift), appear),
 				})
 			}
@@ -207,12 +207,12 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 		sati.box({
 				width = sati.fixed(56),
 				height = sati.fixed(30),
-				padding = sati.padding_all(3),
+				padding = sati.all(3),
 				child_alignment = {y = .Center},
 				layout_direction = .LeftToRight,
-				corner_radius = sati.corner_radius_all(15),
+				corner_radius = sati.all(15),
 				background_color = mix(SWITCH_OFF, accent, on),
-				borders = sati.borders({width = sati.border_width_all(1), color = {255, 255, 255, 40}}),
+				borders = sati.borders({width = sati.all(1), color = {255, 255, 255, 40}}),
 			}, track)
 
 		{sati.box({width = sati.fixed(clamp(on, 0, 1) * (50 - knob)), height = sati.fixed(24)})}
@@ -220,7 +220,7 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 			sati.box({
 				width = sati.fixed(knob),
 				height = sati.fixed(24),
-				corner_radius = sati.corner_radius_all(12),
+				corner_radius = sati.all(12),
 				background_color = {255, 255, 255, 255},
 				shadows = sati.shadows({color = {0, 0, 0, 110}, offset = {0, 2}, blur = 6}),
 			})
@@ -239,14 +239,14 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 		sati.box({
 			width = sati.fixed(260),
 			height = sati.fixed(10),
-			corner_radius = sati.corner_radius_all(5),
+			corner_radius = sati.all(5),
 			background_color = {255, 255, 255, 26},
 		})
 		{
 			sati.box({
 				width = sati.fixed(max(260 * progress, 0)),
 				height = sati.fixed(10),
-				corner_radius = sati.corner_radius_all(5),
+				corner_radius = sati.all(5),
 				gradient = sati.gradient_linear(accent, mix(accent, {255, 255, 255, 255}, 0.5), 0),
 			})
 		}
