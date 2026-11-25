@@ -45,7 +45,6 @@ Box_Config :: struct {
 	custom:           CLAY.CustomElementConfig,
 	clip:             CLAY.ClipElementConfig,
 	border:           Element_Border,
-	transition:       CLAY.TransitionElementConfig,
 	user_data:        rawptr,
 	gradient:         Gradient,
 	borders:          Border_List,
@@ -74,7 +73,6 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 		custom = config.custom,
 		clip = config.clip,
 		border = config.border,
-		transition = config.transition,
 		userData = config.user_data,
 	}
 }

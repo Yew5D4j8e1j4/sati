@@ -8,7 +8,7 @@ Button_Config :: struct {
 	color_hovered: CLAY.Color,
 	color_pressed: CLAY.Color,
 	color_focused: CLAY.Color,
-	fade:          f32, // color halflife in seconds
+	motion:        Motion,
 }
 
 button_config_default: Button_Config = {
@@ -19,7 +19,7 @@ button_config_default: Button_Config = {
 	color_hovered = {80, 176, 128, 255},
 	color_pressed = {104, 40, 148, 255},
 	color_focused = {255, 196, 64, 255},
-	fade = 0.04,
+	motion = SNAPPY,
 }
 
 button :: proc {
@@ -55,7 +55,7 @@ button_with_content :: proc(
 	if keyboard_focused(id, ui) {target = config.color_focused}
 
 	style := config.box
-	style.background_color = animate(id, target, config.fade, ANIM_CHANNEL_BUTTON_FILL, ui)
+	style.background_color = animate(id, target, config.motion, ui = ui)
 
 	return box_open(style, id, ui)
 }

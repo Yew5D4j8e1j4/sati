@@ -1,31 +1,90 @@
 package sati
 
 import CLAY "../clay"
+import "core:hash"
 import "core:math"
 
-// Immediate-mode animation: you pass the value you WANT this frame, you get back the value
-// to DRAW this frame. State lives in a small table keyed by (element id, channel), advanced
-// once per frame by the real frame delta.
+// ONE animation primitive for the whole UI:
 //
-// Motion is a critically damped spring (no overshoot). Retargeting mid-flight keeps velocity,
-// so hover in/out spam never snaps or restarts. The only knob is `halflife`: seconds to cover
-// half the remaining distance. Fully settled after ~5 halflives.
+//     value := animate(id, target, motion)
+//
+// You say where the value should be this frame; you get back where to draw it this frame.
+// How it gets there is a `Motion` (a spring or a tween). Everything else is a field of it
+// or an optional argument. There are no per-widget or per-type animation functions.
+//
+//     animate(id, hovered ? f32(1) : 0)                        // default: smooth spring
+//     animate(id, color, spring(0.25))                         // spring, settles in ~0.25s
+//     animate(id, x, spring(0.4, bounce = 0.3))                // bouncy
+//     animate(id, w, tween(0.5, .In_Out_Cubic))                // exact duration + easing curve
+//     animate(id, f32(1), spring(0.5, delay = i * 0.06), from = f32(0))   // staggered enter
+//
+// Design notes (what it borrows, and from where):
+//  - Declarative target, state kept by the framework: Compose animate*AsState, Flutter implicit
+//    animations, React Spring. No start/stop calls, no handles.
+//  - Identity is the element id PLUS the call site (#caller_location), so one element can have
+//    any number of animated properties with no channel numbers. `salt` covers loops that
+//    animate several things from one call site with the same id.
+//  - `Motion` is Framer Motion / SwiftUI style: spring = duration + bounce (feel, not
+//    stiffness/damping/mass). Springs keep velocity when retargeted, tweens restart from the
+//    current value.
+//  - Springs use the exact closed-form solution (Daniel Holden, "Spring-It-On"): stable at any
+//    dt, frame-rate independent, no integration error.
+//  - Small fixed table, graceful degradation, nothing stored for dead elements (rxi's
+//    "A Simple UI Animation System").
 
-ANIM_CAPACITY          :: 512
-ANIM_PROBE_MAX         :: 16
-ANIM_EPSILON           :: 0.005
-ANIM_HALFLIFE_DEFAULT  :: 0.06
+ANIM_CAPACITY  :: 512
+ANIM_PROBE_MAX :: 16
+ANIM_EPSILON   :: 0.005
 
-// Channels < ANIM_CHANNEL_WIDGET_BASE are free for user code.
-ANIM_CHANNEL_WIDGET_BASE :: 0x100
-ANIM_CHANNEL_BUTTON_FILL :: ANIM_CHANNEL_WIDGET_BASE + 1
+Motion_Kind :: enum u8 {
+	Spring,
+	Tween,
+}
+
+Ease :: enum u8 {
+	Linear,
+	In_Quad,
+	Out_Quad,
+	In_Out_Quad,
+	In_Cubic,
+	Out_Cubic,
+	In_Out_Cubic,
+	Out_Expo,
+	Out_Back,
+}
+
+Motion :: struct {
+	kind:     Motion_Kind,
+	duration: f32, // seconds. Spring: roughly when it visually settles. Tween: exact. 0 = instant.
+	bounce:   f32, // spring only. 0 = no overshoot, > 0 oscillates (max ~0.95), < 0 sluggish
+	ease:     Ease, // tween only
+	delay:    f32, // seconds to wait after each retarget before moving
+}
+
+spring :: proc(duration: f32 = 0.3, bounce: f32 = 0, delay: f32 = 0) -> Motion {
+	return {kind = .Spring, duration = duration, bounce = bounce, delay = delay}
+}
+
+tween :: proc(duration: f32 = 0.3, ease: Ease = .Out_Cubic, delay: f32 = 0) -> Motion {
+	return {kind = .Tween, duration = duration, ease = ease, delay = delay}
+}
+
+INSTANT :: Motion{}
+SNAPPY  :: Motion{kind = .Spring, duration = 0.18}
+SMOOTH  :: Motion{kind = .Spring, duration = 0.3}
+SLOW    :: Motion{kind = .Spring, duration = 0.6}
+BOUNCY  :: Motion{kind = .Spring, duration = 0.5, bounce = 0.3}
 
 @(private)
 Anim_Slot :: struct {
-	key:      u32,
-	touched:  u32, // frame index of last use; 0 = never used
-	value:    [4]f32,
-	velocity: [4]f32,
+	key:        u32,
+	touched:    u32, // frame index of last use; 0 = never used
+	value:      [4]f32,
+	velocity:   [4]f32,
+	from:       [4]f32, // tween start
+	goal:       [4]f32,
+	elapsed:    f32, // tween progress in seconds
+	delay_left: f32,
 }
 
 @(private)
@@ -45,7 +104,7 @@ anim_begin_frame :: proc(table: ^Anim_Table, dt: f32) {
 }
 
 // A slot untouched for more than one frame is dead: its element left the tree.
-// When it comes back it starts at its target instead of replaying an old animation.
+// When it comes back it is fresh again, so enter animations replay.
 @(private)
 anim_slot_live :: proc(table: ^Anim_Table, slot: ^Anim_Slot) -> bool {
 	return slot.touched != 0 && table.frame - slot.touched <= 1
@@ -78,67 +137,172 @@ anim_slot_acquire :: proc(table: ^Anim_Table, key: u32) -> (slot: ^Anim_Slot, fr
 	return free, true
 }
 
-// Critically damped spring, exact solution: stable at any dt, frame-rate independent.
 @(private)
-anim_spring_step :: proc(x, v: ^f32, goal, halflife, dt: f32) {
-	y := (2 * math.LN2) / max(halflife, 1e-5)
-	j0 := x^ - goal
-	j1 := v^ + j0 * y
-	decay := math.exp(-y * dt)
-	x^ = decay * (j0 + j1 * dt) + goal
-	v^ = decay * (v^ - j1 * y * dt)
+ease_apply :: proc(ease: Ease, t: f32) -> f32 {
+	switch ease {
+	case .Linear:
+		return t
+	case .In_Quad:
+		return t * t
+	case .Out_Quad:
+		return t * (2 - t)
+	case .In_Out_Quad:
+		if t < 0.5 {return 2 * t * t}
+		u := -2 * t + 2
+		return 1 - u * u / 2
+	case .In_Cubic:
+		return t * t * t
+	case .Out_Cubic:
+		u := 1 - t
+		return 1 - u * u * u
+	case .In_Out_Cubic:
+		if t < 0.5 {return 4 * t * t * t}
+		u := -2 * t + 2
+		return 1 - u * u * u / 2
+	case .Out_Expo:
+		return t >= 1 ? 1 : 1 - math.pow(f32(2), -10 * t)
+	case .Out_Back:
+		c1: f32 = 1.70158
+		u := t - 1
+		return 1 + (c1 + 1) * u * u * u + c1 * u * u
+	}
+	return t
 }
 
-animate :: proc {
-	animate_vector,
-	animate_scalar,
+// Exact solution of a damped spring (unit mass) over dt, for all three regimes.
+// `d` is displacement from the goal, `v` its velocity.
+@(private)
+spring_advance :: proc(d, v: ^f32, omega, zeta, dt: f32) {
+	d0, v0 := d^, v^
+	alpha := zeta * omega
+	if abs(zeta - 1) < 1e-3 {
+		decay := math.exp(-omega * dt)
+		k := v0 + omega * d0
+		d^ = decay * (d0 + k * dt)
+		v^ = decay * (v0 - omega * k * dt)
+	} else if zeta < 1 {
+		damped := omega * math.sqrt(1 - zeta * zeta)
+		decay := math.exp(-alpha * dt)
+		c, s := math.cos(damped * dt), math.sin(damped * dt)
+		d^ = decay * (d0 * c + (v0 + alpha * d0) / damped * s)
+		v^ = decay * (v0 * c - (alpha * v0 + omega * omega * d0) / damped * s)
+	} else {
+		rate := omega * math.sqrt(zeta * zeta - 1)
+		decay := math.exp(-alpha * dt)
+		ch, sh := math.cosh(rate * dt), math.sinh(rate * dt)
+		d^ = decay * (d0 * ch + (v0 + alpha * d0) / rate * sh)
+		v^ = decay * (v0 * ch - (alpha * v0 + omega * omega * d0) / rate * sh)
+	}
 }
 
-// Works for f32 arrays up to 4 wide: colors, positions, sizes.
-animate_vector :: proc(
-	id: CLAY.ElementId,
-	target: [$N]f32,
-	halflife: f32 = ANIM_HALFLIFE_DEFAULT,
-	channel: u32 = 0,
-	ui: ^Context = nil,
-) -> [N]f32 where N <= 4 {
-	state := get_state(ui)
-	assert(state.in_frame)
-	assert(id.id != 0, "Sati: animate needs a real element id")
-	table := &state.anims
-	slot, fresh := anim_slot_acquire(table, id.id ~ (channel * 0x9E37_79B1))
-
-	if fresh {
-		for index in 0 ..< N {slot.value[index] = target[index]}
-	} else if slot.touched != table.frame {
-		// First call this frame steps; repeat calls for the same key just read.
+@(private)
+anim_step :: proc(table: ^Anim_Table, slot: ^Anim_Slot, motion: Motion, n: int) {
+	dt := table.dt
+	if motion.duration <= 0 {
+		for i in 0 ..< n {slot.value[i] = slot.goal[i]; slot.velocity[i] = 0}
+		return
+	}
+	if slot.delay_left > 0 {
+		slot.delay_left -= dt
+		table.active = true
+		return
+	}
+	switch motion.kind {
+	case .Tween:
+		slot.elapsed += dt
+		t := min(slot.elapsed / motion.duration, 1)
+		eased := ease_apply(motion.ease, t)
+		for i in 0 ..< n {
+			previous := slot.value[i]
+			slot.value[i] = slot.from[i] + (slot.goal[i] - slot.from[i]) * eased
+			// Keep a velocity estimate so a later switch to a spring carries momentum.
+			slot.velocity[i] = dt > 0 ? (slot.value[i] - previous) / dt : 0
+		}
+		if t >= 1 {
+			for i in 0 ..< n {slot.value[i] = slot.goal[i]; slot.velocity[i] = 0}
+		} else {
+			table.active = true
+		}
+	case .Spring:
+		bounce := clamp(motion.bounce, -0.9, 0.95)
+		zeta := bounce >= 0 ? 1 - bounce : 1 / (1 + bounce)
+		omega := 6 / motion.duration
 		moving := false
-		for index in 0 ..< N {
-			anim_spring_step(&slot.value[index], &slot.velocity[index], target[index], halflife, table.dt)
-			if abs(slot.value[index] - target[index]) < ANIM_EPSILON && abs(slot.velocity[index]) < ANIM_EPSILON {
-				slot.value[index] = target[index]
-				slot.velocity[index] = 0
+		for i in 0 ..< n {
+			d := slot.value[i] - slot.goal[i]
+			spring_advance(&d, &slot.velocity[i], omega, zeta, dt)
+			if abs(d) < ANIM_EPSILON && abs(slot.velocity[i]) < ANIM_EPSILON {
+				slot.value[i] = slot.goal[i]
+				slot.velocity[i] = 0
 			} else {
+				slot.value[i] = slot.goal[i] + d
 				moving = true
 			}
 		}
 		if moving {table.active = true}
 	}
-	slot.touched = table.frame
-
-	result: [N]f32
-	for index in 0 ..< N {result[index] = slot.value[index]}
-	return result
 }
 
-animate_scalar :: proc(
+animate :: proc(
 	id: CLAY.ElementId,
-	target: f32,
-	halflife: f32 = ANIM_HALFLIFE_DEFAULT,
-	channel: u32 = 0,
+	target: $T,
+	motion: Motion = SMOOTH,
+	from: Maybe(T) = nil,
+	salt: u32 = 0,
 	ui: ^Context = nil,
-) -> f32 {
-	return animate_vector(id, [1]f32{target}, halflife, channel, ui)[0]
+	loc := #caller_location,
+) -> T where T == f32 || T == [2]f32 || T == [3]f32 || T == [4]f32 {
+	state := get_state(ui)
+	assert(state.in_frame)
+	assert(id.id != 0, "Sati: animate needs a real element id")
+	table := &state.anims
+	N :: size_of(T) / size_of(f32)
+
+	site := hash.fnv32a(transmute([]u8)loc.file_path)
+	site = (site ~ u32(loc.line)) * 0x0100_0193
+	site = (site ~ u32(loc.column)) * 0x0100_0193
+	key := (id.id ~ site) * 0x0100_0193
+	key = (key ~ salt) * 0x0100_0193
+
+	goal_source := target
+	goal := ([^]f32)(&goal_source)
+	slot, fresh := anim_slot_acquire(table, key)
+
+	if fresh {
+		start := goal_source
+		if value, ok := from.?; ok {start = value}
+		start_source := start
+		start_values := ([^]f32)(&start_source)
+		for i in 0 ..< N {
+			slot.value[i] = start_values[i]
+			slot.from[i] = start_values[i]
+			slot.goal[i] = goal[i]
+		}
+		slot.delay_left = motion.delay
+	} else {
+		retargeted := false
+		for i in 0 ..< N {
+			if slot.goal[i] != goal[i] {retargeted = true}
+		}
+		if retargeted {
+			for i in 0 ..< N {
+				slot.from[i] = slot.value[i]
+				slot.goal[i] = goal[i]
+			}
+			slot.elapsed = 0
+			slot.delay_left = motion.delay
+		}
+		// First call this frame steps; repeat calls for the same key only read.
+		if slot.touched != table.frame {
+			anim_step(table, slot, motion, N)
+		}
+	}
+	slot.touched = table.frame
+
+	result: T
+	out := ([^]f32)(&result)
+	for i in 0 ..< N {out[i] = slot.value[i]}
+	return result
 }
 
 // True while any animation is still moving. Lets you sleep on events when the UI is idle.
