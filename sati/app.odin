@@ -372,10 +372,11 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 		return false
 	}
 	frame_ticks_ns := SDL.GetTicksNS()
-	delta_seconds := f32(0)
+	elapsed_seconds := f64(0)
 	if state.last_frame_ticks_ns != 0 && frame_ticks_ns >= state.last_frame_ticks_ns {
-		delta_seconds = min(f32(f64(frame_ticks_ns - state.last_frame_ticks_ns) / 1e9), FRAME_DELTA_MAX_SECONDS)
+		elapsed_seconds = f64(frame_ticks_ns - state.last_frame_ticks_ns) / 1e9
 	}
+	delta_seconds := f32(min(elapsed_seconds, FRAME_DELTA_MAX_SECONDS))
 	state.last_frame_ticks_ns = frame_ticks_ns
 	CLAY.SetPointerState(
 		state.interaction.input.pointer.position,
@@ -390,7 +391,7 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 	free_all(mem.arena_allocator(&state.scratch))
 	state.layout.layout_failed = false
 	state.delta_seconds = delta_seconds
-	anim_begin_frame(&state.anims, delta_seconds)
+	anim_begin_frame(&state.anims, elapsed_seconds)
 	state.in_frame = true
 	if state.fonts.measure_cache_dirty {
 		CLAY.ResetMeasureTextCache()

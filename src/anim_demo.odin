@@ -21,7 +21,6 @@ CARD_NOTES := [?]string {
 }
 
 SWITCH_OFF :: sati.Color{70, 68, 110, 255}
-SWITCH_ON :: sati.Color{80, 200, 150, 255}
 
 mix :: proc(a, b: sati.Color, t: f32) -> sati.Color {
 	return a + (b - a) * clamp(t, 0, 1)
@@ -216,7 +215,7 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 				borders = sati.borders({width = sati.border_width_all(1), color = {255, 255, 255, 40}}),
 			}, track)
 
-		{sati.box({width = sati.fixed(max(on * (50 - knob), 0)), height = sati.fixed(24)})}
+		{sati.box({width = sati.fixed(clamp(on, 0, 1) * (50 - knob)), height = sati.fixed(24)})}
 		{
 			sati.box({
 				width = sati.fixed(knob),

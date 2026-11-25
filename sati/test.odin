@@ -14,6 +14,119 @@ test_element_center :: proc(state: ^State, element_id: u32) -> [2]f32 {
 }
 
 @(test)
+animation_delay_and_idle :: proc(t: ^testing.T) {
+	table: Anim_Table
+	key := Anim_Key{id = 1, count = 1}
+	goal := [4]f32{8, 0, 0, 0}
+	motion := tween(0.5, .Linear, delay = 0.125)
+
+	anim_begin_frame(&table, 1)
+	testing.expect(t, anim_update(&table, key, goal, motion, {})[0] == 0)
+	testing.expect(t, table.active) // An entrance must schedule its next frame.
+
+	anim_begin_frame(&table, 0.25)
+	testing.expect(t, anim_update(&table, key, goal, motion, {})[0] == 2)
+	testing.expect(t, table.active)
+
+	anim_begin_frame(&table, 0.375)
+	testing.expect(t, anim_update(&table, key, goal, motion, {}) == goal)
+	testing.expect(t, !table.active)
+
+	anim_begin_frame(&table, 1)
+	testing.expect(t, anim_update(&table, key, goal, motion, {}) == goal)
+	testing.expect(t, !table.active)
+}
+
+@(test)
+animation_retarget_and_duplicate_sample :: proc(t: ^testing.T) {
+	table: Anim_Table
+	key := Anim_Key{id = 2, count = 1}
+	a := [4]f32{8, 0, 0, 0}
+	b := [4]f32{16, 0, 0, 0}
+	motion := tween(0.5, .Linear)
+
+	anim_begin_frame(&table, 1)
+	testing.expect(t, anim_update(&table, key, a, INSTANT, {}) == a)
+	testing.expect(t, !table.active)
+
+	anim_begin_frame(&table, 4) // Idle time before a new request doesn't age that request.
+	testing.expect(t, anim_update(&table, key, b, motion, {}) == a)
+	testing.expect(t, anim_update(&table, key, a, INSTANT, {}) == a)
+
+	anim_begin_frame(&table, 0.25)
+	testing.expect(t, anim_update(&table, key, a, motion, {})[0] == 12)
+
+	anim_begin_frame(&table, 0.25)
+	testing.expect(t, anim_update(&table, key, a, motion, {})[0] == 10)
+
+	anim_begin_frame(&table, 0.25)
+	testing.expect(t, anim_update(&table, key, a, motion, {}) == a)
+	testing.expect(t, !table.active)
+}
+
+@(test)
+animation_tracks_are_independent_and_reenter :: proc(t: ^testing.T) {
+	table: Anim_Table
+	key := Anim_Key{id = 3, count = 1}
+	other := key
+	other.salt = ANIM_CAPACITY // Same hash bucket, different track.
+	goal := [4]f32{8, 0, 0, 0}
+	motion := tween(0.5, .Linear)
+
+	anim_begin_frame(&table, 0)
+	testing.expect(t, anim_update(&table, key, goal, motion, {})[0] == 0)
+	testing.expect(t, anim_update(&table, other, goal, INSTANT, {}) == goal)
+
+	anim_begin_frame(&table, 0.25)
+	testing.expect(t, anim_update(&table, key, goal, motion, {})[0] == 4)
+	anim_begin_frame(&table, 0.25) // Neither track is declared this frame.
+	testing.expect(t, !table.active)
+	anim_begin_frame(&table, 0.25)
+	testing.expect(t, anim_update(&table, key, goal, motion, {})[0] == 0)
+}
+
+@(test)
+animation_probe_overflow_preserves_existing_tracks :: proc(t: ^testing.T) {
+	table := Anim_Table{overflowed = true} // Suppress the expected overflow warning.
+	key := Anim_Key{id = 4, count = 1}
+	goal := [4]f32{8, 0, 0, 0}
+	motion := tween(0.5, .Linear)
+
+	anim_begin_frame(&table, 0)
+	for i in 0 ..< ANIM_PROBE_MAX {
+		key.salt = u32(i * ANIM_CAPACITY)
+		testing.expect(t, anim_update(&table, key, goal, motion, {})[0] == 0)
+	}
+	key.salt = ANIM_PROBE_MAX * ANIM_CAPACITY
+	testing.expect(t, anim_update(&table, key, goal, motion, {}) == goal)
+	key.salt = 0
+	anim_begin_frame(&table, 0.25)
+	testing.expect(t, anim_update(&table, key, goal, motion, {})[0] == 4)
+}
+
+@(test)
+animation_springs_keep_velocity_and_stay_finite :: proc(t: ^testing.T) {
+	damping_ratios := [?]f64{0.7, 1, 2}
+	for damping in damping_ratios {
+		d, v: f32 = -10, 12
+		split_d, split_v := d, v
+		spring_advance(&d, &v, 20, damping, 0.125)
+		spring_advance(&split_d, &split_v, 20, damping, 0.0625)
+		spring_advance(&split_d, &split_v, 20, damping, 0.0625)
+		testing.expect(t, abs(d - split_d) < 0.0001 && abs(v - split_v) < 0.0001)
+	}
+	d, v: f32 = -1, 1
+	spring_advance(&d, &v, 6000, 10, 0.1)
+	testing.expect(t, abs(d) < 0.005 && abs(v) < 0.005)
+
+	slot := Anim_Slot{key = {count = 1}, value = {2, 0, 0, 0}, velocity = {12, 0, 0, 0}}
+	anim_retarget(&slot, {}, spring(0.5))
+	testing.expect(t, slot.velocity[0] == 12)
+	anim_step(&slot, 0.001)
+	testing.expect(t, slot.value[0] > 2) // It keeps moving briefly before turning around.
+}
+
+@(test)
 nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	ui: Context
 	if !testing.expect(t, init({headless = true}, &ui) == .None) { return }

@@ -1,6 +1,7 @@
 package sati
 
 import CLAY "../clay"
+import "base:runtime"
 import "core:hash"
 import "core:math"
 
@@ -55,8 +56,8 @@ Ease :: enum u8 {
 
 Motion :: struct {
 	kind:     Motion_Kind,
-	duration: f32, // seconds. Spring: roughly when it visually settles. Tween: exact. 0 = instant.
-	bounce:   f32, // spring only. 0 = no overshoot, > 0 oscillates (max ~0.95), < 0 sluggish
+	duration: f32, // seconds. Spring: approximate settling time. Tween: exact. 0 = snap after delay.
+	bounce:   f32, // spring only. 0 = critically damped, > 0 oscillates, < 0 overdamped
 	ease:     Ease, // tween only
 	delay:    f32, // seconds to wait after each retarget before moving
 }
@@ -76,28 +77,36 @@ SLOW    :: Motion{kind = .Spring, duration = 0.6}
 BOUNCY  :: Motion{kind = .Spring, duration = 0.5, bounce = 0.3}
 
 @(private)
+Anim_Key :: struct {
+	id, salt: u32,
+	site:     runtime.Source_Code_Location,
+	count:    int,
+}
+
+@(private)
 Anim_Slot :: struct {
-	key:        u32,
-	touched:    u32, // frame index of last use; 0 = never used
+	key:        Anim_Key,
+	touched:    u64, // frame index of last use; 0 = never used
 	value:      [4]f32,
 	velocity:   [4]f32,
 	from:       [4]f32, // tween start
 	goal:       [4]f32,
-	elapsed:    f32, // tween progress in seconds
-	delay_left: f32,
+	motion:     Motion,
+	elapsed:    f64, // seconds since retarget, including delay
+	running:    bool,
 }
 
 @(private)
 Anim_Table :: struct {
 	slots:      [ANIM_CAPACITY]Anim_Slot,
-	frame:      u32,
-	dt:         f32,
+	frame:      u64,
+	dt:         f64,
 	active:     bool, // something is still moving this frame
 	overflowed: bool,
 }
 
 @(private)
-anim_begin_frame :: proc(table: ^Anim_Table, dt: f32) {
+anim_begin_frame :: proc(table: ^Anim_Table, dt: f64) {
 	table.frame += 1
 	table.dt = dt
 	table.active = false
@@ -111,25 +120,30 @@ anim_slot_live :: proc(table: ^Anim_Table, slot: ^Anim_Slot) -> bool {
 }
 
 @(private)
-anim_slot_acquire :: proc(table: ^Anim_Table, key: u32) -> (slot: ^Anim_Slot, fresh: bool) {
-	start := key % ANIM_CAPACITY
+anim_slot_acquire :: proc(table: ^Anim_Table, key: Anim_Key) -> (slot: ^Anim_Slot, fresh: bool) {
+	site := hash.fnv32a(transmute([]u8)key.site.file_path)
+	site = (site ~ u32(key.site.line)) * 0x0100_0193
+	site = (site ~ u32(key.site.column)) * 0x0100_0193
+	bucket := (key.id ~ site) * 0x0100_0193
+	start := ((bucket ~ key.salt) * 0x0100_0193) % ANIM_CAPACITY
 	free: ^Anim_Slot
 	for step in 0 ..< ANIM_PROBE_MAX {
 		candidate := &table.slots[(start + u32(step)) % ANIM_CAPACITY]
 		live := anim_slot_live(table, candidate)
 		if live && candidate.key == key {return candidate, false}
 		if !live && free == nil {free = candidate}
+		if candidate.touched == 0 {break}
 	}
 	if free == nil {
 		if !table.overflowed {
 			table.overflowed = true
 			log_warning(
 				"Sati: animation table is crowded",
-				"every slot in a probe window is live; an animation was evicted",
+				"every slot in a probe window is live; a new animation was skipped",
 				"raise ANIM_CAPACITY or ANIM_PROBE_MAX",
 			)
 		}
-		free = &table.slots[start]
+		return nil, false
 	}
 	free^ = {
 		key = key,
@@ -160,7 +174,8 @@ ease_apply :: proc(ease: Ease, t: f32) -> f32 {
 		u := -2 * t + 2
 		return 1 - u * u * u / 2
 	case .Out_Expo:
-		return t >= 1 ? 1 : 1 - math.pow(f32(2), -10 * t)
+		if t <= 0 || t >= 1 {return t}
+		return 1 - math.pow(f32(2), -10 * t)
 	case .Out_Back:
 		c1: f32 = 1.70158
 		u := t - 1
@@ -172,65 +187,92 @@ ease_apply :: proc(ease: Ease, t: f32) -> f32 {
 // Exact solution of a damped spring (unit mass) over dt, for all three regimes.
 // `d` is displacement from the goal, `v` its velocity.
 @(private)
-spring_advance :: proc(d, v: ^f32, omega, zeta, dt: f32) {
-	d0, v0 := d^, v^
+spring_advance :: proc(d, v: ^f32, omega, zeta, dt: f64) {
+	d0, v0 := f64(d^), f64(v^)
 	alpha := zeta * omega
 	if abs(zeta - 1) < 1e-3 {
 		decay := math.exp(-omega * dt)
 		k := v0 + omega * d0
-		d^ = decay * (d0 + k * dt)
-		v^ = decay * (v0 - omega * k * dt)
+		d^ = f32(decay * (d0 + k * dt))
+		v^ = f32(decay * (v0 - omega * k * dt))
 	} else if zeta < 1 {
 		damped := omega * math.sqrt(1 - zeta * zeta)
 		decay := math.exp(-alpha * dt)
 		c, s := math.cos(damped * dt), math.sin(damped * dt)
-		d^ = decay * (d0 * c + (v0 + alpha * d0) / damped * s)
-		v^ = decay * (v0 * c - (alpha * v0 + omega * omega * d0) / damped * s)
+		d^ = f32(decay * (d0 * c + (v0 + alpha * d0) / damped * s))
+		v^ = f32(decay * (v0 * c - (alpha * v0 + omega * omega * d0) / damped * s))
 	} else {
 		rate := omega * math.sqrt(zeta * zeta - 1)
-		decay := math.exp(-alpha * dt)
-		ch, sh := math.cosh(rate * dt), math.sinh(rate * dt)
-		d^ = decay * (d0 * ch + (v0 + alpha * d0) / rate * sh)
-		v^ = decay * (v0 * ch - (alpha * v0 + omega * omega * d0) / rate * sh)
+		fast := -alpha - rate
+		slow := omega * omega / fast
+		a := (v0 - fast * d0) / (slow - fast)
+		b := d0 - a
+		// Both exponents decay, avoiding exp(-alpha*dt) * cosh(rate*dt) = 0 * inf.
+		p := a * math.exp(slow * dt)
+		q := b * math.exp(fast * dt)
+		d^ = f32(p + q)
+		v^ = f32(slow * p + fast * q)
 	}
 }
 
 @(private)
-anim_step :: proc(table: ^Anim_Table, slot: ^Anim_Slot, motion: Motion, n: int) {
-	dt := table.dt
+anim_finish :: proc(slot: ^Anim_Slot) {
+	slot.value = slot.goal
+	slot.velocity = {}
+	slot.running = false
+}
+
+@(private)
+anim_retarget :: proc(slot: ^Anim_Slot, goal: [4]f32, motion: Motion) {
+	slot.from = slot.value
+	slot.goal = goal
+	slot.motion = motion
+	slot.elapsed = 0
+	slot.running = true
+	if motion.kind == .Tween {slot.velocity = {}}
+	if (slot.value == goal && slot.velocity == [4]f32{}) ||
+	   (motion.duration <= 0 && motion.delay <= 0) {
+		anim_finish(slot)
+	}
+}
+
+@(private)
+anim_step :: proc(slot: ^Anim_Slot, dt: f64) {
+	if !slot.running || dt <= 0 {return}
+	motion := slot.motion
+	delay := f64(max(motion.delay, 0))
+	before := max(slot.elapsed - delay, 0)
+	slot.elapsed += dt
+	if slot.elapsed < delay {return}
 	if motion.duration <= 0 {
-		for i in 0 ..< n {slot.value[i] = slot.goal[i]; slot.velocity[i] = 0}
+		anim_finish(slot)
 		return
 	}
-	if slot.delay_left > 0 {
-		slot.delay_left -= dt
-		table.active = true
-		return
-	}
+	elapsed := slot.elapsed - delay
+	moving_dt := elapsed - before
+	if moving_dt <= 0 {return}
+	n := slot.key.count
 	switch motion.kind {
 	case .Tween:
-		slot.elapsed += dt
-		t := min(slot.elapsed / motion.duration, 1)
-		eased := ease_apply(motion.ease, t)
+		if elapsed >= f64(motion.duration) {
+			anim_finish(slot)
+			return
+		}
+		eased := ease_apply(motion.ease, f32(elapsed / f64(motion.duration)))
 		for i in 0 ..< n {
 			previous := slot.value[i]
 			slot.value[i] = slot.from[i] + (slot.goal[i] - slot.from[i]) * eased
 			// Keep a velocity estimate so a later switch to a spring carries momentum.
-			slot.velocity[i] = dt > 0 ? (slot.value[i] - previous) / dt : 0
-		}
-		if t >= 1 {
-			for i in 0 ..< n {slot.value[i] = slot.goal[i]; slot.velocity[i] = 0}
-		} else {
-			table.active = true
+			slot.velocity[i] = f32(f64(slot.value[i] - previous) / moving_dt)
 		}
 	case .Spring:
-		bounce := clamp(motion.bounce, -0.9, 0.95)
+		bounce := clamp(f64(motion.bounce), -0.9, 0.95)
 		zeta := bounce >= 0 ? 1 - bounce : 1 / (1 + bounce)
-		omega := 6 / motion.duration
+		omega := 6 / f64(motion.duration)
 		moving := false
 		for i in 0 ..< n {
 			d := slot.value[i] - slot.goal[i]
-			spring_advance(&d, &slot.velocity[i], omega, zeta, dt)
+			spring_advance(&d, &slot.velocity[i], omega, zeta, moving_dt)
 			if abs(d) < ANIM_EPSILON && abs(slot.velocity[i]) < ANIM_EPSILON {
 				slot.value[i] = slot.goal[i]
 				slot.velocity[i] = 0
@@ -239,10 +281,44 @@ anim_step :: proc(table: ^Anim_Table, slot: ^Anim_Slot, motion: Motion, n: int) 
 				moving = true
 			}
 		}
-		if moving {table.active = true}
+		slot.running = moving
 	}
 }
 
+@(private)
+anim_update :: proc(
+	table: ^Anim_Table, key: Anim_Key, goal: [4]f32, motion: Motion, initial: [4]f32,
+) -> [4]f32 {
+	slot, fresh := anim_slot_acquire(table, key)
+	if slot == nil {return goal}
+	if fresh {
+		slot.value = initial
+		anim_retarget(slot, goal, motion)
+	} else if slot.touched != table.frame {
+		// The elapsed interval belongs to the previous target. A new request starts now.
+		anim_step(slot, table.dt)
+		if slot.goal != goal || slot.motion != motion {
+			anim_retarget(slot, goal, motion)
+		}
+	}
+	slot.touched = table.frame
+	if slot.running {table.active = true}
+	return slot.value
+}
+
+@(private)
+anim_components :: proc(value: $T) -> [4]f32 {
+	result: [4]f32
+	when T == f32 {
+		result[0] = value
+	} else {
+		for v, i in value {result[i] = v}
+	}
+	return result
+}
+
+// The first call per track per frame supplies the target and motion; later calls only sample it.
+// A changed target or motion starts from the current value. `from` only applies on first use.
 animate :: proc(
 	id: CLAY.ElementId,
 	target: $T,
@@ -255,57 +331,21 @@ animate :: proc(
 	state := get_state(ui)
 	assert(state.in_frame)
 	assert(id.id != 0, "Sati: animate needs a real element id")
-	table := &state.anims
 	N :: size_of(T) / size_of(f32)
-
-	site := hash.fnv32a(transmute([]u8)loc.file_path)
-	site = (site ~ u32(loc.line)) * 0x0100_0193
-	site = (site ~ u32(loc.column)) * 0x0100_0193
-	key := (id.id ~ site) * 0x0100_0193
-	key = (key ~ salt) * 0x0100_0193
-
-	goal_source := target
-	goal := ([^]f32)(&goal_source)
-	slot, fresh := anim_slot_acquire(table, key)
-
-	if fresh {
-		start := goal_source
-		if value, ok := from.?; ok {start = value}
-		start_source := start
-		start_values := ([^]f32)(&start_source)
-		for i in 0 ..< N {
-			slot.value[i] = start_values[i]
-			slot.from[i] = start_values[i]
-			slot.goal[i] = goal[i]
-		}
-		slot.delay_left = motion.delay
+	start := target
+	if value, ok := from.?; ok {start = value}
+	key := Anim_Key{id = id.id, salt = salt, site = loc, count = N}
+	values := anim_update(&state.anims, key, anim_components(target), motion, anim_components(start))
+	when T == f32 {
+		return values[0]
 	} else {
-		retargeted := false
-		for i in 0 ..< N {
-			if slot.goal[i] != goal[i] {retargeted = true}
-		}
-		if retargeted {
-			for i in 0 ..< N {
-				slot.from[i] = slot.value[i]
-				slot.goal[i] = goal[i]
-			}
-			slot.elapsed = 0
-			slot.delay_left = motion.delay
-		}
-		// First call this frame steps; repeat calls for the same key only read.
-		if slot.touched != table.frame {
-			anim_step(table, slot, motion, N)
-		}
+		result: T
+		for i in 0 ..< N {result[i] = values[i]}
+		return result
 	}
-	slot.touched = table.frame
-
-	result: T
-	out := ([^]f32)(&result)
-	for i in 0 ..< N {out[i] = slot.value[i]}
-	return result
 }
 
-// True while any animation is still moving. Lets you sleep on events when the UI is idle.
+// True if a track sampled this frame is moving or waiting for its delay.
 animating :: proc(ui: ^Context = nil) -> bool {
 	return get_state(ui).anims.active
 }
