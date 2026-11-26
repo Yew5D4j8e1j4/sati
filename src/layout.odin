@@ -54,7 +54,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 						border = sati.borders(
 							{
 								inset = -3,
-								width = sati.all(2),
+								width = 2,
 								color = {255, 230, 255, 255},
 							},
 						),
@@ -88,12 +88,12 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 						border = sati.borders(
 							{
 								inset = 0,
-								width = sati.all(1),
+								width = 1,
 								color = {255, 230, 255, 255},
 							},
 							{
 								inset = 8,
-								width = sati.all(2),
+								width = 2,
 								color = {168, 166, 200, 255},
 							},
 						),
@@ -140,7 +140,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 					border = sati.borders(
 						{
 							inset = 0,
-							width = sati.all(1),
+							width = 1,
 							color = {255, 230, 255, 255},
 						},
 					),

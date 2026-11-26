@@ -79,10 +79,28 @@ decoration_shorthand_preserves_layers :: proc(t: ^testing.T) {
 }
 
 @(test)
+scalar_border_widths :: proc(t: ^testing.T) {
+	pixels: int = 2
+	fraction: f32 = 1.5
+	layers := borders(
+		{width = 3},
+		{width = pixels},
+		{width = fraction},
+		{width = {left = 1, top = 2, right = 3, bottom = 4}},
+		{width = all(5)},
+	)
+	testing.expect(t, resolve_edges(layers.items[0].width) == all(Border_Width, 3))
+	testing.expect(t, resolve_edges(layers.items[1].width) == all(Border_Width, 2))
+	testing.expect(t, resolve_edges(layers.items[2].width) == all(Border_Width, 1.5))
+	testing.expect(t, resolve_edges(layers.items[3].width) == Border_Width{1, 2, 3, 4})
+	testing.expect(t, resolve_edges(layers.items[4].width) == all(Border_Width, 5))
+}
+
+@(test)
 uniform_edges :: proc(t: ^testing.T) {
 	element := clay_element({
-		padding = all(12),
-		corner_radius = all(4.5),
+		padding = 12,
+		corner_radius = 4.5,
 		border = {width = all(2)},
 	})
 	testing.expect(t, element.layout.padding == Padding{12, 12, 12, 12})

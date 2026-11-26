@@ -12,9 +12,9 @@ corner_radius_all :: CLAY.CornerRadiusAll
 clay_border_width_all :: CLAY.BorderAll
 
 Uniform_Value :: distinct f64
-Edge_Value :: union($T: typeid) {T, Uniform_Value}
+Edge_Value :: union($T: typeid) {T, int, f32, Uniform_Value}
 
-// Use all(value) in an edge field, or all(Type, value) for a concrete value.
+// Scalars in edge fields apply to every side. all() also remains available.
 all :: proc{all_uniform, all_u16, all_f32}
 
 @(private)
@@ -46,6 +46,10 @@ resolve_edges :: proc(edges: Edge_Value($T)) -> T {
 	switch value in edges {
 	case T:
 		return value
+	case int:
+		return resolve_edges(Edge_Value(T)(Uniform_Value(value)))
+	case f32:
+		return resolve_edges(Edge_Value(T)(Uniform_Value(value)))
 	case Uniform_Value:
 		when T == Padding || T == Clay_Border_Width {
 			if !(0 <= value && value <= 65535) || Uniform_Value(u16(value)) != value {

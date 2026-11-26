@@ -45,7 +45,7 @@ draw_animation_demo :: proc() {
 		layout_direction = .TopToBottom,
 		corner_radius = sati.all(16),
 		gradient = sati.gradient_linear({36, 32, 70, 255}, {20, 22, 44, 255}, 90),
-		border = {width = sati.all(1), color = {255, 255, 255, 40}},
+		border = {width = 1, color = {255, 255, 255, 40}},
 		shadow = {color = {0, 0, 0, 150}, offset = {0, 10}, blur = 28},
 	})
 
@@ -140,7 +140,7 @@ draw_demo_cards :: proc(accent: sati.Color) {
 					135 + 50 * lift,
 				),
 				border = {
-					width = sati.all(1),
+					width = 1,
 					color = {255, 255, 255, (30 + 110 * lift) * appear},
 				},
 				shadow = sati.shadows(
@@ -200,7 +200,7 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 				layout_direction = .LeftToRight,
 				corner_radius = sati.all(15),
 				background_color = mix(SWITCH_OFF, accent, on),
-				border = {width = sati.all(1), color = {255, 255, 255, 40}},
+				border = {width = 1, color = {255, 255, 255, 40}},
 			}, track)
 
 		{sati.box({width = sati.fixed(clamp(on, 0, 1) * (50 - knob)), height = sati.fixed(24)})}
