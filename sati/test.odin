@@ -101,6 +101,8 @@ numeric_layout_sizes :: proc(t: ^testing.T) {
 	testing.expect(t, same(numeric.layout.sizing, CLAY.Sizing{CLAY.SizingFixed(120), CLAY.SizingFixed(44.5)}))
 	testing.expect(t, same(clay_sizing({width = -1, height = -1.0}),
 		CLAY.Sizing{CLAY.SizingGrow(), CLAY.SizingGrow()}))
+	testing.expect(t, same(clay_sizing({width = -5, height = -0.5}),
+		CLAY.Sizing{CLAY.SizingGrow(), CLAY.SizingGrow()}))
 	testing.expect(t, same(clay_sizing({width = 0, height = 0.0}),
 		CLAY.Sizing{CLAY.SizingFixed(0), CLAY.SizingFixed(0)}))
 	testing.expect(t, same(clay_sizing({width = grow(20, 200), height = percent(0.5)}),
