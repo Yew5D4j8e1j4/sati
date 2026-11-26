@@ -197,14 +197,13 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 
 	border_layers := resolve_borders(config.border)
 	shadow_layers := resolve_shadows(config.shadow)
-	gradient, is_gradient := config.color.(Gradient)
+	_, is_gradient := config.color.(Gradient)
 	if is_gradient || border_layers.count > 0 || shadow_layers.count > 0 {
 		style := new(Box_Style, mem.arena_allocator(&state.scratch))
 		assert(style != nil, "Sati frame scratch exhausted")
 		style^ = {
 			magic    = BOX_STYLE_MAGIC,
-			fill     = element.backgroundColor,
-			gradient = gradient,
+			color    = config.color,
 			shadows  = shadow_layers,
 			borders  = border_layers,
 		}
@@ -263,7 +262,7 @@ clay_text_config :: proc(config: Text_Config) -> CLAY.TextElementConfig {
 	font_size := config.font_size
 	if font_size == 0 {font_size = 18}
 	return {
-		textColor = solid_color(color, "Sati: text color does not support gradients"),
+		textColor = box_solid_color(color),
 		fontId = u16(config.font),
 		fontSize = font_size,
 		letterSpacing = config.letter_spacing,
@@ -281,7 +280,18 @@ text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	CLAY.Text(value, clay_text_config(config))
+	clay := clay_text_config(config)
+	if _, gradient := config.color.(Gradient); gradient {
+		if state.text_paints == nil {
+			state.text_paints = make([]Text_Paint_Style, TEXT_PAINT_CAPACITY, mem.arena_allocator(&state.scratch))
+		}
+		assert(state.text_paint_count < len(state.text_paints), "Sati: gradient text capacity exceeded")
+		style := &state.text_paints[state.text_paint_count]
+		state.text_paint_count += 1
+		style^ = {magic = TEXT_PAINT_MAGIC, color = config.color, user_data = config.user_data}
+		clay.userData = style
+	}
+	CLAY.Text(value, clay)
 }
 
 SHADOW_COUNT_MAX :: 8
@@ -308,9 +318,6 @@ resolve_shadows :: proc(value: Shadows) -> Shadow_List {
 	case Shadow:
 		return shadows(layers)
 	case Shadow_List:
-		for i in 0 ..< layers.count {
-			_ = solid_color(layers.items[i].color, "Sati: shadow color does not support gradients")
-		}
 		return layers
 	}
 	return {}
@@ -320,7 +327,6 @@ shadows :: proc(items: ..Shadow) -> Shadow_List {
 	result: Shadow_List
 	result.count = min(len(items), SHADOW_COUNT_MAX)
 	for index in 0 ..< result.count {
-		_ = solid_color(items[index].color, "Sati: shadow color does not support gradients")
 		result.items[index] = items[index]
 	}
 	return result
@@ -423,9 +429,6 @@ resolve_borders :: proc(value: Borders) -> Border_List {
 	case Border:
 		return borders(layers)
 	case Border_List:
-		for i in 0 ..< layers.count {
-			_ = solid_color(layers.items[i].color, "Sati: border color does not support gradients")
-		}
 		return layers
 	}
 	return {}
@@ -435,7 +438,6 @@ borders :: proc(items: ..Border) -> Border_List {
 	result: Border_List
 	result.count = min(len(items), BORDER_COUNT_MAX)
 	for index in 0 ..< result.count {
-		_ = solid_color(items[index].color, "Sati: border color does not support gradients")
 		result.items[index] = items[index]
 	}
 	return result
@@ -460,8 +462,37 @@ BOX_STYLE_MAGIC :: 0x424f_5853
 
 Box_Style :: struct {
 	magic:    u32,
-	fill:     Solid_Color,
-	gradient: Gradient,
+	color:    Color,
 	shadows:  Shadow_List,
 	borders:  Border_List,
+}
+
+@(private)
+TEXT_PAINT_CAPACITY :: #config(SATI_TEXT_PAINT_CAPACITY, 512)
+
+@(private)
+TEXT_PAINT_MAGIC :: 0x5450_4149
+
+@(private)
+Text_Paint_Style :: struct {
+	magic: u32,
+	color: Color,
+	user_data: rawptr,
+	bounds: Bounds,
+	has_bounds: bool,
+	paint: Paint_Color,
+}
+
+// Only pointers inside this frame's typed table are interpreted as our metadata.
+@(private)
+ui_text_paint :: proc(state: ^State, data: rawptr) -> ^Text_Paint_Style {
+	if data == nil || state.text_paint_count == 0 {return nil}
+	start := uintptr(raw_data(state.text_paints))
+	address := uintptr(data)
+	if address < start {return nil}
+	offset := address - start
+	if offset >= uintptr(state.text_paint_count * size_of(Text_Paint_Style)) ||
+	   offset % size_of(Text_Paint_Style) != 0 {return nil}
+	style := &state.text_paints[int(offset / size_of(Text_Paint_Style))]
+	return style.magic == TEXT_PAINT_MAGIC ? style : nil
 }

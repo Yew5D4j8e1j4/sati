@@ -77,7 +77,8 @@ gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
 		source := placed.source
 		if !gpu_append_instance(renderer, {
 			bounds = device_pixel_rect(bounds, scale),
-			color0 = color_to_fcolor(data.color), clip = clip, kind = KIND_GLYPH,
+			color0 = color_to_fcolor(data.color.solid), clip = clip, kind = KIND_GLYPH,
+			gradient_index = data.color.gradient,
 			rounded_clip_index = command.rounded_clip_index,
 			texture_slot = u32(slot), overlay = command.overlay,
 			uv_rect = {

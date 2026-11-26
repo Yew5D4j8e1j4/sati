@@ -4,7 +4,8 @@
 // rectangle gets its coverage from a signed distance field; a glyph gets it
 // from the alpha of a coverage atlas; a photograph gets it from its own
 // texture, masked by the same field; a shadow gets it from a blurred distance
-// field; a gradient gets its colour from stops along one axis. All of them write
+// field; a ring subtracts the inner field from the outer one. Colour is separate:
+// every kind samples the same solid or shared gradient source. All of them write
 // premultiplied colour, so
 // the blend state is the same and the draw order in the buffer is the only
 // thing that decides what covers what.
@@ -26,7 +27,7 @@ layout(set = 2, binding = 0) uniform sampler2D textures[SAMPLER_SLOT_CAPACITY];
 layout(location = 0) in vec2 in_position;  // pixels, local to the rectangle
 layout(location = 1) in vec4 in_radii;
 layout(location = 2) in vec4 in_color0;
-layout(location = 3) in vec4 in_color1;
+layout(location = 3) flat in uint in_gradient;
 layout(location = 4) in vec4 in_border_width;
 layout(location = 5) in vec2 in_size;
 layout(location = 5, component = 2) in vec2 in_uv;
@@ -35,11 +36,9 @@ layout(location = 8) flat in uint in_texture_slot;
 layout(location = 9) flat in vec4 in_clip;  // left, top, right, bottom, local pixels
 layout(location = 10) flat in vec4 in_overlay;  // tint: add.rgb, scale
 layout(location = 11) flat in vec4 in_effect;   // shadow: sigma, shape width, shape height, inset
-layout(location = 12) flat in vec4 in_raw_uv;   // gradient direction or inset hole
+layout(location = 12) flat in vec4 in_raw_uv;   // inset shadow hole
 layout(location = 13) flat in uint in_rounded_clip;
 layout(location = 14) in vec2 in_screen_position;
-layout(location = 15) flat in vec4 in_color2;
-layout(location = 6) flat in vec4 in_color3;
 
 // Must match CLIP_CAPACITY, CLIP_DEPTH_MAX and GPU_Clip in Odin.
 const uint CLIP_CAPACITY = 128u;
@@ -59,10 +58,20 @@ const uint KIND_RECT = 0u;
 const uint KIND_GLYPH = 1u;
 const uint KIND_IMAGE = 2u;
 const uint KIND_SHADOW = 3u;
-const uint KIND_GRADIENT = 4u;
+const uint KIND_RING = 4u;
 
 // Must match GRADIENT_STOP_MAX in sati/ui.odin.
 const int GRADIENT_STOP_MAX = 4;
+
+// SDL places fragment storage buffers after the sampler bindings, in set 2.
+struct GradientPaint {
+    vec4 colors[4]; // premultiplied linear light
+    vec4 offsets;
+    vec4 axis;
+};
+layout(std430, set = 2, binding = 16) readonly buffer GradientTable {
+    GradientPaint paints[];
+} gradients;
 
 // The point is mirrored into one quadrant before this is called, so a single
 // lookup selects between four independent radii. This is the thing the
@@ -259,7 +268,7 @@ float shadow_coverage(vec2 centre_to_point, vec2 shape_size, vec4 radii, float s
 // its shape is centred on the quad. An inset shadow is the same shape used as a
 // hole: the element is shadowed wherever the hole is not, and only inside its
 // own rounded edge, or the shadow would spill past the corners.
-vec4 shadow_layer() {
+float shadow_mask() {
     float sigma = in_effect.x;
     vec2 shape_size = in_effect.yz;
     float alpha;
@@ -270,14 +279,14 @@ vec4 shadow_layer() {
         );
         vec2 half_size = in_size * 0.5;
         float inside = element_coverage(in_position - half_size, half_size, in_radii);
-        alpha = in_color0.a * (1.0 - hole) * inside;
+        alpha = (1.0 - hole) * inside;
     } else {
         float coverage = shadow_coverage(
             in_position - in_size * 0.5, shape_size, in_radii, sigma
         );
-        alpha = in_color0.a * coverage;
+        alpha = coverage;
     }
-    return vec4(in_color0.rgb * alpha, alpha);
+    return alpha;
 }
 
 // The scene target is R8G8B8A8_UNORM_SRGB, so the hardware encodes whatever this
@@ -327,62 +336,48 @@ vec4 image_layer(float coverage) {
     return vec4(texel.rgb * alpha, alpha);
 }
 
-vec4 gradient_stop_color(int index) {
-    if (index <= 0) return in_color0;
-    if (index == 1) return in_color1;
-    if (index == 2) return in_color2;
-    return in_color3;
-}
-
-// raw_uv holds the direction divided by the box's extent along it, so the dot
-// product runs -0.5..0.5 across the box and the half centres it. raw_uv.z is
-// the stop count, and effect holds the four offsets. Stops carry straight
-// alpha, and the mix happens in linear light like every other colour here.
-vec4 gradient_color(vec2 half_size) {
-    float t = clamp(dot(in_position - half_size, in_raw_uv.xy) + 0.5, 0.0, 1.0);
-    int count = clamp(int(in_raw_uv.z), 0, GRADIENT_STOP_MAX);
+vec4 gradient_color(uint index) {
+    GradientPaint paint = gradients.paints[index];
+    float t = clamp(dot(in_screen_position, paint.axis.xy) + paint.axis.z, 0.0, 1.0);
+    int count = clamp(int(paint.axis.w), 0, GRADIENT_STOP_MAX);
     if (count <= 0) return vec4(0.0);
 
-    if (t < in_effect.x) return in_color0;
-    for (int index = 1; index < count; index += 1) {
-        float end = in_effect[index];
+    if (t < paint.offsets.x) return paint.colors[0];
+    for (int stop = 1; stop < count; stop += 1) {
+        float end = paint.offsets[stop];
         // A strict comparison skips coincident stops, so the last one wins at t.
         if (t < end) {
-            float start = in_effect[index - 1];
-            return mix(gradient_stop_color(index - 1), gradient_stop_color(index),
+            float start = paint.offsets[stop - 1];
+            return mix(paint.colors[stop - 1], paint.colors[stop],
                        (t - start) / (end - start));
         }
     }
-    return gradient_stop_color(count - 1);
+    return paint.colors[count - 1];
 }
 
-// The gradient taken across the element, then dithered so the 8-bit target
-// cannot draw the interpolation as bands. `coverage` is the element's own shape,
-// which the caller has already measured.
-vec4 gradient_layer(vec2 half_size, float coverage) {
-    vec4 colour = gradient_color(half_size);
-    vec3 encoded = linear_to_encoded(colour.rgb)
-        + dither_threshold(in_position) * DITHER_STEP;
-    float alpha = colour.a * coverage;
-    return vec4(encoded_to_linear(clamp(encoded, 0.0, 1.0)) * alpha, alpha);
+// The paint source alone, independent of coverage: either the inline solid or a
+// gradient shared by every primitive that uses the same paint domain. Gradients
+// are dithered so the 8-bit target cannot draw the interpolation as bands.
+vec4 sample_paint() {
+    if (in_gradient == 0u) return vec4(in_color0.rgb * in_color0.a, in_color0.a);
+    vec4 colour = gradient_color(in_gradient);
+    if (colour.a <= 0.0) return vec4(0.0);
+    vec3 encoded = linear_to_encoded(colour.rgb / colour.a)
+        + dither_threshold(in_screen_position) * DITHER_STEP;
+    return vec4(encoded_to_linear(clamp(encoded, 0.0, 1.0)) * colour.a, colour.a);
 }
 
 // A bordered rectangle is two colours in one shape: the fill covers the inner
 // distance field, and the border covers the band between the inner and outer
 // edges. Both contributions are already weighted by their own coverage, so the
 // sum is the premultiplied colour and the sum of the weights is the alpha.
-vec4 border_layer(
+float border_mask(
     vec2 half_size, vec2 centre_to_point, float signed_distance, float outer_coverage
 ) {
     float border_width = pick_border_width(centre_to_point, half_size, in_border_width);
     float inner_coverage = clamp(0.5 - (signed_distance + border_width), 0.0, 1.0);
 
-    float fill_alpha = in_color0.a * inner_coverage;
-    float border_alpha = in_color1.a * (outer_coverage - inner_coverage);
-    return vec4(
-        in_color0.rgb * fill_alpha + in_color1.rgb * border_alpha,
-        fill_alpha + border_alpha
-    );
+    return max(outer_coverage - inner_coverage, 0.0);
 }
 
 void main() {
@@ -402,13 +397,12 @@ void main() {
     vec4 painted;
 
     if (in_kind == KIND_SHADOW) {
-        painted = shadow_layer();
+        painted = sample_paint() * shadow_mask();
     } else if (in_kind == KIND_GLYPH) {
         // The atlas stores coverage only, so colour is free: one glyph serves
         // every foreground colour, and no re-rasterisation is needed when it
         // changes. The page is whichever slot this instance names.
-        float alpha = in_color0.a * sample_image(in_texture_slot, in_uv).r;
-        painted = vec4(in_color0.rgb * alpha, alpha);
+        painted = sample_paint() * sample_image(in_texture_slot, in_uv).r;
     } else {
         vec2 half_size = in_size * 0.5;
         vec2 centre_to_point = in_position - half_size;
@@ -428,12 +422,12 @@ void main() {
 
         if (in_kind == KIND_IMAGE) {
             painted = image_layer(outer_coverage);
-        } else if (in_kind == KIND_GRADIENT) {
-            painted = gradient_layer(half_size, outer_coverage);
-        } else {
-            painted = border_layer(
+        } else if (in_kind == KIND_RING) {
+            painted = sample_paint() * border_mask(
                 half_size, centre_to_point, signed_distance, outer_coverage
             );
+        } else {
+            painted = sample_paint() * outer_coverage;
         }
     }
 

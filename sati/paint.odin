@@ -12,10 +12,19 @@ Clip_Rect :: struct {
     left, top, right, bottom: f32,
 }
 
-Paint_Gradient :: Gradient
+// Geometry and color are independent. Solids stay inline; gradients are shared by index.
+Paint_Color :: struct {
+    solid: Solid_Color,
+    gradient: u32, // 1-based frame-local index; zero uses solid
+}
+
+Paint_Gradient :: struct {
+    value: Gradient,
+    bounds: Bounds,
+}
 
 Paint_Shadow :: struct {
-    color: Solid_Color,
+    color: Paint_Color,
     offset: [2]f32,
     blur, spread: f32,
     inset: bool,
@@ -26,14 +35,12 @@ Paint_Width :: struct {
 }
 
 Paint_Rect :: struct {
-    fill: Solid_Color,
-    border_color: Solid_Color,
-    border_width: Paint_Width,
+    fill: Paint_Color,
 }
 
 Paint_Text :: struct {
     run: Text_Run,
-    color: Solid_Color,
+    color: Paint_Color,
 }
 
 Paint_Image :: struct {
@@ -44,14 +51,13 @@ Paint_Image :: struct {
 Paint_Border :: struct {
     inset: f32,
     width: Paint_Width,
-    color: Solid_Color,
+    color: Paint_Color,
 }
 
 Paint_Data :: union {
     Paint_Rect,
     Paint_Text,
     Paint_Image,
-    Paint_Gradient,
     Paint_Shadow,
     Paint_Border,
 }
@@ -65,10 +71,16 @@ Paint_Command :: struct {
     data: Paint_Data,
 }
 
+// Distinct gradient paints per frame. Far smaller than the command list because
+// one gradient can colour many commands, such as every line of wrapped text.
+PAINT_GRADIENT_CAPACITY :: 512
+
 Paint_Frame :: struct {
     commands: [PAINT_COMMAND_CAPACITY]Paint_Command,
     command_count: u32,
     clips: []Clip_Geometry,
+    gradients: [PAINT_GRADIENT_CAPACITY]Paint_Gradient,
+    gradient_count: u32,
 }
 
 PAINT_OVERLAY_NONE :: [4]f32{0, 0, 0, 1}
@@ -106,6 +118,30 @@ Paint_Build :: struct {
     viewport: Clip_Rect,
     clips: Paint_Clip_Stack,
     overlays: Paint_Overlay_Stack,
+    failed: bool,
+}
+
+paint_color :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> Paint_Color {
+    switch value in color {
+    case Solid_Color:
+        return {solid = value}
+    case Gradient:
+        if value.kind == .None {return {}}
+        assert(value.count >= 2 && value.count <= GRADIENT_STOP_MAX)
+        frame := build.frame
+        if frame.gradient_count == PAINT_GRADIENT_CAPACITY {
+            build.failed = true
+            return {}
+        }
+        frame.gradients[frame.gradient_count] = {value, bounds}
+        frame.gradient_count += 1
+        return {gradient = frame.gradient_count}
+    }
+    return {}
+}
+
+paint_color_visible :: proc(color: Paint_Color) -> bool {
+    return color.gradient != 0 || color.solid.a > 0
 }
 
 // Paint colors use sRGB 0..255. Overlay coefficients and GPU blending use linear light.
@@ -215,7 +251,12 @@ ui_paint_box_shadows :: proc(build: ^Paint_Build, style: ^Box_Style,
         if shadow.inset != inset { continue }
         if !paint_append(build, ui_paint_command(box, radius,
             Paint_Shadow{
-                color = solid_color(shadow.color, "Sati: shadow color does not support gradients"), offset = shadow.offset,
+                color = paint_color(build, shadow.color, {
+                    box.x + shadow.offset.x + (shadow.inset ? shadow.spread : -shadow.spread),
+                    box.y + shadow.offset.y + (shadow.inset ? shadow.spread : -shadow.spread),
+                    max(box.width + (shadow.inset ? -2 : 2) * shadow.spread, 0),
+                    max(box.height + (shadow.inset ? -2 : 2) * shadow.spread, 0),
+                }), offset = shadow.offset,
                 blur = shadow.blur, spread = shadow.spread, inset = shadow.inset,
             })) {
             return false
@@ -236,11 +277,9 @@ ui_paint_box :: proc(build: ^Paint_Build, command: CLAY.RenderCommand) -> bool {
     if !ui_paint_box_shadows(build, style, box, radius, false) {
         return false
     }
-    if style.gradient.kind == .Linear {
-        if !paint_append(build, ui_paint_command(box, radius, style.gradient)) { return false }
-    } else if style.fill.a > 0 && box.width > 0 && box.height > 0 {
+    if style.color != nil && box.width > 0 && box.height > 0 {
         if !paint_append(build, ui_paint_command(box, radius,
-            Paint_Rect{fill = style.fill})) { return false }
+            Paint_Rect{fill = paint_color(build, style.color, box)})) { return false }
     }
     if !ui_paint_box_shadows(build, style, box, radius, true) {
         return false
@@ -254,7 +293,7 @@ ui_paint_box :: proc(build: ^Paint_Build, command: CLAY.RenderCommand) -> bool {
                 width = {
                     width.left, width.top, width.right, width.bottom,
                 },
-                color = solid_color(ring.color, "Sati: border color does not support gradients"),
+                color = paint_color(build, ring.color, box),
             })) {
             return false
         }
@@ -265,9 +304,34 @@ ui_paint_box :: proc(build: ^Paint_Build, command: CLAY.RenderCommand) -> bool {
 ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
 	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
 	frame.command_count = 0
+	frame.gradient_count = 0
 	frame.clips = geometry
 	build := Paint_Build{
 		frame = frame, viewport = viewport, overlays = {value = PAINT_OVERLAY_NONE},
+	}
+	// Clay emits one command per wrapped line. Resolve the complete text domain first.
+	for i in 0 ..< ui.text_paint_count {
+		ui.text_paints[i].has_bounds = false
+	}
+	for i in 0 ..< int(commands.length) {
+		command := CLAY.RenderCommandArray_Get(commands, i32(i))
+		if command.commandType != .Text {continue}
+		if style := ui_text_paint(ui, command.userData); style != nil {
+			if !style.has_bounds {
+				style.bounds = command.boundingBox
+				style.has_bounds = true
+			} else {
+				old := style.bounds
+				box := command.boundingBox
+				left, top := min(old.x, box.x), min(old.y, box.y)
+				style.bounds = {left, top, max(old.x + old.width, box.x + box.width) - left,
+					max(old.y + old.height, box.y + box.height) - top}
+			}
+		}
+	}
+	for i in 0 ..< ui.text_paint_count {
+		style := &ui.text_paints[i]
+		if style.has_bounds {style.paint = paint_color(&build, style.color, style.bounds)}
 	}
 	for command_index in 0 ..< int(commands.length) {
 		command := CLAY.RenderCommandArray_Get(commands, i32(command_index))^
@@ -277,13 +341,13 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 		case .Rectangle:
 			data := command.renderData.rectangle
 			ok = paint_append(&build, ui_paint_command(command.boundingBox, data.cornerRadius,
-				Paint_Rect{fill = data.backgroundColor}))
+				Paint_Rect{fill = {solid = data.backgroundColor}}))
 		case .Border:
 			data := command.renderData.border
 			ok = paint_append(&build, ui_paint_command(command.boundingBox, data.cornerRadius,
-				Paint_Rect{
-					border_color = data.color,
-					border_width = {f32(data.width.left), f32(data.width.top),
+				Paint_Border{
+					color = {solid = data.color},
+					width = {f32(data.width.left), f32(data.width.top),
 					                f32(data.width.right), f32(data.width.bottom)},
 				}))
 		case .Text:
@@ -292,8 +356,10 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 			run, shaped := font_shape(&ui.fonts, data.fontId, data.fontSize, ui.layout.pixel_density,
 				f32(data.letterSpacing), value, mem.arena_allocator(&ui.scratch))
 			if !shaped { frame.command_count = 0; return false }
+			color := Paint_Color{solid = data.textColor}
+			if style := ui_text_paint(ui, command.userData); style != nil {color = style.paint}
 			ok = paint_append(&build, ui_paint_command(command.boundingBox, {},
-				Paint_Text{run = run, color = data.textColor}))
+				Paint_Text{run = run, color = color}))
 		case .Image:
 			data := command.renderData.image
 			image_reference := cast(^Image_Reference)data.imageData
@@ -327,7 +393,7 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 		}
 		if !ok { frame.command_count = 0; return false }
 	}
-	if build.clips.depth != 0 || build.overlays.depth != 0 {
+	if build.failed || build.clips.depth != 0 || build.overlays.depth != 0 {
 		frame.command_count = 0
 		log_warning("Paint: unbalanced scopes", "frame discarded", "check scope nesting")
 		return false

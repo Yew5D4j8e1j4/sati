@@ -43,7 +43,8 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		entrypoint   = "main",
 		format       = {.SPIRV},
 		stage        = .FRAGMENT,
-		num_samplers = SAMPLER_SLOT_CAPACITY, 
+		num_samplers = SAMPLER_SLOT_CAPACITY,
+		num_storage_buffers = 1,
 		num_uniform_buffers = 1, 
 	})
 	if fragment_shader == nil {
@@ -62,21 +63,19 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		input_rate         = .INSTANCE,
 		instance_step_rate = 0,
 	}
-	vertex_attributes := [14]SDL.GPUVertexAttribute{
+	vertex_attributes := [12]SDL.GPUVertexAttribute{
 		gpu_instance_attribute(0, .FLOAT4, offset_of(Quad_Instance, bounds)),
 		gpu_instance_attribute(1, .FLOAT4, offset_of(Quad_Instance, radii)),
 		gpu_instance_attribute(2, .FLOAT4, offset_of(Quad_Instance, color0)),
-		gpu_instance_attribute(3, .FLOAT4, offset_of(Quad_Instance, color1)),
-		gpu_instance_attribute(4, .FLOAT4, offset_of(Quad_Instance, border_width)),
-		gpu_instance_attribute(5, .FLOAT4, offset_of(Quad_Instance, uv_rect)),
-		gpu_instance_attribute(6, .FLOAT4, offset_of(Quad_Instance, clip)),
-		gpu_instance_attribute(7, .UINT, offset_of(Quad_Instance, kind)),
-		gpu_instance_attribute(8, .UINT, offset_of(Quad_Instance, texture_slot)),
-		gpu_instance_attribute(9, .FLOAT4, offset_of(Quad_Instance, overlay)),
-		gpu_instance_attribute(10, .FLOAT4, offset_of(Quad_Instance, effect)),
-		gpu_instance_attribute(11, .UINT, offset_of(Quad_Instance, rounded_clip_index)),
-		gpu_instance_attribute(12, .FLOAT4, offset_of(Quad_Instance, color2)),
-		gpu_instance_attribute(13, .FLOAT4, offset_of(Quad_Instance, color3)),
+		gpu_instance_attribute(3, .FLOAT4, offset_of(Quad_Instance, border_width)),
+		gpu_instance_attribute(4, .FLOAT4, offset_of(Quad_Instance, uv_rect)),
+		gpu_instance_attribute(5, .FLOAT4, offset_of(Quad_Instance, clip)),
+		gpu_instance_attribute(6, .UINT, offset_of(Quad_Instance, kind)),
+		gpu_instance_attribute(7, .UINT, offset_of(Quad_Instance, texture_slot)),
+		gpu_instance_attribute(8, .FLOAT4, offset_of(Quad_Instance, overlay)),
+		gpu_instance_attribute(9, .FLOAT4, offset_of(Quad_Instance, effect)),
+		gpu_instance_attribute(10, .UINT, offset_of(Quad_Instance, rounded_clip_index)),
+		gpu_instance_attribute(11, .UINT, offset_of(Quad_Instance, gradient_index)),
 	}
 
 	blend_state := SDL.GPUColorTargetBlendState{
@@ -230,6 +229,17 @@ gpu_instance_attribute :: proc(
 }
 
 gpu_create_buffers :: proc(renderer: ^Renderer) -> bool {
+	renderer.gpu.gradient_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {
+		usage = {.GRAPHICS_STORAGE_READ}, size = GPU_GRADIENT_BUFFER_BYTES,
+	})
+	renderer.gpu.gradient_transfer = SDL.CreateGPUTransferBuffer(renderer.gpu.device, {
+		usage = .UPLOAD, size = GPU_GRADIENT_BUFFER_BYTES,
+	})
+	if renderer.gpu.gradient_buffer == nil || renderer.gpu.gradient_transfer == nil {
+		log_error("SDL_GPU: failed to create the gradient buffer", sdl_error(),
+			fmt.tprintf("PAINT_GRADIENT_CAPACITY reserves %v bytes", GPU_GRADIENT_BUFFER_BYTES))
+		return false
+	}
 	renderer.gpu.vertex_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {
 		usage = {.VERTEX},
 		size  = QUAD_VERTEX_BUFFER_BYTES,

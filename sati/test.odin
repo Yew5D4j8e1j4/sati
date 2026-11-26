@@ -2,6 +2,7 @@ package sati
 // all tests go in here
 import CLAY "../clay"
 import "core:mem"
+import "core:math"
 import "core:sync"
 import "core:testing"
 import SDL "vendor:sdl3"
@@ -17,6 +18,133 @@ test_element_center :: proc(state: ^State, element_id: u32) -> [2]f32 {
 	data := CLAY.GetElementData({id = element_id})
 	return {data.boundingBox.x + data.boundingBox.width / 2,
 	        data.boundingBox.y + data.boundingBox.height / 2}
+}
+
+@(test)
+shared_gradient_domains_and_premultiplication :: proc(t: ^testing.T) {
+	gradient := gradient_linear({255, 0, 0, 0}, {0, 0, 255, 255}, 0)
+	prepared := gpu_gradient({gradient, {10, 20, 100, 50}}, 2)
+	testing.expect(t, prepared.colors[0] == [4]f32{})
+	testing.expect(t, prepared.colors[1] == [4]f32{0, 0, 1, 1})
+	testing.expect(t, abs(prepared.axis.x * 20 + prepared.axis.z) < 0.00001)
+	testing.expect(t, abs(prepared.axis.x * 220 + prepared.axis.z - 1) < 0.00001)
+
+	frame := new(Paint_Frame)
+	defer mem.free(frame)
+	build := Paint_Build{frame = frame}
+	color := paint_color(&build, gradient, {10, 20, 100, 50})
+	border, visible := quad_instance_from_ring({10, 20, 100, 50}, {}, {
+		color = color, width = {2, 3, 4, 5}, inset = 4,
+	}, {}, 1, PAINT_OVERLAY_NONE)
+	testing.expect(t, visible && border.gradient_index == color.gradient && border.kind == KIND_RING)
+	testing.expect(t, frame.gradients[color.gradient - 1].bounds == Bounds{10, 20, 100, 50})
+	shadow, shadow_visible := quad_instance_from_shadow({10, 20, 100, 50}, {},
+		{color = color, blur = 20}, {}, 1, PAINT_OVERLAY_NONE)
+	testing.expect(t, shadow_visible && shadow.gradient_index == color.gradient)
+}
+
+@(test)
+wrapped_text_shares_one_gradient :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	_, error := load_font({path = "assets/NotoSans-Regular.ttf"}, &ui)
+	if !testing.expect(t, error == .None) {return}
+	state := get_state(&ui)
+	gradient := gradient_linear({255, 0, 0, 255}, {0, 0, 255, 255}, 90)
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	marker: int
+	{
+		box({width = 100, height = 200}, ui = &ui)
+		text("One gradient across several wrapped lines.", {
+			color = gradient, font_size = 18, wrap_mode = .Words, user_data = &marker,
+		}, &ui)
+	}
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	commands := CLAY.EndLayout(0)
+	state.in_frame = false
+	ui_hits_resolve(state)
+	frame := new(Paint_Frame)
+	defer mem.free(frame)
+	if !testing.expect(t, ui_paint_build(state, &commands, frame, {0, 0, 300, 300},
+		state.layout.hit_scene.clips[:state.layout.hit_scene.clip_count])) {return}
+	testing.expect(t, state.text_paints[0].user_data == &marker)
+	testing.expect(t, frame.gradient_count == 1)
+	text_count := 0
+	for command in frame.commands[:frame.command_count] {
+		if data, ok := command.data.(Paint_Text); ok {
+			text_count += 1
+			testing.expect(t, data.color.gradient == 1)
+		}
+	}
+	testing.expect(t, text_count > 1 && frame.gradients[0].bounds.height > 18)
+}
+
+@(test)
+gpu_shared_paint_readback :: proc(t: ^testing.T) {
+	when !#config(SATI_GPU_TESTS, false) {return}
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({width = 64, height = 64}, &ui) == .None) {return}
+	defer deinit(&ui)
+	renderer := &get_state(&ui).renderer
+	frame := new(Paint_Frame)
+	defer mem.free(frame)
+	frame.clips = make([]Clip_Geometry, 1)
+	defer delete(frame.clips)
+	build := Paint_Build{frame = frame, viewport = {0, 0, 64, 64}, overlays = {value = PAINT_OVERLAY_NONE}}
+	color := paint_color(&build, gradient_linear({255, 0, 0, 255}, {0, 0, 255, 255}, 0), {0, 0, 64, 64})
+	testing.expect(t, paint_append(&build, {bounds = {0, 0, 64, 16}, data = Paint_Rect{fill = color}}))
+	testing.expect(t, paint_append(&build, {bounds = {0, 16, 64, 16},
+		data = Paint_Border{color = color, width = {2, 2, 2, 2}}}))
+	testing.expect(t, paint_append(&build, {bounds = {0, 32, 64, 16},
+		data = Paint_Shadow{color = color}}))
+	target := SDL.CreateGPUTexture(renderer.gpu.device, {
+		type = .D2, format = SCENE_COLOR_FORMAT, usage = {.COLOR_TARGET, .SAMPLER},
+		width = 64, height = 64, layer_count_or_depth = 1, num_levels = 1, sample_count = ._1,
+	})
+	if !testing.expect(t, target != nil) {return}
+	defer SDL.ReleaseGPUTexture(renderer.gpu.device, target)
+	download := SDL.CreateGPUTransferBuffer(renderer.gpu.device, {usage = .DOWNLOAD, size = 64 * 64 * 4})
+	if !testing.expect(t, download != nil) {return}
+	defer SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, download)
+	renderer.gpu.batch_count = 0
+	gpu_begin_batch(renderer, 0)
+	count := gpu_collect_instances(renderer, frame, {0, 0, 64, 64}, 1, &get_state(&ui).fonts)
+	testing.expect(t, count == 3 && renderer.gpu.batch_count == 1)
+	command := SDL.AcquireGPUCommandBuffer(renderer.gpu.device)
+	gpu_render_target(renderer, command, target, 64, 64, count, {0, 0, 0, 0})
+	copy_pass := SDL.BeginGPUCopyPass(command)
+	SDL.DownloadFromGPUTexture(copy_pass, {texture = renderer.gpu.offscreen_texture, w = 64, h = 64, d = 1},
+		{transfer_buffer = download, pixels_per_row = 64, rows_per_layer = 64})
+	SDL.EndGPUCopyPass(copy_pass)
+	fence := SDL.SubmitGPUCommandBufferAndAcquireFence(command)
+	if !testing.expect(t, fence != nil) {return}
+	defer SDL.ReleaseGPUFence(renderer.gpu.device, fence)
+	if !testing.expect(t, SDL.WaitForGPUFences(renderer.gpu.device, true, &fence, 1)) {return}
+	pixels := cast([^]u8)SDL.MapGPUTransferBuffer(renderer.gpu.device, download, false)
+	if !testing.expect(t, pixels != nil) {return}
+	defer SDL.UnmapGPUTransferBuffer(renderer.gpu.device, download)
+	rows := [?]int{8, 16, 40}
+	columns := [?]int{8, 32, 55}
+	for y in rows {
+		for x in columns {
+			position := (y * 64 + x) * 4
+			fraction := (f64(x) + 0.5) / 64
+			encode := proc(v: f64) -> f64 {
+				return v <= 0.0031308 ? v * 12.92 : 1.055 * math.pow(v, 1.0 / 2.4) - 0.055
+			}
+			testing.expect(t, abs(f64(pixels[position]) - encode(1 - fraction) * 255) < 2)
+			testing.expect(t, abs(f64(pixels[position + 2]) - encode(fraction) * 255) < 2)
+			testing.expect(t, pixels[position + 3] == 255)
+		}
+	}
+	testing.expect(t, pixels[(24 * 64 + 32) * 4 + 3] == 0) // Border interior.
 }
 
 @(test)
@@ -50,17 +178,18 @@ color_union_reaches_box_and_button_paint :: proc(t: ^testing.T) {
 		state.layout.hit_scene.clips[:state.layout.hit_scene.clip_count])) {return}
 	if !testing.expect(t, frame.command_count == 3) {return}
 	rect, is_rect := frame.commands[0].data.(Paint_Rect)
-	testing.expect(t, is_rect && rect.fill == Solid_Color{32, 64, 96, 255})
+	testing.expect(t, is_rect && rect.fill.solid == Solid_Color{32, 64, 96, 255})
 	for i in 1 ..< 3 {
-		gradient, is_gradient := frame.commands[i].data.(Paint_Gradient)
-		testing.expect(t, is_gradient && gradient == fill)
+		rect, is_rect := frame.commands[i].data.(Paint_Rect)
+		testing.expect(t, is_rect && rect.fill.gradient != 0)
+		testing.expect(t, frame.gradients[rect.fill.gradient - 1].value == fill)
 	}
 }
 
 @(test)
-text_rejects_gradient_color :: proc(t: ^testing.T) {
-	testing.expect_assert(t, "Sati: text color does not support gradients")
-	_ = clay_text_config({color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)})
+text_accepts_gradient_color :: proc(t: ^testing.T) {
+	config := clay_text_config({color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)})
+	testing.expect(t, config.fontSize == 18)
 }
 
 @(test)
@@ -70,15 +199,15 @@ overlay_rejects_gradient_color :: proc(t: ^testing.T) {
 }
 
 @(test)
-border_rejects_gradient_color :: proc(t: ^testing.T) {
-	testing.expect_assert(t, "Sati: border color does not support gradients")
-	_ = resolve_borders(Border{color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)})
+border_accepts_gradient_color :: proc(t: ^testing.T) {
+	layers := resolve_borders(Border{color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)})
+	testing.expect(t, layers.count == 1)
 }
 
 @(test)
-shadow_rejects_gradient_color :: proc(t: ^testing.T) {
-	testing.expect_assert(t, "Sati: shadow color does not support gradients")
-	_ = resolve_shadows(Shadow{color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)})
+shadow_accepts_gradient_color :: proc(t: ^testing.T) {
+	layers := resolve_shadows(Shadow{color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)})
+	testing.expect(t, layers.count == 1)
 }
 
 @(test)
@@ -149,9 +278,9 @@ decoration_shorthand_preserves_layers :: proc(t: ^testing.T) {
 	if !testing.expect(t, frame.command_count == 2) {return}
 	shadow, is_shadow := frame.commands[0].data.(Paint_Shadow)
 	border, is_border := frame.commands[1].data.(Paint_Border)
-	testing.expect(t, is_shadow && shadow.blur == 12 && shadow.color == Solid_Color{0, 0, 0, 128})
+	testing.expect(t, is_shadow && shadow.blur == 12 && shadow.color.solid == Solid_Color{0, 0, 0, 128})
 	testing.expect(t, is_border && border.width == Paint_Width{2, 2, 2, 2} &&
-		border.color == Solid_Color{255, 255, 255, 255})
+		border.color.solid == Solid_Color{255, 255, 255, 255})
 }
 
 @(test)
@@ -537,21 +666,13 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, gradient.stops[2].color == Solid_Color{64, 200, 120, 255})
 	testing.expect(t, gradient.stops[3].color == Solid_Color{104, 40, 148, 255})
 
-	instance := quad_instance_from_gradient(
-		{x = 10, y = 20, w = 100, h = 50},
-		{8, 8, 8, 8},
-		gradient,
-		{0, 0, 100, 100},
-		1,
-		{1, 1, 1, 0},
-	)
-	testing.expect(t, instance.kind == KIND_GRADIENT)
-	testing.expect(t, instance.color0 == color_to_fcolor(gradient.stops[0].color))
-	testing.expect(t, instance.color1 == color_to_fcolor(gradient.stops[1].color))
-	testing.expect(t, instance.color2 == color_to_fcolor(gradient.stops[2].color))
-	testing.expect(t, instance.color3 == color_to_fcolor(gradient.stops[3].color))
-	testing.expect(t, instance.uv_rect.z == 4)
-	testing.expect(t, instance.effect == [4]f32{0, 0.5, 0.5, 1})
+	prepared := gpu_gradient({value = gradient, bounds = {10, 20, 100, 50}}, 1)
+	for stop, i in gradient.stops {
+		color := paint_color_linear(stop.color)
+		testing.expect(t, prepared.colors[i] == [4]f32{color.r * color.a, color.g * color.a, color.b * color.a, color.a})
+	}
+	testing.expect(t, prepared.axis.w == 4)
+	testing.expect(t, prepared.offsets == [4]f32{0, 0.5, 0.5, 1})
 
 	// Image handles are 1-based indices, and a cleared slot no longer resolves.
 	h1 := images_acquire(&state.images, "handle-a.png", false)

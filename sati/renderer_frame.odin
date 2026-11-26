@@ -113,6 +113,16 @@ gpu_upload_frame :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUCommandBuf
 	}
 	copy_pass := SDL.BeginGPUCopyPass(command_buffer)
 	atlas_upload(renderer, copy_pass)
+	if instance_count > 0 && renderer.gpu.gradient_count > 0 {
+		size := u32((renderer.gpu.gradient_count + 1) * size_of(GPU_Gradient))
+		mapped := SDL.MapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.gradient_transfer, true)
+		assert(mapped != nil, "gpu_upload_frame: failed to map gradient buffer")
+		mem.copy(mapped, &renderer.gpu.gradients[0], int(size))
+		SDL.UnmapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.gradient_transfer)
+		SDL.UploadToGPUBuffer(copy_pass,
+			{transfer_buffer = renderer.gpu.gradient_transfer},
+			{buffer = renderer.gpu.gradient_buffer, size = size}, true)
+	}
 	if instance_count > 0 {
 		assert(instance_count <= QUAD_INSTANCE_CAPACITY, "gpu_upload_frame: capacity exceeded")
 
@@ -158,6 +168,7 @@ gpu_draw_scene :: proc(
 
 	if instance_count > 0 {
 		SDL.BindGPUGraphicsPipeline(render_pass, renderer.gpu.quad_pipeline)
+		SDL.BindGPUFragmentStorageBuffers(render_pass, 0, &renderer.gpu.gradient_buffer, 1)
 		for batch_index in 0 ..< renderer.gpu.batch_count {
 			gpu_draw_batch(renderer, render_pass, &renderer.gpu.batches[batch_index])
 		}

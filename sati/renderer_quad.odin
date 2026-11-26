@@ -16,9 +16,6 @@ Quad_Instance :: struct {
 	bounds       : SDL.FRect,  
 	radii        : [4]f32,     
 	color0       : SDL.FColor,
-	color1       : SDL.FColor,
-	color2       : SDL.FColor,
-	color3       : SDL.FColor,
 	border_width : [4]f32,     
 	uv_rect      : [4]f32,     
 
@@ -29,36 +26,36 @@ Quad_Instance :: struct {
 	overlay      : [4]f32,     
 
 	effect       : [4]f32,     
-	rounded_clip_index : u32,        
+	rounded_clip_index : u32,
+	gradient_index: u32,
 }
 
 KIND_RECT     :: 0
 KIND_GLYPH    :: 1
 KIND_IMAGE    :: 2
 KIND_SHADOW   :: 3
-KIND_GRADIENT :: 4
+KIND_RING     :: 4
 
 SAMPLER_SLOT_CAPACITY :: 16
 
 
 
 QUAD_VERTEX_COUNT   :: 4
-QUAD_INSTANCE_BYTES :: 188
+QUAD_INSTANCE_BYTES :: 144
 QUAD_VECTOR_BYTES   :: 16
 
 #assert(size_of(Quad_Instance) == QUAD_INSTANCE_BYTES)
 #assert(size_of(SDL.FRect) == QUAD_VECTOR_BYTES)
 #assert(size_of(SDL.FColor) == QUAD_VECTOR_BYTES)
 #assert(size_of(Clip_Rect) == QUAD_VECTOR_BYTES)
-#assert(offset_of(Quad_Instance, color2) == 64)
-#assert(offset_of(Quad_Instance, color3) == 80)
-#assert(offset_of(Quad_Instance, uv_rect) == 112)
-#assert(offset_of(Quad_Instance, clip) == 128)
-#assert(offset_of(Quad_Instance, effect) == 168)
-#assert(offset_of(Quad_Instance, kind) == 144)
-#assert(offset_of(Quad_Instance, texture_slot) == 148)
-#assert(offset_of(Quad_Instance, overlay) == 152)
-#assert(offset_of(Quad_Instance, rounded_clip_index) == 184)
+#assert(offset_of(Quad_Instance, uv_rect) == 64)
+#assert(offset_of(Quad_Instance, clip) == 80)
+#assert(offset_of(Quad_Instance, kind) == 96)
+#assert(offset_of(Quad_Instance, texture_slot) == 100)
+#assert(offset_of(Quad_Instance, overlay) == 104)
+#assert(offset_of(Quad_Instance, effect) == 120)
+#assert(offset_of(Quad_Instance, rounded_clip_index) == 136)
+#assert(offset_of(Quad_Instance, gradient_index) == 140)
 
 QUAD_INSTANCE_CAPACITY   :: 2048
 
@@ -104,6 +101,7 @@ gpu_collect_instances :: proc(
     assert(scale > 0)
     assert(frame.command_count <= PAINT_COMMAND_CAPACITY)
     gpu_prepare_clips(renderer, frame, viewport, scale)
+    gpu_prepare_paints(renderer, frame, scale)
     renderer.gpu.instance_overflow = false
     instance_count := 0
     for command_index: u32 = 0; command_index < frame.command_count; command_index += 1 {
@@ -133,12 +131,8 @@ gpu_collect_primitive :: proc(
     case Paint_Rect:
         instance = {
             bounds = element_bounds, radii = quad_radii(command.radii, scale),
-            color0 = color_to_fcolor(data.fill),
-            color1 = color_to_fcolor(data.border_color),
-            border_width = {
-                data.border_width.left * scale, data.border_width.top * scale,
-                data.border_width.right * scale, data.border_width.bottom * scale,
-            },
+            color0 = color_to_fcolor(data.fill.solid),
+            gradient_index = data.fill.gradient,
             clip = clip, kind = KIND_RECT, overlay = command.overlay,
         }
     case Paint_Text:
@@ -147,9 +141,6 @@ gpu_collect_primitive :: proc(
     case Paint_Image:
         gpu_append_image(renderer, command, data, clip, scale, instance_count)
         return
-    case Paint_Gradient:
-        instance = quad_instance_from_gradient(
-            element_bounds, command.radii, data, clip, scale, command.overlay)
     case Paint_Shadow:
         if data.inset {
             instance, visible = quad_instance_from_inset_shadow(
@@ -191,7 +182,7 @@ quad_instance_from_shadow :: proc(
 	scale: f32,
 	overlay: [4]f32,
 ) -> (Quad_Instance, bool) {
-	if shadow.color.a <= 0 || element_bounds.w <= 0 || element_bounds.h <= 0 {
+	if !paint_color_visible(shadow.color) || element_bounds.w <= 0 || element_bounds.h <= 0 {
 		return {}, false
 	}
 
@@ -219,8 +210,8 @@ quad_instance_from_shadow :: proc(
 			max(radii[0] + spread, 0), max(radii[1] + spread, 0),
 			max(radii[2] + spread, 0), max(radii[3] + spread, 0),
 		},
-		color0       = color_to_fcolor(shadow.color),
-		color1       = {0, 0, 0, 0},
+		color0       = color_to_fcolor(shadow.color.solid),
+		gradient_index = shadow.color.gradient,
 		border_width = {0, 0, 0, 0},
 		uv_rect      = {0, 0, 0, 0},
 		clip         = clip,
@@ -229,42 +220,6 @@ quad_instance_from_shadow :: proc(
 		overlay      = overlay,
 		effect       = {sigma, shape_width, shape_height, 0},
 	}, true
-}
-
-quad_instance_from_gradient :: proc(
-	element_bounds: SDL.FRect,
-	corner_radii: [4]f32,
-	gradient: Paint_Gradient,
-	clip: Clip_Rect,
-	scale: f32,
-	overlay: [4]f32,
-) -> Quad_Instance {
-	angle_radians := gradient.angle_degrees * math.RAD_PER_DEG
-	direction := [2]f32{math.cos_f32(angle_radians), math.sin_f32(angle_radians)}
-
-	extent := max(abs(direction.x) * element_bounds.w + abs(direction.y) * element_bounds.h, 1)
-	count := int(gradient.count)
-	assert(count >= 2 && count <= GRADIENT_STOP_MAX)
-	last := count - 1
-	stops := gradient.stops
-	return {
-		bounds       = element_bounds,
-		radii        = quad_radii(corner_radii, scale),
-		color0       = color_to_fcolor(stops[0].color),
-		color1       = color_to_fcolor(stops[1].color),
-		color2       = color_to_fcolor(stops[min(2, last)].color),
-		color3       = color_to_fcolor(stops[last].color),
-		uv_rect      = {direction.x / extent, direction.y / extent, f32(count), 0},
-		clip         = clip,
-		kind         = KIND_GRADIENT,
-		overlay      = overlay,
-		effect       = {
-			stops[0].offset,
-			stops[1].offset,
-			count >= 3 ? stops[2].offset : 1,
-			count == 4 ? stops[3].offset : 1,
-		},
-	}
 }
 
 quad_instance_from_ring :: proc(
@@ -282,7 +237,7 @@ quad_instance_from_ring :: proc(
 		w = element_bounds.w - 2 * inset,
 		h = element_bounds.h - 2 * inset,
 	}
-	if border.color.a <= 0 || outer.w <= 0 || outer.h <= 0 {
+	if !paint_color_visible(border.color) || outer.w <= 0 || outer.h <= 0 {
 		return {}, false
 	}
 
@@ -294,8 +249,8 @@ quad_instance_from_ring :: proc(
 	return {
 		bounds       = outer,
 		radii        = radii,
-		color0       = {0, 0, 0, 0},
-		color1       = color_to_fcolor(border.color),
+		color0       = color_to_fcolor(border.color.solid),
+		gradient_index = border.color.gradient,
 		border_width = {
 			border.width.left * scale,
 			border.width.top * scale,
@@ -303,7 +258,7 @@ quad_instance_from_ring :: proc(
 			border.width.bottom * scale,
 		},
 		clip         = clip,
-		kind         = KIND_RECT,
+		kind         = KIND_RING,
 		overlay      = overlay,
 	}, true
 }
@@ -316,7 +271,7 @@ quad_instance_from_inset_shadow :: proc(
 	scale: f32,
 	overlay: [4]f32,
 ) -> (Quad_Instance, bool) {
-	if shadow.color.a <= 0 || element_bounds.w <= 0 || element_bounds.h <= 0 {
+	if !paint_color_visible(shadow.color) || element_bounds.w <= 0 || element_bounds.h <= 0 {
 		return {}, false
 	}
 
@@ -332,7 +287,8 @@ quad_instance_from_inset_shadow :: proc(
 		return {
 			bounds = element_bounds,
 			radii = quad_radii(corner_radii, scale),
-			color0 = color_to_fcolor(shadow.color),
+			color0 = color_to_fcolor(shadow.color.solid),
+			gradient_index = shadow.color.gradient,
 			clip = clip,
 			kind = KIND_RECT,
 			overlay = overlay,
@@ -348,7 +304,8 @@ quad_instance_from_inset_shadow :: proc(
 			max(radii[2] - spread, 0), max(radii[3] - spread, 0),
 		},
 		uv_rect      = {hole.x - element_bounds.x, hole.y - element_bounds.y, hole.w, hole.h},
-		color0       = color_to_fcolor(shadow.color),
+		color0       = color_to_fcolor(shadow.color.solid),
+		gradient_index = shadow.color.gradient,
 		clip         = clip,
 		kind         = KIND_SHADOW,
 		overlay      = overlay,

@@ -33,6 +33,8 @@ State :: struct {
 	anims:               Anim_Table,
 	renderer:            Renderer,
 	images:              Images,
+	text_paints:         []Text_Paint_Style,
+	text_paint_count:    int,
 }
 
 @(private)
@@ -347,6 +349,8 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 	}
 	state.interaction.focus.candidate_count = 0
 	free_all(mem.arena_allocator(&state.scratch))
+	state.text_paints = nil
+	state.text_paint_count = 0
 	state.layout.layout_failed = false
 	state.delta_seconds = delta_seconds
 	anim_begin_frame(&state.anims, elapsed_seconds)
@@ -474,4 +478,3 @@ log_note :: proc(values: ..any) {
 	fmt.eprint("  note: ")
 	fmt.eprintln(..values)
 }
-

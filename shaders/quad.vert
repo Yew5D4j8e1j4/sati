@@ -1,8 +1,8 @@
 #version 450
 
-// One instance is one quad: a rounded rectangle, a glyph, a photograph, a
-// shadow or a gradient. All four vertices of an instance carry the same instance
-// data; only the corner each vertex represents differs, and that is derived from
+// One instance is one quad: a rounded rectangle or ring, a glyph, a photograph,
+// or a shadow. All four vertices of an instance carry the same instance data;
+// only the corner each vertex represents differs, and that is derived from
 // gl_VertexIndex. There
 // is no per-vertex buffer: each ordered batch draws four vertices per instance
 // from its own range of the shared instance buffer.
@@ -12,18 +12,16 @@
 
 layout(location = 0) in vec4 in_bounds;        // x, y, width, height in pixels
 layout(location = 1) in vec4 in_radii;         // top-left, top-right, bottom-right, bottom-left
-layout(location = 2) in vec4 in_color0;        // fill, glyph colour, shadow, or gradient stop 0
-layout(location = 3) in vec4 in_color1;        // border colour or gradient stop 1
-layout(location = 4) in vec4 in_border_width;  // left, top, right, bottom in pixels
-layout(location = 5) in vec4 in_uv_rect;       // atlas cell, image rect, gradient or hole
-layout(location = 6) in vec4 in_clip;          // left, top, right, bottom in pixels
-layout(location = 7) in uint in_kind;          // KIND_RECT, KIND_GLYPH, KIND_IMAGE, ...
-layout(location = 8) in uint in_texture_slot;  // index into the sampler array
-layout(location = 9) in vec4 in_overlay;       // tint: add.rgb, scale
-layout(location = 10) in vec4 in_effect;       // shadow parameters or gradient stop offsets
-layout(location = 11) in uint in_rounded_clip;
-layout(location = 12) in vec4 in_color2;       // gradient stop 2
-layout(location = 13) in vec4 in_color3;       // gradient stop 3
+layout(location = 2) in vec4 in_color0;        // solid paint; unused when in_gradient != 0
+layout(location = 3) in vec4 in_border_width;
+layout(location = 4) in vec4 in_uv_rect;
+layout(location = 5) in vec4 in_clip;
+layout(location = 6) in uint in_kind;
+layout(location = 7) in uint in_texture_slot;
+layout(location = 8) in vec4 in_overlay;
+layout(location = 9) in vec4 in_effect;
+layout(location = 10) in uint in_rounded_clip;
+layout(location = 11) in uint in_gradient;
 
 layout(set = 1, binding = 0) uniform Viewport {
     vec2 size;  // in pixels, +y down
@@ -32,7 +30,7 @@ layout(set = 1, binding = 0) uniform Viewport {
 layout(location = 0) out vec2 out_position;  // pixels, local to the rectangle
 layout(location = 1) out vec4 out_radii;
 layout(location = 2) out vec4 out_color0;
-layout(location = 3) out vec4 out_color1;
+layout(location = 3) flat out uint out_gradient;
 layout(location = 4) out vec4 out_border_width;
 layout(location = 5) out vec2 out_size;
 layout(location = 5, component = 2) out vec2 out_uv;
@@ -44,8 +42,6 @@ layout(location = 11) flat out vec4 out_effect;
 layout(location = 12) flat out vec4 out_raw_uv;
 layout(location = 13) flat out uint out_rounded_clip;
 layout(location = 14) out vec2 out_screen_position;
-layout(location = 15) flat out vec4 out_color2;
-layout(location = 6) flat out vec4 out_color3;
 
 void main() {
     // A triangle strip visits the corners of the unit quad in this order:
@@ -65,9 +61,7 @@ void main() {
     out_position = corner * in_bounds.zw;
     out_radii = in_radii;
     out_color0 = in_color0;
-    out_color1 = in_color1;
-    out_color2 = in_color2;
-    out_color3 = in_color3;
+    out_gradient = in_gradient;
     out_border_width = in_border_width;
     out_size = in_bounds.zw;
 
@@ -77,9 +71,9 @@ void main() {
     out_kind = in_kind;
     out_texture_slot = in_texture_slot;
 
-    // Kinds that do not sample a texture read the same four floats as plain
-    // numbers: a gradient direction, or the hole an inset shadow blurs. Numbers
-    // cannot be interpolated, so this copy stays flat while out_uv ramps.
+    // An inset shadow reads the same four floats as plain numbers: the hole it
+    // blurs. Numbers cannot be interpolated, so this copy stays flat while
+    // out_uv ramps.
     out_raw_uv = in_uv_rect;
 
     // The renderer supplies the clip in absolute pixels; the fragment tests use pixels
