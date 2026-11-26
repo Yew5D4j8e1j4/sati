@@ -37,12 +37,8 @@ ANIM_CAPACITY  :: 512
 ANIM_PROBE_MAX :: 16
 ANIM_EPSILON   :: 0.005
 
-Motion_Kind :: enum u8 {
-	Spring,
-	Tween,
-}
-
 Ease :: enum u8 {
+	None, // No easing curve: use a spring.
 	Linear,
 	In_Quad,
 	Out_Quad,
@@ -55,26 +51,25 @@ Ease :: enum u8 {
 }
 
 Motion :: struct {
-	kind:     Motion_Kind,
 	duration: f32, // seconds. Spring: approximate settling time. Tween: exact. 0 = snap after delay.
 	bounce:   f32, // spring only. 0 = critically damped, > 0 oscillates, < 0 overdamped
-	ease:     Ease, // tween only
+	ease:     Ease, // .None selects a spring; any curve selects a tween.
 	delay:    f32, // seconds to wait after each retarget before moving
 }
 
 spring :: proc(duration: f32 = 0.3, bounce: f32 = 0, delay: f32 = 0) -> Motion {
-	return {kind = .Spring, duration = duration, bounce = bounce, delay = delay}
+	return {duration = duration, bounce = bounce, delay = delay}
 }
 
 tween :: proc(duration: f32 = 0.3, ease: Ease = .Out_Cubic, delay: f32 = 0) -> Motion {
-	return {kind = .Tween, duration = duration, ease = ease, delay = delay}
+	return {duration = duration, ease = ease, delay = delay}
 }
 
 INSTANT :: Motion{}
-SNAPPY  :: Motion{kind = .Spring, duration = 0.18}
-SMOOTH  :: Motion{kind = .Spring, duration = 0.3}
-SLOW    :: Motion{kind = .Spring, duration = 0.6}
-BOUNCY  :: Motion{kind = .Spring, duration = 0.5, bounce = 0.3}
+SNAPPY  :: Motion{duration = 0.18}
+SMOOTH  :: Motion{duration = 0.3}
+SLOW    :: Motion{duration = 0.6}
+BOUNCY  :: Motion{duration = 0.5, bounce = 0.3}
 
 @(private)
 Anim_Key :: struct {
@@ -154,7 +149,7 @@ anim_slot_acquire :: proc(table: ^Anim_Table, key: Anim_Key) -> (slot: ^Anim_Slo
 @(private)
 ease_apply :: proc(ease: Ease, t: f32) -> f32 {
 	switch ease {
-	case .Linear:
+	case .None, .Linear:
 		return t
 	case .In_Quad:
 		return t * t
@@ -229,7 +224,7 @@ anim_retarget :: proc(slot: ^Anim_Slot, goal: [4]f32, motion: Motion) {
 	slot.motion = motion
 	slot.elapsed = 0
 	slot.running = true
-	if motion.kind == .Tween {slot.velocity = {}}
+	if motion.ease != .None {slot.velocity = {}}
 	if (slot.value == goal && slot.velocity == [4]f32{}) ||
 	   (motion.duration <= 0 && motion.delay <= 0) {
 		anim_finish(slot)
@@ -252,8 +247,7 @@ anim_step :: proc(slot: ^Anim_Slot, dt: f64) {
 	moving_dt := elapsed - before
 	if moving_dt <= 0 {return}
 	n := slot.key.count
-	switch motion.kind {
-	case .Tween:
+	if motion.ease != .None {
 		if elapsed >= f64(motion.duration) {
 			anim_finish(slot)
 			return
@@ -265,7 +259,7 @@ anim_step :: proc(slot: ^Anim_Slot, dt: f64) {
 			// Keep a velocity estimate so a later switch to a spring carries momentum.
 			slot.velocity[i] = f32(f64(slot.value[i] - previous) / moving_dt)
 		}
-	case .Spring:
+	} else {
 		bounce := clamp(f64(motion.bounce), -0.9, 0.95)
 		zeta := bounce >= 0 ? 1 - bounce : 1 / (1 + bounce)
 		omega := 6 / f64(motion.duration)
@@ -317,17 +311,16 @@ anim_components :: proc(value: $T) -> [4]f32 {
 	return result
 }
 
-// The first call per track per frame supplies the target and motion; later calls only sample it.
-// A changed target or motion starts from the current value. `from` only applies on first use.
-animate :: proc(
+@(private)
+anim_sample :: proc(
 	id: CLAY.ElementId,
 	target: $T,
-	motion: Motion = SMOOTH,
-	from: Maybe(T) = nil,
-	salt: u32 = 0,
-	ui: ^Context = nil,
-	loc := #caller_location,
-) -> T where T == f32 || T == [2]f32 || T == [3]f32 || T == [4]f32 {
+	motion: Motion,
+	from: Maybe(T),
+	salt: u32,
+	ui: ^Context,
+	loc: runtime.Source_Code_Location,
+) -> T {
 	state := get_state(ui)
 	assert(state.in_frame)
 	assert(id.id != 0, "Sati: animate needs a real element id")
@@ -343,6 +336,51 @@ animate :: proc(
 		for i in 0 ..< N {result[i] = values[i]}
 		return result
 	}
+}
+
+// A track is keyed by ID, call site, and salt. The first call each frame supplies the
+// target and motion; subsequent calls only sample it. `from` applies on first use.
+animate :: proc {
+	animate_bool,
+	animate_scalar,
+	animate_vector,
+}
+
+// False targets 0, true targets 1. Overshooting motion can go outside that range.
+animate_bool :: proc(
+	id: CLAY.ElementId,
+	target: bool,
+	motion: Motion = SMOOTH,
+	from: Maybe(f32) = nil,
+	salt: u32 = 0,
+	ui: ^Context = nil,
+	loc := #caller_location,
+) -> f32 {
+	return animate_scalar(id, target ? 1 : 0, motion, from, salt, ui, loc)
+}
+
+animate_scalar :: proc(
+	id: CLAY.ElementId,
+	target: f32,
+	motion: Motion = SMOOTH,
+	from: Maybe(f32) = nil,
+	salt: u32 = 0,
+	ui: ^Context = nil,
+	loc := #caller_location,
+) -> f32 {
+	return anim_sample(id, target, motion, from, salt, ui, loc)
+}
+
+animate_vector :: proc(
+	id: CLAY.ElementId,
+	target: [$N]f32,
+	motion: Motion = SMOOTH,
+	from: Maybe([N]f32) = nil,
+	salt: u32 = 0,
+	ui: ^Context = nil,
+	loc := #caller_location,
+) -> [N]f32 where N >= 1 && N <= 4 {
+	return anim_sample(id, target, motion, from, salt, ui, loc)
 }
 
 // True if a track sampled this frame is moving or waiting for its delay.

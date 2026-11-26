@@ -34,6 +34,31 @@ uniform_edges :: proc(t: ^testing.T) {
 }
 
 @(test)
+animation_overloads_share_one_api_without_sharing_tracks :: proc(t: ^testing.T) {
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+
+	track := id("animation-overloads")
+	motion := Motion{duration = 0.5, ease = .Linear}
+	testing.expect(t, motion == tween(0.5, .Linear))
+	testing.expect(t, Motion{duration = 0.5} == spring(0.5))
+
+	for i in 0 ..< 3 {
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		get_state(&ui).anims.dt = 0.25
+		progress := f32(i) * 0.5
+		on := animate(track, true, motion, from = 0, ui = &ui)
+		off := animate(track, false, motion, ui = &ui)
+		scalar := animate(track, 4, motion, from = 0, ui = &ui)
+		vector := animate(track, [1]f32{8}, motion, from = [1]f32{2}, ui = &ui)
+		testing.expect(t, on == progress && off == 0)
+		testing.expect(t, scalar == 4 * progress && vector[0] == 2 + 6 * progress)
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
 animation_delay_and_idle :: proc(t: ^testing.T) {
 	table: Anim_Table
 	key := Anim_Key{id = 1, count = 1}

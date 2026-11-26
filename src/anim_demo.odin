@@ -112,17 +112,15 @@ draw_demo_cards :: proc(accent: sati.Color) {
 		// can't move it out from under the pointer and make it flicker.
 		slot := sati.id("demo.card", u32(index))
 		sati.focusable(slot)
-		hover: f32 = 0
-		if sati.pointer_hovered(slot) {hover = 1}
-		lift := sati.animate(slot, hover, sati.spring(0.25))
+		lift := sati.animate(slot, sati.pointer_hovered(slot), sati.spring(0.25))
 
 		// Enter animation: starts at 0, staggered by index. The tab is the salt, so
 		// switching tabs makes the cards re-enter.
 		appear := sati.animate(
 			slot,
-			f32(1),
+			1,
 			sati.spring(0.55, bounce = 0.15, delay = f32(index) * 0.07),
-			from = f32(0),
+			from = 0,
 			salt = u32(anim_demo.tab),
 		)
 
@@ -194,14 +192,10 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 	sati.focusable(track)
 	if sati.pointer_clicked(track) {anim_demo.switch_on = !anim_demo.switch_on}
 
-	on_target: f32 = 0
-	if anim_demo.switch_on {on_target = 1}
-	on := sati.animate(track, on_target, sati.spring(0.2, bounce = 0.15))
+	on := sati.animate(track, anim_demo.switch_on, sati.spring(0.2, bounce = 0.15))
 
 	// The knob squashes wider while pressed. Same id as above: call sites keep them apart.
-	knob_target: f32 = 24
-	if sati.pointer_held(track) {knob_target = 32}
-	knob := sati.animate(track, knob_target, sati.spring(0.18))
+	knob := sati.animate(track, sati.pointer_held(track) ? 32.0 : 24.0, sati.spring(0.18))
 
 	{
 		sati.box({
@@ -232,7 +226,7 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 	// A tween on purpose: exactly 0.6s with an easing curve, restarts from the current value.
 	progress := sati.animate(
 		sati.id("demo.progress"),
-		on_target,
+		anim_demo.switch_on,
 		sati.tween(0.6, .In_Out_Cubic),
 	)
 	{
