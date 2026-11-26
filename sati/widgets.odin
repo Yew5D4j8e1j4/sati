@@ -31,7 +31,7 @@ button :: proc {
 button_with_label :: proc(
 	label: string,
 	config: Button_Config = button_config_default,
-	id: CLAY.ElementId = {},
+	id: ID = {},
 	ui: ^Context = nil,
 	label_style: Text_Config = {color = {255, 255, 255, 255}, font_size = 18},
 ) -> bool {
@@ -44,7 +44,7 @@ button_with_label :: proc(
 @(private, deferred_out = box_close)
 button_with_content :: proc(
 	config: Button_Config = button_config_default,
-	id: CLAY.ElementId = {},
+	id: ID = {},
 	ui: ^Context = nil,
 ) -> ^Context {
 	open_button(config, id, ui)
@@ -52,7 +52,7 @@ button_with_content :: proc(
 }
 
 @(private)
-open_button :: proc(config: Button_Config, id: CLAY.ElementId, ui: ^Context) -> CLAY.ElementId {
+open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.ElementId {
 	state := get_state(ui)
 	assert(state.in_frame)
 	previous := CLAY.GetCurrentContext()

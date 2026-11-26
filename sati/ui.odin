@@ -7,11 +7,17 @@ import "core:mem"
 Color :: CLAY.Color
 id :: CLAY.ID
 
+// A string ID is equivalent to id(string). The zero value leaves the ID automatic.
+ID :: union {
+	string,
+	CLAY.ElementId,
+}
+
 Text_Wrap_Mode :: CLAY.TextWrapMode
 Text_Alignment :: CLAY.TextAlignment
 
 Text_Config :: struct {
-	color:          Color,
+	color:          Maybe(Color),
 	font:           Font,
 	font_size:      u16,
 	letter_spacing: u16,
@@ -21,14 +27,21 @@ Text_Config :: struct {
 	user_data:      rawptr,
 }
 
-Element_Border :: struct {
-	color: Color,
-	width: Edge_Value(Clay_Border_Width),
+@(private)
+explicit_element_id :: proc(arg: ID) -> CLAY.ElementId {
+	switch value in arg {
+	case string:
+		return id(value)
+	case CLAY.ElementId:
+		return value
+	}
+	return {}
 }
 
 // With no explicit ID, target the currently open Sati element.
 @(private)
-resolve_element_id :: proc(state: ^State, element_id: CLAY.ElementId) -> CLAY.ElementId {
+resolve_element_id :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
+	element_id := explicit_element_id(arg)
 	if element_id.id != 0 {return element_id}
 	if !state.in_frame || state.layout.ui_box_depth == 0 {return {}}
 	previous := CLAY.GetCurrentContext()
@@ -38,7 +51,7 @@ resolve_element_id :: proc(state: ^State, element_id: CLAY.ElementId) -> CLAY.El
 }
 
 // Register the current element (or an explicit ID) for focus and pointer routing.
-focusable :: proc(id: CLAY.ElementId = {}, ui: ^Context = nil) {
+focusable :: proc(id: ID = {}, ui: ^Context = nil) {
 	state := get_state(ui)
 	assert(state.in_frame)
 	element := resolve_element_id(state, id)
@@ -59,11 +72,10 @@ Box_Config :: struct {
 	floating:         CLAY.FloatingElementConfig,
 	custom:           CLAY.CustomElementConfig,
 	clip:             CLAY.ClipElementConfig,
-	border:           Element_Border,
 	user_data:        rawptr,
 	gradient:         Gradient,
-	borders:          Border_List,
-	shadows:          Shadow_List,
+	border:           Borders,
+	shadow:           Shadows,
 	image_fit:        Image_Fit,
 	image_focus:      CLAY.Vector2,
 	image_zoom:       f32,
@@ -87,23 +99,22 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 		floating = config.floating,
 		custom = config.custom,
 		clip = config.clip,
-		border = {color = config.border.color, width = resolve_edges(config.border.width)},
 		userData = config.user_data,
 	}
 }
 
 @(deferred_in = box_end)
-box :: proc(config: Box_Config, id: CLAY.ElementId = {}, ui: ^Context = nil) -> bool {
+box :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> bool {
 	box_open(config, id, ui)
 	return true
 }
 
 @(private)
-box_end :: proc(_: Box_Config, _: CLAY.ElementId, ui: ^Context) {
+box_end :: proc(_: Box_Config, _: ID, ui: ^Context) {
 	box_close(ui)
 }
 
-box_open :: proc(config: Box_Config, id: CLAY.ElementId = {}, ui: ^Context = nil) -> ^Context {
+box_open :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> ^Context {
 	state := get_state(ui)
 	assert(state.in_frame)
 	previous := CLAY.GetCurrentContext()
@@ -115,10 +126,11 @@ box_open :: proc(config: Box_Config, id: CLAY.ElementId = {}, ui: ^Context = nil
 }
 
 @(private)
-open_element :: proc(id: CLAY.ElementId) -> CLAY.ElementId {
-	if id.id != 0 {
-		CLAY.OpenElementWithId(id)
-		return id
+open_element :: proc(arg: ID) -> CLAY.ElementId {
+	element_id := explicit_element_id(arg)
+	if element_id.id != 0 {
+		CLAY.OpenElementWithId(element_id)
+		return element_id
 	}
 	CLAY.OpenElement()
 	return {id = CLAY.GetOpenElementId()}
@@ -164,24 +176,23 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		element.image.imageData = image_reference
 	}
 
-	if config.gradient.kind != .None || config.borders.count > 0 || config.shadows.count > 0 {
+	border_layers := resolve_borders(config.border)
+	shadow_layers := resolve_shadows(config.shadow)
+	if config.gradient.kind != .None || border_layers.count > 0 || shadow_layers.count > 0 {
 		style := new(Box_Style, mem.arena_allocator(&state.scratch))
 		assert(style != nil, "Sati frame scratch exhausted")
 		style^ = {
 			magic    = BOX_STYLE_MAGIC,
 			fill     = element.backgroundColor,
 			gradient = config.gradient,
-			shadows  = config.shadows,
-			borders  = config.borders,
+			shadows  = shadow_layers,
+			borders  = border_layers,
 		}
 		element.custom = {
 			customData = style,
 		}
 
 		element.backgroundColor = {0, 0, 0, 0}
-		element.border = {
-			width = {left = 0, top = 0, right = 0, bottom = 0},
-		}
 	}
 
 	_ = CLAY.ConfigureOpenElement(element)
@@ -225,25 +236,32 @@ measure_text :: proc "c" (
 	return {run.width, run.height}
 }
 
-text :: proc(value: string, config: Text_Config, ui: ^Context = nil) {
+@(private)
+clay_text_config :: proc(config: Text_Config) -> CLAY.TextElementConfig {
+	color := Color{255, 255, 255, 255}
+	if supplied, ok := config.color.?; ok {color = supplied}
+	font_size := config.font_size
+	if font_size == 0 {font_size = 18}
+	return {
+		textColor = color,
+		fontId = u16(config.font),
+		fontSize = font_size,
+		letterSpacing = config.letter_spacing,
+		lineHeight = config.line_height,
+		wrapMode = config.wrap_mode,
+		textAlignment = config.alignment,
+		userData = config.user_data,
+	}
+}
+
+// Omitted color is white; omitted font size is 18. Explicit transparent colors stay transparent.
+text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	state := get_state(ui)
 	assert(state.in_frame)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	CLAY.Text(
-		value,
-		{
-			textColor = config.color,
-			fontId = u16(config.font),
-			fontSize = config.font_size,
-			letterSpacing = config.letter_spacing,
-			lineHeight = config.line_height,
-			wrapMode = config.wrap_mode,
-			textAlignment = config.alignment,
-			userData = config.user_data,
-		},
-	)
+	CLAY.Text(value, clay_text_config(config))
 }
 
 SHADOW_COUNT_MAX :: 8
@@ -260,6 +278,19 @@ Shadow :: struct {
 Shadow_List :: struct {
 	items: [SHADOW_COUNT_MAX]Shadow,
 	count: int,
+}
+
+Shadows :: union {Shadow, Shadow_List}
+
+@(private)
+resolve_shadows :: proc(value: Shadows) -> Shadow_List {
+	switch layers in value {
+	case Shadow:
+		return shadows(layers)
+	case Shadow_List:
+		return layers
+	}
+	return {}
 }
 
 shadows :: proc(items: ..Shadow) -> Shadow_List {
@@ -290,7 +321,13 @@ Gradient :: struct {
 	angle_degrees: f32,
 }
 
-gradient_linear :: proc(start, end: CLAY.Color, angle_degrees: f32) -> Gradient {
+gradient_linear :: proc {
+	gradient_linear_colors,
+	gradient_linear_stops,
+}
+
+@(private)
+gradient_linear_colors :: proc(start, end: CLAY.Color, angle_degrees: f32) -> Gradient {
 	return gradient_linear_stops(
 		angle_degrees,
 		{color = start, offset = 0},
@@ -337,6 +374,19 @@ Border :: struct {
 Border_List :: struct {
 	items: [BORDER_COUNT_MAX]Border,
 	count: int,
+}
+
+Borders :: union {Border, Border_List}
+
+@(private)
+resolve_borders :: proc(value: Borders) -> Border_List {
+	switch layers in value {
+	case Border:
+		return borders(layers)
+	case Border_List:
+		return layers
+	}
+	return {}
 }
 
 borders :: proc(items: ..Border) -> Border_List {

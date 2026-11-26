@@ -1,6 +1,5 @@
 package sati
 
-import CLAY "../clay"
 import "base:runtime"
 import "core:hash"
 import "core:math"
@@ -313,7 +312,7 @@ anim_components :: proc(value: $T) -> [4]f32 {
 
 @(private)
 anim_sample :: proc(
-	id: CLAY.ElementId,
+	id: ID,
 	target: $T,
 	motion: Motion,
 	from: Maybe(T),
@@ -350,7 +349,7 @@ animate :: proc {
 animate_bool :: proc(
 	target: bool,
 	motion: Motion = SMOOTH,
-	id: CLAY.ElementId = {},
+	id: ID = {},
 	from: Maybe(f32) = nil,
 	salt: u32 = 0,
 	ui: ^Context = nil,
@@ -362,7 +361,7 @@ animate_bool :: proc(
 animate_scalar :: proc(
 	target: f32,
 	motion: Motion = SMOOTH,
-	id: CLAY.ElementId = {},
+	id: ID = {},
 	from: Maybe(f32) = nil,
 	salt: u32 = 0,
 	ui: ^Context = nil,
@@ -374,7 +373,7 @@ animate_scalar :: proc(
 animate_vector :: proc(
 	target: [$N]f32,
 	motion: Motion = SMOOTH,
-	id: CLAY.ElementId = {},
+	id: ID = {},
 	from: Maybe([N]f32) = nil,
 	salt: u32 = 0,
 	ui: ^Context = nil,

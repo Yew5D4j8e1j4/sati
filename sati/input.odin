@@ -327,27 +327,47 @@ ui_resolve_pointer_targets :: proc(ui: ^State) {
 	CLAY.SetPointerState(ui.interaction.input.pointer.position, ui.interaction.input.pointer.down)
 }
 
+Interaction_State :: struct {
+	hovered, pressed, clicked, held, focused: bool,
+	drag_delta: [2]f32,
+}
+
+// One snapshot of the current element, or an explicitly named element.
+interaction :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) -> Interaction_State {
+	state := get_state(ui)
+	element := resolve_element_id(state, id)
+	if element.id == 0 {return {}}
+	return {
+		hovered = pointer_hovered(element, ui),
+		pressed = pointer_pressed(element, click_count, ui),
+		clicked = pointer_clicked(element, click_count, ui),
+		held = pointer_held(element, ui),
+		focused = keyboard_focused(element, ui),
+		drag_delta = pointer_drag_delta(element, ui),
+	}
+}
+
 // With no ID, element queries read the currently open element.
-pointer_pressed :: proc(id: CLAY.ElementId = {}, click_count: u8 = 1, ui: ^Context = nil) -> bool {
+pointer_pressed :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	return element.id != 0 && interaction_pressed(&state.interaction, {element.id}, click_count)
 }
 
-pointer_clicked :: proc(id: CLAY.ElementId = {}, click_count: u8 = 1, ui: ^Context = nil) -> bool {
+pointer_clicked :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	return element.id != 0 && interaction_clicked(&state.interaction, {element.id}, click_count)
 }
 
-pointer_held :: proc(id: CLAY.ElementId = {}, ui: ^Context = nil) -> bool {
+pointer_held :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	return element.id != 0 && interaction_held(&state.interaction, {element.id})
 }
 
 // Motion in layout units this frame, attributed to the element where the press began.
-pointer_drag_delta :: proc(id: CLAY.ElementId = {}, ui: ^Context = nil) -> [2]f32 {
+pointer_drag_delta :: proc(id: ID = {}, ui: ^Context = nil) -> [2]f32 {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
@@ -359,13 +379,13 @@ pointer_drag_delta :: proc(id: CLAY.ElementId = {}, ui: ^Context = nil) -> [2]f3
 	return delta
 }
 
-pointer_hovered :: proc(id: CLAY.ElementId = {}, ui: ^Context = nil) -> bool {
+pointer_hovered :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	return element.id != 0 && state.interaction.focus.hovered.id == element.id
 }
 
-keyboard_focused :: proc(id: CLAY.ElementId = {}, ui: ^Context = nil) -> bool {
+keyboard_focused :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	focus := &state.interaction.focus

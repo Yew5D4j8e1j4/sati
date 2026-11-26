@@ -182,7 +182,7 @@ ui_hits_resolve :: proc(ui: ^State) {
 	}
 }
 
-scroll_offset :: proc(id: CLAY.ElementId = {}, ui: ^Context = nil) -> CLAY.Vector2 {
+scroll_offset :: proc(id: ID = {}, ui: ^Context = nil) -> CLAY.Vector2 {
 	state := get_state(ui)
 	assert(state.in_frame)
 	element := resolve_element_id(state, id)

@@ -51,7 +51,7 @@ draw_wallpaper_viewer :: proc() {
 	width, height := sati.image_size(image)
 	fit := min(560 / width, 240 / height)
 	size := [2]f32{width, height} * fit
-	id := sati.id("wallpaper.preview")
+	id :: "wallpaper.preview"
 	sati.focusable(id)
 	delta := sati.pointer_drag_delta(id)
 	if view.zoom > 1 {

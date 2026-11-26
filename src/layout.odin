@@ -25,10 +25,10 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 				clip = {
 					vertical = true,
 					horizontal = true,
-					childOffset = sati.scroll_offset(sati.id("root")),
+					childOffset = sati.scroll_offset("root"),
 				},
 			},
-			sati.id("root"),
+			"root",
 		)
 
 		sati.text(
@@ -51,14 +51,14 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 						width = sati.fixed(88),
 						height = sati.fixed(88),
 						background_color = {255, 230, 255, 255},
-						borders = sati.borders(
+						border = sati.borders(
 							{
 								inset = -3,
 								width = sati.all(2),
 								color = {255, 230, 255, 255},
 							},
 						),
-						shadows = sati.shadows(
+						shadow = sati.shadows(
 							{color = {0, 0, 0, 160}, offset = {0, 6}, blur = 16},
 						),
 					},
@@ -67,7 +67,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 
 			{
 				sati.box(
-					id = sati.id("circle"),
+					id = "circle",
 					config = {
 						sizing = {width = sati.fixed(88), height = sati.fixed(88)},
 						corner_radius = sati.all(44),
@@ -85,7 +85,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 						sizing = {width = sati.fixed(88), height = sati.fixed(88)},
 						background_color = {48, 46, 84, 255},
 						corner_radius = sati.Corner_Radius{topLeft = 44, bottomRight = 44},
-						borders = sati.borders(
+						border = sati.borders(
 							{
 								inset = 0,
 								width = sati.all(1),
@@ -137,14 +137,14 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 					padding = sati.all(14),
 					background_color = {48, 46, 84, 255},
 					corner_radius = sati.all(12),
-					borders = sati.borders(
+					border = sati.borders(
 						{
 							inset = 0,
 							width = sati.all(1),
 							color = {255, 230, 255, 255},
 						},
 					),
-					shadows = sati.shadows(
+					shadow = sati.shadows(
 						{color = {0, 0, 0, 160}, blur = 20, spread = 2, inset = false},
 					),
 				},

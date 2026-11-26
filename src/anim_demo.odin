@@ -45,8 +45,8 @@ draw_animation_demo :: proc() {
 		layout_direction = .TopToBottom,
 		corner_radius = sati.all(16),
 		gradient = sati.gradient_linear({36, 32, 70, 255}, {20, 22, 44, 255}, 90),
-		borders = sati.borders({width = sati.all(1), color = {255, 255, 255, 40}}),
-		shadows = sati.shadows({color = {0, 0, 0, 150}, offset = {0, 10}, blur = 28}),
+		border = {width = sati.all(1), color = {255, 255, 255, 40}},
+		shadow = {color = {0, 0, 0, 150}, offset = {0, 10}, blur = 28},
 	})
 
 	draw_demo_tabs(accent)
@@ -139,11 +139,11 @@ draw_demo_cards :: proc(accent: sati.Color) {
 					with_alpha({26, 26, 52, 255}, appear),
 					135 + 50 * lift,
 				),
-				borders = sati.borders({
+				border = {
 					width = sati.all(1),
 					color = {255, 255, 255, (30 + 110 * lift) * appear},
-				}),
-				shadows = sati.shadows(
+				},
+				shadow = sati.shadows(
 					{
 						color = {0, 0, 0, 120 * appear},
 						offset = {0, 4 + 12 * lift},
@@ -182,7 +182,7 @@ draw_demo_cards :: proc(accent: sati.Color) {
 draw_demo_switch_row :: proc(accent: sati.Color) {
 	sati.box({layout_direction = .LeftToRight, child_gap = 14, child_alignment = {y = .Center}})
 
-	track := sati.id("demo.switch")
+	track :: "demo.switch"
 	sati.focusable(track)
 	if sati.pointer_clicked(track) {anim_demo.switch_on = !anim_demo.switch_on}
 
@@ -200,7 +200,7 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 				layout_direction = .LeftToRight,
 				corner_radius = sati.all(15),
 				background_color = mix(SWITCH_OFF, accent, on),
-				borders = sati.borders({width = sati.all(1), color = {255, 255, 255, 40}}),
+				border = {width = sati.all(1), color = {255, 255, 255, 40}},
 			}, track)
 
 		{sati.box({width = sati.fixed(clamp(on, 0, 1) * (50 - knob)), height = sati.fixed(24)})}
@@ -210,12 +210,12 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 				height 			 = sati.fixed(24),
 				corner_radius 	 = sati.all(12),
 				background_color = {255, 255, 255, 255},
-				shadows 		 = sati.shadows({color = {0, 0, 0, 110}, offset = {0, 2}, blur = 6}),
+				shadow 		 = {color = {0, 0, 0, 110}, offset = {0, 2}, blur = 6},
 			})
 		}
 	}
 
-	sati.text("Fill", {color = FONT_COLOR, font = sati.FONT_DEFAULT, font_size = 16})
+	sati.text("Fill", {font_size = 16})
 
 	// A tween on purpose: exactly 0.6s with an easing curve, restarts from the current value.
 	progress := sati.animate(

@@ -1,6 +1,7 @@
 package sati
 // all tests go in here
 import CLAY "../clay"
+import "core:mem"
 import "core:sync"
 import "core:testing"
 import SDL "vendor:sdl3"
@@ -19,6 +20,65 @@ test_element_center :: proc(state: ^State, element_id: u32) -> [2]f32 {
 }
 
 @(test)
+text_defaults_and_gradient_overloads :: proc(t: ^testing.T) {
+	defaults := clay_text_config({})
+	testing.expect(t, defaults.fontSize == 18)
+	testing.expect(t, defaults.textColor == Color{255, 255, 255, 255})
+	large := clay_text_config({font_size = 24})
+	testing.expect(t, large.fontSize == 24 && large.textColor == defaults.textColor)
+	transparent := clay_text_config({color = Color{0, 0, 0, 0}})
+	testing.expect(t, transparent.textColor == Color{})
+
+	a := Color{255, 0, 0, 255}
+	b := Color{0, 0, 255, 255}
+	colors := gradient_linear(a, b, 90)
+	stops := gradient_linear(90, {color = a, offset = 0}, {color = b, offset = 1})
+	testing.expect(t, colors == stops)
+	testing.expect(t, stops == gradient_linear_stops(90, {color = a, offset = 0}, {color = b, offset = 1}))
+}
+
+@(test)
+decoration_shorthand_preserves_layers :: proc(t: ^testing.T) {
+	config := Box_Config {
+		border = {width = all(2), color = {255, 255, 255, 255}},
+		shadow = {blur = 12, color = {0, 0, 0, 128}},
+	}
+	border_layers := resolve_borders(config.border)
+	shadow_layers := resolve_shadows(config.shadow)
+	testing.expect(t, border_layers.count == 1 && shadow_layers.count == 1)
+	testing.expect(t, resolve_edges(border_layers.items[0].width) == all(Border_Width, 2))
+	testing.expect(t, shadow_layers.items[0].blur == 12)
+	multiple := Box_Config{
+		border = borders(border_layers.items[0], {width = all(3)}),
+		shadow = shadows(shadow_layers.items[0], {inset = true}),
+	}
+	testing.expect(t, resolve_borders(multiple.border).count == 2)
+	testing.expect(t, resolve_shadows(multiple.shadow).count == 2)
+	testing.expect(t, resolve_borders(Box_Config{}.border).count == 0)
+	testing.expect(t, resolve_shadows(Box_Config{}.shadow).count == 0)
+
+	style := Box_Style{
+		magic = BOX_STYLE_MAGIC,
+		borders = border_layers,
+		shadows = shadow_layers,
+	}
+	frame := new(Paint_Frame)
+	defer mem.free(frame)
+	build := Paint_Build{frame = frame, viewport = {0, 0, 100, 100}}
+	command := CLAY.RenderCommand{
+		boundingBox = {0, 0, 100, 100},
+		renderData = {custom = {customData = &style}},
+	}
+	if !testing.expect(t, ui_paint_box(&build, command)) {return}
+	if !testing.expect(t, frame.command_count == 2) {return}
+	shadow, is_shadow := frame.commands[0].data.(Paint_Shadow)
+	border, is_border := frame.commands[1].data.(Paint_Border)
+	testing.expect(t, is_shadow && shadow.blur == 12 && shadow.color == Color{0, 0, 0, 128})
+	testing.expect(t, is_border && border.width == Paint_Width{2, 2, 2, 2} &&
+		border.color == Color{255, 255, 255, 255})
+}
+
+@(test)
 uniform_edges :: proc(t: ^testing.T) {
 	element := clay_element({
 		padding = all(12),
@@ -27,7 +87,9 @@ uniform_edges :: proc(t: ^testing.T) {
 	})
 	testing.expect(t, element.layout.padding == Padding{12, 12, 12, 12})
 	testing.expect(t, element.cornerRadius == Corner_Radius{4.5, 4.5, 4.5, 4.5})
-	testing.expect(t, element.border.width == Clay_Border_Width{2, 2, 2, 2, 2})
+	testing.expect(t, element.border.width == Clay_Border_Width{})
+	testing.expect(t, resolve_edges(resolve_borders(Box_Config{border = {width = all(2)}}.border).items[0].width) ==
+		Border_Width{2, 2, 2, 2})
 
 	rings := borders(
 		{width = all(1.5)},
@@ -83,6 +145,7 @@ automatic_ids_route_to_the_right_element :: proc(t: ^testing.T) {
 		}
 		if !testing.expect(t, frame_begin(&ui)) {return}
 		testing.expect(t, !pointer_hovered(ui = &ui) && !pointer_clicked(ui = &ui))
+		testing.expect(t, interaction(ui = &ui) == Interaction_State{})
 		{
 			box({layout_direction = .TopToBottom}, ui = &ui)
 			first := button("Same label", ui = &ui)
@@ -93,6 +156,14 @@ automatic_ids_route_to_the_right_element :: proc(t: ^testing.T) {
 				focusable(ui = &ui)
 				testing.expect(t, pointer_pressed(ui = &ui) == (frame == 2))
 				testing.expect(t, pointer_clicked(ui = &ui) == (frame == 2))
+				snapshot := interaction(ui = &ui)
+				testing.expect(t, snapshot.pressed == pointer_pressed(ui = &ui))
+				testing.expect(t, snapshot.clicked == pointer_clicked(ui = &ui))
+				testing.expect(t, snapshot.held == pointer_held(ui = &ui))
+				testing.expect(t, snapshot.hovered == pointer_hovered(ui = &ui))
+				testing.expect(t, snapshot.focused == keyboard_focused(ui = &ui))
+				testing.expect(t, snapshot.drag_delta == pointer_drag_delta(ui = &ui))
+				text("Default text", ui = &ui)
 			}
 			for i in 0 ..< 2 {
 				box({}, ui = &ui)
@@ -111,6 +182,45 @@ automatic_ids_route_to_the_right_element :: proc(t: ^testing.T) {
 			}
 		}
 		testing.expect(t, element_ids[0] != element_ids[1] && element_ids[1] != element_ids[2])
+	}
+}
+
+@(test)
+string_ids_match_prebuilt_ids :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	draft := id("save-draft")
+	indexed := id("save", 7)
+	motion := tween(0.5, .Linear)
+
+	for frame in 0 ..< 2 {
+		if frame == 1 {
+			center := test_element_center(state, draft.id)
+			input_push(&state.interaction, {kind = .Pointer_Down, position = center, click_count = 1})
+			input_push(&state.interaction, {kind = .Pointer_Up, position = center})
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		state.anims.dt = 0.25
+		arg: ID = "save-draft"
+		if frame == 1 {arg = draft}
+		testing.expect(t, animate(true, motion, id = arg, from = 0, ui = &ui) == f32(frame) * 0.5)
+		{
+			box({layout_direction = .TopToBottom}, ui = &ui)
+			clicked := button(frame == 0 ? "Save" : "Saving…", id = "save-draft", ui = &ui)
+			testing.expect(t, clicked == (frame == 1))
+			testing.expect(t, !button("Save", id = indexed, ui = &ui))
+			testing.expect(t, pointer_clicked("save-draft", ui = &ui) == clicked)
+			testing.expect(t, pointer_clicked(draft, ui = &ui) == clicked)
+			testing.expect(t, interaction("save-draft", ui = &ui).clicked == clicked)
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		scene := &state.layout.hit_scene
+		if !testing.expect(t, scene.entry_count == 2) {return}
+		testing.expect(t, scene.entries[0].id.id == draft.id && scene.entries[1].id.id == indexed.id)
 	}
 }
 
