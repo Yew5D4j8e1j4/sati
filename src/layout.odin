@@ -3,7 +3,7 @@ package main
 import sati "../sati"
 import "core:math/rand"
 
-button_colors := [?]sati.Color {
+button_colors := [?]sati.Solid_Color {
 	{48, 46, 84, 255},
 	{32, 109, 92, 255},
 	{153, 59, 81, 255},
@@ -21,7 +21,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 				padding = sati.all(24),
 				child_gap = 20,
 				layout_direction = .TopToBottom,
-				gradient = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
+				color = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
 				clip = {
 					vertical = true,
 					horizontal = true,
@@ -50,7 +50,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 					{
 						width = sati.fixed(88),
 						height = sati.fixed(88),
-						background_color = {255, 230, 255, 255},
+						color = {255, 230, 255, 255},
 						border = sati.borders(
 							{
 								inset = -3,
@@ -71,7 +71,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 					config = {
 						sizing = {width = sati.fixed(88), height = sati.fixed(88)},
 						corner_radius = sati.all(44),
-						gradient = sati.gradient_linear(
+						color = sati.gradient_linear(
 							{255, 230, 255, 255},
 							{104, 40, 148, 255},
 							45,
@@ -83,7 +83,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 			{sati.box(
 					{
 						sizing = {width = sati.fixed(88), height = sati.fixed(88)},
-						background_color = {48, 46, 84, 255},
+						color = {48, 46, 84, 255},
 						corner_radius = sati.Corner_Radius{topLeft = 44, bottomRight = 44},
 						border = sati.borders(
 							{
@@ -135,7 +135,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 				{
 					width = sati.fixed(340),
 					padding = sati.all(14),
-					background_color = {48, 46, 84, 255},
+					color = {48, 46, 84, 255},
 					corner_radius = sati.all(12),
 					border = sati.borders(
 						{

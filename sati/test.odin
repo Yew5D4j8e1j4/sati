@@ -20,17 +20,93 @@ test_element_center :: proc(state: ^State, element_id: u32) -> [2]f32 {
 }
 
 @(test)
+color_union_reaches_box_and_button_paint :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	fill := gradient_linear({255, 0, 0, 255}, {0, 0, 255, 255}, 90)
+	config := button_config_default
+	config.color = fill
+	config.motion = INSTANT
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	{
+		box({width = 200, height = 200, layout_direction = .TopToBottom}, ui = &ui)
+		{box({width = 80, height = 30, color = {32, 64, 96, 255}}, ui = &ui)}
+		{box({width = 80, height = 30, color = fill}, ui = &ui)}
+		{button(config, ui = &ui)}
+	}
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	commands := CLAY.EndLayout(0)
+	state.in_frame = false
+	ui_hits_resolve(state)
+	frame := new(Paint_Frame)
+	defer mem.free(frame)
+	if !testing.expect(t, ui_paint_build(state, &commands, frame, {0, 0, 200, 200},
+		state.layout.hit_scene.clips[:state.layout.hit_scene.clip_count])) {return}
+	if !testing.expect(t, frame.command_count == 3) {return}
+	rect, is_rect := frame.commands[0].data.(Paint_Rect)
+	testing.expect(t, is_rect && rect.fill == Solid_Color{32, 64, 96, 255})
+	for i in 1 ..< 3 {
+		gradient, is_gradient := frame.commands[i].data.(Paint_Gradient)
+		testing.expect(t, is_gradient && gradient == fill)
+	}
+}
+
+@(test)
+text_rejects_gradient_color :: proc(t: ^testing.T) {
+	testing.expect_assert(t, "Sati: text color does not support gradients")
+	_ = clay_text_config({color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)})
+}
+
+@(test)
+overlay_rejects_gradient_color :: proc(t: ^testing.T) {
+	testing.expect_assert(t, "Sati: overlay_color does not support gradients")
+	_ = clay_element({overlay_color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)})
+}
+
+@(test)
+border_rejects_gradient_color :: proc(t: ^testing.T) {
+	testing.expect_assert(t, "Sati: border color does not support gradients")
+	_ = resolve_borders(Border{color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)})
+}
+
+@(test)
+shadow_rejects_gradient_color :: proc(t: ^testing.T) {
+	testing.expect_assert(t, "Sati: shadow color does not support gradients")
+	_ = resolve_shadows(Shadow{color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)})
+}
+
+@(test)
+gradient_stops_reject_nested_gradients :: proc(t: ^testing.T) {
+	testing.expect_assert(t, "Sati: gradient stops must be solid colors")
+	nested := gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)
+	_ = gradient_linear_stops(90, {color = nested, offset = 0}, {color = {255, 255, 255, 255}, offset = 1})
+}
+
+@(test)
+animation_rejects_gradient_color :: proc(t: ^testing.T) {
+	testing.expect_assert(t, "Sati: animate does not support gradient colors")
+	target: Color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)
+	_ = animate(target)
+}
+
+@(test)
 text_defaults_and_gradient_overloads :: proc(t: ^testing.T) {
 	defaults := clay_text_config({})
 	testing.expect(t, defaults.fontSize == 18)
-	testing.expect(t, defaults.textColor == Color{255, 255, 255, 255})
+	testing.expect(t, defaults.textColor == Solid_Color{255, 255, 255, 255})
 	large := clay_text_config({font_size = 24})
 	testing.expect(t, large.fontSize == 24 && large.textColor == defaults.textColor)
-	transparent := clay_text_config({color = Color{0, 0, 0, 0}})
-	testing.expect(t, transparent.textColor == Color{})
+	transparent := clay_text_config({color = Solid_Color{0, 0, 0, 0}})
+	testing.expect(t, transparent.textColor == Solid_Color{})
 
-	a := Color{255, 0, 0, 255}
-	b := Color{0, 0, 255, 255}
+	a := Solid_Color{255, 0, 0, 255}
+	b := Solid_Color{0, 0, 255, 255}
 	colors := gradient_linear(a, b, 90)
 	stops := gradient_linear(90, {color = a, offset = 0}, {color = b, offset = 1})
 	testing.expect(t, colors == stops)
@@ -40,8 +116,8 @@ text_defaults_and_gradient_overloads :: proc(t: ^testing.T) {
 @(test)
 decoration_shorthand_preserves_layers :: proc(t: ^testing.T) {
 	config := Box_Config {
-		border = {width = all(2), color = {255, 255, 255, 255}},
-		shadow = {blur = 12, color = {0, 0, 0, 128}},
+		border = Border{width = all(2), color = {255, 255, 255, 255}},
+		shadow = Shadow{blur = 12, color = {0, 0, 0, 128}},
 	}
 	border_layers := resolve_borders(config.border)
 	shadow_layers := resolve_shadows(config.shadow)
@@ -73,9 +149,9 @@ decoration_shorthand_preserves_layers :: proc(t: ^testing.T) {
 	if !testing.expect(t, frame.command_count == 2) {return}
 	shadow, is_shadow := frame.commands[0].data.(Paint_Shadow)
 	border, is_border := frame.commands[1].data.(Paint_Border)
-	testing.expect(t, is_shadow && shadow.blur == 12 && shadow.color == Color{0, 0, 0, 128})
+	testing.expect(t, is_shadow && shadow.blur == 12 && shadow.color == Solid_Color{0, 0, 0, 128})
 	testing.expect(t, is_border && border.width == Paint_Width{2, 2, 2, 2} &&
-		border.color == Color{255, 255, 255, 255})
+		border.color == Solid_Color{255, 255, 255, 255})
 }
 
 @(test)
@@ -195,6 +271,9 @@ animation_overloads_share_one_api_without_sharing_tracks :: proc(t: ^testing.T) 
 		off := animate(false, motion, id = track, ui = &ui)
 		scalar := animate(4, motion, id = track, from = 0, ui = &ui)
 		vector := animate([1]f32{8}, motion, id = track, from = [1]f32{2}, ui = &ui)
+		color: Color = Solid_Color{8, 4, 2, 1}
+		animated_color := animate(color, motion, id = track, from = Color(Solid_Color{}), ui = &ui)
+		testing.expect(t, solid_color(animated_color, "expected solid") == Solid_Color{8, 4, 2, 1} * progress)
 		testing.expect(t, on == progress && off == 0)
 		testing.expect(t, scalar == 4 * progress && vector[0] == 2 + 6 * progress)
 		if !testing.expect(t, frame_end(&ui)) {return}
@@ -453,10 +532,10 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, gradient.stops[1].offset == 0.5)
 	testing.expect(t, gradient.stops[2].offset == 0.5)
 	testing.expect(t, gradient.stops[3].offset == 1)
-	testing.expect(t, gradient.stops[0].color == Color{255, 196, 64, 255})
-	testing.expect(t, gradient.stops[1].color == Color{255, 80, 80, 255})
-	testing.expect(t, gradient.stops[2].color == Color{64, 200, 120, 255})
-	testing.expect(t, gradient.stops[3].color == Color{104, 40, 148, 255})
+	testing.expect(t, gradient.stops[0].color == Solid_Color{255, 196, 64, 255})
+	testing.expect(t, gradient.stops[1].color == Solid_Color{255, 80, 80, 255})
+	testing.expect(t, gradient.stops[2].color == Solid_Color{64, 200, 120, 255})
+	testing.expect(t, gradient.stops[3].color == Solid_Color{104, 40, 148, 255})
 
 	instance := quad_instance_from_gradient(
 		{x = 10, y = 20, w = 100, h = 50},

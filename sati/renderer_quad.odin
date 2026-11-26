@@ -375,7 +375,7 @@ quad_radii :: proc(corner_radii: [4]f32, scale: f32) -> [4]f32 {
     }
 }
 
-color_to_fcolor :: proc(color: Color) -> SDL.FColor {
+color_to_fcolor :: proc(color: Solid_Color) -> SDL.FColor {
     return SDL.FColor(paint_color_linear(color))
 }
 

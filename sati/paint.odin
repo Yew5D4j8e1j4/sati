@@ -15,7 +15,7 @@ Clip_Rect :: struct {
 Paint_Gradient :: Gradient
 
 Paint_Shadow :: struct {
-    color: CLAY.Color,
+    color: Solid_Color,
     offset: [2]f32,
     blur, spread: f32,
     inset: bool,
@@ -26,14 +26,14 @@ Paint_Width :: struct {
 }
 
 Paint_Rect :: struct {
-    fill: CLAY.Color,
-    border_color: CLAY.Color,
+    fill: Solid_Color,
+    border_color: Solid_Color,
     border_width: Paint_Width,
 }
 
 Paint_Text :: struct {
     run: Text_Run,
-    color: CLAY.Color,
+    color: Solid_Color,
 }
 
 Paint_Image :: struct {
@@ -44,7 +44,7 @@ Paint_Image :: struct {
 Paint_Border :: struct {
     inset: f32,
     width: Paint_Width,
-    color: CLAY.Color,
+    color: Solid_Color,
 }
 
 Paint_Data :: union {
@@ -114,7 +114,7 @@ srgb_to_linear_f32 :: proc(encoded: f32) -> f32 {
 	return math.pow((encoded + 0.055) / 1.055, 2.4)
 }
 
-paint_color_linear :: proc(color: CLAY.Color) -> [4]f32 {
+paint_color_linear :: proc(color: Solid_Color) -> [4]f32 {
     return {
         srgb_to_linear_f32(clamp(color.r, 0, 255) / 255),
         srgb_to_linear_f32(clamp(color.g, 0, 255) / 255),
@@ -159,7 +159,7 @@ paint_clip_end :: proc(build: ^Paint_Build) -> bool {
     return true
 }
 
-paint_overlay_start :: proc(build: ^Paint_Build, color: CLAY.Color) -> bool {
+paint_overlay_start :: proc(build: ^Paint_Build, color: Solid_Color) -> bool {
     if build.overlays.depth == PAINT_OVERLAY_DEPTH_MAX { return false }
     build.overlays.saved[build.overlays.depth] = build.overlays.value
     build.overlays.depth += 1
@@ -215,7 +215,7 @@ ui_paint_box_shadows :: proc(build: ^Paint_Build, style: ^Box_Style,
         if shadow.inset != inset { continue }
         if !paint_append(build, ui_paint_command(box, radius,
             Paint_Shadow{
-                color = shadow.color, offset = shadow.offset,
+                color = solid_color(shadow.color, "Sati: shadow color does not support gradients"), offset = shadow.offset,
                 blur = shadow.blur, spread = shadow.spread, inset = shadow.inset,
             })) {
             return false
@@ -254,7 +254,7 @@ ui_paint_box :: proc(build: ^Paint_Build, command: CLAY.RenderCommand) -> bool {
                 width = {
                     width.left, width.top, width.right, width.bottom,
                 },
-                color = ring.color,
+                color = solid_color(ring.color, "Sati: border color does not support gradients"),
             })) {
             return false
         }

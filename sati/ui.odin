@@ -4,7 +4,21 @@ import CLAY "../clay"
 import "base:runtime"
 import "core:mem"
 
-Color :: CLAY.Color
+Solid_Color :: CLAY.Color
+Color :: union {Solid_Color, Gradient}
+
+// Rendering paths without gradient support must reject one rather than silently discard it.
+@(private)
+solid_color :: proc(color: Color, message: string) -> Solid_Color {
+	switch value in color {
+	case Solid_Color:
+		return value
+	case Gradient:
+		assert(false, message)
+	}
+	return {}
+}
+
 id :: CLAY.ID
 
 // A string ID is equivalent to id(string). The zero value leaves the ID automatic.
@@ -17,7 +31,7 @@ Text_Wrap_Mode :: CLAY.TextWrapMode
 Text_Alignment :: CLAY.TextAlignment
 
 Text_Config :: struct {
-	color:          Maybe(Color),
+	color:          Color,
 	font:           Font,
 	font_size:      u16,
 	letter_spacing: u16,
@@ -64,7 +78,7 @@ Box_Config :: struct {
 	child_gap:        u16,
 	child_alignment:  CLAY.ChildAlignment,
 	layout_direction: CLAY.LayoutDirection,
-	background_color: Color,
+	color:            Color,
 	overlay_color:    Color,
 	corner_radius:    Edge_Value(Corner_Radius),
 	aspect_ratio:     CLAY.AspectRatioElementConfig,
@@ -73,7 +87,6 @@ Box_Config :: struct {
 	custom:           CLAY.CustomElementConfig,
 	clip:             CLAY.ClipElementConfig,
 	user_data:        rawptr,
-	gradient:         Gradient,
 	border:           Borders,
 	shadow:           Shadows,
 	image_fit:        Image_Fit,
@@ -91,8 +104,8 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 			childAlignment = config.child_alignment,
 			layoutDirection = config.layout_direction,
 		},
-		backgroundColor = config.background_color,
-		overlayColor = config.overlay_color,
+		backgroundColor = box_solid_color(config.color),
+		overlayColor = solid_color(config.overlay_color, "Sati: overlay_color does not support gradients"),
 		cornerRadius = resolve_edges(config.corner_radius),
 		aspectRatio = config.aspect_ratio,
 		image = {imageData = image_to_rawptr(config.image)},
@@ -101,6 +114,12 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 		clip = config.clip,
 		userData = config.user_data,
 	}
+}
+
+@(private)
+box_solid_color :: proc(color: Color) -> Solid_Color {
+	if value, ok := color.(Solid_Color); ok {return value}
+	return {}
 }
 
 @(deferred_in = box_end)
@@ -178,13 +197,14 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 
 	border_layers := resolve_borders(config.border)
 	shadow_layers := resolve_shadows(config.shadow)
-	if config.gradient.kind != .None || border_layers.count > 0 || shadow_layers.count > 0 {
+	gradient, is_gradient := config.color.(Gradient)
+	if is_gradient || border_layers.count > 0 || shadow_layers.count > 0 {
 		style := new(Box_Style, mem.arena_allocator(&state.scratch))
 		assert(style != nil, "Sati frame scratch exhausted")
 		style^ = {
 			magic    = BOX_STYLE_MAGIC,
 			fill     = element.backgroundColor,
-			gradient = config.gradient,
+			gradient = gradient,
 			shadows  = shadow_layers,
 			borders  = border_layers,
 		}
@@ -238,12 +258,12 @@ measure_text :: proc "c" (
 
 @(private)
 clay_text_config :: proc(config: Text_Config) -> CLAY.TextElementConfig {
-	color := Color{255, 255, 255, 255}
-	if supplied, ok := config.color.?; ok {color = supplied}
+	color: Color = Solid_Color{255, 255, 255, 255}
+	if config.color != nil {color = config.color}
 	font_size := config.font_size
 	if font_size == 0 {font_size = 18}
 	return {
-		textColor = color,
+		textColor = solid_color(color, "Sati: text color does not support gradients"),
 		fontId = u16(config.font),
 		fontSize = font_size,
 		letterSpacing = config.letter_spacing,
@@ -268,7 +288,7 @@ SHADOW_COUNT_MAX :: 8
 BORDER_COUNT_MAX :: 8
 
 Shadow :: struct {
-	color:  CLAY.Color,
+	color:  Color,
 	offset: [2]f32,
 	blur:   f32,
 	spread: f32,
@@ -288,6 +308,9 @@ resolve_shadows :: proc(value: Shadows) -> Shadow_List {
 	case Shadow:
 		return shadows(layers)
 	case Shadow_List:
+		for i in 0 ..< layers.count {
+			_ = solid_color(layers.items[i].color, "Sati: shadow color does not support gradients")
+		}
 		return layers
 	}
 	return {}
@@ -297,6 +320,7 @@ shadows :: proc(items: ..Shadow) -> Shadow_List {
 	result: Shadow_List
 	result.count = min(len(items), SHADOW_COUNT_MAX)
 	for index in 0 ..< result.count {
+		_ = solid_color(items[index].color, "Sati: shadow color does not support gradients")
 		result.items[index] = items[index]
 	}
 	return result
@@ -310,24 +334,36 @@ Gradient_Kind :: enum {
 GRADIENT_STOP_MAX :: 4
 
 Gradient_Stop :: struct {
-	color:  CLAY.Color,
+	color:  Color,
+	offset: f32,
+}
+
+// Gradient storage is normalized to solid stops; nested gradients are not meaningful.
+Gradient_Color_Stop :: struct {
+	color:  Solid_Color,
 	offset: f32,
 }
 
 Gradient :: struct {
 	kind:          Gradient_Kind,
-	stops:         [GRADIENT_STOP_MAX]Gradient_Stop,
+	stops:         [GRADIENT_STOP_MAX]Gradient_Color_Stop,
 	count:         u8,
 	angle_degrees: f32,
 }
 
 gradient_linear :: proc {
+	gradient_linear_solids,
 	gradient_linear_colors,
 	gradient_linear_stops,
 }
 
 @(private)
-gradient_linear_colors :: proc(start, end: CLAY.Color, angle_degrees: f32) -> Gradient {
+gradient_linear_solids :: proc(start, end: Solid_Color, angle_degrees: f32) -> Gradient {
+	return gradient_linear_colors(start, end, angle_degrees)
+}
+
+@(private)
+gradient_linear_colors :: proc(start, end: Color, angle_degrees: f32) -> Gradient {
 	return gradient_linear_stops(
 		angle_degrees,
 		{color = start, offset = 0},
@@ -342,7 +378,10 @@ gradient_linear_stops :: proc(angle_degrees: f32, stops: ..Gradient_Stop) -> Gra
 	)
 	result := Gradient{kind = .Linear, count = u8(len(stops)), angle_degrees = angle_degrees}
 	for stop, index in stops {
-		result.stops[index] = {color = stop.color, offset = clamp(stop.offset, 0, 1)}
+		result.stops[index] = {
+			color = solid_color(stop.color, "Sati: gradient stops must be solid colors"),
+			offset = clamp(stop.offset, 0, 1),
+		}
 	}
 	// Keep equal offsets in caller order: the later colour starts at the hard stop.
 	for index in 1 ..< int(result.count) {
@@ -368,7 +407,7 @@ border_width_all :: proc(width: f32) -> Border_Width {
 Border :: struct {
 	inset: f32,
 	width: Edge_Value(Border_Width),
-	color: CLAY.Color,
+	color: Color,
 }
 
 Border_List :: struct {
@@ -384,6 +423,9 @@ resolve_borders :: proc(value: Borders) -> Border_List {
 	case Border:
 		return borders(layers)
 	case Border_List:
+		for i in 0 ..< layers.count {
+			_ = solid_color(layers.items[i].color, "Sati: border color does not support gradients")
+		}
 		return layers
 	}
 	return {}
@@ -393,6 +435,7 @@ borders :: proc(items: ..Border) -> Border_List {
 	result: Border_List
 	result.count = min(len(items), BORDER_COUNT_MAX)
 	for index in 0 ..< result.count {
+		_ = solid_color(items[index].color, "Sati: border color does not support gradients")
 		result.items[index] = items[index]
 	}
 	return result
@@ -417,7 +460,7 @@ BOX_STYLE_MAGIC :: 0x424f_5853
 
 Box_Style :: struct {
 	magic:    u32,
-	fill:     CLAY.Color,
+	fill:     Solid_Color,
 	gradient: Gradient,
 	shadows:  Shadow_List,
 	borders:  Border_List,

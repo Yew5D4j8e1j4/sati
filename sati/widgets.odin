@@ -4,10 +4,9 @@ import CLAY "../clay"
 
 Button_Config :: struct {
 	using box:     Box_Config,
-	color:         CLAY.Color,
-	color_hovered: CLAY.Color,
-	color_pressed: CLAY.Color,
-	color_focused: CLAY.Color,
+	color_hovered: Color,
+	color_pressed: Color,
+	color_focused: Color,
 	motion:        Motion,
 }
 
@@ -33,7 +32,7 @@ button_with_label :: proc(
 	config: Button_Config = button_config_default,
 	id: ID = {},
 	ui: ^Context = nil,
-	label_style: Text_Config = {color = {255, 255, 255, 255}, font_size = 18},
+	label_style: Text_Config = {},
 ) -> bool {
 	element := open_button(config, id, ui)
 	defer box_close(ui)
@@ -66,7 +65,11 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	if keyboard_focused(element, ui) {target = config.color_focused}
 
 	style := config.box
-	style.background_color = animate(target, config.motion, id = element, ui = ui)
+	if config.motion == INSTANT {
+		style.color = target
+	} else {
+		style.color = animate(target, config.motion, id = element, ui = ui)
+	}
 
 	configure_box(state, style)
 	focusable(element, ui)

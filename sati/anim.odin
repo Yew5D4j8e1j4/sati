@@ -343,6 +343,38 @@ animate :: proc {
 	animate_bool,
 	animate_scalar,
 	animate_vector,
+	animate_solid_color,
+	animate_color,
+}
+
+animate_solid_color :: proc(
+	target: Solid_Color,
+	motion: Motion = SMOOTH,
+	id: ID = {},
+	from: Maybe(Solid_Color) = nil,
+	salt: u32 = 0,
+	ui: ^Context = nil,
+	loc := #caller_location,
+) -> Solid_Color {
+	return anim_sample(id, target, motion, from, salt, ui, loc)
+}
+
+// Solid colors share the vector animation engine. Gradient interpolation is not supported yet.
+animate_color :: proc(
+	target: Color,
+	motion: Motion = SMOOTH,
+	id: ID = {},
+	from: Maybe(Color) = nil,
+	salt: u32 = 0,
+	ui: ^Context = nil,
+	loc := #caller_location,
+) -> Color {
+	goal := solid_color(target, "Sati: animate does not support gradient colors")
+	start: Maybe(Solid_Color)
+	if value, ok := from.?; ok {
+		start = solid_color(value, "Sati: animate does not support gradient colors")
+	}
+	return anim_sample(id, goal, motion, start, salt, ui, loc)
 }
 
 // False targets 0, true targets 1. Overshooting motion can go outside that range.

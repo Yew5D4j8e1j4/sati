@@ -13,20 +13,20 @@ anim_demo: Anim_Demo
 TAB_WIDTH :: 104
 
 TAB_LABELS := [?]string{"Spring", "Retarget", "Settle"}
-TAB_ACCENTS := [?]sati.Color{{168, 92, 255, 255}, {64, 196, 160, 255}, {255, 140, 96, 255}}
+TAB_ACCENTS := [?]sati.Solid_Color{{168, 92, 255, 255}, {64, 196, 160, 255}, {255, 140, 96, 255}}
 CARD_NOTES := [?]string {
 	"Duration plus bounce. No stiffness or mass to tune.",
 	"Hover in and out mid-flight. Velocity carries over.",
 	"Snaps to rest, then the table goes idle.",
 }
 
-SWITCH_OFF :: sati.Color{70, 68, 110, 255}
+SWITCH_OFF :: sati.Solid_Color{70, 68, 110, 255}
 
-mix :: proc(a, b: sati.Color, t: f32) -> sati.Color {
+mix :: proc(a, b: sati.Solid_Color, t: f32) -> sati.Solid_Color {
 	return a + (b - a) * clamp(t, 0, 1)
 }
 
-with_alpha :: proc(color: sati.Color, alpha: f32) -> sati.Color {
+with_alpha :: proc(color: sati.Solid_Color, alpha: f32) -> sati.Solid_Color {
 	return {color.r, color.g, color.b, color.a * clamp(alpha, 0, 1)}
 }
 
@@ -44,9 +44,9 @@ draw_animation_demo :: proc() {
 		child_gap = 18,
 		layout_direction = .TopToBottom,
 		corner_radius = sati.all(16),
-		gradient = sati.gradient_linear({36, 32, 70, 255}, {20, 22, 44, 255}, 90),
-		border = {width = 1, color = {255, 255, 255, 40}},
-		shadow = {color = {0, 0, 0, 150}, offset = {0, 10}, blur = 28},
+		color = sati.gradient_linear({36, 32, 70, 255}, {20, 22, 44, 255}, 90),
+		border = sati.Border{width = 1, color = {255, 255, 255, 40}},
+		shadow = sati.Shadow{color = {0, 0, 0, 150}, offset = {0, 10}, blur = 28},
 	})
 
 	draw_demo_tabs(accent)
@@ -54,7 +54,7 @@ draw_animation_demo :: proc() {
 	draw_demo_switch_row(accent)
 }
 
-draw_demo_tabs :: proc(accent: sati.Color) {
+draw_demo_tabs :: proc(accent: sati.Solid_Color) {
 	sati.box({layout_direction = .TopToBottom, child_gap = 4})
 
 	{
@@ -70,7 +70,7 @@ draw_demo_tabs :: proc(accent: sati.Color) {
 			config.color_focused = {255, 255, 255, 34}
 			config.motion = sati.spring(0.2)
 
-			text_target := sati.Color{255, 255, 255, 140}
+			text_target := sati.Solid_Color{255, 255, 255, 140}
 			if anim_demo.tab == index {text_target = {255, 255, 255, 255}}
 			label_style := sati.Text_Config {
 				color     = sati.animate(text_target, sati.spring(0.25), salt = u32(index)),
@@ -95,13 +95,13 @@ draw_demo_tabs :: proc(accent: sati.Color) {
 				width = sati.fixed(TAB_WIDTH),
 				height = sati.fixed(3),
 				corner_radius = sati.all(2),
-				gradient = sati.gradient_linear(accent, mix(accent, {255, 255, 255, 255}, 0.45), 0),
+				color = sati.gradient_linear(accent, mix(accent, {255, 255, 255, 255}, 0.45), 0),
 			})
 		}
 	}
 }
 
-draw_demo_cards :: proc(accent: sati.Color) {
+draw_demo_cards :: proc(accent: sati.Solid_Color) {
 	sati.box({layout_direction = .LeftToRight, child_gap = 14})
 
 	for note, index in CARD_NOTES {
@@ -134,12 +134,12 @@ draw_demo_cards :: proc(accent: sati.Color) {
 				child_gap = 8,
 				layout_direction = .TopToBottom,
 				corner_radius = sati.all(14),
-				gradient = sati.gradient_linear(
+				color = sati.gradient_linear(
 					with_alpha(mix({44, 40, 84, 255}, accent, 0.25 + 0.55 * lift), appear),
 					with_alpha({26, 26, 52, 255}, appear),
 					135 + 50 * lift,
 				),
-				border = {
+				border = sati.Border{
 					width = 1,
 					color = {255, 255, 255, (30 + 110 * lift) * appear},
 				},
@@ -158,7 +158,7 @@ draw_demo_cards :: proc(accent: sati.Color) {
 					width = sati.fixed(10),
 					height = sati.fixed(10),
 					corner_radius = sati.all(5),
-					background_color = with_alpha(mix(accent, {255, 255, 255, 255}, 0.3 * lift), appear),
+					color = with_alpha(mix(accent, {255, 255, 255, 255}, 0.3 * lift), appear),
 				})
 			}
 			sati.text(
@@ -179,7 +179,7 @@ draw_demo_cards :: proc(accent: sati.Color) {
 	}
 }
 
-draw_demo_switch_row :: proc(accent: sati.Color) {
+draw_demo_switch_row :: proc(accent: sati.Solid_Color) {
 	sati.box({layout_direction = .LeftToRight, child_gap = 14, child_alignment = {y = .Center}})
 
 	track :: "demo.switch"
@@ -199,8 +199,8 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 				child_alignment = {y = .Center},
 				layout_direction = .LeftToRight,
 				corner_radius = sati.all(15),
-				background_color = mix(SWITCH_OFF, accent, on),
-				border = {width = 1, color = {255, 255, 255, 40}},
+				color = mix(SWITCH_OFF, accent, on),
+				border = sati.Border{width = 1, color = {255, 255, 255, 40}},
 			}, track)
 
 		{sati.box({width = sati.fixed(clamp(on, 0, 1) * (50 - knob)), height = sati.fixed(24)})}
@@ -209,8 +209,8 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 				width 			 = sati.fixed(knob),
 				height 			 = sati.fixed(24),
 				corner_radius 	 = sati.all(12),
-				background_color = {255, 255, 255, 255},
-				shadow 		 = {color = {0, 0, 0, 110}, offset = {0, 2}, blur = 6},
+				color = {255, 255, 255, 255},
+				shadow 		 = sati.Shadow{color = {0, 0, 0, 110}, offset = {0, 2}, blur = 6},
 			})
 		}
 	}
@@ -227,14 +227,14 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 			width = sati.fixed(260),
 			height = sati.fixed(10),
 			corner_radius = sati.all(5),
-			background_color = {255, 255, 255, 26},
+			color = {255, 255, 255, 26},
 		})
 		{
 			sati.box({
 				width = sati.fixed(max(260 * progress, 0)),
 				height = sati.fixed(10),
 				corner_radius = sati.all(5),
-				gradient = sati.gradient_linear(accent, mix(accent, {255, 255, 255, 255}, 0.5), 0),
+				color = sati.gradient_linear(accent, mix(accent, {255, 255, 255, 255}, 0.5), 0),
 			})
 		}
 	}
