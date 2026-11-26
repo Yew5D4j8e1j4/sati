@@ -296,48 +296,6 @@ get_state :: proc(ui: ^Context) -> ^State {
 	return state
 }
 
-@(private)
-clay_error :: proc "c" (error: CLAY.ErrorData) {
-	context = runtime.default_context()
-	state := cast(^State)error.userData
-	state.layout.layout_failed = true
-	message := string(error.errorText.chars[:int(error.errorText.length)])
-	log_error(fmt.tprintf("Clay: %v", error.errorType), message, "the frame is rejected")
-}
-
-@(private)
-log_error :: proc(operation, cause, help: string) {
-	fmt.eprintln("error:", operation)
-	if len(cause) > 0 {
-		fmt.eprintln("  cause:", cause)
-	}
-	if len(help) > 0 {
-		fmt.eprintln("  help:", help)
-	}
-}
-
-@(private)
-log_warning :: proc(operation, detail, help: string) {
-	fmt.eprintln("warning:", operation)
-	if len(detail) > 0 {
-		fmt.eprintln("  note:", detail)
-	}
-	if len(help) > 0 {
-		fmt.eprintln("  help:", help)
-	}
-}
-
-@(private)
-log_note :: proc(values: ..any) {
-	fmt.eprint("  note: ")
-	fmt.eprintln(..values)
-}
-
-@(private)
-sdl_error :: proc() -> string {
-	return string(SDL.GetError())
-}
-
 frame_begin :: proc(ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	assert(!state.in_frame)
@@ -474,3 +432,46 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	}
 	return true
 }
+
+@(private)
+clay_error :: proc "c" (error: CLAY.ErrorData) {
+	context = runtime.default_context()
+	state := cast(^State)error.userData
+	state.layout.layout_failed = true
+	message := string(error.errorText.chars[:int(error.errorText.length)])
+	log_error(fmt.tprintf("Clay: %v", error.errorType), message, "the frame is rejected")
+}
+
+@(private)
+sdl_error :: proc() -> string {
+	return string(SDL.GetError())
+}
+
+@(private)
+log_error :: proc(operation, cause, help: string) {
+	fmt.eprintln("error:", operation)
+	if len(cause) > 0 {
+		fmt.eprintln("  cause:", cause)
+	}
+	if len(help) > 0 {
+		fmt.eprintln("  help:", help)
+	}
+}
+
+@(private)
+log_warning :: proc(operation, detail, help: string) {
+	fmt.eprintln("warning:", operation)
+	if len(detail) > 0 {
+		fmt.eprintln("  note:", detail)
+	}
+	if len(help) > 0 {
+		fmt.eprintln("  help:", help)
+	}
+}
+
+@(private)
+log_note :: proc(values: ..any) {
+	fmt.eprint("  note: ")
+	fmt.eprintln(..values)
+}
+

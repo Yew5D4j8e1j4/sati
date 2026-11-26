@@ -4,37 +4,9 @@ import "base:runtime"
 import "core:hash"
 import "core:math"
 
-// ONE animation primitive for the whole UI:
-//
-//     value := animate(id, target, motion)
-//
-// You say where the value should be this frame; you get back where to draw it this frame.
-// How it gets there is a `Motion` (a spring or a tween). Everything else is a field of it
-// or an optional argument. There are no per-widget or per-type animation functions.
-//
-//     animate(id, hovered ? f32(1) : 0)                        // default: smooth spring
-//     animate(id, color, spring(0.25))                         // spring, settles in ~0.25s
-//     animate(id, x, spring(0.4, bounce = 0.3))                // bouncy
-//     animate(id, w, tween(0.5, .In_Out_Cubic))                // exact duration + easing curve
-//     animate(id, f32(1), spring(0.5, delay = i * 0.06), from = f32(0))   // staggered enter
-//
-// Design notes (what it borrows, and from where):
-//  - Declarative target, state kept by the framework: Compose animate*AsState, Flutter implicit
-//    animations, React Spring. No start/stop calls, no handles.
-//  - Identity is the element id PLUS the call site (#caller_location), so one element can have
-//    any number of animated properties with no channel numbers. `salt` covers loops that
-//    animate several things from one call site with the same id.
-//  - `Motion` is Framer Motion / SwiftUI style: spring = duration + bounce (feel, not
-//    stiffness/damping/mass). Springs keep velocity when retargeted, tweens restart from the
-//    current value.
-//  - Springs use the exact closed-form solution (Daniel Holden, "Spring-It-On"): stable at any
-//    dt, frame-rate independent, no integration error.
-//  - Small fixed table, graceful degradation, nothing stored for dead elements (rxi's
-//    "A Simple UI Animation System").
-
-ANIM_CAPACITY  :: 512
+ANIM_CAPACITY :: 512
 ANIM_PROBE_MAX :: 16
-ANIM_EPSILON   :: 0.005
+ANIM_EPSILON :: 0.005
 
 Ease :: enum u8 {
 	None, // No easing curve: use a spring.
@@ -64,11 +36,20 @@ tween :: proc(duration: f32 = 0.3, ease: Ease = .Out_Cubic, delay: f32 = 0) -> M
 	return {duration = duration, ease = ease, delay = delay}
 }
 
-INSTANT :: Motion{}
-SNAPPY  :: Motion{duration = 0.18}
-SMOOTH  :: Motion{duration = 0.3}
-SLOW    :: Motion{duration = 0.6}
-BOUNCY  :: Motion{duration = 0.5, bounce = 0.3}
+INSTANT :: Motion {}
+SNAPPY 	:: Motion {
+	duration = 0.18,
+}
+SMOOTH 	:: Motion {
+	duration = 0.3,
+}
+SLOW 	:: Motion {
+	duration = 0.6,
+}
+BOUNCY 	:: Motion {
+	duration = 0.5,
+	bounce   = 0.3,
+}
 
 @(private)
 Anim_Key :: struct {
@@ -79,15 +60,15 @@ Anim_Key :: struct {
 
 @(private)
 Anim_Slot :: struct {
-	key:        Anim_Key,
-	touched:    u64, // frame index of last use; 0 = never used
-	value:      [4]f32,
-	velocity:   [4]f32,
-	from:       [4]f32, // tween start
-	goal:       [4]f32,
-	motion:     Motion,
-	elapsed:    f64, // seconds since retarget, including delay
-	running:    bool,
+	key:      Anim_Key,
+	touched:  u64, // frame index of last use; 0 = never used
+	value:    [4]f32,
+	velocity: [4]f32,
+	from:     [4]f32, // tween start
+	goal:     [4]f32,
+	motion:   Motion,
+	elapsed:  f64, // seconds since retarget, including delay
+	running:  bool,
 }
 
 @(private)
@@ -178,8 +159,6 @@ ease_apply :: proc(ease: Ease, t: f32) -> f32 {
 	return t
 }
 
-// Exact solution of a damped spring (unit mass) over dt, for all three regimes.
-// `d` is displacement from the goal, `v` its velocity.
 @(private)
 spring_advance :: proc(d, v: ^f32, omega, zeta, dt: f64) {
 	d0, v0 := f64(d^), f64(v^)
@@ -280,7 +259,11 @@ anim_step :: proc(slot: ^Anim_Slot, dt: f64) {
 
 @(private)
 anim_update :: proc(
-	table: ^Anim_Table, key: Anim_Key, goal: [4]f32, motion: Motion, initial: [4]f32,
+	table: ^Anim_Table,
+	key: Anim_Key,
+	goal: [4]f32,
+	motion: Motion,
+	initial: [4]f32,
 ) -> [4]f32 {
 	slot, fresh := anim_slot_acquire(table, key)
 	if slot == nil {return goal}
@@ -326,8 +309,19 @@ anim_sample :: proc(
 	N :: size_of(T) / size_of(f32)
 	start := target
 	if value, ok := from.?; ok {start = value}
-	key := Anim_Key{id = element.id, salt = salt, site = loc, count = N}
-	values := anim_update(&state.anims, key, anim_components(target), motion, anim_components(start))
+	key := Anim_Key {
+		id    = element.id,
+		salt  = salt,
+		site  = loc,
+		count = N,
+	}
+	values := anim_update(
+		&state.anims,
+		key,
+		anim_components(target),
+		motion,
+		anim_components(start),
+	)
 	when T == f32 {
 		return values[0]
 	} else {

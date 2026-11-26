@@ -18,7 +18,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 			{
 				width = sati.grow(),
 				height = sati.grow(),
-				padding = sati.all(24),
+				padding = 24,
 				child_gap = 20,
 				layout_direction = .TopToBottom,
 				color = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
