@@ -24,18 +24,18 @@ draw_wallpaper_viewer :: proc() {
 		control := sati.button_config_default
 		control.width = sati.fixed(116)
 		control.height = sati.fixed(32)
-		if sati.button(sati.id("wallpaper.next"), "Next image", control) {
+		if sati.button("Next image", control) {
 			view.index = (view.index + 1) % len(wallpapers)
 			view.focus = {0.5, 0.5}
 		}
 		label := view.mipmaps ? "Mips: on" : "Mips: off"
-		if sati.button(sati.id("wallpaper.mips"), label, control) {
+		if sati.button(label, control) {
 			view.mipmaps = !view.mipmaps
 		}
 		control.width = sati.fixed(72)
-		if sati.button(sati.id("wallpaper.out"), "-", control) { view.zoom = max(1, view.zoom / 1.25) }
-		if sati.button(sati.id("wallpaper.in"), "+", control) { view.zoom = min(16, view.zoom * 1.25) }
-		if sati.button(sati.id("wallpaper.fit"), "Fit", control) {
+		if sati.button("-", control) { view.zoom = max(1, view.zoom / 1.25) }
+		if sati.button("+", control) { view.zoom = min(16, view.zoom * 1.25) }
+		if sati.button("Fit", control) {
 			view.zoom = 1
 			view.focus = {0.5, 0.5}
 		}

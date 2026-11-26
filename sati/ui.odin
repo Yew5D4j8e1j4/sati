@@ -26,11 +26,23 @@ Element_Border :: struct {
 	width: Edge_Value(Clay_Border_Width),
 }
 
-// Register an element declared in the current scope for focus and pointer routing.
-focusable :: proc(id: CLAY.ElementId, ui: ^Context = nil) {
+// With no explicit ID, target the currently open Sati element.
+@(private)
+resolve_element_id :: proc(state: ^State, element_id: CLAY.ElementId) -> CLAY.ElementId {
+	if element_id.id != 0 {return element_id}
+	if !state.in_frame || state.layout.ui_box_depth == 0 {return {}}
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	return {id = CLAY.GetOpenElementId()}
+}
+
+// Register the current element (or an explicit ID) for focus and pointer routing.
+focusable :: proc(id: CLAY.ElementId = {}, ui: ^Context = nil) {
 	state := get_state(ui)
 	assert(state.in_frame)
-	focus_register(&state.interaction, {id.id}, state.layout.ui_clip_current_index)
+	element := resolve_element_id(state, id)
+	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index)
 }
 
 Box_Config :: struct {
@@ -91,17 +103,30 @@ box_end :: proc(_: Box_Config, _: CLAY.ElementId, ui: ^Context) {
 	box_close(ui)
 }
 
-box_open :: proc(config: Box_Config, id: CLAY.ElementId, ui: ^Context = nil) -> ^Context {
+box_open :: proc(config: Box_Config, id: CLAY.ElementId = {}, ui: ^Context = nil) -> ^Context {
 	state := get_state(ui)
 	assert(state.in_frame)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	if id.id == 0 {
-		CLAY.OpenElement()
-	} else {
+	open_element(id)
+	configure_box(state, config)
+	return state.owner
+}
+
+@(private)
+open_element :: proc(id: CLAY.ElementId) -> CLAY.ElementId {
+	if id.id != 0 {
 		CLAY.OpenElementWithId(id)
+		return id
 	}
+	CLAY.OpenElement()
+	return {id = CLAY.GetOpenElementId()}
+}
+
+// The element is already open, with this state's Clay context selected.
+@(private)
+configure_box :: proc(state: ^State, config: Box_Config) {
 	element := clay_element(config)
 
 	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
@@ -160,7 +185,6 @@ box_open :: proc(config: Box_Config, id: CLAY.ElementId, ui: ^Context = nil) -> 
 	}
 
 	_ = CLAY.ConfigureOpenElement(element)
-	return state.owner
 }
 
 @(private)

@@ -1,8 +1,13 @@
 package sati
 // all tests go in here
 import CLAY "../clay"
+import "core:sync"
 import "core:testing"
 import SDL "vendor:sdl3"
+
+// Clay's current context is process-global.
+@(private)
+test_clay_mutex: sync.Mutex
 
 test_element_center :: proc(state: ^State, element_id: u32) -> [2]f32 {
 	previous := CLAY.GetCurrentContext()
@@ -35,6 +40,8 @@ uniform_edges :: proc(t: ^testing.T) {
 
 @(test)
 animation_overloads_share_one_api_without_sharing_tracks :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
 	ui: Context
 	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
 	defer deinit(&ui)
@@ -48,13 +55,62 @@ animation_overloads_share_one_api_without_sharing_tracks :: proc(t: ^testing.T) 
 		if !testing.expect(t, frame_begin(&ui)) {return}
 		get_state(&ui).anims.dt = 0.25
 		progress := f32(i) * 0.5
-		on := animate(track, true, motion, from = 0, ui = &ui)
-		off := animate(track, false, motion, ui = &ui)
-		scalar := animate(track, 4, motion, from = 0, ui = &ui)
-		vector := animate(track, [1]f32{8}, motion, from = [1]f32{2}, ui = &ui)
+		on := animate(true, motion, id = track, from = 0, ui = &ui)
+		off := animate(false, motion, id = track, ui = &ui)
+		scalar := animate(4, motion, id = track, from = 0, ui = &ui)
+		vector := animate([1]f32{8}, motion, id = track, from = [1]f32{2}, ui = &ui)
 		testing.expect(t, on == progress && off == 0)
 		testing.expect(t, scalar == 4 * progress && vector[0] == 2 + 6 * progress)
 		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+automatic_ids_route_to_the_right_element :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	element_ids: [3]u32
+
+	for frame in 0 ..< 3 {
+		if frame > 0 {
+			center := test_element_center(state, element_ids[frame])
+			input_push(&state.interaction, {kind = .Pointer_Down, position = center, click_count = 1})
+			input_push(&state.interaction, {kind = .Pointer_Up, position = center})
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		testing.expect(t, !pointer_hovered(ui = &ui) && !pointer_clicked(ui = &ui))
+		{
+			box({layout_direction = .TopToBottom}, ui = &ui)
+			first := button("Same label", ui = &ui)
+			second := button("Same label", ui = &ui)
+			testing.expect(t, !first && second == (frame == 1))
+			{
+				box({width = fixed(80), height = fixed(44)}, ui = &ui)
+				focusable(ui = &ui)
+				testing.expect(t, pointer_pressed(ui = &ui) == (frame == 2))
+				testing.expect(t, pointer_clicked(ui = &ui) == (frame == 2))
+			}
+			for i in 0 ..< 2 {
+				box({}, ui = &ui)
+				// Same animation call site, separate anonymous elements.
+				testing.expect(t, animate(f32(i), ui = &ui) == f32(i))
+			}
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		scene := &state.layout.hit_scene
+		if !testing.expect(t, scene.entry_count == 3) {return}
+		for entry, i in scene.entries[:scene.entry_count] {
+			if frame == 0 {
+				element_ids[i] = entry.id.id
+			} else {
+				testing.expect(t, entry.id.id == element_ids[i])
+			}
+		}
+		testing.expect(t, element_ids[0] != element_ids[1] && element_ids[1] != element_ids[2])
 	}
 }
 
@@ -173,6 +229,8 @@ animation_springs_keep_velocity_and_stay_finite :: proc(t: ^testing.T) {
 
 @(test)
 nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
 	ui: Context
 	if !testing.expect(t, init({headless = true}, &ui) == .None) { return }
 	defer deinit(&ui)
@@ -184,12 +242,12 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 			box({width = grow(), height = grow()}, ui = &ui)
 			{
 				box({width = grow(), height = grow(), clip = {vertical = true}}, id("inner"), &ui)
-				{button(id("nested"), ui = &ui)}
+				{button(id = id("nested"), ui = &ui)}
 			}
 		}
-		{button(id("outer_sibling"), ui = &ui)}
+		{button(id = id("outer_sibling"), ui = &ui)}
 	}
-	{button(id("unclipped"), ui = &ui)}
+	{button(id = id("unclipped"), ui = &ui)}
 	if !testing.expect(t, frame_end(&ui)) { return }
 
 	state := get_state(&ui)
@@ -272,7 +330,7 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, state.interaction.focus.visible)
 	testing.expect(t, keyboard_focused(nested, &ui))
 	if !testing.expect(t, frame_begin(&ui)) { return }
-	{ button(nested, ui = &ui) }
+	{ button(id = nested, ui = &ui) }
 	if !testing.expect(t, frame_end(&ui)) { return }
 
 	center := test_element_center(state, nested.id)
@@ -283,7 +341,7 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, state.interaction.focus.id.id == nested.id)
 	testing.expect(t, !state.interaction.focus.visible)
 	testing.expect(t, !keyboard_focused(nested, &ui))
-	{ button(nested, ui = &ui) }
+	{ button(id = nested, ui = &ui) }
 	testing.expect(t, frame_end(&ui))
 
 	// Dragging beyond the click slop keeps delivering motion to the press owner,
@@ -291,7 +349,7 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	input_push(&state.interaction, {kind = .Pointer_Move, position = center + [2]f32{9, 0}})
 	if !testing.expect(t, frame_begin(&ui)) { return }
 	testing.expect(t, pointer_drag_delta(nested, &ui) == [2]f32{9, 0})
-	{ button(nested, ui = &ui) }
+	{ button(id = nested, ui = &ui) }
 	if !testing.expect(t, frame_end(&ui)) { return }
 	input_push(&state.interaction, {kind = .Pointer_Up, position = center + [2]f32{200, 4}})
 	input_push(&state.interaction, {kind = .Pointer_Move, position = center})

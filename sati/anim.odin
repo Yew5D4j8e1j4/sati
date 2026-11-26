@@ -323,11 +323,11 @@ anim_sample :: proc(
 ) -> T {
 	state := get_state(ui)
 	assert(state.in_frame)
-	assert(id.id != 0, "Sati: animate needs a real element id")
+	element := resolve_element_id(state, id)
 	N :: size_of(T) / size_of(f32)
 	start := target
 	if value, ok := from.?; ok {start = value}
-	key := Anim_Key{id = id.id, salt = salt, site = loc, count = N}
+	key := Anim_Key{id = element.id, salt = salt, site = loc, count = N}
 	values := anim_update(&state.anims, key, anim_components(target), motion, anim_components(start))
 	when T == f32 {
 		return values[0]
@@ -338,8 +338,8 @@ anim_sample :: proc(
 	}
 }
 
-// A track is keyed by ID, call site, and salt. The first call each frame supplies the
-// target and motion; subsequent calls only sample it. `from` applies on first use.
+// Tracks use the call site and salt, scoped to the current element unless an ID is supplied.
+// The first call per track each frame supplies the target and motion. `from` applies on first use.
 animate :: proc {
 	animate_bool,
 	animate_scalar,
@@ -348,21 +348,21 @@ animate :: proc {
 
 // False targets 0, true targets 1. Overshooting motion can go outside that range.
 animate_bool :: proc(
-	id: CLAY.ElementId,
 	target: bool,
 	motion: Motion = SMOOTH,
+	id: CLAY.ElementId = {},
 	from: Maybe(f32) = nil,
 	salt: u32 = 0,
 	ui: ^Context = nil,
 	loc := #caller_location,
 ) -> f32 {
-	return animate_scalar(id, target ? 1 : 0, motion, from, salt, ui, loc)
+	return animate_scalar(target ? 1 : 0, motion, id, from, salt, ui, loc)
 }
 
 animate_scalar :: proc(
-	id: CLAY.ElementId,
 	target: f32,
 	motion: Motion = SMOOTH,
+	id: CLAY.ElementId = {},
 	from: Maybe(f32) = nil,
 	salt: u32 = 0,
 	ui: ^Context = nil,
@@ -372,9 +372,9 @@ animate_scalar :: proc(
 }
 
 animate_vector :: proc(
-	id: CLAY.ElementId,
 	target: [$N]f32,
 	motion: Motion = SMOOTH,
+	id: CLAY.ElementId = {},
 	from: Maybe([N]f32) = nil,
 	salt: u32 = 0,
 	ui: ^Context = nil,

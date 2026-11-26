@@ -30,11 +30,10 @@ with_alpha :: proc(color: sati.Color, alpha: f32) -> sati.Color {
 	return {color.r, color.g, color.b, color.a * clamp(alpha, 0, 1)}
 }
 
-// Every effect here is one `sati.animate(id, target, motion)` call. Same function for
+// Every effect here is one `sati.animate(target, motion)` call. Same function for
 // springs, tweens, colors, sizes, enter animations and staggering; the Motion decides how.
 draw_animation_demo :: proc() {
 	accent := sati.animate(
-		sati.id("demo.accent"),
 		TAB_ACCENTS[anim_demo.tab],
 		sati.spring(0.5),
 	)
@@ -61,7 +60,6 @@ draw_demo_tabs :: proc(accent: sati.Color) {
 	{
 		sati.box({layout_direction = .LeftToRight})
 		for label, index in TAB_LABELS {
-			id := sati.id("demo.tab", u32(index))
 			config := sati.button_config_default
 			config.width = sati.fixed(TAB_WIDTH)
 			config.height = sati.fixed(36)
@@ -75,10 +73,10 @@ draw_demo_tabs :: proc(accent: sati.Color) {
 			text_target := sati.Color{255, 255, 255, 140}
 			if anim_demo.tab == index {text_target = {255, 255, 255, 255}}
 			label_style := sati.Text_Config {
-				color     = sati.animate(id, text_target, sati.spring(0.25)),
+				color     = sati.animate(text_target, sati.spring(0.25), salt = u32(index)),
 				font_size = 16,
 			}
-			if sati.button(id, label, config, label_style = label_style) {
+			if sati.button(label, config, label_style = label_style) {
 				anim_demo.tab = index
 			}
 		}
@@ -88,7 +86,6 @@ draw_demo_tabs :: proc(accent: sati.Color) {
 	{
 		sati.box({layout_direction = .LeftToRight})
 		x := sati.animate(
-			sati.id("demo.tab.bar"),
 			f32(anim_demo.tab * TAB_WIDTH),
 			sati.spring(0.45, bounce = 0.25),
 		)
@@ -110,25 +107,22 @@ draw_demo_cards :: proc(accent: sati.Color) {
 	for note, index in CARD_NOTES {
 		// Hover is tested on the fixed-size slot, not the card, so lifting the card
 		// can't move it out from under the pointer and make it flicker.
-		slot := sati.id("demo.card", u32(index))
-		sati.focusable(slot)
-		lift := sati.animate(slot, sati.pointer_hovered(slot), sati.spring(0.25))
+		sati.box({
+			width = sati.fixed(160),
+			height = sati.fixed(150),
+			layout_direction = .TopToBottom,
+		})
+		sati.focusable()
+		lift := sati.animate(sati.pointer_hovered(), sati.spring(0.25))
 
 		// Enter animation: starts at 0, staggered by index. The tab is the salt, so
 		// switching tabs makes the cards re-enter.
 		appear := sati.animate(
-			slot,
 			1,
 			sati.spring(0.55, bounce = 0.15, delay = f32(index) * 0.07),
 			from = 0,
 			salt = u32(anim_demo.tab),
 		)
-
-		sati.box({
-				width = sati.fixed(160),
-				height = sati.fixed(150),
-				layout_direction = .TopToBottom,
-			}, slot)
 
 		{sati.box({height = sati.fixed(max(14 + (1 - appear) * 40 - 12 * lift, 0))})}
 		{
@@ -192,10 +186,10 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 	sati.focusable(track)
 	if sati.pointer_clicked(track) {anim_demo.switch_on = !anim_demo.switch_on}
 
-	on := sati.animate(track, anim_demo.switch_on, sati.spring(0.2, bounce = 0.15))
+	on := sati.animate(anim_demo.switch_on, sati.spring(0.2, bounce = 0.15), id = track)
 
 	// The knob squashes wider while pressed. Same id as above: call sites keep them apart.
-	knob := sati.animate(track, sati.pointer_held(track) ? 32.0 : 24.0, sati.spring(0.18))
+	knob := sati.animate(sati.pointer_held(track) ? 32.0 : 24.0, sati.spring(0.18), id = track)
 
 	{
 		sati.box({
@@ -225,7 +219,6 @@ draw_demo_switch_row :: proc(accent: sati.Color) {
 
 	// A tween on purpose: exactly 0.6s with an easing curve, restarts from the current value.
 	progress := sati.animate(
-		sati.id("demo.progress"),
 		anim_demo.switch_on,
 		sati.tween(0.6, .In_Out_Cubic),
 	)

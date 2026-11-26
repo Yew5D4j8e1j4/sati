@@ -164,7 +164,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 		}
 
 		{
-			sati.button(sati.id("demo_button"))
+			sati.button()
 			sati.text("Button", {color = FONT_COLOR, font = sati.FONT_DEFAULT, font_size = 18})
 		}
 
@@ -174,7 +174,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 			config.color_hovered = config.color
 			config.color_pressed = config.color
 
-			if sati.button(sati.id("color"), "color", config) {
+			if sati.button("color", config) {
 				offset := 1 + rand.int_max(len(button_colors) - 1)
 				button_color_index = (button_color_index + offset) % len(button_colors)
 			}
