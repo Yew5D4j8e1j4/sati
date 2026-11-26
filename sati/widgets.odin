@@ -12,7 +12,7 @@ Button_Config :: struct {
 }
 
 button_config_default: Button_Config = {
-	sizing = {width = CLAY.SizingFixed(160), height = CLAY.SizingFixed(44)},
+	sizing = {width = 160, height = 44},
 	child_alignment = {x = .Center, y = .Center},
 	corner_radius = all(8),
 	color = {48, 46, 84, 255},

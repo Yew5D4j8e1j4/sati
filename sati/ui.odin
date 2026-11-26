@@ -85,7 +85,7 @@ Box_Config :: struct {
 clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 	return {
 		layout = {
-			sizing = config.sizing,
+			sizing = clay_sizing(config.sizing),
 			padding = resolve_edges(config.padding),
 			childGap = config.child_gap,
 			childAlignment = config.child_alignment,

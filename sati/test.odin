@@ -79,6 +79,60 @@ decoration_shorthand_preserves_layers :: proc(t: ^testing.T) {
 }
 
 @(test)
+numeric_layout_sizes :: proc(t: ^testing.T) {
+	same := proc(a, b: CLAY.Sizing) -> bool {
+		a_axes := [2]CLAY.SizingAxis{a.width, a.height}
+		b_axes := [2]CLAY.SizingAxis{b.width, b.height}
+		for axis, i in a_axes {
+			other := b_axes[i]
+			if axis.type != other.type {return false}
+			if axis.type == .Percent {
+				if axis.constraints.sizePercent != other.constraints.sizePercent {return false}
+			} else if axis.constraints.sizeMinMax != other.constraints.sizeMinMax {
+				return false
+			}
+		}
+		return true
+	}
+	testing.expect(t, same(clay_sizing(Sizing{}), CLAY.Sizing{CLAY.SizingFit(), CLAY.SizingFit()}))
+	width: int = 120
+	height: f32 = 44.5
+	numeric := clay_element({width = width, height = height})
+	testing.expect(t, same(numeric.layout.sizing, CLAY.Sizing{CLAY.SizingFixed(120), CLAY.SizingFixed(44.5)}))
+	testing.expect(t, same(clay_sizing({width = -1, height = -1.0}),
+		CLAY.Sizing{CLAY.SizingGrow(), CLAY.SizingGrow()}))
+	testing.expect(t, same(clay_sizing({width = 0, height = 0.0}),
+		CLAY.Sizing{CLAY.SizingFixed(0), CLAY.SizingFixed(0)}))
+	testing.expect(t, same(clay_sizing({width = grow(20, 200), height = percent(0.5)}),
+		CLAY.Sizing{CLAY.SizingGrow({20, 200}), CLAY.SizingPercent(0.5)}))
+	testing.expect(t, same(clay_sizing({width = fit(10, 100), height = fixed(32)}),
+		CLAY.Sizing{CLAY.SizingFit({10, 100}), CLAY.SizingFixed(32)}))
+}
+
+@(test)
+numeric_sizes_reach_layout :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	{
+		box({width = 200, height = 100, layout_direction = .LeftToRight}, ui = &ui)
+		{box({width = 50.5, height = -1}, id = "numeric-fixed", ui = &ui)}
+		{box({width = -1, height = -1}, id = "numeric-grow", ui = &ui)}
+	}
+	if !testing.expect(t, frame_end(&ui)) {return}
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(get_state(&ui).layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	fixed_data := CLAY.GetElementData(id("numeric-fixed"))
+	grow_data := CLAY.GetElementData(id("numeric-grow"))
+	testing.expect(t, fixed_data.found && fixed_data.boundingBox.width == 50.5 && fixed_data.boundingBox.height == 100)
+	testing.expect(t, grow_data.found && grow_data.boundingBox.width == 149.5 && grow_data.boundingBox.height == 100)
+}
+
+@(test)
 scalar_border_widths :: proc(t: ^testing.T) {
 	pixels: int = 2
 	fraction: f32 = 1.5

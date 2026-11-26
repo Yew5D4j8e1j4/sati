@@ -63,8 +63,33 @@ resolve_edges :: proc(edges: Edge_Value($T)) -> T {
 	return {}
 }
 
-Sizing_Axis :: CLAY.SizingAxis
-Sizing :: CLAY.Sizing
+// Omitted = fit, -1 = grow, nonnegative numbers = fixed layout units.
+Sizing_Axis :: union {CLAY.SizingAxis, int, f32}
+Sizing :: struct {
+	width, height: Sizing_Axis,
+}
+
+@(private)
+clay_sizing_axis :: proc(axis: Sizing_Axis) -> CLAY.SizingAxis {
+	switch value in axis {
+	case CLAY.SizingAxis:
+		return value
+	case int:
+		if value == -1 {return CLAY.SizingGrow()}
+		assert(value >= 0, "Sati: size must be nonnegative or -1 for grow")
+		return CLAY.SizingFixed(f32(value))
+	case f32:
+		if value == -1 {return CLAY.SizingGrow()}
+		assert(value >= 0, "Sati: size must be nonnegative or -1 for grow")
+		return CLAY.SizingFixed(value)
+	}
+	return CLAY.SizingFit()
+}
+
+@(private)
+clay_sizing :: proc(sizing: Sizing) -> CLAY.Sizing {
+	return {width = clay_sizing_axis(sizing.width), height = clay_sizing_axis(sizing.height)}
+}
 
 fit :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis {
 	assert(min >= 0, "Sati: fit minimum cannot be negative")
