@@ -78,6 +78,22 @@ font_engine_destroy :: proc "c" (data: rawptr, text: ^SDL_TTF.Text) {
 	text.internal.engine_text = nil
 }
 
+@(private)
+font_cluster_index :: proc(clusters: []SDL_TTF.SubString, offset: int) -> int {
+	// The byte offset is usually also the index for ASCII without ligatures.
+	if offset >= 0 && offset < len(clusters) && int(clusters[offset].offset) == offset {
+		return offset
+	}
+	left, right := 0, len(clusters)
+	for left < right {
+		middle := left + (right - left) / 2
+		cluster_offset := int(clusters[middle].offset)
+		if cluster_offset == offset {return middle}
+		if cluster_offset < offset {left = middle + 1} else {right = middle}
+	}
+	return -1
+}
+
 font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	value: string, allocator: mem.Allocator, positions: bool = true) -> (Text_Run, bool) {
 	entry, handle := font_resolve(fonts, id)
@@ -93,33 +109,50 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	text := SDL_TTF.CreateText(&fonts.engine, entry.font, raw_data(value), c.size_t(len(value)))
 	if text == nil { return {}, false }
 	defer SDL_TTF.DestroyText(text)
+	if spacing != 0 && len(value) > 0 {
+		last := value[len(value) - 1]
+		// SDL_ttf otherwise combines an entire trailing whitespace run into
+		// one cluster, even though those spaces still contribute to its width.
+		if (last == ' ' || last == '\t') && !SDL_TTF.SetTextWrapWhitespaceVisible(text, true) {
+			return {}, false
+		}
+	}
 	if !SDL_TTF.UpdateText(text) { return {}, false }
 	width, height: c.int
 	if !SDL_TTF.GetTextSize(text, &width, &height) { return {}, false }
 	run := Text_Run{width = f32(width) / density, height = f32(height) / density}
 	data := text.internal
-	cluster_count := 0
-	text_offset_previous := c.int(-1)
-	for operation_index in 0 ..< int(data.num_ops) {
-		operation := data.ops[operation_index]
-		if operation.cmd == .COPY && operation.copy.text_offset != text_offset_previous {
-			cluster_count += 1
-			text_offset_previous = operation.copy.text_offset
+	clusters: []SDL_TTF.SubString
+	// Clay passes one laid-out line at a time; glyph offsets are line-relative.
+	if spacing != 0 && text.num_lines == 1 {
+		clusters = data.clusters[:int(data.num_clusters)]
+		// SDL_ttf keeps spaces in the shaped clusters even when there is no
+		// glyph to draw. The zero-length caret entries at the end are not gaps.
+		for len(clusters) > 0 && clusters[len(clusters) - 1].length == 0 {
+			clusters = clusters[:len(clusters) - 1]
 		}
+		run.width += f32(max(len(clusters) - 1, 0)) * spacing
 	}
-	run.width += f32(max(cluster_count - 1, 0)) * spacing
 	if !positions { return run, true }
 	glyphs, error := make([]Text_Glyph, int(data.num_ops), allocator)
 	if error != nil { return {}, false }
-	glyph_count, cluster_index := 0, -1
-	text_offset_previous = -1
+	glyph_count := 0
+	text_offset_previous := c.int(-1)
+	cluster_shift: f32
 	for operation_index in 0 ..< int(data.num_ops) {
 		operation := data.ops[operation_index]
 		if operation.cmd != .COPY { continue }
 		copy := operation.copy
-		if copy.text_offset != text_offset_previous {
-			cluster_index += 1
+		if len(clusters) > 1 && copy.text_offset != text_offset_previous {
 			text_offset_previous = copy.text_offset
+			cluster_index := font_cluster_index(clusters, int(copy.text_offset))
+			cluster_shift = 0
+			if cluster_index >= 0 {
+				if clusters[cluster_index].flags.direction == u8(SDL_TTF.Direction.RTL) {
+					cluster_index = len(clusters) - 1 - cluster_index
+				}
+				cluster_shift = f32(cluster_index) * spacing
+			}
 		}
 		// All fonts available through Sati are registered here; no backend font pointers escape.
 		glyph_handle := handle
@@ -138,7 +171,7 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 			key = {glyph_handle, copy.glyph_index, pixel_size},
 			source = {f32(copy.src.x), f32(copy.src.y), f32(copy.src.w), f32(copy.src.h)},
 			bounds = {
-				f32(copy.dst.x) / density + f32(cluster_index) * spacing,
+				f32(copy.dst.x) / density + cluster_shift,
 				f32(copy.dst.y) / density,
 				f32(copy.dst.w) / density, f32(copy.dst.h) / density,
 			},

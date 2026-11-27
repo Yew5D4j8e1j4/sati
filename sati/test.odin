@@ -84,6 +84,116 @@ async_images_upload_after_first_frame :: proc(t: ^testing.T) {
 }
 
 @(test)
+text_spacing_counts_spaces_and_utf8_clusters :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	font, error := load_font({path = "assets/NotoSans-Regular.ttf"}, &ui)
+	if !testing.expect(t, error == .None) {return}
+	fonts := &get_state(&ui).fonts
+	samples := [?]struct {value: string, gaps, glyphs, last_shift: int}{
+		{"A B", 2, 2, 2},
+		{"A  B", 3, 2, 3},
+		{"é B", 2, 2, 2},
+		{"  A", 2, 1, 2},
+		{"A  ", 2, 1, 0},
+		{"  ", 1, 0, 0},
+	}
+	for sample in samples {
+		plain, plain_ok := font_shape(fonts, u16(font), 22, 1, 0, sample.value, context.allocator)
+		spaced, spaced_ok := font_shape(fonts, u16(font), 22, 1, 7, sample.value, context.allocator)
+		defer delete(plain.glyphs)
+		defer delete(spaced.glyphs)
+		if !testing.expect(t, plain_ok && spaced_ok && len(plain.glyphs) == sample.glyphs &&
+			len(spaced.glyphs) == sample.glyphs) {return}
+		testing.expect(t, spaced.width == plain.width + f32(sample.gaps * 7))
+		if sample.glyphs > 0 {
+			last := sample.glyphs - 1
+			testing.expect(t, spaced.glyphs[last].bounds.x == plain.glyphs[last].bounds.x + f32(sample.last_shift * 7))
+		}
+	}
+}
+
+@(test)
+clay_text_wrap_and_alignment_use_shaped_widths :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {320, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	font, error := load_font({path = "assets/NotoSans-Regular.ttf"}, &ui)
+	if !testing.expect(t, error == .None) {return}
+	state := get_state(&ui)
+	plain, plain_ok := font_shape(&state.fonts, u16(font), 22, 1, 0, "A B", context.allocator, positions = false)
+	spaced, spaced_ok := font_shape(&state.fonts, u16(font), 22, 1, 7, "A B", context.allocator, positions = false)
+	if !testing.expect(t, plain_ok && spaced_ok) {return}
+	narrow := (plain.width + spaced.width) / 2
+	markers: [4]int
+	style := Text_Config{font = font, font_size = 22, letter_spacing = 7, line_height = 35}
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	{
+		box({width = 320, height = 300, layout_direction = .TopToBottom}, ui = &ui)
+		{
+			box({width = spaced.width}, ui = &ui)
+			style.user_data = &markers[0]
+			text("A B", style, &ui)
+		}
+		{
+			box({width = narrow}, ui = &ui)
+			style.user_data = &markers[1]
+			text("A B", style, &ui)
+		}
+		{
+			box({width = 160}, ui = &ui)
+			style.user_data = &markers[2]
+			style.alignment = .Right
+			text("A B\nB", style, &ui)
+		}
+		{
+			box({width = narrow}, ui = &ui)
+			style.user_data = &markers[3]
+			style.alignment = .Left
+			style.wrap_mode = .Newlines
+			text("A B", style, &ui)
+		}
+	}
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	commands := CLAY.EndLayout(0)
+	state.in_frame = false
+	lines: [4]int
+	aligned_top, aligned_right: f32
+	for i in 0 ..< commands.length {
+		command := CLAY.RenderCommandArray_Get(&commands, i)
+		if command.commandType != .Text {continue}
+		data := command.renderData.text
+		value := string(data.stringContents.chars[:int(data.stringContents.length)])
+		run, shaped := font_shape(&state.fonts, data.fontId, data.fontSize, 1, f32(data.letterSpacing),
+			value, context.allocator, positions = false)
+		testing.expect(t, shaped && command.boundingBox.width == run.width)
+		for &marker, index in markers {
+			if command.userData != &marker {continue}
+			if index == 0 || index == 3 {testing.expect(t, value == "A B")}
+			if index == 1 {testing.expect(t, value == (lines[index] == 0 ? "A" : "B"))}
+			if index == 2 {
+				bounds := command.boundingBox
+				if lines[index] == 0 {
+					aligned_top, aligned_right = bounds.y, bounds.x + bounds.width
+				} else {
+					testing.expect(t, bounds.y - aligned_top == 35)
+					testing.expect(t, bounds.x + bounds.width == aligned_right)
+				}
+			}
+			lines[index] += 1
+		}
+	}
+	testing.expect(t, lines == [4]int{1, 2, 2, 1})
+}
+
+@(test)
 shared_gradient_domains_and_premultiplication :: proc(t: ^testing.T) {
 	gradient := gradient_linear({255, 0, 0, 0}, {0, 0, 255, 255}, 0)
 	prepared := gpu_gradient({gradient, {10, 20, 100, 50}}, 2)
