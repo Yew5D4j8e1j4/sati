@@ -36,6 +36,66 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 }
 
 @(test)
+tabs_use_one_keyboard_stop_and_scope_their_children :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [3]string{"A", "B", "C"}
+	selected, other := 0, 0
+	root := id("tabs.test")
+	for step in 0 ..< 5 {
+		if step > 0 {
+			code := step == 1 ? SDL.Scancode.RIGHT : step == 2 ? SDL.Scancode.END : SDL.Scancode.HOME
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = code}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		tabs(labels[:], &selected, {disabled = step == 4}, root, &ui)
+		if step == 0 {focus_set(root, ui = &ui)}
+		tabs(labels[:], &other, id = "tabs.other", ui = &ui)
+		expected := step == 1 ? 1 : step == 2 ? 2 : 0
+		testing.expect(t, selected == expected && other == 0)
+		focus := &get_state(&ui).interaction.focus
+		stops := 0
+		for candidate in focus.candidates[:focus.candidate_count] {
+			if !candidate.pointer_only && !candidate.disabled {stops += 1}
+		}
+		testing.expect(t, stops == (step == 4 ? 1 : 2))
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+sliders_step_clamp_and_ignore_disabled_input :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	value: f32 = 3
+	root := id("slider.test")
+	config := Slider_Config{min = 0, max = 10, step = 2}
+	for step in 0 ..< 5 {
+		if step > 0 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = step == 2 ? SDL.Scancode.END :
+				step == 3 ? SDL.Scancode.HOME : SDL.Scancode.RIGHT}
+			feed_event(&event, &ui)
+		}
+		if step == 4 {config.disabled = true}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		slider(&value, config, root, &ui)
+		if step == 0 {focus_set(root, ui = &ui)}
+		expected := [5]f32{4, 6, 10, 0, 0}
+		testing.expect(t, value == expected[step])
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
 navigation_keys_are_targeted_consumed_and_repeatable :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -168,7 +228,7 @@ checkbox_activation_skips_pointer_only_targets :: proc(t: ^testing.T) {
 				pointer_target(ui = &ui)
 				testing.expect(t, !keyboard_focused(ui = &ui))
 			}
-			changed := checkbox("Check", &checked, toggle, &ui)
+			changed := checkbox("Check", &checked, id = toggle, ui = &ui)
 			testing.expect(t, changed == (step == 2 || step == 4 || step == 8))
 			testing.expect(t, checked == (step == 2 || step == 3 || step == 8))
 		}

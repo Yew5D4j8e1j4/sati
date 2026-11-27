@@ -47,53 +47,14 @@ draw_animation_demo :: proc() {
 		shadow = sati.Shadow{color = {0, 0, 0, 150}, offset = {0, 10}, blur = 28},
 	})
 
-	draw_demo_tabs(accent)
+	sati.tabs(TAB_LABELS[:], &anim_demo.tab, {
+		item_width = TAB_WIDTH,
+		motion = sati.spring(0.45, bounce = 0.25),
+		color_selected = accent,
+		label_style = {font_size = 16},
+	}, id = "demo.tabs")
 	draw_demo_cards(accent)
 	draw_demo_switch_row(accent)
-}
-
-draw_demo_tabs :: proc(accent: sati.Solid_Color) {
-	sati.box({layout_direction = .TopToBottom, child_gap = 4})
-
-	{
-		sati.box({layout_direction = .LeftToRight})
-		for label, index in TAB_LABELS {
-			text_target := sati.Solid_Color{255, 255, 255, 140}
-			if anim_demo.tab == index {text_target = {255, 255, 255, 255}}
-			label_style := sati.Text_Config {
-				color     = sati.animate(text_target, sati.spring(0.25), salt = u32(index)),
-				font_size = 16,
-			}
-			if sati.button(label, {
-				width = TAB_WIDTH,
-				height = 36,
-				color = {255, 255, 255, 0},
-				color_hovered = {255, 255, 255, 22},
-				color_pressed = {255, 255, 255, 40},
-				motion = sati.spring(0.2),
-			}, id = label, label_style = label_style) {
-				anim_demo.tab = index
-			}
-		}
-	}
-
-	// Sliding underline with a little overshoot: a spacer whose width is animated, then the bar.
-	{
-		sati.box({layout_direction = .LeftToRight})
-		x := sati.animate(
-			f32(anim_demo.tab * TAB_WIDTH),
-			sati.spring(0.45, bounce = 0.25),
-		)
-		{sati.box({width = sati.fixed(max(x, 0)), height = sati.fixed(3)})}
-		{
-			sati.box({
-				width = sati.fixed(TAB_WIDTH),
-				height = sati.fixed(3),
-				corner_radius = sati.all(2),
-				color = sati.gradient_linear(accent, mix(accent, {255, 255, 255, 255}, 0.45), 0),
-			})
-		}
-	}
 }
 
 draw_demo_cards :: proc(accent: sati.Solid_Color) {
@@ -177,7 +138,7 @@ draw_demo_cards :: proc(accent: sati.Solid_Color) {
 draw_demo_switch_row :: proc(accent: sati.Solid_Color) {
 	sati.box({layout_direction = .LeftToRight, child_gap = 14, child_alignment = {y = .Center}})
 
-	sati.checkbox("Fill", &anim_demo.switch_on, id = "demo.switch")
+	sati.toggle("Fill", &anim_demo.switch_on, id = "demo.switch")
 
 	// A tween on purpose: exactly 0.6s with an easing curve, restarts from the current value.
 	progress := sati.animate(
