@@ -193,7 +193,7 @@ input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	focus := &ui.focus
 	if key == .None || focus.id.id == 0 {return}
 	index := focus_index_of(ui, focus.id)
-	if index < 0 || focus.candidates[index].pointer_only {return}
+	if index < 0 || focus.candidates[index].pointer_only || focus.candidates[index].disabled {return}
 	focus.visible = true
 	trigger := focus.candidates[index].activation.trigger
 	if trigger == .Release || (trigger == .Default && key == .Space) {
@@ -287,7 +287,10 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 			for clip_index != 0 && clip_contains_point(scene.clips[clip_index], position) {
 				clip_index = scene.clips[clip_index].parent_index
 			}
-			if clip_index == 0 { return id }
+			if clip_index == 0 {
+				// A disabled control blocks hits behind it without receiving them.
+				return entry.disabled ? CLAY.ElementId{} : id
+			}
 		}
 	}
 	return {}
@@ -295,14 +298,22 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 
 @(private)
 focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
-	activation: Maybe(Activation_Policy) = nil, pointer_only := false,
+	activation: Maybe(Activation_Policy) = nil, pointer_only := false, disabled := false,
 ) {
 	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
+	if disabled {
+		if ui.focus.id == id {
+			ui.focus.release_owners = {}
+			ui.focus.visible = false
+		}
+		if ui.pointer_gesture.owner == id {ui.pointer_gesture.cancelled = true}
+	}
 
 	if i := focus_index_of(ui, id); i >= 0 {
 		ui.focus.candidates[i].clip_index = clip_index
 		// Explicit keyboard registration wins if the same element is registered twice.
 		ui.focus.candidates[i].pointer_only = ui.focus.candidates[i].pointer_only && pointer_only
+		ui.focus.candidates[i].disabled = ui.focus.candidates[i].disabled || disabled
 		if policy, ok := activation.?; ok {ui.focus.candidates[i].activation = policy}
 		return
 	}
@@ -310,7 +321,7 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 		focus_full_warn(ui)
 		return
 	}
-	entry := Hit_Entry{id = id, clip_index = clip_index, pointer_only = pointer_only}
+	entry := Hit_Entry{id = id, clip_index = clip_index, pointer_only = pointer_only, disabled = disabled}
 	if policy, ok := activation.?; ok {entry.activation = policy}
 	ui.focus.candidates[ui.focus.candidate_count] = entry
 	ui.focus.candidate_count += 1
@@ -343,7 +354,7 @@ focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
 	for _ in 0 ..< candidate_count {
 		index = (index + step + candidate_count) % candidate_count
 		candidate := &ui.focus.candidates[index]
-		if candidate.pointer_only {continue}
+		if candidate.pointer_only || candidate.disabled {continue}
 		if candidate.id != previous {ui.focus.release_owners = {}}
 		ui.focus.id = candidate.id
 		ui.focus.visible = true
@@ -458,6 +469,8 @@ activated :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return false}
+	if index := focus_index_of(&state.interaction, {element.id}); index >= 0 &&
+	   state.interaction.focus.candidates[index].disabled {return false}
 	focus := &state.interaction.focus
 	for target in focus.activated[:focus.activation_count] {
 		if target.id == element.id {return true}
@@ -494,7 +507,9 @@ keyboard_focused :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	focus := &state.interaction.focus
-	return element.id != 0 && focus.visible && focus.id.id == element.id
+	if element.id == 0 || !focus.visible || focus.id.id != element.id {return false}
+	index := focus_index_of(&state.interaction, {element.id})
+	return index < 0 || !focus.candidates[index].disabled
 }
 
 @(private)

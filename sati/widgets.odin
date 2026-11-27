@@ -11,6 +11,9 @@ Button_Config :: struct {
 	motion:            Motion,
 	activate_on:       Activation_Trigger,
 	click_count:       u8, // Mouse clicks per activation; 0 defaults to 1. Keyboard is unchanged.
+	disabled:          bool,
+	icon:              Image_Handle, // Foreground icon, separate from the box's background image.
+	icon_size:         f32, // Square size in layout units; 0 defaults to 18.
 }
 
 button_config_default: Button_Config = {
@@ -35,7 +38,8 @@ button_with_label :: proc(
 ) -> bool {
 	element := open_button(config, id, ui)
 	defer box_close(ui)
-	text(label, label_style, ui)
+	button_icon(config, ui)
+	if len(label) > 0 {text(label, label_style, ui)}
 	return activated(element, ui)
 }
 
@@ -46,7 +50,20 @@ button_with_content :: proc(
 	ui: ^Context = nil,
 ) -> ^Context {
 	open_button(config, id, ui)
+	button_icon(config, ui)
 	return get_state(ui).owner
+}
+
+@(private)
+button_icon :: proc(config: Button_Config, ui: ^Context) {
+	if config.icon == INVALID_IMAGE_HANDLE {return}
+	size := config.icon_size > 0 ? config.icon_size : 18
+	{box({width = size, height = size, image = config.icon}, ui = ui)}
+}
+
+// Draw themed text without registering a focus or pointer target.
+label :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
+	text(value, config, ui)
 }
 
 @(private)
@@ -59,15 +76,26 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	element := open_element(id)
 
 	theme := theme_get(ui)
-	focused := keyboard_focused(element, ui)
+	focused := !config.disabled && keyboard_focused(element, ui)
 	target := config.color != nil ? config.color : Color(theme.color_surface)
 	if focused && config.color_focused != nil {target = config.color_focused}
-	pressed := pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id})
+	pressed := !config.disabled &&
+		(pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id}))
 	if pressed {
 		target = config.color_pressed != nil ? config.color_pressed : Color(theme.color_pressed)
 	}
 
 	style := config.box
+	if config.icon != INVALID_IMAGE_HANDLE {
+		style.layout_direction = .LeftToRight
+		if style.child_gap == 0 {style.child_gap = 8}
+	}
+	if config.disabled {
+		// The tint covers the background image, icon, and label alike.
+		tint := theme.color_background
+		tint.a = 160
+		style.overlay_color = tint
+	}
 	if focused {
 		color := config.color_focus_border != nil ? config.color_focus_border : Color(theme.color_focus_border)
 		if solid, ok := color.(Solid_Color); !ok || solid.a > 0 {
@@ -81,13 +109,15 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	}
 	// Hover is an immediate override, never an animation target. Leaving it
 	// reveals the underlying fill without animating away from the hover color.
-	if !pressed && !(focused && config.color_focused != nil) && pointer_hovered(element, ui) {
+	if !config.disabled && !pressed && !(focused && config.color_focused != nil) &&
+	   pointer_hovered(element, ui) {
 		style.color = config.color_hovered != nil ? config.color_hovered : Color(theme.color_hovered)
 	}
 
 	configure_box(state, style)
 	activation := Activation_Policy{trigger = config.activate_on, click_count = config.click_count}
-	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, activation)
+	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index,
+		activation, disabled = config.disabled)
 	return element
 }
 

@@ -174,6 +174,7 @@ Hit_Entry :: struct {
 	clip_index: u32,
 	activation: Activation_Policy,
 	pointer_only: bool,
+	disabled: bool,
 }
 
 Hit_Scene :: struct {

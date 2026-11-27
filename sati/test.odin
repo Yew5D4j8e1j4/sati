@@ -157,6 +157,107 @@ checkbox_activation_skips_pointer_only_targets :: proc(t: ^testing.T) {
 }
 
 @(test)
+disabled_buttons_skip_tab_and_reject_activation :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	first, next := id("disabled"), id("next")
+	config := button_config_default
+	key :: proc(ui: ^Context, code: SDL.Scancode) {
+		event: SDL.Event
+		event.key = {type = .KEY_DOWN, scancode = code}
+		feed_event(&event, ui)
+	}
+	pos: [2]f32
+	for step in 0 ..< 5 {
+		switch step {
+		case 0:
+		case 1: key(&ui, .TAB)
+		case 2:
+			key(&ui, .RETURN) // Routed against the old layout, then disabled.
+			config.disabled = true
+		case 3:
+			kinds := [2]SDL.EventType{.MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP}
+			for kind in kinds {
+				event: SDL.Event
+				event.button = {type = kind, button = SDL.BUTTON_LEFT, clicks = 1, x = pos.x, y = pos.y}
+				feed_event(&event, &ui)
+			}
+		case 4:
+			key(&ui, .TAB)
+			key(&ui, .RETURN)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			box({layout_direction = .TopToBottom}, ui = &ui)
+			{
+				button(config, first, &ui)
+				label("First", ui = &ui)
+				testing.expect(t, !activated(ui = &ui))
+				testing.expect(t, keyboard_focused(ui = &ui) == (step == 1))
+			}
+			testing.expect(t, button("Next", id = next, ui = &ui) == (step == 4))
+		}
+		testing.expect(t, state.interaction.focus.candidate_count == 2)
+		testing.expect(t, !pointer_clicked(first, ui = &ui))
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {pos = test_element_center(state, first.id)}
+	}
+}
+
+@(test)
+button_background_stretches_and_icon_is_separate :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {320, 200}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	_, error := load_font({path = "assets/NotoSans-Regular.ttf"}, &ui)
+	if !testing.expect(t, error == .None) {return}
+	state := get_state(&ui)
+	config := button_config_default
+	config.image = images_acquire(&state.images, "button-background", false)
+	config.icon = images_acquire(&state.images, "button-icon", false)
+	config.disabled = true
+
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	button("Icon and label", config, ui = &ui)
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	commands := CLAY.EndLayout(0)
+	state.in_frame = false
+	ui_hits_resolve(state)
+	CLAY.SetCurrentContext(previous)
+	frame := new(Paint_Frame)
+	defer mem.free(frame)
+	scene := &state.layout.hit_scene
+	if !testing.expect(t, ui_paint_build(state, &commands, frame, {0, 0, 320, 200},
+		scene.clips[:scene.clip_count])) {return}
+
+	background_count, icon_count, label_count := 0, 0, 0
+	for command in frame.commands[:frame.command_count] {
+		if image, ok := command.data.(Paint_Image); ok {
+			testing.expect(t, image.uv == [4]f32{0, 0, 1, 1} && command.overlay.a < 1)
+			if image.handle == config.image {
+				background_count += 1
+				testing.expect(t, command.bounds.width == 160 && command.bounds.height == 44)
+			} else if image.handle == config.icon {
+				icon_count += 1
+				testing.expect(t, command.bounds.width == 18 && command.bounds.height == 18)
+			}
+		}
+		if _, ok := command.data.(Paint_Text); ok {
+			label_count += 1
+			testing.expect(t, command.overlay.a < 1)
+		}
+	}
+	testing.expect(t, background_count == 1 && icon_count == 1 && label_count == 1)
+}
+
+@(test)
 buttons_can_override_activation_on_press_or_release :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
