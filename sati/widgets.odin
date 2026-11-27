@@ -2,13 +2,14 @@ package sati
 
 import CLAY "../clay"
 
+// Unset size, alignment, radius, motion, and colors use the button defaults.
 Button_Config :: struct {
 	using box:          Box_Config,
 	color_hovered:     Color,
 	color_pressed:     Color,
 	color_focused:     Color, // Optional focus fill override; nil leaves the fill alone.
 	color_focus_border: Color, // Nil uses the theme. Transparent disables the ring.
-	motion:            Motion,
+	motion:            Maybe(Motion),
 	activate_on:       Activation_Trigger,
 	click_count:       u8, // Mouse clicks per activation; 0 defaults to 1. Keyboard is unchanged.
 	disabled:          bool,
@@ -85,10 +86,9 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 		target = config.color_pressed != nil ? config.color_pressed : Color(theme.color_pressed)
 	}
 
-	style := config.box
-	if config.icon != INVALID_IMAGE_HANDLE {
-		style.layout_direction = .LeftToRight
-		if style.child_gap == 0 {style.child_gap = 8}
+	style := button_box_config(config.box)
+	if config.icon != INVALID_IMAGE_HANDLE && style.child_gap == nil {
+		style.child_gap = 8
 	}
 	if config.disabled {
 		// The tint covers the background image, icon, and label alike.
@@ -102,10 +102,11 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 			style.border = button_focus_border(style.border, color)
 		}
 	}
-	if config.motion == INSTANT {
+	motion := config.motion.? or_else (button_config_default.motion.? or_else SNAPPY)
+	if motion == INSTANT {
 		style.color = target
 	} else {
-		style.color = animate(target, config.motion, id = element, ui = ui)
+		style.color = animate(target, motion, id = element, ui = ui)
 	}
 	// Hover is an immediate override, never an animation target. Leaving it
 	// reveals the underlying fill without animating away from the hover color.
@@ -119,6 +120,17 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index,
 		activation, disabled = config.disabled)
 	return element
+}
+
+@(private)
+button_box_config :: proc(box: Box_Config) -> Box_Config {
+	style := box
+	if style.width == nil {style.width = button_config_default.width}
+	if style.height == nil {style.height = button_config_default.height}
+	if style.child_alignment.x == nil {style.child_alignment.x = button_config_default.child_alignment.x}
+	if style.child_alignment.y == nil {style.child_alignment.y = button_config_default.child_alignment.y}
+	if style.corner_radius == nil {style.corner_radius = button_config_default.corner_radius}
+	return style
 }
 
 // Draw an animated on/off checkbox. Returns true if the value changed.

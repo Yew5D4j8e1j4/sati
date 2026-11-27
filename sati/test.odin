@@ -157,6 +157,33 @@ checkbox_activation_skips_pointer_only_targets :: proc(t: ^testing.T) {
 }
 
 @(test)
+button_config_defaults_fill_only_unset_fields :: proc(t: ^testing.T) {
+	partial := Button_Config{disabled = true}
+	style := clay_element(button_box_config(partial.box))
+	testing.expect(t, partial.disabled)
+	w, h := style.layout.sizing.width, style.layout.sizing.height
+	testing.expect(t, w.type == .Fixed && w.constraints.sizeMinMax == {160, 160})
+	testing.expect(t, h.type == .Fixed && h.constraints.sizeMinMax == {44, 44})
+	testing.expect(t, style.layout.childAlignment == CLAY.ChildAlignment{.Center, .Center})
+	testing.expect(t, style.cornerRadius == corner_radius_all(8))
+
+	explicit := Button_Config{
+		width = fit(), height = 0, child_alignment = {x = .Left},
+		corner_radius = 0, motion = INSTANT, color = Solid_Color{},
+	}
+	resolved := button_box_config(explicit.box)
+	style = clay_element(resolved)
+	w, h = style.layout.sizing.width, style.layout.sizing.height
+	testing.expect(t, w.type == .Fit)
+	testing.expect(t, h.type == .Fixed && h.constraints.sizeMinMax == {})
+	testing.expect(t, style.layout.childAlignment == CLAY.ChildAlignment{.Left, .Center})
+	testing.expect(t, style.cornerRadius == Corner_Radius{})
+	testing.expect(t, resolved.color == Color(Solid_Color{}))
+	testing.expect(t, (explicit.motion.? or_else SNAPPY) == INSTANT)
+	testing.expect(t, clay_element({}).layout.childAlignment == CLAY.ChildAlignment{.Left, .Top})
+}
+
+@(test)
 disabled_buttons_skip_tab_and_reject_activation :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -218,10 +245,11 @@ button_background_stretches_and_icon_is_separate :: proc(t: ^testing.T) {
 	_, error := load_font({path = "assets/NotoSans-Regular.ttf"}, &ui)
 	if !testing.expect(t, error == .None) {return}
 	state := get_state(&ui)
-	config := button_config_default
-	config.image = images_acquire(&state.images, "button-background", false)
-	config.icon = images_acquire(&state.images, "button-icon", false)
-	config.disabled = true
+	config := Button_Config{
+		image = images_acquire(&state.images, "button-background", false),
+		icon = images_acquire(&state.images, "button-icon", false),
+		disabled = true,
+	}
 
 	if !testing.expect(t, frame_begin(&ui)) {return}
 	button("Icon and label", config, ui = &ui)

@@ -83,8 +83,8 @@ pointer_target :: proc(id: ID = {}, ui: ^Context = nil) {
 Box_Config :: struct {
 	using sizing:     Sizing,
 	padding:          Edge_Value(Padding),
-	child_gap:        u16,
-	child_alignment:  CLAY.ChildAlignment,
+	child_gap:        Maybe(u16),
+	child_alignment:  Child_Alignment,
 	layout_direction: CLAY.LayoutDirection,
 	color:            Color,
 	overlay_color:    Color,
@@ -108,8 +108,11 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 		layout = {
 			sizing = clay_sizing(config.sizing),
 			padding = resolve_edges(config.padding),
-			childGap = config.child_gap,
-			childAlignment = config.child_alignment,
+			childGap = config.child_gap.? or_else 0,
+			childAlignment = {
+				x = config.child_alignment.x.? or_else CLAY.LayoutAlignmentX.Left,
+				y = config.child_alignment.y.? or_else CLAY.LayoutAlignmentY.Top,
+			},
 			layoutDirection = config.layout_direction,
 		},
 		backgroundColor = box_solid_color(config.color),

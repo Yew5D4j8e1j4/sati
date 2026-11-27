@@ -21,15 +21,13 @@ draw_wallpaper_viewer :: proc() {
 	sati.box({layout_direction = .TopToBottom, child_gap = 8})
 	{
 		sati.box({layout_direction = .LeftToRight, child_gap = 6, child_alignment = {y = .Center}})
-		control := sati.button_config_default
-		control.width = sati.fixed(116)
-		control.height = sati.fixed(32)
+		control := sati.Button_Config{width = 116, height = 32}
 		if sati.button("Next image", control) {
 			view.index = (view.index + 1) % len(wallpapers)
 			view.focus = {0.5, 0.5}
 		}
 		sati.checkbox("Mipmaps", &view.mipmaps, id = "wallpaper.mipmaps")
-		control.width = sati.fixed(72)
+		control.width = 72
 		if sati.button("-", control) { view.zoom = max(1, view.zoom / 1.25) }
 		if sati.button("+", control) { view.zoom = min(16, view.zoom * 1.25) }
 		if sati.button("Fit", control) {

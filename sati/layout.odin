@@ -69,6 +69,12 @@ Sizing :: struct {
 	width, height: Sizing_Axis,
 }
 
+// Nil axes use the widget's alignment defaults.
+Child_Alignment :: struct {
+	x: Maybe(CLAY.LayoutAlignmentX),
+	y: Maybe(CLAY.LayoutAlignmentY),
+}
+
 @(private)
 clay_sizing_axis :: proc(axis: Sizing_Axis) -> CLAY.SizingAxis {
 	switch value in axis {

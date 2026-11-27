@@ -58,22 +58,20 @@ draw_demo_tabs :: proc(accent: sati.Solid_Color) {
 	{
 		sati.box({layout_direction = .LeftToRight})
 		for label, index in TAB_LABELS {
-			config := sati.button_config_default
-			config.width = sati.fixed(TAB_WIDTH)
-			config.height = sati.fixed(36)
-			config.corner_radius = sati.all(8)
-			config.color = {255, 255, 255, 0}
-			config.color_hovered = {255, 255, 255, 22}
-			config.color_pressed = {255, 255, 255, 40}
-			config.motion = sati.spring(0.2)
-
 			text_target := sati.Solid_Color{255, 255, 255, 140}
 			if anim_demo.tab == index {text_target = {255, 255, 255, 255}}
 			label_style := sati.Text_Config {
 				color     = sati.animate(text_target, sati.spring(0.25), salt = u32(index)),
 				font_size = 16,
 			}
-			if sati.button(label, config, id = label, label_style = label_style) {
+			if sati.button(label, {
+				width = TAB_WIDTH,
+				height = 36,
+				color = {255, 255, 255, 0},
+				color_hovered = {255, 255, 255, 22},
+				color_pressed = {255, 255, 255, 40},
+				motion = sati.spring(0.2),
+			}, id = label, label_style = label_style) {
 				anim_demo.tab = index
 			}
 		}
