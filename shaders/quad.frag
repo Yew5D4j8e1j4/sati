@@ -39,6 +39,7 @@ layout(location = 11) flat in vec4 in_effect;   // shadow: sigma, shape width, s
 layout(location = 12) flat in vec4 in_raw_uv;   // inset shadow hole
 layout(location = 13) flat in uint in_rounded_clip;
 layout(location = 14) in vec2 in_screen_position;
+layout(location = 15) flat in uint in_overlay_index;
 
 // Must match CLIP_CAPACITY, CLIP_DEPTH_MAX and GPU_Clip in Odin.
 const uint CLIP_CAPACITY = 128u;
@@ -72,6 +73,17 @@ struct GradientPaint {
 layout(std430, set = 2, binding = 16) readonly buffer GradientTable {
     GradientPaint paints[];
 } gradients;
+
+// Overlay tints use the same storage-buffer set. A node names its parent, so a
+// command only stores the innermost index and nesting costs one node per layer.
+const uint OVERLAY_DEPTH_MAX = 16u; // PAINT_OVERLAY_DEPTH_MAX in Odin
+struct OverlayLayer {
+    uvec4 meta; // parent, gradient index, unused, unused
+    vec4 tint;  // premultiplied linear light for solid tints
+};
+layout(std430, set = 2, binding = 17) readonly buffer OverlayTable {
+    OverlayLayer nodes[];
+} overlays;
 
 // The point is mirrored into one quadrant before this is called, so a single
 // lookup selects between four independent radii. This is the thing the
@@ -355,16 +367,43 @@ vec4 gradient_color(uint index) {
     return paint.colors[count - 1];
 }
 
-// The paint source alone, independent of coverage: either the inline solid or a
-// gradient shared by every primitive that uses the same paint domain. Gradients
-// are dithered so the 8-bit target cannot draw the interpolation as bands.
-vec4 sample_paint() {
-    if (in_gradient == 0u) return vec4(in_color0.rgb * in_color0.a, in_color0.a);
-    vec4 colour = gradient_color(in_gradient);
+// Gradients are dithered so the 8-bit target cannot draw the interpolation as
+// bands. The interpolation itself happens in premultiplied linear light.
+vec4 gradient_paint(uint index) {
+    vec4 colour = gradient_color(index);
     if (colour.a <= 0.0) return vec4(0.0);
     vec3 encoded = linear_to_encoded(colour.rgb / colour.a)
         + dither_threshold(in_screen_position) * DITHER_STEP;
     return vec4(encoded_to_linear(clamp(encoded, 0.0, 1.0)) * colour.a, colour.a);
+}
+
+// The paint source alone, independent of coverage: either the inline solid or a
+// gradient shared by every primitive that uses the same paint domain.
+vec4 sample_paint() {
+    if (in_gradient == 0u) return vec4(in_color0.rgb * in_color0.a, in_color0.a);
+    return gradient_paint(in_gradient);
+}
+
+// Clay tints an overlay's element and everything inside it with
+// mix(rgb, tint.rgb, tint.a), leaving alpha alone. A purely solid chain is
+// collapsed by the CPU into one affine transform up to the first gradient.
+// Walk from inner to outer: each tint's contribution is attenuated by all the
+// tints inside it, so no per-fragment reversal or stack is needed.
+vec4 apply_overlays(vec4 painted) {
+    painted.rgb = painted.rgb * in_overlay.a + in_overlay.rgb * painted.a;
+    if (in_overlay_index == 0u || painted.a <= 0.0) return painted;
+    vec3 add = vec3(0.0);
+    float keep = 1.0;
+    uint index = in_overlay_index;
+    for (uint depth = 0u; depth < OVERLAY_DEPTH_MAX && index != 0u && keep > 0.0; ++depth) {
+        OverlayLayer node = overlays.nodes[index];
+        vec4 tint = node.meta.y != 0u ? gradient_paint(node.meta.y) : node.tint;
+        add += tint.rgb * keep;
+        keep *= 1.0 - tint.a;
+        index = node.meta.x;
+    }
+    painted.rgb = painted.rgb * keep + add * painted.a;
+    return painted;
 }
 
 // A bordered rectangle is two colours in one shape: the fill covers the inner
@@ -432,13 +471,12 @@ void main() {
     }
 
     // Colour overlay: Clay asks for mix(rgb, tint.rgb, tint.a) over an element
-    // and all its children, with alpha unchanged. The renderer collapses any
-    // nesting into rgb * scale + add, so in premultiplied terms it is
-    // (rgb * scale + add) * alpha, one multiply-add and no division.
-    vec3 premultiplied = painted.rgb * in_overlay.a + in_overlay.rgb * painted.a;
+    // and all its children, with alpha unchanged. Solids collapse to one affine
+    // transform; gradients walk the bounded chain above.
+    painted = apply_overlays(painted);
 
     // Premultiplied output, blended with (ONE, ONE_MINUS_SRC_ALPHA). That pair
     // is what makes the coverage ramp exact: interpolating a premultiplied
     // colour is the same as compositing it with partial coverage.
-    out_color = vec4(premultiplied, painted.a) * clip_coverage();
+    out_color = painted * clip_coverage();
 }

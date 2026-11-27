@@ -18,6 +18,10 @@ GPU_Renderer :: struct {
 	gradient_transfer  : ^SDL.GPUTransferBuffer,
 	gradients          : [PAINT_GRADIENT_CAPACITY + 1]GPU_Gradient,
 	gradient_count     : u32,
+	overlay_buffer     : ^SDL.GPUBuffer,
+	overlay_transfer   : ^SDL.GPUTransferBuffer,
+	overlay_nodes      : [PAINT_OVERLAY_NODE_CAPACITY + 1]Paint_Overlay_Node,
+	overlay_node_count : u32,
 	image_sampler      : ^SDL.GPUSampler,
 	fallback_texture   : ^SDL.GPUTexture,
 
@@ -170,6 +174,8 @@ gpu_release_device :: proc(renderer: ^Renderer, wait_for_idle: bool) {
 	}
 	if renderer.gpu.gradient_buffer != nil {SDL.ReleaseGPUBuffer(renderer.gpu.device, renderer.gpu.gradient_buffer)}
 	if renderer.gpu.gradient_transfer != nil {SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, renderer.gpu.gradient_transfer)}
+	if renderer.gpu.overlay_buffer != nil {SDL.ReleaseGPUBuffer(renderer.gpu.device, renderer.gpu.overlay_buffer)}
+	if renderer.gpu.overlay_transfer != nil {SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, renderer.gpu.overlay_transfer)}
 	for page_index in 0 ..< ATLAS_PAGE_CAPACITY {
 		if renderer.atlas.pages[page_index].texture != nil {
 			SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.atlas.pages[page_index].texture)

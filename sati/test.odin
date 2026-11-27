@@ -104,6 +104,12 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 		data = Paint_Border{color = color, width = {2, 2, 2, 2}}}))
 	testing.expect(t, paint_append(&build, {bounds = {0, 32, 64, 16},
 		data = Paint_Shadow{color = color}}))
+	tint := gradient_linear({255, 0, 0, 0}, {0, 0, 255, 255}, 0)
+	testing.expect(t, paint_overlay_start(&build, Solid_Color{255, 0, 0, 128}, {}))
+	testing.expect(t, paint_overlay_start(&build, tint, {0, 48, 64, 16}))
+	testing.expect(t, paint_overlay_start(&build, Solid_Color{0, 255, 0, 128}, {}))
+	testing.expect(t, paint_append(&build, {bounds = {0, 48, 64, 16},
+		data = Paint_Rect{fill = {solid = {0, 0, 0, 128}}}}))
 	target := SDL.CreateGPUTexture(renderer.gpu.device, {
 		type = .D2, format = SCENE_COLOR_FORMAT, usage = {.COLOR_TARGET, .SAMPLER},
 		width = 64, height = 64, layer_count_or_depth = 1, num_levels = 1, sample_count = ._1,
@@ -116,7 +122,7 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 	renderer.gpu.batch_count = 0
 	gpu_begin_batch(renderer, 0)
 	count := gpu_collect_instances(renderer, frame, {0, 0, 64, 64}, 1, &get_state(&ui).fonts)
-	testing.expect(t, count == 3 && renderer.gpu.batch_count == 1)
+	testing.expect(t, count == 4 && renderer.gpu.batch_count == 1)
 	command := SDL.AcquireGPUCommandBuffer(renderer.gpu.device)
 	gpu_render_target(renderer, command, target, 64, 64, count, {0, 0, 0, 0})
 	copy_pass := SDL.BeginGPUCopyPass(command)
@@ -130,19 +136,29 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 	pixels := cast([^]u8)SDL.MapGPUTransferBuffer(renderer.gpu.device, download, false)
 	if !testing.expect(t, pixels != nil) {return}
 	defer SDL.UnmapGPUTransferBuffer(renderer.gpu.device, download)
+	encode := proc(v: f64) -> f64 {
+		return v <= 0.0031308 ? v * 12.92 : 1.055 * math.pow(v, 1.0 / 2.4) - 0.055
+	}
 	rows := [?]int{8, 16, 40}
 	columns := [?]int{8, 32, 55}
 	for y in rows {
 		for x in columns {
 			position := (y * 64 + x) * 4
 			fraction := (f64(x) + 0.5) / 64
-			encode := proc(v: f64) -> f64 {
-				return v <= 0.0031308 ? v * 12.92 : 1.055 * math.pow(v, 1.0 / 2.4) - 0.055
-			}
 			testing.expect(t, abs(f64(pixels[position]) - encode(1 - fraction) * 255) < 2)
 			testing.expect(t, abs(f64(pixels[position + 2]) - encode(fraction) * 255) < 2)
 			testing.expect(t, pixels[position + 3] == 255)
 		}
+	}
+	for x in columns {
+		position := (56 * 64 + x) * 4
+		fraction := (f64(x) + 0.5) / 64
+		alpha :: 128.0 / 255.0
+		expected := [3]f64{alpha * (1 - fraction) * (1 - alpha), alpha, fraction * (1 - alpha)} * alpha
+		for v, channel in expected {
+			testing.expect(t, abs(f64(pixels[position + channel]) - encode(v) * 255) < 2)
+		}
+		testing.expect(t, pixels[position + 3] == 128)
 	}
 	testing.expect(t, pixels[(24 * 64 + 32) * 4 + 3] == 0) // Border interior.
 }
@@ -193,9 +209,53 @@ text_accepts_gradient_color :: proc(t: ^testing.T) {
 }
 
 @(test)
-overlay_rejects_gradient_color :: proc(t: ^testing.T) {
-	testing.expect_assert(t, "Sati: overlay_color does not support gradients")
-	_ = clay_element({overlay_color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)})
+gradient_overlay_uses_owning_box_and_restores_parent :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	tint := gradient_linear({0, 0, 0, 255}, {255, 255, 255, 0}, 90)
+	fill := Solid_Color{40, 80, 120, 128}
+	marker: int
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	{
+		box({width = 200, height = 200, layout_direction = .TopToBottom,
+			overlay_color = {255, 0, 0, 128}}, ui = &ui)
+		{
+			box({width = 120, height = 60, overlay_color = tint, user_data = &marker},
+				id = "gradient-tint", ui = &ui)
+			{box({width = 30, height = 20, color = fill, overlay_color = {0, 0, 255, 128}}, ui = &ui)}
+			{box({width = 30, height = 20, color = fill}, ui = &ui)}
+		}
+		{box({width = 30, height = 20, color = fill}, ui = &ui)}
+	}
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	commands := CLAY.EndLayout(0)
+	state.in_frame = false
+	ui_hits_resolve(state)
+	element := CLAY.GetElementData(id("gradient-tint"))
+	testing.expect(t, element.found)
+	for i in 0 ..< commands.length {
+		command := CLAY.RenderCommandArray_Get(&commands, i)
+		if command.id == id("gradient-tint").id && command.commandType == .OverlayColorStart {
+			testing.expect(t, command.userData == &marker)
+		}
+	}
+	frame := new(Paint_Frame)
+	defer mem.free(frame)
+	if !testing.expect(t, ui_paint_build(state, &commands, frame, {0, 0, 200, 200},
+		state.layout.hit_scene.clips[:state.layout.hit_scene.clip_count])) {return}
+	if !testing.expect(t, frame.command_count == 3 && frame.gradient_count == 1 &&
+		frame.overlay_node_count == 2) {return}
+	testing.expect(t, frame.gradients[0] == Paint_Gradient{tint, element.boundingBox})
+	testing.expect(t, frame.commands[0].overlay_index == 2 && frame.overlay_nodes[1].parent == 1)
+	testing.expect(t, frame.commands[1].overlay_index == 1 && frame.overlay_nodes[0].gradient == 1)
+	testing.expect(t, frame.commands[2].overlay_index == 0)
+	testing.expect(t, frame.commands[0].overlay == frame.commands[2].overlay)
 }
 
 @(test)

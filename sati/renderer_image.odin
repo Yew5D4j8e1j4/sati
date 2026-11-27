@@ -195,6 +195,7 @@ gpu_append_image :: proc(
         radii = quad_radii(command.radii, scale),
         uv_rect = data.uv, clip = clip,
         rounded_clip_index = command.rounded_clip_index,
+        overlay_index = command.overlay_index,
         kind = KIND_IMAGE, texture_slot = u32(slot), overlay = command.overlay,
     }, instance_count)
 }

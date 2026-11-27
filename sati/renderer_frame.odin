@@ -123,6 +123,16 @@ gpu_upload_frame :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUCommandBuf
 			{transfer_buffer = renderer.gpu.gradient_transfer},
 			{buffer = renderer.gpu.gradient_buffer, size = size}, true)
 	}
+	if instance_count > 0 && renderer.gpu.overlay_node_count > 0 {
+		size := u32((renderer.gpu.overlay_node_count + 1) * size_of(Paint_Overlay_Node))
+		mapped := SDL.MapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.overlay_transfer, true)
+		assert(mapped != nil, "gpu_upload_frame: failed to map overlay buffer")
+		mem.copy(mapped, &renderer.gpu.overlay_nodes[0], int(size))
+		SDL.UnmapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.overlay_transfer)
+		SDL.UploadToGPUBuffer(copy_pass,
+			{transfer_buffer = renderer.gpu.overlay_transfer},
+			{buffer = renderer.gpu.overlay_buffer, size = size}, true)
+	}
 	if instance_count > 0 {
 		assert(instance_count <= QUAD_INSTANCE_CAPACITY, "gpu_upload_frame: capacity exceeded")
 
@@ -168,7 +178,10 @@ gpu_draw_scene :: proc(
 
 	if instance_count > 0 {
 		SDL.BindGPUGraphicsPipeline(render_pass, renderer.gpu.quad_pipeline)
-		SDL.BindGPUFragmentStorageBuffers(render_pass, 0, &renderer.gpu.gradient_buffer, 1)
+		paint_buffers := [2]^SDL.GPUBuffer{
+			renderer.gpu.gradient_buffer, renderer.gpu.overlay_buffer,
+		}
+		SDL.BindGPUFragmentStorageBuffers(render_pass, 0, &paint_buffers[0], 2)
 		for batch_index in 0 ..< renderer.gpu.batch_count {
 			gpu_draw_batch(renderer, render_pass, &renderer.gpu.batches[batch_index])
 		}

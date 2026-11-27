@@ -68,12 +68,24 @@ Paint_Command :: struct {
     clip: Clip_Rect,
     rounded_clip_index: u32,
     overlay: [4]f32,
+    overlay_index: u32, // 1-based overlay chain; zero uses the affine overlay
     data: Paint_Data,
 }
 
 // Distinct gradient paints per frame. Far smaller than the command list because
 // one gradient can colour many commands, such as every line of wrapped text.
 PAINT_GRADIENT_CAPACITY :: 512
+PAINT_OVERLAY_NODE_CAPACITY :: 1024
+
+// One tint layer in a bounded overlay chain. Chain nodes are shared by every
+// command inside the overlay instead of being copied per instance.
+Paint_Overlay_Node :: struct {
+    parent: u32,
+    gradient: u32, // 1-based gradient index; zero uses tint
+    padding: [2]u32, // std430 keeps the vec4 tint 16-byte aligned
+    tint: [4]f32, // premultiplied linear light
+}
+#assert(size_of(Paint_Overlay_Node) == 32)
 
 Paint_Frame :: struct {
     commands: [PAINT_COMMAND_CAPACITY]Paint_Command,
@@ -81,6 +93,8 @@ Paint_Frame :: struct {
     clips: []Clip_Geometry,
     gradients: [PAINT_GRADIENT_CAPACITY]Paint_Gradient,
     gradient_count: u32,
+    overlay_nodes: [PAINT_OVERLAY_NODE_CAPACITY]Paint_Overlay_Node,
+    overlay_node_count: u32,
 }
 
 PAINT_OVERLAY_NONE :: [4]f32{0, 0, 0, 1}
@@ -109,8 +123,10 @@ Paint_Clip_Stack :: struct {
 
 Paint_Overlay_Stack :: struct {
     saved: [PAINT_OVERLAY_DEPTH_MAX][4]f32,
+    saved_indices: [PAINT_OVERLAY_DEPTH_MAX]u32,
     depth: u32,
-    value: [4]f32,
+    value: [4]f32, // collapsed solid prefix, before the first gradient
+    index: u32, // innermost overlay node, 1-based
 }
 
 Paint_Build :: struct {
@@ -166,6 +182,7 @@ paint_append :: proc(build: ^Paint_Build, command: Paint_Command) -> bool {
     resolved.clip = build.clips.depth > 0 ? build.clips.rects[build.clips.depth - 1] : build.viewport
     resolved.rounded_clip_index = build.clips.rounded_index
     resolved.overlay = build.overlays.value
+    resolved.overlay_index = build.overlays.index
     frame.commands[frame.command_count] = resolved
     frame.command_count += 1
     return true
@@ -195,25 +212,59 @@ paint_clip_end :: proc(build: ^Paint_Build) -> bool {
     return true
 }
 
-paint_overlay_start :: proc(build: ^Paint_Build, color: Solid_Color) -> bool {
-    if build.overlays.depth == PAINT_OVERLAY_DEPTH_MAX { return false }
-    build.overlays.saved[build.overlays.depth] = build.overlays.value
-    build.overlays.depth += 1
-    tint := paint_color_linear(color)
-    keep := 1 - tint[3]
-    build.overlays.value = {
-        build.overlays.value[0] * keep + tint[0] * tint[3],
-        build.overlays.value[1] * keep + tint[1] * tint[3],
-        build.overlays.value[2] * keep + tint[2] * tint[3],
-        build.overlays.value[3] * keep,
+@(private)
+paint_overlay_node :: proc(build: ^Paint_Build, node: Paint_Overlay_Node) -> (u32, bool) {
+    frame := build.frame
+    if frame.overlay_node_count == PAINT_OVERLAY_NODE_CAPACITY {
+        build.failed = true
+        return 0, false
+    }
+    frame.overlay_nodes[frame.overlay_node_count] = node
+    frame.overlay_node_count += 1
+    return frame.overlay_node_count, true
+}
+
+paint_overlay_start :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> bool {
+    stack := &build.overlays
+    if stack.depth == PAINT_OVERLAY_DEPTH_MAX { return false }
+    stack.saved[stack.depth] = stack.value
+    stack.saved_indices[stack.depth] = stack.index
+    stack.depth += 1
+    switch value in color {
+    case Solid_Color:
+        tint := paint_color_linear(value)
+        tint.rgb *= tint.a
+        if stack.index == 0 {
+            keep := 1 - tint.a
+            stack.value.rgb = stack.value.rgb * keep + tint.rgb
+            stack.value.a *= keep
+            return true
+        }
+        node, ok := paint_overlay_node(build, {
+            parent = stack.index,
+            tint = tint,
+        })
+        if !ok { return false }
+        stack.index = node
+    case Gradient:
+        gradient := paint_color(build, value, bounds).gradient
+        if gradient == 0 { return !build.failed }
+        node, ok := paint_overlay_node(build, {
+            parent = stack.index,
+            gradient = gradient,
+        })
+        if !ok { return false }
+        stack.index = node
     }
     return true
 }
 
 paint_overlay_end :: proc(build: ^Paint_Build) -> bool {
-    if build.overlays.depth == 0 { return false }
-    build.overlays.depth -= 1
-    build.overlays.value = build.overlays.saved[build.overlays.depth]
+    stack := &build.overlays
+    if stack.depth == 0 { return false }
+    stack.depth -= 1
+    stack.value = stack.saved[stack.depth]
+    stack.index = stack.saved_indices[stack.depth]
     return true
 }
 
@@ -305,6 +356,7 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
 	frame.command_count = 0
 	frame.gradient_count = 0
+	frame.overlay_node_count = 0
 	frame.clips = geometry
 	build := Paint_Build{
 		frame = frame, viewport = viewport, overlays = {value = PAINT_OVERLAY_NONE},
@@ -387,7 +439,14 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 		case .ScissorEnd:
 			ok = paint_clip_end(&build)
 		case .OverlayColorStart:
-			ok = paint_overlay_start(&build, command.renderData.overlayColor.color)
+			tint := command.renderData.overlayColor.color
+			if gradient := ui_overlay_paint(ui, tint, command.id); gradient != nil {
+				// Clay's overlay start command has no bounding box of its own.
+				data := CLAY.GetElementData({id = command.id})
+				ok = data.found && paint_overlay_start(&build, gradient^, data.boundingBox)
+			} else {
+				ok = paint_overlay_start(&build, tint, {})
+			}
 		case .OverlayColorEnd:
 			ok = paint_overlay_end(&build)
 		}

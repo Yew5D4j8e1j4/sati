@@ -80,6 +80,7 @@ gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
 			color0 = color_to_fcolor(data.color.solid), clip = clip, kind = KIND_GLYPH,
 			gradient_index = data.color.gradient,
 			rounded_clip_index = command.rounded_clip_index,
+			overlay_index = command.overlay_index,
 			texture_slot = u32(slot), overlay = command.overlay,
 			uv_rect = {
 				(f32(glyph.x) + source.x) / ATLAS_PAGE_SIZE_PX,

@@ -105,7 +105,7 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 			layoutDirection = config.layout_direction,
 		},
 		backgroundColor = box_solid_color(config.color),
-		overlayColor = solid_color(config.overlay_color, "Sati: overlay_color does not support gradients"),
+		overlayColor = box_solid_color(config.overlay_color),
 		cornerRadius = resolve_edges(config.corner_radius),
 		aspectRatio = config.aspect_ratio,
 		image = {imageData = image_to_rawptr(config.image)},
@@ -193,6 +193,24 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 			zoom  = config.image_zoom,
 		}
 		element.image.imageData = image_reference
+	}
+
+	if gradient, is_gradient := config.overlay_color.(Gradient); is_gradient {
+		if gradient.kind != .None {
+			// Clay only emits overlay start/end ranges for a positive alpha, so
+			// force the range and replace the tint from the typed table later.
+			if state.overlay_paints == nil {
+				state.overlay_paints = make([]Overlay_Paint_Style, OVERLAY_PAINT_CAPACITY,
+					mem.arena_allocator(&state.scratch))
+			}
+			assert(state.overlay_paint_count < len(state.overlay_paints),
+				"Sati: gradient overlay capacity exceeded")
+			style := &state.overlay_paints[state.overlay_paint_count]
+			state.overlay_paint_count += 1
+			style^ = {id = CLAY.GetOpenElementId(), color = gradient}
+			// Outside normal RGB range; Clay passes it through without interpreting RGB.
+			element.overlayColor = {f32(state.overlay_paint_count), -1, -1, 255}
+		}
 	}
 
 	border_layers := resolve_borders(config.border)
@@ -465,6 +483,24 @@ Box_Style :: struct {
 	color:    Color,
 	shadows:  Shadow_List,
 	borders:  Border_List,
+}
+
+@(private)
+OVERLAY_PAINT_CAPACITY :: #config(SATI_OVERLAY_PAINT_CAPACITY, 256)
+
+@(private)
+Overlay_Paint_Style :: struct {
+	id: u32,
+	color: Gradient,
+}
+
+// Decode the marker without touching the caller's Clay userData.
+@(private)
+ui_overlay_paint :: proc(state: ^State, tint: Solid_Color, element_id: u32) -> ^Gradient {
+	if tint.g != -1 || tint.b != -1 || tint.a != 255 ||
+	   !(tint.r >= 1 && tint.r <= f32(state.overlay_paint_count)) {return nil}
+	style := &state.overlay_paints[int(tint.r) - 1]
+	return style.id == element_id ? &style.color : nil
 }
 
 @(private)

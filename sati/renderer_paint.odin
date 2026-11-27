@@ -12,6 +12,8 @@ GPU_Gradient :: struct {
 #assert(size_of(GPU_Gradient) == 96)
 
 GPU_GRADIENT_BUFFER_BYTES :: u32((PAINT_GRADIENT_CAPACITY + 1) * size_of(GPU_Gradient))
+GPU_OVERLAY_BUFFER_BYTES :: u32((PAINT_OVERLAY_NODE_CAPACITY + 1) * size_of(Paint_Overlay_Node))
+#assert(size_of(Paint_Overlay_Node) == 32) // uvec4 meta + vec4 tint in std430
 
 gpu_gradient :: proc(paint: Paint_Gradient, scale: f32) -> GPU_Gradient {
 	gradient := paint.value
@@ -40,5 +42,11 @@ gpu_prepare_paints :: proc(renderer: ^Renderer, frame: ^Paint_Frame, scale: f32)
 	renderer.gpu.gradients[0] = {}
 	for i: u32 = 0; i < frame.gradient_count; i += 1 {
 		renderer.gpu.gradients[i + 1] = gpu_gradient(frame.gradients[i], scale)
+	}
+	assert(frame.overlay_node_count <= PAINT_OVERLAY_NODE_CAPACITY)
+	renderer.gpu.overlay_node_count = frame.overlay_node_count
+	renderer.gpu.overlay_nodes[0] = {}
+	for i: u32 = 0; i < frame.overlay_node_count; i += 1 {
+		renderer.gpu.overlay_nodes[i + 1] = frame.overlay_nodes[i]
 	}
 }

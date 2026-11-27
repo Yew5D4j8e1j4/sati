@@ -28,6 +28,7 @@ Quad_Instance :: struct {
 	effect       : [4]f32,     
 	rounded_clip_index : u32,
 	gradient_index: u32,
+	overlay_index: u32,
 }
 
 KIND_RECT     :: 0
@@ -41,7 +42,7 @@ SAMPLER_SLOT_CAPACITY :: 16
 
 
 QUAD_VERTEX_COUNT   :: 4
-QUAD_INSTANCE_BYTES :: 144
+QUAD_INSTANCE_BYTES :: 148
 QUAD_VECTOR_BYTES   :: 16
 
 #assert(size_of(Quad_Instance) == QUAD_INSTANCE_BYTES)
@@ -56,6 +57,7 @@ QUAD_VECTOR_BYTES   :: 16
 #assert(offset_of(Quad_Instance, effect) == 120)
 #assert(offset_of(Quad_Instance, rounded_clip_index) == 136)
 #assert(offset_of(Quad_Instance, gradient_index) == 140)
+#assert(offset_of(Quad_Instance, overlay_index) == 144)
 
 QUAD_INSTANCE_CAPACITY   :: 2048
 
@@ -155,6 +157,7 @@ gpu_collect_primitive :: proc(
     }
     if visible {
         instance.rounded_clip_index = command.rounded_clip_index
+        instance.overlay_index = command.overlay_index
         _ = gpu_append_instance(renderer, instance, instance_count)
     }
 }

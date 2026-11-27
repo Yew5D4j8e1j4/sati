@@ -44,7 +44,7 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		format       = {.SPIRV},
 		stage        = .FRAGMENT,
 		num_samplers = SAMPLER_SLOT_CAPACITY,
-		num_storage_buffers = 1,
+		num_storage_buffers = 2,
 		num_uniform_buffers = 1, 
 	})
 	if fragment_shader == nil {
@@ -63,7 +63,7 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		input_rate         = .INSTANCE,
 		instance_step_rate = 0,
 	}
-	vertex_attributes := [12]SDL.GPUVertexAttribute{
+	vertex_attributes := [13]SDL.GPUVertexAttribute{
 		gpu_instance_attribute(0, .FLOAT4, offset_of(Quad_Instance, bounds)),
 		gpu_instance_attribute(1, .FLOAT4, offset_of(Quad_Instance, radii)),
 		gpu_instance_attribute(2, .FLOAT4, offset_of(Quad_Instance, color0)),
@@ -76,6 +76,7 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		gpu_instance_attribute(9, .FLOAT4, offset_of(Quad_Instance, effect)),
 		gpu_instance_attribute(10, .UINT, offset_of(Quad_Instance, rounded_clip_index)),
 		gpu_instance_attribute(11, .UINT, offset_of(Quad_Instance, gradient_index)),
+		gpu_instance_attribute(12, .UINT, offset_of(Quad_Instance, overlay_index)),
 	}
 
 	blend_state := SDL.GPUColorTargetBlendState{
@@ -235,9 +236,17 @@ gpu_create_buffers :: proc(renderer: ^Renderer) -> bool {
 	renderer.gpu.gradient_transfer = SDL.CreateGPUTransferBuffer(renderer.gpu.device, {
 		usage = .UPLOAD, size = GPU_GRADIENT_BUFFER_BYTES,
 	})
-	if renderer.gpu.gradient_buffer == nil || renderer.gpu.gradient_transfer == nil {
-		log_error("SDL_GPU: failed to create the gradient buffer", sdl_error(),
-			fmt.tprintf("PAINT_GRADIENT_CAPACITY reserves %v bytes", GPU_GRADIENT_BUFFER_BYTES))
+	renderer.gpu.overlay_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {
+		usage = {.GRAPHICS_STORAGE_READ}, size = GPU_OVERLAY_BUFFER_BYTES,
+	})
+	renderer.gpu.overlay_transfer = SDL.CreateGPUTransferBuffer(renderer.gpu.device, {
+		usage = .UPLOAD, size = GPU_OVERLAY_BUFFER_BYTES,
+	})
+	if renderer.gpu.gradient_buffer == nil || renderer.gpu.gradient_transfer == nil ||
+	   renderer.gpu.overlay_buffer == nil || renderer.gpu.overlay_transfer == nil {
+		log_error("SDL_GPU: failed to create the paint buffers", sdl_error(),
+			fmt.tprintf("paint tables reserve %v + %v bytes",
+				GPU_GRADIENT_BUFFER_BYTES, GPU_OVERLAY_BUFFER_BYTES))
 		return false
 	}
 	renderer.gpu.vertex_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {

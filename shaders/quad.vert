@@ -22,6 +22,7 @@ layout(location = 8) in vec4 in_overlay;
 layout(location = 9) in vec4 in_effect;
 layout(location = 10) in uint in_rounded_clip;
 layout(location = 11) in uint in_gradient;
+layout(location = 12) in uint in_overlay_index;
 
 layout(set = 1, binding = 0) uniform Viewport {
     vec2 size;  // in pixels, +y down
@@ -42,6 +43,7 @@ layout(location = 11) flat out vec4 out_effect;
 layout(location = 12) flat out vec4 out_raw_uv;
 layout(location = 13) flat out uint out_rounded_clip;
 layout(location = 14) out vec2 out_screen_position;
+layout(location = 15) flat out uint out_overlay_index;
 
 void main() {
     // A triangle strip visits the corners of the unit quad in this order:
@@ -86,5 +88,6 @@ void main() {
     out_overlay = in_overlay;
     out_effect = in_effect;
     out_rounded_clip = in_rounded_clip;
+    out_overlay_index = in_overlay_index;
     out_screen_position = position;
 }
