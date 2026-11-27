@@ -5,10 +5,9 @@
 // from the alpha of a coverage atlas; a photograph gets it from its own
 // texture, masked by the same field; a shadow gets it from a blurred distance
 // field; a ring subtracts the inner field from the outer one. Colour is separate:
-// every kind samples the same solid or shared gradient source. All of them write
-// premultiplied colour, so
-// the blend state is the same and the draw order in the buffer is the only
-// thing that decides what covers what.
+// coverage uses a shared solid or gradient paint, or an image's own texels.
+// All write premultiplied colour with the same blend state, so draw order in
+// the buffer is what decides what covers what.
 
 // SDL_GPU does not bind by name or reflection: it requires fixed descriptor
 // sets, documented on SDL_CreateGPUShader. Fragment samplers live in set 2 and
@@ -275,7 +274,7 @@ float shadow_coverage(vec2 centre_to_point, vec2 shape_size, vec4 radii, float s
     return clamp(0.5 - rounded_box_distance(centre_to_point, radius, half_size), 0.0, 1.0);
 }
 
-// Premultiplied colour and coverage of a shadow. An outset shadow is a blurred
+// Coverage of a shadow. An outset shadow is a blurred
 // rounded rectangle drawn on a quad that was dilated to give the blur room, so
 // its shape is centred on the quad. An inset shadow is the same shape used as a
 // hole: the element is shadowed wherever the hole is not, and only inside its
@@ -328,8 +327,8 @@ const float DITHER_STEP = 1.0 / 255.0;
 
 // GPUI's ordered (Bayer 4x4) dither threshold, remapped to [-1, +1]. Four levels
 // per axis repeat every four pixels, which is fine enough to disappear at a
-// normal viewing distance. The position is local to the quad and never negative,
-// so truncating it is the same as flooring it.
+// normal viewing distance. Screen positions keep the pattern continuous
+// between glyphs and other quads sharing the same gradient.
 float dither_threshold(vec2 position) {
     ivec2 cell = ivec2(position) & 3;
     int z = cell.x ^ cell.y;
@@ -406,10 +405,7 @@ vec4 apply_overlays(vec4 painted) {
     return painted;
 }
 
-// A bordered rectangle is two colours in one shape: the fill covers the inner
-// distance field, and the border covers the band between the inner and outer
-// edges. Both contributions are already weighted by their own coverage, so the
-// sum is the premultiplied colour and the sum of the weights is the alpha.
+// The ring covers the band between the inner and outer edges.
 float border_mask(
     vec2 half_size, vec2 centre_to_point, float signed_distance, float outer_coverage
 ) {
@@ -430,18 +426,14 @@ void main() {
         discard;
     }
 
-    // Premultiplied colour of the element and its total coverage. The kinds
-    // differ only in those two values; the overlay below is shared, so a new kind
-    // adds a branch, not a second output path.
-    vec4 painted;
-
+    float coverage;
     if (in_kind == KIND_SHADOW) {
-        painted = sample_paint() * shadow_mask();
+        coverage = shadow_mask();
     } else if (in_kind == KIND_GLYPH) {
         // The atlas stores coverage only, so colour is free: one glyph serves
         // every foreground colour, and no re-rasterisation is needed when it
         // changes. The page is whichever slot this instance names.
-        painted = sample_paint() * sample_image(in_texture_slot, in_uv).r;
+        coverage = sample_image(in_texture_slot, in_uv).r;
     } else {
         vec2 half_size = in_size * 0.5;
         vec2 centre_to_point = in_position - half_size;
@@ -459,24 +451,17 @@ void main() {
         // and no derivatives are needed.
         float outer_coverage = clamp(0.5 - signed_distance, 0.0, 1.0);
 
-        if (in_kind == KIND_IMAGE) {
-            painted = image_layer(outer_coverage);
-        } else if (in_kind == KIND_RING) {
-            painted = sample_paint() * border_mask(
-                half_size, centre_to_point, signed_distance, outer_coverage
-            );
-        } else {
-            painted = sample_paint() * outer_coverage;
-        }
+        coverage = in_kind == KIND_RING
+            ? border_mask(half_size, centre_to_point, signed_distance, outer_coverage)
+            : outer_coverage;
     }
 
-    // Colour overlay: Clay asks for mix(rgb, tint.rgb, tint.a) over an element
-    // and all its children, with alpha unchanged. Solids collapse to one affine
-    // transform; gradients walk the bounded chain above.
-    painted = apply_overlays(painted);
+    vec4 painted = in_kind == KIND_IMAGE
+        ? image_layer(coverage)
+        : sample_paint() * coverage;
 
     // Premultiplied output, blended with (ONE, ONE_MINUS_SRC_ALPHA). That pair
     // is what makes the coverage ramp exact: interpolating a premultiplied
     // colour is the same as compositing it with partial coverage.
-    out_color = painted * clip_coverage();
+    out_color = apply_overlays(painted) * clip_coverage();
 }

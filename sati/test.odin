@@ -127,8 +127,8 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 		data = Paint_Border{color = color, width = {2, 2, 2, 2}}}))
 	testing.expect(t, paint_append(&build, {bounds = {43, 18, 12, 12},
 		data = Paint_Text{color = color, run = run}}))
-	testing.expect(t, paint_append(&build, {bounds = {0, 32, 64, 16},
-		data = Paint_Shadow{color = color}}))
+	testing.expect(t, paint_append(&build, {bounds = {0, 34, 64, 12},
+		data = Paint_Shadow{color = color, blur = 2}}))
 	tint := gradient_linear({255, 0, 0, 0}, {0, 0, 255, 255}, 0)
 	testing.expect(t, paint_overlay_start(&build, Solid_Color{255, 0, 0, 128}, {}))
 	testing.expect(t, paint_overlay_start(&build, tint, {0, 48, 64, 16}))
@@ -170,11 +170,16 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 		for x in columns {
 			position := (y * 64 + x) * 4
 			fraction := (f64(x) + 0.5) / 64
-			testing.expect(t, abs(f64(pixels[position]) - encode(1 - fraction) * 255) < 2)
-			testing.expect(t, abs(f64(pixels[position + 2]) - encode(fraction) * 255) < 2)
-			testing.expect(t, pixels[position + 3] == 255)
+			alpha := f64(pixels[position + 3]) / 255
+			testing.expect(t, abs(f64(pixels[position]) - encode((1 - fraction) * alpha) * 255) < 2)
+			testing.expect(t, abs(f64(pixels[position + 2]) - encode(fraction * alpha) * 255) < 2)
+			testing.expect(t, y == 40 ? alpha > 0.98 : alpha == 1)
 		}
 	}
+	edge := (40 * 64) * 4
+	alpha := f64(pixels[edge + 3]) / 255
+	testing.expect(t, alpha > 0.4 && alpha < 0.9)
+	testing.expect(t, abs(f64(pixels[edge]) - encode((1 - 0.5 / 64) * alpha) * 255) < 2)
 	for x in columns {
 		position := (56 * 64 + x) * 4
 		fraction := (f64(x) + 0.5) / 64

@@ -146,6 +146,9 @@ paint_color :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> Paint_
         assert(value.count >= 2 && value.count <= GRADIENT_STOP_MAX)
         frame := build.frame
         if frame.gradient_count == PAINT_GRADIENT_CAPACITY {
+            if !build.failed {
+                log_warning("Paint: too many gradient paints", "frame discarded", "PAINT_GRADIENT_CAPACITY exceeded")
+            }
             build.failed = true
             return {}
         }
@@ -177,7 +180,7 @@ paint_color_linear :: proc(color: Solid_Color) -> [4]f32 {
 
 paint_append :: proc(build: ^Paint_Build, command: Paint_Command) -> bool {
     frame := build.frame
-    if frame.command_count >= PAINT_COMMAND_CAPACITY { return false }
+    if build.failed || frame.command_count >= PAINT_COMMAND_CAPACITY { return false }
     resolved := command
     resolved.clip = build.clips.depth > 0 ? build.clips.rects[build.clips.depth - 1] : build.viewport
     resolved.rounded_clip_index = build.clips.rounded_index
@@ -216,7 +219,7 @@ paint_clip_end :: proc(build: ^Paint_Build) -> bool {
 paint_overlay_node :: proc(build: ^Paint_Build, node: Paint_Overlay_Node) -> (u32, bool) {
     frame := build.frame
     if frame.overlay_node_count == PAINT_OVERLAY_NODE_CAPACITY {
-        build.failed = true
+        log_warning("Paint: too many overlay nodes", "frame discarded", "PAINT_OVERLAY_NODE_CAPACITY exceeded")
         return 0, false
     }
     frame.overlay_nodes[frame.overlay_node_count] = node
@@ -328,9 +331,12 @@ ui_paint_box :: proc(build: ^Paint_Build, command: CLAY.RenderCommand) -> bool {
     if !ui_paint_box_shadows(build, style, box, radius, false) {
         return false
     }
-    if style.color != nil && box.width > 0 && box.height > 0 {
-        if !paint_append(build, ui_paint_command(box, radius,
-            Paint_Rect{fill = paint_color(build, style.color, box)})) { return false }
+    if box.width > 0 && box.height > 0 {
+        fill := paint_color(build, style.color, box)
+        if build.failed || (paint_color_visible(fill) &&
+           !paint_append(build, ui_paint_command(box, radius, Paint_Rect{fill = fill}))) {
+            return false
+        }
     }
     if !ui_paint_box_shadows(build, style, box, radius, true) {
         return false
@@ -441,7 +447,7 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 		}
 		if !ok { frame.command_count = 0; return false }
 	}
-	if build.failed || build.clips.depth != 0 || build.overlays.depth != 0 {
+	if build.clips.depth != 0 || build.overlays.depth != 0 {
 		frame.command_count = 0
 		log_warning("Paint: unbalanced scopes", "frame discarded", "check scope nesting")
 		return false
