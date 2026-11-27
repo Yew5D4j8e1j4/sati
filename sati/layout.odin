@@ -241,3 +241,60 @@ scroll_offset :: proc(id: ID = {}, ui: ^Context = nil) -> CLAY.Vector2 {
 	}
 	return data.scrollPosition^
 }
+
+// Bounds from the last completed layout, in logical window coordinates.
+bounds_get :: proc(id: ID = {}, ui: ^Context = nil) -> (Bounds, bool) {
+	state := get_state(ui)
+	element := resolve_element_id(state, id)
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	data := CLAY.GetElementData(element)
+	return data.boundingBox, data.found
+}
+
+// Stable child IDs scoped to an element, independent of visible row order.
+id_child :: proc(parent: ID, name: string, index: u32 = 0, ui: ^Context = nil) -> CLAY.ElementId {
+	state := get_state(ui)
+	element := resolve_element_id(state, parent)
+	assert(element.id != 0, "id_child: parent needs a stable ID")
+	return CLAY.ID(name, element.id ~ (index * 0x9e37_79b9))
+}
+
+Scroll_Info :: struct {
+	offset:   [2]f32, // Positive distance from the top-left.
+	viewport: [2]f32,
+	content:  [2]f32,
+	found:    bool,
+}
+
+scroll_get :: proc(id: ID = {}, ui: ^Context = nil) -> Scroll_Info {
+	state := get_state(ui)
+	element := resolve_element_id(state, id)
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	data := CLAY.GetScrollContainerData(element)
+	if !data.found || data.scrollPosition == nil {return {}}
+	return {
+		offset = -data.scrollPosition^,
+		viewport = {data.scrollContainerDimensions.width, data.scrollContainerDimensions.height},
+		content = {data.contentDimensions.width, data.contentDimensions.height},
+		found = true,
+	}
+}
+
+scroll_set :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
+	state := get_state(ui)
+	element := resolve_element_id(state, id)
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	data := CLAY.GetScrollContainerData(element)
+	if !data.found || data.scrollPosition == nil {return}
+	limit := [2]f32{
+		max(data.contentDimensions.width - data.scrollContainerDimensions.width, 0),
+		max(data.contentDimensions.height - data.scrollContainerDimensions.height, 0),
+	}
+	data.scrollPosition^ = {-clamp(offset.x, 0, limit.x), -clamp(offset.y, 0, limit.y)}
+}

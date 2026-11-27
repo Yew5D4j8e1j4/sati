@@ -36,6 +36,7 @@ Input_Event :: struct {
 	target: Element_ID,
 	drag_owner: Element_ID,
 	drag_delta: [2]f32,
+	consumed: bool,
 }
 
 @(private)
@@ -83,8 +84,8 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		input_push(&state.interaction, {kind = .Quit})
 
 	case .KEY_DOWN:
-		if event.key.repeat {return}
-		if event.key.scancode != .TAB && activation_key(event.key.scancode) == .None {return}
+		if event.key.scancode != .TAB && activation_key(event.key.scancode) == .None &&
+		   !navigation_key(event.key.scancode) {return}
 		input_push(&state.interaction, {
 			kind = .Key_Down,
 			scancode = event.key.scancode,
@@ -184,23 +185,84 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 
 @(private)
 input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
-	if event.repeat || (event.modifiers & KEY_SHORTCUT_MODIFIERS) != SDL.KMOD_NONE {return}
+	if (event.modifiers & KEY_SHORTCUT_MODIFIERS) != SDL.KMOD_NONE {return}
 	if event.scancode == .TAB {
-		focus_step(ui, event.modifiers)
+		if !event.repeat {focus_step(ui, event.modifiers)}
 		return
 	}
-	key := activation_key(event.scancode)
 	focus := &ui.focus
-	if key == .None || focus.id.id == 0 {return}
+	if focus.id.id == 0 {return}
 	index := focus_index_of(ui, focus.id)
 	if index < 0 || focus.candidates[index].pointer_only || focus.candidates[index].disabled {return}
+	event.target = focus.id
 	focus.visible = true
+	key := activation_key(event.scancode)
+	if key == .None || event.repeat {return}
 	trigger := focus.candidates[index].activation.trigger
 	if trigger == .Release || (trigger == .Default && key == .Space) {
 		focus.release_owners[key] = focus.id
 	} else {
 		record_activation(focus, focus.id)
 	}
+}
+
+// Navigation keys are routed to the focused element, including native repeats.
+Key :: enum { Left, Right, Up, Down, Home, End, Page_Up, Page_Down }
+
+@(private)
+key_scancode :: proc(key: Key) -> SDL.Scancode {
+	switch key {
+	case .Left: return .LEFT
+	case .Right: return .RIGHT
+	case .Up: return .UP
+	case .Down: return .DOWN
+	case .Home: return .HOME
+	case .End: return .END
+	case .Page_Up: return .PAGEUP
+	case .Page_Down: return .PAGEDOWN
+	}
+	unreachable()
+}
+
+@(private)
+navigation_key :: proc(code: SDL.Scancode) -> bool {
+	for key in Key {
+		if key_scancode(key) == code {return true}
+	}
+	return false
+}
+
+// Consume a navigation key targeted at this element. Pointer focus also works.
+key_pressed :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
+	state := get_state(ui)
+	element := resolve_element_id(state, id)
+	if element.id == 0 {return false}
+	index := focus_index_of(&state.interaction, {element.id})
+	if index >= 0 && state.interaction.focus.candidates[index].disabled {return false}
+	for &event in state.interaction.input.events[:state.interaction.input.event_count] {
+		if event.kind == .Key_Down && !event.consumed && event.target.id == element.id &&
+		   event.scancode == key_scancode(key) &&
+		   (event.modifiers & KEY_SHORTCUT_MODIFIERS) == SDL.KMOD_NONE {
+			event.consumed = true
+			return true
+		}
+	}
+	return false
+}
+
+focus_set :: proc(id: ID, visible := true, ui: ^Context = nil) {
+	state := get_state(ui)
+	element := resolve_element_id(state, id)
+	index := focus_index_of(&state.interaction, {element.id})
+	if index < 0 || state.interaction.focus.candidates[index].disabled ||
+	   state.interaction.focus.candidates[index].pointer_only {return}
+	state.interaction.focus.id = {element.id}
+	state.interaction.focus.visible = visible
+	state.interaction.focus.release_owners = {}
+}
+
+pointer_position :: proc(ui: ^Context = nil) -> [2]f32 {
+	return get_state(ui).interaction.input.pointer.position
 }
 
 Activation_Trigger :: enum u8 {

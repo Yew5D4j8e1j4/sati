@@ -36,6 +36,34 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 }
 
 @(test)
+navigation_keys_are_targeted_consumed_and_repeatable :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	first, second := id("navigation.first"), id("navigation.second")
+	for step in 0 ..< 3 {
+		if step > 0 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = .RIGHT, repeat = step == 2}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			button(id = first, ui = &ui)
+			if step == 0 {focus_set(first, ui = &ui)}
+			testing.expect(t, !key_pressed(.Right, second, &ui))
+			testing.expect(t, key_pressed(.Right, first, &ui) == (step > 0))
+			testing.expect(t, !key_pressed(.Right, first, &ui))
+			child := id_child(first, "child", ui = &ui)
+			testing.expect(t, child.id != 0 && child != id_child(first, "child", 1, &ui))
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
 focused_buttons_activate_with_enter_and_space :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
