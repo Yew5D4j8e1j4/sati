@@ -8,6 +8,7 @@ Button_Config :: struct {
 	color_pressed: Color,
 	color_focused: Color,
 	motion:        Motion,
+	activate_on:   Activation_Trigger,
 }
 
 button_config_default: Button_Config = {
@@ -63,7 +64,7 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	if pointer_hovered(element, ui) {target = config.color_hovered}
 	if pointer_held(element, ui) {target = config.color_pressed}
 	if keyboard_focused(element, ui) {target = config.color_focused}
-	if state.interaction.focus.space_owner.id == element.id {target = config.color_pressed}
+	if keyboard_activation_held(&state.interaction.focus, {element.id}) {target = config.color_pressed}
 
 	style := config.box
 	if config.motion == INSTANT {
@@ -73,6 +74,6 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	}
 
 	configure_box(state, style)
-	focusable(element, ui)
+	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, config.activate_on)
 	return element
 }

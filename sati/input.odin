@@ -84,10 +84,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 
 	case .KEY_DOWN:
 		if event.key.repeat {return}
-		#partial switch event.key.scancode {
-		case .TAB, .RETURN, .KP_ENTER, .SPACE:
-		case: return
-		}
+		if event.key.scancode != .TAB && activation_key(event.key.scancode) == .None {return}
 		input_push(&state.interaction, {
 			kind = .Key_Down,
 			scancode = event.key.scancode,
@@ -96,8 +93,8 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		})
 
 	case .KEY_UP:
-		if event.key.scancode == .SPACE {
-			input_push(&state.interaction, {kind = .Key_Up, scancode = .SPACE})
+		if activation_key(event.key.scancode) != .None {
+			input_push(&state.interaction, {kind = .Key_Up, scancode = event.key.scancode})
 		}
 
 	case .MOUSE_MOTION:
@@ -140,8 +137,8 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 	ui.pointer_gesture.pressed_count = 0
 	ui.pointer_gesture.clicked_count = 0
 	ui.focus.activation_count = 0
-	if ui.focus.space_owner.id != 0 && focus_index_of(ui, ui.focus.space_owner) < 0 {
-		ui.focus.space_owner = {}
+	if keyboard_activation_held(&ui.focus, ui.focus.id) && focus_index_of(ui, ui.focus.id) < 0 {
+		ui.focus.release_owners = {}
 	}
 
 	for event_index in 0 ..< int(ui.input.event_count) {
@@ -152,11 +149,11 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 			input_route_key_down(ui, event)
 
 		case .Key_Up:
-			if event.scancode == .SPACE {
-				owner := ui.focus.space_owner
-				ui.focus.space_owner = {}
+			if key := activation_key(event.scancode); key != .None {
+				owner := ui.focus.release_owners[key]
+				ui.focus.release_owners[key] = {}
 				if owner.id != 0 && owner == ui.focus.id {
-					focus_activate(&ui.focus)
+					record_activation(&ui.focus, owner)
 				}
 			}
 
@@ -173,7 +170,7 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 
 		case .Window_Focus:
 			if !event.focused {
-				ui.focus.space_owner = {}
+				ui.focus.release_owners = {}
 				ui.input.pointer.down = false
 				ui.pointer_gesture.owner = {}
 				ui.pointer_gesture.last_clicked = {}
@@ -192,16 +189,37 @@ input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 		focus_step(ui, event.modifiers)
 		return
 	}
+	key := activation_key(event.scancode)
 	focus := &ui.focus
-	if focus.id.id == 0 || focus_index_of(ui, focus.id) < 0 {return}
-	#partial switch event.scancode {
-	case .RETURN, .KP_ENTER:
-		focus_activate(focus)
-	case .SPACE:
-		focus.space_owner = focus.id
-		focus.visible = true
-	case:
+	if key == .None || focus.id.id == 0 {return}
+	index := focus_index_of(ui, focus.id)
+	if index < 0 {return}
+	focus.visible = true
+	trigger := focus.candidates[index].activate_on
+	if trigger == .Release || (trigger == .Default && key == .Space) {
+		focus.release_owners[key] = focus.id
+	} else {
+		record_activation(focus, focus.id)
 	}
+}
+
+Activation_Trigger :: enum u8 {
+	Default, // Enter on press; mouse and Space on release
+	Press,
+	Release,
+}
+
+@(private)
+Activation_Key :: enum u8 { None, Enter, Keypad_Enter, Space }
+
+@(private)
+activation_key :: proc(scancode: SDL.Scancode) -> Activation_Key {
+	#partial switch scancode {
+	case .RETURN: return .Enter
+	case .KP_ENTER: return .Keypad_Enter
+	case .SPACE: return .Space
+	}
+	return .None
 }
 
 @(private)
@@ -239,7 +257,7 @@ Focus :: struct {
 	id:      Element_ID,
 	hovered: Element_ID,
 	visible: bool,
-	space_owner: Element_ID,
+	release_owners: [Activation_Key]Element_ID,
 	activated: [INPUT_EVENT_COUNT_MAX]Element_ID,
 	activation_count: u32,
 
@@ -270,18 +288,21 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 }
 
 @(private)
-focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32) {
+focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32, activate_on: Maybe(Activation_Trigger) = nil) {
 	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
 
 	if i := focus_index_of(ui, id); i >= 0 {
 		ui.focus.candidates[i].clip_index = clip_index
+		if trigger, ok := activate_on.?; ok {ui.focus.candidates[i].activate_on = trigger}
 		return
 	}
 	if int(ui.focus.candidate_count) == FOCUSABLE_COUNT_MAX {
 		focus_full_warn(ui)
 		return
 	}
-	ui.focus.candidates[ui.focus.candidate_count] = {id, clip_index}
+	entry := Hit_Entry{id = id, clip_index = clip_index}
+	if trigger, ok := activate_on.?; ok {entry.activate_on = trigger}
+	ui.focus.candidates[ui.focus.candidate_count] = entry
 	ui.focus.candidate_count += 1
 }
 
@@ -313,16 +334,24 @@ focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
 	} else {
 		ui.focus.id = ui.focus.candidates[(index + step + candidate_count) % candidate_count].id
 	}
-	if ui.focus.id != previous {ui.focus.space_owner = {}}
+	if ui.focus.id != previous {ui.focus.release_owners = {}}
 	ui.focus.visible = true
 }
 
 @(private)
-focus_activate :: proc(focus: ^Focus) {
-	assert(focus.id.id != 0 && focus.activation_count < INPUT_EVENT_COUNT_MAX)
-	focus.activated[focus.activation_count] = focus.id
+record_activation :: proc(focus: ^Focus, target: Element_ID) {
+	assert(target.id != 0 && focus.activation_count < INPUT_EVENT_COUNT_MAX)
+	focus.activated[focus.activation_count] = target
 	focus.activation_count += 1
-	focus.visible = true
+}
+
+@(private)
+keyboard_activation_held :: proc(focus: ^Focus, id: Element_ID) -> bool {
+	if id.id == 0 || focus.id != id {return false}
+	for owner in focus.release_owners {
+		if owner == id {return true}
+	}
+	return false
 }
 
 @(private)
@@ -359,6 +388,7 @@ Pointer_Gesture :: struct {
 	origin:        [2]f32,
 	last_position: [2]f32,
 	cancelled:     bool,
+	activate_on_release: bool,
 	click_count:   u8,
 	click_counts:  [INPUT_EVENT_COUNT_MAX]u8,
 	press_counts:  [INPUT_EVENT_COUNT_MAX]u8,
@@ -408,18 +438,17 @@ pointer_clicked :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) ->
 	return element.id != 0 && interaction_clicked(&state.interaction, {element.id}, click_count)
 }
 
-// True for a pointer click or keyboard activation this frame. With no ID,
+// True for a pointer or keyboard activation this frame. With no ID,
 // targets the currently open element, including a button with custom content.
 activated :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return false}
-	interaction := &state.interaction
-	focus := &interaction.focus
+	focus := &state.interaction.focus
 	for target in focus.activated[:focus.activation_count] {
 		if target.id == element.id {return true}
 	}
-	return interaction_clicked(interaction, {element.id})
+	return false
 }
 
 pointer_held :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
@@ -460,10 +489,18 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 
 	candidate := event.target
 	ui.focus.id = candidate
-	ui.focus.space_owner = {}
+	ui.focus.release_owners = {}
 	ui.focus.visible = false
 
 	ui.pointer_gesture.owner = candidate
+	trigger: Activation_Trigger
+	if candidate.id != 0 {
+		if index := focus_index_of(ui, candidate); index >= 0 {
+			trigger = ui.focus.candidates[index].activate_on
+		}
+		if trigger == .Press {record_activation(&ui.focus, candidate)}
+	}
+	ui.pointer_gesture.activate_on_release = trigger != .Press
 	ui.pointer_gesture.origin = event.position
 	ui.pointer_gesture.last_position = event.position
 	ui.pointer_gesture.cancelled = false
@@ -500,6 +537,7 @@ input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
 			ui.pointer_gesture.click_counts[ui.pointer_gesture.clicked_count] = ui.pointer_gesture.click_count
 			ui.pointer_gesture.clicked_count += 1
 			ui.pointer_gesture.last_clicked = ui.pointer_gesture.owner
+			if ui.pointer_gesture.activate_on_release {record_activation(&ui.focus, ui.pointer_gesture.owner)}
 		}
 	}
 	ui.pointer_gesture.owner = {}

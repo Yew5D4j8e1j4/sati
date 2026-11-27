@@ -87,8 +87,71 @@ focused_buttons_activate_with_enter_and_space :: proc(t: ^testing.T) {
 		focus := &state.interaction.focus
 		activate_count: u32 = (step == 1 || step == 3 || step == 5) ? 1 : 0
 		testing.expect(t, focus.activation_count == activate_count)
-		testing.expect(t, focus.space_owner.id == (step == 2 ? first.id : (step == 6 || step == 9) ? second.id : 0))
+		testing.expect(t, focus.release_owners[.Space].id == (step == 2 ? first.id : (step == 6 || step == 9) ? second.id : 0))
 		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+buttons_can_override_activation_on_press_or_release :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	press_id, release_id := id("press"), id("release")
+	press, release := button_config_default, button_config_default
+	press.activate_on = .Press
+	release.activate_on = .Release
+	mouse := proc(ui: ^Context, kind: SDL.EventType, pos: [2]f32) {
+		event: SDL.Event
+		event.button = {type = kind, button = SDL.BUTTON_LEFT, clicks = 1, x = pos.x, y = pos.y}
+		feed_event(&event, ui)
+	}
+	key := proc(ui: ^Context, kind: SDL.EventType, scancode: SDL.Scancode) {
+		event: SDL.Event
+		event.key = {type = kind, scancode = scancode}
+		feed_event(&event, ui)
+	}
+	a, b: [2]f32
+	for step in 0 ..< 12 {
+		switch step {
+		case 0:
+		case 1: mouse(&ui, .MOUSE_BUTTON_DOWN, a)
+		case 2: mouse(&ui, .MOUSE_BUTTON_UP, a)
+		case 3: mouse(&ui, .MOUSE_BUTTON_DOWN, b)
+		case 4: mouse(&ui, .MOUSE_BUTTON_UP, b)
+		case 5: key(&ui, .KEY_DOWN, .RETURN)
+		case 6: key(&ui, .KEY_UP, .RETURN)
+		case 7:
+			key(&ui, .KEY_DOWN, .TAB)
+			key(&ui, .KEY_DOWN, .SPACE)
+		case 8: key(&ui, .KEY_UP, .SPACE)
+		case 9:
+			key(&ui, .KEY_DOWN, .TAB)
+			key(&ui, .KEY_DOWN, .KP_ENTER)
+			key(&ui, .KEY_DOWN, .TAB)
+			key(&ui, .KEY_UP, .KP_ENTER)
+		case 10: mouse(&ui, .MOUSE_BUTTON_DOWN, b)
+		case 11: mouse(&ui, .MOUSE_BUTTON_UP, a)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			box({layout_direction = .TopToBottom}, ui = &ui)
+			testing.expect(t, button("Press", press, press_id, &ui) == (step == 1 || step == 7))
+			{
+				button(release, release_id, &ui)
+				testing.expect(t, activated(ui = &ui) == (step == 4 || step == 6))
+			}
+		}
+		testing.expect(t, pointer_clicked(press_id, ui = &ui) == (step == 2))
+		testing.expect(t, pointer_clicked(release_id, ui = &ui) == (step == 4))
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {
+			a = test_element_center(state, press_id.id)
+			b = test_element_center(state, release_id.id)
+		}
 	}
 }
 
@@ -1258,9 +1321,9 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	scene := &state.layout.hit_scene
 	if !testing.expect(t, scene.entry_count == 3 && scene.clip_count == 3) { return }
 	testing.expect(t, scene.clips[2].parent_index == 1)
-	testing.expect(t, scene.entries[0] == Hit_Entry{{id("nested").id}, 2})
-	testing.expect(t, scene.entries[1] == Hit_Entry{{id("outer_sibling").id}, 1})
-	testing.expect(t, scene.entries[2] == Hit_Entry{{id("unclipped").id}, 0})
+	testing.expect(t, scene.entries[0] == Hit_Entry{id = {id("nested").id}, clip_index = 2})
+	testing.expect(t, scene.entries[1] == Hit_Entry{id = {id("outer_sibling").id}, clip_index = 1})
+	testing.expect(t, scene.entries[2] == Hit_Entry{id = {id("unclipped").id}})
 
 	// Keyboard routing happens before the now-empty declaration list replaces the old one.
 	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
