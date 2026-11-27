@@ -33,6 +33,7 @@ GPU_Renderer :: struct {
 	batch_count        : u32,
 
 	device_lost        : bool,
+	prefer_low_power   : bool,
 	instance_overflow  : bool,
 }
 
@@ -70,7 +71,7 @@ gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 	_ = SDL.SetBooleanProperty(device_properties,
 		SDL.PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, ODIN_DEBUG)
 	_ = SDL.SetBooleanProperty(device_properties,
-		SDL.PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN, true)
+		SDL.PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN, renderer.gpu.prefer_low_power)
 	renderer.gpu.device = SDL.CreateGPUDeviceWithProperties(device_properties)
 	if renderer.gpu.device == nil {
 		log_error(
@@ -94,9 +95,10 @@ gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 	return true
 }
 
-gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
+gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window, prefer_low_power := true) -> bool {
 	assert(window != nil, "gpu_init: window must not be nil")
 	renderer.gpu.window = window
+	renderer.gpu.prefer_low_power = prefer_low_power
 
 	if !gpu_create_device(renderer, window) {
 		return false

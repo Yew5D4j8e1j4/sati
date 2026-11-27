@@ -227,6 +227,32 @@ buttons_can_require_a_double_click :: proc(t: ^testing.T) {
 }
 
 @(test)
+gpu_preferences_choose_filters_and_fall_back_to_defaults :: proc(t: ^testing.T) {
+	testing.expect(t, gpu_preference_filter(.Default) == nil)
+
+	when ODIN_OS == .Linux || ODIN_OS == .Windows {
+		testing.expect(t, gpu_preference_filter(.Integrated) != nil)
+		testing.expect(t, gpu_preference_filter(.Discrete) != nil)
+	} else {
+		testing.expect(t, gpu_preference_filter(.Integrated) == nil)
+		testing.expect(t, gpu_preference_filter(.Discrete) == nil)
+	}
+
+	// A preference supplies a non-explicit filter, so a machine it does not
+	// fit falls back to the loader defaults without warning about bad options.
+	filter, explicit := effective_vulkan_filter({gpu = .Integrated})
+	testing.expect(t, filter == gpu_preference_filter(.Integrated) && !explicit)
+	filter, explicit = effective_vulkan_filter(
+		{gpu = .Discrete, vulkan_driver_filter = "*radeon*"},
+	)
+	testing.expect(t, filter == cstring("*radeon*") && explicit)
+	filter, explicit = effective_vulkan_filter(
+		{gpu = .Integrated, vulkan_driver = "/tmp/nvidia_icd.json"},
+	)
+	testing.expect(t, filter == nil && explicit)
+}
+
+@(test)
 window_visibility_options_are_respected :: proc(t: ^testing.T) {
 	flags := SDL.WindowFlags{.RESIZABLE}
 	testing.expect(t, start_hidden(Options{}, flags))

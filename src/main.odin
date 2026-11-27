@@ -14,7 +14,7 @@ main :: proc() {
 			   title = "Sati",
 			   width = WINDOW_WIDTH,
 			   height = WINDOW_HEIGHT,
-			   vulkan_driver_filter = "*radeon*",
+			   gpu = .Integrated,
 			   show_before_first_frame = true,
 		   },
 	   ) !=

@@ -47,6 +47,16 @@ default_ui: Context
 @(private)
 sdl_context_count: u32
 
+// Which physical GPU Sati should use when a system has more than one.
+GPU_Preference :: enum {
+	// Leave the choice to SDL and the Vulkan loader.
+	Default,
+	// Prefer the integrated, power-saving GPU.
+	Integrated,
+	// Prefer the discrete, high-performance GPU.
+	Discrete,
+}
+
 Options :: struct {
 	title:         cstring,
 	width:         i32,
@@ -57,15 +67,21 @@ Options :: struct {
 	headless:      bool,
 	layout_size:   CLAY.Dimensions,
 
+	// Preferred physical GPU. Integrated and Discrete also skip loading
+	// drivers that only serve the other kind, which avoids their startup cost.
+	// Availability varies by platform, so a preference that cannot be served
+	// falls back to normal driver discovery.
+	gpu: GPU_Preference,
 	// Vulkan ICD manifest to use, for example an absolute path to an
 	// `*_icd.json` file. Sets the process-wide VK_DRIVER_FILES before the GPU
-	// device is created; nil leaves the loader's defaults alone.
+	// device is created; nil leaves the loader's defaults alone. Overrides gpu.
 	vulkan_driver: cstring,
 	// Comma-separated glob patterns for VK_LOADER_DRIVERS_SELECT, such as
-	// `"*radeon*"` or `"*nvidia*"`. Prefer this over vulkan_driver when the
-	// install path varies; only the matching ICD is loaded. nil keeps every
-	// installed driver. The Vulkan loader ignores unknown patterns, so keep a
-	// known-good fallback when the filter is optional.
+	// `"*radeon*"` or `"*nvidia*"`. Overrides the filter chosen by gpu, and is
+	// useful when the platform's default patterns do not fit; nil keeps the
+	// gpu preference (or every installed driver for Default). Only matching
+	// ICDs are loaded, and a filter that matches nothing falls back to the
+	// loader defaults.
 	vulkan_driver_filter: cstring,
 	// Show the window as soon as it is created instead of waiting for the first
 	// frame. The window may be blank while the renderer initializes.
@@ -123,7 +139,8 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	defer if !succeeded {
 		deinit(target)
 	}
-	apply_vulkan_driver(options.vulkan_driver, options.vulkan_driver_filter)
+	filter, filter_is_explicit := effective_vulkan_filter(options)
+	apply_vulkan_driver(options.vulkan_driver, filter)
 	if error := init_platform(state, options); error != .None {
 		return error
 	}
@@ -146,25 +163,74 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 		return error
 	}
 	if !options.headless {
-		if !gpu_init(&state.renderer, state.platform_window) {
-			if options.vulkan_driver == nil && options.vulkan_driver_filter == nil {
+		prefer_low_power := options.gpu != .Discrete
+		if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {
+			if options.vulkan_driver == nil && filter == nil {
 				return .Renderer_Init
 			}
 			// A filter that matches no installed driver leaves the loader with
 			// nothing to use. Fall back to normal discovery instead of failing.
-			log_warning(
-				"Sati: GPU initialization failed with the requested Vulkan driver",
-				"retrying with the loader defaults",
-				"check Options.vulkan_driver and Options.vulkan_driver_filter",
-			)
-			clear_vulkan_driver(options.vulkan_driver, options.vulkan_driver_filter)
-			if !gpu_init(&state.renderer, state.platform_window) {
+			if filter_is_explicit {
+				log_warning(
+					"Sati: GPU initialization failed with the requested Vulkan driver",
+					"retrying with the loader defaults",
+					"check Options.vulkan_driver and Options.vulkan_driver_filter",
+				)
+			} else {
+				log_note(
+					"Sati: the preferred GPU's driver was not found",
+					"retrying with the loader defaults",
+				)
+			}
+			clear_vulkan_driver(options.vulkan_driver, filter)
+			if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {
 				return .Renderer_Init
 			}
 		}
 	}
 	succeeded = true
 	return .None
+}
+
+@(private)
+effective_vulkan_filter :: proc(options: Options) -> (filter: cstring, explicit: bool) {
+	if options.vulkan_driver_filter != nil {
+		return options.vulkan_driver_filter, true
+	}
+	if options.vulkan_driver != nil {
+		// VK_DRIVER_FILES already selects one manifest; a preference filter on
+		// top could exclude it.
+		return nil, true
+	}
+	return gpu_preference_filter(options.gpu), false
+}
+
+@(private)
+gpu_preference_filter :: proc(preference: GPU_Preference) -> cstring {
+	// Patterns match installed driver manifest filenames, so they differ by
+	// platform. Keep the list conservative: a wrong guess matches nothing and
+	// the caller retries with every installed driver.
+	switch preference {
+	case .Default:
+		return nil
+	case .Integrated:
+		when ODIN_OS == .Linux {
+			// RADV (radeon_icd) serves AMD GPUs and intel_icd serves Intel;
+			// NVIDIA is the usual discrete-only vendor.
+			return "*radeon*,*intel*"
+		} else when ODIN_OS == .Windows {
+			return "*amd*,*igvk*,*igx*"
+		}
+	case .Discrete:
+		when ODIN_OS == .Linux {
+			// AMD and Intel share one driver for integrated and discrete GPUs,
+			// so a discrete AMD or Intel GPU falls back to normal discovery.
+			return "*nvidia*"
+		} else when ODIN_OS == .Windows {
+			return "*nv-vk*"
+		}
+	}
+	return nil
 }
 
 @(private)
