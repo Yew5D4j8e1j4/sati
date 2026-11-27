@@ -36,6 +36,81 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 }
 
 @(test)
+nested_scroll_areas_route_wheel_to_the_inner_viewport :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {400, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	outer, inner := id("wheel.outer"), id("wheel.inner")
+	inner_view := id_child(inner, "viewport", ui = &ui)
+	position: [2]f32
+	for step in 0 ..< 2 {
+		if step == 1 {
+			move, wheel: SDL.Event
+			move.motion = {type = .MOUSE_MOTION, x = position.x, y = position.y}
+			wheel.wheel = {type = .MOUSE_WHEEL, y = -1}
+			feed_event(&move, &ui)
+			feed_event(&wheel, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scroll_area({width = 280, height = 180, bars = false}, outer, &ui)
+			{
+				scroll_area({width = 200, height = 80, bars = false}, inner, &ui)
+				for _ in 0 ..< 20 {
+					{box({width = 100, height = 24}, ui = &ui)}
+				}
+			}
+			{box({width = 100, height = 300}, ui = &ui)}
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {
+			bounds, _ := bounds_get(inner_view, &ui)
+			position = {bounds.x + 20, bounds.y + 20}
+		}
+	}
+	testing.expect(t, scroll_get(inner_view, &ui).offset.y > 0)
+	testing.expect(t, scroll_get(id_child(outer, "viewport", ui = &ui), &ui).offset.y == 0)
+}
+
+@(test)
+slider_capture_survives_resize_and_cancels_when_removed :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	value: f32 = 0.5
+	root := id("resize.slider")
+	position: [2]f32
+	for step in 0 ..< 4 {
+		if step == 1 {
+			event: SDL.Event
+			event.button = {type = .MOUSE_BUTTON_DOWN, button = SDL.BUTTON_LEFT, clicks = 1, x = position.x, y = position.y}
+			feed_event(&event, &ui)
+		}
+		if step == 2 {
+			event: SDL.Event
+			event.motion = {type = .MOUSE_MOTION, x = position.x + 190, y = position.y}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		if step < 3 {
+			slider(&value, {width = step == 0 ? 200 : 300}, root, &ui)
+		}
+		testing.expect(t, value >= 0 && value <= 1)
+		if step == 2 {testing.expect(t, value == 1 && pointer_captured(root, &ui))}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {
+			bounds, _ := bounds_get(root, &ui)
+			position = {bounds.x + bounds.width / 2, bounds.y + bounds.height / 2}
+		}
+	}
+	testing.expect(t, get_state(&ui).interaction.pointer_gesture.owner.id == 0)
+}
+
+@(test)
 dropdown_commits_selection_and_escape_restores_trigger_focus :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)

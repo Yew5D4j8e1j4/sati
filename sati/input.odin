@@ -405,7 +405,10 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 			ui.focus.release_owners = {}
 			ui.focus.visible = false
 		}
-		if ui.pointer_gesture.owner == id {ui.pointer_gesture.cancelled = true}
+		if ui.pointer_gesture.owner == id {
+			ui.pointer_gesture.cancelled = true
+			ui.pointer_gesture.owner = {}
+		}
 	}
 
 	if i := focus_index_of(ui, id); i >= 0 {
@@ -583,6 +586,15 @@ pointer_held :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	return element.id != 0 && interaction_held(&state.interaction, {element.id})
+}
+
+// Drag capture survives moving outside the click slop or the element's bounds.
+// Unlike pointer_held, this is not a pending-click query.
+pointer_captured :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
+	state := get_state(ui)
+	element := resolve_element_id(state, id)
+	return element.id != 0 && state.interaction.input.pointer.down &&
+		state.interaction.pointer_gesture.owner.id == element.id
 }
 
 // Motion in layout units this frame, attributed to the element where the press began.

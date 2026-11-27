@@ -388,7 +388,7 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	geometry, found := bounds_get(root, ui)
 	length := vertical ? geometry.height : geometry.width
 	if !config.disabled {
-		if found && (pointer_pressed(root, ui = ui) || pointer_held(root, ui) ||
+		if found && (pointer_pressed(root, ui = ui) || pointer_captured(root, ui) ||
 			pointer_drag_delta(root, ui) != [2]f32{}) && length > inset * 2 {
 			position := pointer_position(ui)
 			t := ((vertical ? position.y - geometry.y : position.x - geometry.x) - inset) / (length - inset * 2)
@@ -496,7 +496,7 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 		box(spacer, ui = ui)
 	}
 	{
-		color := !disabled && pointer_held(root, ui) ? theme.color_accent : theme.color_border
+		color := !disabled && pointer_captured(root, ui) ? theme.color_accent : theme.color_border
 		handle := Box_Config{color = color, corner_radius = settings.corner_radius}
 		handle.width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(thumb)
 		handle.height = vertical ? Sizing_Axis(thumb) : Sizing_Axis(grow())
