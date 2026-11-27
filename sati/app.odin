@@ -5,6 +5,7 @@ import "base:runtime"
 import "core:c"
 import "core:fmt"
 import "core:mem"
+import "core:os"
 import SDL "vendor:sdl3"
 
 @(private)
@@ -55,6 +56,14 @@ Options :: struct {
 	scratch_bytes: u32,
 	headless:      bool,
 	layout_size:   CLAY.Dimensions,
+
+	// Vulkan ICD manifest to use, for example an absolute path to an
+	// `*_icd.json` file. Sets the process-wide VK_DRIVER_FILES before the GPU
+	// device is created; nil leaves the loader's defaults alone.
+	vulkan_driver: cstring,
+	// Show the window as soon as it is created instead of waiting for the first
+	// frame. The window may be blank while the renderer initializes.
+	show_before_first_frame: bool,
 }
 
 Error :: enum {
@@ -108,6 +117,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	defer if !succeeded {
 		deinit(target)
 	}
+	apply_vulkan_driver(options.vulkan_driver)
 	if error := init_platform(state, options); error != .None {
 		return error
 	}
@@ -136,6 +146,24 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	}
 	succeeded = true
 	return .None
+}
+
+@(private)
+start_hidden :: proc(options: Options, flags: SDL.WindowFlags) -> bool {
+	if .HIDDEN in flags || .MINIMIZED in flags {return false}
+	return !options.show_before_first_frame
+}
+
+@(private)
+apply_vulkan_driver :: proc(manifest: cstring) {
+	if manifest == nil {return}
+	if error := os.set_env("VK_DRIVER_FILES", string(manifest)); error != nil {
+		log_warning(
+			"Sati: could not select the Vulkan driver",
+			"VK_DRIVER_FILES was not set",
+			"check Options.vulkan_driver and the process environment",
+		)
+	}
 }
 
 @(private)
@@ -174,7 +202,7 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 	if flags == (SDL.WindowFlags{}) {
 		flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY}
 	}
-	if .HIDDEN not_in flags && .MINIMIZED not_in flags {
+	if start_hidden(options, flags) {
 		flags += {.HIDDEN}
 		state.show_on_first_frame = true
 	}

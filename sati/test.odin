@@ -227,6 +227,15 @@ buttons_can_require_a_double_click :: proc(t: ^testing.T) {
 }
 
 @(test)
+window_visibility_options_are_respected :: proc(t: ^testing.T) {
+	flags := SDL.WindowFlags{.RESIZABLE}
+	testing.expect(t, start_hidden(Options{}, flags))
+	testing.expect(t, !start_hidden(Options{show_before_first_frame = true}, flags))
+	testing.expect(t, !start_hidden(Options{}, flags + {.HIDDEN}))
+	testing.expect(t, !start_hidden(Options{show_before_first_frame = true}, flags + {.MINIMIZED}))
+}
+
+@(test)
 async_images_upload_after_first_frame :: proc(t: ^testing.T) {
 	when !#config(SATI_GPU_TESTS, false) {return}
 	sync.mutex_lock(&test_clay_mutex)
