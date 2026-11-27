@@ -10,6 +10,10 @@ Running **the same demo binary** with `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/r
 
 The same gain is available from inside the process: setting `VK_DRIVER_FILES` at the top of `main()` before `init()` measured **29.99 ms** for device setup and **52.06 ms** to first submission (12 launches, median). Sati exposes this as the opt-in `Options.vulkan_driver` manifest path. `Options.show_before_first_frame` shows the created window at roughly **4 ms** instead of holding it hidden until the first frame; first pixels still wait for the renderer. A probe using both options initialized in **35.04 ms** and submitted its first frame in **37.69 ms**; that probe did less than the demo, so compare it with the ladder rather than the demo row.
 
+A manifest path is machine-specific, so `Options.vulkan_driver_filter` sets `VK_LOADER_DRIVERS_SELECT` instead. Its comma-separated globs match installed ICDs (`*radeon*`, `*nvidia*`), load only the matching driver, and leave the install location to the loader. The same probe measured **34.93 / 37.92 ms** with `*radeon*` and **176.39 / 179.63 ms** with `*nvidia*` (init / submit), rendering on the Radeon and RTX 4050 respectively.
+
+There is no single portable "integrated or discrete" switch. SDL 3.4 offers `PREFERLOWPOWER` (already on, which is why the Radeon is chosen) and a *backend* name property (`"vulkan"`, `"d3d12"`), not physical-device selection. And SDL's choice happens after the loader has initialized every ICD, so the device preference alone cannot skip the cost. A vendor glob makes the choice by *removing* the other GPU, which both selects it and avoids its driver initialization. Vendor tokens differ by platform; the patterns above are Linux loader names.
+
 For development, `-o:none` built the demo in **213 ms** versus **2,477 ms** for `-o:speed`, with only **1.53 ms** separating their default-driver median launch times. Recompiling shaders would add another **459 ms**, but `build.sh` already keeps that opt-in.
 
 ## Reproduce

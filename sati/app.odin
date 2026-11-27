@@ -61,6 +61,12 @@ Options :: struct {
 	// `*_icd.json` file. Sets the process-wide VK_DRIVER_FILES before the GPU
 	// device is created; nil leaves the loader's defaults alone.
 	vulkan_driver: cstring,
+	// Comma-separated glob patterns for VK_LOADER_DRIVERS_SELECT, such as
+	// `"*radeon*"` or `"*nvidia*"`. Prefer this over vulkan_driver when the
+	// install path varies; only the matching ICD is loaded. nil keeps every
+	// installed driver. The Vulkan loader ignores unknown patterns, so keep a
+	// known-good fallback when the filter is optional.
+	vulkan_driver_filter: cstring,
 	// Show the window as soon as it is created instead of waiting for the first
 	// frame. The window may be blank while the renderer initializes.
 	show_before_first_frame: bool,
@@ -117,7 +123,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	defer if !succeeded {
 		deinit(target)
 	}
-	apply_vulkan_driver(options.vulkan_driver)
+	apply_vulkan_driver(options.vulkan_driver, options.vulkan_driver_filter)
 	if error := init_platform(state, options); error != .None {
 		return error
 	}
@@ -155,14 +161,24 @@ start_hidden :: proc(options: Options, flags: SDL.WindowFlags) -> bool {
 }
 
 @(private)
-apply_vulkan_driver :: proc(manifest: cstring) {
-	if manifest == nil {return}
-	if error := os.set_env("VK_DRIVER_FILES", string(manifest)); error != nil {
-		log_warning(
-			"Sati: could not select the Vulkan driver",
-			"VK_DRIVER_FILES was not set",
-			"check Options.vulkan_driver and the process environment",
-		)
+apply_vulkan_driver :: proc(manifest, filter: cstring) {
+	if manifest != nil {
+		if error := os.set_env("VK_DRIVER_FILES", string(manifest)); error != nil {
+			log_warning(
+				"Sati: could not select the Vulkan driver",
+				"VK_DRIVER_FILES was not set",
+				"check Options.vulkan_driver and the process environment",
+			)
+		}
+	}
+	if filter != nil {
+		if error := os.set_env("VK_LOADER_DRIVERS_SELECT", string(filter)); error != nil {
+			log_warning(
+				"Sati: could not filter Vulkan drivers",
+				"VK_LOADER_DRIVERS_SELECT was not set",
+				"check Options.vulkan_driver_filter and the process environment",
+			)
+		}
 	}
 }
 
