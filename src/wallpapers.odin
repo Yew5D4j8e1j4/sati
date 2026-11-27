@@ -44,9 +44,15 @@ draw_wallpaper_viewer :: proc() {
 	path := wallpapers[view.index]
 	style := sati.Text_Config{color = FONT_COLOR, font_size = 16}
 	image := sati.load_image(path, mipmaps = view.mipmaps)
-	if image == sati.INVALID_IMAGE_HANDLE {
+	switch sati.image_status(image) {
+	case .Invalid, .Failed:
 		sati.text(fmt.tprintf("Couldn't load %s", path), style)
 		return
+	case .Loading:
+		sati.text("Loading wallpaper…", style)
+		{sati.box({width = 560, height = 240, color = {22, 24, 44, 255}, corner_radius = 8})}
+		return
+	case .Ready:
 	}
 	width, height := sati.image_size(image)
 	fit := min(560 / width, 240 / height)

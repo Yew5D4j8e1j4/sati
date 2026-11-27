@@ -1,8 +1,6 @@
 package sati
 
 import "core:mem"
-import SDL "vendor:sdl3"
-import SDL_IMG "vendor:sdl3/image"
 
 IMAGE_CAPACITY :: 128
 IMAGE_PATH_CAPACITY_BYTES :: 256
@@ -10,27 +8,30 @@ IMAGE_PATH_CAPACITY_BYTES :: 256
 Image_Handle :: int
 INVALID_IMAGE_HANDLE :: 0
 
+Image_Status :: enum {
+	Invalid,
+	Loading,
+	Ready,
+	Failed,
+}
+
 Image_Resource :: struct {
 	path: [IMAGE_PATH_CAPACITY_BYTES]u8,
 	path_size_bytes: int,
 	width, height: u32,
 	mipmaps: bool,
-	failed: bool,
+	status: Image_Status,
 }
 
 Images :: struct {
 	entries: [IMAGE_CAPACITY]Image_Resource,
 	entry_count: int,
+	loader: Image_Loader,
 }
 
 Image_Pixels :: struct {
 	pixels: [^]u8,
 	width, height, row_pitch_bytes: int,
-}
-
-Decoded_Image :: struct {
-	pixels: Image_Pixels,
-	surface: ^SDL.Surface,
 }
 
 image_to_rawptr :: proc(handle: Image_Handle) -> rawptr {
@@ -48,28 +49,10 @@ image_entry :: proc(images: ^Images, handle: Image_Handle) -> ^Image_Resource {
 	return entry
 }
 
-image_decode :: proc(path: cstring) -> (Decoded_Image, bool) {
-	source := SDL_IMG.Load(path)
-	if source == nil {
-		log_error("Image: failed to decode file", sdl_error(), string(path))
-		return {}, false
-	}
-	defer SDL.DestroySurface(source)
-	surface := SDL.ConvertSurface(source, .RGBA32)
-	if surface == nil { return {}, false }
-	if !SDL.LockSurface(surface) {
-		SDL.DestroySurface(surface)
-		return {}, false
-	}
-	return {
-		pixels = {cast([^]u8)surface.pixels, int(surface.w), int(surface.h), int(surface.pitch)},
-		surface = surface,
-	}, true
-}
-
 // Resource identity and CPU metadata survive device loss. Only this layer opens files.
 images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_Handle {
 	source := string(path)
+	if len(source) == 0 || len(source) >= IMAGE_PATH_CAPACITY_BYTES {return INVALID_IMAGE_HANDLE}
 	for image_index in 0 ..< images.entry_count {
 		entry := &images.entries[image_index]
 		if entry.path_size_bytes > 0 && entry.mipmaps == mipmaps &&
@@ -77,7 +60,7 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 			return image_index + 1
 		}
 	}
-	if images.entry_count == IMAGE_CAPACITY || len(source) >= IMAGE_PATH_CAPACITY_BYTES { return INVALID_IMAGE_HANDLE }
+	if images.entry_count == IMAGE_CAPACITY { return INVALID_IMAGE_HANDLE }
 	entry := &images.entries[images.entry_count]
 	mem.copy(&entry.path[0], raw_data(source), len(source))
 	entry.path_size_bytes = len(source)
@@ -86,37 +69,28 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 	return images.entry_count
 }
 
-// Coordinates CPU resources with the backend through upload/release functions,
-// never by reading or modifying texture records.
-image_upload :: proc(images: ^Images, handle: Image_Handle, renderer: ^Renderer) -> bool {
-	entry := image_entry(images, handle)
-	if entry == nil || entry.failed { return false }
-	if gpu_image_ready(renderer, handle) { return true }
-	if !gpu_available(renderer) { return false }
-	pixels, ok := image_decode(cstring(&entry.path[0]))
-	if !ok { entry.failed = true; return false }
-	defer SDL.DestroySurface(pixels.surface)
-	defer SDL.UnlockSurface(pixels.surface)
-	entry.width, entry.height = u32(pixels.pixels.width), u32(pixels.pixels.height)
-	return gpu_store_image(renderer, handle, pixels.pixels, entry.mipmaps)
-}
-
-images_sync :: proc(images: ^Images, renderer: ^Renderer) {
-	for image_index in 0 ..< images.entry_count {
-		entry := &images.entries[image_index]
-		if entry.path_size_bytes > 0 && !entry.failed { _ = image_upload(images, image_index + 1, renderer) }
-	}
-}
-
-// Images use one texture level by default. Request mipmaps for smoother downscaling.
+// Queue an image without reading the file or uploading on the calling thread.
+// A valid handle can be Loading or Failed: check image_status for completion.
+// Pass mipmaps = false to use a single texture level.
 load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_Handle {
 	state := get_state(ui)
 	assert(!state.headless)
 	assert(path != nil)
-	if !gpu_available(&state.renderer) { return INVALID_IMAGE_HANDLE }
 	handle := images_acquire(&state.images, path, mipmaps)
-	if !image_upload(&state.images, handle, &state.renderer) { return INVALID_IMAGE_HANDLE }
+	if entry := image_entry(&state.images, handle); entry != nil && entry.status == .Invalid {
+		image_enqueue(&state.images.loader, entry, handle)
+	}
 	return handle
+}
+
+// Completed loads become Ready or Failed during frame_begin.
+image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status {
+	state := get_state(ui)
+	entry := image_entry(&state.images, handle)
+	if entry == nil {return .Invalid}
+	if entry.status == .Ready &&
+	   (!gpu_available(&state.renderer) || !gpu_image_ready(&state.renderer, handle)) {return .Loading}
+	return entry.status
 }
 
 destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
@@ -129,6 +103,7 @@ destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
 	entry^ = {}
 }
 
+// Returns zero dimensions until the first successful upload.
 image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32) {
 	entry := image_entry(&get_state(ui).images, handle)
 	if entry == nil { return 0, 0 }

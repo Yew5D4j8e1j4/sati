@@ -277,6 +277,7 @@ deinit :: proc(ui: ^Context = nil) {
 	}
 	state := get_state(target)
 	assert(!state.in_frame, "Sati: end the frame before deinit")
+	images_shutdown(&state.images)
 	gpu_shutdown(&state.renderer)
 	font_shutdown(&state.fonts)
 	if CLAY.GetCurrentContext() == state.layout.clay {
@@ -333,6 +334,10 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 	if !running {
 		state.interaction.input.event_count = 0
 		return false
+	}
+	// Don't make the first visible frame wait for an image upload.
+	if !state.show_on_first_frame {
+		images_sync(&state.images, &state.renderer)
 	}
 	frame_ticks_ns := SDL.GetTicksNS()
 	elapsed_seconds := f64(0)
@@ -410,7 +415,6 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 			return false
 		}
 		if gpu_prepare(&state.renderer) {
-			images_sync(&state.images, &state.renderer)
 			// Some backends cannot acquire a swapchain texture until the window is visible.
 			if state.show_on_first_frame {
 				if !SDL.ShowWindow(state.platform_window) {

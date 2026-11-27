@@ -5,6 +5,7 @@ import "core:mem"
 import "core:math"
 import "core:sync"
 import "core:testing"
+import "core:time"
 import SDL "vendor:sdl3"
 
 // Clay's current context is process-global.
@@ -18,6 +19,68 @@ test_element_center :: proc(state: ^State, element_id: u32) -> [2]f32 {
 	data := CLAY.GetElementData({id = element_id})
 	return {data.boundingBox.x + data.boundingBox.width / 2,
 	        data.boundingBox.y + data.boundingBox.height / 2}
+}
+
+test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) -> bool {
+	if loader.thread == nil {return false}
+	deadline := SDL.GetTicksNS() + u64(2 * time.Second)
+	sync.mutex_lock(&loader.mutex)
+	defer sync.mutex_unlock(&loader.mutex)
+	for loader.result.handle == INVALID_IMAGE_HANDLE {
+		now := SDL.GetTicksNS()
+		if now >= deadline {return false}
+		_ = sync.cond_wait_with_timeout(&loader.changed, &loader.mutex, time.Duration(deadline - now))
+	}
+	return loader.result.handle == handle
+}
+
+@(test)
+async_images_upload_after_first_frame :: proc(t: ^testing.T) {
+	when !#config(SATI_GPU_TESTS, false) {return}
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({width = 64, height = 64}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	path :: "assets/Graves.png"
+
+	handle := load_image(path, mipmaps = false, ui = &ui)
+	if !testing.expect(t, handle != INVALID_IMAGE_HANDLE && image_status(handle, &ui) == .Loading) {return}
+	testing.expect(t, load_image(path, mipmaps = false, ui = &ui) == handle)
+	width, height := image_size(handle, &ui)
+	testing.expect(t, width == 0 && height == 0)
+	if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, handle)) {return}
+
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	testing.expect(t, !gpu_image_ready(&state.renderer, handle))
+	if !testing.expect(t, frame_end(&ui)) {return}
+	testing.expect(t, image_status(handle, &ui) == .Loading)
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	testing.expect(t, image_status(handle, &ui) == .Ready && gpu_image_ready(&state.renderer, handle))
+	width, height = image_size(handle, &ui)
+	testing.expect(t, width > 0 && height > 0)
+	if !testing.expect(t, frame_end(&ui)) {return}
+
+	// Losing the GPU texture requeues the image while retaining its dimensions.
+	gpu_forget_image(&state.renderer, handle)
+	testing.expect(t, image_status(handle, &ui) == .Loading)
+	images_sync(&state.images, &state.renderer)
+	if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, handle)) {return}
+	images_sync(&state.images, &state.renderer)
+	testing.expect(t, image_status(handle, &ui) == .Ready)
+
+	// A decoded result whose handle was destroyed is freed, never uploaded.
+	cancelled := load_image(path, mipmaps = true, ui = &ui)
+	if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, cancelled)) {return}
+	destroy_image(cancelled, &ui)
+	images_sync(&state.images, &state.renderer)
+	testing.expect(t, image_status(cancelled, &ui) == .Invalid && !gpu_image_ready(&state.renderer, cancelled))
+
+	missing := load_image("assets/sati-test-missing-image.png", ui = &ui)
+	if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, missing)) {return}
+	images_sync(&state.images, &state.renderer)
+	testing.expect(t, image_status(missing, &ui) == .Failed && !gpu_image_ready(&state.renderer, missing))
 }
 
 @(test)
