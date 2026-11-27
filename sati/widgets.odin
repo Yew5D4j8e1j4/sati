@@ -3,23 +3,20 @@ package sati
 import CLAY "../clay"
 
 Button_Config :: struct {
-	using box:     Box_Config,
-	color_hovered: Color,
-	color_pressed: Color,
-	color_focused: Color,
-	motion:        Motion,
-	activate_on:   Activation_Trigger,
-	click_count:   u8, // Mouse clicks per activation; 0 defaults to 1. Keyboard is unchanged.
+	using box:          Box_Config,
+	color_hovered:     Color,
+	color_pressed:     Color,
+	color_focused:     Color, // Optional focus fill override; nil leaves the fill alone.
+	color_focus_border: Color, // Nil uses the theme. Transparent disables the ring.
+	motion:            Motion,
+	activate_on:       Activation_Trigger,
+	click_count:       u8, // Mouse clicks per activation; 0 defaults to 1. Keyboard is unchanged.
 }
 
 button_config_default: Button_Config = {
 	sizing = {width = 160, height = 44},
 	child_alignment = {x = .Center, y = .Center},
 	corner_radius = all(8),
-	color = {48, 46, 84, 255},
-	color_hovered = {80, 176, 128, 255},
-	color_pressed = {104, 40, 148, 255},
-	color_focused = {255, 196, 64, 255},
 	motion = SNAPPY,
 }
 
@@ -61,21 +58,92 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	defer CLAY.SetCurrentContext(previous)
 	element := open_element(id)
 
-	target := config.color
-	if pointer_hovered(element, ui) {target = config.color_hovered}
-	if pointer_held(element, ui) {target = config.color_pressed}
-	if keyboard_focused(element, ui) {target = config.color_focused}
-	if keyboard_activation_held(&state.interaction.focus, {element.id}) {target = config.color_pressed}
+	theme := theme_get(ui)
+	focused := keyboard_focused(element, ui)
+	target := config.color != nil ? config.color : Color(theme.color_surface)
+	if focused && config.color_focused != nil {target = config.color_focused}
+	pressed := pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id})
+	if pressed {
+		target = config.color_pressed != nil ? config.color_pressed : Color(theme.color_pressed)
+	}
 
 	style := config.box
+	if focused {
+		color := config.color_focus_border != nil ? config.color_focus_border : Color(theme.color_focus_border)
+		if solid, ok := color.(Solid_Color); !ok || solid.a > 0 {
+			style.border = button_focus_border(style.border, color)
+		}
+	}
 	if config.motion == INSTANT {
 		style.color = target
 	} else {
 		style.color = animate(target, config.motion, id = element, ui = ui)
+	}
+	// Hover is an immediate override, never an animation target. Leaving it
+	// reveals the underlying fill without animating away from the hover color.
+	if !pressed && !(focused && config.color_focused != nil) && pointer_hovered(element, ui) {
+		style.color = config.color_hovered != nil ? config.color_hovered : Color(theme.color_hovered)
 	}
 
 	configure_box(state, style)
 	activation := Activation_Policy{trigger = config.activate_on, click_count = config.click_count}
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, activation)
 	return element
+}
+
+// Draw an animated on/off checkbox. Returns true if the value changed.
+// The whole row is a single focus stop and activates like a button.
+checkbox :: proc(label: string, checked: ^bool, id: ID = {}, ui: ^Context = nil) -> bool {
+	assert(checked != nil)
+	box({layout_direction = .LeftToRight, child_gap = 8, child_alignment = {y = .Center}}, id, ui)
+	focusable(ui = ui)
+	changed := activated(ui = ui)
+	if changed {checked^ = !checked^}
+
+	state := get_state(ui)
+	element := resolve_element_id(state, {})
+	theme := theme_get(ui)
+	on := animate(checked^, spring(0.2, bounce = 0.15), id = element, ui = ui)
+	held := pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id})
+	knob := animate(held ? 32.0 : 24.0, spring(0.18), id = element, ui = ui)
+	off := pointer_hovered(element, ui) ? theme.color_hovered : theme.color_surface
+	track := Box_Config{
+		width = 56, height = 30, padding = 3,
+		child_alignment = {y = .Center}, corner_radius = 15,
+		color = off + (theme.color_accent - off) * clamp(on, 0, 1),
+		border = Border{width = 1, color = theme.color_border},
+	}
+	if keyboard_focused(element, ui) {
+		track.border = button_focus_border(track.border, theme.color_focus_border)
+	}
+	{
+		box(track, ui = ui)
+		{box({width = clamp(on, 0, 1) * max(50 - knob, 0), height = 24}, ui = ui)}
+		{
+			box({
+				width = knob, height = 24, corner_radius = 12,
+				color = theme.color_text,
+				shadow = Shadow{color = {0, 0, 0, 110}, offset = {0, 2}, blur = 6},
+			}, ui = ui)
+		}
+	}
+	text(label, {font_size = 16}, ui)
+	return changed
+}
+
+@(private)
+button_focus_border :: proc(border: Borders, color: Color) -> Border_List {
+	layers := resolve_borders(border)
+	if layers.count < len(layers.items) {
+		layers.items[layers.count] = {width = 2, color = color}
+		layers.count += 1
+	} else {
+		// A full border list has no room for a ring: recolor the outermost layer.
+		outer := 0
+		for index in 1 ..< layers.count {
+			if layers.items[index].inset < layers.items[outer].inset {outer = index}
+		}
+		layers.items[outer].color = color
+	}
+	return layers
 }

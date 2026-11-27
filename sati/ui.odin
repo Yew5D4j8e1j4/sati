@@ -72,6 +72,14 @@ focusable :: proc(id: ID = {}, ui: ^Context = nil) {
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index)
 }
 
+// Register for hover, clicks, or drag without adding a keyboard Tab stop.
+pointer_target :: proc(id: ID = {}, ui: ^Context = nil) {
+	state := get_state(ui)
+	assert(state.in_frame)
+	element := resolve_element_id(state, id)
+	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, pointer_only = true)
+}
+
 Box_Config :: struct {
 	using sizing:     Sizing,
 	padding:          Edge_Value(Padding),
@@ -278,8 +286,8 @@ measure_text :: proc "c" (
 }
 
 @(private)
-clay_text_config :: proc(config: Text_Config) -> CLAY.TextElementConfig {
-	color: Color = Solid_Color{255, 255, 255, 255}
+clay_text_config :: proc(config: Text_Config, default_color := GRUVBOX.dark.color_text) -> CLAY.TextElementConfig {
+	color: Color = default_color
 	if config.color != nil {color = config.color}
 	font_size := config.font_size
 	if font_size == 0 {font_size = 18}
@@ -295,14 +303,14 @@ clay_text_config :: proc(config: Text_Config) -> CLAY.TextElementConfig {
 	}
 }
 
-// Omitted color is white; omitted font size is 18. Explicit transparent colors stay transparent.
+// Omitted color uses the theme; omitted font size is 18. Explicit transparent colors stay transparent.
 text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	state := get_state(ui)
 	assert(state.in_frame)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	clay := clay_text_config(config)
+	clay := clay_text_config(config, theme_get(ui).color_text)
 	if gradient, ok := config.color.(Gradient); ok && gradient.kind != .None {
 		if state.text_paints == nil {
 			state.text_paints = make([]Text_Paint_Style, TEXT_PAINT_CAPACITY, mem.arena_allocator(&state.scratch))

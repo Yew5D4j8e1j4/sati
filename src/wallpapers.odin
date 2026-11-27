@@ -20,7 +20,7 @@ view := Wallpaper_Viewer{zoom = 1.5, focus = {0.5, 0.5}}
 draw_wallpaper_viewer :: proc() {
 	sati.box({layout_direction = .TopToBottom, child_gap = 8})
 	{
-		sati.box({layout_direction = .LeftToRight, child_gap = 6})
+		sati.box({layout_direction = .LeftToRight, child_gap = 6, child_alignment = {y = .Center}})
 		control := sati.button_config_default
 		control.width = sati.fixed(116)
 		control.height = sati.fixed(32)
@@ -28,10 +28,7 @@ draw_wallpaper_viewer :: proc() {
 			view.index = (view.index + 1) % len(wallpapers)
 			view.focus = {0.5, 0.5}
 		}
-		label := view.mipmaps ? "Mips: on" : "Mips: off"
-		if sati.button(label, control) {
-			view.mipmaps = !view.mipmaps
-		}
+		sati.checkbox("Mipmaps", &view.mipmaps, id = "wallpaper.mipmaps")
 		control.width = sati.fixed(72)
 		if sati.button("-", control) { view.zoom = max(1, view.zoom / 1.25) }
 		if sati.button("+", control) { view.zoom = min(16, view.zoom * 1.25) }
@@ -58,7 +55,6 @@ draw_wallpaper_viewer :: proc() {
 	fit := min(560 / width, 240 / height)
 	size := [2]f32{width, height} * fit
 	id :: "wallpaper.preview"
-	sati.focusable(id)
 	delta := sati.pointer_drag_delta(id)
 	if view.zoom > 1 {
 		// The viewport matches the image's aspect ratio. At this zoom its
@@ -72,5 +68,6 @@ draw_wallpaper_viewer :: proc() {
 			width = sati.fixed(size.x), height = sati.fixed(size.y),
 			image = image, image_fit = .Cover, image_zoom = view.zoom, image_focus = view.focus,
 		}, id)
+		sati.pointer_target()
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import sati "../sati"
+import "core:fmt"
 import "core:math/rand"
 
 button_colors := [?]sati.Solid_Color {
@@ -11,6 +12,7 @@ button_colors := [?]sati.Solid_Color {
 	{133, 75, 32, 255},
 }
 button_color_index: int
+button_press_count: int
 
 render_frame :: proc(/*I swear if u add a parameter to this again imma crash out*/) {
 	{
@@ -164,8 +166,10 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 		}
 
 		{
-			sati.button()
-			sati.text("Button", {color = FONT_COLOR, font = sati.FONT_DEFAULT, font_size = 18})
+			sati.button(id = "demo.button")
+			if sati.activated() {button_press_count += 1}
+			sati.text(fmt.tprintf("Button: %d", button_press_count),
+				{color = FONT_COLOR, font = sati.FONT_DEFAULT, font_size = 18})
 		}
 
 		{

@@ -94,6 +94,69 @@ focused_buttons_activate_with_enter_and_space :: proc(t: ^testing.T) {
 }
 
 @(test)
+checkbox_activation_skips_pointer_only_targets :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	tab, card, toggle := id("tab"), id("card"), id("toggle")
+	key :: proc(ui: ^Context, kind: SDL.EventType, code: SDL.Scancode, mods := SDL.KMOD_NONE) {
+		event: SDL.Event
+		event.key = {type = kind, scancode = code, mod = mods}
+		feed_event(&event, ui)
+	}
+	mouse :: proc(ui: ^Context, kind: SDL.EventType, pos: [2]f32) {
+		event: SDL.Event
+		event.button = {type = kind, button = SDL.BUTTON_LEFT, clicks = 1, x = pos.x, y = pos.y}
+		feed_event(&event, ui)
+	}
+	checked: bool
+	card_pos, toggle_pos: [2]f32
+	for step in 0 ..< 9 {
+		switch step {
+		case 0:
+		case 1: key(&ui, .KEY_DOWN, .TAB)
+		case 2:
+			key(&ui, .KEY_DOWN, .TAB)
+			key(&ui, .KEY_DOWN, .RETURN)
+		case 3: key(&ui, .KEY_DOWN, .SPACE)
+		case 4: key(&ui, .KEY_UP, .SPACE)
+		case 5: key(&ui, .KEY_DOWN, .TAB, SDL.KMOD_SHIFT)
+		case 6:
+			mouse(&ui, .MOUSE_BUTTON_DOWN, card_pos)
+			mouse(&ui, .MOUSE_BUTTON_UP, card_pos)
+			key(&ui, .KEY_DOWN, .RETURN)
+		case 7: mouse(&ui, .MOUSE_BUTTON_DOWN, toggle_pos)
+		case 8: mouse(&ui, .MOUSE_BUTTON_UP, toggle_pos)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			box({layout_direction = .TopToBottom}, ui = &ui)
+			testing.expect(t, !button("Tab", id = tab, ui = &ui))
+			{
+				box({width = 80, height = 40}, card, &ui)
+				pointer_target(ui = &ui)
+				testing.expect(t, !keyboard_focused(ui = &ui))
+			}
+			changed := checkbox("Check", &checked, toggle, &ui)
+			testing.expect(t, changed == (step == 2 || step == 4 || step == 8))
+			testing.expect(t, checked == (step == 2 || step == 3 || step == 8))
+		}
+		testing.expect(t, keyboard_focused(tab, &ui) == (step == 1 || step == 5))
+		testing.expect(t, keyboard_focused(toggle, &ui) == (step >= 2 && step <= 4))
+		testing.expect(t, pointer_clicked(card, ui = &ui) == (step == 6))
+		if step == 6 {testing.expect(t, state.interaction.focus.activation_count == 1)}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {
+			card_pos = test_element_center(state, card.id)
+			toggle_pos = test_element_center(state, toggle.id)
+		}
+	}
+}
+
+@(test)
 buttons_can_override_activation_on_press_or_release :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -954,10 +1017,77 @@ animation_morphs_and_retargets_gradients :: proc(t: ^testing.T) {
 }
 
 @(test)
+theme_switches_variants_per_context :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	first, second: Context
+	if !testing.expect(t, init({headless = true}, &first) == .None) {return}
+	defer deinit(&first)
+	if !testing.expect(t, init({headless = true, theme = .Gruvbox, theme_mode = .Light}, &second) == .None) {return}
+	defer deinit(&second)
+
+	testing.expect(t, theme_get(&first) == GRUVBOX.dark)
+	testing.expect(t, theme_get(&second) == GRUVBOX.light)
+	theme_set(.Light, ui = &first)
+	testing.expect(t, theme_get(&first) == GRUVBOX.light)
+	theme_set(.Gruvbox, ui = &first)
+	testing.expect(t, theme_get(&first) == GRUVBOX.light)
+	theme_set(.Gruvbox, .Dark, ui = &first)
+	testing.expect(t, theme_get(&first) == GRUVBOX.dark)
+	testing.expect(t, theme_get(&second) == GRUVBOX.light)
+}
+
+@(test)
+button_focus_keeps_fill_and_hover_is_instant :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {320, 200}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	element := id("themed-button")
+	config := button_config_default
+	frame := new(Paint_Frame)
+	defer mem.free(frame)
+
+	for step in 0 ..< 6 {
+		if step == 4 {
+			config.motion = INSTANT
+			theme_set(.Light, ui = &ui)
+		}
+		if step == 5 {config.color_focus_border = Solid_Color{}}
+		palette := theme_get(&ui)
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		state.interaction.focus.hovered = {step == 2 ? element.id : 0}
+		state.interaction.focus.id = {element.id}
+		state.interaction.focus.visible = step != 0
+		{button(config, element, &ui)}
+
+		previous := CLAY.GetCurrentContext()
+		CLAY.SetCurrentContext(state.layout.clay)
+		commands := CLAY.EndLayout(0)
+		state.in_frame = false
+		ui_hits_resolve(state)
+		CLAY.SetCurrentContext(previous)
+		scene := &state.layout.hit_scene
+		ring_visible := step > 0 && step < 5
+		if !testing.expect(t, ui_paint_build(state, &commands, frame, {0, 0, 320, 200},
+			scene.clips[:scene.clip_count]) && frame.command_count == (ring_visible ? 2 : 1)) {return}
+		fill, fill_ok := frame.commands[0].data.(Paint_Rect)
+		testing.expect(t, fill_ok && fill.fill.solid == (step == 2 ? palette.color_hovered : palette.color_surface))
+		testing.expect(t, frame.commands[0].bounds.width == 160 && frame.commands[0].bounds.height == 44)
+		if ring_visible {
+			ring, ring_ok := frame.commands[1].data.(Paint_Border)
+			testing.expect(t, ring_ok && ring.color.solid == palette.color_focus_border)
+		}
+	}
+}
+
+@(test)
 text_defaults_and_gradient_overloads :: proc(t: ^testing.T) {
 	defaults := clay_text_config({})
 	testing.expect(t, defaults.fontSize == 18)
-	testing.expect(t, defaults.textColor == Solid_Color{255, 255, 255, 255})
+	testing.expect(t, defaults.textColor == GRUVBOX.dark.color_text)
 	large := clay_text_config({font_size = 24})
 	testing.expect(t, large.fontSize == 24 && large.textColor == defaults.textColor)
 	transparent := clay_text_config({color = Solid_Color{0, 0, 0, 0}})

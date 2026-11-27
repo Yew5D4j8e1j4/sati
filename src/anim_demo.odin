@@ -20,8 +20,6 @@ CARD_NOTES := [?]string {
 	"Snaps to rest, then the table goes idle.",
 }
 
-SWITCH_OFF :: sati.Solid_Color{70, 68, 110, 255}
-
 mix :: proc(a, b: sati.Solid_Color, t: f32) -> sati.Solid_Color {
 	return a + (b - a) * clamp(t, 0, 1)
 }
@@ -67,7 +65,6 @@ draw_demo_tabs :: proc(accent: sati.Solid_Color) {
 			config.color = {255, 255, 255, 0}
 			config.color_hovered = {255, 255, 255, 22}
 			config.color_pressed = {255, 255, 255, 40}
-			config.color_focused = {255, 255, 255, 34}
 			config.motion = sati.spring(0.2)
 
 			text_target := sati.Solid_Color{255, 255, 255, 140}
@@ -76,7 +73,7 @@ draw_demo_tabs :: proc(accent: sati.Solid_Color) {
 				color     = sati.animate(text_target, sati.spring(0.25), salt = u32(index)),
 				font_size = 16,
 			}
-			if sati.button(label, config, label_style = label_style) {
+			if sati.button(label, config, id = label, label_style = label_style) {
 				anim_demo.tab = index
 			}
 		}
@@ -112,7 +109,7 @@ draw_demo_cards :: proc(accent: sati.Solid_Color) {
 			height = sati.fixed(150),
 			layout_direction = .TopToBottom,
 		})
-		sati.focusable()
+		sati.pointer_target()
 		lift := sati.animate(sati.pointer_hovered(), sati.spring(0.25))
 
 		// Enter animation: starts at 0, staggered by index. The tab is the salt, so
@@ -182,40 +179,7 @@ draw_demo_cards :: proc(accent: sati.Solid_Color) {
 draw_demo_switch_row :: proc(accent: sati.Solid_Color) {
 	sati.box({layout_direction = .LeftToRight, child_gap = 14, child_alignment = {y = .Center}})
 
-	track :: "demo.switch"
-	sati.focusable(track)
-	if sati.pointer_clicked(track) {anim_demo.switch_on = !anim_demo.switch_on}
-
-	on := sati.animate(anim_demo.switch_on, sati.spring(0.2, bounce = 0.15), id = track)
-
-	// The knob squashes wider while pressed. Same id as above: call sites keep them apart.
-	knob := sati.animate(sati.pointer_held(track) ? 32.0 : 24.0, sati.spring(0.18), id = track)
-
-	{
-		sati.box({
-				width  = sati.fixed(56),
-				height = sati.fixed(30),
-				padding = sati.all(3),
-				child_alignment = {y = .Center},
-				layout_direction = .LeftToRight,
-				corner_radius = sati.all(15),
-				color = mix(SWITCH_OFF, accent, on),
-				border = sati.Border{width = 1, color = {255, 255, 255, 40}},
-			}, track)
-
-		{sati.box({width = sati.fixed(clamp(on, 0, 1) * (50 - knob)), height = sati.fixed(24)})}
-		{
-			sati.box({
-				width 			 = sati.fixed(knob),
-				height 			 = sati.fixed(24),
-				corner_radius 	 = sati.all(12),
-				color = {255, 255, 255, 255},
-				shadow 		 = sati.Shadow{color = {0, 0, 0, 110}, offset = {0, 2}, blur = 6},
-			})
-		}
-	}
-
-	sati.text("Fill", {font_size = 16})
+	sati.checkbox("Fill", &anim_demo.switch_on, id = "demo.switch")
 
 	// A tween on purpose: exactly 0.6s with an easing curve, restarts from the current value.
 	progress := sati.animate(

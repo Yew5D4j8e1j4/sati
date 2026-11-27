@@ -193,7 +193,7 @@ input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	focus := &ui.focus
 	if key == .None || focus.id.id == 0 {return}
 	index := focus_index_of(ui, focus.id)
-	if index < 0 {return}
+	if index < 0 || focus.candidates[index].pointer_only {return}
 	focus.visible = true
 	trigger := focus.candidates[index].activation.trigger
 	if trigger == .Release || (trigger == .Default && key == .Space) {
@@ -294,11 +294,15 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 }
 
 @(private)
-focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32, activation: Maybe(Activation_Policy) = nil) {
+focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
+	activation: Maybe(Activation_Policy) = nil, pointer_only := false,
+) {
 	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
 
 	if i := focus_index_of(ui, id); i >= 0 {
 		ui.focus.candidates[i].clip_index = clip_index
+		// Explicit keyboard registration wins if the same element is registered twice.
+		ui.focus.candidates[i].pointer_only = ui.focus.candidates[i].pointer_only && pointer_only
 		if policy, ok := activation.?; ok {ui.focus.candidates[i].activation = policy}
 		return
 	}
@@ -306,7 +310,7 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32, activa
 		focus_full_warn(ui)
 		return
 	}
-	entry := Hit_Entry{id = id, clip_index = clip_index}
+	entry := Hit_Entry{id = id, clip_index = clip_index, pointer_only = pointer_only}
 	if policy, ok := activation.?; ok {entry.activation = policy}
 	ui.focus.candidates[ui.focus.candidate_count] = entry
 	ui.focus.candidate_count += 1
@@ -335,13 +339,16 @@ focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
 	}
 	previous := ui.focus.id
 	index := focus_index_of(ui, previous)
-	if index < 0 {
-		ui.focus.id = ui.focus.candidates[step > 0 ? 0 : candidate_count - 1].id
-	} else {
-		ui.focus.id = ui.focus.candidates[(index + step + candidate_count) % candidate_count].id
+	if index < 0 && step < 0 {index = 0}
+	for _ in 0 ..< candidate_count {
+		index = (index + step + candidate_count) % candidate_count
+		candidate := &ui.focus.candidates[index]
+		if candidate.pointer_only {continue}
+		if candidate.id != previous {ui.focus.release_owners = {}}
+		ui.focus.id = candidate.id
+		ui.focus.visible = true
+		return
 	}
-	if ui.focus.id != previous {ui.focus.release_owners = {}}
-	ui.focus.visible = true
 }
 
 @(private)

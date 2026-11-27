@@ -28,6 +28,8 @@ State :: struct {
 	sdl_acquired:        bool,
 	fonts:               Fonts,
 	layout:              Layout,
+	theme_name:          Theme_Name,
+	theme_mode:          Theme_Mode,
 	delta_seconds:       f32,
 	last_frame_ticks_ns: u64,
 	interaction:         Interaction,
@@ -66,6 +68,8 @@ Options :: struct {
 	scratch_bytes: u32,
 	headless:      bool,
 	layout_size:   CLAY.Dimensions,
+	theme:         Theme_Name, // Defaults to Gruvbox.
+	theme_mode:    Theme_Mode, // Defaults to Dark.
 
 	// Preferred physical GPU. Integrated and Discrete also skip loading
 	// drivers that only serve the other kind, which avoids their startup cost.
@@ -130,6 +134,8 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.allocator = allocator
 	state.memory = memory
 	state.headless = options.headless
+	state.theme_name = options.theme
+	state.theme_mode = options.theme_mode
 	state.layout.pixel_density = 1
 
 	state.fonts.font_handle_next = 1
