@@ -114,10 +114,11 @@ gpu_upload_frame :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUCommandBuf
 	copy_pass := SDL.BeginGPUCopyPass(command_buffer)
 	atlas_upload(renderer, copy_pass)
 	if instance_count > 0 && renderer.gpu.gradient_count > 0 {
-		size := u32((renderer.gpu.gradient_count + 1) * size_of(GPU_Gradient))
+		rows := 1 + int(renderer.gpu.gradient_count) * renderer.gradient_stride
+		size := u32(rows * size_of(GPU_Gradient_Row))
 		mapped := SDL.MapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.gradient_transfer, true)
 		assert(mapped != nil, "gpu_upload_frame: failed to map gradient buffer")
-		mem.copy(mapped, &renderer.gpu.gradients[0], int(size))
+		mem.copy(mapped, raw_data(renderer.gradient_rows), int(size))
 		SDL.UnmapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.gradient_transfer)
 		SDL.UploadToGPUBuffer(copy_pass,
 			{transfer_buffer = renderer.gpu.gradient_transfer},

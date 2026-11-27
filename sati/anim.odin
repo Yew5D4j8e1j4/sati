@@ -81,7 +81,7 @@ ANIM_COLOR_COMPONENTS :: GRADIENT_STOP_MAX * 5 + 1
 Anim_Color_Slot :: struct {
 	using track: Anim_Slot_Of(ANIM_COLOR_COMPONENTS),
 	target: Color,
-	gradient: bool, // packed as a gradient until a solid target settles
+	stop_count: int, // zero is a solid; a gradient stays packed until it settles
 }
 
 @(private)

@@ -95,7 +95,7 @@ Box_Config :: struct {
 }
 
 @(private)
-clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
+clay_element :: proc(#by_ptr config: Box_Config) -> CLAY.ElementDeclaration {
 	return {
 		layout = {
 			sizing = clay_sizing(config.sizing),
@@ -123,24 +123,24 @@ box_solid_color :: proc(color: Color) -> Solid_Color {
 }
 
 @(deferred_in = box_end)
-box :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> bool {
+box :: proc(#by_ptr config: Box_Config, id: ID = {}, ui: ^Context = nil) -> bool {
 	box_open(config, id, ui)
 	return true
 }
 
 @(private)
-box_end :: proc(_: Box_Config, _: ID, ui: ^Context) {
+box_end :: proc(#by_ptr _: Box_Config, _: ID, ui: ^Context) {
 	box_close(ui)
 }
 
-box_open :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> ^Context {
+box_open :: proc(#by_ptr config: Box_Config, id: ID = {}, ui: ^Context = nil) -> ^Context {
 	state := get_state(ui)
 	assert(state.in_frame)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	open_element(id)
-	configure_box(state, config)
+	configure_box(state, config, config.color)
 	return state.owner
 }
 
@@ -157,8 +157,9 @@ open_element :: proc(arg: ID) -> CLAY.ElementId {
 
 // The element is already open, with this state's Clay context selected.
 @(private)
-configure_box :: proc(state: ^State, config: Box_Config) {
+configure_box :: proc(state: ^State, #by_ptr config: Box_Config, #by_ptr color: Color) {
 	element := clay_element(config)
+	element.backgroundColor = box_solid_color(color)
 
 	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
 	state.layout.ui_clip_stack[state.layout.ui_box_depth] = state.layout.ui_clip_current_index
@@ -181,9 +182,18 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		}
 	}
 
-	border_layers := resolve_borders(config.border)
-	shadow_layers := resolve_shadows(config.shadow)
-	_, is_gradient := config.color.(Gradient)
+	scratch := mem.arena_allocator(&state.scratch)
+	border_layers: []Border
+	shadow_layers: []Shadow
+	if config.border != nil {
+		layers := resolve_borders(config.border)
+		border_layers = copy_box_layers(layers.items[:clamp(layers.count, 0, state.limits.borders)], scratch)
+	}
+	if config.shadow != nil {
+		layers := resolve_shadows(config.shadow)
+		shadow_layers = copy_box_layers(layers.items[:clamp(layers.count, 0, state.limits.shadows)], scratch)
+	}
+	_, is_gradient := color.(Gradient)
 	image := Image_Reference{
 		magic = IMAGE_REFERENCE_MAGIC,
 		image = config.image,
@@ -192,13 +202,13 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		zoom  = config.image_zoom,
 	}
 	has_image := image.image != INVALID_IMAGE_HANDLE
-	if is_gradient || border_layers.count > 0 || shadow_layers.count > 0 ||
+	if is_gradient || len(border_layers) > 0 || len(shadow_layers) > 0 ||
 	   (has_image && element.backgroundColor.a > 0) {
-		style := new(Box_Style, mem.arena_allocator(&state.scratch))
+		style := new(Box_Style, scratch)
 		assert(style != nil, "Sati frame scratch exhausted")
 		style^ = {
 			magic    = BOX_STYLE_MAGIC,
-			color    = config.color,
+			color    = color,
 			shadows  = shadow_layers,
 			borders  = border_layers,
 			image    = image,
@@ -212,7 +222,7 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		element.backgroundColor = {}
 		element.image = {}
 	} else if has_image {
-		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
+		image_reference := new(Image_Reference, scratch)
 		assert(image_reference != nil, "Sati frame scratch exhausted")
 		image_reference^ = image
 		element.image.imageData = image_reference
@@ -317,8 +327,9 @@ text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	CLAY.Text(value, clay)
 }
 
-SHADOW_COUNT_MAX :: 8
-BORDER_COUNT_MAX :: 8
+// Inline value ceilings. The active limits are selected before init.
+SHADOW_COUNT_MAX :: 16
+BORDER_COUNT_MAX :: 16
 
 Shadow :: struct {
 	color:  Color,
@@ -360,7 +371,7 @@ Gradient_Kind :: enum {
 	Linear,
 }
 
-GRADIENT_STOP_MAX :: 4
+GRADIENT_STOP_MAX :: 16
 
 Gradient_Stop :: struct {
 	color:  Color,
@@ -486,9 +497,18 @@ BOX_STYLE_MAGIC :: 0x424f_5853
 Box_Style :: struct {
 	magic:    u32,
 	color:    Color,
-	shadows:  Shadow_List,
-	borders:  Border_List,
+	shadows:  []Shadow,
+	borders:  []Border,
 	image:    Image_Reference,
+}
+
+@(private)
+copy_box_layers :: proc(items: []$T, allocator: mem.Allocator) -> []T {
+	if len(items) == 0 {return nil}
+	layers, error := make([]T, len(items), allocator)
+	assert(error == nil, "Sati frame scratch exhausted")
+	copy(layers, items)
+	return layers
 }
 
 @(private)

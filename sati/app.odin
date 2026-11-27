@@ -12,6 +12,7 @@ FRAME_DELTA_MAX_SECONDS :: 0.1
 
 Context :: struct {
 	internal: rawptr,
+	configured_limits: Limits,
 }
 
 @(private)
@@ -38,6 +39,9 @@ State :: struct {
 	text_paint_count:    int,
 	overlay_paints:      []Overlay_Paint_Style,
 	overlay_paint_count: int,
+	limits:              Limits,
+	paint_gradients:     []Paint_Gradient,
+	paint_gradient_stops: []Gradient_Color_Stop,
 }
 
 @(private)
@@ -75,6 +79,8 @@ Error :: enum {
 init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	target := ui != nil ? ui : &default_ui
 	assert(target.internal == nil, "Sati: context is already initialized")
+	limits, valid := resolve_limits(target.configured_limits)
+	if !valid {return .Invalid_Options}
 	allocator := options.allocator
 	if allocator.procedure == nil {
 		allocator = context.allocator
@@ -99,6 +105,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.allocator = allocator
 	state.memory = memory
 	state.headless = options.headless
+	state.limits = limits
 	state.layout.pixel_density = 1
 
 	state.fonts.font_handle_next = 1
@@ -107,6 +114,15 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	succeeded := false
 	defer if !succeeded {
 		deinit(target)
+	}
+	gradients, gradient_error := make([]Paint_Gradient, limits.gradient_paints, allocator)
+	if gradient_error != nil {return .Out_Of_Memory}
+	state.paint_gradients = gradients
+	stops, stop_error := make([]Gradient_Color_Stop, limits.gradient_paints * limits.gradient_stops, allocator)
+	if stop_error != nil {return .Out_Of_Memory}
+	state.paint_gradient_stops = stops
+	if !options.headless && !gpu_reserve_paints(&state.renderer, limits) {
+		return .Out_Of_Memory
 	}
 	if error := init_platform(state, options); error != .None {
 		return error
@@ -287,6 +303,8 @@ deinit :: proc(ui: ^Context = nil) {
 	memory := state.memory
 	delete(state.layout.clay_memory, allocator)
 	delete(state.scratch.data, allocator)
+	delete(state.paint_gradients, allocator)
+	delete(state.paint_gradient_stops, allocator)
 
 	deinit_platform(state)
 	target.internal = nil

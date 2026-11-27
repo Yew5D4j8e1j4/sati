@@ -16,7 +16,6 @@ GPU_Renderer :: struct {
 	transfer_buffer    : ^SDL.GPUTransferBuffer,
 	gradient_buffer    : ^SDL.GPUBuffer,
 	gradient_transfer  : ^SDL.GPUTransferBuffer,
-	gradients          : [PAINT_GRADIENT_CAPACITY + 1]GPU_Gradient,
 	gradient_count     : u32,
 	overlay_buffer     : ^SDL.GPUBuffer,
 	overlay_transfer   : ^SDL.GPUTransferBuffer,
@@ -39,6 +38,8 @@ GPU_Renderer :: struct {
 // Only renderer-owned storage is reachable by backend functions.
 Renderer :: struct {
 	allocator: mem.Allocator,
+	gradient_rows: []GPU_Gradient_Row,
+	gradient_stride: int,
 	gpu: GPU_Renderer,
 	atlas: Glyph_Atlas,
 	image_pool: [IMAGE_CAPACITY]GPU_Image,
@@ -229,6 +230,8 @@ gpu_release_device :: proc(renderer: ^Renderer, wait_for_idle: bool) {
 
 gpu_shutdown :: proc(renderer: ^Renderer) {
 	gpu_release_device(renderer, true)
+	delete(renderer.gradient_rows, renderer.allocator)
+	renderer.gradient_rows = nil
 	for page_index in 0 ..< ATLAS_PAGE_CAPACITY {
 		if len(renderer.atlas.pages[page_index].pixels) > 0 {
 			_ = mem.free_bytes(renderer.atlas.pages[page_index].pixels, renderer.allocator)

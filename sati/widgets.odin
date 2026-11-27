@@ -31,7 +31,7 @@ button :: proc {
 @(private)
 button_with_label :: proc(
 	label: string,
-	config: Button_Config = button_config_default,
+	#by_ptr config: Button_Config = button_config_default,
 	id: ID = {},
 	ui: ^Context = nil,
 	label_style: Text_Config = {},
@@ -44,7 +44,7 @@ button_with_label :: proc(
 
 @(private, deferred_out = box_close)
 button_with_content :: proc(
-	config: Button_Config = button_config_default,
+	#by_ptr config: Button_Config = button_config_default,
 	id: ID = {},
 	ui: ^Context = nil,
 ) -> ^Context {
@@ -53,7 +53,7 @@ button_with_content :: proc(
 }
 
 @(private)
-open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.ElementId {
+open_button :: proc(#by_ptr config: Button_Config, id: ID, ui: ^Context) -> CLAY.ElementId {
 	state := get_state(ui)
 	assert(state.in_frame)
 	previous := CLAY.GetCurrentContext()
@@ -67,14 +67,11 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	if keyboard_focused(element, ui) {target = config.color_focused}
 	if keyboard_activation_held(&state.interaction.focus, {element.id}) {target = config.color_pressed}
 
-	style := config.box
-	if config.motion == INSTANT {
-		style.color = target
-	} else {
-		style.color = animate(target, config.motion, id = element, ui = ui)
+	if config.motion != INSTANT {
+		target = animate(target, config.motion, id = element, ui = ui)
 	}
 
-	configure_box(state, style)
+	configure_box(state, config.box, target)
 	activation := Activation_Policy{trigger = config.activate_on, click_count = config.click_count}
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, activation)
 	return element
