@@ -1,18 +1,6 @@
 package main
 
 import sati "../sati"
-import "core:fmt"
-import "core:math/rand"
-
-button_colors := [?]sati.Solid_Color {
-	{48, 46, 84, 255},
-	{32, 109, 92, 255},
-	{153, 59, 81, 255},
-	{42, 93, 160, 255},
-	{133, 75, 32, 255},
-}
-button_color_index: int
-button_press_count: int
 
 render_frame :: proc(/*I swear if u add a parameter to this again imma crash out*/) {
 	{
@@ -41,6 +29,8 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 		draw_animation_demo()
 
 		draw_wallpaper_viewer()
+
+		draw_button_demo()
 
 		{ 	// HBox
 			sati.box(
@@ -163,25 +153,6 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 					wrap_mode = .Words,
 				},
 			)
-		}
-
-		{
-			sati.button(id = "demo.button")
-			if sati.activated() {button_press_count += 1}
-			sati.text(fmt.tprintf("Button: %d", button_press_count),
-				{color = FONT_COLOR, font = sati.FONT_DEFAULT, font_size = 18})
-		}
-
-		{
-			config := sati.button_config_default
-			config.color = button_colors[button_color_index]
-			config.color_hovered = config.color
-			config.color_pressed = config.color
-
-			if sati.button("color", config) {
-				offset := 1 + rand.int_max(len(button_colors) - 1)
-				button_color_index = (button_color_index + offset) % len(button_colors)
-			}
 		}
 
 	} // Root close
