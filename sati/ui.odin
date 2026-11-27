@@ -181,20 +181,6 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 			state.layout.ui_clips[state.layout.ui_clip_current_index].radius = element.cornerRadius
 		}
 	}
-	image_handle := image_from_rawptr(element.image.imageData)
-	if image_handle != INVALID_IMAGE_HANDLE {
-		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
-		assert(image_reference != nil, "Sati frame scratch exhausted")
-		image_reference^ = {
-			magic = IMAGE_REFERENCE_MAGIC,
-			image = image_handle,
-			fit   = config.image_fit,
-			focus = config.image_focus,
-			zoom  = config.image_zoom,
-		}
-		element.image.imageData = image_reference
-	}
-
 	if gradient, is_gradient := config.overlay_color.(Gradient); is_gradient {
 		if gradient.kind != .None {
 			// Clay only emits overlay start/end ranges for a positive alpha, so
@@ -216,7 +202,16 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 	border_layers := resolve_borders(config.border)
 	shadow_layers := resolve_shadows(config.shadow)
 	_, is_gradient := config.color.(Gradient)
-	if is_gradient || border_layers.count > 0 || shadow_layers.count > 0 {
+	image := Image_Reference{
+		magic = IMAGE_REFERENCE_MAGIC,
+		image = config.image,
+		fit   = config.image_fit,
+		focus = config.image_focus,
+		zoom  = config.image_zoom,
+	}
+	has_image := image.image != INVALID_IMAGE_HANDLE
+	if is_gradient || border_layers.count > 0 || shadow_layers.count > 0 ||
+	   (has_image && element.backgroundColor.a > 0) {
 		style := new(Box_Style, mem.arena_allocator(&state.scratch))
 		assert(style != nil, "Sati frame scratch exhausted")
 		style^ = {
@@ -224,12 +219,21 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 			color    = config.color,
 			shadows  = shadow_layers,
 			borders  = border_layers,
+			image    = image,
 		}
 		element.custom = {
 			customData = style,
 		}
 
-		element.backgroundColor = {0, 0, 0, 0}
+		// Clay emits the native image before custom decoration. Keep all the
+		// layers together so the backdrop and outer shadow precede the image.
+		element.backgroundColor = {}
+		element.image = {}
+	} else if has_image {
+		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
+		assert(image_reference != nil, "Sati frame scratch exhausted")
+		image_reference^ = image
+		element.image.imageData = image_reference
 	}
 
 	_ = CLAY.ConfigureOpenElement(element)
@@ -484,6 +488,7 @@ Box_Style :: struct {
 	color:    Color,
 	shadows:  Shadow_List,
 	borders:  Border_List,
+	image:    Image_Reference,
 }
 
 @(private)

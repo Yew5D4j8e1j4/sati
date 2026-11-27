@@ -319,7 +319,20 @@ ui_paint_box_shadows :: proc(build: ^Paint_Build, style: ^Box_Style,
     return true
 }
 
-ui_paint_box :: proc(build: ^Paint_Build, command: CLAY.RenderCommand) -> bool {
+ui_paint_image :: proc(build: ^Paint_Build, ui: ^State, box: Bounds,
+    radius: CLAY.CornerRadius, image: ^Image_Reference) -> bool {
+    if image == nil || image.magic != IMAGE_REFERENCE_MAGIC || image.image == INVALID_IMAGE_HANDLE {
+        return true
+    }
+    uv := [4]f32{0, 0, 1, 1}
+    if image.fit == .Cover {
+        width, height := image_size(image.image, ui.owner)
+        uv = cover_image_uv(image, width, height, box)
+    }
+    return paint_append(build, ui_paint_command(box, radius, Paint_Image{handle = image.image, uv = uv}))
+}
+
+ui_paint_box :: proc(build: ^Paint_Build, ui: ^State, command: CLAY.RenderCommand) -> bool {
     style := cast(^Box_Style)command.renderData.custom.customData
     if style == nil || style.magic != BOX_STYLE_MAGIC {
         log_warning("Paint: unknown custom style", "custom command ignored",
@@ -337,6 +350,9 @@ ui_paint_box :: proc(build: ^Paint_Build, command: CLAY.RenderCommand) -> bool {
            !paint_append(build, ui_paint_command(box, radius, Paint_Rect{fill = fill}))) {
             return false
         }
+    }
+    if !ui_paint_image(build, ui, box, radius, &style.image) {
+        return false
     }
     if !ui_paint_box_shadows(build, style, box, radius, true) {
         return false
@@ -409,20 +425,9 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 				Paint_Text{run = run, color = color}))
 		case .Image:
 			data := command.renderData.image
-			image_reference := cast(^Image_Reference)data.imageData
-			if image_reference != nil && image_reference.magic == IMAGE_REFERENCE_MAGIC {
-				uv := [4]f32{0, 0, 1, 1}
-				if image_reference.fit == .Cover {
-					width, height := image_size(image_reference.image, ui.owner)
-					uv = cover_image_uv(image_reference, width, height, command.boundingBox)
-				}
-				ok = paint_append(&build, ui_paint_command(command.boundingBox, data.cornerRadius,
-					Paint_Image{
-						handle = image_reference.image, uv = uv,
-					}))
-			}
+			ok = ui_paint_image(&build, ui, command.boundingBox, data.cornerRadius, cast(^Image_Reference)data.imageData)
 		case .Custom:
-			ok = ui_paint_box(&build, command)
+			ok = ui_paint_box(&build, ui, command)
 		case .ScissorStart:
 			clip_index: u32
 			for candidate_index: u32 = 1; candidate_index < ui.layout.ui_clip_count; candidate_index += 1 {

@@ -256,6 +256,63 @@ clay_no_wrap_keeps_hard_breaks_on_one_line :: proc(t: ^testing.T) {
 }
 
 @(test)
+image_decoration_paints_behind_and_above_the_image :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	handle := images_acquire(&state.images, "image-layer-test", false)
+	entry := image_entry(&state.images, handle)
+	entry.width, entry.height = 200, 100
+	fill := Solid_Color{40, 70, 100, 255}
+	gradient := gradient_linear({255, 0, 0, 255}, {0, 0, 255, 255}, 0)
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	{
+		box({layout_direction = .TopToBottom}, ui = &ui)
+		{box({width = 60, height = 60, image = handle}, ui = &ui)}
+		{box({width = 60, height = 60, image = handle, color = fill}, ui = &ui)}
+		{
+			box({
+				width = 60, height = 60, color = gradient, image = handle, image_fit = .Cover, image_focus = {0.5, 0.5},
+				corner_radius = 8, border = Border{width = 2, color = fill},
+				shadow = shadows({color = fill, blur = 2}, {color = fill, inset = true}),
+			}, ui = &ui)
+			{box({width = 10, height = 10, color = fill}, ui = &ui)}
+		}
+	}
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	commands := CLAY.EndLayout(0)
+	state.in_frame = false
+	ui_hits_resolve(state)
+	frame := new(Paint_Frame)
+	defer mem.free(frame)
+	scene := &state.layout.hit_scene
+	if !testing.expect(t, ui_paint_build(state, &commands, frame, {0, 0, 320, 200},
+		scene.clips[:scene.clip_count]) && frame.command_count == 9) {return}
+	plain, plain_ok := frame.commands[0].data.(Paint_Image)
+	backdrop, backdrop_ok := frame.commands[1].data.(Paint_Rect)
+	over_fill, over_fill_ok := frame.commands[2].data.(Paint_Image)
+	outset, outset_ok := frame.commands[3].data.(Paint_Shadow)
+	gradient_fill, gradient_ok := frame.commands[4].data.(Paint_Rect)
+	cropped, cropped_ok := frame.commands[5].data.(Paint_Image)
+	inset, inset_ok := frame.commands[6].data.(Paint_Shadow)
+	_, border_ok := frame.commands[7].data.(Paint_Border)
+	_, child_ok := frame.commands[8].data.(Paint_Rect)
+	testing.expect(t, plain_ok && plain.handle == handle && plain.uv == [4]f32{0, 0, 1, 1})
+	testing.expect(t, backdrop_ok && backdrop.fill.solid == fill && over_fill_ok && over_fill.handle == handle)
+	testing.expect(t, outset_ok && !outset.inset && gradient_ok && gradient_fill.fill.gradient == 1)
+	testing.expect(t, cropped_ok && cropped.handle == handle)
+	expected_uv := [4]f32{0.25, 0, 0.75, 1}
+	for uv, i in expected_uv {testing.expect(t, abs(cropped.uv[i] - uv) < 0.0001)}
+	testing.expect(t, frame.commands[5].radii == [4]f32{8, 8, 8, 8})
+	testing.expect(t, inset_ok && inset.inset && border_ok && child_ok)
+}
+
+@(test)
 shared_gradient_domains_and_premultiplication :: proc(t: ^testing.T) {
 	gradient := gradient_linear({255, 0, 0, 0}, {0, 0, 255, 255}, 0)
 	prepared := gpu_gradient({gradient, {10, 20, 100, 50}}, 2)
@@ -647,7 +704,7 @@ decoration_shorthand_preserves_layers :: proc(t: ^testing.T) {
 		boundingBox = {0, 0, 100, 100},
 		renderData = {custom = {customData = &style}},
 	}
-	if !testing.expect(t, ui_paint_box(&build, command)) {return}
+	if !testing.expect(t, ui_paint_box(&build, nil, command)) {return}
 	if !testing.expect(t, frame.command_count == 2) {return}
 	shadow, is_shadow := frame.commands[0].data.(Paint_Shadow)
 	border, is_border := frame.commands[1].data.(Paint_Border)
