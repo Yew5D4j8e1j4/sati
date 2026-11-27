@@ -429,10 +429,7 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 		case .Custom:
 			ok = ui_paint_box(&build, ui, command)
 		case .ScissorStart:
-			clip_index: u32
-			for candidate_index: u32 = 1; candidate_index < ui.layout.ui_clip_count; candidate_index += 1 {
-				if ui.layout.ui_clips[candidate_index].id == command.id { clip_index = candidate_index; break }
-			}
+			clip_index := ui_clip_index(&ui.layout, command.id)
 			axes := Clip_Axes{command.renderData.clip.horizontal, command.renderData.clip.vertical}
 			if !axes.horizontal && !axes.vertical { axes = {true, true} }
 			ok = paint_clip_start(&build, command.boundingBox, axes, clip_index)

@@ -161,26 +161,8 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 	element := clay_element(config)
 
 	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
+	state.layout.ui_clip_stack[state.layout.ui_box_depth] = state.layout.ui_clip_current_index
 	state.layout.ui_box_depth += 1
-	if element.clip.horizontal || element.clip.vertical {
-		assert(state.layout.ui_clip_count < CLIP_CAPACITY, "ui: clip container limit exceeded")
-		parent_index := state.layout.ui_clip_current_index
-		depth := state.layout.ui_clips[parent_index].depth + 1
-		assert(depth <= CLIP_DEPTH_MAX, "ui: clip nesting limit exceeded")
-		state.layout.ui_clip_current_index = state.layout.ui_clip_count
-		state.layout.ui_clip_count += 1
-		state.layout.ui_clips[state.layout.ui_clip_current_index] = {
-			id           = CLAY.GetOpenElementId(),
-			parent_index = parent_index,
-			depth        = depth,
-			box_depth    = state.layout.ui_box_depth,
-			axes         = {element.clip.horizontal, element.clip.vertical},
-		}
-
-		if element.clip.horizontal && element.clip.vertical {
-			state.layout.ui_clips[state.layout.ui_clip_current_index].radius = element.cornerRadius
-		}
-	}
 	if gradient, is_gradient := config.overlay_color.(Gradient); is_gradient {
 		if gradient.kind != .None {
 			// Clay only emits overlay start/end ranges for a positive alpha, so
@@ -237,6 +219,27 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 	}
 
 	_ = CLAY.ConfigureOpenElement(element)
+	if element.floating.attachTo != .None {
+		// Floating roots inherit their attachment's clip (or none), not their
+		// lexical parent's. Drawing and focus use the same inherited chain.
+		clip_id := CLAY.GetElementClipId(CLAY.GetOpenElementId())
+		state.layout.ui_clip_current_index = ui_clip_index(&state.layout, clip_id)
+	}
+	if element.clip.horizontal || element.clip.vertical {
+		assert(state.layout.ui_clip_count < CLIP_CAPACITY, "ui: clip container limit exceeded")
+		parent_index := state.layout.ui_clip_current_index
+		depth := state.layout.ui_clips[parent_index].depth + 1
+		assert(depth <= CLIP_DEPTH_MAX, "ui: clip nesting limit exceeded")
+		state.layout.ui_clip_current_index = state.layout.ui_clip_count
+		state.layout.ui_clip_count += 1
+		state.layout.ui_clips[state.layout.ui_clip_current_index] = {
+			id           = CLAY.GetOpenElementId(),
+			parent_index = parent_index,
+			depth        = depth,
+			axes         = {element.clip.horizontal, element.clip.vertical},
+			radius       = element.clip.horizontal && element.clip.vertical ? element.cornerRadius : {},
+		}
+	}
 }
 
 @(private)
@@ -247,11 +250,8 @@ box_close :: proc(ui: ^Context = nil) {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	clip := &state.layout.ui_clips[state.layout.ui_clip_current_index]
-	if clip.box_depth == state.layout.ui_box_depth {
-		state.layout.ui_clip_current_index = clip.parent_index
-	}
 	state.layout.ui_box_depth -= 1
+	state.layout.ui_clip_current_index = state.layout.ui_clip_stack[state.layout.ui_box_depth]
 	CLAY.CloseElement()
 }
 

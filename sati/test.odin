@@ -313,6 +313,78 @@ image_decoration_paints_behind_and_above_the_image :: proc(t: ^testing.T) {
 }
 
 @(test)
+floating_clips_keep_attachment_axes_for_paint_and_hit_testing :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {320, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	clip_id := id("horizontal-clip")
+	fill := Solid_Color{20, 40, 60, 255}
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	{
+		box({width = 300, height = 300}, ui = &ui)
+		{
+			box({width = 80, height = 60, clip = {horizontal = true}}, clip_id, &ui)
+			{
+				box({width = 70, height = 20, color = fill,
+					floating = {attachTo = .Parent, clipTo = .AttachedParent, offset = {40, 100}}},
+					"attached", &ui)
+				focusable(ui = &ui)
+			}
+			{
+				box({width = 30, height = 30, clip = {vertical = true},
+					floating = {attachTo = .Parent, clipTo = .None, offset = {110, 145}}},
+					"detached-clip", &ui)
+				{
+					box({width = 20, height = 20, color = fill}, "detached", &ui)
+					focusable(ui = &ui)
+				}
+			}
+		}
+		{
+			box({width = 60, height = 30, clip = {vertical = true}}, ui = &ui)
+			{
+				box({width = 40, height = 20, color = fill,
+					floating = {attachTo = .ElementWithId, clipTo = .AttachedParent,
+						parentId = clip_id.id, offset = {30, 190}}},
+					"attached-by-id", &ui)
+				focusable(ui = &ui)
+			}
+		}
+	}
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	commands := CLAY.EndLayout(0)
+	state.in_frame = false
+	ui_hits_resolve(state)
+	frame := new(Paint_Frame)
+	defer mem.free(frame)
+	scene := &state.layout.hit_scene
+	if !testing.expect(t, ui_paint_build(state, &commands, frame, {0, 0, 320, 300},
+		scene.clips[:scene.clip_count]) && frame.command_count == 3) {return}
+	horizontal := ui_clip_index(&state.layout, clip_id.id)
+	detached := ui_clip_index(&state.layout, id("detached-clip").id)
+	testing.expect(t, horizontal != 0 && detached != 0 && scene.clips[detached].parent_index == 0)
+	for cmd in frame.commands[:frame.command_count] {
+		switch cmd.bounds.y {
+		case 100, 190:
+			testing.expect(t, cmd.clip == Clip_Rect{0, 0, 80, 300} && cmd.rounded_clip_index == horizontal)
+		case 145:
+			testing.expect(t, cmd.clip == Clip_Rect{0, 145, 320, 175} && cmd.rounded_clip_index == detached)
+		case:
+			testing.expect(t, false)
+		}
+	}
+	testing.expect(t, focus_candidate_under_pointer(state, {70, 110}).id == id("attached").id)
+	testing.expect(t, focus_candidate_under_pointer(state, {90, 110}).id == 0)
+	testing.expect(t, focus_candidate_under_pointer(state, {120, 155}).id == id("detached").id)
+	testing.expect(t, focus_candidate_under_pointer(state, {40, 200}).id == id("attached-by-id").id)
+}
+
+@(test)
 shared_gradient_domains_and_premultiplication :: proc(t: ^testing.T) {
 	gradient := gradient_linear({255, 0, 0, 0}, {0, 0, 255, 255}, 0)
 	prepared := gpu_gradient({gradient, {10, 20, 100, 50}}, 2)

@@ -9,6 +9,10 @@ independently shaped word widths.
 It also preserves a single render command for `CLAY_TEXT_WRAP_NONE`, leaving
 the backend to display explicit line breaks inline.
 
+[`floating-clips.patch`](floating-clips.patch) preserves the source clipping
+element and its axes for floating paint scopes and uses those same axes for
+pointer hit testing.
+
 To regenerate the libraries, check out that upstream commit and run
 `sh clay/rebuild.sh /path/to/upstream/clay.h` with Clang, `llvm-ar` and `patch`.
 Normal Odin builds use the committed libraries and do not require Clang.

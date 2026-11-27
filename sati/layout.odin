@@ -152,7 +152,6 @@ UI_Clip :: struct {
 	id:           u32,
 	parent_index: u32,
 	depth:        u32,
-	box_depth:    u32,
 	axes:         Clip_Axes,
 	radius:       CLAY.CornerRadius,
 }
@@ -165,6 +164,7 @@ Layout :: struct {
 	ui_clips: [CLIP_CAPACITY]UI_Clip,
 	ui_clip_count: u32,
 	ui_clip_current_index: u32,
+	ui_clip_stack: [UI_BOX_DEPTH_MAX]u32,
 	ui_box_depth: u32,
 	hit_scene: Hit_Scene,
 }
@@ -179,6 +179,14 @@ Hit_Scene :: struct {
 	entry_count: u32,
 	clips: [CLIP_CAPACITY]Clip_Geometry,
 	clip_count: u32,
+}
+
+ui_clip_index :: proc(layout: ^Layout, id: u32) -> u32 {
+	if id == 0 {return 0}
+	for index: u32 = 1; index < layout.ui_clip_count; index += 1 {
+		if layout.ui_clips[index].id == id {return index}
+	}
+	return 0
 }
 
 ui_clips_resolve :: proc(ui: ^State, clips: ^[CLIP_CAPACITY]Clip_Geometry) {
