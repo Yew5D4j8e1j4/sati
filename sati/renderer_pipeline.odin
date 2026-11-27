@@ -230,12 +230,11 @@ gpu_instance_attribute :: proc(
 }
 
 gpu_create_buffers :: proc(renderer: ^Renderer) -> bool {
-	gradient_bytes := u32(len(renderer.gradient_rows) * size_of(GPU_Gradient_Row))
 	renderer.gpu.gradient_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {
-		usage = {.GRAPHICS_STORAGE_READ}, size = gradient_bytes,
+		usage = {.GRAPHICS_STORAGE_READ}, size = GPU_GRADIENT_BUFFER_BYTES,
 	})
 	renderer.gpu.gradient_transfer = SDL.CreateGPUTransferBuffer(renderer.gpu.device, {
-		usage = .UPLOAD, size = gradient_bytes,
+		usage = .UPLOAD, size = GPU_GRADIENT_BUFFER_BYTES,
 	})
 	renderer.gpu.overlay_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {
 		usage = {.GRAPHICS_STORAGE_READ}, size = GPU_OVERLAY_BUFFER_BYTES,
@@ -247,7 +246,7 @@ gpu_create_buffers :: proc(renderer: ^Renderer) -> bool {
 	   renderer.gpu.overlay_buffer == nil || renderer.gpu.overlay_transfer == nil {
 		log_error("SDL_GPU: failed to create the paint buffers", sdl_error(),
 			fmt.tprintf("paint tables reserve %v + %v bytes",
-				gradient_bytes, GPU_OVERLAY_BUFFER_BYTES))
+				GPU_GRADIENT_BUFFER_BYTES, GPU_OVERLAY_BUFFER_BYTES))
 		return false
 	}
 	renderer.gpu.vertex_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {

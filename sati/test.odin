@@ -22,16 +22,6 @@ test_element_center :: proc(state: ^State, element_id: u32) -> [2]f32 {
 	        data.boundingBox.y + data.boundingBox.height / 2}
 }
 
-test_paint_gradient_matches :: proc(paint: ^Paint_Gradient, #by_ptr gradient: Gradient) -> bool {
-	if paint.angle_degrees != gradient.angle_degrees || len(paint.stops) != int(gradient.count) {
-		return false
-	}
-	for stop, i in paint.stops {
-		if stop != gradient.stops[i] {return false}
-	}
-	return true
-}
-
 test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) -> bool {
 	if loader.thread == nil {return false}
 	deadline := SDL.GetTicksNS() + u64(2 * time.Second)
@@ -587,137 +577,17 @@ floating_clips_keep_attachment_axes_for_paint_and_hit_testing :: proc(t: ^testin
 }
 
 @(test)
-paint_limits_can_be_raised_or_lowered_per_context :: proc(t: ^testing.T) {
-	sync.mutex_lock(&test_clay_mutex)
-	defer sync.mutex_unlock(&test_clay_mutex)
-	ring_items: [12]Border
-	shadow_items: [12]Shadow
-	for i in 0 ..< len(ring_items) {
-		ring_items[i] = {width = 1, color = {255, 255, 255, 255}}
-		shadow_items[i] = {blur = 2, color = {0, 0, 0, 128}}
-	}
-	stops: [6]Gradient_Stop
-	for i in 0 ..< len(stops) {
-		stops[i] = {color = Solid_Color{f32(i) * 40, 0, 255, 255}, offset = f32(i) / 5}
-	}
-	configurations := [2]Limits{
-		{borders = 10, shadows = 11, gradient_stops = 6, gradient_paints = 3},
-		{borders = 2, shadows = 1, gradient_stops = 2, gradient_paints = 1},
-	}
-	for limits in configurations {
-		ui: Context
-		if !testing.expect(t, set_limits(limits, &ui) == .None) {return}
-		testing.expect(t, set_limits({gradient_stops = 1}, &ui) == .Invalid_Options)
-		testing.expect(t, set_limits({borders = BORDER_COUNT_MAX + 1}, &ui) == .Invalid_Options)
-		if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
-		defer deinit(&ui)
-		state := get_state(&ui)
-		testing.expect(t, state.limits == limits && len(state.paint_gradients) == limits.gradient_paints)
-		testing.expect(t, len(state.paint_gradient_stops) == limits.gradient_paints * limits.gradient_stops)
-		testing.expect(t, set_limits({}, &ui) == .Invalid_Options)
-
-		gradient := gradient_linear_stops(0, ..stops[:limits.gradient_stops])
-		if !testing.expect(t, frame_begin(&ui)) {return}
-		{
-			box({width = 50, height = 50, color = gradient,
-				border = borders(..ring_items[:]), shadow = shadows(..shadow_items[:])}, ui = &ui)
-		}
-		previous := CLAY.GetCurrentContext()
-		CLAY.SetCurrentContext(state.layout.clay)
-		defer CLAY.SetCurrentContext(previous)
-		commands := CLAY.EndLayout(0)
-		state.in_frame = false
-		ui_hits_resolve(state)
-		frame := new(Paint_Frame)
-		defer mem.free(frame)
-		scene := &state.layout.hit_scene
-		if !testing.expect(t, ui_paint_build(state, &commands, frame, {0, 0, 320, 200},
-			scene.clips[:scene.clip_count])) {return}
-		testing.expect(t, int(frame.command_count) == limits.borders + limits.shadows + 1)
-		testing.expect(t, frame.gradient_count == 1 && len(frame.gradients[0].stops) == limits.gradient_stops)
-	}
-}
-
-@(test)
-gradient_limits_fail_without_truncating_stops_or_overwriting_paints :: proc(t: ^testing.T) {
-	frame := new(Paint_Frame)
-	defer mem.free(frame)
-	gradients: [1]Paint_Gradient
-	frame.gradients = gradients[:]
-	stops: [2]Gradient_Color_Stop
-	frame.gradient_stops = stops[:]
-	build := Paint_Build{frame = frame, gradient_stop_limit = 2}
-	two := gradient_linear({255, 0, 0, 255}, {0, 0, 255, 255}, 0)
-	three := gradient_linear(0, {color = {255, 0, 0, 255}, offset = 0},
-		{color = {0, 255, 0, 255}, offset = 0.5}, {color = {0, 0, 255, 255}, offset = 1})
-	testing.expect(t, paint_color(&build, three, {}).gradient == 0 && build.failed && frame.gradient_count == 0)
-	build.failed = false
-	testing.expect(t, paint_color(&build, two, {}).gradient == 1)
-	testing.expect(t, paint_color(&build, two, {10, 0, 20, 20}).gradient == 0 && build.failed)
-	testing.expect(t, frame.gradient_count == 1 && frame.gradients[0].bounds == Bounds{})
-}
-
-@(test)
-gradient_animation_can_add_stops_mid_flight :: proc(t: ^testing.T) {
-	sync.mutex_lock(&test_clay_mutex)
-	defer sync.mutex_unlock(&test_clay_mutex)
-	ui: Context
-	if !testing.expect(t, set_limits({gradient_stops = 6}, &ui) == .None &&
-		init({headless = true}, &ui) == .None) {return}
-	defer deinit(&ui)
-	start := Solid_Color{255, 0, 0, 255}
-	two := gradient_linear(start, {0, 0, 255, 255}, 0)
-	stops: [6]Gradient_Stop
-	for i in 0 ..< len(stops) {
-		stops[i] = {color = Solid_Color{f32(i * 40), 255, 0, 255}, offset = f32(i) / 5}
-	}
-	six := gradient_linear_stops(0, ..stops[:])
-	state := get_state(&ui)
-	mid: Gradient
-	for step in 0 ..< 5 {
-		if !testing.expect(t, frame_begin(&ui)) {return}
-		state.anims.dt = step == 2 ? 0 : 0.5
-		target: Color = step < 2 ? two : six
-		color := animate(target, tween(1, .Linear), id = "grow-gradient", from = Color(start), ui = &ui)
-		gradient, ok := color.(Gradient)
-		if testing.expect(t, ok) {
-			switch step {
-			case 0, 1:
-				testing.expect(t, gradient.count == 2)
-				mid = gradient
-			case 2:
-				testing.expect(t, gradient.count == 6)
-				testing.expect(t, gradient.stops[0] == mid.stops[0])
-				for i in 1 ..< 6 {testing.expect(t, gradient.stops[i] == mid.stops[1])}
-			case 3:
-				testing.expect(t, gradient.count == 6 && abs(gradient.stops[4].offset - 0.9) < 0.00001)
-			case 4:
-				testing.expect(t, gradient == six && !animating(&ui))
-			}
-		}
-		if !testing.expect(t, frame_end(&ui)) {return}
-	}
-}
-
-@(test)
 shared_gradient_domains_and_premultiplication :: proc(t: ^testing.T) {
 	gradient := gradient_linear({255, 0, 0, 0}, {0, 0, 255, 255}, 0)
-	prepared: [4]GPU_Gradient_Row
-	paint := Paint_Gradient{bounds = {10, 20, 100, 50}, stops = gradient.stops[:gradient.count]}
-	gpu_pack_gradient(prepared[:], &paint, 2)
-	axis := prepared[0]
-	testing.expect(t, prepared[1] == [4]f32{})
-	testing.expect(t, prepared[2] == [4]f32{0, 0, 1, 1})
-	testing.expect(t, abs(axis.x * 20 + axis.z) < 0.00001)
-	testing.expect(t, abs(axis.x * 220 + axis.z - 1) < 0.00001)
+	prepared := gpu_gradient({gradient, {10, 20, 100, 50}}, 2)
+	testing.expect(t, prepared.colors[0] == [4]f32{})
+	testing.expect(t, prepared.colors[1] == [4]f32{0, 0, 1, 1})
+	testing.expect(t, abs(prepared.axis.x * 20 + prepared.axis.z) < 0.00001)
+	testing.expect(t, abs(prepared.axis.x * 220 + prepared.axis.z - 1) < 0.00001)
 
 	frame := new(Paint_Frame)
 	defer mem.free(frame)
-	gradients: [1]Paint_Gradient
-	frame.gradients = gradients[:]
-	stops: [4]Gradient_Color_Stop
-	frame.gradient_stops = stops[:]
-	build := Paint_Build{frame = frame, gradient_stop_limit = LIMITS_DEFAULT.gradient_stops}
+	build := Paint_Build{frame = frame}
 	color := paint_color(&build, gradient, {10, 20, 100, 50})
 	border, visible := quad_instance_from_ring({10, 20, 100, 50}, {}, {
 		color = color, width = {2, 3, 4, 5}, inset = 4,
@@ -793,7 +663,6 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
 	ui: Context
-	if !testing.expect(t, set_limits({gradient_stops = 6, gradient_paints = 2}, &ui) == .None) {return}
 	if !testing.expect(t, init({width = 64, height = 64}, &ui) == .None) {return}
 	defer deinit(&ui)
 	state := get_state(&ui)
@@ -807,16 +676,8 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 	defer mem.free(frame)
 	frame.clips = make([]Clip_Geometry, 1)
 	defer delete(frame.clips)
-	frame.gradients = state.paint_gradients
-	frame.gradient_stops = state.paint_gradient_stops
-	build := Paint_Build{
-		frame = frame, viewport = {0, 0, 64, 64}, overlays = {value = PAINT_OVERLAY_NONE},
-		gradient_stop_limit = state.limits.gradient_stops,
-	}
-	// Exercise the second row of offsets without changing the expected ramp.
-	red := Gradient_Stop{color = {255, 0, 0, 255}, offset = 0}
-	ramp := gradient_linear(0, red, red, red, red, red, {color = {0, 0, 255, 255}, offset = 1})
-	color := paint_color(&build, ramp, {0, 0, 64, 64})
+	build := Paint_Build{frame = frame, viewport = {0, 0, 64, 64}, overlays = {value = PAINT_OVERLAY_NONE}}
+	color := paint_color(&build, gradient_linear({255, 0, 0, 255}, {0, 0, 255, 255}, 0), {0, 0, 64, 64})
 	testing.expect(t, paint_append(&build, {bounds = {0, 0, 64, 16}, data = Paint_Rect{fill = color}}))
 	testing.expect(t, paint_append(&build, {bounds = {0, 16, 64, 16},
 		data = Paint_Border{color = color, width = {2, 2, 2, 2}}}))
@@ -935,7 +796,7 @@ color_union_reaches_box_and_button_paint :: proc(t: ^testing.T) {
 	for i in 1 ..< 3 {
 		rect, is_rect := frame.commands[i].data.(Paint_Rect)
 		testing.expect(t, is_rect && rect.fill.gradient != 0)
-		testing.expect(t, test_paint_gradient_matches(&frame.gradients[rect.fill.gradient - 1], fill))
+		testing.expect(t, frame.gradients[rect.fill.gradient - 1].value == fill)
 	}
 }
 
@@ -988,8 +849,7 @@ gradient_overlay_uses_owning_box_and_restores_parent :: proc(t: ^testing.T) {
 		state.layout.hit_scene.clips[:state.layout.hit_scene.clip_count])) {return}
 	if !testing.expect(t, frame.command_count == 3 && frame.gradient_count == 1 &&
 		frame.overlay_node_count == 2) {return}
-	testing.expect(t, frame.gradients[0].bounds == element.boundingBox)
-	testing.expect(t, test_paint_gradient_matches(&frame.gradients[0], tint))
+	testing.expect(t, frame.gradients[0] == Paint_Gradient{tint, element.boundingBox})
 	testing.expect(t, frame.commands[0].overlay_index == 2 && frame.overlay_nodes[1].parent == 1)
 	testing.expect(t, frame.commands[1].overlay_index == 1 && frame.overlay_nodes[0].gradient == 1)
 	testing.expect(t, frame.commands[2].overlay_index == 0)
@@ -1042,7 +902,7 @@ animation_morphs_and_retargets_gradients :: proc(t: ^testing.T) {
 		case 1:
 			mid = value
 			gradient, ok := value.(Gradient)
-			testing.expect(t, ok && gradient.count == 3 && gradient.angle_degrees == 360)
+			testing.expect(t, ok && gradient.angle_degrees == 360)
 			testing.expect(t, gradient.stops[1].offset == 0.75)
 			stop := gradient.stops[0].color
 			testing.expect(t, stop.r == 0 && stop.g == 0 && abs(stop.b - 255) < 0.001 && stop.a == 127.5)
@@ -1098,8 +958,8 @@ decoration_shorthand_preserves_layers :: proc(t: ^testing.T) {
 
 	style := Box_Style{
 		magic = BOX_STYLE_MAGIC,
-		borders = border_layers.items[:border_layers.count],
-		shadows = shadow_layers.items[:shadow_layers.count],
+		borders = border_layers,
+		shadows = shadow_layers,
 	}
 	frame := new(Paint_Frame)
 	defer mem.free(frame)
@@ -1500,16 +1360,13 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, gradient.stops[2].color == Solid_Color{64, 200, 120, 255})
 	testing.expect(t, gradient.stops[3].color == Solid_Color{104, 40, 148, 255})
 
-	prepared: [6]GPU_Gradient_Row
-	paint := Paint_Gradient{bounds = {10, 20, 100, 50},
-		angle_degrees = gradient.angle_degrees, stops = gradient.stops[:gradient.count]}
-	gpu_pack_gradient(prepared[:], &paint, 1)
-	for stop, i in gradient.stops[:gradient.count] {
+	prepared := gpu_gradient({value = gradient, bounds = {10, 20, 100, 50}}, 1)
+	for stop, i in gradient.stops {
 		color := paint_color_linear(stop.color)
-		testing.expect(t, prepared[1 + i] == [4]f32{color.r * color.a, color.g * color.a, color.b * color.a, color.a})
+		testing.expect(t, prepared.colors[i] == [4]f32{color.r * color.a, color.g * color.a, color.b * color.a, color.a})
 	}
-	testing.expect(t, prepared[0].w == 4)
-	testing.expect(t, prepared[5] == [4]f32{0, 0.5, 0.5, 1})
+	testing.expect(t, prepared.axis.w == 4)
+	testing.expect(t, prepared.offsets == [4]f32{0, 0.5, 0.5, 1})
 
 	// Image handles are 1-based indices, and a cleared slot no longer resolves.
 	h1 := images_acquire(&state.images, "handle-a.png", false)

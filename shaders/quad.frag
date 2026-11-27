@@ -60,10 +60,17 @@ const uint KIND_IMAGE = 2u;
 const uint KIND_SHADOW = 3u;
 const uint KIND_RING = 4u;
 
+// Must match GRADIENT_STOP_MAX in sati/ui.odin.
+const int GRADIENT_STOP_MAX = 4;
+
 // SDL places fragment storage buffers after the sampler bindings, in set 2.
-// See sati/renderer_paint.odin for the per-context stride and record layout.
+struct GradientPaint {
+    vec4 colors[4]; // premultiplied linear light
+    vec4 offsets;
+    vec4 axis;
+};
 layout(std430, set = 2, binding = 16) readonly buffer GradientTable {
-    vec4 rows[];
+    GradientPaint paints[];
 } gradients;
 
 // Overlay tints use the same storage-buffer set. A node names its parent, so a
@@ -341,27 +348,22 @@ vec4 image_layer(float coverage) {
 }
 
 vec4 gradient_color(uint index) {
-    uint base = 1u + (index - 1u) * uint(gradients.rows[0].x);
-    vec4 axis = gradients.rows[base];
-    float t = clamp(dot(in_screen_position, axis.xy) + axis.z, 0.0, 1.0);
-    uint count = uint(axis.w);
-    uint colors = base + 1u;
-    uint offsets = colors + count;
+    GradientPaint paint = gradients.paints[index];
+    float t = clamp(dot(in_screen_position, paint.axis.xy) + paint.axis.z, 0.0, 1.0);
+    int count = clamp(int(paint.axis.w), 0, GRADIENT_STOP_MAX);
+    if (count <= 0) return vec4(0.0);
 
-    vec4 offset_row = gradients.rows[offsets];
-    float start = offset_row.x;
-    if (t < start) return gradients.rows[colors];
-    for (uint stop = 1u; stop < count; stop += 1u) {
-        if (stop % 4u == 0u) offset_row = gradients.rows[offsets + stop / 4u];
-        float end = offset_row[stop % 4u];
+    if (t < paint.offsets.x) return paint.colors[0];
+    for (int stop = 1; stop < count; stop += 1) {
+        float end = paint.offsets[stop];
         // A strict comparison skips coincident stops, so the last one wins at t.
         if (t < end) {
-            return mix(gradients.rows[colors + stop - 1u], gradients.rows[colors + stop],
-                        (t - start) / (end - start));
+            float start = paint.offsets[stop - 1];
+            return mix(paint.colors[stop - 1], paint.colors[stop],
+                       (t - start) / (end - start));
         }
-        start = end;
     }
-    return gradients.rows[colors + count - 1u];
+    return paint.colors[count - 1];
 }
 
 // Gradients are dithered so the 8-bit target cannot draw the interpolation as

@@ -19,9 +19,8 @@ Paint_Color :: struct {
 }
 
 Paint_Gradient :: struct {
+    value: Gradient,
     bounds: Bounds,
-    angle_degrees: f32,
-    stops: []Gradient_Color_Stop,
 }
 
 Paint_Shadow :: struct {
@@ -73,6 +72,9 @@ Paint_Command :: struct {
     data: Paint_Data,
 }
 
+// Distinct gradient paints per frame. Far smaller than the command list because
+// one gradient can colour many commands, such as every line of wrapped text.
+PAINT_GRADIENT_CAPACITY :: 512
 PAINT_OVERLAY_NODE_CAPACITY :: 1024
 
 // One tint layer in a bounded overlay chain. Chain nodes are shared by every
@@ -89,8 +91,7 @@ Paint_Frame :: struct {
     commands: [PAINT_COMMAND_CAPACITY]Paint_Command,
     command_count: u32,
     clips: []Clip_Geometry,
-    gradients: []Paint_Gradient,
-    gradient_stops: []Gradient_Color_Stop,
+    gradients: [PAINT_GRADIENT_CAPACITY]Paint_Gradient,
     gradient_count: u32,
     overlay_nodes: [PAINT_OVERLAY_NODE_CAPACITY]Paint_Overlay_Node,
     overlay_node_count: u32,
@@ -133,38 +134,25 @@ Paint_Build :: struct {
     viewport: Clip_Rect,
     clips: Paint_Clip_Stack,
     overlays: Paint_Overlay_Stack,
-    gradient_stop_limit: int,
     failed: bool,
 }
 
-paint_color :: proc(build: ^Paint_Build, #by_ptr color: Color, bounds: Bounds) -> Paint_Color {
+paint_color :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> Paint_Color {
     switch value in color {
     case Solid_Color:
         return {solid = value}
     case Gradient:
         if value.kind == .None {return {}}
         assert(value.count >= 2 && value.count <= GRADIENT_STOP_MAX)
-        if int(value.count) > build.gradient_stop_limit {
-            if !build.failed {
-                log_warning("Paint: gradient exceeds the configured stop limit", "frame discarded",
-                    "increase Limits.gradient_stops before init")
-            }
-            build.failed = true
-            return {}
-        }
         frame := build.frame
-        if int(frame.gradient_count) == len(frame.gradients) {
+        if frame.gradient_count == PAINT_GRADIENT_CAPACITY {
             if !build.failed {
-                log_warning("Paint: too many gradient paints", "frame discarded",
-                    "increase Limits.gradient_paints before init")
+                log_warning("Paint: too many gradient paints", "frame discarded", "PAINT_GRADIENT_CAPACITY exceeded")
             }
             build.failed = true
             return {}
         }
-        start := int(frame.gradient_count) * build.gradient_stop_limit
-        stops := frame.gradient_stops[start:start + int(value.count)]
-        for &stop, i in stops { stop = value.stops[i] }
-        frame.gradients[frame.gradient_count] = {bounds = bounds, angle_degrees = value.angle_degrees, stops = stops}
+        frame.gradients[frame.gradient_count] = {value, bounds}
         frame.gradient_count += 1
         return {gradient = frame.gradient_count}
     }
@@ -312,8 +300,8 @@ ui_paint_command :: proc(box: CLAY.BoundingBox, radius: CLAY.CornerRadius,
 
 ui_paint_box_shadows :: proc(build: ^Paint_Build, style: ^Box_Style,
     box: CLAY.BoundingBox, radius: CLAY.CornerRadius, inset: bool) -> bool {
-    for shadow_index := len(style.shadows) - 1; shadow_index >= 0; shadow_index -= 1 {
-        shadow := style.shadows[shadow_index]
+    for shadow_index := style.shadows.count - 1; shadow_index >= 0; shadow_index -= 1 {
+        shadow := style.shadows.items[shadow_index]
         if shadow.inset != inset { continue }
         if !paint_append(build, ui_paint_command(box, radius,
             Paint_Shadow{
@@ -369,7 +357,8 @@ ui_paint_box :: proc(build: ^Paint_Build, ui: ^State, command: CLAY.RenderComman
     if !ui_paint_box_shadows(build, style, box, radius, true) {
         return false
     }
-    for ring in style.borders {
+    for border_index in 0 ..< style.borders.count {
+        ring := style.borders.items[border_index]
         width := resolve_edges(ring.width)
         if !paint_append(build, ui_paint_command(box, radius,
             Paint_Border{
@@ -389,13 +378,10 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
 	frame.command_count = 0
 	frame.gradient_count = 0
-	frame.gradients = ui.paint_gradients
-	frame.gradient_stops = ui.paint_gradient_stops
 	frame.overlay_node_count = 0
 	frame.clips = geometry
 	build := Paint_Build{
 		frame = frame, viewport = viewport, overlays = {value = PAINT_OVERLAY_NONE},
-		gradient_stop_limit = ui.limits.gradient_stops,
 	}
 	for i in 0 ..< ui.text_paint_count {
 		ui.text_paints[i].paint = {}
