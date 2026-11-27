@@ -36,6 +36,29 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 }
 
 @(test)
+widget_settings_are_context_local_partial_and_live :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	first, second: Context
+	if !testing.expect(t, init({headless = true, widgets = {control_height = 60}}, &first) == .None) {return}
+	defer deinit(&first)
+	if !testing.expect(t, init({headless = true}, &second) == .None) {return}
+	defer deinit(&second)
+	widgets_set({padding = 0, spacing = 0, corner_radius = 0, motion = INSTANT}, &first)
+	settings := widgets_get(&first)
+	testing.expect(t, settings.control_height == 60 && settings.padding == 0 && settings.spacing == 0)
+	testing.expect(t, settings.corner_radius == 0 && settings.motion == INSTANT)
+	testing.expect(t, widgets_get(&second) == WIDGETS_DEFAULT)
+	style := button_box_config({}, settings)
+	testing.expect(t, resolve_edges(style.padding) == Padding{} && resolve_edges(style.corner_radius) == Corner_Radius{})
+	testing.expect(t, clay_element(style).layout.sizing.height.constraints.sizeMinMax.min == 60)
+	explicit := button_box_config({height = 20, corner_radius = 3, padding = 2}, settings)
+	testing.expect(t, clay_element(explicit).layout.sizing.height.constraints.sizeMinMax.min == 20)
+	testing.expect(t, resolve_edges(explicit.padding) == padding_all(2))
+	testing.expect(t, clay_element({}).layout.padding == Padding{})
+}
+
+@(test)
 sliders_keep_endpoints_and_capture_the_last_release_position :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -524,7 +547,7 @@ button_background_stretches_and_icon_is_separate :: proc(t: ^testing.T) {
 	}
 
 	if !testing.expect(t, frame_begin(&ui)) {return}
-	button("Icon and label", config, ui = &ui)
+	button("Icon label", config, ui = &ui)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	commands := CLAY.EndLayout(0)
