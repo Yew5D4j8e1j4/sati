@@ -28,7 +28,6 @@ main :: proc() {
 	for running {
 		event: SDL.Event
 		for SDL.PollEvent(&event) {
-			if event.type == .KEY_UP && event.key.scancode == .ESCAPE {running = false}
 			sati.feed_event(&event)
 		}
 		if !running {break}

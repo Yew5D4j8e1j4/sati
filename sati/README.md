@@ -12,6 +12,24 @@ input, and layout; decoration uses the existing frame scratch allocator.
 
 ## Defaults and identity
 
+`widgets_set` patches context-local widget metrics, just like the theme:
+
+```odin
+sati.widgets_set({
+    spacing = 8, padding = 12, control_height = 36, row_height = 32,
+    corner_radius = 8, border_width = 1, focus_width = 2, icon_size = 18,
+    scrollbar_width = 14, motion = sati.SNAPPY,
+})
+```
+
+Omitted fields preserve their current settings. `widgets_get()` reads the
+effective settings; `Options.widgets` supplies initial overrides. Resolution is
+library defaults → context settings → individual config. Explicit zero padding,
+spacing, radius, and border width, or `INSTANT` motion, remain real overrides.
+Button width, tab width, list width, viewport height, slider length, thumb size,
+and widget font size are also configurable. Raw `box` and `text` do not inherit
+widget settings.
+
 Partial configs inherit widget defaults. Explicit transparency, zero radii,
 left alignment, and `INSTANT` motion remain real overrides. Default colors come
 from the current theme. Hover and keyboard focus feedback are instant; value
@@ -95,3 +113,62 @@ result := sati.vlist(100_000, &selected, row_label, id = "generated")
 The callback is synchronous and is called only for built rows. Strings need
 only remain valid until the frame ends. Ordinary lists consume a hit-test slot
 per row; use `vlist` for lists that could exceed the shared focus/hit capacity.
+
+For custom row content, provide `List_Config.draw_row` and optional `row_data`.
+`Tabs_Config.draw_item` and `Radio_Config.draw_item` work the same way. The
+callback receives `(index, data, ui)` and draws inside the widget-owned hit
+target. It does not need to register focus or process input.
+
+## Selection, progress, and disclosure
+
+```odin
+sati.radio_group(options[:], &selected_mode, id = "mode")
+sati.progress(download_fraction, id = "download")
+if sati.disclosure("Advanced", &expanded, id = "advanced") {
+    // Ordinary child widgets.
+}
+sati.accordion(section_labels[:], &open_section, draw_section, id = "sections")
+```
+
+Radio groups use one Tab stop and arrow/Home/End navigation. Progress is
+non-interactive and clamps to 0..1. Disclosure headers activate like buttons;
+accordions keep one section open (`-1` means none). Content callbacks compose
+ordinary widgets.
+
+## Popups, dropdowns, menus, and tooltips
+
+Keep a `Popup_State` per popup in application state. Open/selection state is
+explicit; placement, backdrop capture, Tab trapping, dismissal, and focus
+restoration are library behavior.
+
+```odin
+sati.dropdown(options[:], &selected, &choice_popup, id = "choice")
+command := sati.menu("Actions", commands[:], &actions_popup, id = "actions")
+// commands is []sati.Menu_Item; items can be disabled.
+
+sati.tooltip("Available from hover or keyboard focus.", "choice")
+```
+
+Dropdown arrows change the pending choice; Enter/Space or a row click commits
+it. Escape cancels. Menus skip disabled items. Outside presses dismiss without
+activating the control underneath. Tab stays within the open popup, and closing
+restores focus to its trigger if that trigger still exists. Popup placement
+flips above the anchor when needed and clamps to the window.
+
+For custom content, call `popup_open(&state, anchor_id)` and compose:
+
+```odin
+{
+    if sati.popup(&state) {
+        // Buttons and other ordinary widgets.
+    }
+}
+```
+
+The popup's layout scope closes at the caller's scope boundary; its open state
+persists. Use `popup_close` to dismiss it programmatically. Keep drawing the popup each frame while open. Anchors and
+popup bounds use the last completed layout. Tooltips are non-interactive
+floating surfaces and never take focus.
+
+Keyboard Tab navigation reveals controls in their enclosing scroll areas.
+Removing a focused or captured control cancels its stale interaction state.
