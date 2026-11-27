@@ -147,11 +147,30 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	}
 	if !options.headless {
 		if !gpu_init(&state.renderer, state.platform_window) {
-			return .Renderer_Init
+			if options.vulkan_driver == nil && options.vulkan_driver_filter == nil {
+				return .Renderer_Init
+			}
+			// A filter that matches no installed driver leaves the loader with
+			// nothing to use. Fall back to normal discovery instead of failing.
+			log_warning(
+				"Sati: GPU initialization failed with the requested Vulkan driver",
+				"retrying with the loader defaults",
+				"check Options.vulkan_driver and Options.vulkan_driver_filter",
+			)
+			clear_vulkan_driver(options.vulkan_driver, options.vulkan_driver_filter)
+			if !gpu_init(&state.renderer, state.platform_window) {
+				return .Renderer_Init
+			}
 		}
 	}
 	succeeded = true
 	return .None
+}
+
+@(private)
+clear_vulkan_driver :: proc(manifest, filter: cstring) {
+	if manifest != nil {_ = os.unset_env("VK_DRIVER_FILES")}
+	if filter != nil {_ = os.unset_env("VK_LOADER_DRIVERS_SELECT")}
 }
 
 @(private)

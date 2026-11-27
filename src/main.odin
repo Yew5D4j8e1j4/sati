@@ -14,7 +14,7 @@ main :: proc() {
 			   title = "Sati",
 			   width = WINDOW_WIDTH,
 			   height = WINDOW_HEIGHT,
-			   vulkan_driver = "/usr/share/vulkan/icd.d/radeon_icd.json",
+			   vulkan_driver_filter = "*radeon*",
 			   show_before_first_frame = true,
 		   },
 	   ) !=
