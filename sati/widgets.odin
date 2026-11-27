@@ -277,6 +277,9 @@ Slider_Config :: struct {
 
 @(private)
 slider_value :: proc(value, low, high, step: f32) -> f32 {
+	// Endpoints remain reachable when the step does not divide the range.
+	if value <= low {return low}
+	if value >= high {return high}
 	result := clamp(value, low, high)
 	if step > 0 {result = clamp(low + math.round((result - low) / step) * step, low, high)}
 	return result

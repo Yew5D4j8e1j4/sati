@@ -36,6 +36,72 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 }
 
 @(test)
+sliders_keep_endpoints_and_capture_the_last_release_position :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	value: f32
+	root := id("slider.pointer")
+	left, right: [2]f32
+	for step in 0 ..< 4 {
+		if step == 1 || step == 2 {
+			pos := step == 1 ? left : right
+			event: SDL.Event
+			event.button = {type = step == 1 ? SDL.EventType.MOUSE_BUTTON_DOWN : SDL.EventType.MOUSE_BUTTON_UP,
+				button = SDL.BUTTON_LEFT, clicks = 1, x = pos.x, y = pos.y}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		slider(&value, {step = 0.3}, root, &ui)
+		testing.expect(t, value == (step >= 2 ? 1 : 0))
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {
+			bounds, _ := bounds_get(root, &ui)
+			left = {bounds.x + 12, bounds.y + bounds.height / 2}
+			right = {bounds.x + bounds.width - 12, left.y}
+		}
+	}
+}
+
+@(test)
+lists_select_by_pointer_and_activate_by_keyboard :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [3]string{"Duplicate", "Duplicate", "Last"}
+	selected := 0
+	root := id("list.test")
+	row := id_child(root, "row", 1, &ui)
+	pos: [2]f32
+	for step in 0 ..< 4 {
+		if step == 1 {
+			kinds := [2]SDL.EventType{.MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP}
+			for kind in kinds {
+				event: SDL.Event
+				event.button = {type = kind, button = SDL.BUTTON_LEFT, clicks = 1, x = pos.x, y = pos.y}
+				feed_event(&event, &ui)
+			}
+		}
+		if step == 2 || step == 3 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = .RETURN}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		result := list(labels[:], &selected, {disabled = step == 3}, root, &ui)
+		testing.expect(t, selected == (step > 0 ? 1 : 0))
+		testing.expect(t, result.changed == (step == 1))
+		testing.expect(t, result.activated == (step == 2))
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {pos = test_element_center(get_state(&ui), row.id)}
+	}
+}
+
+@(test)
 scrollbar_drag_preserves_grab_and_disabled_toggles_reject_keys :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
