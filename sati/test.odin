@@ -36,6 +36,57 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 }
 
 @(test)
+focus_scopes_trap_tab_and_scrolling_reveals_focused_controls :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	for step in 0 ..< 3 {
+		if step > 0 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = .TAB}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		button("Outside", id = "outside", ui = &ui)
+		scope := focus_scope_begin("modal", &ui)
+		button("One", id = "inside.one", ui = &ui)
+		button("Two", id = "inside.two", ui = &ui)
+		focus_scope_end(scope, &ui)
+		testing.expect(t, keyboard_focused(step == 1 ? ID("inside.two") : ID("inside.one"), &ui))
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+tab_navigation_scrolls_clipped_controls_into_view :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	area := id("reveal")
+	for step in 0 ..< 6 {
+		if step > 0 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = .TAB}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scroll_area({width = 200, height = 80, bars = false}, area, &ui)
+			for index in 0 ..< 5 {
+				button("Row", {height = 32}, id_child(area, "row", u32(index), &ui), &ui)
+			}
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+	info := scroll_get(id_child(area, "viewport", ui = &ui), &ui)
+	testing.expect(t, info.offset.y > 0)
+}
+
+@(test)
 widget_settings_are_context_local_partial_and_live :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)

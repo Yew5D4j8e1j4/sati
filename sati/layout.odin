@@ -163,6 +163,7 @@ UI_Clip :: struct {
 }
 
 Layout :: struct {
+	viewport: [2]f32,
 	clay: ^CLAY.Context,
 	clay_memory: []u8,
 	layout_failed: bool,
@@ -181,6 +182,7 @@ Hit_Entry :: struct {
 	activation: Activation_Policy,
 	pointer_only: bool,
 	disabled: bool,
+	scope: Element_ID,
 }
 
 Hit_Scene :: struct {
@@ -297,4 +299,48 @@ scroll_set :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
 		max(data.contentDimensions.height - data.scrollContainerDimensions.height, 0),
 	}
 	data.scrollPosition^ = {-clamp(offset.x, 0, limit.x), -clamp(offset.y, 0, limit.y)}
+}
+
+viewport_get :: proc(ui: ^Context = nil) -> [2]f32 {
+	return get_state(ui).layout.viewport
+}
+
+@(private)
+focus_reveal :: proc(state: ^State) {
+	focus := &state.interaction.focus
+	if !focus.visible {return}
+	index := focus_index_of(&state.interaction, focus.id)
+	if index < 0 {return}
+	data := CLAY.GetElementData({id = focus.id.id})
+	if !data.found {return}
+	bounds := data.boundingBox
+	clip := focus.candidates[index].clip_index
+	for clip != 0 {
+		entry := state.layout.ui_clips[clip]
+		scroll := CLAY.GetScrollContainerData({id = entry.id})
+		parent := CLAY.GetElementData({id = entry.id})
+		if scroll.found && scroll.scrollPosition != nil && parent.found {
+			move: [2]f32
+			if entry.axes.horizontal {
+				if bounds.x < parent.boundingBox.x {move.x = parent.boundingBox.x - bounds.x}
+				if bounds.x + bounds.width > parent.boundingBox.x + parent.boundingBox.width {
+					move.x = parent.boundingBox.x + parent.boundingBox.width - bounds.x - bounds.width
+				}
+			}
+			if entry.axes.vertical {
+				if bounds.y < parent.boundingBox.y {move.y = parent.boundingBox.y - bounds.y}
+				if bounds.y + bounds.height > parent.boundingBox.y + parent.boundingBox.height {
+					move.y = parent.boundingBox.y + parent.boundingBox.height - bounds.y - bounds.height
+				}
+			}
+			before := scroll.scrollPosition^
+			scroll.scrollPosition^ = {
+				clamp(before.x + move.x, min(scroll.scrollContainerDimensions.width - scroll.contentDimensions.width, 0), 0),
+				clamp(before.y + move.y, min(scroll.scrollContainerDimensions.height - scroll.contentDimensions.height, 0), 0),
+			}
+			bounds.x += scroll.scrollPosition.x - before.x
+			bounds.y += scroll.scrollPosition.y - before.y
+		}
+		clip = entry.parent_index
+	}
 }

@@ -55,6 +55,7 @@ Interaction :: struct {
 	focus: Focus,
 	pointer_gesture: Pointer_Gesture,
 	warnings: bit_set[Input_Warning],
+	scope_current, scope_active: Element_ID,
 }
 
 @(private)
@@ -207,7 +208,7 @@ input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 }
 
 // Navigation keys are routed to the focused element, including native repeats.
-Key :: enum { Left, Right, Up, Down, Home, End, Page_Up, Page_Down }
+Key :: enum { Left, Right, Up, Down, Home, End, Page_Up, Page_Down, Escape }
 
 @(private)
 key_scancode :: proc(key: Key) -> SDL.Scancode {
@@ -220,6 +221,7 @@ key_scancode :: proc(key: Key) -> SDL.Scancode {
 	case .End: return .END
 	case .Page_Up: return .PAGEUP
 	case .Page_Down: return .PAGEDOWN
+	case .Escape: return .ESCAPE
 	}
 	unreachable()
 }
@@ -263,6 +265,39 @@ focus_set :: proc(id: ID, visible := true, ui: ^Context = nil) {
 
 pointer_position :: proc(ui: ^Context = nil) -> [2]f32 {
 	return get_state(ui).interaction.input.pointer.position
+}
+
+Focus_Scope :: struct {
+	previous, id: Element_ID,
+}
+
+// Modal focus groups are generic: popup widgets only compose this API.
+focus_scope_begin :: proc(id: ID, ui: ^Context = nil) -> Focus_Scope {
+	state := get_state(ui)
+	element := resolve_element_id(state, id)
+	scope := Focus_Scope{previous = state.interaction.scope_current, id = {element.id}}
+	state.interaction.scope_current = scope.id
+	state.interaction.scope_active = scope.id
+	return scope
+}
+
+focus_scope_end :: proc(scope: Focus_Scope, ui: ^Context = nil) {
+	state := get_state(ui)
+	focus := &state.interaction.focus
+	index := focus_index_of(&state.interaction, focus.id)
+	if index < 0 || focus.candidates[index].scope != scope.id {
+		for candidate in focus.candidates[:focus.candidate_count] {
+			if candidate.scope == scope.id && !candidate.disabled && !candidate.pointer_only {
+				focus_set(CLAY.ElementId{id = candidate.id.id}, ui = ui)
+				break
+			}
+		}
+	}
+	state.interaction.scope_current = scope.previous
+}
+
+focus_get :: proc(ui: ^Context = nil) -> ID {
+	return CLAY.ElementId{id = get_state(ui).interaction.focus.id.id}
 }
 
 Activation_Trigger :: enum u8 {
@@ -383,7 +418,8 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 		focus_full_warn(ui)
 		return
 	}
-	entry := Hit_Entry{id = id, clip_index = clip_index, pointer_only = pointer_only, disabled = disabled}
+	entry := Hit_Entry{id = id, clip_index = clip_index, pointer_only = pointer_only,
+		disabled = disabled, scope = ui.scope_current}
 	if policy, ok := activation.?; ok {entry.activation = policy}
 	ui.focus.candidates[ui.focus.candidate_count] = entry
 	ui.focus.candidate_count += 1
@@ -416,7 +452,8 @@ focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
 	for _ in 0 ..< candidate_count {
 		index = (index + step + candidate_count) % candidate_count
 		candidate := &ui.focus.candidates[index]
-		if candidate.pointer_only || candidate.disabled {continue}
+		if candidate.pointer_only || candidate.disabled ||
+		   (ui.scope_active.id != 0 && candidate.scope != ui.scope_active) {continue}
 		if candidate.id != previous {ui.focus.release_owners = {}}
 		ui.focus.id = candidate.id
 		ui.focus.visible = true

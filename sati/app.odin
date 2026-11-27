@@ -378,6 +378,7 @@ init_layout :: proc(state: ^State, options: Options) -> Error {
 	}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(nil)
+	state.layout.viewport = {size.width, size.height}
 	defer CLAY.SetCurrentContext(previous)
 	memory, error := mem.alloc_bytes(
 		int(CLAY.MinMemorySize()),
@@ -458,6 +459,7 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 			return false
 		}
 		CLAY.SetLayoutDimensions({f32(window_width_units), f32(window_height_units)})
+		state.layout.viewport = {f32(window_width_units), f32(window_height_units)}
 		pixel_density := SDL.GetWindowPixelDensity(state.platform_window)
 		if pixel_density <= 0 {
 			pixel_density = 1
@@ -469,7 +471,11 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 	}
 	running := true
 	ui_resolve_pointer_targets(state)
+	previous_focus := state.interaction.focus.id
 	input_route(&state.interaction, &running)
+	if state.interaction.focus.id != previous_focus {focus_reveal(state)}
+	state.interaction.scope_current = {}
+	state.interaction.scope_active = {}
 	if !running {
 		state.interaction.input.event_count = 0
 		return false
