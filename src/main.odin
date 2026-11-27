@@ -9,7 +9,16 @@ FONT_COLOR :: sati.Solid_Color{255, 255, 255, 255}
 FONT_PATH :: "assets/NotoSans-Regular.ttf"
 
 main :: proc() {
-	if sati.init({title = "Sati", width = WINDOW_WIDTH, height = WINDOW_HEIGHT}) != .None {return}
+	if sati.init(
+		   {
+			   title = "Sati",
+			   width = WINDOW_WIDTH,
+			   height = WINDOW_HEIGHT,
+			   vulkan_driver = "/usr/share/vulkan/icd.d/radeon_icd.json",
+			   show_before_first_frame = true,
+		   },
+	   ) !=
+	   .None {return}
 	defer sati.deinit()
 
 	_, font_error := sati.load_font({path = FONT_PATH})
