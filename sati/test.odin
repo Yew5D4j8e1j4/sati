@@ -36,6 +36,124 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 }
 
 @(test)
+scrollbar_drag_preserves_grab_and_disabled_toggles_reject_keys :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	offset: f32 = 200
+	checked: bool
+	position: [2]f32
+	bar_id := id("drag.bar")
+	for step in 0 ..< 7 {
+		event: SDL.Event
+		switch step {
+		case 0:
+		case 1, 2, 6:
+			event.key = {type = .KEY_DOWN, scancode = step == 6 ? SDL.Scancode.END : SDL.Scancode.RETURN}
+			feed_event(&event, &ui)
+		case 3:
+			event.button = {type = .MOUSE_BUTTON_DOWN, button = SDL.BUTTON_LEFT, clicks = 1,
+				x = position.x, y = position.y}
+			feed_event(&event, &ui)
+		case 4:
+			event.motion = {type = .MOUSE_MOTION, x = position.x + 40, y = position.y}
+			feed_event(&event, &ui)
+		case 5:
+			event.button = {type = .MOUSE_BUTTON_UP, button = SDL.BUTTON_LEFT, clicks = 1,
+				x = position.x + 40, y = position.y}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			box({layout_direction = .TopToBottom}, ui = &ui)
+			scrollbar(&offset, 100, 500, {disabled = step == 6}, bar_id, &ui)
+			testing.expect(t, abs(offset - (step >= 4 ? 300 : 200)) < 0.01)
+			changed := toggle("Toggle", &checked, {disabled = step >= 2}, "toggle.test", &ui)
+			testing.expect(t, changed == (step == 1) && checked == (step >= 1))
+			if step == 0 {focus_set("toggle.test", ui = &ui)}
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {
+			bounds, found := bounds_get(bar_id, &ui)
+			testing.expect(t, found)
+			position = {bounds.x + 100, bounds.y + bounds.height / 2}
+		}
+	}
+}
+
+@(test)
+virtual_lists_build_only_visible_rows_and_follow_keyboard_selection :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	selected, calls := 0, 0
+	label :: proc(index: int, data: rawptr) -> string {
+		(cast(^int)data)^ += 1
+		return "Row"
+	}
+	root := id("virtual.test")
+	for step in 0 ..< 5 {
+		if step == 2 || step == 3 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = step == 2 ? SDL.Scancode.END : SDL.Scancode.HOME}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		calls = 0
+		count := step == 4 ? 0 : 100_000
+		result := vlist(count, &selected, label, &calls, {width = 260, height = 160}, root, &ui)
+		testing.expect(t, calls == result.last - result.first && calls <= 10)
+		testing.expect(t, selected == (step == 2 ? 99_999 : step == 4 ? -1 : 0))
+		if step == 2 {testing.expect(t, result.first > 99_980 && result.last == 100_000)}
+		if step == 3 {testing.expect(t, result.first == 0)}
+		if step == 0 {focus_set(root, ui = &ui)}
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+scrollbars_clamp_and_scroll_areas_own_their_geometry :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	area := id("scroll.test")
+	viewport := id_child(area, "viewport", ui = &ui)
+	offset: f32 = 900
+	for step in 0 ..< 3 {
+		if step == 1 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = .END}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			box({layout_direction = .TopToBottom}, ui = &ui)
+			scrollbar(&offset, 100, 500, id = "bar", ui = &ui)
+			testing.expect(t, offset == 400)
+			if step == 0 {focus_set("bar", ui = &ui)}
+			{
+				scroll_area({width = 220, height = 100, bars = false}, area, &ui)
+				for _ in 0 ..< 10 {
+					{box({width = 100, height = 30}, ui = &ui)}
+				}
+			}
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		info := scroll_get(viewport, &ui)
+		testing.expect(t, info.found && info.content.y >= 300 && info.viewport.y == 100)
+		scroll_set({0, 10000}, viewport, &ui)
+		info = scroll_get(viewport, &ui)
+		testing.expect(t, abs(info.offset.y - (info.content.y - info.viewport.y)) < 0.01)
+	}
+}
+
+@(test)
 tabs_use_one_keyboard_stop_and_scope_their_children :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
