@@ -6,7 +6,7 @@ import "core:math"
 // Context-wide widget metrics. Raw box/text primitives never consult these.
 Widget_Settings :: struct {
 	spacing, padding: u16,
-	control_height, button_width, row_height, tab_width: f32,
+	control_height, button_width, row_height, tab_width, content_width: f32,
 	corner_radius, border_width, focus_width, icon_size: f32,
 	scrollbar_width, thumb_size, slider_length, viewport_height: f32,
 	font_size: u16,
@@ -15,7 +15,7 @@ Widget_Settings :: struct {
 
 WIDGETS_DEFAULT :: Widget_Settings{
 	spacing = 8, padding = 8, control_height = 44, button_width = 160,
-	row_height = 32, tab_width = 104, corner_radius = 8,
+	row_height = 32, tab_width = 104, content_width = 260, corner_radius = 8,
 	border_width = 1, focus_width = 2, icon_size = 18,
 	scrollbar_width = 14, thumb_size = 16, slider_length = 200,
 	viewport_height = 240, font_size = 18, motion = SNAPPY,
@@ -23,7 +23,7 @@ WIDGETS_DEFAULT :: Widget_Settings{
 
 Widgets_Config :: struct {
 	spacing, padding: Maybe(u16),
-	control_height, button_width, row_height, tab_width: Maybe(f32),
+	control_height, button_width, row_height, tab_width, content_width: Maybe(f32),
 	corner_radius, border_width, focus_width, icon_size: Maybe(f32),
 	scrollbar_width, thumb_size, slider_length, viewport_height: Maybe(f32),
 	font_size: Maybe(u16),
@@ -39,6 +39,7 @@ widgets_set :: proc(config: Widgets_Config, ui: ^Context = nil) {
 	settings.button_width = config.button_width.? or_else settings.button_width
 	settings.row_height = config.row_height.? or_else settings.row_height
 	settings.tab_width = config.tab_width.? or_else settings.tab_width
+	settings.content_width = config.content_width.? or_else settings.content_width
 	settings.corner_radius = config.corner_radius.? or_else settings.corner_radius
 	settings.border_width = config.border_width.? or_else settings.border_width
 	settings.focus_width = config.focus_width.? or_else settings.focus_width
@@ -50,7 +51,7 @@ widgets_set :: proc(config: Widgets_Config, ui: ^Context = nil) {
 	settings.font_size = config.font_size.? or_else settings.font_size
 	settings.motion = config.motion.? or_else settings.motion
 	assert(settings.control_height > 0 && settings.button_width >= 0 && settings.row_height > 0 &&
-		settings.tab_width > 0 && settings.corner_radius >= 0 && settings.border_width >= 0 &&
+		settings.tab_width > 0 && settings.content_width > 0 && settings.corner_radius >= 0 && settings.border_width >= 0 &&
 		settings.focus_width >= 0 && settings.icon_size >= 0 && settings.scrollbar_width > 0 &&
 		settings.thumb_size > 0 && settings.slider_length > 0 && settings.viewport_height > 0 &&
 		settings.font_size > 0)
@@ -276,6 +277,8 @@ Tabs_Config :: struct {
 	motion: Maybe(Motion),
 	label_style: Text_Config,
 	color_selected: Color,
+	draw_item: Widget_Draw_Proc,
+	item_data: rawptr,
 }
 
 // One Tab stop. Left/Right wrap; Home/End select the first/last tab.
@@ -317,7 +320,14 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 			if index == selected^ && keyboard_focused(root, ui) && !config.disabled {
 				button_config.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 			}
-			button(label, button_config, id_child(root, "tab", u32(index), ui), ui, config.label_style)
+			if config.draw_item != nil {
+				{
+					button(button_config, id_child(root, "tab", u32(index), ui), ui)
+					config.draw_item(index, config.item_data, ui)
+				}
+			} else {
+				button(label, button_config, id_child(root, "tab", u32(index), ui), ui, config.label_style)
+			}
 		}
 	}
 	if selected^ >= 0 {
@@ -487,7 +497,7 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	}
 	{
 		color := !disabled && pointer_held(root, ui) ? theme.color_accent : theme.color_border
-		handle := Box_Config{color = color, corner_radius = 7}
+		handle := Box_Config{color = color, corner_radius = settings.corner_radius}
 		handle.width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(thumb)
 		handle.height = vertical ? Sizing_Axis(thumb) : Sizing_Axis(grow())
 		box(handle, ui = ui)
@@ -561,6 +571,8 @@ List_Config :: struct {
 	disabled: bool,
 	label_style: Text_Config,
 	color_selected: Color,
+	draw_row: Widget_Draw_Proc,
+	row_data: rawptr,
 }
 
 List_Result :: struct {
@@ -614,7 +626,7 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 	selected^ = count == 0 ? -1 : clamp(selected^, 0, count - 1)
 	theme := theme_get(ui)
 	style := config.box
-	if style.width == nil {style.width = 260}
+	if style.width == nil {style.width = settings.content_width}
 	if style.height == nil {style.height = settings.viewport_height}
 	style.layout_direction = .TopToBottom
 	if style.color == nil {style.color = theme.color_background}
@@ -681,13 +693,396 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 			if index == selected^ && !disabled && keyboard_focused(root, ui) {
 				row.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 			}
-			button(label(index, data), row, row_id, ui, config.label_style)
+			if config.draw_row != nil {
+				{
+					button(row, row_id, ui)
+					config.draw_row(index, config.row_data, ui)
+				}
+			} else {
+				button(label(index, data), row, row_id, ui, config.label_style)
+			}
 		}
 		if result.last < count {
 			{box({width = grow(), height = f32(count - result.last) * row_height}, ui = ui)}
 		}
 	}
 	result.changed = selected^ != before
+	return result
+}
+
+// Content callbacks compose ordinary widgets; they never receive raw events.
+Widget_Draw_Proc :: #type proc(index: int, data: rawptr, ui: ^Context)
+
+Radio_Config :: struct {
+	using box: Box_Config,
+	disabled: bool,
+	label_style: Text_Config,
+	draw_item: Widget_Draw_Proc,
+	item_data: rawptr,
+}
+
+radio_group :: proc(labels: []string, selected: ^int, config: Radio_Config = {},
+	id: ID = {}, ui: ^Context = nil,
+) -> bool {
+	assert(selected != nil)
+	before := selected^
+	selected^ = len(labels) == 0 ? -1 : clamp(selected^, 0, len(labels) - 1)
+	settings, theme := widgets_get(ui), theme_get(ui)
+	style := config.box
+	if style.layout_direction == nil {style.layout_direction = .TopToBottom}
+	if style.child_gap == nil {style.child_gap = settings.spacing}
+	box(style, id, ui)
+	state := get_state(ui)
+	root := resolve_element_id(state, {})
+	disabled := config.disabled || len(labels) == 0
+	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
+	if !disabled {
+		if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {
+			selected^ = (selected^ + len(labels) - 1) % len(labels)
+		}
+		if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {selected^ = (selected^ + 1) % len(labels)}
+		if key_pressed(.Home, root, ui) {selected^ = 0}
+		if key_pressed(.End, root, ui) {selected^ = len(labels) - 1}
+	}
+	for label, index in labels {
+		child := id_child(root, "radio", u32(index), ui)
+		if !disabled && activated(child, ui) {
+			selected^ = index
+			focus_set(root, visible = false, ui = ui)
+		}
+		{
+			button({
+				width = fit(), height = settings.control_height, pointer_only = true, disabled = disabled,
+				child_alignment = {x = .Left, y = .Center}, color = Solid_Color{},
+			}, child, ui)
+			ring := Border{width = settings.border_width, color = theme.color_border}
+			if index == selected^ {ring.color = theme.color_accent}
+			if index == selected^ && keyboard_focused(root, ui) {ring.width = settings.focus_width}
+			{
+				box({width = settings.icon_size, height = settings.icon_size, corner_radius = settings.icon_size / 2,
+					child_alignment = {x = .Center, y = .Center}, border = ring}, ui = ui)
+				if index == selected^ {
+					{box({width = settings.icon_size / 2, height = settings.icon_size / 2,
+						corner_radius = settings.icon_size / 4, color = theme.color_accent}, ui = ui)}
+				}
+			}
+			if config.draw_item != nil {config.draw_item(index, config.item_data, ui)} else {
+				widget_text(label, config.label_style, ui)
+			}
+		}
+	}
+	return before != selected^
+}
+
+Progress_Config :: struct {
+	using box: Box_Config,
+	color_fill: Color,
+	motion: Maybe(Motion),
+}
+
+progress :: proc(value: f32, config: Progress_Config = {}, id: ID = {}, ui: ^Context = nil) {
+	settings, theme := widgets_get(ui), theme_get(ui)
+	style := config.box
+	if style.width == nil {style.width = settings.slider_length}
+	if style.height == nil {style.height = settings.scrollbar_width}
+	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
+	if style.color == nil {style.color = theme.color_surface}
+	style.clip = {horizontal = true, vertical = true}
+	box(style, id, ui)
+	root := resolve_element_id(get_state(ui), {})
+	level := clamp(animate(clamp(value, 0, 1), config.motion.? or_else settings.motion, id = root, ui = ui), 0, 1)
+	if level > 0 {
+		color := config.color_fill != nil ? config.color_fill : Color(theme.color_accent)
+		{box({width = percent(level), height = grow(), color = color, corner_radius = style.corner_radius}, ui = ui)}
+	}
+}
+
+// A disclosure header works with ordinary lexical composition:
+// if disclosure("Advanced", &expanded) { ...content... }
+disclosure :: proc(label: string, expanded: ^bool, config: Button_Config = {},
+	id: ID = {}, ui: ^Context = nil,
+) -> bool {
+	assert(expanded != nil)
+	style := config
+	if style.width == nil {style.width = grow()}
+	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
+	{
+		button(style, id, ui)
+		widget_text(expanded^ ? "−" : "+", ui = ui)
+		widget_text(label, ui = ui)
+		if activated(ui = ui) {expanded^ = !expanded^}
+	}
+	return expanded^
+}
+
+// One open section; -1 means all closed.
+accordion :: proc(labels: []string, selected: ^int, draw: Widget_Draw_Proc, data: rawptr = nil,
+	config: Radio_Config = {}, id: ID = {}, ui: ^Context = nil,
+) -> bool {
+	assert(selected != nil && draw != nil)
+	before := selected^
+	selected^ = clamp(selected^, -1, len(labels) - 1)
+	style := config.box
+	style.layout_direction = .TopToBottom
+	if style.child_gap == nil {style.child_gap = widgets_get(ui).spacing}
+	box(style, id, ui)
+	root := resolve_element_id(get_state(ui), {})
+	for label, index in labels {
+		expanded := selected^ == index
+		open := disclosure(label, &expanded, {disabled = config.disabled},
+			id_child(root, "section", u32(index), ui), ui)
+		if expanded != (selected^ == index) {selected^ = expanded ? index : -1}
+		if open {draw(index, data, ui)}
+	}
+	return before != selected^
+}
+
+Popup_State :: struct {
+	open: bool,
+	highlighted: int,
+	anchor, root: CLAY.ElementId,
+	restore: Element_ID,
+	scope: Focus_Scope,
+	built: bool,
+}
+
+Popup_Config :: struct {
+	using box: Box_Config,
+	anchor: ID,
+}
+
+popup_open :: proc(popup: ^Popup_State, anchor: ID, ui: ^Context = nil) {
+	assert(popup != nil)
+	popup.anchor = resolve_element_id(get_state(ui), anchor)
+	assert(popup.anchor.id != 0)
+	popup.root = id_child(popup.anchor, "popup", ui = ui)
+	popup.restore = {popup.anchor.id}
+	popup.open = true
+}
+
+popup_close :: proc(popup: ^Popup_State, ui: ^Context = nil) {
+	assert(popup != nil)
+	popup.open = false
+	state := get_state(ui)
+	state.interaction.scope_active = popup.scope.previous
+	if popup.restore.id != 0 {focus_set(CLAY.ElementId{id = popup.restore.id}, ui = ui)}
+}
+
+// Place, capture, dismiss, and restore focus for a custom popup.
+// Call inside a lexical scope; only draw children when the result is true.
+@(deferred_in = popup_end)
+popup :: proc(state: ^Popup_State, config: Popup_Config = {}, ui: ^Context = nil) -> bool {
+	return popup_begin(state, config, ui)
+}
+
+@(private)
+popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context) -> bool {
+	assert(popup != nil)
+	popup.built = false
+	if !popup.open {return false}
+	if config.anchor != nil {popup.anchor = resolve_element_id(get_state(ui), config.anchor)}
+	if popup.anchor.id == 0 {popup_close(popup, ui); return false}
+	if popup.root.id == 0 {popup.root = id_child(popup.anchor, "popup", ui = ui)}
+	anchor, found := bounds_get(popup.anchor, ui)
+	if !found {popup_close(popup, ui); return false}
+	backdrop := id_child(popup.root, "backdrop", ui = ui)
+	focused := get_state(ui).interaction.focus.id
+	if key_pressed(.Escape, CLAY.ElementId{id = focused.id}, ui) || pointer_pressed(backdrop, ui = ui) {
+		popup_close(popup, ui)
+		return false
+	}
+	settings, theme := widgets_get(ui), theme_get(ui)
+	screen := viewport_get(ui)
+	old, old_found := bounds_get(popup.root, ui)
+	width := old_found ? old.width : max(anchor.width, settings.button_width)
+	height := old_found ? old.height : settings.viewport_height
+	#partial switch value in config.width {
+	case int: width = f32(value)
+	case f32: width = value
+	}
+	width = clamp(width, 1, screen.x)
+	#partial switch value in config.height {
+	case int: height = f32(value)
+	case f32: height = value
+	}
+	height = clamp(height, 1, screen.y)
+	x, y := clamp(anchor.x, 0, max(screen.x - width, 0)), anchor.y + anchor.height
+	if y + height > screen.y {y = max(anchor.y - height, 0)}
+	popup.scope = focus_scope_begin(popup.root, ui)
+	{
+		box({
+			width = screen.x, height = screen.y,
+			floating = {attachTo = .Root, zIndex = 100, clipTo = .None},
+		}, backdrop, ui)
+		pointer_target(ui = ui)
+	}
+	style := config.box
+	style.width = width
+	if style.height != nil {style.height = height}
+	style.clip = {horizontal = true, vertical = true}
+	if style.height == nil {style.height = fit(max = screen.y)}
+	if style.padding == nil {style.padding = int(settings.padding)}
+	if style.child_gap == nil {style.child_gap = settings.spacing}
+	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
+	if style.color == nil {style.color = theme.color_background}
+	if style.border == nil {style.border = Border{width = settings.border_width, color = theme.color_border}}
+	style.layout_direction = .TopToBottom
+	style.floating = {attachTo = .Root, offset = {x, y}, zIndex = 101, clipTo = .None}
+	box_open(style, popup.root, ui)
+	pointer_target(ui = ui)
+	popup.built = true
+	return true
+}
+
+@(private)
+popup_end :: proc(popup: ^Popup_State, _: Popup_Config, ui: ^Context) {
+	if !popup.built {return}
+	box_close(ui)
+	focus_scope_end(popup.scope, ui)
+	popup.built = false
+	if !popup.open {popup_close(popup, ui)}
+}
+
+Tooltip_Config :: struct {
+	using box: Box_Config,
+	delay: Maybe(f32), // Hover delay; keyboard focus is immediate.
+}
+
+tooltip :: proc(message: string, anchor: ID, config: Tooltip_Config = {}, ui: ^Context = nil) {
+	target := resolve_element_id(get_state(ui), anchor)
+	focused := keyboard_focused(target, ui)
+	if !focused && !pointer_hovered(target, ui) {return}
+	root := id_child(target, "tooltip", ui = ui)
+	if !focused && animate(f32(1), Motion{delay = config.delay.? or_else 0.4},
+		from = 0, id = root, ui = ui) < 1 {return}
+	bounds, found := bounds_get(target, ui)
+	if !found {return}
+	settings, theme := widgets_get(ui), theme_get(ui)
+	screen := viewport_get(ui)
+	old, old_found := bounds_get(root, ui)
+	width := old_found ? old.width : min(f32(len(message)) * f32(settings.font_size) * 0.6 + f32(settings.padding) * 2, screen.x)
+	height := old_found ? old.height : f32(settings.font_size) + f32(settings.padding) * 2
+	x := clamp(bounds.x, 0, max(screen.x - width, 0))
+	y := bounds.y + bounds.height + f32(settings.spacing)
+	if y + height > screen.y {y = max(bounds.y - height - f32(settings.spacing), 0)}
+	style := config.box
+	if style.padding == nil {style.padding = int(settings.padding)}
+	if style.color == nil {style.color = theme.color_surface}
+	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
+	style.width = fit(max = screen.x)
+	style.floating = {attachTo = .Root, offset = {x, y}, zIndex = 200, pointerCaptureMode = .Passthrough}
+	box(style, root, ui)
+	widget_text(message, {wrap_mode = .Words}, ui)
+}
+
+Dropdown_Config :: struct {
+	using button: Button_Config,
+	popup: Popup_Config,
+}
+
+dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
+	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil,
+) -> bool {
+	assert(selected != nil && popup != nil)
+	before := selected^
+	selected^ = len(labels) == 0 ? -1 : clamp(selected^, 0, len(labels) - 1)
+	style := config.button
+	style.disabled = style.disabled || len(labels) == 0
+	trigger := open_button(style, id, ui)
+	widget_text(selected^ >= 0 ? labels[selected^] : "No options", ui = ui)
+	widget_text("▾", ui = ui)
+	clicked := activated(trigger, ui)
+	box_close(ui)
+	if style.disabled && popup.open {popup_close(popup, ui)}
+	if clicked {
+		if popup.open {popup_close(popup, ui)} else {
+			popup_open(popup, trigger, ui)
+			popup.highlighted = selected^
+		}
+	}
+	panel := config.popup
+	if panel.height == nil {
+		panel.height = min(f32(len(labels)) * widgets_get(ui).row_height + f32(widgets_get(ui).padding) * 2,
+			widgets_get(ui).viewport_height)
+	}
+	if popup_begin(popup, panel, ui) {
+		defer popup_end(popup, panel, ui)
+		list_id := id_child(popup.root, "choices", ui = ui)
+		result := vlist(labels, &popup.highlighted, {width = grow(), height = grow()}, list_id, ui)
+		if result.activated || pointer_clicked(id_child(list_id, "row", u32(max(popup.highlighted, 0)), ui), ui = ui) {
+			selected^ = popup.highlighted
+			popup_close(popup, ui)
+		}
+	}
+	return selected^ != before
+}
+
+Menu_Item :: struct {
+	label: string,
+	disabled: bool,
+}
+
+// Returns the activated item index, or -1. Disabled commands are skipped.
+menu :: proc(title: string, items: []Menu_Item, popup: ^Popup_State,
+	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil,
+) -> int {
+	trigger := open_button(config.button, id, ui)
+	widget_text(title, ui = ui)
+	clicked := activated(trigger, ui)
+	box_close(ui)
+	if config.disabled && popup.open {popup_close(popup, ui)}
+	if clicked {
+		if popup.open {popup_close(popup, ui)} else {popup_open(popup, trigger, ui)}
+	}
+	panel := config.popup
+	settings := widgets_get(ui)
+	if panel.height == nil {
+		panel.height = min(max(f32(len(items)), 1) * settings.row_height + f32(settings.padding) * 2, settings.viewport_height)
+	}
+	if !popup_begin(popup, panel, ui) {return -1}
+	defer popup_end(popup, panel, ui)
+	root := id_child(popup.root, "commands", ui = ui)
+	box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0}, root, ui)
+	focusable(ui = ui)
+	popup.highlighted = clamp(popup.highlighted, 0, max(len(items) - 1, 0))
+	direction := 0
+	if key_pressed(.Down, root, ui) {direction = 1}
+	if key_pressed(.Up, root, ui) {direction = -1}
+	home, end := key_pressed(.Home, root, ui), key_pressed(.End, root, ui)
+	if len(items) > 0 {
+		if direction != 0 {
+			popup.highlighted = (popup.highlighted + len(items) + direction) % len(items)
+		}
+		if home {popup.highlighted = 0; direction = 1}
+		if end {popup.highlighted = len(items) - 1; direction = -1}
+		for _ in 0 ..< len(items) {
+			if !items[popup.highlighted].disabled {break}
+			popup.highlighted = (popup.highlighted + (direction < 0 ? len(items) - 1 : 1)) % len(items)
+		}
+	}
+	result := -1
+	scroll_id := id_child(root, "scroll", ui = ui)
+	viewport := id_child(scroll_id, "viewport", ui = ui)
+	info := scroll_get(viewport, ui)
+	if info.found && (direction != 0 || home || end) {
+		top := f32(popup.highlighted) * settings.row_height
+		if top < info.offset.y {info.offset.y = top}
+		if top + settings.row_height > info.offset.y + info.viewport.y {
+			info.offset.y = top + settings.row_height - info.viewport.y
+		}
+		scroll_set(info.offset, viewport, ui)
+	}
+	scroll_area({width = grow(), height = grow(), child_gap = 0, scrollbar_tab_stop = false}, scroll_id, ui)
+	for item, index in items {
+		row_id := id_child(root, "command", u32(index), ui)
+		if !item.disabled && (activated(row_id, ui) ||
+			(index == popup.highlighted && activated(root, ui))) {result = index}
+		row := Button_Config{width = grow(), height = settings.row_height, pointer_only = true, disabled = item.disabled,
+			child_alignment = {x = .Left}}
+		if index == popup.highlighted {row.border = Border{width = settings.focus_width, color = theme_get(ui).color_focus_border}}
+		button(item.label, row, row_id, ui)
+	}
+	if result >= 0 {popup_close(popup, ui)}
 	return result
 }
 

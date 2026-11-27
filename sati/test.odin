@@ -36,6 +36,102 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 }
 
 @(test)
+dropdown_commits_selection_and_escape_restores_trigger_focus :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [3]string{"One", "Two", "Three"}
+	selected := 0
+	state: Popup_State
+	for step in 0 ..< 6 {
+		if step > 0 {
+			event: SDL.Event
+			code := step == 2 ? SDL.Scancode.END : step == 5 ? SDL.Scancode.ESCAPE : SDL.Scancode.RETURN
+			event.key = {type = .KEY_DOWN, scancode = code}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		changed := dropdown(labels[:], &selected, &state, id = "dropdown.test", ui = &ui)
+		if step == 0 {focus_set("dropdown.test", ui = &ui)}
+		testing.expect(t, selected == (step >= 3 ? 2 : 0) && changed == (step == 3))
+		testing.expect(t, state.open == (step == 1 || step == 2 || step == 4))
+		if step == 3 || step == 5 {testing.expect(t, keyboard_focused("dropdown.test", &ui))}
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+menus_skip_disabled_commands_and_outside_clicks_do_not_leak :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	items := [3]Menu_Item{{label = "First"}, {label = "Disabled", disabled = true}, {label = "Last"}}
+	state: Popup_State
+	position: [2]f32
+	for step in 0 ..< 9 {
+		if step > 0 && step < 6 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = step == 2 ? SDL.Scancode.DOWN : SDL.Scancode.RETURN}
+			feed_event(&event, &ui)
+		}
+		if step == 7 || step == 8 {
+			event: SDL.Event
+			event.button = {type = step == 7 ? SDL.EventType.MOUSE_BUTTON_DOWN : SDL.EventType.MOUSE_BUTTON_UP,
+				button = SDL.BUTTON_LEFT, clicks = 1, x = position.x, y = position.y}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			box({layout_direction = .LeftToRight}, ui = &ui)
+			result := menu("Menu", items[:], &state, id = "menu.test", ui = &ui)
+			if step == 0 {focus_set("menu.test", ui = &ui)}
+			// Step 3 selects Last; step 5 commits Last again.
+			testing.expect(t, result == (step == 3 || step == 5 ? 2 : -1))
+			testing.expect(t, !button("Outside", id = "outside.target", ui = &ui))
+			if step >= 7 {testing.expect(t, !state.open)}
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 5 {popup_open(&state, "menu.test", &ui)}
+		if step == 0 {position = test_element_center(get_state(&ui), id("outside.target").id)}
+	}
+}
+
+@(test)
+radio_progress_and_accordion_are_library_compositions :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [2]string{"One", "Two"}
+	selected, expanded, drawn := 0, -1, 0
+	draw :: proc(index: int, data: rawptr, ui: ^Context) {
+		(cast(^int)data)^ += 1
+		label("Section", ui = ui)
+	}
+	for step in 0 ..< 3 {
+		if step == 1 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = .DOWN}
+			feed_event(&event, &ui)
+			expanded = 1
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		radio_group(labels[:], &selected, id = "radio.test", ui = &ui)
+		if step == 0 {focus_set("radio.test", ui = &ui)}
+		testing.expect(t, selected == (step > 0 ? 1 : 0))
+		progress(0.5, id = "progress.test", ui = &ui)
+		accordion(labels[:], &expanded, draw, &drawn, id = "accordion.test", ui = &ui)
+		testing.expect(t, drawn == step)
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
 focus_scopes_trap_tab_and_scrolling_reveals_focused_controls :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -2043,12 +2139,13 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, frame_end(&ui))
 	testing.expect(t, scene.entry_count == 0 && scene.clip_count == 1)
 
-	// Keyboard focus is queryable and is cleared by pointer focus.
+	// Removing the focused control clears focus and any pending activation.
 	nested := id("nested")
-	testing.expect(t, state.interaction.focus.visible)
-	testing.expect(t, keyboard_focused(nested, &ui))
+	testing.expect(t, !state.interaction.focus.visible)
+	testing.expect(t, !keyboard_focused(nested, &ui))
 	if !testing.expect(t, frame_begin(&ui)) { return }
 	{ button(id = nested, ui = &ui) }
+	focus_set(nested, ui = &ui)
 	if !testing.expect(t, frame_end(&ui)) { return }
 
 	center := test_element_center(state, nested.id)

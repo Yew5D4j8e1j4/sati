@@ -227,6 +227,16 @@ ui_hits_resolve :: proc(ui: ^State) {
 		scene.entries[scene.entry_count] = candidate
 		scene.entry_count += 1
 	}
+	if focus.id.id != 0 && focus_index_of(&ui.interaction, focus.id) < 0 {
+		focus.id = {}
+		focus.visible = false
+		focus.release_owners = {}
+	}
+	if ui.interaction.pointer_gesture.owner.id != 0 &&
+	   focus_index_of(&ui.interaction, ui.interaction.pointer_gesture.owner) < 0 {
+		ui.interaction.pointer_gesture.owner = {}
+		ui.interaction.pointer_gesture.cancelled = true
+	}
 }
 
 scroll_offset :: proc(id: ID = {}, ui: ^Context = nil) -> CLAY.Vector2 {

@@ -195,6 +195,7 @@ input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	if focus.id.id == 0 {return}
 	index := focus_index_of(ui, focus.id)
 	if index < 0 || focus.candidates[index].pointer_only || focus.candidates[index].disabled {return}
+	if ui.scope_active.id != 0 && focus.candidates[index].scope != ui.scope_active {return}
 	event.target = focus.id
 	focus.visible = true
 	key := activation_key(event.scancode)
@@ -285,7 +286,8 @@ focus_scope_end :: proc(scope: Focus_Scope, ui: ^Context = nil) {
 	state := get_state(ui)
 	focus := &state.interaction.focus
 	index := focus_index_of(&state.interaction, focus.id)
-	if index < 0 || focus.candidates[index].scope != scope.id {
+	if state.interaction.scope_active == scope.id &&
+	   (index < 0 || focus.candidates[index].scope != scope.id) {
 		for candidate in focus.candidates[:focus.candidate_count] {
 			if candidate.scope == scope.id && !candidate.disabled && !candidate.pointer_only {
 				focus_set(CLAY.ElementId{id = candidate.id.id}, ui = ui)
