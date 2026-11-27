@@ -361,29 +361,8 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 	build := Paint_Build{
 		frame = frame, viewport = viewport, overlays = {value = PAINT_OVERLAY_NONE},
 	}
-	// Clay emits one command per wrapped line. Resolve the complete text domain first.
 	for i in 0 ..< ui.text_paint_count {
-		ui.text_paints[i].has_bounds = false
-	}
-	for i in 0 ..< int(commands.length) {
-		command := CLAY.RenderCommandArray_Get(commands, i32(i))
-		if command.commandType != .Text {continue}
-		if style := ui_text_paint(ui, command.userData); style != nil {
-			if !style.has_bounds {
-				style.bounds = command.boundingBox
-				style.has_bounds = true
-			} else {
-				old := style.bounds
-				box := command.boundingBox
-				left, top := min(old.x, box.x), min(old.y, box.y)
-				style.bounds = {left, top, max(old.x + old.width, box.x + box.width) - left,
-					max(old.y + old.height, box.y + box.height) - top}
-			}
-		}
-	}
-	for i in 0 ..< ui.text_paint_count {
-		style := &ui.text_paints[i]
-		if style.has_bounds {style.paint = paint_color(&build, style.color, style.bounds)}
+		ui.text_paints[i].paint = {}
 	}
 	for command_index in 0 ..< int(commands.length) {
 		command := CLAY.RenderCommandArray_Get(commands, i32(command_index))^
@@ -409,7 +388,17 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 				f32(data.letterSpacing), value, mem.arena_allocator(&ui.scratch))
 			if !shaped { frame.command_count = 0; return false }
 			color := Paint_Color{solid = data.textColor}
-			if style := ui_text_paint(ui, command.userData); style != nil {color = style.paint}
+			if index := clay_paint_marker_index(data.textColor, ui.text_paint_count); index >= 0 {
+				style := &ui.text_paints[index]
+				if style.paint.gradient == 0 {
+					// Each wrapped line shares the layout element's bounds, even
+					// when Clay culled the rest of the block.
+					element := CLAY.GetElementData({id = style.id})
+					if !element.found {frame.command_count = 0; return false}
+					style.paint = paint_color(&build, style.color, element.boundingBox)
+				}
+				color = style.paint
+			}
 			ok = paint_append(&build, ui_paint_command(command.boundingBox, {},
 				Paint_Text{run = run, color = color}))
 		case .Image:

@@ -54,34 +54,51 @@ wrapped_text_shares_one_gradient :: proc(t: ^testing.T) {
 	if !testing.expect(t, error == .None) {return}
 	state := get_state(&ui)
 	gradient := gradient_linear({255, 0, 0, 255}, {0, 0, 255, 255}, 90)
-	if !testing.expect(t, frame_begin(&ui)) {return}
-	marker: int
-	{
-		box({width = 100, height = 200}, ui = &ui)
-		text("One gradient across several wrapped lines.", {
-			color = gradient, font_size = 18, wrap_mode = .Words, user_data = &marker,
-		}, &ui)
-	}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	commands := CLAY.EndLayout(0)
-	state.in_frame = false
-	ui_hits_resolve(state)
 	frame := new(Paint_Frame)
 	defer mem.free(frame)
-	if !testing.expect(t, ui_paint_build(state, &commands, frame, {0, 0, 300, 300},
-		state.layout.hit_scene.clips[:state.layout.hit_scene.clip_count])) {return}
-	testing.expect(t, state.text_paints[0].user_data == &marker)
-	testing.expect(t, frame.gradient_count == 1)
-	text_count := 0
-	for command in frame.commands[:frame.command_count] {
-		if data, ok := command.data.(Paint_Text); ok {
-			text_count += 1
-			testing.expect(t, data.color.gradient == 1)
+	marker: int
+	bounds: Bounds
+	visible_lines: int
+	viewport_heights := [2]f32{300, 12}
+	for viewport_height in viewport_heights {
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		CLAY.SetLayoutDimensions({300, viewport_height})
+		{
+			box({width = 100, height = 200}, ui = &ui)
+			{box({floating = {attachTo = .Parent}}, ui = &ui)}
+			text("One gradient across several wrapped lines.", {
+				color = gradient, font_size = 18, wrap_mode = .Words, user_data = &marker,
+			}, &ui)
+		}
+		commands := CLAY.EndLayout(0)
+		state.in_frame = false
+		ui_hits_resolve(state)
+		for i in 0 ..< commands.length {
+			command := CLAY.RenderCommandArray_Get(&commands, i)
+			if command.commandType == .Text {testing.expect(t, command.userData == &marker)}
+		}
+		if !testing.expect(t, ui_paint_build(state, &commands, frame, {0, 0, 300, viewport_height},
+			state.layout.hit_scene.clips[:state.layout.hit_scene.clip_count])) {return}
+		if !testing.expect(t, frame.gradient_count == 1) {return}
+		text_count := 0
+		for command in frame.commands[:frame.command_count] {
+			if data, ok := command.data.(Paint_Text); ok {
+				text_count += 1
+				testing.expect(t, data.color.gradient == 1)
+			}
+		}
+		if viewport_height == 300 {
+			visible_lines = text_count
+			bounds = frame.gradients[0].bounds
+			testing.expect(t, visible_lines > 1 && bounds.height > 18)
+		} else {
+			testing.expect(t, text_count > 0 && text_count < visible_lines)
+			testing.expect(t, frame.gradients[0].bounds == bounds)
 		}
 	}
-	testing.expect(t, text_count > 1 && frame.gradients[0].bounds.height > 18)
 }
 
 @(test)
@@ -92,7 +109,13 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 	ui: Context
 	if !testing.expect(t, init({width = 64, height = 64}, &ui) == .None) {return}
 	defer deinit(&ui)
-	renderer := &get_state(&ui).renderer
+	state := get_state(&ui)
+	renderer := &state.renderer
+	font, font_error := load_font({path = "assets/NotoSans-Regular.ttf"}, &ui)
+	if !testing.expect(t, font_error == .None) {return}
+	run, shaped := font_shape(&state.fonts, u16(font), 12, 1, 0, "H", context.allocator)
+	if !testing.expect(t, shaped) {return}
+	defer delete(run.glyphs)
 	frame := new(Paint_Frame)
 	defer mem.free(frame)
 	frame.clips = make([]Clip_Geometry, 1)
@@ -102,6 +125,8 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 	testing.expect(t, paint_append(&build, {bounds = {0, 0, 64, 16}, data = Paint_Rect{fill = color}}))
 	testing.expect(t, paint_append(&build, {bounds = {0, 16, 64, 16},
 		data = Paint_Border{color = color, width = {2, 2, 2, 2}}}))
+	testing.expect(t, paint_append(&build, {bounds = {43, 18, 12, 12},
+		data = Paint_Text{color = color, run = run}}))
 	testing.expect(t, paint_append(&build, {bounds = {0, 32, 64, 16},
 		data = Paint_Shadow{color = color}}))
 	tint := gradient_linear({255, 0, 0, 0}, {0, 0, 255, 255}, 0)
@@ -121,8 +146,8 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 	defer SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, download)
 	renderer.gpu.batch_count = 0
 	gpu_begin_batch(renderer, 0)
-	count := gpu_collect_instances(renderer, frame, {0, 0, 64, 64}, 1, &get_state(&ui).fonts)
-	testing.expect(t, count == 4 && renderer.gpu.batch_count == 1)
+	count := gpu_collect_instances(renderer, frame, {0, 0, 64, 64}, 1, &state.fonts)
+	testing.expect(t, count == 5 && renderer.gpu.batch_count == 1)
 	command := SDL.AcquireGPUCommandBuffer(renderer.gpu.device)
 	gpu_render_target(renderer, command, target, 64, 64, count, {0, 0, 0, 0})
 	copy_pass := SDL.BeginGPUCopyPass(command)
@@ -160,6 +185,19 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 		}
 		testing.expect(t, pixels[position + 3] == 128)
 	}
+	glyph_pixels := 0
+	for y in 18 ..< 30 {
+		for x in 42 ..< 57 {
+			position := (y * 64 + x) * 4
+			alpha := f64(pixels[position + 3]) / 255
+			if alpha == 0 {continue}
+			glyph_pixels += 1
+			fraction := (f64(x) + 0.5) / 64
+			testing.expect(t, abs(f64(pixels[position]) - encode((1 - fraction) * alpha) * 255) < 2)
+			testing.expect(t, abs(f64(pixels[position + 2]) - encode(fraction * alpha) * 255) < 2)
+		}
+	}
+	testing.expect(t, glyph_pixels > 0)
 	testing.expect(t, pixels[(24 * 64 + 32) * 4 + 3] == 0) // Border interior.
 }
 

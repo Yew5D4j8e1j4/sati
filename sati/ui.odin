@@ -209,7 +209,7 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 			state.overlay_paint_count += 1
 			style^ = {id = CLAY.GetOpenElementId(), color = gradient}
 			// Outside normal RGB range; Clay passes it through without interpreting RGB.
-			element.overlayColor = {f32(state.overlay_paint_count), -1, -1, 255}
+			element.overlayColor = clay_paint_marker(state.overlay_paint_count)
 		}
 	}
 
@@ -299,15 +299,16 @@ text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	clay := clay_text_config(config)
-	if _, gradient := config.color.(Gradient); gradient {
+	if gradient, ok := config.color.(Gradient); ok && gradient.kind != .None {
 		if state.text_paints == nil {
 			state.text_paints = make([]Text_Paint_Style, TEXT_PAINT_CAPACITY, mem.arena_allocator(&state.scratch))
 		}
 		assert(state.text_paint_count < len(state.text_paints), "Sati: gradient text capacity exceeded")
 		style := &state.text_paints[state.text_paint_count]
 		state.text_paint_count += 1
-		style^ = {magic = TEXT_PAINT_MAGIC, color = config.color, user_data = config.user_data}
-		clay.userData = style
+		clay.textColor = clay_paint_marker(state.text_paint_count)
+		style^ = {color = gradient, id = CLAY.TextWithId(value, clay).id}
+		return
 	}
 	CLAY.Text(value, clay)
 }
@@ -497,9 +498,9 @@ Overlay_Paint_Style :: struct {
 // Decode the marker without touching the caller's Clay userData.
 @(private)
 ui_overlay_paint :: proc(state: ^State, tint: Solid_Color, element_id: u32) -> ^Gradient {
-	if tint.g != -1 || tint.b != -1 || tint.a != 255 ||
-	   !(tint.r >= 1 && tint.r <= f32(state.overlay_paint_count)) {return nil}
-	style := &state.overlay_paints[int(tint.r) - 1]
+	index := clay_paint_marker_index(tint, state.overlay_paint_count)
+	if index < 0 {return nil}
+	style := &state.overlay_paints[index]
 	return style.id == element_id ? &style.color : nil
 }
 
@@ -507,28 +508,23 @@ ui_overlay_paint :: proc(state: ^State, tint: Solid_Color, element_id: u32) -> ^
 TEXT_PAINT_CAPACITY :: #config(SATI_TEXT_PAINT_CAPACITY, 512)
 
 @(private)
-TEXT_PAINT_MAGIC :: 0x5450_4149
-
-@(private)
 Text_Paint_Style :: struct {
-	magic: u32,
-	color: Color,
-	user_data: rawptr,
-	bounds: Bounds,
-	has_bounds: bool,
+	id: u32,
+	color: Gradient,
 	paint: Paint_Color,
 }
 
-// Only pointers inside this frame's typed table are interpreted as our metadata.
+// Clay copies text and overlay colors into commands. Use an out-of-range
+// marker to carry a typed table index without replacing application userData.
 @(private)
-ui_text_paint :: proc(state: ^State, data: rawptr) -> ^Text_Paint_Style {
-	if data == nil || state.text_paint_count == 0 {return nil}
-	start := uintptr(raw_data(state.text_paints))
-	address := uintptr(data)
-	if address < start {return nil}
-	offset := address - start
-	if offset >= uintptr(state.text_paint_count * size_of(Text_Paint_Style)) ||
-	   offset % size_of(Text_Paint_Style) != 0 {return nil}
-	style := &state.text_paints[int(offset / size_of(Text_Paint_Style))]
-	return style.magic == TEXT_PAINT_MAGIC ? style : nil
+clay_paint_marker :: proc(index: int) -> Solid_Color {
+	return {f32(index), -1, -1, 255}
+}
+
+@(private)
+clay_paint_marker_index :: proc(color: Solid_Color, count: int) -> int {
+	if color.g != -1 || color.b != -1 || color.a != 255 ||
+	   !(color.r >= 1 && color.r <= f32(count)) {return -1}
+	index := int(color.r)
+	return color.r == f32(index) ? index - 1 : -1
 }
