@@ -1,3 +1,0 @@
-# Commit c7e7424. Input/UI/app definitions with zero or one textual reference overall.
-1 pointer_pressed proc sati/input.odin:335
-   refs: sati/input.odin:335

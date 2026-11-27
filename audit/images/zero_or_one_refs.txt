@@ -1,3 +1,0 @@
-# Commit c7e7424. Images definitions with zero or one textual reference overall.
-1 destroy_image proc sati/images.odin:108
-   refs: sati/images.odin:108
