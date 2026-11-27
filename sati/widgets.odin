@@ -9,6 +9,7 @@ Button_Config :: struct {
 	color_focused: Color,
 	motion:        Motion,
 	activate_on:   Activation_Trigger,
+	click_count:   u8, // Mouse clicks per activation; 0 defaults to 1. Keyboard is unchanged.
 }
 
 button_config_default: Button_Config = {
@@ -74,6 +75,7 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	}
 
 	configure_box(state, style)
-	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, config.activate_on)
+	activation := Activation_Policy{trigger = config.activate_on, click_count = config.click_count}
+	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, activation)
 	return element
 }

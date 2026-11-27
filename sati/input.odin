@@ -195,7 +195,7 @@ input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	index := focus_index_of(ui, focus.id)
 	if index < 0 {return}
 	focus.visible = true
-	trigger := focus.candidates[index].activate_on
+	trigger := focus.candidates[index].activation.trigger
 	if trigger == .Release || (trigger == .Default && key == .Space) {
 		focus.release_owners[key] = focus.id
 	} else {
@@ -207,6 +207,12 @@ Activation_Trigger :: enum u8 {
 	Default, // Enter on press; mouse and Space on release
 	Press,
 	Release,
+}
+
+@(private)
+Activation_Policy :: struct {
+	trigger: Activation_Trigger,
+	click_count: u8,
 }
 
 @(private)
@@ -288,12 +294,12 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 }
 
 @(private)
-focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32, activate_on: Maybe(Activation_Trigger) = nil) {
+focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32, activation: Maybe(Activation_Policy) = nil) {
 	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
 
 	if i := focus_index_of(ui, id); i >= 0 {
 		ui.focus.candidates[i].clip_index = clip_index
-		if trigger, ok := activate_on.?; ok {ui.focus.candidates[i].activate_on = trigger}
+		if policy, ok := activation.?; ok {ui.focus.candidates[i].activation = policy}
 		return
 	}
 	if int(ui.focus.candidate_count) == FOCUSABLE_COUNT_MAX {
@@ -301,7 +307,7 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32, activa
 		return
 	}
 	entry := Hit_Entry{id = id, clip_index = clip_index}
-	if trigger, ok := activate_on.?; ok {entry.activate_on = trigger}
+	if policy, ok := activation.?; ok {entry.activation = policy}
 	ui.focus.candidates[ui.focus.candidate_count] = entry
 	ui.focus.candidate_count += 1
 }
@@ -393,6 +399,7 @@ Pointer_Gesture :: struct {
 	click_counts:  [INPUT_EVENT_COUNT_MAX]u8,
 	press_counts:  [INPUT_EVENT_COUNT_MAX]u8,
 	last_clicked:  Element_ID,
+	last_click_count: u8,
 }
 
 ui_resolve_pointer_targets :: proc(ui: ^State) {
@@ -492,23 +499,31 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	ui.focus.release_owners = {}
 	ui.focus.visible = false
 
-	ui.pointer_gesture.owner = candidate
-	trigger: Activation_Trigger
+	gesture := &ui.pointer_gesture
+	gesture.owner = candidate
+	gesture.activate_on_release = false
+	gesture.click_count = 1
 	if candidate.id != 0 {
-		if index := focus_index_of(ui, candidate); index >= 0 {
-			trigger = ui.focus.candidates[index].activate_on
+		// SDL supplies the time/distance grouping. Only completed clicks on
+		// this same element can advance its count.
+		if gesture.last_clicked == candidate {
+			gesture.click_count = u8(clamp(u16(event.click_count), 1, u16(gesture.last_click_count) + 1))
 		}
-		if trigger == .Press {record_activation(&ui.focus, candidate)}
+		policy: Activation_Policy
+		if index := focus_index_of(ui, candidate); index >= 0 {
+			policy = ui.focus.candidates[index].activation
+		}
+		if gesture.click_count % max(policy.click_count, 1) == 0 {
+			if policy.trigger == .Press {
+				record_activation(&ui.focus, candidate)
+			} else {
+				gesture.activate_on_release = true
+			}
+		}
 	}
-	ui.pointer_gesture.activate_on_release = trigger != .Press
 	ui.pointer_gesture.origin = event.position
 	ui.pointer_gesture.last_position = event.position
 	ui.pointer_gesture.cancelled = false
-	ui.pointer_gesture.click_count = event.click_count
-	if ui.pointer_gesture.last_clicked.id != candidate.id {
-	   ui.pointer_gesture.click_count = 1
-	}
-	ui.pointer_gesture.click_count = max(ui.pointer_gesture.click_count, 1)
 	assert(ui.pointer_gesture.pressed_count < INPUT_EVENT_COUNT_MAX)
 	ui.pointer_gesture.pressed[ui.pointer_gesture.pressed_count] = candidate
 	ui.pointer_gesture.press_counts[ui.pointer_gesture.pressed_count] = ui.pointer_gesture.click_count
@@ -537,6 +552,7 @@ input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
 			ui.pointer_gesture.click_counts[ui.pointer_gesture.clicked_count] = ui.pointer_gesture.click_count
 			ui.pointer_gesture.clicked_count += 1
 			ui.pointer_gesture.last_clicked = ui.pointer_gesture.owner
+			ui.pointer_gesture.last_click_count = ui.pointer_gesture.click_count
 			if ui.pointer_gesture.activate_on_release {record_activation(&ui.focus, ui.pointer_gesture.owner)}
 		}
 	}

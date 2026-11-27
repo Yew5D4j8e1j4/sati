@@ -1,6 +1,7 @@
 package sati
 // all tests go in here
 import CLAY "../clay"
+import "core:fmt"
 import "core:mem"
 import "core:math"
 import "core:sync"
@@ -151,6 +152,76 @@ buttons_can_override_activation_on_press_or_release :: proc(t: ^testing.T) {
 		if step == 0 {
 			a = test_element_center(state, press_id.id)
 			b = test_element_center(state, release_id.id)
+		}
+	}
+}
+
+@(test)
+buttons_can_require_a_double_click :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	release_id, press_id := id("double-release"), id("double-press")
+	release := button_config_default
+	release.click_count = 2
+	press := release
+	press.activate_on = .Press
+	a, b: [2]f32
+	mouse :: proc(ui: ^Context, pos: [2]f32, clicks: u8, down: bool) {
+		event: SDL.Event
+		event.button = {
+			type = down ? .MOUSE_BUTTON_DOWN : .MOUSE_BUTTON_UP,
+			button = SDL.BUTTON_LEFT, clicks = clicks, x = pos.x, y = pos.y,
+		}
+		feed_event(&event, ui)
+	}
+	click := proc(ui: ^Context, pos: [2]f32, clicks: u8) {
+		mouse(ui, pos, clicks, true)
+		mouse(ui, pos, clicks, false)
+	}
+	for step in 0 ..< 14 {
+		switch step {
+		case 0:
+		case 1: click(&ui, a, 1)
+		case 2: mouse(&ui, a, 2, true)
+		case 3: mouse(&ui, a, 2, false)
+		case 4: click(&ui, a, 3) // A third click doesn't fire again.
+		case 5: click(&ui, a, 4) // The next pair does.
+		case 6: click(&ui, b, 5) // Switching elements starts a new pair.
+		case 7: mouse(&ui, b, 6, true)
+		case 8: mouse(&ui, b, 6, false)
+		case 9:
+			key: SDL.Event
+			key.key = {type = .KEY_DOWN, scancode = .RETURN}
+			feed_event(&key, &ui)
+		case 10: click(&ui, a, 1)
+		case 11:
+			mouse(&ui, a, 2, true)
+			mouse(&ui, a + [2]f32{20, 0}, 2, false) // Release beyond click slop.
+		case 12: click(&ui, a, 3)
+		case 13: click(&ui, a, 4)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			box({layout_direction = .TopToBottom}, ui = &ui)
+			fired := button("Double-click on release", release, release_id, &ui)
+			testing.expect(t, fired == (step == 3 || step == 5 || step == 13),
+				fmt.tprintf("release activation at step %d", step))
+			{
+				button(press, press_id, &ui)
+				testing.expect(t, activated(ui = &ui) == (step == 7 || step == 9),
+					fmt.tprintf("press activation at step %d", step))
+			}
+		}
+		testing.expect(t, pointer_clicked(release_id, click_count = 2, ui = &ui) ==
+			(step == 3 || step == 4 || step == 5 || step == 13))
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {
+			a = test_element_center(state, release_id.id)
+			b = test_element_center(state, press_id.id)
 		}
 	}
 }

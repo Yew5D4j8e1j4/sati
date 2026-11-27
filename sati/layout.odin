@@ -172,7 +172,7 @@ Layout :: struct {
 Hit_Entry :: struct {
 	id: Element_ID,
 	clip_index: u32,
-	activate_on: Activation_Trigger,
+	activation: Activation_Policy,
 }
 
 Hit_Scene :: struct {
