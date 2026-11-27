@@ -37,7 +37,7 @@ button_with_label :: proc(
 	element := open_button(config, id, ui)
 	defer box_close(ui)
 	text(label, label_style, ui)
-	return pointer_clicked(element, ui = ui)
+	return activated(element, ui)
 }
 
 @(private, deferred_out = box_close)
@@ -63,6 +63,7 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	if pointer_hovered(element, ui) {target = config.color_hovered}
 	if pointer_held(element, ui) {target = config.color_pressed}
 	if keyboard_focused(element, ui) {target = config.color_focused}
+	if state.interaction.focus.space_owner.id == element.id {target = config.color_pressed}
 
 	style := config.box
 	if config.motion == INSTANT {

@@ -35,6 +35,64 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 }
 
 @(test)
+focused_buttons_activate_with_enter_and_space :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	first, second := id("first-button"), id("second-button")
+	key := proc(ui: ^Context, kind: SDL.EventType, scancode: SDL.Scancode, repeat := false, modifiers := SDL.KMOD_NONE) {
+		event: SDL.Event
+		event.key = {type = kind, scancode = scancode, repeat = repeat, mod = modifiers}
+		feed_event(&event, ui)
+	}
+	for step in 0 ..< 11 {
+		switch step {
+		case 0: key(&ui, .KEY_DOWN, .RETURN) // Nothing is focused yet.
+		case 1:
+			key(&ui, .KEY_DOWN, .TAB)
+			key(&ui, .KEY_DOWN, .RETURN)
+			key(&ui, .KEY_DOWN, .RETURN, repeat = true)
+		case 2:
+			key(&ui, .KEY_DOWN, .SPACE)
+			key(&ui, .KEY_DOWN, .SPACE, repeat = true)
+		case 3: key(&ui, .KEY_UP, .SPACE)
+		case 4:
+			key(&ui, .KEY_DOWN, .SPACE)
+			key(&ui, .KEY_DOWN, .TAB)
+			key(&ui, .KEY_UP, .SPACE)
+		case 5: key(&ui, .KEY_DOWN, .KP_ENTER)
+		case 6: key(&ui, .KEY_DOWN, .SPACE)
+		case 7:
+			event: SDL.Event
+			event.window = {type = .WINDOW_FOCUS_LOST}
+			feed_event(&event, &ui)
+			key(&ui, .KEY_UP, .SPACE)
+		case 8: key(&ui, .KEY_DOWN, .RETURN, modifiers = SDL.KMOD_CTRL)
+		case 9: key(&ui, .KEY_DOWN, .SPACE)
+		case 10: key(&ui, .KEY_UP, .SPACE)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			box({layout_direction = .TopToBottom}, ui = &ui)
+			testing.expect(t, button("First", id = first, ui = &ui) == (step == 1 || step == 3))
+			if step != 9 {
+				button(id = second, ui = &ui)
+				testing.expect(t, activated(ui = &ui) == (step == 5))
+			}
+		}
+		testing.expect(t, !pointer_clicked(first, ui = &ui) && !pointer_clicked(second, ui = &ui))
+		focus := &state.interaction.focus
+		activate_count: u32 = (step == 1 || step == 3 || step == 5) ? 1 : 0
+		testing.expect(t, focus.activation_count == activate_count)
+		testing.expect(t, focus.space_owner.id == (step == 2 ? first.id : (step == 6 || step == 9) ? second.id : 0))
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
 async_images_upload_after_first_frame :: proc(t: ^testing.T) {
 	when !#config(SATI_GPU_TESTS, false) {return}
 	sync.mutex_lock(&test_clay_mutex)
@@ -1244,7 +1302,7 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, !pointer_clicked(nested, ui = &ui))
 	if !testing.expect(t, frame_end(&ui)) { return }
 
-	// Key releases are not routed, so they must not consume queue slots.
+	// Unhandled key releases must not consume queue slots.
 	for _ in 0 ..< INPUT_EVENT_COUNT_MAX {
 		event: SDL.Event
 		event.key = {
