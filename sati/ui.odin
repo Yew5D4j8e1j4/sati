@@ -36,7 +36,7 @@ Text_Config :: struct {
 	font_size:      u16,
 	letter_spacing: u16,
 	line_height:    u16,
-	wrap_mode:      Text_Wrap_Mode,
+	wrap_mode:      Text_Wrap_Mode, // .None keeps a single line; hard breaks become spaces
 	alignment:      Text_Alignment,
 	user_data:      rawptr,
 }

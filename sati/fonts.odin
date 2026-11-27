@@ -106,11 +106,36 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 			CreateText = font_engine_create, DestroyText = font_engine_destroy,
 		}
 	}
-	text := SDL_TTF.CreateText(&fonts.engine, entry.font, raw_data(value), c.size_t(len(value)))
+	line := value
+	flattened: []u8
+	defer if flattened != nil {delete(flattened, allocator)}
+	for i in 0 ..< len(value) {
+		ch := value[i]
+		if ch != '\r' && ch != '\n' {continue}
+		// Clay only leaves line breaks in a draw run for no-wrap text. SDL_ttf
+		// would split the run again, so display each hard break as one space.
+		error: mem.Allocator_Error
+		flattened, error = make([]u8, len(value), allocator)
+		if error != nil {return {}, false}
+		copy(flattened, value[:i])
+		at := i
+		for j := i; j < len(value); j += 1 {
+			c := value[j]
+			if c == '\r' || c == '\n' {
+				if c == '\r' && j + 1 < len(value) && value[j + 1] == '\n' {j += 1}
+				c = ' '
+			}
+			flattened[at] = c
+			at += 1
+		}
+		line = string(flattened[:at])
+		break
+	}
+	text := SDL_TTF.CreateText(&fonts.engine, entry.font, raw_data(line), c.size_t(len(line)))
 	if text == nil { return {}, false }
 	defer SDL_TTF.DestroyText(text)
-	if spacing != 0 && len(value) > 0 {
-		last := value[len(value) - 1]
+	if spacing != 0 && len(line) > 0 {
+		last := line[len(line) - 1]
 		// SDL_ttf otherwise combines an entire trailing whitespace run into
 		// one cluster, even though those spaces still contribute to its width.
 		if (last == ' ' || last == '\t') && !SDL_TTF.SetTextWrapWhitespaceVisible(text, true) {

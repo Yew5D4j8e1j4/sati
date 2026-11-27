@@ -194,6 +194,68 @@ clay_text_wrap_and_alignment_use_shaped_widths :: proc(t: ^testing.T) {
 }
 
 @(test)
+clay_no_wrap_keeps_hard_breaks_on_one_line :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {300, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	font, error := load_font({path = "assets/NotoSans-Regular.ttf"}, &ui)
+	if !testing.expect(t, error == .None) {return}
+	state := get_state(&ui)
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	value :: "A\r\nB\nC"
+	no_wrap, explicit_breaks: int
+	{
+		box({width = 300, height = 200, layout_direction = .TopToBottom}, ui = &ui)
+		{
+			box({width = 25}, ui = &ui)
+			text(value, {font = font, letter_spacing = 7, wrap_mode = .Newlines, user_data = &explicit_breaks}, &ui)
+		}
+		{
+			box({width = 25}, ui = &ui)
+			text(value, {font = font, letter_spacing = 7, wrap_mode = .None, user_data = &no_wrap}, &ui)
+		}
+	}
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	commands := CLAY.EndLayout(0)
+	state.in_frame = false
+	ui_hits_resolve(state)
+	frame := new(Paint_Frame)
+	defer mem.free(frame)
+	scene := &state.layout.hit_scene
+	if !testing.expect(t, ui_paint_build(state, &commands, frame, {0, 0, 300, 300},
+		scene.clips[:scene.clip_count])) {return}
+	expected, shaped := font_shape(&state.fonts, u16(font), 18, 1, 7, "A B C", context.allocator)
+	defer delete(expected.glyphs)
+	if !testing.expect(t, shaped && frame.command_count == 4) {return}
+	last := &frame.commands[3]
+	line, is_text := last.data.(Paint_Text)
+	if !testing.expect(t, is_text && last.bounds.width == expected.width &&
+		len(line.run.glyphs) == len(expected.glyphs)) {return}
+	for glyph, i in line.run.glyphs {
+		testing.expect(t, glyph.bounds == expected.glyphs[i].bounds)
+	}
+	plain_count, multiline_count := 0, 0
+	for i in 0 ..< commands.length {
+		cmd := CLAY.RenderCommandArray_Get(&commands, i)
+		if cmd.commandType != .Text {continue}
+		data := cmd.renderData.text.stringContents
+		contents := string(data.chars[:int(data.length)])
+		if cmd.userData == &no_wrap {
+			plain_count += 1
+			testing.expect(t, contents == value)
+		} else if cmd.userData == &explicit_breaks {
+			multiline_count += 1
+			testing.expect(t, len(contents) == 1)
+		}
+	}
+	testing.expect(t, plain_count == 1 && multiline_count == 3)
+}
+
+@(test)
 shared_gradient_domains_and_premultiplication :: proc(t: ^testing.T) {
 	gradient := gradient_linear({255, 0, 0, 0}, {0, 0, 255, 255}, 0)
 	prepared := gpu_gradient({gradient, {10, 20, 100, 50}}, 2)

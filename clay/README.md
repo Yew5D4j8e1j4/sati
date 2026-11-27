@@ -6,6 +6,8 @@ with [`text-measurement.patch`](text-measurement.patch) applied. Sati's measurem
 callback measures a shaped run, including letter spacing. The patch makes Clay
 use those widths for natural size, wrapping and alignment rather than adding
 independently shaped word widths.
+It also preserves a single render command for `CLAY_TEXT_WRAP_NONE`, leaving
+the backend to display explicit line breaks inline.
 
 To regenerate the libraries, check out that upstream commit and run
 `sh clay/rebuild.sh /path/to/upstream/clay.h` with Clang, `llvm-ar` and `patch`.
