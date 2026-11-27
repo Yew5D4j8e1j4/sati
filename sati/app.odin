@@ -31,6 +31,7 @@ State :: struct {
 	last_frame_ticks_ns: u64,
 	interaction:         Interaction,
 	anims:               Anim_Table,
+	color_anims:         Anim_Color_Table,
 	renderer:            Renderer,
 	images:              Images,
 	text_paints:         []Text_Paint_Style,

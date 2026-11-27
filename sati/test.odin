@@ -174,7 +174,6 @@ color_union_reaches_box_and_button_paint :: proc(t: ^testing.T) {
 	fill := gradient_linear({255, 0, 0, 255}, {0, 0, 255, 255}, 90)
 	config := button_config_default
 	config.color = fill
-	config.motion = INSTANT
 	if !testing.expect(t, frame_begin(&ui)) {return}
 	{
 		box({width = 200, height = 200, layout_direction = .TopToBottom}, ui = &ui)
@@ -278,10 +277,46 @@ gradient_stops_reject_nested_gradients :: proc(t: ^testing.T) {
 }
 
 @(test)
-animation_rejects_gradient_color :: proc(t: ^testing.T) {
-	testing.expect_assert(t, "Sati: animate does not support gradient colors")
-	target: Color = gradient_linear({0, 0, 0, 255}, {255, 255, 255, 255}, 90)
-	_ = animate(target)
+animation_morphs_and_retargets_gradients :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+
+	start := gradient_linear({255, 0, 0, 0}, {0, 255, 0, 255}, 350)
+	goal := gradient_linear_stops(10,
+		{color = {0, 0, 255, 255}, offset = 0},
+		{color = {0, 255, 0, 255}, offset = 0.5},
+		{color = {255, 255, 255, 255}, offset = 1},
+	)
+	solid := Solid_Color{0, 0, 0, 255}
+	motion := tween(0.5, .Linear)
+	mid: Color
+	for i in 0 ..< 5 {
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		get_state(&ui).anims.dt = i == 2 ? 0 : 0.25
+		target: Color = goal
+		if i >= 2 {target = solid}
+		value := animate(target, motion, id = "color-morph", from = Color(start), ui = &ui)
+		switch i {
+		case 1:
+			mid = value
+			gradient, ok := value.(Gradient)
+			testing.expect(t, ok && gradient.angle_degrees == 360)
+			testing.expect(t, gradient.stops[1].offset == 0.75)
+			stop := gradient.stops[0].color
+			testing.expect(t, stop.r == 0 && stop.g == 0 && abs(stop.b - 255) < 0.001 && stop.a == 127.5)
+		case 2:
+			testing.expect(t, value == mid)
+		case 3:
+			gradient, ok := value.(Gradient)
+			testing.expect(t, ok && gradient.stops[0].color.a == 191.25)
+		case 4:
+			testing.expect(t, value == Color(solid) && !animating(&ui))
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
 }
 
 @(test)

@@ -59,16 +59,35 @@ Anim_Key :: struct {
 }
 
 @(private)
-Anim_Slot :: struct {
+Anim_Slot_Of :: struct($N: int) {
 	key:      Anim_Key,
 	touched:  u64, // frame index of last use; 0 = never used
-	value:    [4]f32,
-	velocity: [4]f32,
-	from:     [4]f32, // tween start
-	goal:     [4]f32,
+	value:    [N]f32,
+	velocity: [N]f32,
+	from:     [N]f32, // tween start
+	goal:     [N]f32,
 	motion:   Motion,
 	elapsed:  f64, // seconds since retarget, including delay
 	running:  bool,
+}
+
+@(private)
+Anim_Slot :: Anim_Slot_Of(4)
+
+@(private)
+ANIM_COLOR_COMPONENTS :: GRADIENT_STOP_MAX * 5 + 1
+
+@(private)
+Anim_Color_Slot :: struct {
+	using track: Anim_Slot_Of(ANIM_COLOR_COMPONENTS),
+	target: Color,
+	gradient: bool, // packed as a gradient until a solid target settles
+}
+
+@(private)
+Anim_Color_Table :: struct {
+	slots: [ANIM_CAPACITY]Anim_Color_Slot,
+	overflowed: bool,
 }
 
 @(private)
@@ -90,28 +109,29 @@ anim_begin_frame :: proc(table: ^Anim_Table, dt: f64) {
 // A slot untouched for more than one frame is dead: its element left the tree.
 // When it comes back it is fresh again, so enter animations replay.
 @(private)
-anim_slot_live :: proc(table: ^Anim_Table, slot: ^Anim_Slot) -> bool {
-	return slot.touched != 0 && table.frame - slot.touched <= 1
+anim_slot_live :: proc(table: ^Anim_Table, touched: u64) -> bool {
+	return touched != 0 && table.frame - touched <= 1
 }
 
 @(private)
-anim_slot_acquire :: proc(table: ^Anim_Table, key: Anim_Key) -> (slot: ^Anim_Slot, fresh: bool) {
+anim_slot_acquire :: proc(table: ^Anim_Table, slots: []$T, overflowed: ^bool, key: Anim_Key) -> (^T, bool) {
 	site := hash.fnv32a(transmute([]u8)key.site.file_path)
 	site = (site ~ u32(key.site.line)) * 0x0100_0193
 	site = (site ~ u32(key.site.column)) * 0x0100_0193
 	bucket := (key.id ~ site) * 0x0100_0193
-	start := ((bucket ~ key.salt) * 0x0100_0193) % ANIM_CAPACITY
-	free: ^Anim_Slot
+	capacity := u32(len(slots))
+	start := ((bucket ~ key.salt) * 0x0100_0193) % capacity
+	free: ^T
 	for step in 0 ..< ANIM_PROBE_MAX {
-		candidate := &table.slots[(start + u32(step)) % ANIM_CAPACITY]
-		live := anim_slot_live(table, candidate)
+		candidate := &slots[(start + u32(step)) % capacity]
+		live := anim_slot_live(table, candidate.touched)
 		if live && candidate.key == key {return candidate, false}
 		if !live && free == nil {free = candidate}
 		if candidate.touched == 0 {break}
 	}
 	if free == nil {
-		if !table.overflowed {
-			table.overflowed = true
+		if !overflowed^ {
+			overflowed^ = true
 			log_warning(
 				"Sati: animation table is crowded",
 				"every slot in a probe window is live; a new animation was skipped",
@@ -120,9 +140,8 @@ anim_slot_acquire :: proc(table: ^Anim_Table, key: Anim_Key) -> (slot: ^Anim_Slo
 		}
 		return nil, false
 	}
-	free^ = {
-		key = key,
-	}
+	free^ = {}
+	free.key = key
 	return free, true
 }
 
@@ -189,28 +208,28 @@ spring_advance :: proc(d, v: ^f32, omega, zeta, dt: f64) {
 }
 
 @(private)
-anim_finish :: proc(slot: ^Anim_Slot) {
+anim_finish :: proc(slot: ^Anim_Slot_Of($N)) {
 	slot.value = slot.goal
 	slot.velocity = {}
 	slot.running = false
 }
 
 @(private)
-anim_retarget :: proc(slot: ^Anim_Slot, goal: [4]f32, motion: Motion) {
+anim_retarget :: proc(slot: ^Anim_Slot_Of($N), goal: [N]f32, motion: Motion) {
 	slot.from = slot.value
 	slot.goal = goal
 	slot.motion = motion
 	slot.elapsed = 0
 	slot.running = true
 	if motion.ease != .None {slot.velocity = {}}
-	if (slot.value == goal && slot.velocity == [4]f32{}) ||
+	if (slot.value == goal && slot.velocity == [N]f32{}) ||
 	   (motion.duration <= 0 && motion.delay <= 0) {
 		anim_finish(slot)
 	}
 }
 
 @(private)
-anim_step :: proc(slot: ^Anim_Slot, dt: f64) {
+anim_step :: proc(slot: ^Anim_Slot_Of($N), dt: f64, count := 0) {
 	if !slot.running || dt <= 0 {return}
 	motion := slot.motion
 	delay := f64(max(motion.delay, 0))
@@ -224,7 +243,7 @@ anim_step :: proc(slot: ^Anim_Slot, dt: f64) {
 	elapsed := slot.elapsed - delay
 	moving_dt := elapsed - before
 	if moving_dt <= 0 {return}
-	n := slot.key.count
+	n := count > 0 ? count : slot.key.count
 	if motion.ease != .None {
 		if elapsed >= f64(motion.duration) {
 			anim_finish(slot)
@@ -265,7 +284,7 @@ anim_update :: proc(
 	motion: Motion,
 	initial: [4]f32,
 ) -> [4]f32 {
-	slot, fresh := anim_slot_acquire(table, key)
+	slot, fresh := anim_slot_acquire(table, table.slots[:], &table.overflowed, key)
 	if slot == nil {return goal}
 	if fresh {
 		slot.value = initial
@@ -353,7 +372,8 @@ animate_solid_color :: proc(
 	return anim_sample(id, target, motion, from, salt, ui, loc)
 }
 
-// Solid colors share the vector animation engine. Gradient interpolation is not supported yet.
+// Gradients morph in premultiplied linear light. Stops are paired by order,
+// repeating the last stop as needed; a solid is a constant ramp.
 animate_color :: proc(
 	target: Color,
 	motion: Motion = SMOOTH,
@@ -363,12 +383,13 @@ animate_color :: proc(
 	ui: ^Context = nil,
 	loc := #caller_location,
 ) -> Color {
-	goal := solid_color(target, "Sati: animate does not support gradient colors")
-	start: Maybe(Solid_Color)
-	if value, ok := from.?; ok {
-		start = solid_color(value, "Sati: animate does not support gradient colors")
-	}
-	return anim_sample(id, goal, motion, start, salt, ui, loc)
+	state := get_state(ui)
+	assert(state.in_frame)
+	element := resolve_element_id(state, id)
+	start := target
+	if value, ok := from.?; ok {start = value}
+	return anim_color_update(&state.anims, &state.color_anims, {id = element.id, site = loc, salt = salt},
+		target, motion, start)
 }
 
 // False targets 0, true targets 1. Overshooting motion can go outside that range.
