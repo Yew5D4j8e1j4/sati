@@ -485,7 +485,7 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	defer box_close(ui)
 	bounds, found := bounds_get(root, ui)
 	length := vertical ? bounds.height : bounds.width
-	length = widget_axis_length(vertical ? style.height : style.width, found ? length : settings.slider_length)
+	length = widget_axis_length(vertical ? style.height : style.width, found && length > 0 ? length : settings.slider_length)
 	thumb := content > 0 ? length * min(viewport / content, 1) : length
 	thumb = clamp(thumb, min(config.min_thumb.? or_else (settings.thumb_size * 1.5), length), length)
 	travel := max(length - thumb, 0)
@@ -507,19 +507,28 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 		if key_pressed(.End, root, ui) {offset^ = limit}
 		offset^ = clamp(offset^, 0, limit)
 	}
-	start := limit > 0 ? offset^ / limit * travel : 0
+	// Percentages follow the current track size, so resizing the bar does not
+	// leave the thumb at a pixel offset from the previous layout.
+	ratio := length > 0 ? min(thumb / length, 1) : 1
+	start := limit > 0 ? offset^ / limit * (1 - ratio) : 0
 	{
 		spacer := Box_Config{}
-		spacer.width = vertical ? Sizing_Axis(1) : Sizing_Axis(start)
-		spacer.height = vertical ? Sizing_Axis(start) : Sizing_Axis(1)
+		spacer.width = vertical ? Sizing_Axis(1) : Sizing_Axis(percent(start))
+		spacer.height = vertical ? Sizing_Axis(percent(start)) : Sizing_Axis(1)
 		box(spacer, ui = ui)
 	}
 	{
 		color := !disabled && pointer_captured(root, ui) ? theme.color_accent : theme.color_border
 		handle := Box_Config{color = color, corner_radius = settings.corner_radius}
-		handle.width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(thumb)
-		handle.height = vertical ? Sizing_Axis(thumb) : Sizing_Axis(grow())
+		handle.width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(percent(ratio))
+		handle.height = vertical ? Sizing_Axis(percent(ratio)) : Sizing_Axis(grow())
 		box(handle, id_child(root, "thumb", ui = ui), ui)
+	}
+	{
+		spacer := Box_Config{}
+		spacer.width = vertical ? Sizing_Axis(1) : Sizing_Axis(grow())
+		spacer.height = vertical ? Sizing_Axis(grow()) : Sizing_Axis(1)
+		box(spacer, ui = ui)
 	}
 	return offset^ != before
 }

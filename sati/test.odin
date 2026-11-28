@@ -340,6 +340,43 @@ nested_scrollpanes_route_wheel_to_the_inner_viewport :: proc(t: ^testing.T) {
 }
 
 @(test)
+scrollpane_hidden_bars_keep_both_wheel_axes :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {400, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	area := id("hidden.bars")
+	viewport := id_child(area, "viewport", ui = &ui)
+	position: [2]f32
+	for step in 0 ..< 2 {
+		if step == 1 {
+			move, wheel: SDL.Event
+			move.motion = {type = .MOUSE_MOTION, x = position.x, y = position.y}
+			wheel.wheel = {type = .MOUSE_WHEEL, x = -2, y = -2}
+			feed_event(&move, &ui)
+			feed_event(&wheel, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scrollpane({width = 200, height = 100, horizontal = true, bars = false}, area, &ui)
+			box({width = 400, height = 300}, ui = &ui)
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {
+			bounds, _ := bounds_get(viewport, &ui)
+			position = {bounds.x + 20, bounds.y + 20}
+		}
+	}
+	info := scroll_get(viewport, &ui)
+	testing.expect(t, info.offset.x > 0 && info.offset.y > 0)
+	for name in ([2]string{"vertical-bar", "horizontal-bar"}) {
+		_, found := bounds_get(id_child(viewport, name, ui = &ui), &ui)
+		testing.expect(t, !found)
+	}
+}
+
+@(test)
 scrollpane_bars_can_be_hidden_per_axis :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -652,20 +689,26 @@ scrollbar_thumb_bounds_match_offset_on_both_axes :: proc(t: ^testing.T) {
 	ui: Context
 	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
 	defer deinit(&ui)
-	for fraction in ([3]f32{0, 0.5, 1}) {
+	for fraction, step in ([3]f32{0, 0.5, 1}) {
 		offset := fraction * 400
+		length := step == 0 ? 300 : step == 1 ? 200 : 400
 		if !testing.expect(t, frame_begin(&ui)) {return}
-		scrollbar(&offset, 100, 500, {width = 300}, "h", &ui)
-		scrollbar(&offset, 100, 500, {axis = .Vertical, height = 300}, "v", &ui)
+		{
+			box({width = length, height = length, layout_direction = .TopToBottom}, ui = &ui)
+			scrollbar(&offset, 100, 500, {width = grow()}, "h", &ui)
+			scrollbar(&offset, 100, 500, {axis = .Vertical, height = grow()}, "v", &ui)
+		}
 		if !testing.expect(t, frame_end(&ui)) {return}
 		for name in ([2]string{"h", "v"}) {
 			bar, ok := bounds_get(name, &ui)
 			thumb, found := bounds_get(id_child(name, "thumb", ui = &ui), &ui)
 			if !testing.expect(t, ok && found) {return}
 			if name == "h" {
-				testing.expect(t, thumb.width == 60 && thumb.x - bar.x == fraction * 240)
+				testing.expect(t, abs(thumb.width - bar.width / 5) < 0.01 &&
+					abs(thumb.x - bar.x - fraction * (bar.width - thumb.width)) < 0.01)
 			} else {
-				testing.expect(t, thumb.height == 60 && thumb.y - bar.y == fraction * 240)
+				testing.expect(t, abs(thumb.height - bar.height / 5) < 0.01 &&
+					abs(thumb.y - bar.y - fraction * (bar.height - thumb.height)) < 0.01)
 			}
 		}
 	}
