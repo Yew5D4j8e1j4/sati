@@ -11,8 +11,8 @@ FONT_PATH :: "assets/NotoSans-Regular.ttf"
 main :: proc() {
 	if sati.init(
 		   {
-			   title = "Sati",
-			   width = WINDOW_WIDTH,
+			   title  = "Sati",
+			   width  = WINDOW_WIDTH,
 			   height = WINDOW_HEIGHT,
 			   gpu = .Integrated,
 			   show_before_first_frame = true,
