@@ -1,0 +1,43 @@
+package sati
+
+import SDL "vendor:sdl3"
+
+// Only compiled into the benchmark's private copy of Sati.
+stress_instances, stress_submissions: int
+stress_collect_ns: u64
+STRESS_INSTANCE_CAPACITY :: QUAD_INSTANCE_CAPACITY
+
+stress_layout_facts :: proc(ui: ^Context) -> (targets: int, clip_count: int) {
+	scene := &get_state(ui).layout.hit_scene
+	return int(scene.entry_count), int(scene.clip_count)
+}
+
+stress_render_facts :: proc(ui: ^Context) -> (instances, submissions, batches: int, collect_ns: u64, overflow: bool) {
+	renderer := &get_state(ui).renderer
+	return stress_instances, stress_submissions, int(renderer.gpu.batch_count), stress_collect_ns, renderer.gpu.instance_overflow
+}
+
+stress_video_driver :: proc() -> cstring {
+	return SDL.GetCurrentVideoDriver()
+}
+
+stress_lookup_setup :: proc(count: int, ui: ^Context) {
+	assert(reserve_hit_targets(count, ui))
+	focus := &get_state(ui).interaction.focus
+	focus.candidate_count = u32(count)
+	for i in 0 ..< count {focus.candidates[i].id = {u32(i + 1)}}
+}
+
+// Time the actual library lookup, not an implementation copied into the bench.
+// Mix hits across the entire list with misses. Validate every lookup.
+stress_lookup_batch :: proc(seed: u32, ui: ^Context) {
+	interaction := &get_state(ui).interaction
+	count := interaction.focus.candidate_count
+	seed := seed
+	for i in 0 ..< 128 {
+		seed = seed * 1664525 + 1013904223
+		query := i % 8 == 0 ? count + 1 : seed % count + 1
+		want := query > count ? -1 : int(query) - 1
+		assert(focus_index_of(interaction, {query}) == want, "focus lookup mismatch")
+	}
+}
