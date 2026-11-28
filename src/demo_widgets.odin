@@ -56,10 +56,6 @@ demo_split_content :: proc(index: int, _: rawptr, ui: ^sati.Context) {
 	sati.label("Drag the divider or focus it and use arrows.", {font_size = 13}, ui)
 }
 
-demo_tree_row :: proc(index: int, _: rawptr, ui: ^sati.Context) {
-	sati.label(TREE_NODES[index].label, {font_size = 14}, ui)
-}
-
 demo_table_compare :: proc(a, b: int, _: int, data: rawptr) -> int {
 	items := cast(^[]int)data
 	return (items^)[a] - (items^)[b]
@@ -91,7 +87,7 @@ draw_widget_demo :: proc() {
 		border = sati.Border{width = 1, color = theme.color_border},
 	}, "widgets.demo")
 	sati.label("Library widgets", {font_size = 22})
-	sati.tabs(WIDGET_TABS[:], &widget_demo.tab, id = "widgets.tabs")
+	sati.tabs(WIDGET_TABS[:], &widget_demo.tab, {item_width = 88, label_style = {font_size = 14}}, id = "widgets.tabs")
 	switch widget_demo.tab {
 	case 0:
 		{
@@ -189,7 +185,7 @@ draw_widget_demo :: proc() {
 		{
 			sati.box({child_gap = 16})
 			sati.tree(TREE_NODES[:], &widget_demo.tree_selected, widget_demo.tree_expanded[:], {
-				width = 240, height = 160, draw_row = demo_tree_row,
+				width = 240, height = 160, label_style = {font_size = 14},
 			}, "widgets.tree")
 			table_values := TABLE_VALUES[:]
 			result := sati.table(len(TABLE_VALUES), &widget_demo.table_selected,

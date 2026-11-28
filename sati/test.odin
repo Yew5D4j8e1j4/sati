@@ -74,7 +74,7 @@ tree_navigation_expands_collapses_and_uses_one_tab_stop :: proc(t: ^testing.T) {
 	ui: Context
 	if !testing.expect(t, init({headless = true, layout_size = {400, 300}}, &ui) == .None) {return}
 	defer deinit(&ui)
-	keys := [9]SDL.Scancode{.DOWN, .DOWN, .RIGHT, .DOWN, .LEFT, .LEFT, .END, .HOME, .DOWN}
+	keys := [8]SDL.Scancode{.DOWN, .DOWN, .RIGHT, .RIGHT, .LEFT, .LEFT, .END, .HOME}
 	expected := [9]int{0, 1, 2, 2, 3, 2, 2, 4, 0}
 	visible := [9]int{4, 4, 4, 5, 5, 5, 4, 4, 4}
 	nodes := [6]Tree_Node{
@@ -113,15 +113,19 @@ tables_sort_virtualize_and_keep_selection_synchronous :: proc(t: ^testing.T) {
 	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
 	defer deinit(&ui)
 	values := [12]int{5, 3, 9, 1, 7, 2, 8, 4, 6, 0, 11, 10}
-	slice_values := values[:]
+	Rows :: struct {values: []int, drawn: [12]int, count: int}
+	rows := Rows{values = values[:]}
 	columns := [3]Table_Column{{title = "Value", sortable = true}, {title = "Name"}, {title = "Info"}}
 	compare := proc(a, b: int, _: int, data: rawptr) -> int {
-		items := cast(^[]int)data
-		return (items^)[a] - (items^)[b]
+		rows := cast(^Rows)data
+		return rows.values[a] - rows.values[b]
 	}
 	cell := proc(row, col: int, data: rawptr, ui: ^Context) {
-		items := cast(^[]int)data
-		if col == 0 {label(fmt.tprintf("%d", (items^)[row]), ui = ui)}
+		if col != 0 {return}
+		rows := cast(^Rows)data
+		rows.drawn[rows.count] = rows.values[row]
+		rows.count += 1
+		label(fmt.tprintf("%d", rows.values[row]), ui = ui)
 	}
 	selected, sort_column := 0, -1
 	descending := false
@@ -135,18 +139,55 @@ tables_sort_virtualize_and_keep_selection_synchronous :: proc(t: ^testing.T) {
 			feed_event(&event, &ui)
 		}
 		if !testing.expect(t, frame_begin(&ui)) {return}
+		rows.count = 0
 		result := table(len(values), &selected, &sort_column, &descending, {
 			width = 400, height = 160, columns = columns[:], compare = compare,
-			data = &slice_values, draw_cell = cell,
+			data = &rows, draw_cell = cell,
 		}, root, &ui)
 		testing.expect(t, result.sorted == (step == 2 || step == 3))
 		testing.expect(t, sort_column == (step >= 2 ? 0 : -1))
 		testing.expect(t, descending == (step >= 3))
 		testing.expect(t, result.last - result.first <= 10)
-		testing.expect(t, selected >= 0 && selected < len(values))
+		testing.expect(t, rows.count == result.last - result.first && rows.count > 0)
+		if step >= 2 {
+			for v, i in rows.drawn[:rows.count] {
+				pos := result.first + i
+				testing.expect(t, v == (descending ? len(values) - 1 - pos : pos))
+			}
+		}
 		if !testing.expect(t, frame_end(&ui)) {return}
 		if step == 0 || step == 3 {focus_set(root, ui = &ui)}
 		if step == 1 || step == 2 {focus_set(column0, ui = &ui)}
+	}
+}
+
+@(test)
+data_widgets_allow_scrolling_away_from_selection :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	nodes: [32]Tree_Node
+	for &node in nodes {node = {"Row", -1, false}}
+	expanded: [32]bool
+	columns := [?]Table_Column{{title = "Row"}}
+	selected_node, selected_row, sort := 0, 0, -1
+	descending := false
+	viewports := [?]CLAY.ElementId{
+		id_child(id_child("tree", "scroll", ui = &ui), "viewport", ui = &ui),
+		id_child(id_child("table", "scroll", ui = &ui), "viewport", ui = &ui),
+	}
+	for frame in 0 ..< 3 {
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		tree(nodes[:], &selected_node, expanded[:], {width = 200, height = 150}, "tree", &ui)
+		table(len(nodes), &selected_row, &sort, &descending, {width = 200, height = 150,
+			columns = columns[:]}, "table", &ui)
+		if !testing.expect(t, frame_end(&ui)) {return}
+		for viewport in viewports {
+			if frame == 0 {scroll_set({0, 200}, viewport, &ui)}
+			else {testing.expect(t, scroll_get(viewport, &ui).offset.y == 200)}
+		}
 	}
 }
 
@@ -311,14 +352,17 @@ slider_capture_survives_resize_and_cancels_when_removed :: proc(t: ^testing.T) {
 		}
 		if !testing.expect(t, frame_begin(&ui)) {return}
 		if step < 3 {
-			slider(&value, {width = step == 0 ? 200 : 300}, root, &ui)
+			slider(&value, {width = step == 0 ? 360 : 300}, root, &ui)
 		}
 		testing.expect(t, value >= 0 && value <= 1)
 		if step == 2 {testing.expect(t, value == 1 && pointer_captured(root, &ui))}
 		if !testing.expect(t, frame_end(&ui)) {return}
-		if step == 0 {
+		if step < 3 {
 			bounds, _ := bounds_get(root, &ui)
-			position = {bounds.x + bounds.width / 2, bounds.y + bounds.height / 2}
+			thumb, found := bounds_get(id_child(root, "thumb", ui = &ui), &ui)
+			expected := bounds.x + 12 + value * (bounds.width - 24)
+			testing.expect(t, found && abs(thumb.x + thumb.width / 2 - expected) < 0.01)
+			if step == 0 {position = {expected, bounds.y + bounds.height / 2}}
 		}
 	}
 	testing.expect(t, get_state(&ui).interaction.pointer_gesture.owner.id == 0)

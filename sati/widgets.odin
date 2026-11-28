@@ -270,7 +270,7 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 				}, ui = ui)
 			}
 		} else if checked^ {
-			text("✓", {color = theme.color_background, font_size = 18}, ui)
+			box({width = size / 2, height = size / 2, corner_radius = 2, color = theme.color_background}, ui = ui)
 		}
 	}
 	if len(label) > 0 {widget_text(label, config.label_style, ui)}
@@ -417,21 +417,22 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	track := config.color_track != nil ? config.color_track : Color(theme.color_surface)
 	fill := config.color_fill != nil ? config.color_fill : Color(theme.color_accent)
 	thumb := config.color_thumb != nil ? config.color_thumb : Color(theme.color_text)
-	available := max((found ? length : settings.slider_length) - inset * 2, 0)
+	// Reserve half a thumb at each end. Clay resolves the percentage against
+	// the current track, including on the first layout and during a resize.
+	cap_size := Box_Config{width = vertical ? Sizing_Axis(1) : Sizing_Axis(thumb_size / 2),
+		height = vertical ? Sizing_Axis(thumb_size / 2) : Sizing_Axis(1)}
+	{box(cap_size, ui = ui)}
 	{
-		segment := Box_Config{color = vertical ? track : fill, corner_radius = 3}
-		portion := vertical ? 1 - t : t
-		segment.width = vertical ? Sizing_Axis(6) : Sizing_Axis(available * portion)
-		segment.height = vertical ? Sizing_Axis(available * portion) : Sizing_Axis(6)
-		box(segment, ui = ui)
+		box({width = vertical ? Sizing_Axis(6) : grow(), height = vertical ? grow() : Sizing_Axis(6),
+			corner_radius = 3, color = vertical ? fill : track}, ui = ui)
+		box({width = vertical ? grow() : percent(t), height = vertical ? percent(1 - t) : grow(),
+			corner_radius = 3, color = vertical ? track : fill}, ui = ui)
+		box({width = thumb_size, height = thumb_size, corner_radius = thumb_size / 2, color = thumb,
+			floating = {attachTo = .Parent, clipTo = .AttachedParent, pointerCaptureMode = .Passthrough,
+				attachment = {element = .CenterCenter, parent = vertical ? .CenterBottom : .RightCenter}}},
+			id_child(root, "thumb", ui = ui), ui)
 	}
-	{box({width = thumb_size, height = thumb_size, corner_radius = thumb_size / 2, color = thumb}, ui = ui)}
-	{
-		segment := Box_Config{color = vertical ? fill : track, corner_radius = 3}
-		segment.width = vertical ? Sizing_Axis(6) : Sizing_Axis(grow())
-		segment.height = vertical ? Sizing_Axis(grow()) : Sizing_Axis(6)
-		box(segment, ui = ui)
-	}
+	{box(cap_size, ui = ui)}
 	return value^ != before
 }
 
@@ -1059,7 +1060,7 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	style.disabled = style.disabled || len(labels) == 0
 	trigger := open_button(style, id, ui)
 	widget_text(selected^ >= 0 ? labels[selected^] : "No options", ui = ui)
-	widget_text("▾", ui = ui)
+	widget_text("˅", ui = ui)
 	clicked := activated(trigger, ui)
 	box_close(ui)
 	if style.disabled && popup.open {popup_close(popup, ui)}
@@ -1463,7 +1464,13 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 		if key_pressed(.End, root, ui) {position = last_enabled_item(visible_disabled, len(visible))}
 		if key_pressed(.Right, root, ui) && position >= 0 && position < len(visible) && !visible_disabled[position] {
 			index := visible[position]
-			if tree_has_children(nodes, index) {expanded[index] = true}
+			if !expanded[index] {
+				if tree_has_children(nodes, index) {expanded[index] = true}
+			} else {
+				for child, row in visible {
+					if nodes[child].parent == index && !nodes[child].disabled {position = row; break}
+				}
+			}
 		}
 		if key_pressed(.Left, root, ui) && position >= 0 && position < len(visible) && !visible_disabled[position] {
 			index := visible[position]
@@ -1491,7 +1498,7 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 			position = resolve_item_selection(visible_disabled, position, len(visible), 1)
 		}
 		if position >= len(visible) {position = len(visible) - 1}
-		if info.found && position >= 0 {
+		if info.found && position >= 0 && selected^ != before {
 			top, bottom := f32(position) * row_height, f32(position + 1) * row_height
 			if top < info.offset.y {info.offset.y = top}
 			if bottom > info.offset.y + view_height {info.offset.y = bottom - view_height}
@@ -1537,7 +1544,7 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 				{
 					button(row_config, row_id, ui)
 					marker := "•"
-					if tree_has_children(nodes, node) {marker = expanded[node] ? "▾" : "▸"}
+					if tree_has_children(nodes, node) {marker = expanded[node] ? "˅" : "›"}
 					widget_text(marker, {font_size = u16(settings.font_size)}, ui)
 					widget_text(nodes[node].label, config.label_style, ui)
 				}
@@ -1583,6 +1590,7 @@ Table_Result :: struct {
 @(private)
 Table_Sort_Context :: struct {
 	column: int,
+	descending: bool,
 	data: rawptr,
 	compare: Table_Compare,
 }
@@ -1592,7 +1600,7 @@ table_less :: proc(a, b: int, user_data: rawptr) -> bool {
 	ctx := cast(^Table_Sort_Context)user_data
 	result := ctx.compare(a, b, ctx.column, ctx.data)
 	if result == 0 {return a < b}
-	return result < 0
+	return ctx.descending ? result > 0 : result < 0
 }
 
 // Application owns selection and sort state; the widget owns hit/scroll behavior.
@@ -1610,13 +1618,31 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	before := selected^
 	if row_count == 0 {selected^ = -1} else {selected^ = clamp(selected^, 0, row_count - 1)}
 	sort_column^ = clamp(sort_column^, -1, len(config.columns) - 1)
+	style := config.box
+	if style.width == nil {style.width = settings.content_width}
+	if style.height == nil {style.height = settings.viewport_height}
+	style.layout_direction = .TopToBottom
+	if style.color == nil {style.color = theme.color_background}
+	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
+	box(style, id, ui)
+	state := get_state(ui)
+	root := resolve_element_id(state, {})
+	headers_disabled := config.disabled || row_count == 0
+	sorted := false
+	for column, index in config.columns {
+		column_id := id_child(root, "column", u32(index), ui)
+		if column.sortable && !headers_disabled && activated(column_id, ui) {
+			sort_descending^ = sort_column^ == index && !sort_descending^
+			sort_column^ = index
+			sorted = true
+		}
+	}
 	allocator := mem.arena_allocator(&get_state(ui).scratch)
 	order := make([]int, row_count, allocator)
 	for index in 0 ..< row_count {order[index] = index}
 	if sort_column^ >= 0 && config.compare != nil && config.columns[sort_column^].sortable {
-		ctx := Table_Sort_Context{column = sort_column^, data = config.data, compare = config.compare}
+		ctx := Table_Sort_Context{column = sort_column^, descending = sort_descending^, data = config.data, compare = config.compare}
 		slice.sort_by_with_data(order, table_less, &ctx)
-		if sort_descending^ {slice.reverse(order)}
 	}
 	row_disabled := make([]bool, len(order), allocator)
 	for node, row in order {row_disabled[row] = item_disabled(config.disabled_items, node)}
@@ -1628,15 +1654,6 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 			if position >= 0 {selected^ = order[position]}
 		}
 	}
-	style := config.box
-	if style.width == nil {style.width = settings.content_width}
-	if style.height == nil {style.height = settings.viewport_height}
-	style.layout_direction = .TopToBottom
-	if style.color == nil {style.color = theme.color_background}
-	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
-	box(style, id, ui)
-	state := get_state(ui)
-	root := resolve_element_id(state, {})
 	disabled := config.disabled || row_count == 0 || !has_enabled_item(row_disabled, len(order))
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
 	scroll_id := id_child(root, "scroll", ui = ui)
@@ -1644,7 +1661,7 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	header_height := config.header_height.? or_else settings.row_height
 	row_height := config.row_height.? or_else settings.row_height
 	info := scroll_get(viewport_id, ui)
-	view_height := max(info.viewport.y - header_height, 0)
+	view_height := info.viewport.y
 	if !info.found {view_height = settings.viewport_height - header_height}
 	info.offset.y = clamp(info.offset.y, 0, max(f32(row_count) * row_height - view_height, 0))
 	if info.found {scroll_set(info.offset, viewport_id, ui)}
@@ -1653,7 +1670,6 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	if position >= 0 && row_disabled[position] {
 		position = resolve_item_selection(row_disabled, position, len(order), 1)
 	}
-	sorted := false
 	if !disabled {
 		page := max(int(view_height / row_height), 1)
 		if key_pressed(.Up, root, ui) {position = move_item_selection(row_disabled, position, -1, len(order))}
@@ -1663,7 +1679,7 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 		if key_pressed(.Home, root, ui) {position = first_enabled_item(row_disabled, len(order))}
 		if key_pressed(.End, root, ui) {position = last_enabled_item(row_disabled, len(order))}
 		if position >= 0 {selected^ = order[position]}
-		if info.found && position >= 0 {
+		if info.found && position >= 0 && selected^ != before {
 			top, bottom := f32(position) * row_height, f32(position + 1) * row_height
 			if top < info.offset.y {info.offset.y = top}
 			if bottom > info.offset.y + view_height {info.offset.y = bottom - view_height}
@@ -1680,16 +1696,8 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 			column_id := id_child(root, "column", u32(index), ui)
 			width := column.width.? or_else 0
 			if width == 0 {width = max((settings.content_width - f32(len(config.columns) * int(settings.spacing))) / f32(len(config.columns)), 40)}
-			if column.sortable && !disabled && activated(column_id, ui) {
-				if sort_column^ == index {sort_descending^ = !sort_descending^} else {
-					sort_column^ = index
-					sort_descending^ = false
-				}
-				sorted = true
-				focus_set(column_id, visible = false, ui = ui)
-			}
 			header_button := Button_Config{
-				width = width, height = header_height, disabled = !column.sortable || disabled,
+				width = width, height = header_height, disabled = !column.sortable || headers_disabled,
 				color = Solid_Color{}, padding = {left = settings.padding, right = settings.padding},
 				child_alignment = {x = .Left}, corner_radius = 0, motion = INSTANT,
 			}
@@ -1699,7 +1707,7 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 			}
 			title := column.title
 			arrow := ""
-			if sort_column^ == index {arrow = sort_descending^ ? " ▾" : " ▴"}
+			if sort_column^ == index {arrow = sort_descending^ ? " ˅" : " ˄"}
 			if sort_column^ == index {title = fmt.tprintf("%s%s", title, arrow)}
 			button(title, header_button, column_id, ui, config.header_style)
 		}
