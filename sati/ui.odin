@@ -65,11 +65,11 @@ resolve_element_id :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 }
 
 // Register the current element (or an explicit ID) for focus and pointer routing.
-focusable :: proc(id: ID = {}, ui: ^Context = nil) {
+focusable :: proc(id: ID = {}, ui: ^Context = nil, gamepad_arrows := false) {
 	state := get_state(ui)
 	assert(state.in_frame)
 	element := resolve_element_id(state, id)
-	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index)
+	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, gamepad_arrows = gamepad_arrows)
 }
 
 // Register for hover, clicks, or drag without adding a keyboard Tab stop.

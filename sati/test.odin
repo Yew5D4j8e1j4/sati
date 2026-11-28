@@ -137,6 +137,181 @@ font_fallback_uses_matching_size_in_measurement_and_glyph_rasterization :: proc(
 }
 
 @(test)
+tree_cache_reuses_model_and_rebuilds_on_expansion :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	nodes := [4]Tree_Node{{"Parent", -1, false}, {"Child", 0, false}, {"Leaf", 1, false}, {"Other", -1, false}}
+	expanded, disabled: [4]bool
+	rows: [4]int
+	entries: [4]Tree_Cache_Node
+	cache := Tree_Cache{rows = rows[:], disabled_rows = disabled[:], entries = entries[:]}
+	root := id("tree.cached")
+	selected := 0
+	for step in 0 ..< 5 {
+		if step == 1 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = .RIGHT}
+			feed_event(&event, &ui)
+		}
+		// In-place external changes require explicit invalidation.
+		if step == 2 {expanded[1] = true}
+		if step == 3 {cache.valid = false}
+		if step == 4 {nodes[0].label = "Renamed"}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		result := tree(nodes[:], &selected, expanded[:], {cache = &cache}, root, &ui)
+		if step == 0 {focus_set(root, ui = &ui)}
+		want := [5]int{2, 3, 3, 4, 4}
+		testing.expect(t, cache.valid && result.visible == want[step])
+		testing.expect(t, expanded[0] == (step > 0))
+		if step >= 3 {testing.expect(t, rows[2] == 2 && entries[2].row == 2 && entries[2].depth == 2)}
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+multi_select_shortcuts_toggle_select_all_and_keep_input_order :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [4]string{"A", "Disabled", "C", "D"}
+	disabled := [4]bool{false, true, false, false}
+	flags: [4]bool
+	multi := Multi_Selection{items = flags[:]}
+	selected := 0
+	root := id("keyboard.multi")
+	for step in 0 ..< 4 {
+		if step == 1 {
+			for key in ([3]SDL.Scancode{.SPACE, .DOWN, .SPACE}) {
+				event: SDL.Event
+				event.key = {type = .KEY_DOWN, scancode = key, mod = SDL.KMOD_CTRL}
+				feed_event(&event, &ui)
+			}
+		}
+		if step == 2 || step == 3 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = step == 2 ? .A : .SPACE, mod = SDL.KMOD_GUI, repeat = step == 3}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		result := list(labels[:], &selected, {multi = &multi, disabled_items = disabled[:]}, root, &ui)
+		if step == 0 {focus_set(root, ui = &ui)}
+		testing.expect(t, !result.activated && result.changed == (step == 1 || step == 2))
+		testing.expect(t, selected == (step == 0 ? 0 : 2))
+		testing.expect(t, flags == [4]bool{step > 0, false, step > 0, step >= 2})
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+gamepad_routes_focus_navigation_and_activation :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, gamepad_navigation = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [2]string{"One", "Two"}
+	selected := 0
+	keys := [6]SDL.GamepadButton{.DPAD_DOWN, .DPAD_DOWN, .DPAD_DOWN, .SOUTH, .LEFT_SHOULDER, .SOUTH}
+	for step in 0 ..< 7 {
+		if step > 0 {
+			event: SDL.Event
+			event.gbutton = {type = .GAMEPAD_BUTTON_DOWN, button = u8(keys[step - 1])}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		clicked := button("First", id = "pad.button", ui = &ui)
+		result := list(labels[:], &selected, id = "pad.list", ui = &ui)
+		if step == 1 || step >= 5 {testing.expect(t, keyboard_focused("pad.button", &ui))}
+		if step >= 2 && step <= 4 {testing.expect(t, keyboard_focused("pad.list", &ui))}
+		testing.expect(t, selected == (step >= 3 ? 1 : 0) && result.activated == (step == 4))
+		testing.expect(t, clicked == (step == 6))
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+touch_taps_cancel_and_pan_scrollpanes :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {240, 240}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	root := id("touch.pane")
+	viewport := id_child(root, "viewport", ui = &ui)
+	center: [2]f32
+	send_touch :: proc(ui: ^Context, kind: SDL.EventType, point: [2]f32) {
+		event: SDL.Event
+		event.tfinger = {type = kind, touchID = 1, fingerID = 2, x = point.x / 240, y = point.y / 240}
+		feed_event(&event, ui)
+	}
+	for step in 0 ..< 6 {
+		if step == 1 || step == 2 || step == 3 {send_touch(&ui, .FINGER_DOWN, center)}
+		if step == 1 {
+			// SDL can synthesize mouse input from touch; it must not double-activate.
+			echo: SDL.Event
+			echo.button = {type = .MOUSE_BUTTON_UP, which = SDL.TOUCH_MOUSEID, button = SDL.BUTTON_LEFT}
+			feed_event(&echo, &ui)
+			send_touch(&ui, .FINGER_UP, center)
+		}
+		if step == 2 {send_touch(&ui, .FINGER_CANCELED, center)}
+		if step == 4 {send_touch(&ui, .FINGER_MOTION, center - [2]f32{0, 35})}
+		if step == 5 {send_touch(&ui, .FINGER_UP, center - [2]f32{0, 45})}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scrollpane({width = 180, height = 120, bars = false}, root, &ui)
+			clicked := button("Touch", {height = 100}, "touch.button", &ui)
+			testing.expect(t, clicked == (step == 1))
+			{box({width = 120, height = 240}, ui = &ui)}
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {center = test_element_center(get_state(&ui), id("touch.button").id)}
+		if step < 4 {testing.expect(t, scroll_get(viewport, &ui).offset.y == 0)}
+		if step >= 4 {testing.expect(t, abs(scroll_get(viewport, &ui).offset.y - (step == 4 ? 35 : 45)) < 0.1)}
+	}
+}
+
+@(test)
+tab_overflow_page_buttons_move_the_strip_without_selecting :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {400, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [4]string{"One", "Two", "Three", "Four"}
+	selected := 0
+	root := id("tabs.pages")
+	strip := id_child(root, "strip", ui = &ui)
+	forward := id_child(root, "page-forward", ui = &ui)
+	back := id_child(root, "page-back", ui = &ui)
+	for step in 0 ..< 5 {
+		if step == 2 || step == 3 {
+			target := step == 2 ? forward : back
+			point := test_element_center(get_state(&ui), target.id)
+			for kind in ([2]SDL.EventType{.MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP}) {
+				event: SDL.Event
+				event.button = {type = kind, x = point.x, y = point.y, button = SDL.BUTTON_LEFT, clicks = 1}
+				feed_event(&event, &ui)
+			}
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			box({width = step == 4 ? 300 : 120, layout_direction = .TopToBottom}, ui = &ui)
+			tabs(labels[:], &selected, {item_width = 60}, root, &ui)
+		}
+		testing.expect(t, selected == 0)
+		if !testing.expect(t, frame_end(&ui)) {return}
+		testing.expect(t, scroll_get(strip, &ui).offset.x == (step == 2 ? 120 : 0))
+		_, has_controls := bounds_get(forward, &ui)
+		if step == 1 {testing.expect(t, has_controls)}
+	}
+}
+
+@(test)
 tree_virtualizes_expanded_rows_and_handles_zero_height :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)

@@ -26,6 +26,9 @@ State :: struct {
 	in_frame:            bool,
 	headless:            bool,
 	platform_window:     ^SDL.Window,
+	gamepad:             ^SDL.Gamepad,
+	gamepad_navigation:  bool,
+	gamepad_acquired:    bool,
 	cursors:             [Cursor_Style]^SDL.Cursor,
 	show_on_first_frame: bool,
 	sdl_acquired:        bool,
@@ -71,6 +74,7 @@ Options :: struct {
 	allocator:     mem.Allocator,
 	scratch_bytes: u32,
 	headless:      bool,
+	gamepad_navigation: bool, // Opt in to a controller: shoulders move focus, D-pad navigates.
 	layout_size:   CLAY.Dimensions,
 	theme:         Theme_Name, // Defaults to Gruvbox.
 	theme_mode:    Theme_Mode, // Defaults to Dark.
@@ -284,6 +288,7 @@ apply_vulkan_driver :: proc(manifest, filter: cstring) {
 init_platform :: proc(state: ^State, options: Options) -> Error {
 	assert(state.platform_window == nil)
 	assert(!state.sdl_acquired)
+	state.gamepad_navigation = options.gamepad_navigation
 	if options.headless {
 		return .None
 	}
@@ -309,6 +314,14 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 	}
 	sdl_context_count += 1
 	state.sdl_acquired = true
+	if options.gamepad_navigation {
+		if !SDL.InitSubSystem({.GAMEPAD}) {
+			log_error("SDL: failed to initialize gamepad input", sdl_error(), "disable Options.gamepad_navigation to continue without a controller")
+			return .SDL_Init
+		}
+		state.gamepad_acquired = true
+		gamepad_open_available(state)
+	}
 	title := options.title != nil ? options.title : cstring("Sati")
 	width := options.width > 0 ? options.width : i32(900)
 	height := options.height > 0 ? options.height : i32(600)
@@ -335,6 +348,8 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 @(private)
 deinit_platform :: proc(state: ^State) {
 	assert(state != nil)
+	if state.gamepad != nil {SDL.CloseGamepad(state.gamepad); state.gamepad = nil}
+	if state.gamepad_acquired {SDL.QuitSubSystem({.GAMEPAD}); state.gamepad_acquired = false}
 	if state.platform_window != nil {
 		assert(state.sdl_acquired)
 		for cursor in state.cursors {
@@ -478,6 +493,7 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 	}
 	running := true
 	ui_resolve_pointer_targets(state)
+	touch_route_scroll(state)
 	previous_focus := state.interaction.focus.id
 	input_route(&state.interaction, &running)
 	if state.interaction.focus.id != previous_focus {focus_reveal(state)}

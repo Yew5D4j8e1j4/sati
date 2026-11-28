@@ -54,6 +54,8 @@ Button_Config :: struct {
 	icon_size:         Maybe(f32), // Omitted uses the context icon size.
 	pointer_only:      bool, // Composite widgets use one keyboard stop for their children.
 	cursor:            Maybe(Cursor_Style), // Omitted uses the pointer cursor.
+	touch_drag:        bool, // Capture touch drags instead of panning a surrounding scrollpane.
+	gamepad_arrows:    bool, // Send D-pad arrows to this control instead of moving focus.
 }
 
 // Compatibility template: actual defaults resolve from the current context.
@@ -155,7 +157,8 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	configure_box(state, style)
 	activation := Activation_Policy{trigger = config.activate_on, click_count = config.click_count}
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index,
-		activation, pointer_only = config.pointer_only, disabled = config.disabled, cursor = config.cursor.? or_else .Pointer)
+		activation, pointer_only = config.pointer_only, disabled = config.disabled,
+		cursor = config.cursor.? or_else .Pointer, touch_drag = config.touch_drag, gamepad_arrows = config.gamepad_arrows)
 	return element
 }
 
@@ -264,7 +267,8 @@ Tabs_Config :: struct {
 }
 
 // One Tab stop. Left/Right wrap; Home/End select the first/last enabled tab.
-// A narrow strip scrolls horizontally and reveals the keyboard selection.
+// A narrow strip scrolls horizontally, reveals the keyboard selection, and
+// shows pointer-only previous/next page buttons.
 tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
 	assert(selected != nil)
 	settings := widgets_get(ui)
@@ -280,7 +284,7 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
 	disabled := config.disabled || selected^ < 0
-	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
+	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled, gamepad_arrows = true)
 	if len(labels) == 0 {return selected^ != before}
 	navigated := false
 	if !disabled {
@@ -305,21 +309,34 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 	theme := theme_get(ui)
 
 	strip := id_child(root, "strip", ui = ui)
-	if selected^ >= 0 && (navigated || selected^ != before) {
-		info := scroll_get(strip, ui)
-		if info.found {
-			left := f32(selected^) * width
-			right := left + width
-			if left < info.offset.x || width >= info.viewport.x {info.offset.x = left}
-			else if right > info.offset.x + info.viewport.x {info.offset.x = right - info.viewport.x}
-			scroll_set(info.offset, strip, ui)
+	info := scroll_get(strip, ui)
+	content_width := f32(len(labels)) * width
+	limit := max(content_width - info.viewport.x, 0)
+	overflow := info.found && info.viewport.x > 0 && limit > 0
+	back := id_child(root, "page-back", ui = ui)
+	forward := id_child(root, "page-forward", ui = ui)
+	if info.found && selected^ >= 0 && (navigated || selected^ != before) {
+		left := f32(selected^) * width
+		right := left + width
+		if left < info.offset.x || width >= info.viewport.x {info.offset.x = left}
+		else if right > info.offset.x + info.viewport.x {info.offset.x = right - info.viewport.x}
+	} else if overflow && !config.disabled {
+		page := max(math.floor(info.viewport.x / width) * width, min(width, info.viewport.x))
+		if info.offset.x > 0 && activated(back, ui) {
+			info.offset.x -= page
+			focus_set(root, visible = false, ui = ui)
+		}
+		if info.offset.x < limit && activated(forward, ui) {
+			info.offset.x += page
+			focus_set(root, visible = false, ui = ui)
 		}
 	}
+	info.offset.x = clamp(info.offset.x, 0, limit)
+	if info.found {scroll_set(info.offset, strip, ui)}
 	strip_height := height
 	if selected^ >= 0 {strip_height += f32(gap) + 3}
-	box({width = grow(), height = strip_height, layout_direction = .TopToBottom, child_gap = gap,
+	box_open({width = grow(), height = strip_height, layout_direction = .TopToBottom, child_gap = gap,
 		clip = {horizontal = true, childOffset = scroll_offset(strip, ui)}}, strip, ui)
-	content_width := f32(len(labels)) * width
 	{
 		box({width = content_width, height = height, layout_direction = .LeftToRight}, ui = ui)
 		for label, index in labels {
@@ -349,6 +366,15 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 		color := config.color_selected != nil ? config.color_selected : Color(theme.color_accent)
 		if config.disabled {color = theme.color_border}
 		{box({width = width, height = 3, color = color, corner_radius = 2}, ui = ui)}
+	}
+	box_close(ui)
+	if overflow {
+		size := min(height, 28)
+		box({width = grow(), height = size, child_gap = gap, child_alignment = {x = .Right}}, ui = ui)
+		button("<", {width = size, height = size, padding = 0, pointer_only = true,
+			disabled = config.disabled || info.offset.x <= 0}, back, ui)
+		button(">", {width = size, height = size, padding = 0, pointer_only = true,
+			disabled = config.disabled || info.offset.x >= limit}, forward, ui)
 	}
 	return selected^ != before
 }
@@ -393,7 +419,7 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	style.child_gap = 0
 	style.child_alignment = {x = .Center, y = .Center}
 	style.layout_direction = vertical ? .TopToBottom : .LeftToRight
-	button_config := Button_Config{box = style, disabled = config.disabled, activate_on = .Press,
+	button_config := Button_Config{box = style, disabled = config.disabled, activate_on = .Press, touch_drag = true, gamepad_arrows = true,
 		color = Solid_Color{}, color_hovered = Solid_Color{}, color_pressed = Solid_Color{}, motion = INSTANT}
 	root := open_button(button_config, id, ui)
 	defer box_close(ui)
@@ -475,6 +501,8 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 		box = style, disabled = disabled, pointer_only = config.pointer_only,
 		color_hovered = style.color, color_pressed = style.color, motion = INSTANT,
 		activate_on = .Press,
+		touch_drag = true,
+		gamepad_arrows = true,
 		cursor = vertical ? Cursor_Style.Resize_Vertical : Cursor_Style.Resize_Horizontal,
 	}, id, ui)
 	defer box_close(ui)
@@ -693,7 +721,7 @@ selection_apply :: proc(multi: ^Multi_Selection, order: []int, disabled: []bool,
 	modifiers: SDL.Keymod) -> bool {
 	if multi == nil || row < 0 {return false}
 	source := selection_source(order, row)
-	toggle := modifiers & (SDL.KMOD_CTRL | SDL.KMOD_GUI) != {}
+	toggle := modifiers & SELECTION_MODIFIERS != {}
 	range := modifiers & SDL.KMOD_SHIFT != {}
 	if !range {
 		multi.anchor = source
@@ -743,23 +771,46 @@ selection_apply :: proc(multi: ^Multi_Selection, order: []int, disabled: []bool,
 }
 
 @(private)
-row_navigation :: proc(row: ^int, disabled: []bool, count, page: int, root: CLAY.ElementId,
-	ui: ^Context, modifiers: ^SDL.Keymod) -> bool {
-	navigated := false
-	for key in ([6]Key{.Up, .Down, .Page_Up, .Page_Down, .Home, .End}) {
-		if !key_pressed_with_modifiers(key, root, ui, modifiers) {continue}
+row_selection_input :: proc(row: ^int, multi: ^Multi_Selection, order: []int, disabled: []bool, count, page: int,
+	root: CLAY.ElementId, state: ^State) -> (navigated, changed: bool) {
+	input := &state.interaction.input
+	for &event in input.events[:input.event_count] {
+		if event.kind != .Key_Down || event.consumed || event.target.id != root.id {continue}
+		chord := multi != nil && selection_chord(event.scancode, event.modifiers)
+		if event.modifiers & KEY_SHORTCUT_MODIFIERS != {} && !chord {continue}
+		previous := row^
+		#partial switch event.scancode {
+		case .UP: row^ = move_item_selection(disabled, row^, -1, count)
+		case .DOWN: row^ = move_item_selection(disabled, row^, 1, count)
+		case .PAGEUP: row^ = move_item_selection(disabled, row^, -page, count)
+		case .PAGEDOWN: row^ = move_item_selection(disabled, row^, page, count)
+		case .HOME: row^ = first_enabled_item(disabled, count)
+		case .END: row^ = last_enabled_item(disabled, count)
+		case .A, .SPACE:
+			if !chord {continue}
+			event.consumed = true
+			if event.repeat {continue}
+			if event.scancode == .SPACE {
+				if row^ >= 0 && !item_disabled(disabled, row^) &&
+					selection_apply(multi, order, disabled, count, row^, row^, event.modifiers) {changed = true}
+			} else {
+				for index in 0 ..< count {
+					if item_disabled(disabled, index) {continue}
+					item := &multi.items[selection_source(order, index)]
+					if !item^ {changed = true; item^ = true}
+				}
+			}
+			continue
+		case: continue
+		}
 		navigated = true
-		#partial switch key {
-		case .Up: row^ = move_item_selection(disabled, row^, -1, count)
-		case .Down: row^ = move_item_selection(disabled, row^, 1, count)
-		case .Page_Up: row^ = move_item_selection(disabled, row^, -page, count)
-		case .Page_Down: row^ = move_item_selection(disabled, row^, page, count)
-		case .Home: row^ = first_enabled_item(disabled, count)
-		case .End: row^ = last_enabled_item(disabled, count)
-		case: unreachable()
+		event.consumed = true
+		// Ctrl/Cmd alone moves the caret without changing selection.
+		if !chord || event.modifiers & SDL.KMOD_SHIFT != {} {
+			if selection_apply(multi, order, disabled, count, previous, row^, event.modifiers) {changed = true}
 		}
 	}
-	return navigated
+	return
 }
 
 List_Result :: struct {
@@ -825,7 +876,8 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
 	disabled := config.disabled || selected^ < 0
-	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
+	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
+		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
 	info := scroll_get(viewport_id, ui)
@@ -835,10 +887,7 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 	navigated := false
 	multi_changed := false
 	if !disabled {
-		mods: SDL.Keymod
-		previous := selected^
-		navigated = row_navigation(selected, config.disabled_items, count, page, root, ui, &mods)
-		if navigated {multi_changed = selection_apply(config.multi, nil, config.disabled_items, count, previous, selected^, mods)}
+		navigated, multi_changed = row_selection_input(selected, config.multi, nil, config.disabled_items, count, page, root, state)
 	}
 	if navigated && info.found {
 		top, bottom := f32(selected^) * row_height, f32(selected^ + 1) * row_height
@@ -931,7 +980,7 @@ radio_group :: proc(labels: []string, selected: ^int, config: Radio_Config = {},
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
 	disabled := config.disabled || selected^ < 0
-	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
+	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled, gamepad_arrows = true)
 	if !disabled {
 		if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {
 			selected^ = wrap_item_selection(config.disabled_items, selected^, len(labels), -1)
@@ -1252,7 +1301,7 @@ menu :: proc(title: string, items: []Menu_Item, popup: ^Popup_State,
 	defer popup_end(popup, panel, ui)
 	root := id_child(popup.root, "commands", ui = ui)
 	box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0}, root, ui)
-	focusable(ui = ui)
+	focusable(ui = ui, gamepad_arrows = true)
 	popup.highlighted = clamp(popup.highlighted, 0, max(len(items) - 1, 0))
 	direction := 0
 	if key_pressed(.Down, root, ui) {direction = 1}
@@ -1458,6 +1507,8 @@ split_pane :: proc(ratio: ^f32, draw: Widget_Draw_Proc, data: rawptr = nil,
 					width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(divider),
 					height = vertical ? Sizing_Axis(divider) : Sizing_Axis(grow()),
 					disabled = config.disabled, padding = 0, corner_radius = 0,
+					touch_drag = true,
+					gamepad_arrows = true,
 					cursor = vertical ? Cursor_Style.Resize_Vertical : Cursor_Style.Resize_Horizontal,
 					color = theme_get(ui).color_border, color_hovered = theme_get(ui).color_accent,
 					color_pressed = theme_get(ui).color_accent, motion = INSTANT,
@@ -1491,6 +1542,7 @@ Tree_Config :: struct {
 	row_height: Maybe(f32),
 	disabled: bool,
 	multi: ^Multi_Selection,
+	cache: ^Tree_Cache,
 	label_style: Text_Config,
 	color_selected: Color,
 	draw_row: Widget_Draw_Proc,
@@ -1504,49 +1556,81 @@ Tree_Result :: struct {
 	first, last: int, // Built row range, in visible order.
 }
 
+// Optional caller-owned workspace, one per tree. Each slice needs at least
+// len(nodes) entries. Set valid = false after changing parents, disabled
+// flags, expansion flags, or storage in place. The widget invalidates on its
+// own expand/collapse actions; editing labels does not require invalidation.
+Tree_Cache :: struct {
+	rows: []int,
+	disabled_rows: []bool,
+	entries: []Tree_Cache_Node,
+	valid: bool,
+	source: [^]Tree_Node,
+	expansion: [^]bool,
+	model: Tree_Model,
+}
+
+Tree_Cache_Node :: struct {
+	row, depth, first_child: int,
+	has_children: bool,
+}
+
 @(private)
-tree_visible_nodes :: proc(nodes: []Tree_Node, expanded: []bool, allocator: mem.Allocator) -> []int {
-	list := make([]int, len(nodes), allocator)
-	hidden := make([]bool, len(nodes), allocator)
-	count := 0
+Tree_Model :: struct {
+	rows: []int,
+	disabled: []bool,
+	entries: []Tree_Cache_Node,
+	count: int,
+	has_enabled: bool,
+}
+
+@(private)
+tree_model_build :: proc(model: ^Tree_Model, nodes: []Tree_Node, expanded: []bool, cache: ^Tree_Cache) {
+	model.count, model.has_enabled = 0, false
 	for node, index in nodes {
-		parent := node.parent
-		if parent >= 0 && parent < index {
-			hidden[index] = hidden[parent] || !expanded[parent]
+		entry := &model.entries[index]
+		entry^ = {row = -1, first_child = -1}
+		if node.parent >= 0 && node.parent < index {
+			parent := &model.entries[node.parent]
+			parent.has_children = true
+			if parent.row < 0 || !expanded[node.parent] {continue}
+			entry.depth = parent.depth + 1
+			if !node.disabled && parent.first_child < 0 {parent.first_child = model.count}
 		}
-		if !hidden[index] {list[count] = index; count += 1}
+		entry.row = model.count
+		model.rows[model.count] = index
+		model.disabled[model.count] = node.disabled
+		model.has_enabled = model.has_enabled || !node.disabled
+		model.count += 1
 	}
-	return list[:count]
+	if cache != nil {
+		cache.source = raw_data(nodes)
+		cache.expansion = raw_data(expanded)
+		cache.model = model^
+		cache.valid = true
+	}
 }
 
 @(private)
-tree_visible_disabled :: proc(nodes: []Tree_Node, visible: []int, allocator: mem.Allocator) -> []bool {
-	disabled := make([]bool, len(visible), allocator)
-	for row in 0 ..< len(visible) {disabled[row] = nodes[visible[row]].disabled}
-	return disabled
+tree_model_get :: proc(nodes: []Tree_Node, expanded: []bool, cache: ^Tree_Cache, allocator: mem.Allocator) -> Tree_Model {
+	count := len(nodes)
+	model: Tree_Model
+	if cache != nil {
+		assert(len(cache.rows) >= count && len(cache.disabled_rows) >= count && len(cache.entries) >= count)
+		if cache.valid && raw_data(nodes) == cache.source && raw_data(expanded) == cache.expansion &&
+		   len(cache.model.entries) == count {return cache.model}
+		model = {rows = cache.rows[:count], disabled = cache.disabled_rows[:count], entries = cache.entries[:count]}
+	} else {
+		model = {rows = make([]int, count, allocator), disabled = make([]bool, count, allocator),
+			entries = make([]Tree_Cache_Node, count, allocator)}
+	}
+	tree_model_build(&model, nodes, expanded, cache)
+	return model
 }
 
 @(private)
-tree_ancestor_expanded :: proc(nodes: []Tree_Node, expanded: []bool, index: int) -> bool {
-	parent := nodes[index].parent
-	guard := 0
-	for parent >= 0 && parent < len(nodes) && guard < len(nodes) {
-		guard += 1
-		if !expanded[parent] {return false}
-		parent = nodes[parent].parent
-	}
-	return true
-}
-
-@(private)
-tree_depth :: proc(nodes: []Tree_Node, index: int) -> int {
-	depth, parent, guard := 0, nodes[index].parent, 0
-	for parent >= 0 && parent < len(nodes) && guard < len(nodes) {
-		guard += 1
-		depth += 1
-		parent = nodes[parent].parent
-	}
-	return depth
+tree_model_position :: proc(model: Tree_Model, node: int) -> int {
+	return node >= 0 && node < len(model.entries) ? model.entries[node].row : -1
 }
 
 // Up/Down navigate visible nodes, Right expands or steps into children,
@@ -1572,14 +1656,11 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 	box(style, id, ui)
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
-	has_children := make([]bool, len(nodes), mem.arena_allocator(&state.scratch))
-	for node in nodes {
-		if node.parent >= 0 && node.parent < len(nodes) {has_children[node.parent] = true}
-	}
-	visible := tree_visible_nodes(nodes, expanded, mem.arena_allocator(&state.scratch))
-	visible_disabled := tree_visible_disabled(nodes, visible, mem.arena_allocator(&state.scratch))
-	disabled := config.disabled || len(nodes) == 0 || !has_enabled_item(visible_disabled, len(visible))
-	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
+	model := tree_model_get(nodes, expanded, config.cache, mem.arena_allocator(&state.scratch))
+	visible, visible_disabled := model.rows[:model.count], model.disabled[:model.count]
+	disabled := config.disabled || !model.has_enabled
+	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
+		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
 	indent := config.indent.? or_else settings.icon_size
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
@@ -1589,59 +1670,50 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 		info.offset.y = clamp(info.offset.y, 0, max(f32(len(visible)) * row_height - view_height, 0))
 		scroll_set(info.offset, viewport_id, ui)
 	}
-	position := -1
-	for node, row in visible {if node == selected^ {position = row; break}}
-	if position >= 0 && visible_disabled[position] {
+	position := tree_model_position(model, selected^)
+	if model.has_enabled && position >= 0 && visible_disabled[position] {
 		position = resolve_item_selection(visible_disabled, position, len(visible), 1)
 		if position >= 0 {selected^ = visible[position]}
 	}
-	navigated_to_parent := false
 	expansion_changed := false
 	multi_changed := false
 	if !disabled {
-		mods: SDL.Keymod
+		_, multi_changed = row_selection_input(&position, config.multi, visible, visible_disabled, len(visible),
+			max(int(view_height / row_height), 1), root, state)
 		previous := position
-		navigated := row_navigation(&position, visible_disabled, len(visible), max(int(view_height / row_height), 1), root, ui, &mods)
 		if key_pressed(.Right, root, ui) && position >= 0 && position < len(visible) && !visible_disabled[position] {
 			index := visible[position]
+			entry := model.entries[index]
 			if !expanded[index] {
-				if has_children[index] {expanded[index] = true; expansion_changed = true}
-			} else {
-				for child, row in visible {
-					if nodes[child].parent == index && !nodes[child].disabled {position = row; navigated = true; break}
-				}
+				if entry.has_children {expanded[index] = true; expansion_changed = true}
+			} else if entry.first_child >= 0 {
+				position = entry.first_child
 			}
 		}
 		if key_pressed(.Left, root, ui) && position >= 0 && position < len(visible) && !visible_disabled[position] {
 			index := visible[position]
-			if has_children[index] && expanded[index] {
+			if model.entries[index].has_children && expanded[index] {
 				expanded[index] = false
 				expansion_changed = true
 			} else {
-				parent := nodes[index].parent
-				for parent >= 0 && parent < len(nodes) {
-					if !nodes[parent].disabled && tree_ancestor_expanded(nodes, expanded, parent) {
-						selected^ = parent
-						navigated_to_parent = true
-						navigated = true
+				child := index
+				for parent := nodes[child].parent; parent >= 0 && parent < child; parent = nodes[child].parent {
+					if !nodes[parent].disabled && model.entries[parent].row >= 0 {
+						position = model.entries[parent].row
 						break
 					}
-					parent = nodes[parent].parent
+					child = parent
 				}
 			}
 		}
 		// Apply the new position using the pre-navigation visible order.
-		if !navigated_to_parent && position >= 0 && position < len(visible) {selected^ = visible[position]}
-		if navigated_to_parent {
-			for node, row in visible {if node == selected^ {position = row; break}}
-		}
-		if navigated {multi_changed = selection_apply(config.multi, visible, visible_disabled, len(visible), previous, position, mods)}
+		if position >= 0 && position < len(visible) {selected^ = visible[position]}
+		if position != previous &&
+			selection_apply(config.multi, visible, visible_disabled, len(visible), previous, position, {}) {multi_changed = true}
 		if expansion_changed {
-			visible = tree_visible_nodes(nodes, expanded, mem.arena_allocator(&state.scratch))
-			visible_disabled = tree_visible_disabled(nodes, visible, mem.arena_allocator(&state.scratch))
-		}
-		if expansion_changed {
-			for node, row in visible {if node == selected^ {position = row; break}}
+			tree_model_build(&model, nodes, expanded, config.cache)
+			visible, visible_disabled = model.rows[:model.count], model.disabled[:model.count]
+			position = tree_model_position(model, selected^)
 		}
 		if info.found && position >= 0 && selected^ != before {
 			top, bottom := f32(position) * row_height, f32(position + 1) * row_height
@@ -1670,8 +1742,14 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 			selected^ = node
 			position = row
 			focus_set(root, visible = false, ui = ui)
-			if has_children[node] && (config.multi == nil || mods & (SDL.KMOD_SHIFT | SDL.KMOD_CTRL | SDL.KMOD_GUI) == {}) {
+			if model.entries[node].has_children && (config.multi == nil || mods & (SDL.KMOD_SHIFT | SELECTION_MODIFIERS) == {}) {
 				expanded[node] = !expanded[node]
+				tree_model_build(&model, nodes, expanded, config.cache)
+				visible, visible_disabled = model.rows[:model.count], model.disabled[:model.count]
+				info.offset.y = clamp(info.offset.y, 0, max(f32(len(visible)) * row_height - view_height, 0))
+				if info.found {scroll_set(info.offset, viewport_id, ui)}
+				first, last = widget_row_range(info.offset.y, view_height, row_height, len(visible))
+				result.visible, result.first, result.last = len(visible), first, last
 			}
 			if pointer_clicked(row_id, 2, ui) {result.activated = true}
 			break
@@ -1686,7 +1764,7 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 		for row in first ..< last {
 			node := visible[row]
 			row_id := id_child(root, "node", u32(node), ui)
-			node_disabled := disabled || visible_disabled[row] || !tree_ancestor_expanded(nodes, expanded, node)
+			node_disabled := disabled || visible_disabled[row]
 			color: Color = Solid_Color{}
 			if config.multi != nil ? config.multi.items[node] : node == selected^ {
 				color = config.color_selected != nil ? config.color_selected : Color(theme.color_surface)
@@ -1694,7 +1772,7 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 			row_config := Button_Config{
 				width = grow(), height = row_height, pointer_only = true, disabled = node_disabled,
 				child_alignment = {x = .Left, y = .Center}, color = color, motion = INSTANT,
-				corner_radius = 0, padding = {left = u16(tree_depth(nodes, node) * int(indent)), right = 1},
+				corner_radius = 0, padding = {left = u16(clamp(f32(model.entries[node].depth) * indent, 0, f32(max(u16)))), right = 1},
 			}
 			if node == selected^ && !node_disabled && keyboard_focused(root, ui) {
 				row_config.border = Border{width = settings.focus_width, color = theme.color_focus_border}
@@ -1708,7 +1786,7 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 				{
 					button(row_config, row_id, ui)
 					marker := "•"
-					if has_children[node] {marker = expanded[node] ? "˅" : "›"}
+					if model.entries[node].has_children {marker = expanded[node] ? "˅" : "›"}
 					widget_text(marker, {font_size = u16(settings.font_size)}, ui)
 					widget_text(nodes[node].label, config.label_style, ui)
 				}
@@ -1870,17 +1948,14 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	position = resolve_item_selection(row_disabled, position, row_count, 1)
 	selected^ = position >= 0 && order != nil ? order[position] : position
 	disabled := config.disabled || position < 0
-	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
+	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
+		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
 	info.offset.y = clamp(info.offset.y, 0, max(f32(row_count) * row_height - view_height, 0))
 	if info.found {scroll_set(info.offset, viewport_id, ui)}
 	multi_changed := false
 	if !disabled {
 		page := max(int(view_height / row_height), 1)
-		mods: SDL.Keymod
-		previous := position
-		if row_navigation(&position, row_disabled, row_count, page, root, ui, &mods) {
-			multi_changed = selection_apply(config.multi, order, row_disabled, row_count, previous, position, mods)
-		}
+		_, multi_changed = row_selection_input(&position, config.multi, order, row_disabled, row_count, page, root, state)
 		selected^ = selection_source(order, position)
 		if info.found && position >= 0 && selected^ != before {
 			top, bottom := f32(position) * row_height, f32(position + 1) * row_height

@@ -13,6 +13,7 @@ Input_Event_Kind :: enum u8 {
 	Pointer_Move,
 	Pointer_Down,
 	Pointer_Up,
+	Pointer_Cancel,
 	Key_Down,
 	Key_Up,
 
@@ -30,8 +31,10 @@ Input_Event :: struct {
 	modifiers: SDL.Keymod,
 
 	repeat: bool,
+	gamepad: bool,
 
 	click_count: u8,
+	touch: bool,
 
 	focused: bool,
 	target: Element_ID,
@@ -41,10 +44,157 @@ Input_Event :: struct {
 }
 
 @(private)
+gamepad_open_available :: proc(state: ^State, exclude: SDL.JoystickID = 0) {
+	count: i32
+	devices := SDL.GetGamepads(&count)
+	if devices == nil {return}
+	defer SDL.free(devices)
+	for device in devices[:count] {
+		if device != exclude {state.gamepad = SDL.OpenGamepad(device)}
+		if state.gamepad != nil {return}
+	}
+}
+
+@(private)
+gamepad_event :: proc(state: ^State, event: ^SDL.Event) {
+	if !state.gamepad_navigation {return}
+	#partial switch event.type {
+	case .GAMEPAD_ADDED:
+		if state.gamepad_acquired && state.gamepad == nil {gamepad_open_available(state)}
+	case .GAMEPAD_REMOVED:
+		if state.gamepad != nil && SDL.GetGamepadID(state.gamepad) == event.gdevice.which {
+			SDL.CloseGamepad(state.gamepad)
+			state.gamepad = nil
+			state.interaction.focus.release_owners = {}
+			gamepad_open_available(state, event.gdevice.which)
+		}
+	case .GAMEPAD_BUTTON_DOWN, .GAMEPAD_BUTTON_UP:
+		if !state.headless &&
+			(state.gamepad == nil || SDL.GetGamepadID(state.gamepad) != event.gbutton.which ||
+			 SDL.GetKeyboardFocus() != state.platform_window) {return}
+		key: SDL.Scancode
+		mods: SDL.Keymod
+		#partial switch SDL.GamepadButton(event.gbutton.button) {
+		case .SOUTH: key = .RETURN
+		case .EAST: key = .ESCAPE
+		case .DPAD_UP: key = .UP
+		case .DPAD_DOWN: key = .DOWN
+		case .DPAD_LEFT: key = .LEFT
+		case .DPAD_RIGHT: key = .RIGHT
+		case .LEFT_SHOULDER: key, mods = .TAB, SDL.KMOD_SHIFT
+		case .RIGHT_SHOULDER: key = .TAB
+		case: return
+		}
+		down := event.type == .GAMEPAD_BUTTON_DOWN
+		if down || key == .RETURN {
+			input_push(&state.interaction, {kind = down ? .Key_Down : .Key_Up, scancode = key, modifiers = mods, gamepad = true})
+		}
+	case: unreachable()
+	}
+}
+
+@(private)
+touch_event :: proc(state: ^State, event: ^SDL.Event) {
+	finger := event.tfinger
+	if finger.touchID == SDL.MOUSE_TOUCHID {return}
+	input := &state.interaction.input
+	kind: Input_Event_Kind
+	if event.type == .FINGER_DOWN {
+		if input.touch_active || input.pointer.down {return}
+		input.touch_active = true
+		input.touch_device, input.touch_finger = finger.touchID, finger.fingerID
+		input.pointer.down = true
+		kind = .Pointer_Down
+	} else {
+		if !input.touch_active || input.touch_device != finger.touchID || input.touch_finger != finger.fingerID {return}
+		#partial switch event.type {
+		case .FINGER_MOTION: kind = .Pointer_Move
+		case .FINGER_UP: kind = .Pointer_Up
+		case .FINGER_CANCELED: kind = .Pointer_Cancel
+		case: unreachable()
+		}
+		if kind != .Pointer_Move {
+			input.touch_active = false
+			input.pointer.down = false
+		}
+	}
+	position := [2]f32{finger.x, finger.y} * state.layout.viewport
+	input.pointer.position = position
+	input_push(&state.interaction, {kind = kind, position = position, click_count = 1, touch = true})
+}
+
+// Keep the scroll container under the initial touch captured for the gesture.
+// A draggable control (such as a slider) takes priority over a swipe.
+@(private)
+touch_route_scroll :: proc(state: ^State) {
+	input := &state.interaction.input
+	for &event in input.events[:input.event_count] {
+		if event.kind == .Window_Focus && !event.focused {input.touch_scroll = {}}
+		if !event.touch {continue}
+		#partial switch event.kind {
+		case .Pointer_Down:
+			input.touch_scroll = {}
+			input.touch_scrolling = false
+			input.touch_scroll_position = event.position
+			index := focus_index_of(&state.interaction, event.target)
+			if index >= 0 && state.interaction.focus.candidates[index].touch_drag {continue}
+			CLAY.SetPointerState(event.position, input.pointer.down)
+			over := CLAY.GetPointerOverIds()
+			scene := &state.layout.hit_scene
+			for i := int(over.length) - 1; i >= 0; i -= 1 {
+				id := over.internalArray[i]
+				data := CLAY.GetScrollContainerData(id)
+				if !data.found {continue}
+				axes := data.config
+				if !(axes.horizontal && data.contentDimensions.width > data.scrollContainerDimensions.width) &&
+				   !(axes.vertical && data.contentDimensions.height > data.scrollContainerDimensions.height) {continue}
+				// Check the clip chain, not just the pointer-over list.
+				clipped := false
+				for clip in state.layout.ui_clips[1:scene.clip_count] {
+					if clip.id != id.id {continue}
+					parent := clip.parent_index
+					for parent != 0 && clip_contains_point(scene.clips[parent], event.position) {
+						parent = scene.clips[parent].parent_index
+					}
+					clipped = parent != 0
+					break
+				}
+				if clipped {continue}
+				input.touch_scroll = id
+				break
+			}
+		case .Pointer_Move, .Pointer_Up:
+			if input.touch_scroll.id != 0 {
+				delta := event.position - input.touch_scroll_position
+				if input.touch_scrolling || delta.x * delta.x + delta.y * delta.y > CLICK_SLOP_UNITS * CLICK_SLOP_UNITS {
+					input.touch_scrolling = true
+					data := CLAY.GetScrollContainerData(input.touch_scroll)
+					if data.found && data.scrollPosition != nil {
+						if !data.config.horizontal {delta.x = 0}
+						if !data.config.vertical {delta.y = 0}
+						scroll_set(-data.scrollPosition^ - delta, input.touch_scroll, state.owner)
+					}
+					input.touch_scroll_position = event.position
+				}
+			}
+			if event.kind == .Pointer_Up {input.touch_scroll = {}}
+		case .Pointer_Cancel:
+			input.touch_scroll = {}
+		}
+	}
+}
+
+@(private)
 Input :: struct {
 	events:      [INPUT_EVENT_COUNT_MAX]Input_Event,
 	event_count: u32,
 	pointer:     Pointer_State,
+	touch_active: bool,
+	touch_device: SDL.TouchID,
+	touch_finger: SDL.FingerID,
+	touch_scroll: CLAY.ElementId,
+	touch_scroll_position: [2]f32,
+	touch_scrolling: bool,
 }
 
 @(private)
@@ -66,6 +216,11 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 	state := get_state(ui)
 	assert(!state.in_frame)
 	assert(event != nil)
+	#partial switch event.type {
+	case .GAMEPAD_ADDED, .GAMEPAD_REMOVED, .GAMEPAD_BUTTON_DOWN, .GAMEPAD_BUTTON_UP:
+		gamepad_event(state, event)
+		return
+	}
 	if !state.headless && event.type != .QUIT {
 		window_id: SDL.WindowID
 		#partial switch event.type {
@@ -73,6 +228,11 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		case .MOUSE_MOTION: window_id = event.motion.windowID
 		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP: window_id = event.button.windowID
 		case .MOUSE_WHEEL: window_id = event.wheel.windowID
+		case .FINGER_DOWN: window_id = event.tfinger.windowID
+		case .FINGER_UP, .FINGER_MOTION, .FINGER_CANCELED:
+			// A captured finger can leave the window before it is released.
+			touch_event(state, event)
+			return
 		case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST, .WINDOW_CLOSE_REQUESTED:
 			window_id = event.window.windowID
 		case: return
@@ -87,7 +247,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 
 	case .KEY_DOWN:
 		if event.key.scancode != .TAB && activation_key(event.key.scancode) == .None &&
-		   !navigation_key(event.key.scancode) {return}
+		   !navigation_key(event.key.scancode) && !selection_chord(event.key.scancode, event.key.mod) {return}
 		input_push(&state.interaction, {
 			kind = .Key_Down,
 			scancode = event.key.scancode,
@@ -101,10 +261,12 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		}
 
 	case .MOUSE_MOTION:
+		if event.motion.which == SDL.TOUCH_MOUSEID || state.interaction.input.touch_active {return}
 		state.interaction.input.pointer.position = {event.motion.x, event.motion.y}
 		input_push(&state.interaction, {kind = .Pointer_Move, position = state.interaction.input.pointer.position})
 
 	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
+		if event.button.which == SDL.TOUCH_MOUSEID || state.interaction.input.touch_active {return}
 		assert(event.button.button != 0)
 		state.interaction.input.pointer.position = {event.button.x, event.button.y}
 		if event.button.button != SDL.BUTTON_LEFT {
@@ -124,7 +286,14 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		delta := CLAY.Vector2{event.wheel.x, event.wheel.y} * direction
 		state.interaction.input.pointer.wheel += delta
 
+	case .FINGER_DOWN, .FINGER_UP, .FINGER_MOTION, .FINGER_CANCELED:
+		touch_event(state, event)
+
 	case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST:
+		if event.type == .WINDOW_FOCUS_LOST {
+			state.interaction.input.touch_active = false
+			state.interaction.input.pointer.down = false
+		}
 		input_push(&state.interaction, {
 			kind = .Window_Focus,
 			focused = event.type == .WINDOW_FOCUS_GAINED,
@@ -168,6 +337,11 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 			input_route_drag(ui, event)
 			input_route_pointer_up(ui, event)
 
+		case .Pointer_Cancel:
+			ui.pointer_gesture.owner = {}
+			ui.pointer_gesture.cancelled = true
+			ui.pointer_gesture.last_clicked = {}
+
 		case .Pointer_Move:
 			input_route_drag(ui, event)
 			pointer_check_slop(ui, event.position)
@@ -188,16 +362,29 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 
 @(private)
 input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
-	if (event.modifiers & KEY_SHORTCUT_MODIFIERS) != SDL.KMOD_NONE {return}
 	if event.scancode == .TAB {
-		if !event.repeat {focus_step(ui, event.modifiers)}
+		if !event.repeat && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {focus_step(ui, event.modifiers)}
 		return
 	}
 	focus := &ui.focus
-	if focus.id.id == 0 {return}
 	index := focus_index_of(ui, focus.id)
+	if event.gamepad && (index < 0 || focus.candidates[index].pointer_only ||
+		focus.candidates[index].disabled || !focus.candidates[index].gamepad_arrows ||
+		ui.scope_active.id != 0 && focus.candidates[index].scope != ui.scope_active) &&
+		(event.scancode == .UP || event.scancode == .DOWN || event.scancode == .LEFT || event.scancode == .RIGHT) {
+		mods := event.scancode == .UP || event.scancode == .LEFT ? SDL.KMOD_SHIFT : SDL.KMOD_NONE
+		focus_step(ui, mods)
+		return
+	}
 	if index < 0 || focus.candidates[index].pointer_only || focus.candidates[index].disabled {return}
 	if ui.scope_active.id != 0 && focus.candidates[index].scope != ui.scope_active {return}
+	if event.modifiers & KEY_SHORTCUT_MODIFIERS != {} {
+		if focus.candidates[index].selection_keys && selection_chord(event.scancode, event.modifiers) {
+			event.target = focus.id
+			focus.visible = true
+		}
+		return
+	}
 	event.target = focus.id
 	focus.visible = true
 	key := activation_key(event.scancode)
@@ -239,11 +426,6 @@ navigation_key :: proc(code: SDL.Scancode) -> bool {
 
 // Consume a navigation key targeted at this element. Pointer focus also works.
 key_pressed :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
-	return key_pressed_with_modifiers(key, id, ui, nil)
-}
-
-@(private)
-key_pressed_with_modifiers :: proc(key: Key, id: ID, ui: ^Context, modifiers: ^SDL.Keymod) -> bool {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return false}
@@ -254,7 +436,6 @@ key_pressed_with_modifiers :: proc(key: Key, id: ID, ui: ^Context, modifiers: ^S
 		   event.scancode == key_scancode(key) &&
 		   (event.modifiers & KEY_SHORTCUT_MODIFIERS) == SDL.KMOD_NONE {
 			event.consumed = true
-			if modifiers != nil {modifiers^ = event.modifiers}
 			return true
 		}
 	}
@@ -387,6 +568,19 @@ reserve_hit_targets :: proc(capacity: int, ui: ^Context = nil) -> bool {
 KEY_SHORTCUT_MODIFIERS :: SDL.KMOD_CTRL | SDL.KMOD_ALT | SDL.KMOD_GUI
 
 @(private)
+SELECTION_MODIFIERS :: SDL.KMOD_CTRL | SDL.KMOD_GUI
+
+@(private)
+selection_chord :: proc(key: SDL.Scancode, mods: SDL.Keymod) -> bool {
+	if mods & SELECTION_MODIFIERS == {} || mods & SDL.KMOD_ALT != {} {return false}
+	#partial switch key {
+	case .UP, .DOWN, .PAGEUP, .PAGEDOWN, .HOME, .END: return true
+	case .A, .SPACE: return mods & SDL.KMOD_SHIFT == {}
+	}
+	return false
+}
+
+@(private)
 Focus :: struct {
 	id:      Element_ID,
 	hovered: Element_ID,
@@ -428,6 +622,7 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 @(private)
 focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 	activation: Maybe(Activation_Policy) = nil, pointer_only := false, disabled := false, cursor: Cursor_Style = .Default,
+	selection_keys := false, touch_drag := false, gamepad_arrows := false,
 ) {
 	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
 	if disabled {
@@ -446,6 +641,9 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 		// Explicit keyboard registration wins if the same element is registered twice.
 		ui.focus.candidates[i].pointer_only = ui.focus.candidates[i].pointer_only && pointer_only
 		ui.focus.candidates[i].disabled = ui.focus.candidates[i].disabled || disabled
+		ui.focus.candidates[i].selection_keys = ui.focus.candidates[i].selection_keys || selection_keys
+		ui.focus.candidates[i].touch_drag = ui.focus.candidates[i].touch_drag || touch_drag
+		ui.focus.candidates[i].gamepad_arrows = ui.focus.candidates[i].gamepad_arrows || gamepad_arrows
 		if policy, ok := activation.?; ok {ui.focus.candidates[i].activation = policy}
 		if cursor != .Default {ui.focus.candidates[i].cursor = cursor}
 		return
@@ -455,7 +653,8 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 		return
 	}
 	entry := Hit_Entry{id = id, clip_index = clip_index, pointer_only = pointer_only,
-		disabled = disabled, scope = ui.scope_current, cursor = cursor}
+		disabled = disabled, scope = ui.scope_current, cursor = cursor,
+		selection_keys = selection_keys, touch_drag = touch_drag, gamepad_arrows = gamepad_arrows}
 	if policy, ok := activation.?; ok {entry.activation = policy}
 	ui.focus.candidates[ui.focus.candidate_count] = entry
 	ui.focus.candidate_count += 1
