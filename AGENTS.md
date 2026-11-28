@@ -8,3 +8,4 @@ Run only tests relevant to the current patch. Do not run unrelated tests.
 Apply the requested changes first, then run verification at the end.
 
 always commit my changes as well
+leave the readme alone unless given permmission
