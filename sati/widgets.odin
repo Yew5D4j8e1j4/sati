@@ -290,6 +290,7 @@ Tabs_Config :: struct {
 	using box: Box_Config,
 	item_width, item_height: Maybe(f32),
 	disabled: bool,
+	disabled_items: []bool, // Optional per-tab disabled flags.
 	motion: Maybe(Motion),
 	label_style: Text_Config,
 	color_selected: Color,
@@ -302,7 +303,7 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 	assert(selected != nil)
 	settings := widgets_get(ui)
 	before := selected^
-	selected^ = len(labels) == 0 ? -1 : clamp(selected^, 0, len(labels) - 1)
+	selected^ = len(labels) == 0 ? -1 : resolve_item_selection(config.disabled_items, selected^, len(labels), 1)
 	width := config.item_width.? or_else settings.tab_width
 	height := config.item_height.? or_else settings.control_height
 	if width == 0 || height == 0 {return selected^ != before}
@@ -312,14 +313,20 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 	box(style, id, ui)
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
-	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = config.disabled || len(labels) == 0)
-	if !config.disabled && len(labels) > 0 {
-		if key_pressed(.Left, root, ui) {selected^ = (selected^ + len(labels) - 1) % len(labels)}
-		if key_pressed(.Right, root, ui) {selected^ = (selected^ + 1) % len(labels)}
-		if key_pressed(.Home, root, ui) {selected^ = 0}
-		if key_pressed(.End, root, ui) {selected^ = len(labels) - 1}
+	disabled := config.disabled || selected^ < 0
+	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
+	if !disabled {
+		if key_pressed(.Left, root, ui) {
+			selected^ = wrap_item_selection(config.disabled_items, selected^, len(labels), -1)
+		}
+		if key_pressed(.Right, root, ui) {
+			selected^ = wrap_item_selection(config.disabled_items, selected^, len(labels), 1)
+		}
+		if key_pressed(.Home, root, ui) {selected^ = first_enabled_item(config.disabled_items, len(labels))}
+		if key_pressed(.End, root, ui) {selected^ = last_enabled_item(config.disabled_items, len(labels))}
 		for _, index in labels {
-			if activated(id_child(root, "tab", u32(index), ui), ui) {
+			if !item_disabled(config.disabled_items, index) &&
+				activated(id_child(root, "tab", u32(index), ui), ui) {
 				selected^ = index
 				focus_set(root, visible = false, ui = ui)
 			}
@@ -330,12 +337,13 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 	{
 		box({layout_direction = .LeftToRight}, ui = ui)
 		for label, index in labels {
+			tab_disabled := config.disabled || item_disabled(config.disabled_items, index)
 			button_config := Button_Config{
-				width = width, height = height, pointer_only = true, disabled = config.disabled,
+				width = width, height = height, pointer_only = true, disabled = tab_disabled,
 				color = index == selected^ ? Color(theme.color_surface) : Color(Solid_Color{}),
 				motion = config.motion,
 			}
-			if index == selected^ && keyboard_focused(root, ui) && !config.disabled {
+			if index == selected^ && !tab_disabled && keyboard_focused(root, ui) {
 				button_config.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 			}
 			if config.draw_item != nil {
@@ -644,6 +652,16 @@ move_item_selection :: proc(items: []bool, index, delta, count: int) -> int {
 	return resolve_item_selection(items, index + delta, count, delta)
 }
 
+@(private)
+wrap_item_selection :: proc(items: []bool, index, count, step: int) -> int {
+	index := index
+	for _ in 0 ..< count {
+		index = (index + step + count) % count
+		if !item_disabled(items, index) {return index}
+	}
+	return -1
+}
+
 List_Config :: struct {
 	using box: Box_Config,
 	row_height: f32, // Fixed rows; 0 defaults to 32.
@@ -796,6 +814,7 @@ Widget_Draw_Proc :: #type proc(index: int, data: rawptr, ui: ^Context)
 Radio_Config :: struct {
 	using box: Box_Config,
 	disabled: bool,
+	disabled_items: []bool, // Optional per-item disabled flags.
 	label_style: Text_Config,
 	draw_item: Widget_Draw_Proc,
 	item_data: rawptr,
@@ -806,7 +825,7 @@ radio_group :: proc(labels: []string, selected: ^int, config: Radio_Config = {},
 ) -> bool {
 	assert(selected != nil)
 	before := selected^
-	selected^ = len(labels) == 0 ? -1 : clamp(selected^, 0, len(labels) - 1)
+	selected^ = len(labels) == 0 ? -1 : resolve_item_selection(config.disabled_items, selected^, len(labels), 1)
 	settings, theme := widgets_get(ui), theme_get(ui)
 	style := config.box
 	if style.layout_direction == nil {style.layout_direction = .TopToBottom}
@@ -814,30 +833,34 @@ radio_group :: proc(labels: []string, selected: ^int, config: Radio_Config = {},
 	box(style, id, ui)
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
-	disabled := config.disabled || len(labels) == 0
+	disabled := config.disabled || selected^ < 0
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
 	if !disabled {
 		if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {
-			selected^ = (selected^ + len(labels) - 1) % len(labels)
+			selected^ = wrap_item_selection(config.disabled_items, selected^, len(labels), -1)
 		}
-		if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {selected^ = (selected^ + 1) % len(labels)}
-		if key_pressed(.Home, root, ui) {selected^ = 0}
-		if key_pressed(.End, root, ui) {selected^ = len(labels) - 1}
+		if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {
+			selected^ = wrap_item_selection(config.disabled_items, selected^, len(labels), 1)
+		}
+		if key_pressed(.Home, root, ui) {selected^ = first_enabled_item(config.disabled_items, len(labels))}
+		if key_pressed(.End, root, ui) {selected^ = last_enabled_item(config.disabled_items, len(labels))}
 	}
 	for label, index in labels {
 		child := id_child(root, "radio", u32(index), ui)
-		if !disabled && activated(child, ui) {
+		item_off := item_disabled(config.disabled_items, index)
+		row_disabled := disabled || item_off
+		if !row_disabled && activated(child, ui) {
 			selected^ = index
 			focus_set(root, visible = false, ui = ui)
 		}
 		{
 			button({
-				width = fit(), height = settings.control_height, pointer_only = true, disabled = disabled,
+				width = fit(), height = settings.control_height, pointer_only = true, disabled = row_disabled,
 				child_alignment = {x = .Left, y = .Center}, color = Solid_Color{},
 			}, child, ui)
 			ring := Border{width = settings.border_width, color = theme.color_border}
 			if index == selected^ {ring.color = theme.color_accent}
-			if index == selected^ && keyboard_focused(root, ui) {ring.width = settings.focus_width}
+			if index == selected^ && !row_disabled && keyboard_focused(root, ui) {ring.width = settings.focus_width}
 			{
 				box({width = settings.icon_size, height = settings.icon_size, corner_radius = settings.icon_size / 2,
 					child_alignment = {x = .Center, y = .Center}, border = ring}, ui = ui)
@@ -902,6 +925,7 @@ accordion :: proc(labels: []string, selected: ^int, draw: Widget_Draw_Proc, data
 	assert(selected != nil && draw != nil)
 	before := selected^
 	selected^ = clamp(selected^, -1, len(labels) - 1)
+	if item_disabled(config.disabled_items, selected^) {selected^ = -1}
 	style := config.box
 	style.layout_direction = .TopToBottom
 	if style.child_gap == nil {style.child_gap = widgets_get(ui).spacing}
@@ -909,8 +933,9 @@ accordion :: proc(labels: []string, selected: ^int, draw: Widget_Draw_Proc, data
 	root := resolve_element_id(get_state(ui), {})
 	for label, index in labels {
 		expanded := selected^ == index
-		open := disclosure(label, &expanded, {disabled = config.disabled},
-			id_child(root, "section", u32(index), ui), ui)
+		open := disclosure(label, &expanded, {
+			disabled = config.disabled || item_disabled(config.disabled_items, index),
+		}, id_child(root, "section", u32(index), ui), ui)
 		if expanded != (selected^ == index) {selected^ = expanded ? index : -1}
 		if open {draw(index, data, ui)}
 	}
@@ -1058,6 +1083,7 @@ tooltip :: proc(message: string, anchor: ID, config: Tooltip_Config = {}, ui: ^C
 Dropdown_Config :: struct {
 	using button: Button_Config,
 	popup: Popup_Config,
+	disabled_items: []bool, // Optional per-option disabled flags.
 }
 
 dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
@@ -1065,9 +1091,9 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 ) -> bool {
 	assert(selected != nil && popup != nil)
 	before := selected^
-	selected^ = len(labels) == 0 ? -1 : clamp(selected^, 0, len(labels) - 1)
+	selected^ = len(labels) == 0 ? -1 : resolve_item_selection(config.disabled_items, selected^, len(labels), 1)
 	style := config.button
-	style.disabled = style.disabled || len(labels) == 0
+	style.disabled = style.disabled || selected^ < 0
 	trigger := open_button(style, id, ui)
 	widget_text(selected^ >= 0 ? labels[selected^] : "No options", ui = ui)
 	widget_text("˅", ui = ui)
@@ -1088,8 +1114,14 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	if popup_begin(popup, panel, ui) {
 		defer popup_end(popup, panel, ui)
 		list_id := id_child(popup.root, "choices", ui = ui)
-		result := vlist(labels, &popup.highlighted, {width = grow(), height = grow()}, list_id, ui)
-		if result.activated || pointer_clicked(id_child(list_id, "row", u32(max(popup.highlighted, 0)), ui), ui = ui) {
+		result := vlist(labels, &popup.highlighted, {
+			width = grow(), height = grow(), disabled_items = config.disabled_items,
+		}, list_id, ui)
+		committed := result.activated
+		if !committed && popup.highlighted >= 0 && !item_disabled(config.disabled_items, popup.highlighted) {
+			committed = pointer_clicked(id_child(list_id, "row", u32(popup.highlighted), ui = ui), ui = ui)
+		}
+		if committed {
 			selected^ = popup.highlighted
 			popup_close(popup, ui)
 		}

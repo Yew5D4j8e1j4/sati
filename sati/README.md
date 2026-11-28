@@ -52,6 +52,10 @@ sati.slider(&volume, {min = 0, max = 100, step = 1}, id = "volume")
   Disabled controls dim, skip Tab, and reject activation.
 - Tabs: one Tab stop, Left/Right wrap selection, Home/End jump. Clicking a tab
   selects it and keeps navigation owned by the group.
+- Tabs, radio groups, accordions, and dropdowns accept `disabled_items: []bool`
+  indexed by label. Missing flags mean enabled. Selection controls skip
+  disabled entries and report `-1` if none are enabled. Disabling the open
+  accordion section closes it.
 - Sliders: click/drag, arrow keys, Page Up/Down (ten steps), Home/End. Horizontal
   is the default; `axis = .Vertical` puts larger values at the top.
 - `label` is non-interactive. `text` remains available for lower-level use.

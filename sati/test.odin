@@ -866,6 +866,123 @@ tabs_use_one_keyboard_stop_and_scope_their_children :: proc(t: ^testing.T) {
 }
 
 @(test)
+tabs_and_radio_skip_per_item_disabled_entries :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [4]string{"A", "B", "C", "D"}
+	disabled := [4]bool{false, true, false, true}
+	selected, radio := 1, 1 // Both start on a disabled entry.
+	tabs_root, radio_root := id("tabs.disabled"), id("radio.disabled")
+	tab_expected := [10]int{2, 0, 2, 2, 0, 0, 0, 0, 0, 0}
+	radio_expected := [10]int{2, 2, 2, 2, 2, 2, 0, 2, 2, 0}
+	for step in 0 ..< 10 {
+		if step > 0 && step != 5 {
+			code := step == 1 || step == 6 ? SDL.Scancode.RIGHT :
+				step == 2 || step == 7 ? SDL.Scancode.LEFT :
+				step == 3 || step == 8 ? SDL.Scancode.END : SDL.Scancode.HOME
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = code}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		tabs(labels[:], &selected, {disabled_items = disabled[:]}, tabs_root, &ui)
+		radio_group(labels[:], &radio, {disabled_items = disabled[:]}, radio_root, &ui)
+		if step == 0 {focus_set(tabs_root, ui = &ui)}
+		if step == 5 {focus_set(radio_root, ui = &ui)}
+		testing.expect(t, selected == tab_expected[step] && radio == radio_expected[step])
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+dropdown_skips_per_item_disabled_entries :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [4]string{"A", "B", "C", "D"}
+	disabled := [4]bool{false, true, false, true}
+	selected := 1 // Resolves to the first enabled entry, C.
+	state: Popup_State
+	row_center: [2]f32
+	for step in 0 ..< 11 {
+		event: SDL.Event
+		if step == 8 || step == 9 {
+			event.button = {type = step == 8 ? .MOUSE_BUTTON_DOWN : .MOUSE_BUTTON_UP,
+				button = SDL.BUTTON_LEFT, clicks = 1, x = row_center.x, y = row_center.y}
+			feed_event(&event, &ui)
+		} else if step > 0 {
+			code := step == 2 ? SDL.Scancode.UP : step == 5 ? SDL.Scancode.DOWN :
+				step == 10 ? SDL.Scancode.ESCAPE : SDL.Scancode.RETURN
+			event.key = {type = .KEY_DOWN, scancode = code}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		changed := dropdown(labels[:], &selected, &state, {disabled_items = disabled[:]},
+			id = "dropdown.disabled", ui = &ui)
+		if step == 0 {focus_set("dropdown.disabled", ui = &ui)}
+		testing.expect(t, changed == (step == 0 || step == 3 || step == 6))
+		testing.expect(t, selected == (step >= 3 && step < 6 ? 0 : 2))
+		open_expected := step == 1 || step == 2 || step == 4 || step == 5 ||
+			step == 7 || step == 8 || step == 9
+		testing.expect(t, state.open == open_expected)
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if state.open {
+			list_id := id_child(state.root, "choices", ui = &ui)
+			row_center = test_element_center(get_state(&ui),
+				id_child(list_id, "row", 1, ui = &ui).id)
+		}
+	}
+}
+
+@(test)
+accordion_ignores_clicks_on_disabled_sections :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [2]string{"First", "Disabled"}
+	disabled := [2]bool{false, true}
+	section, drawn := -1, 0
+	draw :: proc(index: int, data: rawptr, ui: ^Context) {
+		(cast(^int)data)^ += 1
+		label("Section", ui = ui)
+	}
+	root := id("accordion.disabled")
+	first_center, disabled_center: [2]f32
+	for step in 0 ..< 6 {
+		if step == 1 || step == 3 {
+			target := step == 1 ? disabled_center : first_center
+			event: SDL.Event
+			event.button = {type = .MOUSE_BUTTON_DOWN, button = SDL.BUTTON_LEFT, clicks = 1,
+				x = target.x, y = target.y}
+			feed_event(&event, &ui)
+		}
+		if step == 2 || step == 4 {
+			target := step == 2 ? disabled_center : first_center
+			event: SDL.Event
+			event.button = {type = .MOUSE_BUTTON_UP, button = SDL.BUTTON_LEFT, clicks = 1,
+				x = target.x, y = target.y}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		accordion(labels[:], &section, draw, &drawn, {disabled_items = disabled[:]}, root, &ui)
+		expected_section := step >= 4 ? 0 : -1
+		testing.expect(t, section == expected_section && drawn == max(step - 3, 0))
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 {
+			first_center = test_element_center(get_state(&ui), id_child(root, "section", 0, ui = &ui).id)
+			disabled_center = test_element_center(get_state(&ui), id_child(root, "section", 1, ui = &ui).id)
+		}
+	}
+}
+
+@(test)
 sliders_step_clamp_and_ignore_disabled_input :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
