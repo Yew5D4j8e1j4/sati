@@ -151,6 +151,71 @@ tables_sort_virtualize_and_keep_selection_synchronous :: proc(t: ^testing.T) {
 }
 
 @(test)
+selection_widgets_skip_disabled_items :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
+	defer deinit(&ui)
+
+	labels := [5]string{"zero", "one", "two", "three", "four"}
+	disabled_items := [5]bool{false, true, true, false, false}
+	list_selected := 0
+	list_root := id("disabled.list")
+
+	nodes := [5]Tree_Node{
+		{"A", -1, false}, {"B", 0, true}, {"C", 0, false},
+		{"D", -1, false}, {"E", 3, false},
+	}
+	tree_expanded := [5]bool{true, false, false, false, false}
+	tree_selected := 0
+	tree_root := id("disabled.tree")
+
+	values := [5]int{0, 1, 2, 3, 4}
+	columns := [1]Table_Column{{title = "Value"}}
+	table_selected := 0
+	table_sort, table_descending := -1, false
+	table_root := id("disabled.table")
+
+	targets := [3]u32{list_root.id, tree_root.id, table_root.id}
+	for step in 0 ..< 2 {
+		if step == 0 {
+			for target in targets {
+				input_push(&get_state(&ui).interaction, {
+					kind = .Key_Down, scancode = .DOWN, target = {target},
+				})
+			}
+		} else {
+			list_selected = 2
+			tree_selected = 1
+			table_selected = 2
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		_ = list(labels[:], &list_selected, {
+			width = 200, height = 120, disabled_items = disabled_items[:],
+		}, list_root, &ui)
+		_ = tree(nodes[:], &tree_selected, tree_expanded[:], {
+			width = 200, height = 120,
+		}, tree_root, &ui)
+		_ = table(len(values), &table_selected, &table_sort, &table_descending, {
+			width = 200, height = 120, columns = columns[:], disabled_items = disabled_items[:],
+		}, table_root, &ui)
+		testing.expect(t, list_selected == 3, fmt.tprintf("list step %d: %d", step, list_selected))
+		testing.expect(t, tree_selected == 2, fmt.tprintf("tree step %d: %d", step, tree_selected))
+		testing.expect(t, table_selected == 3, fmt.tprintf("table step %d: %d", step, table_selected))
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+
+	interaction := &get_state(&ui).interaction
+	for row in 0 ..< len(disabled_items) {
+		index := focus_index_of(interaction, {id_child(list_root, "row", u32(row), &ui).id})
+		if testing.expect(t, index >= 0) {
+			testing.expect(t, interaction.focus.candidates[index].disabled == disabled_items[row])
+		}
+	}
+}
+
+@(test)
 image_and_icon_widgets_preserve_aspect_and_do_not_take_focus :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)

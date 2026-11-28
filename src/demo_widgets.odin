@@ -27,6 +27,7 @@ TREE_NODES := [6]sati.Tree_Node{
 	{"2024", 2, false}, {"Pictures", -1, false}, {"Trash", 4, true},
 }
 TABLE_VALUES := [12]int{5, 3, 9, 1, 7, 2, 8, 4, 6, 0, 11, 10}
+TABLE_DISABLED := [12]bool{false, false, true, false, false, true, false, false, true, false, false, false}
 TABLE_COLUMNS := [3]sati.Table_Column{
 	{title = "Value", width = 90, sortable = true}, {title = "Label"}, {title = "Info"},
 }
@@ -195,6 +196,7 @@ draw_widget_demo :: proc() {
 				&widget_demo.table_sort, &widget_demo.table_descending, {
 					width = 400, height = 200, columns = TABLE_COLUMNS[:],
 					compare = demo_table_compare, data = &table_values, draw_cell = demo_table_cell,
+					disabled_items = TABLE_DISABLED[:],
 				}, "widgets.table")
 			if result.sorted {
 				widget_demo.status = widget_demo.table_descending ? "Sorted descending" : "Sorted ascending"

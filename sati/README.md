@@ -93,7 +93,10 @@ Lists use one keyboard stop, Up/Down, Page Up/Down, Home/End, and automatic
 scroll-to-selection. Enter/Space or a row double-click reports activation.
 Single clicks select. An empty list sets selection to `-1`; nonempty selections
 are clamped. Disabled lists reject selection/activation; their contents can
-still be scrolled for inspection.
+still be scrolled for inspection. `List_Config.disabled_items` is an optional
+`[]bool` of per-row flags; keyboard navigation skips disabled rows, pointer
+activation ignores them, and a disabled selection is resolved to the next
+enabled row. All-disabled lists use a disabled keyboard stop.
 
 `list` builds all rows; `vlist` builds only the visible range plus one overscan
 row per edge. Rows have a fixed height (default 32), with spacers preserving the
@@ -203,7 +206,8 @@ result := sati.tree(nodes, &selected, expanded, id = "files")
 
 Right expands or steps into children, Left collapses or goes to the parent;
 Up/Down and Home/End navigate visible nodes. One Tab stop covers the whole
-tree. `Tree_Config.draw_row` renders custom node content.
+tree. `Tree_Config.draw_row` renders custom node content. Set `Tree_Node.disabled`
+to skip a node during keyboard navigation and reject pointer activation.
 
 Tables own headers, scrolling, selection, and virtualization:
 
@@ -219,3 +223,6 @@ result := sati.table(row_count, &selected, &sort_column, &descending, {
 ascending/descending and reports `result.sorted`. `draw_cell(row, col, data,
 ui)` composes ordinary widgets inside each cell. Selection and sort state stay
 in application variables. Row virtualization reports `result.first/last`.
+`Table_Config.disabled_items` is an optional `[]bool` indexed by original row
+index; disabled rows are skipped by keyboard and pointer selection while
+headers stay sortable.
