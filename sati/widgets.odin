@@ -528,7 +528,9 @@ Scroll_Config :: struct {
 	using box: Box_Config,
 	horizontal: bool,
 	vertical: Maybe(bool), // Defaults to true.
-	bars: Maybe(bool), // Defaults to true.
+	bars: Maybe(bool), // Defaults to true for both axes.
+	horizontal_bar: Maybe(bool), // Overrides bars for the horizontal bar.
+	vertical_bar: Maybe(bool), // Overrides bars for the vertical bar.
 	scrollbar_tab_stop: Maybe(bool), // Defaults to true.
 }
 
@@ -567,15 +569,17 @@ scroll_area_end :: proc(config: Scroll_Config, _: ID, ui: ^Context) {
 	info := scroll_get(viewport_id, ui)
 	box_close(ui) // viewport
 	bars := config.bars.? or_else true
+	vertical_bar := config.vertical_bar.? or_else bars
+	horizontal_bar := config.horizontal_bar.? or_else bars
 	pointer_only := !(config.scrollbar_tab_stop.? or_else true)
 	offset := info.offset
-	if bars && (config.vertical.? or_else true) {
+	if (config.vertical.? or_else true) && vertical_bar {
 		scrollbar(&offset.y, info.viewport.y, info.content.y, {
 			width = settings.scrollbar_width, height = grow(), axis = .Vertical, pointer_only = pointer_only,
 		}, id_child(viewport_id, "vertical-bar", ui = ui), ui)
 	}
 	box_close(ui) // body
-	if bars && config.horizontal {
+	if config.horizontal && horizontal_bar {
 		scrollbar(&offset.x, info.viewport.x, info.content.x, {
 			width = grow(), height = settings.scrollbar_width, pointer_only = pointer_only,
 		}, id_child(viewport_id, "horizontal-bar", ui = ui), ui)

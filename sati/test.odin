@@ -340,6 +340,37 @@ nested_scroll_areas_route_wheel_to_the_inner_viewport :: proc(t: ^testing.T) {
 }
 
 @(test)
+scroll_area_bars_can_be_hidden_per_axis :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	area := id("bars.area")
+	viewport := id_child(area, "viewport", ui = &ui)
+	vertical_bar := id_child(viewport, "vertical-bar", ui = &ui)
+	horizontal_bar := id_child(viewport, "horizontal-bar", ui = &ui)
+	configs := [3]Scroll_Config{
+		{width = 200, height = 100, horizontal = true, vertical_bar = false},
+		{width = 200, height = 100, horizontal = true, horizontal_bar = false},
+		{width = 200, height = 100, horizontal = true, bars = false, vertical_bar = true},
+	}
+	expected := [3][2]bool{{false, true}, {true, false}, {true, false}}
+	for config, step in configs {
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scroll_area(config, area, &ui)
+			box({width = 400, height = 300}, ui = &ui)
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		_, has_vertical := bounds_get(vertical_bar, &ui)
+		_, has_horizontal := bounds_get(horizontal_bar, &ui)
+		testing.expect(t, has_vertical == expected[step][0], fmt.tprintf("step %d vertical=%v", step, has_vertical))
+		testing.expect(t, has_horizontal == expected[step][1], fmt.tprintf("step %d horizontal=%v", step, has_horizontal))
+	}
+}
+
+@(test)
 slider_capture_survives_resize_and_cancels_when_removed :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)

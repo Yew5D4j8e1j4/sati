@@ -68,7 +68,9 @@ sati.slider(&volume, {min = 0, max = 100, step = 1}, id = "volume")
 
 `scroll_area` closes at the end of the caller's scope, like `box`. It defaults
 to vertical flow and vertical scrolling. `horizontal = true` enables horizontal
-scrolling too. `bars = false` hides bars without disabling wheel scrolling.
+scrolling too. `bars = false` hides both bars without disabling wheel scrolling.
+Use `horizontal_bar = false` or `vertical_bar = false` to hide just one; those
+per-axis settings override `bars`. A bar is only drawn when its axis is scrollable.
 
 Bars support thumb dragging, page clicks, arrows, Page Up/Down, and Home/End.
 No-overflow bars are inactive and skipped by Tab. Standalone `scrollbar` takes a
