@@ -12,23 +12,23 @@ input, and layout; decoration uses the existing frame scratch allocator.
 
 ## Defaults and identity
 
-`widgets_set` patches context-local widget metrics, just like the theme:
+After `init`, `widgets_get()` returns a mutable pointer to the context's
+widget defaults. The pointer is valid until `deinit`.
 
 ```odin
-sati.widgets_set({
-    spacing = 8, padding = 12, control_height = 36, row_height = 32,
-    corner_radius = 8, border_width = 1, focus_width = 2, icon_size = 18,
-    scrollbar_width = 14, motion = sati.SNAPPY,
-})
+settings := sati.widgets_get()
+settings.padding = 0
+settings.control_height = 36
+settings.motion = sati.INSTANT
 ```
 
-Omitted fields preserve their current settings. `widgets_get()` reads the
-effective settings; `Options.widgets` supplies initial overrides. Resolution is
-library defaults → context settings → individual config. Explicit zero padding,
+Fields you don't assign keep their current values. To reset all settings, assign
+`sati.WIDGETS_DEFAULT` to `settings^`. Resolution is library defaults → context
+settings → individual config. Explicit zero padding,
 spacing, radius, and border width, or `INSTANT` motion, remain real overrides.
 Button width, tab width, list width, viewport height, slider length, thumb size,
 and widget font size are also configurable. Raw `box` and `text` do not inherit
-widget settings.
+widget settings. An effective row height of zero suppresses lists and tables.
 
 Partial configs inherit widget defaults. Explicit transparency, zero radii,
 left alignment, and `INSTANT` motion remain real overrides. Default colors come

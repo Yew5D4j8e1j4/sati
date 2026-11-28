@@ -26,46 +26,9 @@ WIDGETS_DEFAULT :: Widget_Settings{
 	splitter_width = 8,
 }
 
-Widgets_Config :: struct {
-	spacing, padding: Maybe(u16),
-	control_height, button_width, row_height, tab_width, content_width: Maybe(f32),
-	corner_radius, border_width, focus_width, icon_size: Maybe(f32),
-	scrollbar_width, thumb_size, slider_length, viewport_height: Maybe(f32),
-	splitter_width: Maybe(f32),
-	font_size: Maybe(u16),
-	motion: Maybe(Motion),
-}
-
-// Patch only supplied settings; explicit zero and INSTANT are preserved.
-widgets_set :: proc(config: Widgets_Config, ui: ^Context = nil) {
-	settings := &get_state(ui).widgets
-	settings.spacing = config.spacing.? or_else settings.spacing
-	settings.padding = config.padding.? or_else settings.padding
-	settings.control_height = config.control_height.? or_else settings.control_height
-	settings.button_width = config.button_width.? or_else settings.button_width
-	settings.row_height = config.row_height.? or_else settings.row_height
-	settings.tab_width = config.tab_width.? or_else settings.tab_width
-	settings.content_width = config.content_width.? or_else settings.content_width
-	settings.corner_radius = config.corner_radius.? or_else settings.corner_radius
-	settings.border_width = config.border_width.? or_else settings.border_width
-	settings.focus_width = config.focus_width.? or_else settings.focus_width
-	settings.icon_size = config.icon_size.? or_else settings.icon_size
-	settings.scrollbar_width = config.scrollbar_width.? or_else settings.scrollbar_width
-	settings.thumb_size = config.thumb_size.? or_else settings.thumb_size
-	settings.slider_length = config.slider_length.? or_else settings.slider_length
-	settings.viewport_height = config.viewport_height.? or_else settings.viewport_height
-	settings.splitter_width = config.splitter_width.? or_else settings.splitter_width
-	settings.font_size = config.font_size.? or_else settings.font_size
-	settings.motion = config.motion.? or_else settings.motion
-	assert(settings.control_height > 0 && settings.button_width >= 0 && settings.row_height > 0 &&
-		settings.tab_width > 0 && settings.content_width > 0 && settings.corner_radius >= 0 && settings.border_width >= 0 &&
-		settings.focus_width >= 0 && settings.icon_size >= 0 && settings.scrollbar_width > 0 &&
-		settings.thumb_size > 0 && settings.slider_length > 0 && settings.viewport_height > 0 &&
-		settings.font_size > 0 && settings.splitter_width > 0)
-}
-
-widgets_get :: proc(ui: ^Context = nil) -> Widget_Settings {
-	return get_state(ui).widgets
+// Mutable defaults for this context. The pointer is valid until deinit.
+widgets_get :: proc(ui: ^Context = nil) -> ^Widget_Settings {
+	return &get_state(ui).widgets
 }
 
 @(private)
@@ -158,7 +121,7 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	}
 
 	settings := widgets_get(ui)
-	style := button_box_config(config.box, settings)
+	style := button_box_config(config.box, settings^)
 	if config.icon != INVALID_IMAGE_HANDLE && style.child_gap == nil {
 		style.child_gap = settings.spacing
 	}
@@ -743,6 +706,8 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 	settings := widgets_get(ui)
 	before := selected^
 	selected^ = count == 0 ? -1 : resolve_item_selection(config.disabled_items, selected^, count, 1)
+	row_height := config.row_height > 0 ? config.row_height : settings.row_height
+	if row_height <= 0 {return {changed = selected^ != before}}
 	theme := theme_get(ui)
 	style := config.box
 	if style.width == nil {style.width = settings.content_width}
@@ -758,7 +723,6 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
 	info := scroll_get(viewport_id, ui)
-	row_height := config.row_height > 0 ? config.row_height : settings.row_height
 	view_height := info.found ? info.viewport.y : settings.viewport_height
 	info.offset.y = clamp(info.offset.y, 0, max(f32(count) * row_height - view_height, 0))
 	page := max(int(view_height / row_height), 1)
@@ -1692,6 +1656,8 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	before := selected^
 	if row_count == 0 {selected^ = -1} else {selected^ = clamp(selected^, 0, row_count - 1)}
 	sort_column^ = clamp(sort_column^, -1, len(config.columns) - 1)
+	row_height := config.row_height.? or_else settings.row_height
+	if row_height <= 0 {return {changed = selected^ != before}}
 	style := config.box
 	if style.width == nil {style.width = settings.content_width}
 	if style.height == nil {style.height = settings.viewport_height}
@@ -1752,7 +1718,6 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
 	header_height := config.header_height.? or_else settings.row_height
-	row_height := config.row_height.? or_else settings.row_height
 	info := scroll_get(viewport_id, ui)
 	view_height := info.viewport.y
 	if !info.found {view_height = settings.viewport_height - header_height}

@@ -71,7 +71,6 @@ Options :: struct {
 	layout_size:   CLAY.Dimensions,
 	theme:         Theme_Name, // Defaults to Gruvbox.
 	theme_mode:    Theme_Mode, // Defaults to Dark.
-	widgets:       Widgets_Config,
 
 	// Preferred physical GPU. Integrated and Discrete also skip loading
 	// drivers that only serve the other kind, which avoids their startup cost.
@@ -144,7 +143,6 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.renderer.allocator = allocator
 	target.internal = state
 	state.widgets = WIDGETS_DEFAULT
-	widgets_set(options.widgets, target)
 	succeeded := false
 	defer if !succeeded {
 		deinit(target)

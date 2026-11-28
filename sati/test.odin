@@ -594,26 +594,51 @@ tab_navigation_scrolls_clipped_controls_into_view :: proc(t: ^testing.T) {
 }
 
 @(test)
-widget_settings_are_context_local_partial_and_live :: proc(t: ^testing.T) {
+widget_settings_are_context_local_and_mutable :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
 	first, second: Context
-	if !testing.expect(t, init({headless = true, widgets = {control_height = 60}}, &first) == .None) {return}
+	if !testing.expect(t, init({headless = true}, &first) == .None) {return}
 	defer deinit(&first)
 	if !testing.expect(t, init({headless = true}, &second) == .None) {return}
 	defer deinit(&second)
-	widgets_set({padding = 0, spacing = 0, corner_radius = 0, motion = INSTANT}, &first)
 	settings := widgets_get(&first)
-	testing.expect(t, settings.control_height == 60 && settings.padding == 0 && settings.spacing == 0)
-	testing.expect(t, settings.corner_radius == 0 && settings.motion == INSTANT)
-	testing.expect(t, widgets_get(&second) == WIDGETS_DEFAULT)
-	style := button_box_config({}, settings)
+	testing.expect(t, settings^ == WIDGETS_DEFAULT)
+	settings.control_height = 60
+	settings.padding = 0
+	settings.spacing = 0
+	settings.corner_radius = 0
+	settings.motion = INSTANT
+	testing.expect(t, widgets_get(&first) == settings && widgets_get(&first).motion == INSTANT)
+	testing.expect(t, settings.row_height == WIDGETS_DEFAULT.row_height)
+	testing.expect(t, widgets_get(&second)^ == WIDGETS_DEFAULT)
+	style := button_box_config({}, settings^)
 	testing.expect(t, resolve_edges(style.padding) == Padding{} && resolve_edges(style.corner_radius) == Corner_Radius{})
 	testing.expect(t, clay_element(style).layout.sizing.height.constraints.sizeMinMax.min == 60)
-	explicit := button_box_config({height = 20, corner_radius = 3, padding = 2}, settings)
+	explicit := button_box_config({height = 20, corner_radius = 3, padding = 2}, settings^)
 	testing.expect(t, clay_element(explicit).layout.sizing.height.constraints.sizeMinMax.min == 20)
 	testing.expect(t, resolve_edges(explicit.padding) == padding_all(2))
 	testing.expect(t, clay_element({}).layout.padding == Padding{})
+}
+
+@(test)
+zero_widget_row_height_builds_no_virtual_rows :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	settings := widgets_get(&ui)
+	settings.row_height = 0
+	labels := [1]string{"Row"}
+	columns := [1]Table_Column{{title = "Column"}}
+	selected, column := 0, -1
+	descending := false
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	list_result := vlist(labels[:], &selected, id = "zero.list", ui = &ui)
+	table_result := table(1, &selected, &column, &descending, {columns = columns[:]}, "zero.table", &ui)
+	testing.expect(t, list_result.last == 0 && table_result.last == 0)
+	testing.expect(t, frame_end(&ui))
 }
 
 @(test)

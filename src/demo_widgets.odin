@@ -157,11 +157,13 @@ draw_widget_demo :: proc() {
 		}
 	case 4:
 		if sati.toggle("Compact widgets", &widget_demo.compact, id = "widgets.compact") {
-			sati.widgets_set({
-				spacing = widget_demo.compact ? 4 : 8, padding = widget_demo.compact ? 4 : 8,
-				control_height = widget_demo.compact ? 32 : 44, row_height = widget_demo.compact ? 26 : 32,
-				corner_radius = widget_demo.compact ? 3 : 8,
-			})
+			settings := sati.widgets_get()
+			defaults := sati.WIDGETS_DEFAULT
+			settings.spacing = widget_demo.compact ? 4 : defaults.spacing
+			settings.padding = widget_demo.compact ? 4 : defaults.padding
+			settings.control_height = widget_demo.compact ? 32 : defaults.control_height
+			settings.row_height = widget_demo.compact ? 26 : defaults.row_height
+			settings.corner_radius = widget_demo.compact ? 3 : defaults.corner_radius
 		}
 		if sati.toggle("Light mode", &widget_demo.light, id = "widgets.light") {
 			sati.theme_set(widget_demo.light ? sati.Theme_Mode.Light : sati.Theme_Mode.Dark)
