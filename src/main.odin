@@ -6,7 +6,8 @@ import SDL "vendor:sdl3"
 WINDOW_WIDTH :: 900
 WINDOW_HEIGHT :: 600
 FONT_COLOR :: sati.Solid_Color{255, 255, 255, 255}
-FONT_PATH :: "assets/NotoSans-Regular.ttf"
+FONT_PATH :: "assets/JetBrainsMonoNerdFont-Regular.ttf"
+NOTO_FONT_PATH :: "assets/NotoSans-Regular.ttf"
 
 main :: proc() {
 	if sati.init(
@@ -22,7 +23,13 @@ main :: proc() {
 	defer sati.deinit()
 
 	primary, font_error := sati.load_font({path = FONT_PATH})
-	if font_error != .None {return}
+	noto, noto_error := sati.load_font({path = NOTO_FONT_PATH})
+	if font_error != .None {
+		if noto_error != .None {return}
+		primary = noto
+	} else if noto_error == .None {
+		_ = sati.font_fallback_add(primary, noto)
+	}
 	if symbols, error := sati.load_font({path = "assets/NotoSansSymbols2-UI-Subset.ttf"}); error == .None {
 		_ = sati.font_fallback_add(primary, symbols)
 	}

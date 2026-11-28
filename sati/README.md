@@ -273,5 +273,5 @@ if err == .None {
 SDL_ttf tries the registered faces in order for missing glyphs, using the
 same fallback for measurement and drawing. `FONT_DEFAULT` refers to the
 current default face at registration time. No system fonts are loaded
-implicitly. The demo uses a UI-symbol subset of Noto Sans Symbols 2,
-distributed under the [SIL Open Font License](../assets/NotoSansSymbols2-LICENSE.txt).
+implicitly. The demo defaults to [JetBrainsMono Nerd Font](../assets/JetBrainsMonoNerdFont-LICENSE.txt)
+and falls back to Noto Sans, then to a [UI-symbol subset of Noto Sans Symbols 2](../assets/NotoSansSymbols2-LICENSE.txt).
