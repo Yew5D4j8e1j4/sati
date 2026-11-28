@@ -226,3 +226,10 @@ in application variables. Row virtualization reports `result.first/last`.
 `Table_Config.disabled_items` is an optional `[]bool` indexed by original row
 index; disabled rows are skipped by keyboard and pointer selection while
 headers stay sortable.
+
+Unsorted tables use source row indices directly. For stable data, pass an optional
+`sort_cache = &cache` to reuse sorted indices between frames. Keep one
+`Table_Sort_Cache` per table and set `cache.order` to a caller-owned slice with
+room for `row_count` indices. Set `cache.valid = false` after editing sort keys
+in place or replacing the buffer. Without a cache, sorting reads current data
+on every frame.

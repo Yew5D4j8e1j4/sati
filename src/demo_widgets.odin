@@ -27,6 +27,8 @@ TREE_NODES := [6]sati.Tree_Node{
 	{"2024", 2, false}, {"Pictures", -1, false}, {"Trash", 4, true},
 }
 TABLE_VALUES := [12]int{5, 3, 9, 1, 7, 2, 8, 4, 6, 0, 11, 10}
+table_order: [len(TABLE_VALUES)]int
+table_cache := sati.Table_Sort_Cache{order = table_order[:]}
 TABLE_DISABLED := [12]bool{false, false, true, false, false, true, false, false, true, false, false, false}
 TABLE_COLUMNS := [3]sati.Table_Column{
 	{title = "Value", width = 90, sortable = true}, {title = "Label"}, {title = "Info"},
@@ -57,12 +59,12 @@ demo_split_content :: proc(index: int, _: rawptr, ui: ^sati.Context) {
 }
 
 demo_table_compare :: proc(a, b: int, _: int, data: rawptr) -> int {
-	items := cast(^[]int)data
+	items := cast(^[len(TABLE_VALUES)]int)data
 	return (items^)[a] - (items^)[b]
 }
 
 demo_table_cell :: proc(row, col: int, data: rawptr, ui: ^sati.Context) {
-	items := cast(^[]int)data
+	items := cast(^[len(TABLE_VALUES)]int)data
 	if col == 0 {
 		sati.label(fmt.tprintf("%d", (items^)[row]), {font_size = 14}, ui)
 	} else if col == 1 {
@@ -187,11 +189,11 @@ draw_widget_demo :: proc() {
 			sati.tree(TREE_NODES[:], &widget_demo.tree_selected, widget_demo.tree_expanded[:], {
 				width = 240, height = 160, label_style = {font_size = 14},
 			}, "widgets.tree")
-			table_values := TABLE_VALUES[:]
+
 			result := sati.table(len(TABLE_VALUES), &widget_demo.table_selected,
 				&widget_demo.table_sort, &widget_demo.table_descending, {
 					width = 400, height = 200, columns = TABLE_COLUMNS[:],
-					compare = demo_table_compare, data = &table_values, draw_cell = demo_table_cell,
+					compare = demo_table_compare, data = &TABLE_VALUES, sort_cache = &table_cache, draw_cell = demo_table_cell,
 					disabled_items = TABLE_DISABLED[:],
 				}, "widgets.table")
 			if result.sorted {

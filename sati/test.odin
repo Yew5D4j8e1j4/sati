@@ -113,11 +113,12 @@ tables_sort_virtualize_and_keep_selection_synchronous :: proc(t: ^testing.T) {
 	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
 	defer deinit(&ui)
 	values := [12]int{5, 3, 9, 1, 7, 2, 8, 4, 6, 0, 11, 10}
-	Rows :: struct {values: []int, drawn: [12]int, count: int}
+	Rows :: struct {values: []int, drawn: [12]int, count, comparisons: int}
 	rows := Rows{values = values[:]}
-	columns := [3]Table_Column{{title = "Value", sortable = true}, {title = "Name"}, {title = "Info"}}
+	columns := [3]Table_Column{{title = "Value", sortable = true}, {title = "Name", width = 0}, {title = "Info"}}
 	compare := proc(a, b: int, _: int, data: rawptr) -> int {
 		rows := cast(^Rows)data
+		rows.comparisons += 1
 		return rows.values[a] - rows.values[b]
 	}
 	cell := proc(row, col: int, data: rawptr, ui: ^Context) {
@@ -129,25 +130,32 @@ tables_sort_virtualize_and_keep_selection_synchronous :: proc(t: ^testing.T) {
 	}
 	selected, sort_column := 0, -1
 	descending := false
+	storage: [12]int
+	cache := Table_Sort_Cache{order = storage[:]}
 	root := id("table.test")
 	column0 := id_child(root, "column", 0, &ui)
-	for step in 0 ..< 5 {
-		if step > 0 {
+	for step in 0 ..< 6 {
+		if step == 5 {
+			values[0], values[10] = values[10], values[0]
+			cache.valid = false
+		}
+		if step > 0 && step < 5 {
 			code := step == 1 || step == 4 ? SDL.Scancode.DOWN : SDL.Scancode.RETURN
 			event: SDL.Event
 			event.key = {type = .KEY_DOWN, scancode = code}
 			feed_event(&event, &ui)
 		}
 		if !testing.expect(t, frame_begin(&ui)) {return}
-		rows.count = 0
+		rows.count, rows.comparisons = 0, 0
 		result := table(len(values), &selected, &sort_column, &descending, {
 			width = 400, height = 160, columns = columns[:], compare = compare,
-			data = &rows, draw_cell = cell,
+			data = &rows, draw_cell = cell, sort_cache = &cache,
 		}, root, &ui)
 		testing.expect(t, result.sorted == (step == 2 || step == 3))
 		testing.expect(t, sort_column == (step >= 2 ? 0 : -1))
 		testing.expect(t, descending == (step >= 3))
 		testing.expect(t, result.last - result.first <= 10)
+		testing.expect(t, (rows.comparisons > 0) == (step == 2 || step == 3 || step == 5))
 		testing.expect(t, rows.count == result.last - result.first && rows.count > 0)
 		if step >= 2 {
 			for v, i in rows.drawn[:rows.count] {
@@ -156,6 +164,8 @@ tables_sort_virtualize_and_keep_selection_synchronous :: proc(t: ^testing.T) {
 			}
 		}
 		if !testing.expect(t, frame_end(&ui)) {return}
+		_, found := bounds_get(id_child(root, "column", 1, &ui), &ui)
+		testing.expect(t, !found)
 		if step == 0 || step == 3 {focus_set(root, ui = &ui)}
 		if step == 1 || step == 2 {focus_set(column0, ui = &ui)}
 	}
@@ -941,7 +951,7 @@ checkbox_activation_skips_pointer_only_targets :: proc(t: ^testing.T) {
 				pointer_target(ui = &ui)
 				testing.expect(t, !keyboard_focused(ui = &ui))
 			}
-			changed := checkbox("Check", &checked, id = toggle, ui = &ui)
+			changed := checkbox("Check", &checked, toggle, &ui)
 			testing.expect(t, changed == (step == 2 || step == 4 || step == 8))
 			testing.expect(t, checked == (step == 2 || step == 3 || step == 8))
 		}

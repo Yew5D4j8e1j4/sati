@@ -87,7 +87,7 @@ Button_Config :: struct {
 	click_count:       u8, // Mouse clicks per activation; 0 defaults to 1. Keyboard is unchanged.
 	disabled:          bool,
 	icon:              Image_Handle, // Foreground icon, separate from the box's background image.
-	icon_size:         f32, // Square size in layout units; 0 defaults to 18.
+	icon_size:         Maybe(f32), // Omitted uses the context icon size.
 	pointer_only:      bool, // Composite widgets use one keyboard stop for their children.
 }
 
@@ -128,7 +128,8 @@ button_with_content :: proc(
 @(private)
 button_icon :: proc(config: Button_Config, ui: ^Context) {
 	if config.icon == INVALID_IMAGE_HANDLE {return}
-	size := config.icon_size > 0 ? config.icon_size : widgets_get(ui).icon_size
+	size := config.icon_size.? or_else widgets_get(ui).icon_size
+	if size == 0 {return}
 	{box({width = size, height = size, image = config.icon}, ui = ui)}
 }
 
@@ -214,7 +215,15 @@ Toggle_Config :: struct {
 }
 
 // Returns true when changed. The whole row is one keyboard/pointer target.
-checkbox :: proc(label: string, checked: ^bool, config: Toggle_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
+checkbox :: proc{checkbox_configured, checkbox_at}
+
+@(private)
+checkbox_at :: proc(label: string, checked: ^bool, element: ID, ui: ^Context = nil) -> bool {
+	return choice_widget(label, checked, {}, false, element, ui)
+}
+
+@(private)
+checkbox_configured :: proc(label: string, checked: ^bool, config: Toggle_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
 	return choice_widget(label, checked, config, false, id, ui)
 }
 
@@ -279,7 +288,7 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 
 Tabs_Config :: struct {
 	using box: Box_Config,
-	item_width, item_height: f32, // 0 uses 104 x 36.
+	item_width, item_height: Maybe(f32),
 	disabled: bool,
 	motion: Maybe(Motion),
 	label_style: Text_Config,
@@ -294,6 +303,9 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 	settings := widgets_get(ui)
 	before := selected^
 	selected^ = len(labels) == 0 ? -1 : clamp(selected^, 0, len(labels) - 1)
+	width := config.item_width.? or_else settings.tab_width
+	height := config.item_height.? or_else settings.control_height
+	if width == 0 || height == 0 {return selected^ != before}
 	style := config.box
 	style.layout_direction = .TopToBottom
 	if style.child_gap == nil {style.child_gap = settings.spacing}
@@ -314,8 +326,7 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 		}
 	}
 	theme := theme_get(ui)
-	width := config.item_width > 0 ? config.item_width : settings.tab_width
-	height := config.item_height > 0 ? config.item_height : settings.control_height
+
 	{
 		box({layout_direction = .LeftToRight}, ui = ui)
 		for label, index in labels {
@@ -441,7 +452,7 @@ Scrollbar_Config :: struct {
 	axis: Axis, // Horizontal by default.
 	disabled: bool,
 	pointer_only: bool,
-	min_thumb: f32, // 0 defaults to 24 logical units.
+	min_thumb: Maybe(f32), // Omitted uses 1.5 times the context thumb size.
 }
 
 // Positive offset, clamped to content - viewport. Track clicks page;
@@ -476,7 +487,7 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	length := vertical ? bounds.height : bounds.width
 	length = widget_axis_length(vertical ? style.height : style.width, found ? length : settings.slider_length)
 	thumb := content > 0 ? length * min(viewport / content, 1) : length
-	thumb = clamp(thumb, min(config.min_thumb > 0 ? config.min_thumb : settings.thumb_size * 1.5, length), length)
+	thumb = clamp(thumb, min(config.min_thumb.? or_else (settings.thumb_size * 1.5), length), length)
 	travel := max(length - thumb, 0)
 	if !disabled {
 		if pointer_pressed(root, ui = ui) && travel > 0 {
@@ -617,21 +628,7 @@ resolve_item_selection :: proc(items: []bool, index, count, direction: int) -> i
 
 @(private)
 move_item_selection :: proc(items: []bool, index, delta, count: int) -> int {
-	if count <= 0 {return -1}
-	current := clamp(index, 0, count - 1)
-	target := clamp(current + delta, 0, count - 1)
-	direction := delta >= 0 ? 1 : -1
-	if target == current {return resolve_item_selection(items, current, count, direction)}
-	if !item_disabled(items, target) {return target}
-	for offset in 1 ..< count {
-		candidate := target + direction * offset
-		if candidate >= 0 && candidate < count && !item_disabled(items, candidate) {return candidate}
-	}
-	for offset in 1 ..< count {
-		candidate := target - direction * offset
-		if candidate >= 0 && candidate < count && !item_disabled(items, candidate) {return candidate}
-	}
-	return -1
+	return resolve_item_selection(items, index + delta, count, delta)
 }
 
 List_Config :: struct {
@@ -704,7 +701,7 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 	box(style, id, ui)
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
-	disabled := config.disabled || count == 0 || !has_enabled_item(config.disabled_items, count)
+	disabled := config.disabled || selected^ < 0
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
@@ -1410,12 +1407,6 @@ tree_depth :: proc(nodes: []Tree_Node, index: int) -> int {
 	return depth
 }
 
-@(private)
-tree_has_children :: proc(nodes: []Tree_Node, index: int) -> bool {
-	for node in nodes {if node.parent == index {return true}}
-	return false
-}
-
 // Up/Down navigate visible nodes, Right expands or steps into children,
 // Left collapses or goes to the parent, Home/End jump. One keyboard stop.
 tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
@@ -1436,6 +1427,10 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 	box(style, id, ui)
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
+	has_children := make([]bool, len(nodes), mem.arena_allocator(&state.scratch))
+	for node in nodes {
+		if node.parent >= 0 && node.parent < len(nodes) {has_children[node.parent] = true}
+	}
 	visible := tree_visible_nodes(nodes, expanded, mem.arena_allocator(&state.scratch))
 	visible_disabled := tree_visible_disabled(nodes, visible, mem.arena_allocator(&state.scratch))
 	disabled := config.disabled || len(nodes) == 0 || !has_enabled_item(visible_disabled, len(visible))
@@ -1457,6 +1452,7 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 		if position >= 0 {selected^ = visible[position]}
 	}
 	navigated_to_parent := false
+	expansion_changed := false
 	if !disabled {
 		if key_pressed(.Up, root, ui) {position = move_item_selection(visible_disabled, position, -1, len(visible))}
 		if key_pressed(.Down, root, ui) {position = move_item_selection(visible_disabled, position, 1, len(visible))}
@@ -1465,7 +1461,7 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 		if key_pressed(.Right, root, ui) && position >= 0 && position < len(visible) && !visible_disabled[position] {
 			index := visible[position]
 			if !expanded[index] {
-				if tree_has_children(nodes, index) {expanded[index] = true}
+				if has_children[index] {expanded[index] = true; expansion_changed = true}
 			} else {
 				for child, row in visible {
 					if nodes[child].parent == index && !nodes[child].disabled {position = row; break}
@@ -1474,8 +1470,9 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 		}
 		if key_pressed(.Left, root, ui) && position >= 0 && position < len(visible) && !visible_disabled[position] {
 			index := visible[position]
-			if tree_has_children(nodes, index) && expanded[index] {
+			if has_children[index] && expanded[index] {
 				expanded[index] = false
+				expansion_changed = true
 			} else {
 				parent := nodes[index].parent
 				for parent >= 0 && parent < len(nodes) {
@@ -1490,14 +1487,13 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 		}
 		// Apply the new position using the pre-navigation visible order.
 		if !navigated_to_parent && position >= 0 && position < len(visible) {selected^ = visible[position]}
-		visible = tree_visible_nodes(nodes, expanded, mem.arena_allocator(&state.scratch))
-		visible_disabled = tree_visible_disabled(nodes, visible, mem.arena_allocator(&state.scratch))
-		position = -1
-		for node, row in visible {if node == selected^ {position = row; break}}
-		if position >= 0 && visible_disabled[position] {
-			position = resolve_item_selection(visible_disabled, position, len(visible), 1)
+		if expansion_changed {
+			visible = tree_visible_nodes(nodes, expanded, mem.arena_allocator(&state.scratch))
+			visible_disabled = tree_visible_disabled(nodes, visible, mem.arena_allocator(&state.scratch))
 		}
-		if position >= len(visible) {position = len(visible) - 1}
+		if expansion_changed || navigated_to_parent {
+			for node, row in visible {if node == selected^ {position = row; break}}
+		}
 		if info.found && position >= 0 && selected^ != before {
 			top, bottom := f32(position) * row_height, f32(position + 1) * row_height
 			if top < info.offset.y {info.offset.y = top}
@@ -1520,7 +1516,7 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 			if !node_disabled && activated(row_id, ui) {
 				selected^ = node
 				focus_set(root, visible = false, ui = ui)
-				if tree_has_children(nodes, node) {expanded[node] = !expanded[node]}
+				if has_children[node] {expanded[node] = !expanded[node]}
 				if pointer_clicked(row_id, 2, ui) {result.activated = true}
 			}
 			color: Color = Solid_Color{}
@@ -1544,7 +1540,7 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 				{
 					button(row_config, row_id, ui)
 					marker := "•"
-					if tree_has_children(nodes, node) {marker = expanded[node] ? "˅" : "›"}
+					if has_children[node] {marker = expanded[node] ? "˅" : "›"}
 					widget_text(marker, {font_size = u16(settings.font_size)}, ui)
 					widget_text(nodes[node].label, config.label_style, ui)
 				}
@@ -1565,6 +1561,17 @@ Table_Column :: struct {
 	sortable: bool,
 }
 
+// Caller-owned, one per table. Supply storage for row_count indices. Clear
+// valid after editing sort keys in place or replacing the storage.
+Table_Sort_Cache :: struct {
+	order: []int,
+	valid: bool,
+	count, column: int,
+	descending: bool,
+	compare: Table_Compare,
+	data: rawptr,
+}
+
 Table_Config :: struct {
 	using box: Box_Config,
 	columns: []Table_Column,
@@ -1576,6 +1583,7 @@ Table_Config :: struct {
 	cell_style: Text_Config,
 	color_selected: Color,
 	compare: Table_Compare,
+	sort_cache: ^Table_Sort_Cache,
 	data: rawptr,
 	draw_cell: Table_Cell_Proc,
 }
@@ -1627,34 +1635,53 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	box(style, id, ui)
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
+	bounds, _ := bounds_get(root, ui)
+	auto_width := widget_axis_length(style.width, bounds.width > 0 ? bounds.width : settings.content_width) -
+		f32(settings.scrollbar_width) - f32(settings.spacing)
+	flex := 0
+	for column in config.columns {
+		if width, ok := column.width.?; ok {auto_width -= width} else {flex += 1}
+	}
+	auto_width = max(auto_width, 0) / f32(max(flex, 1))
 	headers_disabled := config.disabled || row_count == 0
 	sorted := false
 	for column, index in config.columns {
 		column_id := id_child(root, "column", u32(index), ui)
-		if column.sortable && !headers_disabled && activated(column_id, ui) {
+		if (column.width.? or_else auto_width) > 0 && column.sortable && !headers_disabled && activated(column_id, ui) {
 			sort_descending^ = sort_column^ == index && !sort_descending^
 			sort_column^ = index
 			sorted = true
 		}
 	}
 	allocator := mem.arena_allocator(&get_state(ui).scratch)
-	order := make([]int, row_count, allocator)
-	for index in 0 ..< row_count {order[index] = index}
-	if sort_column^ >= 0 && config.compare != nil && config.columns[sort_column^].sortable {
-		ctx := Table_Sort_Context{column = sort_column^, descending = sort_descending^, data = config.data, compare = config.compare}
-		slice.sort_by_with_data(order, table_less, &ctx)
-	}
-	row_disabled := make([]bool, len(order), allocator)
-	for node, row in order {row_disabled[row] = item_disabled(config.disabled_items, node)}
-	if row_count > 0 {
-		position := -1
-		for node, row in order {if node == selected^ {position = row; break}}
-		if position >= 0 && row_disabled[position] {
-			position = resolve_item_selection(row_disabled, position, len(order), 1)
-			if position >= 0 {selected^ = order[position]}
+	order: []int // nil means source order; no identity array needed.
+	row_disabled := config.disabled_items
+	position := selected^
+	if sort_column^ >= 0 && config.columns[sort_column^].sortable {
+		cache := config.sort_cache
+		if cache != nil {
+			assert(len(cache.order) >= row_count)
+			order = cache.order[:row_count]
+		} else {order = make([]int, row_count, allocator)}
+		if cache == nil || !cache.valid || cache.count != row_count || cache.column != sort_column^ ||
+		   cache.descending != sort_descending^ || cache.compare != config.compare || cache.data != config.data {
+			for i in 0 ..< row_count {order[i] = i}
+			ctx := Table_Sort_Context{column = sort_column^, descending = sort_descending^, data = config.data, compare = config.compare}
+			slice.sort_by_with_data(order, table_less, &ctx)
+			if cache != nil {
+				cache.valid, cache.count, cache.column = true, row_count, sort_column^
+				cache.descending, cache.compare, cache.data = sort_descending^, config.compare, config.data
+			}
+		}
+		if len(config.disabled_items) > 0 {row_disabled = make([]bool, row_count, allocator)}
+		for source, row in order {
+			if source == selected^ {position = row}
+			if len(row_disabled) > 0 {row_disabled[row] = item_disabled(config.disabled_items, source)}
 		}
 	}
-	disabled := config.disabled || row_count == 0 || !has_enabled_item(row_disabled, len(order))
+	position = resolve_item_selection(row_disabled, position, row_count, 1)
+	selected^ = position >= 0 && order != nil ? order[position] : position
+	disabled := config.disabled || position < 0
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
@@ -1665,20 +1692,15 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	if !info.found {view_height = settings.viewport_height - header_height}
 	info.offset.y = clamp(info.offset.y, 0, max(f32(row_count) * row_height - view_height, 0))
 	if info.found {scroll_set(info.offset, viewport_id, ui)}
-	position := -1
-	for node, row in order {if node == selected^ {position = row; break}}
-	if position >= 0 && row_disabled[position] {
-		position = resolve_item_selection(row_disabled, position, len(order), 1)
-	}
 	if !disabled {
 		page := max(int(view_height / row_height), 1)
-		if key_pressed(.Up, root, ui) {position = move_item_selection(row_disabled, position, -1, len(order))}
-		if key_pressed(.Down, root, ui) {position = move_item_selection(row_disabled, position, 1, len(order))}
-		if key_pressed(.Page_Up, root, ui) {position = move_item_selection(row_disabled, position, -page, len(order))}
-		if key_pressed(.Page_Down, root, ui) {position = move_item_selection(row_disabled, position, page, len(order))}
-		if key_pressed(.Home, root, ui) {position = first_enabled_item(row_disabled, len(order))}
-		if key_pressed(.End, root, ui) {position = last_enabled_item(row_disabled, len(order))}
-		if position >= 0 {selected^ = order[position]}
+		if key_pressed(.Up, root, ui) {position = move_item_selection(row_disabled, position, -1, row_count)}
+		if key_pressed(.Down, root, ui) {position = move_item_selection(row_disabled, position, 1, row_count)}
+		if key_pressed(.Page_Up, root, ui) {position = move_item_selection(row_disabled, position, -page, row_count)}
+		if key_pressed(.Page_Down, root, ui) {position = move_item_selection(row_disabled, position, page, row_count)}
+		if key_pressed(.Home, root, ui) {position = first_enabled_item(row_disabled, row_count)}
+		if key_pressed(.End, root, ui) {position = last_enabled_item(row_disabled, row_count)}
+		if position >= 0 {selected^ = order != nil ? order[position] : position}
 		if info.found && position >= 0 && selected^ != before {
 			top, bottom := f32(position) * row_height, f32(position + 1) * row_height
 			if top < info.offset.y {info.offset.y = top}
@@ -1694,8 +1716,8 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 		}, id_child(root, "header", ui = ui), ui)
 		for column, index in config.columns {
 			column_id := id_child(root, "column", u32(index), ui)
-			width := column.width.? or_else 0
-			if width == 0 {width = max((settings.content_width - f32(len(config.columns) * int(settings.spacing))) / f32(len(config.columns)), 40)}
+			width := column.width.? or_else auto_width
+			if width == 0 {continue}
 			header_button := Button_Config{
 				width = width, height = header_height, disabled = !column.sortable || headers_disabled,
 				color = Solid_Color{}, padding = {left = settings.padding, right = settings.padding},
@@ -1712,13 +1734,13 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 			button(title, header_button, column_id, ui, config.header_style)
 		}
 	}
-	result := Table_Result{activated = !disabled && activated(root, ui), sorted = sorted, last = len(order)}
+	result := Table_Result{activated = !disabled && activated(root, ui), sorted = sorted, last = row_count}
 	if !info.found {
 		info.offset = {}
 		info.viewport = {settings.content_width, settings.viewport_height}
 	}
-	result.first = clamp(int(math.floor(info.offset.y / row_height)) - 1, 0, len(order))
-	result.last = clamp(int(math.ceil((info.offset.y + view_height) / row_height)) + 1, result.first, len(order))
+	result.first = clamp(int(math.floor(info.offset.y / row_height)) - 1, 0, row_count)
+	result.last = clamp(int(math.ceil((info.offset.y + view_height) / row_height)) + 1, result.first, row_count)
 	{
 		scroll_area({
 			width = grow(), height = grow(), layout_direction = .TopToBottom,
@@ -1728,9 +1750,9 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 			{box({width = grow(), height = f32(result.first) * row_height}, ui = ui)}
 		}
 		for row in result.first ..< result.last {
-			index := order[row]
+			index := order != nil ? order[row] : row
 			row_id := id_child(root, "row", u32(index), ui)
-			row_row_disabled := disabled || row_disabled[row]
+			row_row_disabled := disabled || item_disabled(row_disabled, row)
 			if !row_row_disabled && activated(row_id, ui) {
 				selected^ = index
 				focus_set(root, visible = false, ui = ui)
@@ -1751,8 +1773,8 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 			{
 				button(row_config, row_id, ui)
 				for column, col_index in config.columns {
-					width := column.width.? or_else 0
-					if width == 0 {width = max((settings.content_width - f32(len(config.columns) * int(settings.spacing))) / f32(len(config.columns)), 40)}
+					width := column.width.? or_else auto_width
+					if width == 0 {continue}
 					if config.draw_cell != nil {
 						{
 							box({width = width, height = row_height}, ui = ui)
@@ -1766,8 +1788,8 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 				}
 			}
 		}
-		if result.last < len(order) {
-			{box({width = grow(), height = f32(len(order) - result.last) * row_height}, ui = ui)}
+		if result.last < row_count {
+			{box({width = grow(), height = f32(row_count - result.last) * row_height}, ui = ui)}
 		}
 	}
 	result.changed = selected^ != before
