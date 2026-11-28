@@ -51,7 +51,9 @@ sati.slider(&volume, {min = 0, max = 100, step = 1}, id = "volume")
 - Buttons, checkboxes, and switches: Enter activates on press; Space on release.
   Disabled controls dim, skip Tab, and reject activation.
 - Tabs: one Tab stop, Left/Right wrap selection, Home/End jump. Clicking a tab
-  selects it and keeps navigation owned by the group.
+  selects it and keeps navigation owned by the group. If the tabs do not fit,
+  use a horizontal wheel or trackpad gesture; keyboard navigation automatically
+  scrolls the selected tab into view.
 - Tabs, radio groups, accordions, and dropdowns accept `disabled_items: []bool`
   indexed by label. Missing flags mean enabled. Selection controls skip
   disabled entries and report `-1` if none are enabled. Disabling the open

@@ -298,7 +298,8 @@ Tabs_Config :: struct {
 	item_data: rawptr,
 }
 
-// One Tab stop. Left/Right wrap; Home/End select the first/last tab.
+// One Tab stop. Left/Right wrap; Home/End select the first/last enabled tab.
+// A narrow strip scrolls horizontally and reveals the keyboard selection.
 tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
 	assert(selected != nil)
 	settings := widgets_get(ui)
@@ -309,21 +310,25 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 	if width == 0 || height == 0 {return selected^ != before}
 	style := config.box
 	style.layout_direction = .TopToBottom
-	if style.child_gap == nil {style.child_gap = settings.spacing}
+	gap := style.child_gap.? or_else settings.spacing
 	box(style, id, ui)
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
 	disabled := config.disabled || selected^ < 0
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
+	if len(labels) == 0 {return selected^ != before}
+	navigated := false
 	if !disabled {
 		if key_pressed(.Left, root, ui) {
 			selected^ = wrap_item_selection(config.disabled_items, selected^, len(labels), -1)
+			navigated = true
 		}
 		if key_pressed(.Right, root, ui) {
 			selected^ = wrap_item_selection(config.disabled_items, selected^, len(labels), 1)
+			navigated = true
 		}
-		if key_pressed(.Home, root, ui) {selected^ = first_enabled_item(config.disabled_items, len(labels))}
-		if key_pressed(.End, root, ui) {selected^ = last_enabled_item(config.disabled_items, len(labels))}
+		if key_pressed(.Home, root, ui) {selected^ = first_enabled_item(config.disabled_items, len(labels)); navigated = true}
+		if key_pressed(.End, root, ui) {selected^ = last_enabled_item(config.disabled_items, len(labels)); navigated = true}
 		for _, index in labels {
 			if !item_disabled(config.disabled_items, index) &&
 				activated(id_child(root, "tab", u32(index), ui), ui) {
@@ -334,8 +339,24 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 	}
 	theme := theme_get(ui)
 
+	strip := id_child(root, "strip", ui = ui)
+	if selected^ >= 0 && (navigated || selected^ != before) {
+		info := scroll_get(strip, ui)
+		if info.found {
+			left := f32(selected^) * width
+			right := left + width
+			if left < info.offset.x || width >= info.viewport.x {info.offset.x = left}
+			else if right > info.offset.x + info.viewport.x {info.offset.x = right - info.viewport.x}
+			scroll_set(info.offset, strip, ui)
+		}
+	}
+	strip_height := height
+	if selected^ >= 0 {strip_height += f32(gap) + 3}
+	box({width = grow(), height = strip_height, layout_direction = .TopToBottom, child_gap = gap,
+		clip = {horizontal = true, childOffset = scroll_offset(strip, ui)}}, strip, ui)
+	content_width := f32(len(labels)) * width
 	{
-		box({layout_direction = .LeftToRight}, ui = ui)
+		box({width = content_width, height = height, layout_direction = .LeftToRight}, ui = ui)
 		for label, index in labels {
 			tab_disabled := config.disabled || item_disabled(config.disabled_items, index)
 			button_config := Button_Config{
@@ -357,7 +378,7 @@ tabs :: proc(labels: []string, selected: ^int, config: Tabs_Config = {}, id: ID 
 		}
 	}
 	if selected^ >= 0 {
-		box({layout_direction = .LeftToRight}, ui = ui)
+		box({width = content_width, height = 3, layout_direction = .LeftToRight}, ui = ui)
 		x := animate(f32(selected^) * width, config.motion.? or_else settings.motion, id = root, ui = ui)
 		{box({width = max(x, 0), height = 3}, ui = ui)}
 		color := config.color_selected != nil ? config.color_selected : Color(theme.color_accent)

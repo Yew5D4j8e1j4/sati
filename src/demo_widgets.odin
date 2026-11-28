@@ -89,7 +89,7 @@ draw_widget_demo :: proc() {
 		border = sati.Border{width = 1, color = theme.color_border},
 	}, "widgets.demo")
 	sati.label("Library widgets", {font_size = 22})
-	sati.tabs(WIDGET_TABS[:], &widget_demo.tab, {item_width = 88, label_style = {font_size = 14}}, id = "widgets.tabs")
+	sati.tabs(WIDGET_TABS[:], &widget_demo.tab, {label_style = {font_size = 14}}, id = "widgets.tabs")
 	switch widget_demo.tab {
 	case 0:
 		{

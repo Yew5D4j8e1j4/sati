@@ -866,6 +866,48 @@ tabs_use_one_keyboard_stop_and_scope_their_children :: proc(t: ^testing.T) {
 }
 
 @(test)
+tab_strip_scrolls_when_narrow_and_reveals_keyboard_selection :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {400, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [4]string{"One", "Two", "Three", "Four"}
+	selected := 0
+	root := id("tabs.overflow")
+	strip := id_child(root, "strip", ui = &ui)
+	for step in 0 ..< 5 {
+		if step == 1 {
+			move, wheel: SDL.Event
+			move.motion = {type = .MOUSE_MOTION, x = 20, y = 20}
+			wheel.wheel = {type = .MOUSE_WHEEL, x = -2}
+			feed_event(&move, &ui)
+			feed_event(&wheel, &ui)
+		} else if step == 2 || step == 3 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = step == 2 ? .END : .HOME}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			box({width = step == 4 ? 300 : 120, layout_direction = .TopToBottom}, ui = &ui)
+			tabs(labels[:], &selected, {item_width = 60, motion = INSTANT}, root, &ui)
+		}
+		if step == 0 {focus_set(root, ui = &ui)}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		info := scroll_get(strip, &ui)
+		testing.expect(t, info.found && info.content.x == 240)
+		testing.expect(t, info.viewport.x == (step == 4 ? 240 : 120))
+		testing.expect(t, selected == (step == 2 ? 3 : 0))
+		if step == 1 {testing.expect(t, info.offset.x > 0)}
+		else {testing.expect(t, info.offset.x == (step == 2 ? 120 : 0))}
+		tab, found := bounds_get(id_child(root, "tab", u32(selected), ui = &ui), &ui)
+		testing.expect(t, found && tab.width == 60)
+		if step == 2 {testing.expect(t, tab.x >= 0 && tab.x + tab.width <= 120)}
+	}
+}
+
+@(test)
 tabs_and_radio_skip_per_item_disabled_entries :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
