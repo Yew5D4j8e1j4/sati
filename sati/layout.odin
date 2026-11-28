@@ -182,6 +182,7 @@ Hit_Entry :: struct {
 	activation: Activation_Policy,
 	pointer_only: bool,
 	disabled: bool,
+	cursor: Cursor_Style,
 	scope: Element_ID,
 }
 

@@ -28,7 +28,7 @@ settings → individual config. Explicit zero padding,
 spacing, radius, and border width, or `INSTANT` motion, remain real overrides.
 Button width, tab width, list width, viewport height, slider length, thumb size,
 and widget font size are also configurable. Raw `box` and `text` do not inherit
-widget settings. An effective row height of zero suppresses lists and tables.
+widget settings. An effective row height of zero suppresses lists, trees, and tables.
 
 Partial configs inherit widget defaults. Explicit transparency, zero radii,
 left alignment, and `INSTANT` motion remain real overrides. Default colors come
@@ -50,6 +50,8 @@ sati.slider(&volume, {min = 0, max = 100, step = 1}, id = "volume")
 
 - Buttons, checkboxes, and switches: Enter activates on press; Space on release.
   Disabled controls dim, skip Tab, and reject activation.
+- Enabled buttons use the pointer cursor. Split dividers and scrollbar tracks
+  use an axis-specific resize cursor, which stays active during a drag.
 - Tabs: one Tab stop, Left/Right wrap selection, Home/End jump. Clicking a tab
   selects it and keeps navigation owned by the group. If the tabs do not fit,
   use a horizontal wheel or trackpad gesture; keyboard navigation automatically
@@ -79,8 +81,9 @@ Use `horizontal_bar = false` or `vertical_bar = false` to hide just one; those
 per-axis settings override `bars`. A bar is only drawn when its axis is scrollable.
 
 Bars support thumb dragging, page clicks, arrows, Page Up/Down, and Home/End.
-No-overflow bars are inactive and skipped by Tab. Standalone `scrollbar` takes a
-positive offset pointer plus viewport and content lengths.
+Scrollpanes only lay out bars for overflowing axes. Standalone `scrollbar`
+takes a positive offset pointer plus viewport and content lengths; it is
+disabled when its supplied content fits.
 
 Bounds and scroll extents come from the previous completed layout, so bar
 geometry settles on the next frame after content or viewport size changes.
@@ -129,6 +132,17 @@ For custom row content, provide `List_Config.draw_row` and optional `row_data`.
 `Tabs_Config.draw_item` and `Radio_Config.draw_item` work the same way. The
 callback receives `(index, data, ui)` and draws inside the widget-owned hit
 target. It does not need to register focus or process input.
+
+### Multiple selection
+
+Lists, virtual lists, trees, and tables are single-select unless their config
+sets `multi = &selection`. Supply a `sati.Multi_Selection` with one `items`
+boolean per source row or node; the widget still uses `selected` as its keyboard
+cursor. Plain clicks and navigation replace the set, Ctrl/Cmd-click toggles an
+item, and Shift-click or Shift navigation selects a range, skipping disabled
+items. Ctrl/Cmd+Shift-click adds a range to the set. Ranges follow the order on
+screen, but flags and the anchor use source indices, so sorting does not move
+the flags. Reset `anchor` to `nil` when replacing the underlying data.
 
 ## Selection, progress, and disclosure
 
@@ -212,10 +226,13 @@ expanded := []bool{true, false, false}
 result := sati.tree(nodes, &selected, expanded, id = "files")
 ```
 
-Right expands or steps into children, Left collapses or goes to the parent;
-Up/Down and Home/End navigate visible nodes. One Tab stop covers the whole
-tree. `Tree_Config.draw_row` renders custom node content. Set `Tree_Node.disabled`
-to skip a node during keyboard navigation and reject pointer activation.
+Parents must precede their children. Right expands or steps into children;
+Left collapses or goes to the parent. Up/Down, Page Up/Down, and Home/End
+navigate visible nodes. One Tab stop covers the whole tree. The tree builds
+only the viewport range plus one overscan row per edge. `result.visible`
+counts all expanded rows; `result.first/last` report the built range in that
+order. Set `Tree_Node.disabled` to skip a node during navigation and reject
+pointer activation. `Tree_Config.draw_row` renders custom node content.
 
 Tables own headers, scrolling, selection, and virtualization:
 
@@ -241,3 +258,20 @@ Unsorted tables use source row indices directly. For stable data, pass an option
 room for `row_count` indices. Set `cache.valid = false` after editing sort keys
 in place or replacing the buffer. Without a cache, sorting reads current data
 on every frame.
+
+## Font fallback
+
+Load fallback faces on the same context and register them between frames:
+
+```odin
+symbols, err := sati.load_font({path = "assets/NotoSansSymbols2-UI-Subset.ttf"})
+if err == .None {
+    _ = sati.font_fallback_add(sati.FONT_DEFAULT, symbols)
+}
+```
+
+SDL_ttf tries the registered faces in order for missing glyphs, using the
+same fallback for measurement and drawing. `FONT_DEFAULT` refers to the
+current default face at registration time. No system fonts are loaded
+implicitly. The demo uses a UI-symbol subset of Noto Sans Symbols 2,
+distributed under the [SIL Open Font License](../assets/NotoSansSymbols2-LICENSE.txt).

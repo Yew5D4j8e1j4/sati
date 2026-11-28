@@ -24,6 +24,7 @@ State :: struct {
 	in_frame:            bool,
 	headless:            bool,
 	platform_window:     ^SDL.Window,
+	cursors:             [Cursor_Style]^SDL.Cursor,
 	show_on_first_frame: bool,
 	sdl_acquired:        bool,
 	fonts:               Fonts,
@@ -332,6 +333,9 @@ deinit_platform :: proc(state: ^State) {
 	assert(state != nil)
 	if state.platform_window != nil {
 		assert(state.sdl_acquired)
+		for cursor in state.cursors {
+			if cursor != nil {SDL.DestroyCursor(cursor)}
+		}
 		SDL.DestroyWindow(state.platform_window)
 		state.platform_window = nil
 	}
@@ -537,6 +541,7 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 		return false
 	}
 	if !state.headless {
+		cursor_update(state)
 		window_width_units, window_height_units: c.int
 		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) ||
 		   window_width_units <= 0 ||

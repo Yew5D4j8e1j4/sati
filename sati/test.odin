@@ -106,6 +106,151 @@ tree_navigation_expands_collapses_and_uses_one_tab_stop :: proc(t: ^testing.T) {
 }
 
 @(test)
+font_fallback_uses_matching_size_in_measurement_and_glyph_rasterization :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	primary, primary_error := load_font({path = "assets/NotoSans-Regular.ttf"}, &ui)
+	symbols, symbols_error := load_font({path = "assets/NotoSansSymbols2-UI-Subset.ttf"}, &ui)
+	if !testing.expect(t, primary_error == .None && symbols_error == .None) {return}
+	if !testing.expect(t, font_fallback_add(FONT_DEFAULT, symbols, &ui)) {return}
+	fonts := &get_state(&ui).fonts
+	for size in ([2]u16{14, 28}) {
+		run, ok := font_shape(fonts, u16(FONT_DEFAULT), size, 1, 0, "A✓Z", context.allocator)
+		defer delete(run.glyphs)
+		measurement, measured := font_shape(fonts, u16(primary), size, 1, 0, "A✓Z", context.allocator, positions = false)
+		if !testing.expect(t, ok && measured && run.width == measurement.width && len(run.glyphs) == 3) {return}
+		testing.expect(t, run.glyphs[0].key.font == primary && run.glyphs[2].key.font == primary)
+		glyph := run.glyphs[1].key
+		testing.expect(t, glyph.font == symbols && glyph.index != 0 && glyph.pixel_size == size)
+		bitmap, rasterized := font_rasterize(fonts, glyph, context.allocator)
+		defer delete(bitmap.pixels)
+		testing.expect(t, rasterized && len(bitmap.pixels) > 0)
+	}
+	testing.expect(t, destroy_font(symbols, &ui) == .None)
+	run, ok := font_shape(fonts, u16(primary), 20, 1, 0, "A✓Z", context.allocator)
+	defer delete(run.glyphs)
+	testing.expect(t, ok)
+	for glyph in run.glyphs {testing.expect(t, glyph.key.font == primary)}
+}
+
+@(test)
+tree_virtualizes_expanded_rows_and_handles_zero_height :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {320, 240}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	nodes: [2000]Tree_Node
+	nodes[0] = {"Parent", -1, false}
+	for &node in nodes[1:] {node = {"Child", 0, false}}
+	expanded: [2000]bool
+	expanded[0] = true
+	draw :: proc(_: int, data: rawptr, _: ^Context) {(cast(^int)data)^ += 1}
+	root := id("large.tree")
+	selected := 0
+	for step in 0 ..< 3 {
+		if step == 1 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = .END}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		drawn := 0
+		result := tree(nodes[:], &selected, expanded[:], {
+			height = 100, row_height = step == 2 ? 0 : 20, draw_row = draw, row_data = &drawn,
+		}, root, &ui)
+		if step == 0 {focus_set(root, ui = &ui)}
+		if step < 2 {
+			testing.expect(t, result.visible == len(nodes) && drawn == result.last - result.first && drawn <= 7)
+		}
+		if step == 1 {testing.expect(t, selected == len(nodes) - 1 && result.last == len(nodes))}
+		if step == 2 {testing.expect(t, result.visible == 0 && drawn == 0)}
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+data_widgets_select_ranges_in_display_order :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {500, 500}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	nodes := [5]Tree_Node{{"Root", -1, false}, {"Hidden", 0, false}, {"A", -1, false},
+		{"Disabled", -1, true}, {"B", -1, false}}
+	expanded, node_flags: [5]bool
+	row_flags: [4]bool
+	nodes_multi := Multi_Selection{items = node_flags[:]}
+	rows_multi := Multi_Selection{items = row_flags[:]}
+	compare :: proc(a, b, _: int, _: rawptr) -> int {
+		rank := [4]int{1, 3, 0, 2}
+		return rank[a] - rank[b]
+	}
+	columns := [1]Table_Column{{title = "Sort", sortable = true}}
+	selected_node, selected_row, column := 0, 2, 0
+	descending := false
+	for step in 0 ..< 3 {
+		if step > 0 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, mod = SDL.KMOD_SHIFT, scancode = step == 1 ? .END : .DOWN}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		tree_result := tree(nodes[:], &selected_node, expanded[:], {multi = &nodes_multi}, "multi.tree", &ui)
+		table_result := table(4, &selected_row, &column, &descending, {
+			columns = columns[:], compare = compare, multi = &rows_multi,
+		}, "multi.table", &ui)
+		if step == 0 {focus_set("multi.tree", ui = &ui)}
+		if step == 1 {
+			testing.expect(t, tree_result.changed && selected_node == 4 && node_flags == [5]bool{true, false, true, false, true})
+			focus_set("multi.table", ui = &ui)
+		}
+		if step == 2 {testing.expect(t, table_result.changed && selected_row == 0 && row_flags == [4]bool{true, false, true, false})}
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+list_multi_selection_supports_shift_navigation_and_ctrl_click :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	labels := [4]string{"A", "Disabled", "C", "D"}
+	disabled := [4]bool{false, true, false, false}
+	flags: [4]bool
+	multi := Multi_Selection{items = flags[:]}
+	selected := 0
+	root := id("multi.list")
+	row := id_child(root, "row", 2, &ui)
+	point: [2]f32
+	for step in 0 ..< 4 {
+		if step == 1 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = .END, mod = SDL.KMOD_SHIFT}
+			feed_event(&event, &ui)
+		}
+		if step >= 2 {
+			input_push(&get_state(&ui).interaction, {
+				kind = step == 2 ? .Pointer_Down : .Pointer_Up, position = point,
+				click_count = 1, modifiers = SDL.KMOD_CTRL,
+			})
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		result := vlist(labels[:], &selected, {multi = &multi, disabled_items = disabled[:]}, root, &ui)
+		if step == 0 {focus_set(root, ui = &ui)}
+		if step == 1 {testing.expect(t, result.changed && selected == 3 && flags == [4]bool{true, false, true, true})}
+		if step == 3 {testing.expect(t, result.changed && selected == 2 && flags == [4]bool{true, false, false, true})}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 1 {point = test_element_center(get_state(&ui), row.id)}
+	}
+}
+
+@(test)
 tables_sort_virtualize_and_keep_selection_synchronous :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -393,7 +538,9 @@ scrollpane_bars_can_be_hidden_per_axis :: proc(t: ^testing.T) {
 		{width = 200, height = 100, horizontal = true, bars = false, vertical_bar = true},
 	}
 	expected := [3][2]bool{{false, true}, {true, false}, {true, false}}
-	for config, step in configs {
+	for step in 0 ..< len(configs) + 1 {
+		index := max(step - 1, 0)
+		config := configs[index]
 		if !testing.expect(t, frame_begin(&ui)) {return}
 		{
 			scrollpane(config, area, &ui)
@@ -402,9 +549,66 @@ scrollpane_bars_can_be_hidden_per_axis :: proc(t: ^testing.T) {
 		if !testing.expect(t, frame_end(&ui)) {return}
 		_, has_vertical := bounds_get(vertical_bar, &ui)
 		_, has_horizontal := bounds_get(horizontal_bar, &ui)
-		testing.expect(t, has_vertical == expected[step][0], fmt.tprintf("step %d vertical=%v", step, has_vertical))
-		testing.expect(t, has_horizontal == expected[step][1], fmt.tprintf("step %d horizontal=%v", step, has_horizontal))
+		testing.expect(t, has_vertical == (step > 0 && expected[index][0]), fmt.tprintf("step %d vertical=%v", step, has_vertical))
+		testing.expect(t, has_horizontal == (step > 0 && expected[index][1]), fmt.tprintf("step %d horizontal=%v", step, has_horizontal))
 	}
+}
+
+@(test)
+scrollpanes_release_bar_space_when_content_fits_again :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {400, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	root := id("auto.bars")
+	viewport := id_child(root, "viewport", ui = &ui)
+	horizontal := id_child(viewport, "horizontal-bar", ui = &ui)
+	vertical := id_child(viewport, "vertical-bar", ui = &ui)
+	for step in 0 ..< 5 {
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scrollpane({width = 200, height = 100, horizontal = true}, root, &ui)
+			box({width = step < 2 ? 250 : 195, height = step < 2 ? 150 : 95}, ui = &ui)
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		_, has_horizontal := bounds_get(horizontal, &ui)
+		_, has_vertical := bounds_get(vertical, &ui)
+		testing.expect(t, has_horizontal == (step == 1 || step == 2) && has_vertical == has_horizontal)
+		if step >= 3 {testing.expect(t, scroll_get(viewport, &ui).viewport == [2]f32{200, 100})}
+	}
+}
+
+@(test)
+widget_cursor_follows_hover_and_drag_capture :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	offset: f32
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	{
+		box({layout_direction = .TopToBottom}, ui = &ui)
+		button("Link", id = "cursor.button", ui = &ui)
+		button("Disabled", {disabled = true}, "cursor.disabled", &ui)
+		scrollbar(&offset, 100, 200, id = "cursor.bar", ui = &ui)
+	}
+	if !testing.expect(t, frame_end(&ui)) {return}
+	ids := [3]string{"cursor.button", "cursor.disabled", "cursor.bar"}
+	expected := [3]Cursor_Style{.Pointer, .Default, .Resize_Horizontal}
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	for name, i in ids {
+		state.interaction.input.pointer.position = test_element_center(state, id(name).id)
+		testing.expect(t, cursor_style_get(state) == expected[i])
+	}
+	state.interaction.input.pointer.position = {300, 190}
+	testing.expect(t, cursor_style_get(state) == .Default)
+	state.interaction.pointer_gesture.owner = {id("cursor.bar").id}
+	testing.expect(t, cursor_style_get(state) == .Resize_Horizontal)
 }
 
 @(test)

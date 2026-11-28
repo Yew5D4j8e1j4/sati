@@ -115,6 +115,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 			kind = kind,
 			position = state.interaction.input.pointer.position,
 			click_count = event.button.clicks,
+			modifiers = SDL.GetModState(),
 		})
 
 	case .MOUSE_WHEEL:
@@ -237,6 +238,11 @@ navigation_key :: proc(code: SDL.Scancode) -> bool {
 
 // Consume a navigation key targeted at this element. Pointer focus also works.
 key_pressed :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
+	return key_pressed_with_modifiers(key, id, ui, nil)
+}
+
+@(private)
+key_pressed_with_modifiers :: proc(key: Key, id: ID, ui: ^Context, modifiers: ^SDL.Keymod) -> bool {
 	state := get_state(ui)
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return false}
@@ -247,6 +253,7 @@ key_pressed :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
 		   event.scancode == key_scancode(key) &&
 		   (event.modifiers & KEY_SHORTCUT_MODIFIERS) == SDL.KMOD_NONE {
 			event.consumed = true
+			if modifiers != nil {modifiers^ = event.modifiers}
 			return true
 		}
 	}
@@ -364,6 +371,7 @@ Focus :: struct {
 	visible: bool,
 	release_owners: [Activation_Key]Element_ID,
 	activated: [INPUT_EVENT_COUNT_MAX]Element_ID,
+	activation_modifiers: [INPUT_EVENT_COUNT_MAX]SDL.Keymod,
 	activation_count: u32,
 
 	candidates:      [FOCUSABLE_COUNT_MAX]Hit_Entry,
@@ -397,7 +405,7 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 
 @(private)
 focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
-	activation: Maybe(Activation_Policy) = nil, pointer_only := false, disabled := false,
+	activation: Maybe(Activation_Policy) = nil, pointer_only := false, disabled := false, cursor: Cursor_Style = .Default,
 ) {
 	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
 	if disabled {
@@ -417,6 +425,7 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 		ui.focus.candidates[i].pointer_only = ui.focus.candidates[i].pointer_only && pointer_only
 		ui.focus.candidates[i].disabled = ui.focus.candidates[i].disabled || disabled
 		if policy, ok := activation.?; ok {ui.focus.candidates[i].activation = policy}
+		if cursor != .Default {ui.focus.candidates[i].cursor = cursor}
 		return
 	}
 	if int(ui.focus.candidate_count) == FOCUSABLE_COUNT_MAX {
@@ -424,7 +433,7 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 		return
 	}
 	entry := Hit_Entry{id = id, clip_index = clip_index, pointer_only = pointer_only,
-		disabled = disabled, scope = ui.scope_current}
+		disabled = disabled, scope = ui.scope_current, cursor = cursor}
 	if policy, ok := activation.?; ok {entry.activation = policy}
 	ui.focus.candidates[ui.focus.candidate_count] = entry
 	ui.focus.candidate_count += 1
@@ -467,10 +476,20 @@ focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
 }
 
 @(private)
-record_activation :: proc(focus: ^Focus, target: Element_ID) {
+record_activation :: proc(focus: ^Focus, target: Element_ID, modifiers: SDL.Keymod = {}) {
 	assert(target.id != 0 && focus.activation_count < INPUT_EVENT_COUNT_MAX)
 	focus.activated[focus.activation_count] = target
+	focus.activation_modifiers[focus.activation_count] = modifiers
 	focus.activation_count += 1
+}
+
+@(private)
+activation_modifiers :: proc(id: CLAY.ElementId, ui: ^Context) -> SDL.Keymod {
+	focus := &get_state(ui).interaction.focus
+	for i := int(focus.activation_count) - 1; i >= 0; i -= 1 {
+		if focus.activated[i].id == id.id {return focus.activation_modifiers[i]}
+	}
+	return {}
 }
 
 @(private)
@@ -504,6 +523,43 @@ Pointer_State :: struct {
 	position: [2]f32,
 	wheel:    [2]f32,
 	down:     bool,
+}
+
+Cursor_Style :: enum { Default, Pointer, Resize_Horizontal, Resize_Vertical }
+
+@(private)
+cursor_style_get :: proc(state: ^State) -> Cursor_Style {
+	interaction := &state.interaction
+	target := interaction.pointer_gesture.owner
+	if target.id == 0 {
+		target = {focus_candidate_under_pointer(state, interaction.input.pointer.position).id}
+	}
+	if index := focus_index_of(interaction, target); index >= 0 && !interaction.focus.candidates[index].disabled {
+		return interaction.focus.candidates[index].cursor
+	}
+	return .Default
+}
+
+@(private)
+cursor_update :: proc(state: ^State) {
+	if SDL.GetMouseFocus() != state.platform_window {return}
+	style := cursor_style_get(state)
+	cursor := SDL.GetDefaultCursor()
+	if style != .Default {
+		slot := &state.cursors[style]
+		if slot^ == nil {
+			system: SDL.SystemCursor
+			switch style {
+			case .Default: system = .DEFAULT
+			case .Pointer: system = .POINTER
+			case .Resize_Horizontal: system = .EW_RESIZE
+			case .Resize_Vertical: system = .NS_RESIZE
+			}
+			slot^ = SDL.CreateSystemCursor(system)
+		}
+		if slot^ != nil {cursor = slot^}
+	}
+	if cursor != nil && cursor != SDL.GetCursor() {_ = SDL.SetCursor(cursor)}
 }
 
 @(private)
@@ -650,7 +706,7 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 		}
 		if gesture.click_count % max(policy.click_count, 1) == 0 {
 			if policy.trigger == .Press {
-				record_activation(&ui.focus, candidate)
+				record_activation(&ui.focus, candidate, event.modifiers)
 			} else {
 				gesture.activate_on_release = true
 			}
@@ -688,7 +744,7 @@ input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
 			ui.pointer_gesture.clicked_count += 1
 			ui.pointer_gesture.last_clicked = ui.pointer_gesture.owner
 			ui.pointer_gesture.last_click_count = ui.pointer_gesture.click_count
-			if ui.pointer_gesture.activate_on_release {record_activation(&ui.focus, ui.pointer_gesture.owner)}
+			if ui.pointer_gesture.activate_on_release {record_activation(&ui.focus, ui.pointer_gesture.owner, event.modifiers)}
 		}
 	}
 	ui.pointer_gesture.owner = {}

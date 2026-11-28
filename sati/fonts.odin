@@ -33,6 +33,7 @@ Font_Entry :: struct {
 	stream: ^SDL.IOStream,
 
 	pixel_size: u16,
+	fallbacks: [FONT_COUNT_MAX]^Font_Entry,
 }
 
 Fonts :: struct {
@@ -100,6 +101,9 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	if entry == nil || size == 0 || density <= 0 { return {}, false }
 	pixel_size := max(u16(math.round(f32(size) * density)), 1)
 	if !font_ensure_pixel_size(entry, pixel_size) { return {}, false }
+	for fallback in entry.fallbacks {
+		if fallback != nil && !font_ensure_pixel_size(fallback, pixel_size) {return {}, false}
+	}
 	if fonts.engine.version == 0 {
 		fonts.engine = {
 			version = u32(size_of(SDL_TTF.TextEngine)), userdata = fonts,
@@ -334,6 +338,15 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 		)
 		return .Font_Not_Loaded
 	}
+	for &primary in state.fonts {
+		for &fallback in primary.fallbacks {
+			if fallback == entry {
+				SDL_TTF.RemoveFallbackFont(primary.font, entry.font)
+				fallback = nil
+			}
+		}
+	}
+	SDL_TTF.ClearFallbackFonts(entry.font)
 	SDL_TTF.CloseFont(entry.font)
 	if entry.stream != nil {
 		SDL.CloseIO(entry.stream)
@@ -345,6 +358,26 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	}
 	state.measure_cache_dirty = true
 	return .None
+}
+
+// Try the fallback when the primary face lacks a glyph. Add faces in priority
+// order, between frames. FONT_DEFAULT may name the currently loaded primary.
+font_fallback_add :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
+	owner := get_state(ui)
+	assert(!owner.in_frame, "Sati: change font fallbacks between frames")
+	entry, _ := font_resolve(&owner.fonts, u16(primary))
+	other := font_entry(&owner.fonts, fallback)
+	if entry == nil || other == nil || entry == other {return false}
+	for current in entry.fallbacks {if current == other {return true}}
+	for &slot in entry.fallbacks {
+		if slot == nil {
+			if !SDL_TTF.AddFallbackFont(entry.font, other.font) {return false}
+			slot = other
+			owner.fonts.measure_cache_dirty = true
+			return true
+		}
+	}
+	return false
 }
 
 set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
@@ -440,6 +473,9 @@ font_ensure_pixel_size :: proc(entry: ^Font_Entry, pixel_size: u16) -> bool {
 @(private)
 font_shutdown :: proc(state: ^Fonts) {
 	assert(state != nil)
+	for entry in state.fonts {
+		if entry.font != nil {SDL_TTF.ClearFallbackFonts(entry.font)}
+	}
 	for font_index in 0 ..< FONT_COUNT_MAX {
 		entry := &state.fonts[font_index]
 		if entry.handle == FONT_DEFAULT {

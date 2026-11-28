@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:math"
 import "core:mem"
 import "core:slice"
+import SDL "vendor:sdl3"
 
 // Context-wide widget metrics. Raw box/text primitives never consult these.
 Widget_Settings :: struct {
@@ -52,6 +53,7 @@ Button_Config :: struct {
 	icon:              Image_Handle, // Foreground icon, separate from the box's background image.
 	icon_size:         Maybe(f32), // Omitted uses the context icon size.
 	pointer_only:      bool, // Composite widgets use one keyboard stop for their children.
+	cursor:            Maybe(Cursor_Style), // Omitted uses the pointer cursor.
 }
 
 // Compatibility template: actual defaults resolve from the current context.
@@ -153,7 +155,7 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.Element
 	configure_box(state, style)
 	activation := Activation_Policy{trigger = config.activate_on, click_count = config.click_count}
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index,
-		activation, pointer_only = config.pointer_only, disabled = config.disabled)
+		activation, pointer_only = config.pointer_only, disabled = config.disabled, cursor = config.cursor.? or_else .Pointer)
 	return element
 }
 
@@ -473,6 +475,7 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 		box = style, disabled = disabled, pointer_only = config.pointer_only,
 		color_hovered = style.color, color_pressed = style.color, motion = INSTANT,
 		activate_on = .Press,
+		cursor = vertical ? Cursor_Style.Resize_Vertical : Cursor_Style.Resize_Horizontal,
 	}, id, ui)
 	defer box_close(ui)
 	bounds, found := bounds_get(root, ui)
@@ -570,20 +573,35 @@ scrollpane_end :: proc(config: Scrollpane_Config, _: ID, ui: ^Context) {
 	info := scroll_get(viewport_id, ui)
 	box_close(ui) // viewport
 	bars := config.bars.? or_else true
-	vertical_bar := config.vertical_bar.? or_else bars
-	horizontal_bar := config.horizontal_bar.? or_else bars
+	allow_vertical := settings.scrollbar_width > 0 && (config.vertical.? or_else true) && (config.vertical_bar.? or_else bars)
+	allow_horizontal := settings.scrollbar_width > 0 && config.horizontal && (config.horizontal_bar.? or_else bars)
+	vertical_id := id_child(viewport_id, "vertical-bar", ui = ui)
+	horizontal_id := id_child(viewport_id, "horizontal-bar", ui = ui)
+	// Recover the space reserved by last layout's bars before deciding which
+	// ones are needed. Otherwise two bars can keep each other visible.
+	available := info.viewport
+	gap := f32(settings.spacing)
+	if bar, found := bounds_get(vertical_id, ui); found {available.x += bar.width + gap}
+	if bar, found := bounds_get(horizontal_id, ui); found {available.y += bar.height + gap}
+	reserve := settings.scrollbar_width + gap
+	vertical_bar := allow_vertical && info.found && info.content.y > available.y
+	horizontal_bar := allow_horizontal && info.found && info.content.x > available.x
+	if vertical_bar && allow_horizontal && info.content.x > available.x - reserve {horizontal_bar = true}
+	if horizontal_bar && allow_vertical && info.content.y > available.y - reserve {vertical_bar = true}
 	pointer_only := !(config.scrollbar_tab_stop.? or_else true)
 	offset := info.offset
-	if (config.vertical.? or_else true) && vertical_bar {
-		scrollbar(&offset.y, info.viewport.y, info.content.y, {
+	if vertical_bar {
+		height := max(available.y - (horizontal_bar ? reserve : 0), 0)
+		scrollbar(&offset.y, height, info.content.y, {
 			width = settings.scrollbar_width, height = grow(), axis = .Vertical, pointer_only = pointer_only,
-		}, id_child(viewport_id, "vertical-bar", ui = ui), ui)
+		}, vertical_id, ui)
 	}
 	box_close(ui) // body
-	if config.horizontal && horizontal_bar {
-		scrollbar(&offset.x, info.viewport.x, info.content.x, {
+	if horizontal_bar {
+		width := max(available.x - (vertical_bar ? reserve : 0), 0)
+		scrollbar(&offset.x, width, info.content.x, {
 			width = grow(), height = settings.scrollbar_width, pointer_only = pointer_only,
-		}, id_child(viewport_id, "horizontal-bar", ui = ui), ui)
+		}, horizontal_id, ui)
 	}
 	scroll_set(offset, viewport_id, ui)
 	box_close(ui) // outer
@@ -651,10 +669,97 @@ List_Config :: struct {
 	row_height: f32, // Fixed rows; 0 defaults to 32.
 	disabled: bool,
 	disabled_items: []bool, // Optional per-row disabled flags.
+	multi: ^Multi_Selection,
 	label_style: Text_Config,
 	color_selected: Color,
 	draw_row: Widget_Draw_Proc,
 	row_data: rawptr,
+}
+
+// Optional caller-owned selection. Items are indexed in source order, even
+// when a widget sorts or hides rows. The widget maintains the range anchor.
+Multi_Selection :: struct {
+	items: []bool,
+	anchor: Maybe(int),
+}
+
+@(private)
+selection_source :: proc(order: []int, row: int) -> int {
+	return order != nil && row >= 0 ? order[row] : row
+}
+
+@(private)
+selection_apply :: proc(multi: ^Multi_Selection, order: []int, disabled: []bool, count, previous, row: int,
+	modifiers: SDL.Keymod) -> bool {
+	if multi == nil || row < 0 {return false}
+	source := selection_source(order, row)
+	toggle := modifiers & (SDL.KMOD_CTRL | SDL.KMOD_GUI) != {}
+	range := modifiers & SDL.KMOD_SHIFT != {}
+	if !range {
+		multi.anchor = source
+		if toggle {
+			multi.items[source] = !multi.items[source]
+			return true
+		}
+		changed := false
+		for &item, index in multi.items {
+			value := index == source
+			changed = changed || item != value
+			item = value
+		}
+		return changed
+	}
+	anchor_source := multi.anchor.? or_else selection_source(order, previous >= 0 ? previous : row)
+	anchor := -1
+	if order == nil {
+		if anchor_source >= 0 && anchor_source < count {anchor = anchor_source}
+	} else {
+		for index, i in order {if index == anchor_source {anchor = i; break}}
+	}
+	if anchor < 0 {anchor = previous >= 0 ? previous : row}
+	multi.anchor = selection_source(order, anchor)
+	first, last := min(anchor, row), max(anchor, row)
+	changed := false
+	if !toggle {
+		// A selected item outside the new range is also a change. Compare
+		// counts before clearing, so reapplying the same range is a no-op.
+		current, retained, desired := 0, 0, 0
+		for item in multi.items {if item {current += 1}}
+		for index in first ..= last {
+			if item_disabled(disabled, index) {continue}
+			desired += 1
+			if multi.items[selection_source(order, index)] {retained += 1}
+		}
+		changed = current != retained || retained != desired
+		for &item in multi.items {item = false}
+	}
+	for index in first ..= last {
+		if item_disabled(disabled, index) {continue}
+		item := &multi.items[selection_source(order, index)]
+		if toggle && !item^ {changed = true}
+		item^ = true
+	}
+	return changed
+}
+
+@(private)
+row_navigation :: proc(row: ^int, disabled: []bool, count, page: int, root: CLAY.ElementId,
+	ui: ^Context, modifiers: ^SDL.Keymod) -> bool {
+	navigated := false
+	for key in ([6]Key{.Up, .Down, .Page_Up, .Page_Down, .Home, .End}) {
+		if !key_pressed_with_modifiers(key, root, ui, modifiers) {continue}
+		navigated = true
+		#partial switch key {
+		case .Up: row^ = move_item_selection(disabled, row^, -1, count)
+		case .Down: row^ = move_item_selection(disabled, row^, 1, count)
+		case .Page_Up: row^ = move_item_selection(disabled, row^, -page, count)
+		case .Page_Down: row^ = move_item_selection(disabled, row^, page, count)
+		case .Home: row^ = first_enabled_item(disabled, count)
+		case .End: row^ = last_enabled_item(disabled, count)
+		case: unreachable()
+		}
+	}
+	return navigated
 }
 
 List_Result :: struct {
@@ -703,6 +808,7 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 	config: List_Config, virtual: bool, id: ID, ui: ^Context,
 ) -> List_Result {
 	assert(count >= 0 && count <= int(max(u32)) && selected != nil)
+	if config.multi != nil {assert(len(config.multi.items) == count)}
 	settings := widgets_get(ui)
 	before := selected^
 	selected^ = count == 0 ? -1 : resolve_item_selection(config.disabled_items, selected^, count, 1)
@@ -727,13 +833,12 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 	info.offset.y = clamp(info.offset.y, 0, max(f32(count) * row_height - view_height, 0))
 	page := max(int(view_height / row_height), 1)
 	navigated := false
+	multi_changed := false
 	if !disabled {
-		if key_pressed(.Up, root, ui) {selected^ = move_item_selection(config.disabled_items, selected^, -1, count); navigated = true}
-		if key_pressed(.Down, root, ui) {selected^ = move_item_selection(config.disabled_items, selected^, 1, count); navigated = true}
-		if key_pressed(.Page_Up, root, ui) {selected^ = move_item_selection(config.disabled_items, selected^, -page, count); navigated = true}
-		if key_pressed(.Page_Down, root, ui) {selected^ = move_item_selection(config.disabled_items, selected^, page, count); navigated = true}
-		if key_pressed(.Home, root, ui) {selected^ = first_enabled_item(config.disabled_items, count); navigated = true}
-		if key_pressed(.End, root, ui) {selected^ = last_enabled_item(config.disabled_items, count); navigated = true}
+		mods: SDL.Keymod
+		previous := selected^
+		navigated = row_navigation(selected, config.disabled_items, count, page, root, ui, &mods)
+		if navigated {multi_changed = selection_apply(config.multi, nil, config.disabled_items, count, previous, selected^, mods)}
 	}
 	if navigated && info.found {
 		top, bottom := f32(selected^) * row_height, f32(selected^ + 1) * row_height
@@ -744,8 +849,20 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 	result := List_Result{activated = !disabled && activated(root, ui), last = count}
 	if virtual {
 		offset := min(info.offset.y, max(f32(count) * row_height - view_height, 0))
-		result.first = clamp(int(math.floor(offset / row_height)) - 1, 0, count)
-		result.last = clamp(int(math.ceil((offset + view_height) / row_height)) + 1, result.first, count)
+		result.first, result.last = widget_row_range(offset, view_height, row_height, count)
+	}
+	if !disabled {
+		for index in result.first ..< result.last {
+			row_id := id_child(root, "row", u32(index), ui)
+			if !item_disabled(config.disabled_items, index) && activated(row_id, ui) {
+				if selection_apply(config.multi, nil, config.disabled_items, count, selected^, index, activation_modifiers(row_id, ui)) {
+					multi_changed = true
+				}
+				selected^ = index
+				focus_set(root, visible = false, ui = ui)
+				if pointer_clicked(row_id, 2, ui) {result.activated = true}
+			}
+		}
 	}
 	{
 		scrollpane({
@@ -758,13 +875,8 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 		for index in result.first ..< result.last {
 			row_id := id_child(root, "row", u32(index), ui)
 			row_disabled := disabled || item_disabled(config.disabled_items, index)
-			if !row_disabled && activated(row_id, ui) {
-				selected^ = index
-				focus_set(root, visible = false, ui = ui)
-				if pointer_clicked(row_id, 2, ui) {result.activated = true}
-			}
 			color: Color = Solid_Color{}
-			if index == selected^ {
+			if config.multi != nil ? config.multi.items[index] : index == selected^ {
 				color = config.color_selected != nil ? config.color_selected : Color(theme.color_surface)
 			}
 			row := Button_Config{
@@ -789,7 +901,7 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 			{box({width = grow(), height = f32(count - result.last) * row_height}, ui = ui)}
 		}
 	}
-	result.changed = selected^ != before
+	result.changed = selected^ != before || multi_changed
 	return result
 }
 
@@ -1346,6 +1458,7 @@ split_pane :: proc(ratio: ^f32, draw: Widget_Draw_Proc, data: rawptr = nil,
 					width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(divider),
 					height = vertical ? Sizing_Axis(divider) : Sizing_Axis(grow()),
 					disabled = config.disabled, padding = 0, corner_radius = 0,
+					cursor = vertical ? Cursor_Style.Resize_Vertical : Cursor_Style.Resize_Horizontal,
 					color = theme_get(ui).color_border, color_hovered = theme_get(ui).color_accent,
 					color_pressed = theme_get(ui).color_accent, motion = INSTANT,
 				}, handle, ui)
@@ -1377,6 +1490,7 @@ Tree_Config :: struct {
 	indent: Maybe(f32),
 	row_height: Maybe(f32),
 	disabled: bool,
+	multi: ^Multi_Selection,
 	label_style: Text_Config,
 	color_selected: Color,
 	draw_row: Widget_Draw_Proc,
@@ -1387,24 +1501,22 @@ Tree_Result :: struct {
 	changed: bool,
 	activated: bool,
 	visible: int,
+	first, last: int, // Built row range, in visible order.
 }
 
 @(private)
 tree_visible_nodes :: proc(nodes: []Tree_Node, expanded: []bool, allocator: mem.Allocator) -> []int {
-	list: [dynamic]int
-	list.allocator = allocator
+	list := make([]int, len(nodes), allocator)
+	hidden := make([]bool, len(nodes), allocator)
+	count := 0
 	for node, index in nodes {
-		hidden := false
 		parent := node.parent
-		guard := 0
-		for parent >= 0 && parent < len(nodes) && guard < len(nodes) {
-			guard += 1
-			if !expanded[parent] {hidden = true; break}
-			parent = nodes[parent].parent
+		if parent >= 0 && parent < index {
+			hidden[index] = hidden[parent] || !expanded[parent]
 		}
-		if !hidden {_ = append(&list, index)}
+		if !hidden[index] {list[count] = index; count += 1}
 	}
-	return list[:]
+	return list[:count]
 }
 
 @(private)
@@ -1444,9 +1556,12 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 ) -> Tree_Result {
 	assert(selected != nil)
 	assert(len(expanded) >= len(nodes))
+	if config.multi != nil {assert(len(config.multi.items) == len(nodes))}
 	settings := widgets_get(ui)
 	before := selected^
 	if len(nodes) == 0 {selected^ = -1} else {selected^ = clamp(selected^, 0, len(nodes) - 1)}
+	row_height := config.row_height.? or_else settings.row_height
+	if row_height <= 0 {return {changed = selected^ != before}}
 	theme := theme_get(ui)
 	style := config.box
 	if style.width == nil {style.width = settings.content_width}
@@ -1465,12 +1580,11 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 	visible_disabled := tree_visible_disabled(nodes, visible, mem.arena_allocator(&state.scratch))
 	disabled := config.disabled || len(nodes) == 0 || !has_enabled_item(visible_disabled, len(visible))
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
-	row_height := config.row_height.? or_else settings.row_height
 	indent := config.indent.? or_else settings.icon_size
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
 	info := scroll_get(viewport_id, ui)
-	view_height := info.found ? info.viewport.y : settings.viewport_height
+	view_height := info.found ? info.viewport.y : widget_axis_length(style.height, settings.viewport_height)
 	if info.found {
 		info.offset.y = clamp(info.offset.y, 0, max(f32(len(visible)) * row_height - view_height, 0))
 		scroll_set(info.offset, viewport_id, ui)
@@ -1483,18 +1597,18 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 	}
 	navigated_to_parent := false
 	expansion_changed := false
+	multi_changed := false
 	if !disabled {
-		if key_pressed(.Up, root, ui) {position = move_item_selection(visible_disabled, position, -1, len(visible))}
-		if key_pressed(.Down, root, ui) {position = move_item_selection(visible_disabled, position, 1, len(visible))}
-		if key_pressed(.Home, root, ui) {position = first_enabled_item(visible_disabled, len(visible))}
-		if key_pressed(.End, root, ui) {position = last_enabled_item(visible_disabled, len(visible))}
+		mods: SDL.Keymod
+		previous := position
+		navigated := row_navigation(&position, visible_disabled, len(visible), max(int(view_height / row_height), 1), root, ui, &mods)
 		if key_pressed(.Right, root, ui) && position >= 0 && position < len(visible) && !visible_disabled[position] {
 			index := visible[position]
 			if !expanded[index] {
 				if has_children[index] {expanded[index] = true; expansion_changed = true}
 			} else {
 				for child, row in visible {
-					if nodes[child].parent == index && !nodes[child].disabled {position = row; break}
+					if nodes[child].parent == index && !nodes[child].disabled {position = row; navigated = true; break}
 				}
 			}
 		}
@@ -1509,6 +1623,7 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 					if !nodes[parent].disabled && tree_ancestor_expanded(nodes, expanded, parent) {
 						selected^ = parent
 						navigated_to_parent = true
+						navigated = true
 						break
 					}
 					parent = nodes[parent].parent
@@ -1517,11 +1632,15 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 		}
 		// Apply the new position using the pre-navigation visible order.
 		if !navigated_to_parent && position >= 0 && position < len(visible) {selected^ = visible[position]}
+		if navigated_to_parent {
+			for node, row in visible {if node == selected^ {position = row; break}}
+		}
+		if navigated {multi_changed = selection_apply(config.multi, visible, visible_disabled, len(visible), previous, position, mods)}
 		if expansion_changed {
 			visible = tree_visible_nodes(nodes, expanded, mem.arena_allocator(&state.scratch))
 			visible_disabled = tree_visible_disabled(nodes, visible, mem.arena_allocator(&state.scratch))
 		}
-		if expansion_changed || navigated_to_parent {
+		if expansion_changed {
 			for node, row in visible {if node == selected^ {position = row; break}}
 		}
 		if info.found && position >= 0 && selected^ != before {
@@ -1531,26 +1650,45 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 			scroll_set(info.offset, viewport_id, ui)
 		}
 	}
+	info.offset.y = clamp(info.offset.y, 0, max(f32(len(visible)) * row_height - view_height, 0))
+	if info.found {scroll_set(info.offset, viewport_id, ui)}
+	first, last := widget_row_range(info.offset.y, view_height, row_height, len(visible))
 	result := Tree_Result{
 		activated = !disabled && activated(root, ui),
 		visible = len(visible),
+		first = first, last = last,
+	}
+	if !disabled {
+		for row in first ..< last {
+			node := visible[row]
+			row_id := id_child(root, "node", u32(node), ui)
+			if visible_disabled[row] || !activated(row_id, ui) {continue}
+			mods := activation_modifiers(row_id, ui)
+			if selection_apply(config.multi, visible, visible_disabled, len(visible), position, row, mods) {
+				multi_changed = true
+			}
+			selected^ = node
+			position = row
+			focus_set(root, visible = false, ui = ui)
+			if has_children[node] && (config.multi == nil || mods & (SDL.KMOD_SHIFT | SDL.KMOD_CTRL | SDL.KMOD_GUI) == {}) {
+				expanded[node] = !expanded[node]
+			}
+			if pointer_clicked(row_id, 2, ui) {result.activated = true}
+			break
+		}
 	}
 	{
 		scrollpane({
 			width = grow(), height = grow(), layout_direction = .TopToBottom,
 			child_gap = 0, scrollbar_tab_stop = false,
 		}, scroll_id, ui)
-		for node, row in visible {
+		if first > 0 {{box({width = grow(), height = f32(first) * row_height}, ui = ui)}}
+		for row in first ..< last {
+			node := visible[row]
 			row_id := id_child(root, "node", u32(node), ui)
 			node_disabled := disabled || visible_disabled[row] || !tree_ancestor_expanded(nodes, expanded, node)
-			if !node_disabled && activated(row_id, ui) {
-				selected^ = node
-				focus_set(root, visible = false, ui = ui)
-				if has_children[node] {expanded[node] = !expanded[node]}
-				if pointer_clicked(row_id, 2, ui) {result.activated = true}
-			}
 			color: Color = Solid_Color{}
-			if node == selected^ {
+			if config.multi != nil ? config.multi.items[node] : node == selected^ {
 				color = config.color_selected != nil ? config.color_selected : Color(theme.color_surface)
 			}
 			row_config := Button_Config{
@@ -1576,9 +1714,17 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 				}
 			}
 		}
+		if last < len(visible) {{box({width = grow(), height = f32(len(visible) - last) * row_height}, ui = ui)}}
 	}
-	result.changed = selected^ != before
+	result.changed = selected^ != before || multi_changed
 	return result
+}
+
+@(private)
+widget_row_range :: proc(offset, viewport, row_height: f32, count: int) -> (first, last: int) {
+	first = clamp(int(math.floor(offset / row_height)) - 1, 0, count)
+	last = clamp(int(math.ceil((offset + viewport) / row_height)) + 1, first, count)
+	return
 }
 
 // Sort comparison returns negative when a comes before b.
@@ -1609,6 +1755,7 @@ Table_Config :: struct {
 	header_height: Maybe(f32),
 	disabled: bool,
 	disabled_items: []bool, // Optional per-row disabled flags.
+	multi: ^Multi_Selection,
 	header_style: Text_Config,
 	cell_style: Text_Config,
 	color_selected: Color,
@@ -1647,6 +1794,7 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	config: Table_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> Table_Result {
 	assert(row_count >= 0 && row_count <= int(max(u32)) && selected != nil)
+	if config.multi != nil {assert(len(config.multi.items) == row_count)}
 	assert(sort_column != nil && sort_descending != nil)
 	assert(len(config.columns) > 0)
 	sortable := false
@@ -1667,9 +1815,17 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	box(style, id, ui)
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
+	scroll_id := id_child(root, "scroll", ui = ui)
+	viewport_id := id_child(scroll_id, "viewport", ui = ui)
+	header_height := config.header_height.? or_else settings.row_height
+	info := scroll_get(viewport_id, ui)
 	bounds, _ := bounds_get(root, ui)
-	auto_width := widget_axis_length(style.width, bounds.width > 0 ? bounds.width : settings.content_width) -
-		f32(settings.scrollbar_width) - f32(settings.spacing)
+	view_height := info.found ? info.viewport.y :
+		max(widget_axis_length(style.height, settings.viewport_height) - header_height, 0)
+	auto_width := widget_axis_length(style.width, bounds.width > 0 ? bounds.width : settings.content_width)
+	if settings.scrollbar_width > 0 && f32(row_count) * row_height > view_height {
+		auto_width -= f32(settings.scrollbar_width) + f32(settings.spacing)
+	}
 	flex := 0
 	for column in config.columns {
 		if width, ok := column.width.?; ok {auto_width -= width} else {flex += 1}
@@ -1715,23 +1871,17 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	selected^ = position >= 0 && order != nil ? order[position] : position
 	disabled := config.disabled || position < 0
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
-	scroll_id := id_child(root, "scroll", ui = ui)
-	viewport_id := id_child(scroll_id, "viewport", ui = ui)
-	header_height := config.header_height.? or_else settings.row_height
-	info := scroll_get(viewport_id, ui)
-	view_height := info.viewport.y
-	if !info.found {view_height = settings.viewport_height - header_height}
 	info.offset.y = clamp(info.offset.y, 0, max(f32(row_count) * row_height - view_height, 0))
 	if info.found {scroll_set(info.offset, viewport_id, ui)}
+	multi_changed := false
 	if !disabled {
 		page := max(int(view_height / row_height), 1)
-		if key_pressed(.Up, root, ui) {position = move_item_selection(row_disabled, position, -1, row_count)}
-		if key_pressed(.Down, root, ui) {position = move_item_selection(row_disabled, position, 1, row_count)}
-		if key_pressed(.Page_Up, root, ui) {position = move_item_selection(row_disabled, position, -page, row_count)}
-		if key_pressed(.Page_Down, root, ui) {position = move_item_selection(row_disabled, position, page, row_count)}
-		if key_pressed(.Home, root, ui) {position = first_enabled_item(row_disabled, row_count)}
-		if key_pressed(.End, root, ui) {position = last_enabled_item(row_disabled, row_count)}
-		if position >= 0 {selected^ = order != nil ? order[position] : position}
+		mods: SDL.Keymod
+		previous := position
+		if row_navigation(&position, row_disabled, row_count, page, root, ui, &mods) {
+			multi_changed = selection_apply(config.multi, order, row_disabled, row_count, previous, position, mods)
+		}
+		selected^ = selection_source(order, position)
 		if info.found && position >= 0 && selected^ != before {
 			top, bottom := f32(position) * row_height, f32(position + 1) * row_height
 			if top < info.offset.y {info.offset.y = top}
@@ -1770,8 +1920,21 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 		info.offset = {}
 		info.viewport = {settings.content_width, settings.viewport_height}
 	}
-	result.first = clamp(int(math.floor(info.offset.y / row_height)) - 1, 0, row_count)
-	result.last = clamp(int(math.ceil((info.offset.y + view_height) / row_height)) + 1, result.first, row_count)
+	result.first, result.last = widget_row_range(info.offset.y, view_height, row_height, row_count)
+	if !disabled {
+		for row in result.first ..< result.last {
+			index := selection_source(order, row)
+			row_id := id_child(root, "row", u32(index), ui)
+			if item_disabled(row_disabled, row) || !activated(row_id, ui) {continue}
+			if selection_apply(config.multi, order, row_disabled, row_count, position, row, activation_modifiers(row_id, ui)) {
+				multi_changed = true
+			}
+			position = row
+			selected^ = index
+			focus_set(root, visible = false, ui = ui)
+			if pointer_clicked(row_id, 2, ui) {result.activated = true}
+		}
+	}
 	{
 		scrollpane({
 			width = grow(), height = grow(), layout_direction = .TopToBottom,
@@ -1784,13 +1947,8 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 			index := order != nil ? order[row] : row
 			row_id := id_child(root, "row", u32(index), ui)
 			row_row_disabled := disabled || item_disabled(row_disabled, row)
-			if !row_row_disabled && activated(row_id, ui) {
-				selected^ = index
-				focus_set(root, visible = false, ui = ui)
-				if pointer_clicked(row_id, 2, ui) {result.activated = true}
-			}
 			color: Color = Solid_Color{}
-			if index == selected^ {
+			if config.multi != nil ? config.multi.items[index] : index == selected^ {
 				color = config.color_selected != nil ? config.color_selected : Color(theme.color_surface)
 			}
 			row_config := Button_Config{
@@ -1823,7 +1981,7 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 			{box({width = grow(), height = f32(row_count - result.last) * row_height}, ui = ui)}
 		}
 	}
-	result.changed = selected^ != before
+	result.changed = selected^ != before || multi_changed
 	return result
 }
 

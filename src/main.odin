@@ -21,8 +21,11 @@ main :: proc() {
 	   .None {return}
 	defer sati.deinit()
 
-	_, font_error := sati.load_font({path = FONT_PATH})
+	primary, font_error := sati.load_font({path = FONT_PATH})
 	if font_error != .None {return}
+	if symbols, error := sati.load_font({path = "assets/NotoSansSymbols2-UI-Subset.ttf"}); error == .None {
+		_ = sati.font_fallback_add(primary, symbols)
+	}
 
 	running := true
 	for running {
