@@ -15,10 +15,24 @@ Widget_Demo :: struct {
 	dropdown_popup, menu_popup: sati.Popup_State,
 	menu_action: int,
 	compact, light, details: bool,
+	status: string,
+	split_ratio: f32,
+	tree_selected, table_selected, table_sort: int,
+	tree_expanded: [6]bool,
+	table_descending: bool,
 }
 
-widget_demo := Widget_Demo{enabled = true, value = 0.35, section = -1, menu_action = -1}
-WIDGET_TABS := [5]string{"Controls", "Selection", "Scrolling", "More", "Appearance"}
+TREE_NODES := [6]sati.Tree_Node{
+	{"Documents", -1, false}, {"Notes", 0, false}, {"Archive", 0, false},
+	{"2024", 2, false}, {"Pictures", -1, false}, {"Trash", 4, true},
+}
+TABLE_VALUES := [12]int{5, 3, 9, 1, 7, 2, 8, 4, 6, 0, 11, 10}
+TABLE_COLUMNS := [3]sati.Table_Column{
+	{title = "Value", width = 90, sortable = true}, {title = "Label"}, {title = "Info"},
+}
+
+widget_demo := Widget_Demo{enabled = true, value = 0.35, section = -1, menu_action = -1, split_ratio = 0.4, tree_expanded = {true, false, false, false, false, false}}
+WIDGET_TABS := [7]string{"Controls", "Selection", "Scrolling", "More", "Appearance", "Layout", "Data"}
 WIDGET_ITEMS := [6]string{"Background", "Surface", "Primary", "Accent", "Text", "Border"}
 WIDGET_RADIO := [3]string{"Fast", "Balanced", "Quiet"}
 WIDGET_MENU := [3]sati.Menu_Item{
@@ -32,6 +46,33 @@ demo_row_label :: proc(index: int, _: rawptr) -> string {
 demo_custom_row :: proc(index: int, _: rawptr, ui: ^sati.Context) {
 	{sati.box({width = 8, height = 8, corner_radius = 4, color = sati.theme_get(ui).color_accent}, ui = ui)}
 	sati.label(demo_row_label(index, nil), {font_size = 14}, ui)
+}
+
+demo_split_content :: proc(index: int, _: rawptr, ui: ^sati.Context) {
+	theme := sati.theme_get(ui)
+	sati.box({width = sati.grow(), height = sati.grow(), padding = 8, color = theme.color_surface}, ui = ui)
+	sati.label(index == 0 ? "Left pane" : "Right pane", ui = ui)
+	sati.label("Drag the divider or focus it and use arrows.", {font_size = 13}, ui)
+}
+
+demo_tree_row :: proc(index: int, _: rawptr, ui: ^sati.Context) {
+	sati.label(TREE_NODES[index].label, {font_size = 14}, ui)
+}
+
+demo_table_compare :: proc(a, b: int, _: int, data: rawptr) -> int {
+	items := cast(^[]int)data
+	return (items^)[a] - (items^)[b]
+}
+
+demo_table_cell :: proc(row, col: int, data: rawptr, ui: ^sati.Context) {
+	items := cast(^[]int)data
+	if col == 0 {
+		sati.label(fmt.tprintf("%d", (items^)[row]), {font_size = 14}, ui)
+	} else if col == 1 {
+		sati.label(fmt.tprintf("Item %02d", row), {font_size = 14}, ui)
+	} else {
+		sati.label("Read-only", {font_size = 13}, ui)
+	}
 }
 
 demo_section_content :: proc(index: int, _: rawptr, ui: ^sati.Context) {
@@ -129,5 +170,37 @@ draw_widget_demo :: proc() {
 		sati.button("Inherited defaults", id = "widgets.defaults")
 		sati.button("Local override", {height = 52, corner_radius = 0, padding = 0}, "widgets.override")
 		sati.label("Settings affect widgets only. Raw box/text primitives stay unchanged.", {font_size = 14})
+	case 5:
+		sati.split_pane(&widget_demo.split_ratio, demo_split_content, nil, {
+			width = 600, height = 140, min_first = 60, min_second = 60,
+		}, "widgets.split")
+		sati.label(fmt.tprintf("Split ratio: %.0f%%", widget_demo.split_ratio * 100), {font_size = 14})
+		image := sati.load_image("assets/Graves.png")
+		{
+			sati.box({child_gap = 12, child_alignment = {y = .Center}, layout_direction = .LeftToRight})
+			sati.image(image, {width = 96, height = 96}, id = "widgets.image")
+			sati.icon(image, {size = 32}, id = "widgets.icon")
+			sati.separator({axis = .Vertical, height = 48})
+			sati.spacer(8, 0)
+			sati.label("Image and icon widgets use ordinary boxes and the theme.", {font_size = 14})
+		}
+	case 6:
+		{
+			sati.box({child_gap = 16})
+			sati.tree(TREE_NODES[:], &widget_demo.tree_selected, widget_demo.tree_expanded[:], {
+				width = 240, height = 160, draw_row = demo_tree_row,
+			}, "widgets.tree")
+			table_values := TABLE_VALUES[:]
+			result := sati.table(len(TABLE_VALUES), &widget_demo.table_selected,
+				&widget_demo.table_sort, &widget_demo.table_descending, {
+					width = 400, height = 200, columns = TABLE_COLUMNS[:],
+					compare = demo_table_compare, data = &table_values, draw_cell = demo_table_cell,
+				}, "widgets.table")
+			if result.sorted {
+				widget_demo.status = widget_demo.table_descending ? "Sorted descending" : "Sorted ascending"
+			}
+		}
+		sati.label(fmt.tprintf("Tree row %d, table row %d. Tables sort by header click.",
+			widget_demo.tree_selected, widget_demo.table_selected), {font_size = 14})
 	}
 }

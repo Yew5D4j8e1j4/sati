@@ -172,3 +172,50 @@ floating surfaces and never take focus.
 
 Keyboard Tab navigation reveals controls in their enclosing scroll areas.
 Removing a focused or captured control cancels its stale interaction state.
+
+## Layout helpers, images, trees, and tables
+
+```odin
+sati.spacer(8, 0)                         // Empty layout space.
+sati.separator({axis = .Vertical})        // Themed line.
+sati.image(handle, {width = 96, height = 96}, id = "cover") // Contain by default.
+sati.icon(handle, {size = 32}, id = "icon")
+if sati.split_pane(&ratio, draw_pane, nil, {min_first = 60}, "split") {
+    // The ratio changed.
+}
+```
+
+`image` and `icon` are non-interactive and use ordinary image boxes. `image`
+defaults to `.Contain`; `.Cover` and `.Stretch` are available. They return the
+image status and reserve space while loading. `split_pane` owns the divider's
+hit target; the callback receives pane index 0 or 1, and minimum sizes keep
+both panes usable. Only one divider is a keyboard stop.
+
+Tree nodes are a flat slice:
+
+```odin
+nodes := []sati.Tree_Node{
+    {"Documents", -1, false}, {"Notes", 0, false}, {"Pictures", -1, false},
+}
+expanded := []bool{true, false, false}
+result := sati.tree(nodes, &selected, expanded, id = "files")
+```
+
+Right expands or steps into children, Left collapses or goes to the parent;
+Up/Down and Home/End navigate visible nodes. One Tab stop covers the whole
+tree. `Tree_Config.draw_row` renders custom node content.
+
+Tables own headers, scrolling, selection, and virtualization:
+
+```odin
+columns := []sati.Table_Column{{title = "Name", sortable = true}, {title = "Info"}}
+result := sati.table(row_count, &selected, &sort_column, &descending, {
+    columns = columns, compare = compare_rows, data = &rows, draw_cell = draw_cell,
+}, id = "data")
+```
+
+`compare(a, b, column, data) -> int` returns negative when `a` sorts before
+`b`; ties fall back to original order. Clicking a sortable header toggles
+ascending/descending and reports `result.sorted`. `draw_cell(row, col, data,
+ui)` composes ordinary widgets inside each cell. Selection and sort state stay
+in application variables. Row virtualization reports `result.first/last`.
