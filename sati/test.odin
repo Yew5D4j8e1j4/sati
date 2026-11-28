@@ -36,6 +36,72 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 }
 
 @(test)
+split_panes_enforce_minima_and_support_keyboard_resizing :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	ratio: f32 = 0.5
+	drawn := 0
+	draw :: proc(index: int, data: rawptr, ui: ^Context) {
+		(cast(^int)data)^ += 1
+		label(index == 0 ? "First" : "Second", ui = ui)
+	}
+	root := id("split.test")
+	divider := id_child(root, "divider", ui = &ui)
+	for step in 0 ..< 4 {
+		if step > 0 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = step == 2 ? SDL.Scancode.HOME : SDL.Scancode.END}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		split_pane(&ratio, draw, &drawn, {
+			width = step == 3 ? 40 : 200, height = 100, disabled = step == 3,
+		}, root, &ui)
+		if step == 0 {focus_set(divider, ui = &ui)}
+		expected := step == 1 ? 1 - f32(32) / 192 : step == 2 ? f32(32) / 192 : 0.5
+		testing.expect(t, abs(ratio - expected) < 0.001 && drawn == (step + 1) * 2)
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+image_and_icon_widgets_preserve_aspect_and_do_not_take_focus :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	handle := images_acquire(&state.images, "widget-image", false)
+	entry := image_entry(&state.images, handle)
+	entry.width, entry.height, entry.status = 200, 100, .Ready
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	{
+		box({child_gap = 8}, ui = &ui)
+		image(handle, {width = 120, height = 120}, "contain", &ui)
+		image(handle, {width = 120, height = 120, fit = .Cover}, "cover", &ui)
+		image(handle, {width = 120, height = 120, fit = .Stretch}, "stretch", &ui)
+		icon(handle, id = "icon", ui = &ui)
+		spacer(0, 0, &ui)
+		separator(ui = &ui)
+	}
+	testing.expect(t, state.interaction.focus.candidate_count == 0)
+	if !testing.expect(t, frame_end(&ui)) {return}
+	tests := [3]struct {id: string, width, height: f32}{
+		{"contain", 120, 120}, {"cover", 120, 120}, {"stretch", 120, 120},
+	}
+	for test in tests {
+		bounds, found := bounds_get(test.id, &ui)
+		testing.expect(t, found && bounds.width == test.width && bounds.height == test.height,
+			fmt.tprintf("%s: %v found=%v", test.id, bounds, found))
+	}
+	icon_box, _ := bounds_get("icon", &ui)
+	testing.expect(t, icon_box.width == WIDGETS_DEFAULT.icon_size && icon_box.height == WIDGETS_DEFAULT.icon_size)
+}
+@(test)
 nested_scroll_areas_route_wheel_to_the_inner_viewport :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)

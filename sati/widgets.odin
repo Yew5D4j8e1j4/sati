@@ -2,6 +2,8 @@ package sati
 
 import CLAY "../clay"
 import "core:math"
+import "core:mem"
+import "core:slice"
 
 // Context-wide widget metrics. Raw box/text primitives never consult these.
 Widget_Settings :: struct {
@@ -9,6 +11,7 @@ Widget_Settings :: struct {
 	control_height, button_width, row_height, tab_width, content_width: f32,
 	corner_radius, border_width, focus_width, icon_size: f32,
 	scrollbar_width, thumb_size, slider_length, viewport_height: f32,
+	splitter_width: f32,
 	font_size: u16,
 	motion: Motion,
 }
@@ -19,6 +22,7 @@ WIDGETS_DEFAULT :: Widget_Settings{
 	border_width = 1, focus_width = 2, icon_size = 18,
 	scrollbar_width = 14, thumb_size = 16, slider_length = 200,
 	viewport_height = 240, font_size = 18, motion = SNAPPY,
+	splitter_width = 8,
 }
 
 Widgets_Config :: struct {
@@ -26,6 +30,7 @@ Widgets_Config :: struct {
 	control_height, button_width, row_height, tab_width, content_width: Maybe(f32),
 	corner_radius, border_width, focus_width, icon_size: Maybe(f32),
 	scrollbar_width, thumb_size, slider_length, viewport_height: Maybe(f32),
+	splitter_width: Maybe(f32),
 	font_size: Maybe(u16),
 	motion: Maybe(Motion),
 }
@@ -48,13 +53,14 @@ widgets_set :: proc(config: Widgets_Config, ui: ^Context = nil) {
 	settings.thumb_size = config.thumb_size.? or_else settings.thumb_size
 	settings.slider_length = config.slider_length.? or_else settings.slider_length
 	settings.viewport_height = config.viewport_height.? or_else settings.viewport_height
+	settings.splitter_width = config.splitter_width.? or_else settings.splitter_width
 	settings.font_size = config.font_size.? or_else settings.font_size
 	settings.motion = config.motion.? or_else settings.motion
 	assert(settings.control_height > 0 && settings.button_width >= 0 && settings.row_height > 0 &&
 		settings.tab_width > 0 && settings.content_width > 0 && settings.corner_radius >= 0 && settings.border_width >= 0 &&
 		settings.focus_width >= 0 && settings.icon_size >= 0 && settings.scrollbar_width > 0 &&
 		settings.thumb_size > 0 && settings.slider_length > 0 && settings.viewport_height > 0 &&
-		settings.font_size > 0)
+		settings.font_size > 0 && settings.splitter_width > 0)
 }
 
 widgets_get :: proc(ui: ^Context = nil) -> Widget_Settings {
@@ -1084,6 +1090,187 @@ menu :: proc(title: string, items: []Menu_Item, popup: ^Popup_State,
 	}
 	if result >= 0 {popup_close(popup, ui)}
 	return result
+}
+
+// Fixed-size or flexible empty layout space. Omitted axes use widget spacing.
+spacer :: proc(width: Sizing_Axis = nil, height: Sizing_Axis = nil, ui: ^Context = nil) {
+	settings := widgets_get(ui)
+	{box({
+		width = width != nil ? width : Sizing_Axis(int(settings.spacing)),
+		height = height != nil ? height : Sizing_Axis(int(settings.spacing)),
+	}, ui = ui)}
+}
+
+Separator_Config :: struct {
+	using box: Box_Config,
+	axis: Axis, // Horizontal line by default.
+}
+
+separator :: proc(config: Separator_Config = {}, id: ID = {}, ui: ^Context = nil) {
+	style := config.box
+	settings := widgets_get(ui)
+	if style.width == nil {style.width = config.axis == .Horizontal ? Sizing_Axis(grow()) : Sizing_Axis(settings.border_width)}
+	if style.height == nil {style.height = config.axis == .Vertical ? Sizing_Axis(grow()) : Sizing_Axis(settings.border_width)}
+	if style.color == nil {style.color = theme_get(ui).color_border}
+	{box(style, id, ui)}
+}
+
+Image_Mode :: enum { Contain, Cover, Stretch }
+
+Image_Config :: struct {
+	using box: Box_Config,
+	fit: Image_Mode, // Contain preserves the aspect ratio without cropping.
+	focus: Maybe([2]f32), // Defaults to the center.
+}
+
+@(private)
+widget_axis_length :: proc(axis: Sizing_Axis, fallback: f32) -> f32 {
+	switch value in axis {
+	case int: return value >= 0 ? f32(value) : fallback
+	case f32: return value >= 0 ? value : fallback
+	case CLAY.SizingAxis:
+		if value.type == .Fixed {return value.constraints.sizeMinMax.min}
+	}
+	return fallback
+}
+
+// A non-interactive image. Returns loading status; missing images reserve space.
+// Uses ordinary image boxes, with no widget-specific rendering path.
+image :: proc(handle: Image_Handle, config: Image_Config = {}, id: ID = {}, ui: ^Context = nil) -> Image_Status {
+	settings := widgets_get(ui)
+	entry := image_entry(&get_state(ui).images, handle)
+	iw, ih := image_size(handle, ui)
+	style := config.box
+	status := image_status(handle, ui)
+	if style.width == nil && style.height == nil {
+		width := settings.content_width
+		height := iw > 0 && ih > 0 ? width * ih / iw : settings.viewport_height
+		if height > settings.viewport_height {
+			width *= settings.viewport_height / height
+			height = settings.viewport_height
+		}
+		style.width, style.height = width, height
+	} else if style.width == nil {
+		style.width = iw > 0 && ih > 0 ? widget_axis_length(style.height, settings.viewport_height) * iw / ih : settings.content_width
+	} else if style.height == nil {
+		style.height = iw > 0 && ih > 0 ? widget_axis_length(style.width, settings.content_width) * ih / iw : settings.viewport_height
+	}
+	if style.child_alignment.x == nil {style.child_alignment.x = .Center}
+	if style.child_alignment.y == nil {style.child_alignment.y = .Center}
+	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
+	style.image = INVALID_IMAGE_HANDLE
+	style.clip = {horizontal = true, vertical = true}
+	if status != .Failed && style.color == nil {style.color = theme_get(ui).color_surface}
+	box(style, id, ui)
+	root := resolve_element_id(get_state(ui), {})
+	if handle != INVALID_IMAGE_HANDLE && entry != nil {
+		bounds, found := bounds_get(root, ui)
+		edges := resolve_edges(style.padding)
+		width := max((found ? bounds.width : widget_axis_length(style.width, settings.content_width)) - f32(edges.left + edges.right), 0)
+		height := max((found ? bounds.height : widget_axis_length(style.height, settings.viewport_height)) - f32(edges.top + edges.bottom), 0)
+		if config.fit == .Contain && iw > 0 && ih > 0 {
+			scale := min(width / iw, height / ih)
+			width, height = iw * scale, ih * scale
+		}
+		{box({
+			width = width, height = height, image = handle, corner_radius = style.corner_radius,
+			image_fit = config.fit == .Cover ? Image_Fit.Cover : Image_Fit.Stretch,
+			image_focus = config.focus.? or_else [2]f32{0.5, 0.5}, image_zoom = config.image_zoom,
+		}, id_child(root, "pixels", ui = ui), ui)}
+	}
+	return status
+}
+
+Icon_Config :: struct {
+	using box: Box_Config,
+	size: Maybe(f32),
+	fit: Image_Mode,
+}
+
+icon :: proc(handle: Image_Handle, config: Icon_Config = {}, id: ID = {}, ui: ^Context = nil) -> Image_Status {
+	style := config.box
+	size := config.size.? or_else widgets_get(ui).icon_size
+	assert(size >= 0)
+	if style.width == nil {style.width = size}
+	if style.height == nil {style.height = size}
+	if style.corner_radius == nil {style.corner_radius = 0}
+	return image(handle, {box = style, fit = config.fit}, id, ui)
+}
+
+Split_Config :: struct {
+	using box: Box_Config,
+	axis: Axis, // Horizontal means side-by-side panes.
+	min_first, min_second, divider_width: Maybe(f32),
+	disabled: bool,
+}
+
+// The content callback receives pane index 0 or 1. Ratio is application-owned.
+// Drag the divider, use arrows/Page keys, or Home/End to resize.
+split_pane :: proc(ratio: ^f32, draw: Widget_Draw_Proc, data: rawptr = nil,
+	config: Split_Config = {}, id: ID = {}, ui: ^Context = nil,
+) -> bool {
+	assert(ratio != nil && draw != nil)
+	before := ratio^
+	settings := widgets_get(ui)
+	vertical := config.axis == .Vertical
+	style := config.box
+	if style.width == nil {style.width = settings.content_width}
+	if style.height == nil {style.height = settings.viewport_height}
+	style.layout_direction = vertical ? .TopToBottom : .LeftToRight
+	style.child_gap = 0
+	box(style, id, ui)
+	root := resolve_element_id(get_state(ui), {})
+	bounds, found := bounds_get(root, ui)
+	padding := resolve_edges(style.padding)
+	length := vertical ? widget_axis_length(style.height, found ? bounds.height : settings.viewport_height) :
+		widget_axis_length(style.width, found ? bounds.width : settings.content_width)
+	length -= vertical ? f32(padding.top + padding.bottom) : f32(padding.left + padding.right)
+	divider := config.divider_width.? or_else settings.splitter_width
+	assert(divider > 0)
+	divider = min(divider, max(length, 0))
+	available := max(length - divider, 0)
+	first_min, second_min := config.min_first.? or_else settings.row_height, config.min_second.? or_else settings.row_height
+	assert(first_min >= 0 && second_min >= 0)
+	if first_min + second_min > available {
+		scale := available / (first_min + second_min)
+		first_min *= scale
+		second_min *= scale
+	}
+	handle := id_child(root, "divider", ui = ui)
+	if !config.disabled && available > 0 {
+		delta := pointer_drag_delta(handle, ui)
+		ratio^ += (vertical ? delta.y : delta.x) / available
+		if key_pressed(.Left, handle, ui) || key_pressed(.Up, handle, ui) {ratio^ -= 0.01}
+		if key_pressed(.Right, handle, ui) || key_pressed(.Down, handle, ui) {ratio^ += 0.01}
+		if key_pressed(.Page_Up, handle, ui) {ratio^ -= 0.1}
+		if key_pressed(.Page_Down, handle, ui) {ratio^ += 0.1}
+		if key_pressed(.Home, handle, ui) {ratio^ = 0}
+		if key_pressed(.End, handle, ui) {ratio^ = 1}
+	}
+	ratio^ = available > 0 ? clamp(ratio^, first_min / available, 1 - second_min / available) : 0.5
+	for pane in 0 ..< 2 {
+		if pane == 1 {
+			{
+				button({
+					width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(divider),
+					height = vertical ? Sizing_Axis(divider) : Sizing_Axis(grow()),
+					disabled = config.disabled, padding = 0, corner_radius = 0,
+					color = theme_get(ui).color_border, color_hovered = theme_get(ui).color_accent,
+					color_pressed = theme_get(ui).color_accent, motion = INSTANT,
+				}, handle, ui)
+			}
+		}
+		{
+			pane_size := pane == 0 ? available * ratio^ : available * (1 - ratio^)
+			box({
+				width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(pane_size),
+				height = vertical ? Sizing_Axis(pane_size) : Sizing_Axis(grow()),
+				clip = {horizontal = true, vertical = true}, layout_direction = .TopToBottom,
+			}, id_child(root, "pane", u32(pane), ui), ui)
+			draw(pane, data, ui)
+		}
+	}
+	return ratio^ != before
 }
 
 @(private)
