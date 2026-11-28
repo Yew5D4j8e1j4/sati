@@ -59,7 +59,7 @@ click :: proc(position: [2]f32, ui: ^s.Context) {
 }
 
 targets :: proc(n, warm, samples: int, ui: ^s.Context) {
-	assert(s.reserve_hit_targets(n, ui))
+	assert(s.set_hit_targets(n, ui))
 	root := s.id("bench.targets")
 	ids := make([]type_of(root), n)
 	defer delete(ids)

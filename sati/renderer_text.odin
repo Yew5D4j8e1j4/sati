@@ -62,7 +62,7 @@ gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
 		if glyph_index < 0 { glyph_index = atlas_add_glyph(renderer, fonts, key) }
 		if glyph_index < 0 { return }
 		glyph := renderer.atlas.glyphs[glyph_index]
-		if instance_count^ == QUAD_INSTANCE_CAPACITY {
+		if instance_count^ == renderer.gpu.instance_capacity {
 			renderer.gpu.instance_overflow = true
 			gpu_report_overflow(renderer)
 			return

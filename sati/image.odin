@@ -510,7 +510,7 @@ gpu_append_image :: proc(
     if entry.texture == nil {
         return
     }
-    if instance_count^ == QUAD_INSTANCE_CAPACITY {
+    if instance_count^ == renderer.gpu.instance_capacity {
         renderer.gpu.instance_overflow = true
         gpu_report_overflow(renderer)
         return

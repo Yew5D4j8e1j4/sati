@@ -545,9 +545,9 @@ DEFAULT_HIT_TARGET_CAPACITY :: 128
 
 // Raise this context's per-frame input target limit. Does not shrink.
 // Call between frames; false leaves the existing limit intact.
-reserve_hit_targets :: proc(capacity: int, ui: ^Context = nil) -> bool {
+set_hit_targets :: proc(capacity: int, ui: ^Context = nil) -> bool {
 	state := get_state(ui)
-	assert(!state.in_frame, "Sati: reserve hit targets between frames")
+	assert(!state.in_frame, "Sati: set hit targets between frames")
 	if capacity < 0 || u64(capacity) > u64(max(u32)) ||
 		capacity > max(int) / (2 * size_of(Hit_Entry)) {return false}
 	focus, scene := &state.interaction.focus, &state.layout.hit_scene
@@ -732,7 +732,7 @@ focus_full_warn :: proc(ui: ^Interaction) {
 		"input: focus list full",
 		fmt.tprintf("more than %v elements asked to be focusable in one frame",
 			len(ui.focus.candidates)),
-		"call reserve_hit_targets between frames to raise the context's limit",
+		"call set_hit_targets between frames to raise the context's limit",
 	)
 }
 

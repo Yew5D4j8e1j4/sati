@@ -22,7 +22,7 @@ stress_video_driver :: proc() -> cstring {
 }
 
 stress_lookup_setup :: proc(count: int, ui: ^Context) {
-	assert(reserve_hit_targets(count, ui))
+	assert(set_hit_targets(count, ui))
 	focus := &get_state(ui).interaction.focus
 	focus.candidate_count = u32(count)
 	for i in 0 ..< count {focus.candidates[i].id = {u32(i + 1)}}
