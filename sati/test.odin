@@ -605,6 +605,32 @@ lists_select_by_pointer_and_activate_by_keyboard :: proc(t: ^testing.T) {
 }
 
 @(test)
+scrollbar_thumb_bounds_match_offset_on_both_axes :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	for fraction in ([3]f32{0, 0.5, 1}) {
+		offset := fraction * 400
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		scrollbar(&offset, 100, 500, {width = 300}, "h", &ui)
+		scrollbar(&offset, 100, 500, {axis = .Vertical, height = 300}, "v", &ui)
+		if !testing.expect(t, frame_end(&ui)) {return}
+		for name in ([2]string{"h", "v"}) {
+			bar, ok := bounds_get(name, &ui)
+			thumb, found := bounds_get(id_child(name, "thumb", ui = &ui), &ui)
+			if !testing.expect(t, ok && found) {return}
+			if name == "h" {
+				testing.expect(t, thumb.width == 60 && thumb.x - bar.x == fraction * 240)
+			} else {
+				testing.expect(t, thumb.height == 60 && thumb.y - bar.y == fraction * 240)
+			}
+		}
+	}
+}
+
+@(test)
 scrollbar_drag_preserves_grab_and_disabled_toggles_reject_keys :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)

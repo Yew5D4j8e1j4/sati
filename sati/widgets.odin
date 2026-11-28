@@ -459,7 +459,7 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	if style.width == nil {style.width = vertical ? settings.scrollbar_width : settings.slider_length}
 	if style.height == nil {style.height = vertical ? settings.slider_length : settings.scrollbar_width}
 	style.layout_direction = vertical ? .TopToBottom : .LeftToRight
-	style.child_alignment = {x = .Center, y = .Center}
+	style.child_alignment = {x = .Left, y = .Top}
 	style.padding = 0
 	style.child_gap = 0
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
@@ -474,7 +474,7 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	defer box_close(ui)
 	bounds, found := bounds_get(root, ui)
 	length := vertical ? bounds.height : bounds.width
-	if !found {length = settings.slider_length}
+	length = widget_axis_length(vertical ? style.height : style.width, found ? length : settings.slider_length)
 	thumb := content > 0 ? length * min(viewport / content, 1) : length
 	thumb = clamp(thumb, min(config.min_thumb > 0 ? config.min_thumb : settings.thumb_size * 1.5, length), length)
 	travel := max(length - thumb, 0)
@@ -508,7 +508,7 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 		handle := Box_Config{color = color, corner_radius = settings.corner_radius}
 		handle.width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(thumb)
 		handle.height = vertical ? Sizing_Axis(thumb) : Sizing_Axis(grow())
-		box(handle, ui = ui)
+		box(handle, id_child(root, "thumb", ui = ui), ui)
 	}
 	return offset^ != before
 }
