@@ -1,6 +1,7 @@
 package sati
 
 import CLAY "../clay"
+import "core:fmt"
 import "core:math"
 import "core:mem"
 import "core:slice"
@@ -1271,6 +1272,401 @@ split_pane :: proc(ratio: ^f32, draw: Widget_Draw_Proc, data: rawptr = nil,
 		}
 	}
 	return ratio^ != before
+}
+
+// Flat tree node: parent = -1 is a root. Children may appear anywhere after
+// their parent. Selection and expansion live in application state.
+Tree_Node :: struct {
+	label: string,
+	parent: int,
+	disabled: bool,
+}
+
+Tree_Config :: struct {
+	using box: Box_Config,
+	indent: Maybe(f32),
+	row_height: Maybe(f32),
+	disabled: bool,
+	label_style: Text_Config,
+	color_selected: Color,
+	draw_row: Widget_Draw_Proc,
+	row_data: rawptr,
+}
+
+Tree_Result :: struct {
+	changed: bool,
+	activated: bool,
+	visible: int,
+}
+
+@(private)
+tree_visible_nodes :: proc(nodes: []Tree_Node, expanded: []bool, allocator: mem.Allocator) -> []int {
+	list: [dynamic]int
+	list.allocator = allocator
+	for node, index in nodes {
+		hidden := false
+		parent := node.parent
+		guard := 0
+		for parent >= 0 && parent < len(nodes) && guard < len(nodes) {
+			guard += 1
+			if !expanded[parent] {hidden = true; break}
+			parent = nodes[parent].parent
+		}
+		if !hidden {_ = append(&list, index)}
+	}
+	return list[:]
+}
+
+@(private)
+tree_ancestor_expanded :: proc(nodes: []Tree_Node, expanded: []bool, index: int) -> bool {
+	parent := nodes[index].parent
+	guard := 0
+	for parent >= 0 && parent < len(nodes) && guard < len(nodes) {
+		guard += 1
+		if !expanded[parent] {return false}
+		parent = nodes[parent].parent
+	}
+	return true
+}
+
+@(private)
+tree_depth :: proc(nodes: []Tree_Node, index: int) -> int {
+	depth, parent, guard := 0, nodes[index].parent, 0
+	for parent >= 0 && parent < len(nodes) && guard < len(nodes) {
+		guard += 1
+		depth += 1
+		parent = nodes[parent].parent
+	}
+	return depth
+}
+
+@(private)
+tree_has_children :: proc(nodes: []Tree_Node, index: int) -> bool {
+	for node in nodes {if node.parent == index {return true}}
+	return false
+}
+
+// Up/Down navigate visible nodes, Right expands or steps into children,
+// Left collapses or goes to the parent, Home/End jump. One keyboard stop.
+tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
+	config: Tree_Config = {}, id: ID = {}, ui: ^Context = nil,
+) -> Tree_Result {
+	assert(selected != nil)
+	assert(len(expanded) >= len(nodes))
+	settings := widgets_get(ui)
+	before := selected^
+	selected^ = len(nodes) == 0 ? -1 : clamp(selected^, 0, len(nodes) - 1)
+	theme := theme_get(ui)
+	style := config.box
+	if style.width == nil {style.width = settings.content_width}
+	if style.height == nil {style.height = settings.viewport_height}
+	style.layout_direction = .TopToBottom
+	if style.color == nil {style.color = theme.color_background}
+	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
+	box(style, id, ui)
+	state := get_state(ui)
+	root := resolve_element_id(state, {})
+	disabled := config.disabled || len(nodes) == 0
+	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
+	visible := tree_visible_nodes(nodes, expanded, mem.arena_allocator(&state.scratch))
+	row_height := config.row_height.? or_else settings.row_height
+	indent := config.indent.? or_else settings.icon_size
+	scroll_id := id_child(root, "scroll", ui = ui)
+	viewport_id := id_child(scroll_id, "viewport", ui = ui)
+	info := scroll_get(viewport_id, ui)
+	view_height := info.found ? info.viewport.y : settings.viewport_height
+	if info.found {
+		info.offset.y = clamp(info.offset.y, 0, max(f32(len(visible)) * row_height - view_height, 0))
+		scroll_set(info.offset, viewport_id, ui)
+	}
+	position := -1
+	for row, index in visible {if index == selected^ {position = row; break}}
+	navigated_to_parent := false
+	if !disabled {
+		if key_pressed(.Up, root, ui) {position -= 1}
+		if key_pressed(.Down, root, ui) {position += 1}
+		if key_pressed(.Home, root, ui) {position = 0}
+		if key_pressed(.End, root, ui) {position = len(visible) - 1}
+		if key_pressed(.Right, root, ui) && position >= 0 && position < len(visible) {
+			index := visible[position]
+			if tree_has_children(nodes, index) {expanded[index] = true}
+		}
+		if key_pressed(.Left, root, ui) && position >= 0 && position < len(visible) {
+			index := visible[position]
+			if tree_has_children(nodes, index) && expanded[index] {
+				expanded[index] = false
+			} else {
+				parent := nodes[index].parent
+				for parent >= 0 && parent < len(nodes) {
+					if tree_ancestor_expanded(nodes, expanded, parent) {selected^ = parent; navigated_to_parent = true; break}
+					parent = nodes[parent].parent
+				}
+			}
+		}
+		// Apply the new position using the pre-navigation visible order.
+		if !navigated_to_parent && position >= 0 && position < len(visible) {selected^ = visible[position]}
+		visible = tree_visible_nodes(nodes, expanded, mem.arena_allocator(&state.scratch))
+		position = -1
+		for row, index in visible {if index == selected^ {position = row; break}}
+		if position >= len(visible) {position = len(visible) - 1}
+		if info.found && position >= 0 {
+			top, bottom := f32(position) * row_height, f32(position + 1) * row_height
+			if top < info.offset.y {info.offset.y = top}
+			if bottom > info.offset.y + view_height {info.offset.y = bottom - view_height}
+			scroll_set(info.offset, viewport_id, ui)
+		}
+	}
+	result := Tree_Result{
+		activated = !disabled && activated(root, ui),
+		visible = len(visible),
+	}
+	{
+		scroll_area({
+			width = grow(), height = grow(), layout_direction = .TopToBottom,
+			child_gap = 0, scrollbar_tab_stop = false,
+		}, scroll_id, ui)
+		for row, index in visible {
+			row_id := id_child(root, "node", u32(index), ui)
+			node_disabled := disabled || nodes[index].disabled || !tree_ancestor_expanded(nodes, expanded, index)
+			if !node_disabled && activated(row_id, ui) {
+				selected^ = index
+				focus_set(root, visible = false, ui = ui)
+				if tree_has_children(nodes, index) {expanded[index] = !expanded[index]}
+				if pointer_clicked(row_id, 2, ui) {result.activated = true}
+			}
+			color: Color = Solid_Color{}
+			if index == selected^ {
+				color = config.color_selected != nil ? config.color_selected : Color(theme.color_surface)
+			}
+			row := Button_Config{
+				width = grow(), height = row_height, pointer_only = true, disabled = node_disabled,
+				child_alignment = {x = .Left, y = .Center}, color = color, motion = INSTANT,
+				corner_radius = 0, padding = {left = u16(tree_depth(nodes, index) * int(indent)), right = 1},
+			}
+			if index == selected^ && !node_disabled && keyboard_focused(root, ui) {
+				row.border = Border{width = settings.focus_width, color = theme.color_focus_border}
+			}
+			if config.draw_row != nil {
+				{
+					button(row, row_id, ui)
+					config.draw_row(index, config.row_data, ui)
+				}
+			} else {
+				{
+					button(row, row_id, ui)
+					marker := "•"
+					if tree_has_children(nodes, index) {marker = expanded[index] ? "▾" : "▸"}
+					widget_text(marker, {font_size = u16(settings.font_size)}, ui)
+					widget_text(nodes[index].label, config.label_style, ui)
+				}
+			}
+		}
+	}
+	result.changed = selected^ != before
+	return result
+}
+
+// Sort comparison returns negative when a comes before b.
+Table_Compare :: #type proc(a, b: int, column: int, data: rawptr) -> int
+Table_Cell_Proc :: #type proc(row, col: int, data: rawptr, ui: ^Context)
+
+Table_Column :: struct {
+	title: string,
+	width: Maybe(f32), // Omitted columns share the remaining width.
+	sortable: bool,
+}
+
+Table_Config :: struct {
+	using box: Box_Config,
+	columns: []Table_Column,
+	row_height: Maybe(f32),
+	header_height: Maybe(f32),
+	disabled: bool,
+	header_style: Text_Config,
+	cell_style: Text_Config,
+	color_selected: Color,
+	compare: Table_Compare,
+	data: rawptr,
+	draw_cell: Table_Cell_Proc,
+}
+
+Table_Result :: struct {
+	changed: bool,
+	activated: bool,
+	sorted: bool,
+	first, last: int,
+}
+
+@(private)
+Table_Sort_Context :: struct {
+	column: int,
+	data: rawptr,
+	compare: Table_Compare,
+}
+
+@(private)
+table_less :: proc(a, b: int, user_data: rawptr) -> bool {
+	ctx := cast(^Table_Sort_Context)user_data
+	result := ctx.compare(a, b, ctx.column, ctx.data)
+	if result == 0 {return a < b}
+	return result < 0
+}
+
+// Application owns selection and sort state; the widget owns hit/scroll behavior.
+// Clicking a sortable header toggles direction. Rows are virtualized.
+table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending: ^bool,
+	config: Table_Config = {}, id: ID = {}, ui: ^Context = nil,
+) -> Table_Result {
+	assert(row_count >= 0 && row_count <= int(max(u32)) && selected != nil)
+	assert(sort_column != nil && sort_descending != nil)
+	assert(len(config.columns) > 0)
+	sortable := false
+	for column in config.columns {if column.sortable {sortable = true}}
+	assert(!sortable || config.compare != nil)
+	settings, theme := widgets_get(ui), theme_get(ui)
+	before := selected^
+	selected^ = row_count == 0 ? -1 : clamp(selected^, 0, row_count - 1)
+	sort_column^ = clamp(sort_column^, -1, len(config.columns) - 1)
+	allocator := mem.arena_allocator(&get_state(ui).scratch)
+	order := make([]int, row_count, allocator)
+	for index in 0 ..< row_count {order[index] = index}
+	if sort_column^ >= 0 && config.compare != nil && config.columns[sort_column^].sortable {
+		ctx := Table_Sort_Context{column = sort_column^, data = config.data, compare = config.compare}
+		slice.sort_by_with_data(order, table_less, &ctx)
+		if sort_descending^ {slice.reverse(order)}
+	}
+	style := config.box
+	if style.width == nil {style.width = settings.content_width}
+	if style.height == nil {style.height = settings.viewport_height}
+	style.layout_direction = .TopToBottom
+	if style.color == nil {style.color = theme.color_background}
+	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
+	box(style, id, ui)
+	state := get_state(ui)
+	root := resolve_element_id(state, {})
+	disabled := config.disabled || row_count == 0
+	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled)
+	scroll_id := id_child(root, "scroll", ui = ui)
+	viewport_id := id_child(scroll_id, "viewport", ui = ui)
+	header_height := config.header_height.? or_else settings.row_height
+	row_height := config.row_height.? or_else settings.row_height
+	info := scroll_get(viewport_id, ui)
+	view_height := max(info.viewport.y - header_height, 0)
+	if !info.found {view_height = settings.viewport_height - header_height}
+	info.offset.y = clamp(info.offset.y, 0, max(f32(row_count) * row_height - view_height, 0))
+	if info.found {scroll_set(info.offset, viewport_id, ui)}
+	position := -1
+	for row, index in order {if index == selected^ {position = row; break}}
+	sorted := false
+	if !disabled {
+		if key_pressed(.Up, root, ui) {position -= 1}
+		if key_pressed(.Down, root, ui) {position += 1}
+		if key_pressed(.Page_Up, root, ui) {position -= max(int(view_height / row_height), 1)}
+		if key_pressed(.Page_Down, root, ui) {position += max(int(view_height / row_height), 1)}
+		if key_pressed(.Home, root, ui) {position = 0}
+		if key_pressed(.End, root, ui) {position = len(order) - 1}
+		position = clamp(position, 0, len(order) - 1)
+		if position >= 0 {selected^ = order[position]}
+		if info.found && position >= 0 {
+			top, bottom := f32(position) * row_height, f32(position + 1) * row_height
+			if top < info.offset.y {info.offset.y = top}
+			if bottom > info.offset.y + view_height {info.offset.y = bottom - view_height}
+			scroll_set(info.offset, viewport_id, ui)
+		}
+	}
+	{
+		box({
+			width = grow(), height = header_height, layout_direction = .LeftToRight,
+			clip = {horizontal = true, childOffset = {-info.offset.x, 0}},
+			color = theme.color_surface, corner_radius = 0,
+		}, id_child(root, "header", ui = ui), ui)
+		for column, index in config.columns {
+			column_id := id_child(root, "column", u32(index), ui)
+			width := column.width.? or_else 0
+			if width == 0 {width = max((settings.content_width - f32(len(config.columns) * int(settings.spacing))) / f32(len(config.columns)), 40)}
+			if column.sortable && !disabled && activated(column_id, ui) {
+				if sort_column^ == index {sort_descending^ = !sort_descending^} else {
+					sort_column^ = index
+					sort_descending^ = false
+				}
+				sorted = true
+				focus_set(column_id, visible = false, ui = ui)
+			}
+			header_button := Button_Config{
+				width = width, height = header_height, disabled = !column.sortable || disabled,
+				color = Solid_Color{}, padding = {left = settings.padding, right = settings.padding},
+				child_alignment = {x = .Left}, corner_radius = 0, motion = INSTANT,
+			}
+			if sort_column^ == index {header_button.color = theme.color_hovered}
+			if sort_column^ == index && keyboard_focused(root, ui) {
+				header_button.border = Border{width = settings.focus_width, color = theme.color_focus_border}
+			}
+			title := column.title
+			arrow := ""
+			if sort_column^ == index {arrow = sort_descending^ ? " ▾" : " ▴"}
+			if sort_column^ == index {title = fmt.tprintf("%s%s", title, arrow)}
+			button(title, header_button, column_id, ui, config.header_style)
+		}
+	}
+	result := Table_Result{activated = !disabled && activated(root, ui), sorted = sorted, last = len(order)}
+	if !info.found {
+		info.offset = {}
+		info.viewport = {settings.content_width, settings.viewport_height}
+	}
+	result.first = clamp(int(math.floor(info.offset.y / row_height)) - 1, 0, len(order))
+	result.last = clamp(int(math.ceil((info.offset.y + view_height) / row_height)) + 1, result.first, len(order))
+	{
+		scroll_area({
+			width = grow(), height = grow(), layout_direction = .TopToBottom,
+			child_gap = 0, horizontal = true, scrollbar_tab_stop = false,
+		}, scroll_id, ui)
+		if result.first > 0 {
+			{box({width = grow(), height = f32(result.first) * row_height}, ui = ui)}
+		}
+		for row in result.first ..< result.last {
+			index := order[row]
+			row_id := id_child(root, "row", u32(index), ui)
+			if !disabled && activated(row_id, ui) {
+				selected^ = index
+				focus_set(root, visible = false, ui = ui)
+				if pointer_clicked(row_id, 2, ui) {result.activated = true}
+			}
+			color: Color = Solid_Color{}
+			if index == selected^ {
+				color = config.color_selected != nil ? config.color_selected : Color(theme.color_surface)
+			}
+			row_config := Button_Config{
+				width = grow(), height = row_height, pointer_only = true, disabled = disabled,
+				child_alignment = {x = .Left, y = .Center}, color = color, motion = INSTANT,
+				corner_radius = 0, padding = 0, layout_direction = .LeftToRight,
+			}
+			if index == selected^ && !disabled && keyboard_focused(root, ui) {
+				row_config.border = Border{width = settings.focus_width, color = theme.color_focus_border}
+			}
+			{
+				button(row_config, row_id, ui)
+				for column, col_index in config.columns {
+					width := column.width.? or_else 0
+					if width == 0 {width = max((settings.content_width - f32(len(config.columns) * int(settings.spacing))) / f32(len(config.columns)), 40)}
+					if config.draw_cell != nil {
+						{
+							box({width = width, height = row_height}, ui = ui)
+							config.draw_cell(index, col_index, config.data, ui)
+						}
+					} else {
+						{
+							box({width = width, height = row_height}, ui = ui)
+						}
+					}
+				}
+			}
+		}
+		if result.last < len(order) {
+			{box({width = grow(), height = f32(len(order) - result.last) * row_height}, ui = ui)}
+		}
+	}
+	result.changed = selected^ != before
+	return result
 }
 
 @(private)

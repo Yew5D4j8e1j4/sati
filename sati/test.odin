@@ -68,6 +68,89 @@ split_panes_enforce_minima_and_support_keyboard_resizing :: proc(t: ^testing.T) 
 }
 
 @(test)
+tree_navigation_expands_collapses_and_uses_one_tab_stop :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {400, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	keys := [9]SDL.Scancode{.DOWN, .DOWN, .RIGHT, .DOWN, .LEFT, .LEFT, .END, .HOME, .DOWN}
+	expected := [9]int{0, 1, 2, 2, 3, 2, 2, 4, 0}
+	visible := [9]int{4, 4, 4, 5, 5, 5, 4, 4, 4}
+	nodes := [6]Tree_Node{
+		{"A", -1, false}, {"A1", 0, false}, {"A2", 0, false},
+		{"A2a", 2, false}, {"B", -1, false}, {"B1", 4, false},
+	}
+	expanded := [6]bool{true, false, false, false, false, false}
+	selected := 0
+	root := id("tree.test")
+	for step in 0 ..< 9 {
+		if step > 0 {
+			input_push(&get_state(&ui).interaction, {
+				kind = .Key_Down, scancode = keys[step - 1], target = {root.id},
+			})
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		result := tree(nodes[:], &selected, expanded[:], {width = 240, height = 160}, root, &ui)
+		testing.expect(t, selected == expected[step], fmt.tprintf("step %d selected=%d", step, selected))
+		testing.expect(t, result.visible == visible[step], fmt.tprintf("step %d visible=%d", step, result.visible))
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+	testing.expect(t, expanded[2] == false)
+	focus := &get_state(&ui).interaction.focus
+	stops := 0
+	for candidate in focus.candidates[:focus.candidate_count] {
+		if !candidate.pointer_only && !candidate.disabled {stops += 1}
+	}
+	testing.expect(t, stops == 1)
+}
+
+@(test)
+tables_sort_virtualize_and_keep_selection_synchronous :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {640, 480}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	values := [12]int{5, 3, 9, 1, 7, 2, 8, 4, 6, 0, 11, 10}
+	slice_values := values[:]
+	columns := [3]Table_Column{{title = "Value", sortable = true}, {title = "Name"}, {title = "Info"}}
+	compare := proc(a, b: int, _: int, data: rawptr) -> int {
+		items := cast(^[]int)data
+		return (items^)[a] - (items^)[b]
+	}
+	cell := proc(row, col: int, data: rawptr, ui: ^Context) {
+		items := cast(^[]int)data
+		if col == 0 {label(fmt.tprintf("%d", (items^)[row]), ui = ui)}
+	}
+	selected, sort_column := 0, -1
+	descending := false
+	root := id("table.test")
+	column0 := id_child(root, "column", 0, &ui)
+	for step in 0 ..< 5 {
+		if step > 0 {
+			code := step == 1 || step == 4 ? SDL.Scancode.DOWN : SDL.Scancode.RETURN
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = code}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		result := table(len(values), &selected, &sort_column, &descending, {
+			width = 400, height = 160, columns = columns[:], compare = compare,
+			data = &slice_values, draw_cell = cell,
+		}, root, &ui)
+		testing.expect(t, result.sorted == (step == 2 || step == 3))
+		testing.expect(t, sort_column == (step >= 2 ? 0 : -1))
+		testing.expect(t, descending == (step >= 3))
+		testing.expect(t, result.last - result.first <= 10)
+		testing.expect(t, selected >= 0 && selected < len(values))
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if step == 0 || step == 3 {focus_set(root, ui = &ui)}
+		if step == 1 || step == 2 {focus_set(column0, ui = &ui)}
+	}
+}
+
+@(test)
 image_and_icon_widgets_preserve_aspect_and_do_not_take_focus :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
