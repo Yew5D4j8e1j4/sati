@@ -4,7 +4,7 @@ import sati "../sati"
 
 render_frame :: proc(/*I swear if u add a parameter to this again imma crash out*/) {
 	{
-		sati.scroll_area(
+		sati.scrollpane(
 			{
 				width     = sati.grow(),
 				height 	  = sati.grow(),
@@ -13,6 +13,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 				layout_direction = .TopToBottom,
 				color = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
 				horizontal = true,
+				bars = false,
 			},
 			"root",
 		)

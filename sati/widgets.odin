@@ -524,7 +524,7 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	return offset^ != before
 }
 
-Scroll_Config :: struct {
+Scrollpane_Config :: struct {
 	using box: Box_Config,
 	horizontal: bool,
 	vertical: Maybe(bool), // Defaults to true.
@@ -536,8 +536,8 @@ Scroll_Config :: struct {
 
 // Scope-based container: children are clipped and wheel-scrollable.
 // Matching scrollbars and their interaction are owned by the widget.
-@(deferred_in = scroll_area_end)
-scroll_area :: proc(config: Scroll_Config = {}, id: ID = {}, ui: ^Context = nil) -> ^Context {
+@(deferred_in = scrollpane_end)
+scrollpane :: proc(config: Scrollpane_Config = {}, id: ID = {}, ui: ^Context = nil) -> ^Context {
 	settings := widgets_get(ui)
 	style := config.box
 	if style.width == nil {style.width = grow()}
@@ -562,7 +562,7 @@ scroll_area :: proc(config: Scroll_Config = {}, id: ID = {}, ui: ^Context = nil)
 }
 
 @(private)
-scroll_area_end :: proc(config: Scroll_Config, _: ID, ui: ^Context) {
+scrollpane_end :: proc(config: Scrollpane_Config, _: ID, ui: ^Context) {
 	settings := widgets_get(ui)
 	state := get_state(ui)
 	viewport_id := resolve_element_id(state, {})
@@ -736,7 +736,7 @@ list_widget :: proc(count: int, selected: ^int, label: List_Label_Proc, data: ra
 		result.last = clamp(int(math.ceil((offset + view_height) / row_height)) + 1, result.first, count)
 	}
 	{
-		scroll_area({
+		scrollpane({
 			width = grow(), height = grow(), layout_direction = .TopToBottom,
 			child_gap = 0, scrollbar_tab_stop = false,
 		}, scroll_id, ui)
@@ -1143,7 +1143,7 @@ menu :: proc(title: string, items: []Menu_Item, popup: ^Popup_State,
 		}
 		scroll_set(info.offset, viewport, ui)
 	}
-	scroll_area({width = grow(), height = grow(), child_gap = 0, scrollbar_tab_stop = false}, scroll_id, ui)
+	scrollpane({width = grow(), height = grow(), child_gap = 0, scrollbar_tab_stop = false}, scroll_id, ui)
 	for item, index in items {
 		row_id := id_child(root, "command", u32(index), ui)
 		if !item.disabled && (activated(row_id, ui) ||
@@ -1510,7 +1510,7 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 		visible = len(visible),
 	}
 	{
-		scroll_area({
+		scrollpane({
 			width = grow(), height = grow(), layout_direction = .TopToBottom,
 			child_gap = 0, scrollbar_tab_stop = false,
 		}, scroll_id, ui)
@@ -1746,7 +1746,7 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	result.first = clamp(int(math.floor(info.offset.y / row_height)) - 1, 0, row_count)
 	result.last = clamp(int(math.ceil((info.offset.y + view_height) / row_height)) + 1, result.first, row_count)
 	{
-		scroll_area({
+		scrollpane({
 			width = grow(), height = grow(), layout_direction = .TopToBottom,
 			child_gap = 0, horizontal = true, scrollbar_tab_stop = false,
 		}, scroll_id, ui)

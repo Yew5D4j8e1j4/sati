@@ -120,7 +120,7 @@ draw_widget_demo :: proc() {
 		sati.label("Each list is one Tab stop. Up/Down select; Enter or double-click activates.", {font_size = 13})
 	case 2:
 		{
-			sati.scroll_area({
+			sati.scrollpane({
 				width = 580, height = 180, horizontal = true, child_gap = 8,
 				color = theme.color_surface, corner_radius = 8,
 			}, "widgets.scroll")

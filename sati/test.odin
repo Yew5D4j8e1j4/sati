@@ -301,7 +301,7 @@ image_and_icon_widgets_preserve_aspect_and_do_not_take_focus :: proc(t: ^testing
 	testing.expect(t, icon_box.width == WIDGETS_DEFAULT.icon_size && icon_box.height == WIDGETS_DEFAULT.icon_size)
 }
 @(test)
-nested_scroll_areas_route_wheel_to_the_inner_viewport :: proc(t: ^testing.T) {
+nested_scrollpanes_route_wheel_to_the_inner_viewport :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
 	ui: Context
@@ -320,9 +320,9 @@ nested_scroll_areas_route_wheel_to_the_inner_viewport :: proc(t: ^testing.T) {
 		}
 		if !testing.expect(t, frame_begin(&ui)) {return}
 		{
-			scroll_area({width = 280, height = 180, bars = false}, outer, &ui)
+			scrollpane({width = 280, height = 180, bars = false}, outer, &ui)
 			{
-				scroll_area({width = 200, height = 80, bars = false}, inner, &ui)
+				scrollpane({width = 200, height = 80, bars = false}, inner, &ui)
 				for _ in 0 ..< 20 {
 					{box({width = 100, height = 24}, ui = &ui)}
 				}
@@ -340,7 +340,7 @@ nested_scroll_areas_route_wheel_to_the_inner_viewport :: proc(t: ^testing.T) {
 }
 
 @(test)
-scroll_area_bars_can_be_hidden_per_axis :: proc(t: ^testing.T) {
+scrollpane_bars_can_be_hidden_per_axis :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
 	ui: Context
@@ -350,7 +350,7 @@ scroll_area_bars_can_be_hidden_per_axis :: proc(t: ^testing.T) {
 	viewport := id_child(area, "viewport", ui = &ui)
 	vertical_bar := id_child(viewport, "vertical-bar", ui = &ui)
 	horizontal_bar := id_child(viewport, "horizontal-bar", ui = &ui)
-	configs := [3]Scroll_Config{
+	configs := [3]Scrollpane_Config{
 		{width = 200, height = 100, horizontal = true, vertical_bar = false},
 		{width = 200, height = 100, horizontal = true, horizontal_bar = false},
 		{width = 200, height = 100, horizontal = true, bars = false, vertical_bar = true},
@@ -359,7 +359,7 @@ scroll_area_bars_can_be_hidden_per_axis :: proc(t: ^testing.T) {
 	for config, step in configs {
 		if !testing.expect(t, frame_begin(&ui)) {return}
 		{
-			scroll_area(config, area, &ui)
+			scrollpane(config, area, &ui)
 			box({width = 400, height = 300}, ui = &ui)
 		}
 		if !testing.expect(t, frame_end(&ui)) {return}
@@ -545,7 +545,7 @@ tab_navigation_scrolls_clipped_controls_into_view :: proc(t: ^testing.T) {
 		}
 		if !testing.expect(t, frame_begin(&ui)) {return}
 		{
-			scroll_area({width = 200, height = 80, bars = false}, area, &ui)
+			scrollpane({width = 200, height = 80, bars = false}, area, &ui)
 			for index in 0 ..< 5 {
 				button("Row", {height = 32}, id_child(area, "row", u32(index), &ui), &ui)
 			}
@@ -752,7 +752,7 @@ virtual_lists_build_only_visible_rows_and_follow_keyboard_selection :: proc(t: ^
 }
 
 @(test)
-scrollbars_clamp_and_scroll_areas_own_their_geometry :: proc(t: ^testing.T) {
+scrollbars_clamp_and_scrollpanes_own_their_geometry :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
 	ui: Context
@@ -774,7 +774,7 @@ scrollbars_clamp_and_scroll_areas_own_their_geometry :: proc(t: ^testing.T) {
 			testing.expect(t, offset == 400)
 			if step == 0 {focus_set("bar", ui = &ui)}
 			{
-				scroll_area({width = 220, height = 100, bars = false}, area, &ui)
+				scrollpane({width = 220, height = 100, bars = false}, area, &ui)
 				for _ in 0 ..< 10 {
 					{box({width = 100, height = 30}, ui = &ui)}
 				}

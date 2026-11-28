@@ -61,12 +61,12 @@ sati.slider(&volume, {min = 0, max = 100, step = 1}, id = "volume")
 
 ```odin
 {
-    sati.scroll_area({height = 240, child_gap = 8}, "results")
+    sati.scrollpane({height = 240, child_gap = 8}, "results")
     // Draw content here. The widget clips it and supplies the scrollbar.
 }
 ```
 
-`scroll_area` closes at the end of the caller's scope, like `box`. It defaults
+`scrollpane` closes at the end of the caller's scope, like `box`. It defaults
 to vertical flow and vertical scrolling. `horizontal = true` enables horizontal
 scrolling too. `bars = false` hides both bars without disabling wheel scrolling.
 Use `horizontal_bar = false` or `vertical_bar = false` to hide just one; those
@@ -175,7 +175,7 @@ persists. Use `popup_close` to dismiss it programmatically. Keep drawing the pop
 popup bounds use the last completed layout. Tooltips are non-interactive
 floating surfaces and never take focus.
 
-Keyboard Tab navigation reveals controls in their enclosing scroll areas.
+Keyboard Tab navigation reveals controls in their enclosing scrollpanes.
 Removing a focused or captured control cancels its stale interaction state.
 
 ## Layout helpers, images, trees, and tables
