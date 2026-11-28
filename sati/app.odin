@@ -20,6 +20,8 @@ State :: struct {
 	owner:               ^Context,
 	allocator:           mem.Allocator,
 	memory:              []u8,
+	hit_default:         [2][DEFAULT_HIT_TARGET_CAPACITY]Hit_Entry,
+	hit_storage:         []Hit_Entry,
 	scratch:             mem.Arena,
 	in_frame:            bool,
 	headless:            bool,
@@ -135,6 +137,8 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.owner = target
 	state.allocator = allocator
 	state.memory = memory
+	state.interaction.focus.candidates = state.hit_default[0][:]
+	state.layout.hit_scene.entries = state.hit_default[1][:]
 	state.headless = options.headless
 	state.theme_name = options.theme
 	state.theme_mode = options.theme_mode
@@ -429,6 +433,7 @@ deinit :: proc(ui: ^Context = nil) {
 	memory := state.memory
 	delete(state.layout.clay_memory, allocator)
 	delete(state.scratch.data, allocator)
+	delete(state.hit_storage, allocator)
 
 	deinit_platform(state)
 	target.internal = nil
@@ -536,7 +541,7 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	state.in_frame = false
 	ui_hits_resolve(state)
 	if state.layout.layout_failed {
-		state.interaction.focus = {}
+		state.interaction.focus = {candidates = state.interaction.focus.candidates}
 		state.interaction.pointer_gesture = {}
 		return false
 	}

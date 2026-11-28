@@ -192,7 +192,7 @@ gpu_release_device :: proc(renderer: ^Renderer, wait_for_idle: bool) {
 	for image_index in 0 ..< IMAGE_CAPACITY {
 		if renderer.image_pool[image_index].texture != nil {
 			SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.image_pool[image_index].texture)
-			renderer.image_pool[image_index].texture = nil
+			renderer.image_pool[image_index] = {}
 		}
 	}
 	if renderer.gpu.image_sampler != nil {

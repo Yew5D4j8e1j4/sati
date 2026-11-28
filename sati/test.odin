@@ -1727,6 +1727,76 @@ window_visibility_options_are_respected :: proc(t: ^testing.T) {
 }
 
 @(test)
+hit_target_reserve_is_context_local_and_preserves_input :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui, other: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	if !testing.expect(t, init({headless = true}, &other) == .None) {return}
+	defer deinit(&other)
+	state := get_state(&ui)
+	testing.expect(t, len(state.interaction.focus.candidates) == 128 && state.hit_storage == nil)
+	if !testing.expect(t, reserve_hit_targets(150, &ui)) {return}
+	testing.expect(t, reserve_hit_targets(128, &ui) && len(state.interaction.focus.candidates) == 150)
+	testing.expect(t, !reserve_hit_targets(-1, &ui))
+	testing.expect(t, len(get_state(&other).interaction.focus.candidates) == 128)
+	root := id("reserve.targets")
+	last := id_child(root, "target", 139, &ui)
+	previous := id_child(root, "target", 138, &ui)
+	for step in 0 ..< 2 {
+		if step == 1 {
+			event: SDL.Event
+			event.key = {type = .KEY_DOWN, scancode = .TAB}
+			feed_event(&event, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		for index in 0 ..< 140 {
+			box({width = 1, height = 1}, id_child(root, "target", u32(index), &ui), &ui)
+			focusable(ui = &ui)
+		}
+		if step == 0 {focus_set(previous, ui = &ui)}
+		if step == 1 {testing.expect(t, keyboard_focused(last, &ui))}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		testing.expect(t, state.layout.hit_scene.entry_count == 140)
+		if step == 0 {
+			if !testing.expect(t, reserve_hit_targets(300, &ui)) {return}
+			testing.expect(t, state.layout.hit_scene.entries[139].id.id == last.id)
+		}
+	}
+}
+
+@(test)
+image_slots_reuse_capacity_without_reviving_stale_handles :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	images := &get_state(&ui).images
+	handles: [IMAGE_CAPACITY]Image_Handle
+	for &handle, i in handles {
+		path := fmt.ctprintf("image-slot-%d.png", i)
+		handle = images_acquire(images, path, false)
+		if !testing.expect(t, handle != INVALID_IMAGE_HANDLE) {return}
+	}
+	testing.expect(t, images_acquire(images, "overflow.png", false) == INVALID_IMAGE_HANDLE)
+	initial := handles[17]
+	handle := initial
+	for i in 0 ..< 2 * IMAGE_CAPACITY {
+		destroy_image(handle, &ui)
+		path := fmt.ctprintf("replacement-%d.png", i)
+		replacement := images_acquire(images, path, false)
+		if !testing.expect(t, replacement != INVALID_IMAGE_HANDLE && replacement != handle) {return}
+		testing.expect(t, image_handle_index(replacement) == image_handle_index(initial))
+		testing.expect(t, image_entry(images, initial) == nil && image_entry(images, handle) == nil)
+		destroy_image(handle, &ui)
+		testing.expect(t, image_entry(images, replacement) != nil)
+		handle = replacement
+	}
+}
+
+@(test)
 async_images_upload_after_first_frame :: proc(t: ^testing.T) {
 	when !#config(SATI_GPU_TESTS, false) {return}
 	sync.mutex_lock(&test_clay_mutex)
@@ -1765,9 +1835,28 @@ async_images_upload_after_first_frame :: proc(t: ^testing.T) {
 	// A decoded result whose handle was destroyed is freed, never uploaded.
 	cancelled := load_image(path, mipmaps = true, ui = &ui)
 	if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, cancelled)) {return}
+	// The full result mailbox keeps the next job queued so cancellation is deterministic.
+	queued := load_image("assets/sati-test-queued-image.png", ui = &ui)
+	destroy_image(queued, &ui)
+	sync.mutex_lock(&state.images.loader.mutex)
+	pending := state.images.loader.count
+	sync.mutex_unlock(&state.images.loader.mutex)
+	testing.expect(t, pending == 0)
+	// Hold the old result as if the worker finished after destroy_image.
+	old_result := image_take_result(&state.images.loader)
 	destroy_image(cancelled, &ui)
+	replacement := images_acquire(&state.images, path, true)
+	testing.expect(t, replacement != cancelled && image_handle_index(replacement) == image_handle_index(cancelled))
+	sync.mutex_lock(&state.images.loader.mutex)
+	state.images.loader.result = old_result
+	sync.mutex_unlock(&state.images.loader.mutex)
 	images_sync(&state.images, &state.renderer)
 	testing.expect(t, image_status(cancelled, &ui) == .Invalid && !gpu_image_ready(&state.renderer, cancelled))
+	testing.expect(t, !gpu_image_ready(&state.renderer, replacement))
+	testing.expect(t, load_image(path, mipmaps = true, ui = &ui) == replacement)
+	if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, replacement)) {return}
+	images_sync(&state.images, &state.renderer)
+	testing.expect(t, image_status(replacement, &ui) == .Ready && !gpu_image_ready(&state.renderer, cancelled))
 
 	missing := load_image("assets/sati-test-missing-image.png", ui = &ui)
 	if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, missing)) {return}
@@ -2935,7 +3024,7 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	testing.expect(t, prepared.axis.w == 4)
 	testing.expect(t, prepared.offsets == [4]f32{0, 0.5, 0.5, 1})
 
-	// Image handles are 1-based indices, and a cleared slot no longer resolves.
+	// Image handles are stable for a live path/mipmap pair.
 	h1 := images_acquire(&state.images, "handle-a.png", false)
 	h2 := images_acquire(&state.images, "handle-b.png", false)
 	testing.expect(t, h1 == 1 && h2 == 2)
@@ -2959,9 +3048,9 @@ nested_focus_clips_survive_until_next_frame :: proc(t: ^testing.T) {
 	scene := &state.layout.hit_scene
 	if !testing.expect(t, scene.entry_count == 3 && scene.clip_count == 3) { return }
 	testing.expect(t, scene.clips[2].parent_index == 1)
-	testing.expect(t, scene.entries[0] == Hit_Entry{id = {id("nested").id}, clip_index = 2})
-	testing.expect(t, scene.entries[1] == Hit_Entry{id = {id("outer_sibling").id}, clip_index = 1})
-	testing.expect(t, scene.entries[2] == Hit_Entry{id = {id("unclipped").id}})
+	testing.expect(t, scene.entries[0] == Hit_Entry{id = {id("nested").id}, clip_index = 2, cursor = .Pointer})
+	testing.expect(t, scene.entries[1] == Hit_Entry{id = {id("outer_sibling").id}, clip_index = 1, cursor = .Pointer})
+	testing.expect(t, scene.entries[2] == Hit_Entry{id = {id("unclipped").id}, cursor = .Pointer})
 
 	// Keyboard routing happens before the now-empty declaration list replaces the old one.
 	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})

@@ -2,6 +2,7 @@ package sati
 
 import CLAY "../clay"
 import "core:fmt"
+import "core:mem"
 import SDL "vendor:sdl3"
 
 @(private)
@@ -359,7 +360,28 @@ input_overflow_warn :: proc(ui: ^Interaction) {
 }
 
 @(private)
-FOCUSABLE_COUNT_MAX :: 128
+DEFAULT_HIT_TARGET_CAPACITY :: 128
+
+// Raise this context's per-frame input target limit. Does not shrink.
+// Call between frames; false leaves the existing limit intact.
+reserve_hit_targets :: proc(capacity: int, ui: ^Context = nil) -> bool {
+	state := get_state(ui)
+	assert(!state.in_frame, "Sati: reserve hit targets between frames")
+	if capacity < 0 || u64(capacity) > u64(max(u32)) ||
+		capacity > max(int) / (2 * size_of(Hit_Entry)) {return false}
+	focus, scene := &state.interaction.focus, &state.layout.hit_scene
+	if capacity <= len(focus.candidates) {return true}
+	storage, error := make([]Hit_Entry, capacity * 2, state.allocator)
+	if error != nil {return false}
+	fresh, completed := storage[:capacity], storage[capacity:]
+	copy(fresh, focus.candidates[:focus.candidate_count])
+	copy(completed, scene.entries[:scene.entry_count])
+	delete(state.hit_storage, state.allocator)
+	state.hit_storage = storage
+	focus.candidates, scene.entries = fresh, completed
+	state.interaction.warnings -= {.Focus_Overflow}
+	return true
+}
 
 @(private)
 KEY_SHORTCUT_MODIFIERS :: SDL.KMOD_CTRL | SDL.KMOD_ALT | SDL.KMOD_GUI
@@ -374,7 +396,7 @@ Focus :: struct {
 	activation_modifiers: [INPUT_EVENT_COUNT_MAX]SDL.Keymod,
 	activation_count: u32,
 
-	candidates:      [FOCUSABLE_COUNT_MAX]Hit_Entry,
+	candidates:      []Hit_Entry,
 	candidate_count: u32,
 }
 
@@ -428,7 +450,7 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 		if cursor != .Default {ui.focus.candidates[i].cursor = cursor}
 		return
 	}
-	if int(ui.focus.candidate_count) == FOCUSABLE_COUNT_MAX {
+	if int(ui.focus.candidate_count) == len(ui.focus.candidates) {
 		focus_full_warn(ui)
 		return
 	}
@@ -451,7 +473,7 @@ focus_index_of :: proc(ui: ^Interaction, id: Element_ID) -> int {
 
 @(private)
 focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
-	assert(ui.focus.candidate_count <= FOCUSABLE_COUNT_MAX)
+	assert(int(ui.focus.candidate_count) <= len(ui.focus.candidates))
 	if ui.focus.candidate_count == 0 {
 		return
 	}
@@ -510,8 +532,8 @@ focus_full_warn :: proc(ui: ^Interaction) {
 	log_warning(
 		"input: focus list full",
 		fmt.tprintf("more than %v elements asked to be focusable in one frame",
-			FOCUSABLE_COUNT_MAX),
-		"raise FOCUSABLE_COUNT_MAX; the list is rebuilt from the declared elements each frame",
+			len(ui.focus.candidates)),
+		"call reserve_hit_targets between frames to raise the context's limit",
 	)
 }
 

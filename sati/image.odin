@@ -22,6 +22,7 @@ Image_Status :: enum {
 }
 
 Image_Resource :: struct {
+	handle: Image_Handle, // Retained on release so the next occupant gets a new handle.
 	path: [IMAGE_PATH_CAPACITY_BYTES]u8,
 	path_size_bytes: int,
 	width, height: u32,
@@ -48,10 +49,16 @@ image_from_rawptr :: proc(value: rawptr) -> Image_Handle {
 	return int(cast(uintptr) value)
 }
 
+@(private)
+image_handle_index :: proc(handle: Image_Handle) -> int {
+	return handle > 0 ? (handle - 1) % IMAGE_CAPACITY : -1
+}
+
 image_entry :: proc(images: ^Images, handle: Image_Handle) -> ^Image_Resource {
-	if handle <= 0 || handle > images.entry_count { return nil }
-	entry := &images.entries[handle - 1]
-	if entry.path_size_bytes == 0 { return nil }
+	index := image_handle_index(handle)
+	if index < 0 || index >= images.entry_count { return nil }
+	entry := &images.entries[index]
+	if entry.handle != handle || entry.path_size_bytes == 0 { return nil }
 	return entry
 }
 
@@ -59,20 +66,28 @@ image_entry :: proc(images: ^Images, handle: Image_Handle) -> ^Image_Resource {
 images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_Handle {
 	source := string(path)
 	if len(source) == 0 || len(source) >= IMAGE_PATH_CAPACITY_BYTES {return INVALID_IMAGE_HANDLE}
+	free_index := -1
 	for image_index in 0 ..< images.entry_count {
 		entry := &images.entries[image_index]
+		if entry.path_size_bytes == 0 && entry.handle <= max(int) - IMAGE_CAPACITY && free_index < 0 {
+			free_index = image_index
+		}
 		if entry.path_size_bytes > 0 && entry.mipmaps == mipmaps &&
 		   string(entry.path[:entry.path_size_bytes]) == source {
-			return image_index + 1
+			return entry.handle
 		}
 	}
-	if images.entry_count == IMAGE_CAPACITY { return INVALID_IMAGE_HANDLE }
-	entry := &images.entries[images.entry_count]
+	if free_index < 0 {
+		if images.entry_count == IMAGE_CAPACITY {return INVALID_IMAGE_HANDLE}
+		free_index = images.entry_count
+		images.entry_count += 1
+	}
+	entry := &images.entries[free_index]
+	entry.handle = entry.handle == INVALID_IMAGE_HANDLE ? free_index + 1 : entry.handle + IMAGE_CAPACITY
 	mem.copy(&entry.path[0], raw_data(source), len(source))
 	entry.path_size_bytes = len(source)
 	entry.mipmaps = mipmaps
-	images.entry_count += 1
-	return images.entry_count
+	return entry.handle
 }
 
 // Queue an image without reading the file or uploading on the calling thread.
@@ -99,14 +114,15 @@ image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status {
 	return entry.status
 }
 
+// Release the slot between frames. The released handle stays invalid.
 destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
 	state := get_state(ui)
 	assert(!state.in_frame)
 	entry := image_entry(&state.images, handle)
 	if entry == nil { return }
 	gpu_forget_image(&state.renderer, handle)
-	// Clear the CPU entry so the index no longer resolves and future slot reuse can be added safely.
-	entry^ = {}
+	entry^ = {handle = handle}
+	image_cancel(&state.images.loader, handle)
 }
 
 // Returns zero dimensions until the first successful upload.
@@ -207,7 +223,8 @@ image_enqueue :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle: Ima
 		}
 	}
 	sync.mutex_lock(&loader.mutex)
-	// Each live handle queues at most one job at a time and IDs are not reused.
+	// Each live handle queues at most one job; releasing it removes any
+	// queued job before its slot is reused.
 	assert(loader.count < IMAGE_CAPACITY)
 	tail := (loader.head + loader.count) % IMAGE_CAPACITY
 	loader.jobs[tail] = {handle, entry.path}
@@ -215,6 +232,30 @@ image_enqueue :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle: Ima
 	entry.status = .Loading
 	sync.cond_signal(&loader.changed)
 	sync.mutex_unlock(&loader.mutex)
+}
+
+@(private)
+image_cancel :: proc(loader: ^Image_Loader, handle: Image_Handle) {
+	if loader.thread == nil {return}
+	sync.mutex_lock(&loader.mutex)
+	for i in 0 ..< loader.count {
+		if loader.jobs[(loader.head + i) % IMAGE_CAPACITY].handle != handle {continue}
+		for j in i ..< loader.count - 1 {
+			loader.jobs[(loader.head + j) % IMAGE_CAPACITY] = loader.jobs[(loader.head + j + 1) % IMAGE_CAPACITY]
+		}
+		loader.count -= 1
+		break
+	}
+	surface: ^SDL.Surface
+	if loader.result.handle == handle {
+		surface = loader.result.surface
+		loader.result = {}
+		sync.cond_signal(&loader.changed)
+	}
+	sync.mutex_unlock(&loader.mutex)
+	if surface != nil {SDL.DestroySurface(surface)}
+	// If the worker already owns the job, images_sync rejects its result
+	// using the full handle, even after the slot has been reassigned.
 }
 
 @(private)
@@ -245,10 +286,10 @@ images_sync :: proc(images: ^Images, renderer: ^Renderer) {
 		}
 	}
 
-	for &entry, i in images.entries[:images.entry_count] {
-		if entry.status == .Ready && !gpu_image_ready(renderer, i + 1) {
+	for &entry in images.entries[:images.entry_count] {
+		if entry.status == .Ready && !gpu_image_ready(renderer, entry.handle) {
 			// Device rebuild released the texture; reload without blocking layout.
-			image_enqueue(&images.loader, &entry, i + 1)
+			image_enqueue(&images.loader, &entry, entry.handle)
 		}
 	}
 }
@@ -279,6 +320,7 @@ images_shutdown :: proc(images: ^Images) {
 
 @(private)
 GPU_Image :: struct {
+	handle: Image_Handle,
 	texture: ^SDL.GPUTexture,
 }
 
@@ -315,8 +357,10 @@ gpu_create_image_sampler :: proc(renderer: ^Renderer) -> bool {
 
 @(private)
 gpu_image_slot :: proc(renderer: ^Renderer, handle: Image_Handle) -> ^GPU_Image {
-	if handle <= 0 || handle > IMAGE_CAPACITY { return nil }
-	return &renderer.image_pool[handle - 1]
+	index := image_handle_index(handle)
+	if index < 0 {return nil}
+	entry := &renderer.image_pool[index]
+	return entry.handle == INVALID_IMAGE_HANDLE || entry.handle == handle ? entry : nil
 }
 
 @(private)
@@ -528,6 +572,6 @@ gpu_store_image :: proc(renderer: ^Renderer, handle: Image_Handle, image: Image_
 		return false
 	}
 	if entry.texture != nil { SDL.ReleaseGPUTexture(renderer.gpu.device, entry.texture) }
-	entry^ = {texture = texture}
+	entry^ = {handle = handle, texture = texture}
 	return true
 }

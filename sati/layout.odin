@@ -187,7 +187,7 @@ Hit_Entry :: struct {
 }
 
 Hit_Scene :: struct {
-	entries: [FOCUSABLE_COUNT_MAX]Hit_Entry,
+	entries: []Hit_Entry,
 	entry_count: u32,
 	clips: [CLIP_CAPACITY]Clip_Geometry,
 	clip_count: u32,
