@@ -1312,34 +1312,35 @@ Popup_Config :: struct {
 }
 
 popup_open :: proc(popup: ^Popup_State, anchor: ID, ui: ^Context = nil) {
-	assert(popup != nil)
-	popup.anchor = resolve_element_id(get_state(ui), anchor)
-	assert(popup.anchor.id != 0)
-	popup.root = id_child(popup.anchor, "popup", ui = ui)
-	popup.restore = {popup.anchor.id}
+	if popup == nil || popup.open || popup.built {return}
+	element := resolve_element_id(get_state(ui), anchor)
+	if element.id == 0 {return}
+	popup.anchor = element
+	popup.root = id_child(element, "popup", ui = ui)
+	popup.restore = {element.id}
 	popup.open = true
 }
 
 popup_close :: proc(popup: ^Popup_State, ui: ^Context = nil) {
-	assert(popup != nil)
+	if popup == nil || !popup.open {return}
 	popup.open = false
 	state := get_state(ui)
-	state.interaction.scope_active = popup.scope.previous
+	if popup.scope.id.id != 0 && state.interaction.scope_active == popup.scope.id {
+		state.interaction.scope_active = popup.scope.previous
+	}
 	if popup.restore.id != 0 {focus_set(CLAY.ElementId{id = popup.restore.id}, ui = ui)}
 }
 
 // Place, capture, dismiss, and restore focus for a custom popup.
 // Call inside a lexical scope; only draw children when the result is true.
-@(deferred_in = popup_end)
+@(deferred_in_out = popup_end)
 popup :: proc(state: ^Popup_State, config: Popup_Config = {}, ui: ^Context = nil) -> bool {
 	return popup_begin(state, config, ui)
 }
 
 @(private)
 popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context) -> bool {
-	assert(popup != nil)
-	popup.built = false
-	if !popup.open {return false}
+	if popup == nil || popup.built || !popup.open {return false}
 	if config.anchor != nil {popup.anchor = resolve_element_id(get_state(ui), config.anchor)}
 	if popup.anchor.id == 0 {popup_close(popup, ui); return false}
 	if popup.root.id == 0 {popup.root = id_child(popup.anchor, "popup", ui = ui)}
@@ -1354,20 +1355,12 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context) -> 
 	settings, theme := widgets_get(ui), theme_get(ui)
 	screen := viewport_get(ui)
 	old, old_found := bounds_get(popup.root, ui)
-	width := old_found ? old.width : max(anchor.width, settings.button_width)
-	height := old_found ? old.height : settings.viewport_height
-	#partial switch value in config.width {
-	case int: width = f32(value)
-	case f32: width = value
-	}
-	width = clamp(width, 1, screen.x)
-	#partial switch value in config.height {
-	case int: height = f32(value)
-	case f32: height = value
-	}
-	height = clamp(height, 1, screen.y)
-	x, y := clamp(anchor.x, 0, max(screen.x - width, 0)), anchor.y + anchor.height
-	if y + height > screen.y {y = max(anchor.y - height, 0)}
+	width := max(anchor.width, settings.button_width)
+	style := config.box
+	if style.width == nil {style.width = min(width, screen.x)}
+	if style.height == nil {style.height = fit(max = screen.y)}
+	size := overlay_size(Sizing{width = style.width, height = style.height}, screen, old, old_found, {width, settings.viewport_height})
+	offset := overlay_position(anchor, screen, size)
 	popup.scope = focus_scope_begin(popup.root, ui)
 	{
 		box({
@@ -1376,18 +1369,14 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context) -> 
 		}, backdrop, ui)
 		pointer_target(ui = ui)
 	}
-	style := config.box
-	style.width = width
-	if style.height != nil {style.height = height}
 	style.clip = {horizontal = true, vertical = true}
-	if style.height == nil {style.height = fit(max = screen.y)}
 	if style.padding == nil {style.padding = int(settings.padding)}
 	if style.child_gap == nil {style.child_gap = settings.spacing}
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
 	if style.color == nil {style.color = theme.color_background}
 	if style.border == nil {style.border = Border{width = settings.border_width, color = theme.color_border}}
 	style.layout_direction = .TopToBottom
-	style.floating = {attachTo = .Root, offset = {x, y}, zIndex = 101, clipTo = .None}
+	style.floating = {attachTo = .Root, offset = offset, zIndex = 101, clipTo = .None}
 	box_open(style, popup.root, ui)
 	pointer_target(ui = ui)
 	popup.built = true
@@ -1395,12 +1384,39 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context) -> 
 }
 
 @(private)
-popup_end :: proc(popup: ^Popup_State, _: Popup_Config, ui: ^Context) {
-	if !popup.built {return}
+popup_end :: proc(popup: ^Popup_State, _: Popup_Config, ui: ^Context, built: bool) {
+	if !built {return}
 	box_close(ui)
 	focus_scope_end(popup.scope, ui)
 	popup.built = false
-	if !popup.open {popup_close(popup, ui)}
+}
+
+@(private)
+overlay_size :: proc(sizing: Sizing, screen: [2]f32, old: Bounds, found: bool, fallback: [2]f32) -> [2]f32 {
+	size := found ? [2]f32{old.width, old.height} : fallback
+	axes := [2]Sizing_Axis{sizing.width, sizing.height}
+	for axis, index in axes {
+		switch value in axis {
+		case int: size[index] = value >= 0 ? f32(value) : screen[index]
+		case f32: size[index] = value >= 0 ? value : screen[index]
+		case CLAY.SizingAxis:
+			switch value.type {
+			case .Fixed: size[index] = value.constraints.sizeMinMax.min
+			case .Percent: size[index] = value.constraints.sizePercent * screen[index]
+			case .Grow: size[index] = clamp(screen[index], value.constraints.sizeMinMax.min, value.constraints.sizeMinMax.max)
+			case .Fit: size[index] = clamp(size[index], value.constraints.sizeMinMax.min, value.constraints.sizeMinMax.max)
+			}
+		}
+	}
+	return size
+}
+
+@(private)
+overlay_position :: proc(anchor: Bounds, screen, size: [2]f32, gap: f32 = 0) -> [2]f32 {
+	x := clamp(anchor.x, 0, max(screen.x - size.x, 0))
+	y := anchor.y + anchor.height + gap
+	if y + size.y > screen.y {y = anchor.y - size.y - gap}
+	return {x, clamp(y, 0, max(screen.y - size.y, 0))}
 }
 
 Tooltip_Config :: struct {
@@ -1420,17 +1436,15 @@ tooltip :: proc(message: string, anchor: ID, config: Tooltip_Config = {}, ui: ^C
 	settings, theme := widgets_get(ui), theme_get(ui)
 	screen := viewport_get(ui)
 	old, old_found := bounds_get(root, ui)
-	width := old_found ? old.width : min(f32(len(message)) * f32(settings.font_size) * 0.6 + f32(settings.padding) * 2, screen.x)
-	height := old_found ? old.height : f32(settings.font_size) + f32(settings.padding) * 2
-	x := clamp(bounds.x, 0, max(screen.x - width, 0))
-	y := bounds.y + bounds.height + f32(settings.spacing)
-	if y + height > screen.y {y = max(bounds.y - height - f32(settings.spacing), 0)}
 	style := config.box
+	if style.width == nil {style.width = fit(max = screen.x)}
+	size := overlay_size(Sizing{width = style.width, height = style.height}, screen, old, old_found,
+		{0, f32(settings.font_size) + f32(settings.padding) * 2})
+	offset := overlay_position(bounds, screen, size, f32(settings.spacing))
 	if style.padding == nil {style.padding = int(settings.padding)}
 	if style.color == nil {style.color = theme.color_surface}
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
-	style.width = fit(max = screen.x)
-	style.floating = {attachTo = .Root, offset = {x, y}, zIndex = 200, pointerCaptureMode = .Passthrough}
+	style.floating = {attachTo = .Root, offset = offset, zIndex = 200, pointerCaptureMode = .Passthrough}
 	box(style, root, ui)
 	widget_text(message, {wrap_mode = .Words}, ui)
 }
@@ -1470,7 +1484,7 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 			widgets_get(ui).viewport_height)
 	}
 	if popup_begin(popup, panel, ui) {
-		defer popup_end(popup, panel, ui)
+		defer popup_end(popup, panel, ui, true)
 		list_id := id_child(popup.root, "choices", ui = ui)
 		result := vlist(labels, &popup.highlighted, {
 			width = grow(), height = grow(), disabled_items = config.disabled_items,
@@ -1514,7 +1528,7 @@ menu :: proc(title: string, items: []Menu_Item, popup: ^Popup_State,
 		panel.height = min(max(f32(len(items)), 1) * settings.row_height + f32(settings.padding) * 2, settings.viewport_height)
 	}
 	if !popup_begin(popup, panel, ui) {return -1}
-	defer popup_end(popup, panel, ui)
+	defer popup_end(popup, panel, ui, true)
 	root := id_child(popup.root, "commands", ui = ui)
 	box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0}, root, ui)
 	focusable(ui = ui, gamepad_arrows = true)
@@ -1967,11 +1981,19 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true) -> ^Context 
 	if node == scope.selected && !disabled && keyboard_focused(scope.root, ui) {
 		style.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 	}
-	open_button(style, id_child(scope.root, "node", u32(node), ui), ui)
+	row_id := id_child(scope.root, "node", u32(node), ui)
+	open_button(style, row_id, ui)
 	if show_marker {
 		marker := "•"
-		if scope.model.entries[node].has_children {marker = scope.expanded[node] ? "˅" : "›"}
-		widget_text(marker, {font_size = u16(settings.font_size)}, ui)
+		if scope.model.entries[node].has_children {
+			marker = scope.expanded[node] ? "˅" : "›"
+			box({width = settings.icon_size, height = grow(), child_alignment = {x = .Center, y = .Center}},
+				id_child(row_id, "disclosure", ui = ui), ui)
+			if !disabled {pointer_target(ui = ui)}
+			widget_text(marker, {font_size = u16(settings.font_size)}, ui)
+		} else {
+			widget_text(marker, {font_size = u16(settings.font_size)}, ui)
+		}
 	}
 	return ui
 }
@@ -2106,15 +2128,9 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		for row in first ..< last {
 			node := visible[row]
 			row_id := id_child(root, "node", u32(node), ui)
-			if visible_disabled[row] || !activated(row_id, ui) {continue}
-			mods := activation_modifiers(row_id, ui)
-			if selection_apply(config.multi, visible, visible_disabled, len(visible), position, row, mods) {
-				multi_changed = true
-			}
-			selected^ = node
-			position = row
-			focus_set(root, visible = false, ui = ui)
-			if model.entries[node].has_children && (config.multi == nil || mods & (SDL.KMOD_SHIFT | SELECTION_MODIFIERS) == {}) {
+			if visible_disabled[row] {continue}
+			if model.entries[node].has_children && activated(id_child(row_id, "disclosure", ui = ui), ui) {
+				focus_set(root, visible = false, ui = ui)
 				expanded[node] = !expanded[node]
 				tree_model_build(&model, nodes, expanded, config.cache)
 				visible, visible_disabled = model.rows[:model.count], model.disabled[:model.count]
@@ -2122,7 +2138,16 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 				if info.found {scroll_set(info.offset, viewport_id, ui)}
 				first, last = widget_row_range(info.offset.y, view_height, row_height, len(visible))
 				result.visible, result.first, result.last = len(visible), first, last
+				break
 			}
+			if !activated(row_id, ui) {continue}
+			mods := activation_modifiers(row_id, ui)
+			if selection_apply(config.multi, visible, visible_disabled, len(visible), position, row, mods) {
+				multi_changed = true
+			}
+			selected^ = node
+			position = row
+			focus_set(root, visible = false, ui = ui)
 			if pointer_clicked(row_id, 2, ui) {result.activated = true}
 			break
 		}
