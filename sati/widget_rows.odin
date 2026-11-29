@@ -1,6 +1,7 @@
 package sati
 
 import CLAY "../clay"
+import "core:math"
 
 // Shared scroll geometry for list, tree and table submissions. The root box
 // is opened by the caller and closed here with the scrollpane.
@@ -11,6 +12,48 @@ Widget_Rows :: struct {
 	depth: u32,
 	first, last, next, count: int,
 	height: f32,
+}
+
+@(private)
+widget_rows_height :: proc(info: Scroll_Info, style: Box_Config, fallback: f32, reserved: f32 = 0) -> f32 {
+	if info.found {return info.viewport.y}
+	padding := resolve_edges(style.padding)
+	return max(widget_axis_length(style.height, fallback) - f32(padding.top) - f32(padding.bottom) - reserved, 0)
+}
+
+@(private)
+widget_rows_page :: proc(view_height, height: f32, count: int) -> int {
+	return int(clamp(f64(view_height) / f64(height), 1, f64(max(count, 1))))
+}
+
+@(private)
+widget_rows_range :: proc(info: Scroll_Info, viewport: ID, view_height, height: f32,
+	count, reveal: int, ui: ^Context,
+) -> (first, last: int) {
+	offset := info.offset.y
+	if info.found && reveal >= 0 {
+		top := f32(reveal) * height
+		offset = clamp(offset, top + min(height, view_height) - view_height, top)
+	}
+	offset = clamp(offset, 0, max(f32(count) * height - view_height, 0))
+	if info.found && offset != info.offset.y {scroll_set({info.offset.x, offset}, viewport, ui)}
+	first = int(clamp(math.floor(f64(offset) / f64(height)) - 1, 0, f64(count)))
+	last = int(clamp(math.ceil((f64(offset) + f64(view_height)) / f64(height)) + 1, f64(first), f64(count)))
+	return
+}
+
+@(private)
+widget_row_select :: proc(selected, position: ^int, multi: ^Multi_Selection, order: []int,
+	disabled: []bool, count, row: int, row_id, root: CLAY.ElementId, multi_changed, activated_row: ^bool, ui: ^Context,
+) {
+	if selection_apply(multi, order, disabled, count, position^, row, activation_modifiers(row_id, ui)) {
+		multi_changed^ = true
+	}
+	if position^ != row {position^ = row}
+	source := selection_source(order, row)
+	if selected^ != source {selected^ = source}
+	focus_set(root, visible = false, ui = ui)
+	if pointer_clicked(row_id, 2, ui) {activated_row^ = true}
 }
 
 @(private)

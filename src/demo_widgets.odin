@@ -39,9 +39,8 @@ widget_demo := Widget_Demo{enabled = true, value = 0.35, section = -1, menu_acti
 WIDGET_TABS := [7]string{"Controls", "Selection", "Scrolling", "More", "Appearance", "Layout", "Data"}
 WIDGET_ITEMS := [6]string{"Background", "Surface", "Primary", "Accent", "Text", "Border"}
 WIDGET_RADIO := [3]string{"Fast", "Balanced", "Quiet"}
-WIDGET_MENU := [3]sati.Menu_Item{
-	{label = "Refresh"}, {label = "Unavailable", disabled = true}, {label = "Reset value"},
-}
+WIDGET_MENU := [3]string{"Refresh", "Unavailable", "Reset value"}
+WIDGET_MENU_DISABLED := [3]bool{false, true, false}
 
 draw_widget_demo :: proc() {
 	theme := sati.theme_get()
@@ -125,7 +124,8 @@ draw_widget_demo :: proc() {
 		{
 			sati.box({child_gap = 16})
 			sati.dropdown(WIDGET_RADIO[:], &widget_demo.dropdown, &widget_demo.dropdown_popup, id = "widgets.dropdown")
-			action := sati.menu("Commands", WIDGET_MENU[:], &widget_demo.menu_popup, id = "widgets.menu")
+			action := sati.menu("Commands", WIDGET_MENU[:], &widget_demo.menu_popup,
+				{disabled_items = WIDGET_MENU_DISABLED[:]}, "widgets.menu")
 			if action >= 0 {
 				widget_demo.menu_action = action
 				if action == 2 {widget_demo.value = 0.35}

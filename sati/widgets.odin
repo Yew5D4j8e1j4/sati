@@ -356,7 +356,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 			"use finite nonnegative dimensions and a finite total strip width")
 		return false
 	}
-	before := resolve_item_selection(config.disabled_items, selected^, count, 1)
+	before := item_find(config.disabled_items, selected^, count, 1)
 	if selected^ != before {selected^ = before}
 	if width == 0 || height == 0 {return false}
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
@@ -375,15 +375,15 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	navigated := false
 	if !disabled {
 		if key_pressed(.Left, root, ui) {
-			selected^ = wrap_item_selection(config.disabled_items, selected^, count, -1)
+			selected^ = item_find(config.disabled_items, selected^ - 1, count, -1, wrap = true)
 			navigated = true
 		}
 		if key_pressed(.Right, root, ui) {
-			selected^ = wrap_item_selection(config.disabled_items, selected^, count, 1)
+			selected^ = item_find(config.disabled_items, selected^ + 1, count, 1, wrap = true)
 			navigated = true
 		}
-		if key_pressed(.Home, root, ui) {selected^ = first_enabled_item(config.disabled_items, count); navigated = true}
-		if key_pressed(.End, root, ui) {selected^ = last_enabled_item(config.disabled_items, count); navigated = true}
+		if key_pressed(.Home, root, ui) {selected^ = item_find(config.disabled_items, 0, count, 1); navigated = true}
+		if key_pressed(.End, root, ui) {selected^ = item_find(config.disabled_items, count - 1, count, -1); navigated = true}
 		for index in 0 ..< count {
 			if !item_disabled(config.disabled_items, index) &&
 				activated(id_child(root, "tab", u32(index), ui), ui) {
@@ -754,53 +754,28 @@ item_disabled :: proc(items: []bool, index: int) -> bool {
 }
 
 @(private)
-has_enabled_item :: proc(items: []bool, count: int) -> bool {
-	for index in 0 ..< count {if !item_disabled(items, index) {return true}}
-	return false
-}
-
-@(private)
-first_enabled_item :: proc(items: []bool, count: int) -> int {
-	for index in 0 ..< count {if !item_disabled(items, index) {return index}}
-	return -1
-}
-
-@(private)
-last_enabled_item :: proc(items: []bool, count: int) -> int {
-	for index := count - 1; index >= 0; index -= 1 {
-		if !item_disabled(items, index) {return index}
-	}
-	return -1
-}
-
-@(private)
-resolve_item_selection :: proc(items: []bool, index, count, direction: int) -> int {
+item_find :: proc(disabled: []bool, index, count, direction: int, order: []int = nil, wrap := false) -> int {
 	if count <= 0 {return -1}
-	current := clamp(index, 0, count - 1)
-	if !item_disabled(items, current) {return current}
 	step := direction >= 0 ? 1 : -1
-	for offset in 1 ..< count {
-		candidate := current + step * offset
-		if candidate >= 0 && candidate < count && !item_disabled(items, candidate) {return candidate}
+	start := index
+	if wrap {
+		start = ((index % count) + count) % count
+	} else {
+		start = clamp(index, 0, count - 1)
 	}
-	for offset in 1 ..< count {
-		candidate := current - step * offset
-		if candidate >= 0 && candidate < count && !item_disabled(items, candidate) {return candidate}
+	for candidate := start; candidate >= 0 && candidate < count; candidate += step {
+		if !item_disabled(disabled, selection_source(order, candidate)) {return candidate}
 	}
-	return -1
-}
-
-@(private)
-move_item_selection :: proc(items: []bool, index, delta, count: int) -> int {
-	return resolve_item_selection(items, index + delta, count, delta)
-}
-
-@(private)
-wrap_item_selection :: proc(items: []bool, index, count, step: int) -> int {
-	index := index
-	for _ in 0 ..< count {
-		index = (index + step + count) % count
-		if !item_disabled(items, index) {return index}
+	if wrap {
+		candidate := step > 0 ? 0 : count - 1
+		for candidate != start {
+			if !item_disabled(disabled, selection_source(order, candidate)) {return candidate}
+			candidate += step
+		}
+	} else {
+		for candidate := start - step; candidate >= 0 && candidate < count; candidate -= step {
+			if !item_disabled(disabled, selection_source(order, candidate)) {return candidate}
+		}
 	}
 	return -1
 }
@@ -845,8 +820,7 @@ selection_apply :: proc(multi: ^Multi_Selection, order: []int, disabled: []bool,
 		changed := false
 		for &item, index in multi.items {
 			value := index == source
-			changed = changed || item != value
-			item = value
+			if item != value {item = value; changed = true}
 		}
 		return changed
 	}
@@ -867,15 +841,16 @@ selection_apply :: proc(multi: ^Multi_Selection, order: []int, disabled: []bool,
 		current, retained, desired := 0, 0, 0
 		for item in multi.items {if item {current += 1}}
 		for index in first ..= last {
-			if item_disabled(disabled, index) {continue}
+			if item_disabled(disabled, selection_source(order, index)) {continue}
 			desired += 1
 			if multi.items[selection_source(order, index)] {retained += 1}
 		}
 		changed = current != retained || retained != desired
+		if !changed {return false}
 		for &item in multi.items {item = false}
 	}
 	for index in first ..= last {
-		if item_disabled(disabled, index) {continue}
+		if item_disabled(disabled, selection_source(order, index)) {continue}
 		item := &multi.items[selection_source(order, index)]
 		if toggle && !item^ {changed = true}
 		item^ = true
@@ -893,22 +868,22 @@ row_selection_input :: proc(row: ^int, multi: ^Multi_Selection, order: []int, di
 		if event.modifiers & KEY_SHORTCUT_MODIFIERS != {} && !chord {continue}
 		previous := row^
 		#partial switch event.scancode {
-		case .UP: row^ = move_item_selection(disabled, row^, -1, count)
-		case .DOWN: row^ = move_item_selection(disabled, row^, 1, count)
-		case .PAGEUP: row^ = move_item_selection(disabled, row^, -page, count)
-		case .PAGEDOWN: row^ = move_item_selection(disabled, row^, page, count)
-		case .HOME: row^ = first_enabled_item(disabled, count)
-		case .END: row^ = last_enabled_item(disabled, count)
+		case .UP: row^ = item_find(disabled, row^ - 1, count, -1, order)
+		case .DOWN: row^ = item_find(disabled, row^ + 1, count, 1, order)
+		case .PAGEUP: row^ = item_find(disabled, row^ - page, count, -1, order)
+		case .PAGEDOWN: row^ = item_find(disabled, row^ + page, count, 1, order)
+		case .HOME: row^ = item_find(disabled, 0, count, 1, order)
+		case .END: row^ = item_find(disabled, count - 1, count, -1, order)
 		case .A, .SPACE:
 			if !chord {continue}
 			event.consumed = true
 			if event.repeat {continue}
 			if event.scancode == .SPACE {
-				if row^ >= 0 && !item_disabled(disabled, row^) &&
+				if row^ >= 0 && !item_disabled(disabled, selection_source(order, row^)) &&
 					selection_apply(multi, order, disabled, count, row^, row^, event.modifiers) {changed = true}
 			} else {
 				for index in 0 ..< count {
-					if item_disabled(disabled, index) {continue}
+					if item_disabled(disabled, selection_source(order, index)) {continue}
 					item := &multi.items[selection_source(order, index)]
 					if !item^ {changed = true; item^ = true}
 				}
@@ -1014,7 +989,7 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 	assert(count >= 0 && count <= int(max(u32)) && selected != nil)
 	if config.multi != nil {assert(len(config.multi.items) == count)}
 	settings := widgets_get(ui)
-	before := resolve_item_selection(config.disabled_items, selected^, count, 1)
+	before := item_find(config.disabled_items, selected^, count, 1)
 	if selected^ != before {selected^ = before}
 	row_height := config.row_height > 0 ? config.row_height : settings.row_height
 	if row_height <= 0 {return {}}
@@ -1035,38 +1010,22 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
 	info := scroll_get(viewport_id, ui)
-	padding := resolve_edges(style.padding)
-	view_height := info.found ? info.viewport.y :
-		max(widget_axis_length(style.height, settings.viewport_height) - f32(padding.top) - f32(padding.bottom), 0)
-	info.offset.y = clamp(info.offset.y, 0, max(f32(count) * row_height - view_height, 0))
-	page := max(int(view_height / row_height), 1)
+	view_height := widget_rows_height(info, style, settings.viewport_height)
+	page := widget_rows_page(view_height, row_height, count)
 	navigated := false
 	multi_changed := false
 	if !disabled {
 		navigated, multi_changed = row_selection_input(selected, config.multi, nil, config.disabled_items, count, page, root, state)
 	}
-	if navigated && info.found {
-		top, bottom := f32(selected^) * row_height, f32(selected^ + 1) * row_height
-		if top < info.offset.y {info.offset.y = top}
-		if bottom > info.offset.y + view_height {info.offset.y = bottom - view_height}
-	}
-	if info.found {scroll_set(info.offset, viewport_id, ui)}
-	result := List_Result{activated = !disabled && activated(root, ui), last = count}
-	if virtual {
-		offset := min(info.offset.y, max(f32(count) * row_height - view_height, 0))
-		result.first, result.last = widget_row_range(offset, view_height, row_height, count)
-	}
-	if !disabled {
+	first, last := widget_rows_range(info, viewport_id, view_height, row_height, count, navigated ? selected^ : -1, ui)
+	if !virtual {first, last = 0, count}
+	result := List_Result{activated = !disabled && activated(root, ui), first = first, last = last}
+	if !disabled && state.interaction.focus.activation_count > 0 {
 		for index in result.first ..< result.last {
 			row_id := id_child(root, "row", u32(index), ui)
-			if !item_disabled(config.disabled_items, index) && activated(row_id, ui) {
-				if selection_apply(config.multi, nil, config.disabled_items, count, selected^, index, activation_modifiers(row_id, ui)) {
-					multi_changed = true
-				}
-				selected^ = index
-				focus_set(root, visible = false, ui = ui)
-				if pointer_clicked(row_id, 2, ui) {result.activated = true}
-			}
+			if item_disabled(config.disabled_items, index) || !activated(row_id, ui) {continue}
+			widget_row_select(selected, selected, config.multi, nil, config.disabled_items, count,
+				index, row_id, root, &multi_changed, &result.activated, ui)
 		}
 	}
 	scope^ = {body = widget_rows_open(ui, scroll_id, result.first, result.last, count, row_height),
@@ -1131,7 +1090,7 @@ radio_open :: proc(scope: ^Radio_Scope, count: int, selected: ^int,
 	assert(scope != nil && scope.ui == nil)
 	assert(count >= 0 && u64(count) <= u64(max(u32)))
 	assert(selected != nil)
-	before := resolve_item_selection(config.disabled_items, selected^, count, 1)
+	before := item_find(config.disabled_items, selected^, count, 1)
 	if selected^ != before {selected^ = before}
 	settings := widgets_get(ui)
 	style := config.box
@@ -1144,13 +1103,13 @@ radio_open :: proc(scope: ^Radio_Scope, count: int, selected: ^int,
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled, gamepad_arrows = true)
 	if !disabled {
 		if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {
-			selected^ = wrap_item_selection(config.disabled_items, selected^, count, -1)
+			selected^ = item_find(config.disabled_items, selected^ - 1, count, -1, wrap = true)
 		}
 		if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {
-			selected^ = wrap_item_selection(config.disabled_items, selected^, count, 1)
+			selected^ = item_find(config.disabled_items, selected^ + 1, count, 1, wrap = true)
 		}
-		if key_pressed(.Home, root, ui) {selected^ = first_enabled_item(config.disabled_items, count)}
-		if key_pressed(.End, root, ui) {selected^ = last_enabled_item(config.disabled_items, count)}
+		if key_pressed(.Home, root, ui) {selected^ = item_find(config.disabled_items, 0, count, 1)}
+		if key_pressed(.End, root, ui) {selected^ = item_find(config.disabled_items, count - 1, count, -1)}
 		for index in 0 ..< count {
 			if !item_disabled(config.disabled_items, index) &&
 				activated(id_child(root, "radio", u32(index), ui), ui) {
@@ -1472,7 +1431,7 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> bool {
 	if selected == nil || popup == nil {return false}
-	before := resolve_item_selection(config.disabled_items, selected^, len(labels), 1)
+	before := item_find(config.disabled_items, selected^, len(labels), 1)
 	if selected^ != before {selected^ = before}
 	style := config.button
 	style.disabled = style.disabled || selected^ < 0
@@ -1516,19 +1475,9 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	return selected^ != before
 }
 
-Menu_Config :: struct {
-	using button: Button_Config,
-	popup: Popup_Config,
-}
-
-Menu_Item :: struct {
-	label: string,
-	disabled: bool,
-}
-
 // Returns the activated item index, or -1. Disabled commands are skipped.
-menu :: proc(title: string, items: []Menu_Item, popup: ^Popup_State,
-	config: Menu_Config = {}, id: ID = {}, ui: ^Context = nil,
+menu :: proc(title: string, labels: []string, popup: ^Popup_State,
+	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> int {
 	if popup == nil {return -1}
 	trigger := open_button(config.button, id, ui)
@@ -1546,50 +1495,40 @@ menu :: proc(title: string, items: []Menu_Item, popup: ^Popup_State,
 	panel := config.popup
 	settings := widgets_get(ui)
 	if panel.height == nil {
-		panel.height = min(max(f32(len(items)), 1) * settings.row_height + f32(settings.padding) * 2, settings.viewport_height)
+		panel.height = min(max(f32(len(labels)), 1) * settings.row_height + f32(settings.padding) * 2, settings.viewport_height)
 	}
 	if !popup_begin(popup, panel, ui) {return -1}
 	defer popup_end(popup, panel, ui, true)
 	root := id_child(popup.root, "commands", ui = ui)
-	box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0}, root, ui)
+	box_open({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0}, root, ui)
 	focusable(ui = ui, gamepad_arrows = true)
-	popup.highlighted = clamp(popup.highlighted, 0, max(len(items) - 1, 0))
-	direction := 0
-	if key_pressed(.Down, root, ui) {direction = 1}
-	if key_pressed(.Up, root, ui) {direction = -1}
-	home, end := key_pressed(.Home, root, ui), key_pressed(.End, root, ui)
-	if len(items) > 0 {
-		if direction != 0 {
-			popup.highlighted = (popup.highlighted + len(items) + direction) % len(items)
-		}
-		if home {popup.highlighted = 0; direction = 1}
-		if end {popup.highlighted = len(items) - 1; direction = -1}
-		for _ in 0 ..< len(items) {
-			if !items[popup.highlighted].disabled {break}
-			popup.highlighted = (popup.highlighted + (direction < 0 ? len(items) - 1 : 1)) % len(items)
-		}
-	}
+	count := len(labels)
+	highlighted := item_find(config.disabled_items, popup.highlighted, count, 1)
+	if key_pressed(.Down, root, ui) {highlighted = item_find(config.disabled_items, highlighted + 1, count, 1, wrap = true)}
+	if key_pressed(.Up, root, ui) {highlighted = item_find(config.disabled_items, highlighted - 1, count, -1, wrap = true)}
+	if key_pressed(.Home, root, ui) {highlighted = item_find(config.disabled_items, 0, count, 1)}
+	if key_pressed(.End, root, ui) {highlighted = item_find(config.disabled_items, count - 1, count, -1)}
+	reveal := highlighted != popup.highlighted
+	popup.highlighted = highlighted
 	result := -1
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport := id_child(scroll_id, "viewport", ui = ui)
 	info := scroll_get(viewport, ui)
-	if info.found && (direction != 0 || home || end) {
-		top := f32(popup.highlighted) * settings.row_height
-		if top < info.offset.y {info.offset.y = top}
-		if top + settings.row_height > info.offset.y + info.viewport.y {
-			info.offset.y = top + settings.row_height - info.viewport.y
-		}
-		scroll_set(info.offset, viewport, ui)
-	}
-	scrollpane({width = grow(), height = grow(), child_gap = 0, scrollbar_tab_stop = false}, scroll_id, ui)
-	for item, index in items {
+	view_height := info.found ? info.viewport.y : widget_axis_length(panel.height, settings.viewport_height)
+	if settings.row_height <= 0 {box_close(ui); return -1}
+	first, last := widget_rows_range(info, viewport, view_height, settings.row_height, count, reveal ? highlighted : -1, ui)
+	rows := widget_rows_open(get_state(ui).owner, scroll_id, first, last, count, settings.row_height)
+	defer widget_rows_close(&rows)
+	if highlighted >= 0 && activated(root, ui) {result = highlighted}
+	for index in first ..< last {
+		widget_rows_advance(&rows, index)
+		disabled := item_disabled(config.disabled_items, index)
 		row_id := id_child(root, "command", u32(index), ui)
-		if !item.disabled && (activated(row_id, ui) ||
-			(index == popup.highlighted && activated(root, ui))) {result = index}
-		row := Button_Config{width = grow(), height = settings.row_height, pointer_only = true, disabled = item.disabled,
+		if !disabled && activated(row_id, ui) {result = index}
+		row := Button_Config{width = grow(), height = settings.row_height, pointer_only = true, disabled = disabled,
 			child_alignment = {x = .Left}}
 		if index == popup.highlighted {row.border = Border{width = settings.focus_width, color = theme_get(ui).color_focus_border}}
-		button(item.label, row, row_id, ui)
+		button(labels[index], row, row_id, ui)
 	}
 	if result >= 0 {popup_close(popup, ui)}
 	return result
@@ -1918,6 +1857,7 @@ tree_model_build :: proc(model: ^Tree_Model, nodes: []Tree_Node, expanded: []boo
 	for node, index in nodes {
 		entry := &model.entries[index]
 		entry^ = {row = -1, first_child = -1}
+		model.disabled[index] = node.disabled
 		if node.parent >= 0 && node.parent < index {
 			parent := &model.entries[node.parent]
 			parent.has_children = true
@@ -1927,7 +1867,6 @@ tree_model_build :: proc(model: ^Tree_Model, nodes: []Tree_Node, expanded: []boo
 		}
 		entry.row = model.count
 		model.rows[model.count] = index
-		model.disabled[model.count] = node.disabled
 		model.has_enabled = model.has_enabled || !node.disabled
 		model.count += 1
 	}
@@ -2010,7 +1949,7 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true) -> ^Context 
 	ui := scope.body.ui
 	node := tree_node_index(scope, row)
 	settings, theme := widgets_get(ui), theme_get(ui)
-	disabled := scope.disabled || scope.model.disabled[row]
+	disabled := scope.disabled || scope.model.disabled[node]
 	color: Color = Solid_Color{}
 	multi := scope.multi
 	if multi != nil ? multi.items[node] : node == scope.selected {
@@ -2101,7 +2040,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		box_close(ui)
 		return {}
 	}
-	visible, visible_disabled := model.rows[:model.count], model.disabled[:model.count]
+	visible, source_disabled := model.rows[:model.count], model.disabled
 	disabled := config.disabled || !model.has_enabled
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
 		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
@@ -2109,25 +2048,21 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
 	info := scroll_get(viewport_id, ui)
-	view_height := info.found ? info.viewport.y : widget_axis_length(style.height, settings.viewport_height)
-	if info.found {
-		info.offset.y = clamp(info.offset.y, 0, max(f32(len(visible)) * row_height - view_height, 0))
-		scroll_set(info.offset, viewport_id, ui)
-	}
+	view_height := widget_rows_height(info, style, settings.viewport_height)
 	position := tree_model_position(model, repaired)
-	if model.has_enabled && position >= 0 && visible_disabled[position] {
-		position = resolve_item_selection(visible_disabled, position, len(visible), 1)
-		if position >= 0 {repaired = visible[position]}
+	if position >= 0 && source_disabled[visible[position]] {
+		position = model.has_enabled ? item_find(source_disabled, position, len(visible), 1, visible) : -1
+		repaired = selection_source(visible, position)
 	}
 	if selected^ != repaired {selected^ = repaired}
 	before := repaired
 	expansion_changed := false
 	multi_changed := false
 	if !disabled {
-		_, multi_changed = row_selection_input(&position, config.multi, visible, visible_disabled, len(visible),
-			max(int(view_height / row_height), 1), root, state)
+		_, multi_changed = row_selection_input(&position, config.multi, visible, source_disabled, len(visible),
+			widget_rows_page(view_height, row_height, len(visible)), root, state)
 		previous := position
-		if key_pressed(.Right, root, ui) && position >= 0 && position < len(visible) && !visible_disabled[position] {
+		if key_pressed(.Right, root, ui) && position >= 0 && position < len(visible) && !source_disabled[visible[position]] {
 			index := visible[position]
 			entry := model.entries[index]
 			if !expanded[index] {
@@ -2136,7 +2071,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 				position = entry.first_child
 			}
 		}
-		if key_pressed(.Left, root, ui) && position >= 0 && position < len(visible) && !visible_disabled[position] {
+		if key_pressed(.Left, root, ui) && position >= 0 && position < len(visible) && !source_disabled[visible[position]] {
 			index := visible[position]
 			if model.entries[index].has_children && expanded[index] {
 				expanded[index] = false
@@ -2153,69 +2088,47 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 			}
 		}
 		// Apply the new position using the pre-navigation visible order.
-		if position >= 0 && position < len(visible) {selected^ = visible[position]}
+		if position >= 0 && position < len(visible) && selected^ != visible[position] {selected^ = visible[position]}
 		if position != previous &&
-			selection_apply(config.multi, visible, visible_disabled, len(visible), previous, position, {}) {multi_changed = true}
-		if expansion_changed {
-			tree_model_build(&model, nodes, expanded, config.cache)
-			visible, visible_disabled = model.rows[:model.count], model.disabled[:model.count]
-			position = tree_model_position(model, selected^)
-		}
-		if info.found && position >= 0 && selected^ != before {
-			top, bottom := f32(position) * row_height, f32(position + 1) * row_height
-			if top < info.offset.y {info.offset.y = top}
-			if bottom > info.offset.y + view_height {info.offset.y = bottom - view_height}
-			scroll_set(info.offset, viewport_id, ui)
-		}
+			selection_apply(config.multi, visible, source_disabled, len(visible), previous, position, {}) {multi_changed = true}
 	}
-	info.offset.y = clamp(info.offset.y, 0, max(f32(len(visible)) * row_height - view_height, 0))
-	if info.found {scroll_set(info.offset, viewport_id, ui)}
-	first, last := widget_row_range(info.offset.y, view_height, row_height, len(visible))
+	first, last := widget_rows_range(info, viewport_id, view_height, row_height, len(visible),
+		selected^ != before ? position : -1, ui)
 	result := Tree_Result{
 		activated = !disabled && activated(root, ui),
 		visible = len(visible),
 		first = first, last = last,
 	}
-	if !disabled {
+	if !disabled && state.interaction.focus.activation_count > 0 {
 		for row in first ..< last {
 			node := visible[row]
 			row_id := id_child(root, "node", u32(node), ui)
-			if visible_disabled[row] {continue}
+			if source_disabled[node] {continue}
 			if model.entries[node].has_children && activated(id_child(row_id, "disclosure", ui = ui), ui) {
 				focus_set(root, visible = false, ui = ui)
 				expanded[node] = !expanded[node]
-				tree_model_build(&model, nodes, expanded, config.cache)
-				visible, visible_disabled = model.rows[:model.count], model.disabled[:model.count]
-				info.offset.y = clamp(info.offset.y, 0, max(f32(len(visible)) * row_height - view_height, 0))
-				if info.found {scroll_set(info.offset, viewport_id, ui)}
-				first, last = widget_row_range(info.offset.y, view_height, row_height, len(visible))
-				result.visible, result.first, result.last = len(visible), first, last
+				expansion_changed = true
 				break
 			}
 			if !activated(row_id, ui) {continue}
-			mods := activation_modifiers(row_id, ui)
-			if selection_apply(config.multi, visible, visible_disabled, len(visible), position, row, mods) {
-				multi_changed = true
-			}
-			selected^ = node
-			position = row
-			focus_set(root, visible = false, ui = ui)
-			if pointer_clicked(row_id, 2, ui) {result.activated = true}
+			widget_row_select(selected, &position, config.multi, visible, source_disabled, len(visible),
+				row, row_id, root, &multi_changed, &result.activated, ui)
 			break
 		}
+	}
+	if expansion_changed {
+		tree_model_build(&model, nodes, expanded, config.cache)
+		visible = model.rows[:model.count]
+		position = tree_model_position(model, selected^)
+		result.visible = len(visible)
+		result.first, result.last = widget_rows_range(info, viewport_id, view_height, row_height, len(visible),
+			selected^ != before ? position : -1, ui)
 	}
 	scope^ = {body = widget_rows_open(ui, scroll_id, result.first, result.last, len(visible), row_height),
 		root = root, model = model, expanded = expanded, selected = selected^, disabled = disabled, indent = indent,
 		multi = config.multi, color_selected = config.color_selected}
 	result.changed = selected^ != before || multi_changed
 	return result
-}
-
-@(private)
-widget_row_range :: proc(offset, viewport, row_height: f32, count: int) -> (first, last: int) {
-	first = clamp(int(math.floor(offset / row_height)) - 1, 0, count)
-	last = clamp(int(math.ceil((offset + viewport) / row_height)) + 1, first, count)
-	return
 }
 
 // Sort comparison returns negative when a comes before b.
@@ -2293,7 +2206,7 @@ Table_Scope :: struct {
 	multi: ^Multi_Selection,
 	color_selected: Color,
 	order: []int,
-	row_disabled: []bool,
+	source_disabled: []bool,
 	selected: int,
 	disabled: bool,
 	auto_width: f32,
@@ -2334,8 +2247,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	header_height := config.header_height.? or_else settings.row_height
 	info := scroll_get(viewport_id, ui)
 	bounds, _ := bounds_get(root, ui)
-	view_height := info.found ? info.viewport.y :
-		max(widget_axis_length(style.height, settings.viewport_height) - header_height, 0)
+	view_height := widget_rows_height(info, style, settings.viewport_height, header_height + f32(style.child_gap.? or_else 0))
 	auto_width := widget_axis_length(style.width, bounds.width > 0 ? bounds.width : settings.content_width)
 	if settings.scrollbar_width > 0 && f32(row_count) * row_height > view_height {
 		auto_width -= f32(settings.scrollbar_width) + f32(settings.spacing)
@@ -2355,7 +2267,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		}
 	}
 	order := config.order // nil means source order; no identity array needed.
-	row_disabled := config.disabled_items
+	source_disabled := config.disabled_items
 	position := repaired
 	sort_rows := config.compare != nil && next_column >= 0 && config.columns[next_column].sortable
 	if sort_rows || order != nil {
@@ -2368,9 +2280,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 				order = cache.order[:row_count]
 			} else {order = make([]int, row_count, allocator)}
 		}
-		remap_disabled := len(config.disabled_items) > 0
-		if remap_disabled {row_disabled = make([]bool, row_count, allocator)}
-		if len(order) != row_count || (remap_disabled && len(row_disabled) != row_count) {
+		if len(order) != row_count {
 			state.scratch.offset = offset
 			log_error("Table: scratch exhausted", "frame rejected", "increase Options.scratch_bytes")
 			state.layout.layout_failed = true
@@ -2391,10 +2301,9 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		for source, row in order {
 			assert(source >= 0 && source < row_count, "Table: order must contain source row indices")
 			if source == repaired {position = row}
-			if len(row_disabled) > 0 {row_disabled[row] = item_disabled(config.disabled_items, source)}
 		}
 	}
-	position = resolve_item_selection(row_disabled, position, row_count, 1)
+	position = item_find(source_disabled, position, row_count, 1, order)
 	sorted := next_column != sort_baseline || next_descending != descending_before
 	if sort_column^ != next_column {sort_column^ = next_column}
 	if sort_descending^ != next_descending {sort_descending^ = next_descending}
@@ -2403,20 +2312,14 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	disabled := config.disabled || position < 0
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
 		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
-	info.offset.y = clamp(info.offset.y, 0, max(f32(row_count) * row_height - view_height, 0))
-	if info.found {scroll_set(info.offset, viewport_id, ui)}
 	multi_changed := false
 	if !disabled {
-		page := max(int(view_height / row_height), 1)
-		_, multi_changed = row_selection_input(&position, config.multi, order, row_disabled, row_count, page, root, state)
+		page := widget_rows_page(view_height, row_height, row_count)
+		_, multi_changed = row_selection_input(&position, config.multi, order, source_disabled, row_count, page, root, state)
 		if source := selection_source(order, position); selected^ != source {selected^ = source}
-		if info.found && position >= 0 && selected^ != before {
-			top, bottom := f32(position) * row_height, f32(position + 1) * row_height
-			if top < info.offset.y {info.offset.y = top}
-			if bottom > info.offset.y + view_height {info.offset.y = bottom - view_height}
-			scroll_set(info.offset, viewport_id, ui)
-		}
 	}
+	first, last := widget_rows_range(info, viewport_id, view_height, row_height, row_count,
+		selected^ != before ? position : -1, ui)
 	{
 		box({
 			width = grow(), height = header_height, layout_direction = .LeftToRight,
@@ -2441,30 +2344,20 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			if next_column == index {widget_text(next_descending ? "˅" : "˄", config.header_style, ui)}
 		}
 	}
-	result := Table_Result{activated = !disabled && activated(root, ui), sorted = sorted, last = row_count}
-	if !info.found {
-		info.offset = {}
-		info.viewport = {settings.content_width, settings.viewport_height}
-	}
-	result.first, result.last = widget_row_range(info.offset.y, view_height, row_height, row_count)
-	if !disabled {
+	result := Table_Result{activated = !disabled && activated(root, ui), sorted = sorted, first = first, last = last}
+	if !disabled && state.interaction.focus.activation_count > 0 {
 		for row in result.first ..< result.last {
 			index := selection_source(order, row)
 			row_id := id_child(root, "row", u32(index), ui)
-			if item_disabled(row_disabled, row) || !activated(row_id, ui) {continue}
-			if selection_apply(config.multi, order, row_disabled, row_count, position, row, activation_modifiers(row_id, ui)) {
-				multi_changed = true
-			}
-			position = row
-			selected^ = index
-			focus_set(root, visible = false, ui = ui)
-			if pointer_clicked(row_id, 2, ui) {result.activated = true}
+			if item_disabled(source_disabled, index) || !activated(row_id, ui) {continue}
+			widget_row_select(selected, &position, config.multi, order, source_disabled, row_count,
+				row, row_id, root, &multi_changed, &result.activated, ui)
 		}
 	}
 	scope^ = {
 		body = widget_rows_open(ui, scroll_id, result.first, result.last, row_count, row_height, horizontal = true),
 		root = root, columns = config.columns, multi = config.multi, color_selected = config.color_selected,
-		order = order, row_disabled = row_disabled,
+		order = order, source_disabled = source_disabled,
 		selected = selected^, disabled = disabled, auto_width = auto_width,
 	}
 	result.changed = selected^ != before || multi_changed || sorted
@@ -2492,7 +2385,7 @@ table_row :: proc(scope: ^Table_Scope, row: int) -> ^Context {
 	scope.row_id = id_child(scope.root, "row", u32(index), ui)
 	widget_selection_row(ui, scope.root, scope.row_id,
 		index, scope.selected, scope.body.height,
-		scope.disabled || item_disabled(scope.row_disabled, row),
+		scope.disabled || item_disabled(scope.source_disabled, index),
 		scope.multi, scope.color_selected, table_style = true)
 	scope.next_column = 0
 	return ui
