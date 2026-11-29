@@ -80,26 +80,34 @@ pointer_target :: proc(id: ID = {}, ui: ^Context = nil) {
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, pointer_only = true)
 }
 
-Box_Config :: struct {
-	using sizing:     Sizing,
+Box_Layout :: struct {
 	padding:          Edge_Value(Padding),
 	child_gap:        Maybe(u16),
 	child_alignment:  Child_Alignment,
 	layout_direction: Maybe(CLAY.LayoutDirection),
-	color:            Color,
-	overlay_color:    Color,
-	corner_radius:    Edge_Value(Corner_Radius),
-	aspect_ratio:     CLAY.AspectRatioElementConfig,
-	image:            Image_Handle,
-	floating:         CLAY.FloatingElementConfig,
-	custom:           CLAY.CustomElementConfig,
-	clip:             CLAY.ClipElementConfig,
-	user_data:        rawptr,
-	border:           Borders,
-	shadow:           Shadows,
-	image_fit:        Image_Fit,
-	image_focus:      CLAY.Vector2,
-	image_zoom:       f32,
+}
+
+Box_Paint :: struct {
+	color:         Color,
+	overlay_color: Color,
+	corner_radius: Edge_Value(Corner_Radius),
+	border:        Borders,
+	shadow:        Shadows,
+	image:         Image_Handle,
+	image_fit:     Image_Fit,
+	image_focus:   CLAY.Vector2,
+	image_zoom:    f32,
+}
+
+Box_Config :: struct {
+	using sizing: Sizing,
+	using layout: Box_Layout,
+	using paint:  Box_Paint,
+	aspect_ratio: CLAY.AspectRatioElementConfig,
+	floating:     CLAY.FloatingElementConfig,
+	custom:       CLAY.CustomElementConfig,
+	clip:         CLAY.ClipElementConfig,
+	user_data:    rawptr,
 }
 
 @(private)

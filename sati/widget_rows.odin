@@ -23,7 +23,7 @@ widget_rows_open :: proc(
 	}
 	scrollpane_open(config, scroll_id, ui)
 	depth := get_state(ui).layout.ui_box_depth
-	return {ui, config, depth, first, last, 0, count, height}
+	return {ui = ui, config = config, depth = depth, first = first, last = last, count = count, height = height}
 }
 
 @(private)

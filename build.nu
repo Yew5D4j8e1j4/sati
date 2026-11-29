@@ -36,7 +36,7 @@ def main [
     }
     mkdir builds
     print $"build: ($out)"
-    ^odin build src -o:none $linker $"-out:($out)"
+    ^odin build src -overlay:production.overlay.json -o:none $linker $"-out:($out)"
 
     if $action == "run" {
         exec $"./($out)"
