@@ -44,7 +44,7 @@ main :: proc() {
 
 		if !sati.frame_begin() {break}
 		render_frame()
-		if !sati.frame_end() {break}
+		sati.frame_end()
 
 		free_all(context.temp_allocator)
 	}
