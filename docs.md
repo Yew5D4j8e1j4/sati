@@ -320,6 +320,11 @@ dragging, arrows, Page Up/Down, and Home/End. Progress clamps to `0..1`.
 It scrolls vertically by default; `horizontal = true` adds horizontal
 scrolling. Hiding bars does not disable wheel input.
 
+Wheel scrolling picks a target for each axis. A pane that cannot scroll in
+that direction lets its parent take the gesture. Once picked, the target
+stays fixed until 180 ms pass without wheel input on that axis, even when
+the pointer crosses another pane or the target reaches its edge.
+
 ```odin
 {
     sati.scrollpane({width = 240, height = 120, horizontal = true}, "items")

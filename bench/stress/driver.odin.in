@@ -235,7 +235,7 @@ input_replay :: proc(warm, samples: int, ui: ^s.Context) {
 				mouse: SDL.Event
 				mouse.motion = {type = .MOUSE_MOTION, x = 650, y = 160}
 				s.feed_event(&mouse, ui)
-				mouse.wheel = {type = .MOUSE_WHEEL, y = -4}
+				mouse.wheel = {type = .MOUSE_WHEEL, y = -4, mouse_x = 650, mouse_y = 160}
 				s.feed_event(&mouse, ui)
 			case 1:
 				finger: SDL.Event

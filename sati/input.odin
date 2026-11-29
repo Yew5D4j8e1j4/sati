@@ -16,6 +16,7 @@ Input_Event_Kind :: enum u8 {
 	Pointer_Cancel,
 	Key_Down,
 	Key_Up,
+	Wheel,
 
 	Window_Focus,
 }
@@ -40,6 +41,10 @@ Input_Event :: struct {
 	drag_owner: Element_ID,
 	drag_delta: [2]f32,
 	consumed: bool,
+
+	wheel_delta: [2]f32,
+	wheel_ns: u64,
+	wheel_mouse: SDL.MouseID,
 }
 
 @(private)
@@ -191,6 +196,7 @@ Input :: struct {
 	motion_lost: bool,
 	cancel_pending: bool,
 	pointer:     Pointer_State,
+	wheel_axes: [2]Wheel_Axis,
 	touch_active: bool,
 	touch_device: SDL.TouchID,
 	touch_finger: SDL.FingerID,
@@ -285,8 +291,14 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 
 	case .MOUSE_WHEEL:
 		direction : f32 = event.wheel.direction == .FLIPPED ? -1 : 1
-		delta := CLAY.Vector2{event.wheel.x, event.wheel.y} * direction
-		state.interaction.input.pointer.wheel += delta
+		delta := [2]f32{event.wheel.x, event.wheel.y} * direction
+		if delta != {} {
+			timestamp := event.wheel.timestamp != 0 ? event.wheel.timestamp : SDL.GetTicksNS()
+			input_push(&state.interaction, {
+				kind = .Wheel, wheel_delta = delta, wheel_ns = timestamp, wheel_mouse = event.wheel.which,
+				position = {event.wheel.mouse_x, event.wheel.mouse_y},
+			})
+		}
 
 	case .FINGER_DOWN, .FINGER_UP, .FINGER_MOTION, .FINGER_CANCELED:
 		touch_event(state, event)
@@ -319,6 +331,7 @@ input_route :: proc(ui: ^Interaction) {
 		ui.input.touch_active = false
 		ui.input.touch_scroll = {}
 		ui.input.touch_scrolling = false
+		ui.input.wheel_axes = {}
 		ui.input.cancel_pending = false
 	}
 	// A dropped position may have moved a gesture beyond click slop.
@@ -369,6 +382,7 @@ input_route :: proc(ui: ^Interaction) {
 				ui.pointer_gesture.last_clicked = {}
 			}
 
+		case .Wheel: // Routed after Clay updates its scroll containers.
 		}
 	}
 }
@@ -557,7 +571,7 @@ input_make_room :: proc(input: ^Input, event: Input_Event) -> bool {
 	}
 	terminal := event.kind == .Pointer_Up || event.kind == .Pointer_Cancel || event.kind == .Key_Up ||
 		(event.kind == .Window_Focus && !event.focused)
-	if !terminal {return false}
+	if !terminal && event.kind != .Wheel {return false}
 
 	for i := last; i >= 0; i -= 1 {
 		if events[i].kind != .Pointer_Move {continue}
@@ -569,6 +583,7 @@ input_make_room :: proc(input: ^Input, event: Input_Event) -> bool {
 		return true
 	}
 
+	if !terminal {return false}
 	// A saturated queue with no motion cannot preserve this sequence safely.
 	// Drop the batch and cancel captures before processing any more input.
 	input.event_count = 0
@@ -792,7 +807,6 @@ CLICK_SLOP_UNITS :: f32(6)
 @(private)
 Pointer_State :: struct {
 	position: [2]f32,
-	wheel:    [2]f32,
 	down:     bool,
 }
 

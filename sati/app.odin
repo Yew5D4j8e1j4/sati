@@ -507,6 +507,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	if state.interaction.input.quit_requested {
 		state.interaction.input.quit_requested = false
 		state.interaction.input.event_count = 0
+		state.interaction.input.wheel_axes = {}
 		return false
 	}
 	// Don't make the first visible frame wait for an image upload.
@@ -524,8 +525,10 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		state.interaction.input.pointer.position,
 		state.interaction.input.pointer.down,
 	)
-	CLAY.UpdateScrollContainers(false, state.interaction.input.pointer.wheel, state.dt_ms / 1000)
-	state.interaction.input.pointer.wheel = {}
+	// Clay keeps the scroll containers alive and clamps their extents. Sati
+	// routes the wheel so a clip on the wrong axis cannot swallow a delta.
+	CLAY.UpdateScrollContainers(false, {}, state.dt_ms / 1000)
+	wheel_route_scroll(state)
 	state.interaction.focus.hovered = {
 		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
 	}

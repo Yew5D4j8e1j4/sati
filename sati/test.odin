@@ -1179,7 +1179,7 @@ nested_scrollpanes_route_wheel_to_the_inner_viewport :: proc(t: ^testing.T) {
 		if step == 1 {
 			move, wheel: SDL.Event
 			move.motion = {type = .MOUSE_MOTION, x = position.x, y = position.y}
-			wheel.wheel = {type = .MOUSE_WHEEL, y = -1}
+			wheel.wheel = {type = .MOUSE_WHEEL, y = -1, mouse_x = position.x, mouse_y = position.y}
 			feed_event(&move, &ui)
 			feed_event(&wheel, &ui)
 		}
@@ -1204,6 +1204,127 @@ nested_scrollpanes_route_wheel_to_the_inner_viewport :: proc(t: ^testing.T) {
 	testing.expect(t, scroll_get(id_child(outer, "viewport", ui = &ui), &ui).offset.y == 0)
 }
 
+@(private)
+test_wheel :: proc(ui: ^Context, position, delta: [2]f32, timestamp: u64) {
+	event: SDL.Event
+	event.wheel = {
+		type = .MOUSE_WHEEL, timestamp = timestamp, x = delta.x, y = delta.y,
+		mouse_x = position.x, mouse_y = position.y,
+	}
+	feed_event(&event, ui)
+}
+
+@(test)
+wheel_skips_progress_and_routes_horizontal_and_vertical_independently :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {400, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	outer := id_child("wheel.axis.outer", "viewport", ui = &ui)
+	strip := id_child("wheel.axis.strip", "viewport", ui = &ui)
+	value: f32 = 0.5
+	for step in 0 ..< 3 {
+		switch step {
+		case 1:
+			bounds, _ := bounds_get(strip, &ui)
+			test_wheel(&ui, {bounds.x + 10, bounds.y + 10}, {-2, -1}, 1_000_000_000)
+			// A mouse move later in the same frame must not change the wheel's target.
+			move: SDL.Event
+			move.motion = {type = .MOUSE_MOTION, x = 390, y = 290}
+			feed_event(&move, &ui)
+		case 2:
+			bounds, _ := bounds_get("wheel.axis.progress", &ui)
+			test_wheel(&ui, {bounds.x + 10, bounds.y + 5}, {0, -1}, 1_000_000_000 + WHEEL_IDLE_NS)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scrollpane({width = 300, height = 180, bars = false}, "wheel.axis.outer", &ui)
+			slider(&value, {width = 200}, "wheel.axis.slider", &ui)
+			progress(value, {width = 200, height = 18}, "wheel.axis.progress", &ui)
+			{
+				scrollpane({width = 200, height = 60, horizontal = true, vertical = false, bars = false},
+					"wheel.axis.strip", &ui)
+				box({width = 360, height = 130}, ui = &ui)
+			}
+			{box({width = 180, height = 300}, ui = &ui)}
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		testing.expect_value(t, scroll_get(outer, &ui).offset, [2]f32{0, f32(step * 10)})
+		testing.expect_value(t, scroll_get(strip, &ui).offset, [2]f32{step == 0 ? 0 : 20, 0})
+	}
+}
+
+@(test)
+wheel_latch_survives_crossing_nested_and_floating_panes_until_pause :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {400, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	outer := id_child("wheel.latch.outer", "viewport", ui = &ui)
+	child := id_child("wheel.latch.child", "viewport", ui = &ui)
+	floating := id_child("wheel.latch.floating", "viewport", ui = &ui)
+	Flag :: enum { Lose_Focus, Hide_Floating }
+	cases := [?]struct {
+		target: ID,
+		elapsed: u64,
+		ticks, outer_y, child_y, floating_y: f32,
+		flags: bit_set[Flag],
+	}{
+		{{},        0,                  0,    0,  0,   0, {}},
+		{outer,     1_000_000_000,      -1,   10,  0,   0, {}},
+		{child,     WHEEL_IDLE_NS - 1,  -1,   20,  0,   0, {}},
+		{floating,  WHEEL_IDLE_NS - 1,  -1,   30,  0,   0, {}},
+		{floating,  WHEEL_IDLE_NS,      -1,   30,  0,  10, {}},
+		{child,     WHEEL_IDLE_NS - 1,  -100, 30,  0, 140, {}},
+		{child,     WHEEL_IDLE_NS - 1,  -1,   30,  0, 140, {}},
+		{child,     WHEEL_IDLE_NS,      -1,   30, 10, 140, {}},
+		{floating,  1,                  1,   30, 10, 130, {.Lose_Focus}},
+		{{},        0,                  0,   30, 10,   0, {.Hide_Floating}},
+		{child,     1,                 -1,   30, 10,   0, {.Hide_Floating}},
+		{child,     WHEEL_IDLE_NS,      -1,   30, 20,   0, {.Hide_Floating}},
+		{child,     1,                -100,  30, 160,  0, {.Hide_Floating}},
+		{child,     WHEEL_IDLE_NS,      -1,   40, 160,  0, {.Hide_Floating}},
+	}
+	timestamp: u64
+	for item in cases {
+		if .Lose_Focus in item.flags {
+			event: SDL.Event
+			event.type = .WINDOW_FOCUS_LOST
+			feed_event(&event, &ui)
+		}
+		if item.target != nil {
+			timestamp += item.elapsed
+			bounds, found := bounds_get(item.target, &ui)
+			if !testing.expect(t, found) {return}
+			test_wheel(&ui, {bounds.x + 10, bounds.y + 10}, {0, item.ticks}, timestamp)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scrollpane({width = 320, height = 190, bars = false}, "wheel.latch.outer", &ui)
+			{box({width = 100, height = 60}, ui = &ui)}
+			{
+				scrollpane({width = 160, height = 60, bars = false}, "wheel.latch.child", &ui)
+				box({width = 120, height = 220}, ui = &ui)
+			}
+			{box({width = 100, height = 400}, ui = &ui)}
+		}
+		if .Hide_Floating not_in item.flags {
+			scrollpane({width = 90, height = 80, bars = false,
+				floating = {attachTo = .Root, offset = {210, 32}, zIndex = 1}},
+				"wheel.latch.floating", &ui)
+			box({width = 80, height = 220}, ui = &ui)
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		testing.expect_value(t, scroll_get(outer, &ui).offset.y, item.outer_y)
+		testing.expect_value(t, scroll_get(child, &ui).offset.y, item.child_y)
+		if .Hide_Floating not_in item.flags {
+			testing.expect_value(t, scroll_get(floating, &ui).offset.y, item.floating_y)
+		}
+	}
+}
+
 @(test)
 scrollpane_hidden_bars_keep_both_wheel_axes :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
@@ -1218,7 +1339,7 @@ scrollpane_hidden_bars_keep_both_wheel_axes :: proc(t: ^testing.T) {
 		if step == 1 {
 			move, wheel: SDL.Event
 			move.motion = {type = .MOUSE_MOTION, x = position.x, y = position.y}
-			wheel.wheel = {type = .MOUSE_WHEEL, x = -2, y = -2}
+			wheel.wheel = {type = .MOUSE_WHEEL, x = -2, y = -2, mouse_x = position.x, mouse_y = position.y}
 			feed_event(&move, &ui)
 			feed_event(&wheel, &ui)
 		}
@@ -1847,7 +1968,7 @@ tab_strip_scrolls_when_narrow_and_reveals_keyboard_selection :: proc(t: ^testing
 		if step == 1 {
 			move, wheel: SDL.Event
 			move.motion = {type = .MOUSE_MOTION, x = 20, y = 20}
-			wheel.wheel = {type = .MOUSE_WHEEL, x = -2}
+			wheel.wheel = {type = .MOUSE_WHEEL, x = -2, mouse_x = 20, mouse_y = 20}
 			feed_event(&move, &ui)
 			feed_event(&wheel, &ui)
 		} else if step == 2 || step == 3 {
