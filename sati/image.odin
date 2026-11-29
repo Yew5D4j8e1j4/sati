@@ -210,6 +210,13 @@ Image_Loader :: struct {
 }
 
 @(private)
+image_result_fits :: proc(loader: ^Image_Loader, bytes: u64) -> bool {
+	// An oversized result may use the mailbox alone.
+	return loader.result_count == 0 ||
+		(loader.result_count < len(loader.results) && loader.result_bytes + bytes <= IMAGE_DECODE_RESULT_BYTES)
+}
+
+@(private)
 image_decode_worker :: proc "c" (data: rawptr) -> c.int {
 	context = runtime.default_context()
 	loader := cast(^Image_Loader)data
@@ -230,10 +237,7 @@ image_decode_worker :: proc "c" (data: rawptr) -> c.int {
 		if surface != nil {bytes = u64(surface.pitch) * u64(surface.h)}
 
 		sync.mutex_lock(&loader.mutex)
-		// The worker can hold one surface outside the queue. An oversized
-		// result goes through by itself instead of permanently blocking.
-		for !loader.stopping && loader.result_count > 0 &&
-			(loader.result_count == len(loader.results) || loader.result_bytes + bytes > IMAGE_DECODE_RESULT_BYTES) {
+		for !loader.stopping && !image_result_fits(loader, bytes) {
 			sync.cond_wait(&loader.changed, &loader.mutex)
 		}
 		if loader.stopping {

@@ -313,6 +313,10 @@ atlas_page_fits :: proc(page: ^Atlas_Page, width: int, height: int) -> bool {
 atlas_select_page :: proc(renderer: ^Renderer, width: int, height: int) -> (^Atlas_Page, u8) {
 	assert(width > 0, "atlas_select_page: width must be positive")
 	assert(height > 0, "atlas_select_page: height must be positive")
+	// No shelf or eviction can make a glyph larger than an empty page fit.
+	if max(width, height) > ATLAS_PAGE_SIZE_PX - ATLAS_GAP_PX {
+		return nil, 0
+	}
 
 	for _ in 0 ..= ATLAS_PAGE_CAPACITY {
 		for page_index in 0 ..< ATLAS_PAGE_CAPACITY {

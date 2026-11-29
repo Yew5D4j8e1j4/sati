@@ -4,6 +4,7 @@ import CLAY "../clay"
 import "core:fmt"
 import "core:mem"
 import "core:math"
+import "core:os"
 import "core:sync"
 import "core:testing"
 import "core:time"
@@ -18,8 +19,17 @@ test_clay_mutex: sync.Mutex
 test_clock_ns: u64
 
 @(private)
+test_clay_elapsed_seconds: f32 // Same lock as test_clock_ns.
+
+@(private)
 test_ticks_ns :: proc "c" () -> u64 {
 	return test_clock_ns
+}
+
+@(private)
+test_clay_transition :: proc "c" (args: CLAY.TransitionCallbackArguments) -> bool {
+	test_clay_elapsed_seconds = args.elapsedTime
+	return false
 }
 
 @(private)
@@ -143,6 +153,42 @@ frame_clock_caps_layout_delta_but_animation_keeps_elapsed_time :: proc(t: ^testi
 		progress := animate(f32(1), tween(1, .Linear), from = f32(0), ui = &ui)
 		testing.expect(t, abs(progress - item.progress) < 1e-5)
 		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+clay_transition_receives_capped_seconds_from_frame_end :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	previous := CLAY.GetCurrentContext()
+	defer CLAY.SetCurrentContext(previous)
+	element := id("clay.transition.seconds")
+	cases := [?]struct{tick_ms: u64, elapsed: f32}{
+		{1000, -1},   // Idle; no transition callback.
+		{1160, 0},    // Color change starts at zero.
+		{1175, 0.1}, // Previous 160 ms step capped to 0.1 s.
+		{1175, 0.115},
+		{1425, 0.115}, // Repeated tick did not advance the transition.
+		{1440, 0.215}, // Previous 250 ms step also capped to 0.1 s.
+	}
+	for item, i in cases {
+		test_clock_ns = item.tick_ms * 1_000_000
+		test_clay_elapsed_seconds = -1
+		if !testing.expect(t, frame_begin_with_clock(&ui, test_ticks_ns)) {return}
+		CLAY.SetCurrentContext(state.layout.clay)
+		CLAY.OpenElementWithId(element)
+		_ = CLAY.ConfigureOpenElement({
+			backgroundColor = i == 0 ? CLAY.Color{255, 0, 0, 255} : CLAY.Color{0, 0, 255, 255},
+			transition = {handler = test_clay_transition, duration = 1, properties = {.BackgroundColor}},
+		})
+		CLAY.CloseElement()
+		CLAY.SetCurrentContext(previous)
+		if !testing.expect(t, frame_end(&ui)) {return}
+		testing.expect(t, abs(test_clay_elapsed_seconds - item.elapsed) < 1e-6)
 	}
 }
 
@@ -2245,6 +2291,28 @@ when #config(SATI_GPU_RECOVERY_TESTS, false) {
 		if !testing.expect(t, frame_end(&ui)) {return}
 		testing.expect(t, !gpu_available(renderer) && .Frame_Skipped in renderer.warnings)
 		testing.expect_value(t, renderer.atlas.frame_index, render_frame_before)
+
+		// An invalid driver forces SDL's creation failure without harming the running GPU.
+		saved_driver: cstring
+		if hint := SDL.GetHint(SDL.HINT_GPU_DRIVER); hint != nil {
+			saved_driver = fmt.ctprintf("%s", string(hint))
+		}
+		{
+			defer if saved_driver == nil {
+				_ = SDL.ResetHint(SDL.HINT_GPU_DRIVER)
+			} else {
+				_ = SDL.SetHintWithPriority(SDL.HINT_GPU_DRIVER, saved_driver, .OVERRIDE)
+			}
+			if !testing.expect(t, SDL.SetHintWithPriority(SDL.HINT_GPU_DRIVER, "sati-invalid", .OVERRIDE)) {return}
+			renderer.gpu_recovery_not_before_ms = 0
+			before := SDL.GetTicks()
+			testing.expect(t, !gpu_prepare(renderer))
+			after := SDL.GetTicks()
+			deadline := renderer.gpu_recovery_not_before_ms
+			testing.expect(t, before + GPU_RECOVERY_RETRY_MS <= deadline &&
+				deadline <= after + GPU_RECOVERY_RETRY_MS)
+			testing.expect(t, renderer.gpu.device_lost && !gpu_available(renderer))
+		}
 		renderer.gpu_recovery_not_before_ms = 0
 		if !testing.expect(t, frame_begin(&ui)) {return}
 		{box({width = 32, height = 32, image = handle}, ui = &ui)}
@@ -2327,6 +2395,49 @@ image_worker_cancels_queued_and_ready_jobs_and_drains_in_order :: proc(t: ^testi
 		image_enqueue(loader, &entry, handle, images.allocator)
 	}
 	testing.expect(t, test_wait_for_image_decode(loader, full))
+}
+
+@(test)
+image_worker_applies_byte_backpressure_and_accepts_oversized_result :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	images := Images{allocator = context.allocator}
+	defer images_shutdown(&images)
+	loader := &images.loader
+	loader.result_count = 1
+	loader.result_bytes = IMAGE_DECODE_RESULT_BYTES - 4
+	testing.expect(t, image_result_fits(loader, 3))
+	testing.expect(t, image_result_fits(loader, 4))
+	testing.expect(t, !image_result_fits(loader, 5))
+	loader.result_count = IMAGE_DECODE_RESULT_COUNT
+	testing.expect(t, !image_result_fits(loader, 0))
+	loader.result_count, loader.result_bytes = 0, 0
+	testing.expect(t, image_result_fits(loader, IMAGE_DECODE_RESULT_BYTES + 1))
+
+	medium :: "assets/wallpapers/wallhaven-g77jge.jpg"
+	paths := [?]string{medium, medium, "assets/graves.jpg", medium}
+	for path, i in paths {
+		entry: Image_Resource
+		copy(entry.path[:], path)
+		image_enqueue(loader, &entry, i + 1, images.allocator)
+	}
+	for handle in 1 ..= len(paths) {
+		if !testing.expect(t, test_wait_for_image_decode(loader, handle)) {return}
+		out: [IMAGE_UPLOAD_COUNT]Image_Decode_Result
+		count := image_take_results(loader, out[:])
+		testing.expect_value(t, count, 1)
+		for result in out[:count] {
+			testing.expect_value(t, result.handle, handle)
+			testing.expect(t, result.surface != nil)
+			if result.surface != nil {SDL.DestroySurface(result.surface)}
+			if handle == 3 {
+				testing.expect(t, result.bytes > IMAGE_DECODE_RESULT_BYTES)
+			} else {
+				testing.expect(t, result.bytes * 2 > IMAGE_DECODE_RESULT_BYTES)
+				testing.expect(t, result.bytes < IMAGE_DECODE_RESULT_BYTES)
+			}
+		}
+	}
 }
 
 @(test)
@@ -2454,6 +2565,36 @@ test_image_atlas :: proc(t: ^testing.T) {
 	destroy_image(b, &ui)
 	destroy_image(d, &ui)
 	testing.expect(t, state.renderer.image_pages[0] == nil)
+}
+
+@(test)
+invalid_font_sources_preserve_the_default_and_allow_a_valid_load :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	data, read_err := os.read_entire_file("assets/NotoSans-Regular.ttf", context.allocator)
+	if !testing.expect(t, read_err == nil) {return}
+	defer delete(data)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	first, err := load_font({path = "assets/NotoSans-Regular.ttf"}, &ui)
+	if !testing.expect(t, err == .None) {return}
+	bad_data := [4]u8{0, 1, 2, 3}
+	cases := [?]struct{options: Font_Options, expected: Error}{
+		{{}, .Invalid_Options},
+		{{path = "assets/NotoSans-Regular.ttf", data = bad_data[:]}, .Invalid_Options},
+		{{path = "assets/sati-test-missing-font.ttf"}, .Font_Load},
+		{{data = bad_data[:]}, .Font_Load},
+	}
+	for item in cases {
+		handle, load_err := load_font(item.options, &ui)
+		testing.expect_value(t, handle, FONT_DEFAULT)
+		testing.expect_value(t, load_err, item.expected)
+		testing.expect_value(t, default_font(&ui), first)
+	}
+	embedded, embedded_err := load_font({data = data}, &ui)
+	testing.expect(t, embedded_err == .None && embedded != FONT_DEFAULT && embedded != first)
+	testing.expect_value(t, get_state(&ui).fonts.font_count, u32(2))
 }
 
 @(test)
@@ -2892,6 +3033,46 @@ paint_tables_refuse_new_entries_at_capacity :: proc(t: ^testing.T) {
 	testing.expect(t, !paint_overlay_start(&build, tint, {}))
 	testing.expect_value(t, frame.overlay_node_count, u32(PAINT_OVERLAY_NODE_CAPACITY))
 	testing.expect(t, frame.overlay_nodes[0].gradient == 1 && build.overlays.index == 1)
+}
+
+@(test)
+glyph_atlas_rejects_oversized_rects_and_reuses_only_unpinned_pages :: proc(t: ^testing.T) {
+	renderer := new(Renderer)
+	defer free(renderer)
+	renderer.allocator = context.allocator
+	defer gpu_shutdown(renderer)
+	renderer.atlas.frame_index = 1
+	side :: ATLAS_PAGE_SIZE_PX - ATLAS_GAP_PX
+	for i in 0 ..< ATLAS_PAGE_CAPACITY {
+		page, index := atlas_select_page(renderer, side, side)
+		if !testing.expect(t, page != nil && int(index) == i) {return}
+		x, y := atlas_reserve_rect(page, side, side)
+		testing.expect(t, x == 0 && y == 0 && page.used_height_px == side)
+		page.pixels[0] = 255
+		_ = atlas_commit_glyph(renderer, {
+			font = 1, font_glyph_index = u32(i), pixel_size = 16,
+			width = side, height = side, page_index = index,
+		})
+	}
+	blocked, _ := atlas_select_page(renderer, 1, 1)
+	testing.expect(t, blocked == nil)
+	renderer.atlas.frame_index += 1
+	for i in 1 ..< ATLAS_PAGE_CAPACITY {
+		testing.expect(t, atlas_lookup_glyph(renderer, 1, u32(i), 16) >= 0)
+	}
+	too_wide, _ := atlas_select_page(renderer, side + 1, 1)
+	too_tall, _ := atlas_select_page(renderer, 1, side + 1)
+	testing.expect(t, too_wide == nil && too_tall == nil)
+	first := &renderer.atlas.pages[0]
+	testing.expect(t, first.glyph_count == 1 && first.pixels[0] == 255)
+	reused, index := atlas_select_page(renderer, side, side)
+	testing.expect(t, reused == first && index == 0)
+	testing.expect(t, first.glyph_count == 0 && first.pixels[0] == 0)
+	testing.expect_value(t, atlas_lookup_glyph(renderer, 1, 0, 16), -1)
+	for i in 1 ..< ATLAS_PAGE_CAPACITY {
+		testing.expect(t, renderer.atlas.pages[i].pixels[0] == 255)
+		testing.expect(t, atlas_lookup_glyph(renderer, 1, u32(i), 16) >= 0)
+	}
 }
 
 @(test)

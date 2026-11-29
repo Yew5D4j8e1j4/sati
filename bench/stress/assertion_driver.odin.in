@@ -1,0 +1,81 @@
+package main
+
+import "base:runtime"
+import "core:fmt"
+import "core:os"
+import s "project:sati"
+
+record_failure :: proc(prefix, message: string, loc: runtime.Source_Code_Location) -> ! {
+	fmt.eprintfln("%s: %s: %s", prefix, loc.file_path, message)
+	os.exit(42)
+}
+
+main :: proc() {
+	if len(os.args) != 2 {os.exit(2)}
+	scenario := os.args[1]
+	context.assertion_failure_proc = record_failure
+	switch scenario {
+	case "fit-min": _ = s.fit(-1)
+	case "fit-max": _ = s.fit(0, -1)
+	case "fit-order": _ = s.fit(2, 1)
+	case "grow-min": _ = s.grow(-1)
+	case "grow-max": _ = s.grow(0, -1)
+	case "grow-order": _ = s.grow(2, 1)
+	case "fixed-negative": _ = s.fixed(-1)
+	case "percent-negative": _ = s.percent(-0.1)
+	case "percent-big": _ = s.percent(1.1)
+	case: context_case(scenario)
+	}
+}
+
+context_case :: proc(scenario: string) {
+	ui: s.Context
+	if scenario == "uninitialized" {
+		_ = s.frame_begin(&ui)
+		return
+	}
+	if s.init({headless = true}, &ui) != .None {os.exit(3)}
+	defer s.deinit(&ui)
+	switch scenario {
+	case "double-init": _ = s.init({headless = true}, &ui)
+	case "copied-context":
+		copied := ui
+		_ = s.frame_begin(&copied)
+	case "end-before-begin": _ = s.frame_end(&ui)
+	case "box-outside-frame": {s.box({}, ui = &ui)}
+	case "text-outside-frame": s.text("outside", ui = &ui)
+	case "animate-outside-frame": _ = s.animate(f32(1), s.tween(1, .Linear), ui = &ui)
+	case "nil-event": s.feed_event(nil, &ui)
+	case "load-image-headless": _ = s.load_image("assets/Graves.png", ui = &ui)
+	case "image-width-range": _ = s.image_sizing(0, width_max = 10, width_min = 11, ui = &ui)
+	case "image-height-range": _ = s.image_sizing(0, height_max = 10, height_min = 11, ui = &ui)
+	case: frame_case(scenario, &ui)
+	}
+}
+
+frame_case :: proc(scenario: string, ui: ^s.Context) {
+	if !s.frame_begin(ui) {os.exit(3)}
+	value: f32
+	selected: int
+	nodes := [1]s.Tree_Node{{label = "root", parent = -1}}
+	switch scenario {
+	case "begin-twice": _ = s.frame_begin(ui)
+	case "deinit-in-frame": s.deinit(ui)
+	case "box-outlives-frame":
+		{
+			s.box({}, ui = ui)
+			_ = s.frame_end(ui)
+		}
+	case "feed-in-frame": s.feed_event(nil, ui)
+	case "resize-hits-in-frame": _ = s.set_hit_targets(256, ui)
+	case "font-in-frame": _, _ = s.load_font({path = "assets/NotoSans-Regular.ttf"}, ui)
+	case "destroy-image-in-frame": s.destroy_image(0, ui)
+	case "checkbox-nil": _ = s.checkbox("invalid", nil, ui = ui)
+	case "slider-nil": _ = s.slider(nil, ui = ui)
+	case "slider-range": _ = s.slider(&value, {min = 2, max = 1}, ui = ui)
+	case "slider-step": _ = s.slider(&value, {step = -1}, ui = ui)
+	case "tree-expansion-short": _ = s.tree(nodes[:], &selected, nil, ui = ui)
+	case: os.exit(2)
+	}
+	_ = s.frame_end(ui)
+}
