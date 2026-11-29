@@ -31,7 +31,7 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		log_error(
 			"SDL_GPU: failed to create the vertex shader",
 			sdl_error(),
-			"shaders/quad.vert.spv is stale or not SPIR-V; run ./build.sh",
+			"shaders/quad.vert.spv is stale or not SPIR-V; run ./build.nu --shaders",
 		)
 		return false
 	}
@@ -51,7 +51,7 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		log_error(
 			"SDL_GPU: failed to create the fragment shader",
 			sdl_error(),
-			"shaders/quad.frag.spv is stale or not SPIR-V; run ./build.sh",
+			"shaders/quad.frag.spv is stale or not SPIR-V; run ./build.nu --shaders",
 		)
 		return false
 	}
@@ -140,7 +140,7 @@ gpu_create_present_pipeline :: proc(renderer: ^Renderer) -> bool {
 		log_error(
 			"SDL_GPU: failed to create the present vertex shader",
 			sdl_error(),
-			"shaders/present.vert.spv is stale or not SPIR-V; run ./build.sh",
+			"shaders/present.vert.spv is stale or not SPIR-V; run ./build.nu --shaders",
 		)
 		return false
 	}
@@ -158,7 +158,7 @@ gpu_create_present_pipeline :: proc(renderer: ^Renderer) -> bool {
 		log_error(
 			"SDL_GPU: failed to create the present fragment shader",
 			sdl_error(),
-			"shaders/present.frag.spv is stale or not SPIR-V; run ./build.sh",
+			"shaders/present.frag.spv is stale or not SPIR-V; run ./build.nu --shaders",
 		)
 		return false
 	}

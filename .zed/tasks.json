@@ -11,7 +11,7 @@
 
 {
   "label": "Build && Run",
-  "command": "./build.sh run",
+   "command": "./build.nu run",
   //"args": ["run", "$ZED_DIRNAME"],
   "cwd": "$ZED_WORKTREE_ROOT",
   //"tags": ["odin-main"],
@@ -21,7 +21,7 @@
 
 {
   "label": "Shaders && Run",
-  "command": "./build.sh run --shaders",
+   "command": "./build.nu run --shaders",
   "cwd": "$ZED_WORKTREE_ROOT",
   "reveal": "no_focus",
   "hide": "on_success"
