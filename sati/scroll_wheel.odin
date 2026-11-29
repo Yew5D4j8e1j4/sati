@@ -20,13 +20,22 @@ wheel_route_scroll :: proc(state: ^State) {
 		#partial switch event.kind {
 		case .Wheel:
 			for ticks, axis in event.wheel_delta {
-				if ticks != 0 {wheel_scroll_axis(state, event, axis, ticks * WHEEL_UNITS_PER_TICK)}
+				if ticks != 0 {wheel_scroll_axis(state, event, axis, wheel_delta_units(ticks, axis))}
 			}
 		case .Window_Focus:
 			if !event.focused {input.wheel_axes = {}}
 		case:
 		}
 	}
+}
+
+// SDL reports the direction the content travels: positive y away from the
+// user and positive x to the right. Clay's offset is negative and vertical
+// already matches, so only horizontal needs inverting. A positive delta moves
+// the offset toward zero.
+wheel_delta_units :: proc(ticks: f32, axis: int) -> f32 {
+	units := ticks * WHEEL_UNITS_PER_TICK
+	return axis == 0 ? -units : units
 }
 
 wheel_scroll_axis :: proc(state: ^State, event: Input_Event, axis: int, delta: f32) {
