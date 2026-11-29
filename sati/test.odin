@@ -1228,7 +1228,7 @@ wheel_skips_progress_and_routes_horizontal_and_vertical_independently :: proc(t:
 		switch step {
 		case 1:
 			bounds, _ := bounds_get(strip, &ui)
-			test_wheel(&ui, {bounds.x + 10, bounds.y + 10}, {-2, -1}, 1_000_000_000)
+			test_wheel(&ui, {bounds.x + 10, bounds.y + 10}, {2, -1}, 1_000_000_000)
 			// A mouse move later in the same frame must not change the wheel's target.
 			move: SDL.Event
 			move.motion = {type = .MOUSE_MOTION, x = 390, y = 290}
@@ -1326,6 +1326,41 @@ wheel_latch_survives_crossing_nested_and_floating_panes_until_pause :: proc(t: ^
 }
 
 @(test)
+wheel_gesture_direction_matches_both_axes :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {400, 300}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	area := id("wheel.direction")
+	viewport := id_child(area, "viewport", ui = &ui)
+	// Scrolling toward the user goes down; scrolling right goes right.
+	deltas := [4][2]f32{{2, -1}, {2, -1}, {-1, 1}, {-1, 1}}
+	expected := [4][2]f32{{20, 10}, {40, 20}, {30, 10}, {20, 0}}
+	position: [2]f32
+	for delta, step in deltas {
+		if step == 0 {
+			if !testing.expect(t, frame_begin(&ui)) {return}
+			{
+				scrollpane({width = 100, height = 100, horizontal = true, bars = false}, area, &ui)
+				box({width = 400, height = 400}, ui = &ui)
+			}
+			if !testing.expect(t, frame_end(&ui)) {return}
+			bounds, _ := bounds_get(viewport, &ui)
+			position = {bounds.x + 20, bounds.y + 20}
+		}
+		test_wheel(&ui, position, delta, u64(step + 1) * 1_000_000_000)
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scrollpane({width = 100, height = 100, horizontal = true, bars = false}, area, &ui)
+			box({width = 400, height = 400}, ui = &ui)
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		testing.expect_value(t, scroll_get(viewport, &ui).offset, expected[step])
+	}
+}
+
+@(test)
 scrollpane_hidden_bars_keep_both_wheel_axes :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -1339,7 +1374,7 @@ scrollpane_hidden_bars_keep_both_wheel_axes :: proc(t: ^testing.T) {
 		if step == 1 {
 			move, wheel: SDL.Event
 			move.motion = {type = .MOUSE_MOTION, x = position.x, y = position.y}
-			wheel.wheel = {type = .MOUSE_WHEEL, x = -2, y = -2, mouse_x = position.x, mouse_y = position.y}
+			wheel.wheel = {type = .MOUSE_WHEEL, x = 2, y = -2, mouse_x = position.x, mouse_y = position.y}
 			feed_event(&move, &ui)
 			feed_event(&wheel, &ui)
 		}
@@ -1968,7 +2003,7 @@ tab_strip_scrolls_when_narrow_and_reveals_keyboard_selection :: proc(t: ^testing
 		if step == 1 {
 			move, wheel: SDL.Event
 			move.motion = {type = .MOUSE_MOTION, x = 20, y = 20}
-			wheel.wheel = {type = .MOUSE_WHEEL, x = -2, mouse_x = 20, mouse_y = 20}
+			wheel.wheel = {type = .MOUSE_WHEEL, x = 2, mouse_x = 20, mouse_y = 20}
 			feed_event(&move, &ui)
 			feed_event(&wheel, &ui)
 		} else if step == 2 || step == 3 {
