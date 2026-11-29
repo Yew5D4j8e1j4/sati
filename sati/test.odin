@@ -221,10 +221,124 @@ input_queue_keeps_fifo_prefix_at_capacity_and_accepts_next_frame :: proc(t: ^tes
 	if !testing.expect(t, frame_end(&ui)) {return}
 
 	quit: SDL.Event
-	quit.type = .QUIT
-	feed_event(&quit, &ui)
-	testing.expect(t, !frame_begin(&ui))
-	testing.expect(t, !get_state(&ui).in_frame && input.event_count == 0)
+	for kind in ([2]SDL.EventType{.QUIT, .WINDOW_CLOSE_REQUESTED}) {
+		for _ in 0 ..< INPUT_EVENT_COUNT_MAX {feed_event(&move, &ui)}
+		quit.type = kind
+		feed_event(&quit, &ui)
+		testing.expect(t, !frame_begin(&ui))
+		testing.expect(t, !get_state(&ui).in_frame && input.event_count == 0 && !input.quit_requested)
+	}
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	testing.expect(t, frame_end(&ui))
+}
+
+@(test)
+input_overflow_releases_or_cancels_captures_without_false_clicks :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	Scenario :: enum { Release, Evicted_Travel, Dropped_Travel, Focus_Loss, No_Motion }
+	for scenario in Scenario {
+		ui: Context
+		if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+		defer deinit(&ui)
+		state := get_state(&ui)
+		target := id("overflow.release")
+		style := Button_Config{width = 60, height = 40, activate_on = .Release}
+		mouse, key, move: SDL.Event
+		mouse.button = {type = .MOUSE_BUTTON_DOWN, button = SDL.BUTTON_LEFT, x = 20, y = 20, clicks = 1}
+		key.key = {type = .KEY_DOWN, scancode = .SPACE}
+		move.motion = {type = .MOUSE_MOTION, x = 20, y = 20}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{button(style, target, &ui)}
+		if !testing.expect(t, frame_end(&ui)) {return}
+
+		feed_event(&mouse, &ui)
+		feed_event(&key, &ui)
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{button(style, target, &ui)}
+		testing.expect(t, pointer_captured(target, &ui))
+		testing.expect(t, keyboard_activation_held(&state.interaction.focus, {target.id}))
+		if !testing.expect(t, frame_end(&ui)) {return}
+
+		for i in 0 ..< INPUT_EVENT_COUNT_MAX {
+			if scenario == .No_Motion {
+				key.key = {type = .KEY_DOWN, scancode = .RIGHT}
+				feed_event(&key, &ui)
+			} else {
+				if scenario == .Evicted_Travel && i == INPUT_EVENT_COUNT_MAX - 1 {move.motion.x = 200}
+				feed_event(&move, &ui)
+			}
+		}
+		if scenario == .Dropped_Travel {
+			move.motion.x = 200
+			feed_event(&move, &ui)
+		}
+		if scenario == .Focus_Loss {
+			lost: SDL.Event
+			lost.type = .WINDOW_FOCUS_LOST
+			feed_event(&lost, &ui)
+		} else {
+			mouse.type = .MOUSE_BUTTON_UP
+			key.key = {type = .KEY_UP, scancode = .SPACE}
+			feed_event(&mouse, &ui)
+			feed_event(&key, &ui)
+		}
+		if scenario == .No_Motion {
+			mouse.type = .MOUSE_BUTTON_DOWN
+			feed_event(&mouse, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{button(style, target, &ui)}
+		testing.expect(t, state.interaction.pointer_gesture.owner.id == 0)
+		testing.expect(t, !state.interaction.input.pointer.down)
+		testing.expect(t, !keyboard_activation_held(&state.interaction.focus, {target.id}))
+		expect_click := scenario == .Release
+		expect_key_release := scenario != .Focus_Loss && scenario != .No_Motion
+		testing.expect(t, pointer_clicked(target, ui = &ui) == expect_click)
+		testing.expect_value(t, state.interaction.focus.activation_count, u32(expect_click) + u32(expect_key_release))
+		if !testing.expect(t, frame_end(&ui)) {return}
+
+		mouse.type = .MOUSE_BUTTON_DOWN
+		feed_event(&mouse, &ui)
+		mouse.type = .MOUSE_BUTTON_UP
+		feed_event(&mouse, &ui)
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{button(style, target, &ui)}
+		testing.expect(t, pointer_clicked(target, ui = &ui) && activated(target, &ui))
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+input_overflow_delivers_touch_cancel :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {100, 100}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	target := id("overflow.touch")
+	style := Button_Config{width = 60, height = 40, activate_on = .Release}
+	finger: SDL.Event
+	finger.tfinger = {type = .FINGER_DOWN, touchID = 1, fingerID = 1, x = 0.2, y = 0.2}
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	{button(style, target, &ui)}
+	if !testing.expect(t, frame_end(&ui)) {return}
+	feed_event(&finger, &ui)
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	{button(style, target, &ui)}
+	testing.expect(t, pointer_captured(target, &ui))
+	if !testing.expect(t, frame_end(&ui)) {return}
+
+	finger.type = .FINGER_MOTION
+	for _ in 0 ..< INPUT_EVENT_COUNT_MAX {feed_event(&finger, &ui)}
+	finger.type = .FINGER_CANCELED
+	feed_event(&finger, &ui)
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	{button(style, target, &ui)}
+	testing.expect(t, !state.interaction.input.touch_active)
+	testing.expect(t, state.interaction.pointer_gesture.owner.id == 0 && !activated(target, &ui))
+	testing.expect(t, frame_end(&ui))
 }
 
 @(test)

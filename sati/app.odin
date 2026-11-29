@@ -497,15 +497,15 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 			CLAY.ResetMeasureTextCache()
 		}
 	}
-	running := true
 	ui_resolve_pointer_targets(state)
 	touch_route_scroll(state)
 	previous_focus := state.interaction.focus.id
-	input_route(&state.interaction, &running)
+	input_route(&state.interaction)
 	if state.interaction.focus.id != previous_focus {focus_reveal(state)}
 	state.interaction.scope_current = {}
 	state.interaction.scope_active = {}
-	if !running {
+	if state.interaction.input.quit_requested {
+		state.interaction.input.quit_requested = false
 		state.interaction.input.event_count = 0
 		return false
 	}

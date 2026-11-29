@@ -10,7 +10,10 @@ catch. A checked boundary is not proof of every branch in its subsystem.
 | State, scratch, or Clay allocation fails | Return `Out_Of_Memory`, release prior allocations, allow retry | Publish a partial context or replace the active Clay context | `init_allocation_failures_release_partial_context_and_allow_retry` |
 | First frame; 99/100/101/250 ms; repeated or backward tick | Layout delta is 0 on first/non-forward samples and capped at 100 ms; animation advances by full elapsed seconds | Clock underflow, animation cap, or ms treated as seconds | `frame_clock_caps_layout_delta_but_animation_keeps_elapsed_time` |
 | Clay transition steps across 160 ms, 15 ms, 0 ms and 250 ms | Advance by 0.100, 0.015, 0 and 0.100 seconds | Feed Clay milliseconds or advance on a repeated tick | `clay_transition_receives_capped_seconds_from_frame_end` |
-| 63/64/65 queued events, then another frame | Preserve the first 64 in FIFO order; drain and accept new events | Overwrite retained events or replay them next frame | `input_queue_keeps_fifo_prefix_at_capacity_and_accepts_next_frame` |
+| 63/64/65 motion events, then another frame | Preserve the first 64 in FIFO order; drain and accept new events | Overwrite retained samples or replay them next frame | `input_queue_keeps_fifo_prefix_at_capacity_and_accepts_next_frame` |
+| Quit or window close after 64 queued events | End the frame loop without consuming a queue slot | Drop the close request | `input_queue_keeps_fifo_prefix_at_capacity_and_accepts_next_frame` |
+| Mouse/key release, focus loss, or touch cancel after a motion burst | Replace an older motion sample; route the terminal event in order | Leave a held control stuck or synthesize a click from lost pointer travel | `input_overflow_releases_or_cancels_captures_without_false_clicks`, `input_overflow_delivers_touch_cancel` |
+| Release cannot fit and no motion can be evicted | Discard the ambiguous batch and cancel keyboard, pointer, and touch capture | Replay an unmatched press or activate on the canceled release | `input_overflow_releases_or_cancels_captures_without_false_clicks` |
 | Hit-target capacity exceeded; grow fails; retry succeeds | Keep completed targets on failure; include the extra target after growth | Lose or replace the old hit scene on allocation failure | `hit_target_overflow_and_failed_growth_preserve_completed_targets` |
 | Nested scroller, clipped controls, or disabled item | Inner viewport gets wheel input; focus scrolls into view and skips disabled items | Ancestor also scrolls or disabled item activates | `nested_scrollpanes_route_wheel_to_the_inner_viewport`, `tab_navigation_scrolls_clipped_controls_into_view`, `selection_widgets_skip_disabled_items` |
 | Tree or sorted table workspace allocation fails | Reject the frame, preserve selection and sort state, allow a retry with workspace | Index an empty slice or accidentally enable disabled rows | `tree_workspace_failure_rejects_frame_without_losing_selection`, `table_workspace_failure_preserves_sort_selection_and_disabled_rows` |
@@ -77,5 +80,4 @@ different assertion message/source file fails the scenario.
 **Open paths:** SDL/TTF/GPU failures beyond the cases above; cancellation during
 decode/shutdown races; other GPU/window backends.
 Sati calls Clay scroll update with drag disabled, so Clay does not consume its
-delta there. Input saturation currently drops all queued event types, including
-late quit/release.
+delta there.

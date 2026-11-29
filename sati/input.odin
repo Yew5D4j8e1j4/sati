@@ -18,7 +18,6 @@ Input_Event_Kind :: enum u8 {
 	Key_Up,
 
 	Window_Focus,
-	Quit,
 }
 
 @(private)
@@ -188,6 +187,9 @@ touch_route_scroll :: proc(state: ^State) {
 Input :: struct {
 	events:      [INPUT_EVENT_COUNT_MAX]Input_Event,
 	event_count: u32,
+	quit_requested: bool,
+	motion_lost: bool,
+	cancel_pending: bool,
 	pointer:     Pointer_State,
 	touch_active: bool,
 	touch_device: SDL.TouchID,
@@ -243,7 +245,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 	}
 	#partial switch event.type {
 	case .QUIT, .WINDOW_CLOSE_REQUESTED:
-		input_push(&state.interaction, {kind = .Quit})
+		state.interaction.input.quit_requested = true
 
 	case .KEY_DOWN:
 		if event.key.scancode != .TAB && activation_key(event.key.scancode) == .None &&
@@ -305,11 +307,23 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 }
 
 @(private)
-input_route :: proc(ui: ^Interaction, running: ^bool) {
+input_route :: proc(ui: ^Interaction) {
 
 	ui.pointer_gesture.pressed_count = 0
 	ui.pointer_gesture.clicked_count = 0
 	ui.focus.activation_count = 0
+	if ui.input.cancel_pending {
+		ui.focus.release_owners = {}
+		ui.pointer_gesture = {}
+		ui.input.pointer.down = false
+		ui.input.touch_active = false
+		ui.input.touch_scroll = {}
+		ui.input.touch_scrolling = false
+		ui.input.cancel_pending = false
+	}
+	// A dropped position may have moved a gesture beyond click slop.
+	defer ui.input.motion_lost = false
+	if ui.input.motion_lost {ui.pointer_gesture.cancelled = true}
 	if keyboard_activation_held(&ui.focus, ui.focus.id) && focus_index_of(ui, ui.focus.id) < 0 {
 		ui.focus.release_owners = {}
 	}
@@ -332,6 +346,7 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 
 		case .Pointer_Down:
 			input_route_pointer_down(ui, event)
+			if ui.input.motion_lost {ui.pointer_gesture.cancelled = true}
 
 		case .Pointer_Up:
 			input_route_drag(ui, event)
@@ -354,8 +369,6 @@ input_route :: proc(ui: ^Interaction, running: ^bool) {
 				ui.pointer_gesture.last_clicked = {}
 			}
 
-		case .Quit:
-			running^ = false
 		}
 	}
 }
@@ -518,12 +531,49 @@ activation_key :: proc(scancode: SDL.Scancode) -> Activation_Key {
 
 @(private)
 input_push :: proc(ui: ^Interaction, event: Input_Event) {
-	if int(ui.input.event_count) == INPUT_EVENT_COUNT_MAX {
+	input := &ui.input
+	if input.cancel_pending {return}
+	if int(input.event_count) == INPUT_EVENT_COUNT_MAX {
 		input_overflow_warn(ui)
-		return
+		if !input_make_room(input, event) {return}
 	}
-	ui.input.events[ui.input.event_count] = event
-	ui.input.event_count += 1
+	input.events[input.event_count] = event
+	input.event_count += 1
+}
+
+@(private)
+input_same_motion :: proc(a, b: Input_Event) -> bool {
+	return a.kind == .Pointer_Move && b.kind == .Pointer_Move &&
+		a.touch == b.touch && a.position == b.position
+}
+
+@(private)
+input_make_room :: proc(input: ^Input, event: Input_Event) -> bool {
+	events := input.events[:input.event_count]
+	last := len(events) - 1
+	if event.kind == .Pointer_Move {
+		input.motion_lost = input.motion_lost || !input_same_motion(events[last], event)
+		return false
+	}
+	terminal := event.kind == .Pointer_Up || event.kind == .Pointer_Cancel || event.kind == .Key_Up ||
+		(event.kind == .Window_Focus && !event.focused)
+	if !terminal {return false}
+
+	for i := last; i >= 0; i -= 1 {
+		if events[i].kind != .Pointer_Move {continue}
+		duplicate := (i > 0 && input_same_motion(events[i - 1], events[i])) ||
+			(i < last && input_same_motion(events[i], events[i + 1]))
+		input.motion_lost = input.motion_lost || !duplicate
+		copy(events[i:], events[i + 1:])
+		input.event_count -= 1
+		return true
+	}
+
+	// A saturated queue with no motion cannot preserve this sequence safely.
+	// Drop the batch and cancel captures before processing any more input.
+	input.event_count = 0
+	input.cancel_pending = true
+	return false
 }
 
 @(private)
@@ -534,7 +584,7 @@ input_overflow_warn :: proc(ui: ^Interaction) {
 	ui.warnings += {.Input_Overflow}
 	log_warning(
 		"input: event queue full",
-		fmt.tprintf("more than %v events arrived in one frame; the rest were dropped",
+		fmt.tprintf("more than %v queued events arrived in one frame",
 			INPUT_EVENT_COUNT_MAX),
 		"raise INPUT_EVENT_COUNT_MAX if a frame legitimately carries more input",
 	)
