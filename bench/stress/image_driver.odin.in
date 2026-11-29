@@ -1,0 +1,169 @@
+package main
+
+import s "../sati"
+import "core:fmt"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+import SDL "vendor:sdl3"
+
+Bench :: struct {
+	ui: s.Context,
+	handles: [144]s.Image_Handle,
+	draw_offset, draws: int,
+	fixtures: string,
+	photos: bool,
+	attempts, refused, failed, canceled: int,
+	submission, frame_id: int,
+	last_submit_ns: u64,
+}
+
+load :: proc(b: ^Bench, index: int) -> s.Image_Handle {
+	path := fmt.caprintf("%s/%s-%03d.png", b.fixtures, b.photos ? "photo" : "icon", index)
+	defer delete(path)
+	b.attempts += 1
+	handle := s.load_image(path, mipmaps = b.photos, ui = &b.ui)
+	if handle == s.INVALID_IMAGE_HANDLE {b.refused += 1}
+	return handle
+}
+
+frame :: proc(b: ^Bench, phase: string, change_ns: u64 = 0) -> int {
+	SDL.PumpEvents()
+	s.stress_image_frame_begin()
+	t0 := SDL.GetTicksNS()
+	assert(s.frame_begin(&b.ui))
+	t1 := SDL.GetTicksNS()
+	ready := 0
+	{
+		s.box({width = 800, height = 640, layout_direction = .TopToBottom}, "image-bench", &b.ui)
+		cols := b.photos ? 2 : 16
+		dim: f32 = b.photos ? 256 : 32
+		for row in 0 ..< (b.draws + cols - 1) / cols {
+			s.box({width = dim * f32(cols), height = dim}, ui = &b.ui)
+			for col in 0 ..< min(cols, b.draws - row * cols) {
+				i := (row * cols + col + b.draw_offset) % b.draws
+				handle := b.handles[i]
+				visible := s.image_status(handle, &b.ui) == .Ready
+				if visible {ready += 1}
+				s.box({width = dim, height = dim, image = visible ? handle : 0}, ui = &b.ui)
+			}
+		}
+	}
+	t2 := SDL.GetTicksNS()
+	assert(s.frame_end(&b.ui))
+	t3 := SDL.GetTicksNS()
+	instances, submissions, batches, collect, overflow := s.stress_render_facts(&b.ui)
+	assert(!overflow)
+	submitted := submissions > b.submission
+	textures := s.stress_image_frame_end(submitted, t3)
+	gap: u64
+	if submitted {
+		assert(instances == ready, "rendered image count differs from ready grid count")
+		if b.last_submit_ns != 0 {gap = t3 - b.last_submit_ns}
+		b.last_submit_ns = t3
+		b.submission = submissions
+	}
+	fmt.printfln("frame %d %s %d %d %d %d %d %d %d %d %d %d %d %d", b.frame_id, phase,
+		t1-t0, t2-t1, t3-t2, change_ns, collect, gap, ready, submitted ? instances : 0,
+		submitted ? batches : 0, textures, submitted ? 1 : 0, t3-t0)
+	b.frame_id += 1
+	return submitted ? ready : -1
+}
+
+settle :: proc(b: ^Bench, goal: int) {
+	for _ in 0 ..< 1500 {
+		if frame(b, "load") == goal {return}
+		for handle in b.handles[:b.draws] {
+			assert(s.image_status(handle, &b.ui) != .Failed, "fixture failed to load")
+		}
+		SDL.Delay(1)
+	}
+	panic("image grid failed to settle")
+}
+
+main :: proc() {
+	assert(len(os.args) == 4, "usage: image-stress CASE FRAMES FIXTURES")
+	mode := os.args[1]
+	frames, ok := strconv.parse_int(os.args[2])
+	assert(ok && frames > 0)
+	b := Bench{fixtures = os.args[3], photos = mode == "photos"}
+	assert(s.init({width = 800, height = 640, gpu = .Integrated}, &b.ui) == .None)
+	defer s.deinit(&b.ui)
+	atlas := strings.has_suffix(mode, "-atlas")
+	s.stress_image_setup(atlas, !b.photos, &b.ui)
+	fmt.printfln("video %s", s.stress_video_driver())
+	b.draws = b.photos ? 4 : mode == "limits" ? 144 : strings.has_prefix(mode, "churn") ? 96 : 128
+
+	for i in 0 ..< b.draws {b.handles[i] = load(&b, i)}
+	if mode == "limits" {
+		assert(b.refused == 16)
+		for i in 0 ..< 32 {assert(load(&b, i) == b.handles[i], "dedup failed at capacity")}
+		for i in 0 ..< 64 {
+			slot := i % 8
+			old := b.handles[slot]
+			s.destroy_image(old, &b.ui)
+			assert(s.image_status(old, &b.ui) == .Invalid)
+			b.canceled += 1
+			b.handles[slot] = load(&b, 128 + i % 16)
+			assert(b.handles[slot] != 0 && b.handles[slot] != old)
+			if i % 8 == 0 {_ = frame(&b, "cancel")}
+		}
+	}
+	settle(&b, mode == "limits" ? 128 : b.draws)
+
+	switch mode {
+	case "redraw-standalone", "redraw-atlas":
+		for _ in 0 ..< 30 {_ = frame(&b, "warm")}
+		for _ in 0 ..< frames {_ = frame(&b, "redraw")}
+		fmt.printfln("checksum %d", s.stress_image_checksum(&b.ui))
+	case "churn-standalone", "churn-atlas":
+		for j in 0 ..< frames {
+			start := SDL.GetTicksNS()
+			if j % 12 == 0 {
+				first := (j / 12 * 8) % b.draws
+				for k in 0 ..< 8 {
+					slot := first + k
+					old := b.handles[slot]
+					s.destroy_image(old, &b.ui)
+					// Swap between two disjoint banks. All current paths stay unique.
+					bank := (j / 12 / (b.draws / 8) + 1) % 2
+					b.handles[slot] = load(&b, bank * b.draws + slot)
+					assert(b.handles[slot] != 0 && b.handles[slot] != old)
+				}
+				b.draw_offset = (b.draw_offset + 16) % b.draws
+			}
+			_ = frame(&b, "churn", SDL.GetTicksNS() - start)
+		}
+		settle(&b, b.draws)
+		fmt.printfln("checksum %d", s.stress_image_checksum(&b.ui))
+	case "limits":
+		// A missing file must become Failed, not block later work.
+		s.destroy_image(b.handles[0], &b.ui)
+		b.handles[0] = load(&b, 999)
+		for _ in 0 ..< 100 {
+			_ = frame(&b, "failure")
+			if s.image_status(b.handles[0], &b.ui) == .Failed {b.failed += 1; break}
+			SDL.Delay(1)
+		}
+		assert(b.failed == 1)
+		s.destroy_image(b.handles[0], &b.ui)
+		b.handles[0] = load(&b, 160)
+		assert(b.handles[0] != 0)
+		settle(&b, 128)
+	case "icons", "photos":
+	case: panic("unknown case")
+	}
+	fmt.printfln("outcomes %d %d %d %d", b.attempts, b.refused, b.failed, b.canceled)
+	for handle in b.handles {s.destroy_image(handle, &b.ui)}
+	s.stress_image_report(&b.ui)
+	data, error := os.read_entire_file("/proc/self/status", context.allocator)
+	if error == nil {
+		defer delete(data)
+		lines := strings.split_lines(string(data))
+		defer delete(lines)
+		for line in lines {
+			if strings.has_prefix(line, "VmHWM:") {fmt.printfln("memory %s", strings.trim_space(line[6:])); break}
+		}
+	}
+	fmt.println("complete")
+}

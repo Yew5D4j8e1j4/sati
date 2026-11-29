@@ -1,0 +1,153 @@
+package sati
+
+import "core:fmt"
+import SDL "vendor:sdl3"
+
+// Private benchmark copy only. A deliberately narrow prototype: 32px opaque
+// icons, nearest sampling, no mipmaps, one cell per existing Sati image slot.
+STRESS_ICON_SIZE :: 32
+STRESS_ATLAS_COLS :: 16
+STRESS_ATLAS_ROWS :: (IMAGE_CAPACITY + STRESS_ATLAS_COLS - 1) / STRESS_ATLAS_COLS
+stress_atlas_mode: bool
+stress_atlas: ^SDL.GPUTexture
+stress_atlas_used: [IMAGE_CAPACITY]bool
+stress_atlas_reuses, stress_cancel_queued, stress_cancel_ready, stress_cancel_stale: int
+stress_peak_texture_bytes, stress_texture_bytes: u64
+stress_slot_bytes: [IMAGE_CAPACITY]u64
+
+Stress_Image_Load :: struct {
+	handle: Image_Handle,
+	queued, started, decoded, taken, uploaded, drawn, bytes, placement_ns: u64,
+}
+
+stress_loads: [dynamic]Stress_Image_Load
+stress_load_indices: [IMAGE_CAPACITY]int // one-based, newest job for this slot
+stress_drawn: [IMAGE_CAPACITY]Image_Handle
+
+stress_load :: proc(handle: Image_Handle) -> ^Stress_Image_Load {
+	i := image_handle_index(handle)
+	if i < 0 {return nil}
+	j := stress_load_indices[i]
+	if j == 0 || stress_loads[j-1].handle != handle {return nil}
+	return &stress_loads[j-1]
+}
+
+stress_queued :: proc(handle: Image_Handle) {
+	append(&stress_loads, Stress_Image_Load{handle = handle, queued = SDL.GetTicksNS()})
+	stress_load_indices[image_handle_index(handle)] = len(stress_loads)
+}
+
+stress_taken :: proc(result: Image_Decode_Result) {
+	if load := stress_load(result.handle); load != nil {
+		load.started, load.decoded, load.taken = result.stress_started, result.stress_decoded, SDL.GetTicksNS()
+	}
+}
+
+stress_uploaded :: proc(handle: Image_Handle, w, h, levels: u32) {
+	bytes := u64(w) * u64(h) * 4
+	if load := stress_load(handle); load != nil {
+		load.uploaded, load.bytes = SDL.GetTicksNS(), bytes
+	}
+	if !stress_atlas_mode {
+		i := image_handle_index(handle)
+		stress_texture_bytes -= stress_slot_bytes[i]
+		stress_slot_bytes[i] = 0
+		w, h := w, h
+		for _ in 0 ..< levels {
+			stress_slot_bytes[i] += u64(w) * u64(h) * 4
+			w, h = max(w / 2, 1), max(h / 2, 1)
+		}
+		stress_texture_bytes += stress_slot_bytes[i]
+		stress_peak_texture_bytes = max(stress_peak_texture_bytes, stress_texture_bytes)
+	}
+}
+
+stress_image_setup :: proc(atlas, nearest: bool, ui: ^Context) {
+	stress_atlas_mode = atlas
+	if nearest {
+		gpu := &get_state(ui).renderer.gpu
+		SDL.ReleaseGPUSampler(gpu.device, gpu.image_sampler)
+		gpu.image_sampler = SDL.CreateGPUSampler(gpu.device, {
+			min_filter = .NEAREST, mag_filter = .NEAREST,
+			address_mode_u = .CLAMP_TO_EDGE, address_mode_v = .CLAMP_TO_EDGE,
+		})
+		assert(gpu.image_sampler != nil)
+	}
+}
+
+stress_atlas_store :: proc(renderer: ^Renderer, handle: Image_Handle, image: Image_Pixels, mipmaps: bool) -> bool {
+	t0 := SDL.GetTicksNS()
+	assert(image.width == STRESS_ICON_SIZE && image.height == STRESS_ICON_SIZE && !mipmaps)
+	if stress_atlas == nil {
+		stress_atlas = SDL.CreateGPUTexture(renderer.gpu.device, {
+			type = .D2, format = IMAGE_TEXTURE_FORMAT, usage = {.SAMPLER},
+			width = STRESS_ATLAS_COLS * STRESS_ICON_SIZE, height = STRESS_ATLAS_ROWS * STRESS_ICON_SIZE,
+			layer_count_or_depth = 1, num_levels = 1, sample_count = ._1,
+		})
+		if stress_atlas == nil {return false}
+		stress_texture_bytes = STRESS_ATLAS_COLS * STRESS_ATLAS_ROWS * STRESS_ICON_SIZE * STRESS_ICON_SIZE * 4
+		stress_peak_texture_bytes = stress_texture_bytes
+	}
+	i := image_handle_index(handle)
+	x, y := u32(i % STRESS_ATLAS_COLS * STRESS_ICON_SIZE), u32(i / STRESS_ATLAS_COLS * STRESS_ICON_SIZE)
+	if load := stress_load(handle); load != nil {load.placement_ns = SDL.GetTicksNS() - t0}
+	if !gpu_upload_image(renderer, image, stress_atlas, 1, x, y) {return false}
+	if stress_atlas_used[i] {stress_atlas_reuses += 1}
+	stress_atlas_used[i] = true
+	renderer.image_pool[i] = {handle, stress_atlas}
+	stress_uploaded(handle, STRESS_ICON_SIZE, STRESS_ICON_SIZE, 1)
+	return true
+}
+
+stress_image_frame_begin :: proc() {stress_drawn = {}}
+
+// Untimed readback after the final redraw to verify that the atlas renders the
+// same pixels, not just the same number of draw instances.
+stress_image_checksum :: proc(ui: ^Context) -> u64 {
+	gpu := &get_state(ui).renderer.gpu
+	w, h := gpu.offscreen_width_px, gpu.offscreen_height_px
+	assert(w > 0 && h > 0 && gpu.offscreen_texture != nil)
+	bytes := w * h * 4
+	buffer := SDL.CreateGPUTransferBuffer(gpu.device, {usage = .DOWNLOAD, size = bytes})
+	assert(buffer != nil)
+	defer SDL.ReleaseGPUTransferBuffer(gpu.device, buffer)
+	command := SDL.AcquireGPUCommandBuffer(gpu.device)
+	assert(command != nil)
+	pass := SDL.BeginGPUCopyPass(command)
+	SDL.DownloadFromGPUTexture(pass, {texture = gpu.offscreen_texture, w = w, h = h, d = 1},
+		{transfer_buffer = buffer, pixels_per_row = w, rows_per_layer = h})
+	SDL.EndGPUCopyPass(pass)
+	fence := SDL.SubmitGPUCommandBufferAndAcquireFence(command)
+	assert(fence != nil)
+	defer SDL.ReleaseGPUFence(gpu.device, fence)
+	assert(SDL.WaitForGPUFences(gpu.device, true, &fence, 1))
+	pixels := cast([^]u8)SDL.MapGPUTransferBuffer(gpu.device, buffer, false)
+	assert(pixels != nil)
+	defer SDL.UnmapGPUTransferBuffer(gpu.device, buffer)
+	hash: u64 = 14695981039346656037
+	for b in pixels[:bytes] {hash = (hash ~ u64(b)) * 1099511628211}
+	return hash
+}
+
+stress_image_frame_end :: proc(submitted: bool, now: u64) -> int {
+	textures := 0
+	if submitted {
+		for handle in stress_drawn {
+			if handle == INVALID_IMAGE_HANDLE {continue}
+			textures += 1
+			if load := stress_load(handle); load != nil && load.drawn == 0 {load.drawn = now}
+		}
+	}
+	return stress_atlas_mode ? min(1, textures) : textures
+}
+
+stress_image_report :: proc(ui: ^Context) {
+	for load in stress_loads {
+		fmt.printfln("load %d %d %d %d %d %d %d %d %d", load.handle, load.queued, load.started,
+			load.decoded, load.taken, load.uploaded, load.drawn, load.bytes, load.placement_ns)
+	}
+	fmt.printfln("resources %d %d %d %d %d", stress_peak_texture_bytes, stress_atlas_reuses,
+		stress_cancel_queued, stress_cancel_ready, stress_cancel_stale)
+	delete(stress_loads)
+	if stress_atlas != nil {SDL.ReleaseGPUTexture(get_state(ui).renderer.gpu.device, stress_atlas)}
+}

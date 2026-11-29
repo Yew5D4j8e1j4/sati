@@ -1,0 +1,17 @@
+{
+  "odin": "odin version dev-2026-11:e28f5d1ff",
+  "revision": "9296a9fb8da6e8d0ffa2261af87acead8de74a70",
+  "repeat": 5,
+  "frames": 720,
+  "cases": [
+    "icons",
+    "photos",
+    "redraw-standalone",
+    "redraw-atlas",
+    "churn-standalone",
+    "churn-atlas",
+    "limits"
+  ],
+  "video_driver": "wayland",
+  "kernel": "7.3.4-arch1-1"
+}
