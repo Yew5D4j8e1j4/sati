@@ -38,7 +38,7 @@ def instrument(base):
         ("if error := init_layout(state, options);", "scratch"),
         ("if !options.headless {\n\t\tif !gpu_init", "clay"),
         ("state.show_on_first_frame = false", "show"),
-        ("commands := CLAY.EndLayout(state.delta_seconds)", "end_layout_start"),
+        ("commands := CLAY.EndLayout(state.dt_ms / 1000)", "end_layout_start"),
         ("state.in_frame = false\n\tui_hits_resolve", "end_layout_end"),
     ):
         if label:

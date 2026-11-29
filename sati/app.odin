@@ -9,7 +9,7 @@ import "core:os"
 import SDL "vendor:sdl3"
 
 @(private)
-FRAME_DELTA_MAX_SECONDS :: 0.1
+FRAME_DELTA_MAX_MS :: 100
 
 Context :: struct {
 	internal: rawptr,
@@ -37,7 +37,7 @@ State :: struct {
 	theme_name:          Theme_Name,
 	theme_mode:          Theme_Mode,
 	widgets:             Widget_Settings,
-	delta_seconds:       f32,
+	dt_ms:              f32,
 	last_frame_ticks_ns: u64,
 	interaction:         Interaction,
 	anims:               Anim_Table,
@@ -509,17 +509,17 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 		images_sync(&state.images, &state.renderer)
 	}
 	frame_ticks_ns := SDL.GetTicksNS()
-	elapsed_seconds := f64(0)
+	elapsed_ms := f64(0)
 	if state.last_frame_ticks_ns != 0 && frame_ticks_ns >= state.last_frame_ticks_ns {
-		elapsed_seconds = f64(frame_ticks_ns - state.last_frame_ticks_ns) / 1e9
+		elapsed_ms = f64(frame_ticks_ns - state.last_frame_ticks_ns) / 1e6
 	}
-	delta_seconds := f32(min(elapsed_seconds, FRAME_DELTA_MAX_SECONDS))
+	state.dt_ms = f32(min(elapsed_ms, FRAME_DELTA_MAX_MS))
 	state.last_frame_ticks_ns = frame_ticks_ns
 	CLAY.SetPointerState(
 		state.interaction.input.pointer.position,
 		state.interaction.input.pointer.down,
 	)
-	CLAY.UpdateScrollContainers(false, state.interaction.input.pointer.wheel, delta_seconds)
+	CLAY.UpdateScrollContainers(false, state.interaction.input.pointer.wheel, state.dt_ms / 1000)
 	state.interaction.input.pointer.wheel = {}
 	state.interaction.focus.hovered = {
 		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
@@ -531,8 +531,7 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 	state.overlay_paints = nil
 	state.overlay_paint_count = 0
 	state.layout.layout_failed = false
-	state.delta_seconds = delta_seconds
-	anim_begin_frame(&state.anims, elapsed_seconds)
+	anim_begin_frame(&state.anims, elapsed_ms / 1000)
 	state.in_frame = true
 	if state.fonts.measure_cache_dirty {
 		CLAY.ResetMeasureTextCache()
@@ -554,7 +553,7 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	commands := CLAY.EndLayout(state.delta_seconds)
+	commands := CLAY.EndLayout(state.dt_ms / 1000)
 	state.in_frame = false
 	ui_hits_resolve(state)
 	if state.layout.layout_failed {
