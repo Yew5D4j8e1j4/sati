@@ -684,6 +684,24 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 	return {}
 }
 
+Control_Config :: struct {
+	activate_on:       Activation_Trigger,
+	click_count:       u8, // Mouse clicks per activation; 0 defaults to 1. Keyboard is unchanged.
+	disabled:          bool,
+	pointer_only:      bool, // Composite widgets use one keyboard stop for their children.
+	cursor:            Maybe(Cursor_Style), // Omitted uses the pointer cursor.
+	touch_drag:        bool, // Capture touch drags instead of panning a surrounding scrollpane.
+	gamepad_arrows:    bool, // Send D-pad arrows to this control instead of moving focus.
+}
+
+@(private)
+control_register :: proc(state: ^State, element: CLAY.ElementId, config: Control_Config) {
+	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index,
+		Activation_Policy{trigger = config.activate_on, click_count = config.click_count},
+		pointer_only = config.pointer_only, disabled = config.disabled,
+		cursor = config.cursor.? or_else .Pointer, touch_drag = config.touch_drag, gamepad_arrows = config.gamepad_arrows)
+}
+
 @(private)
 focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 	activation: Maybe(Activation_Policy) = nil, pointer_only := false, disabled := false, cursor: Cursor_Style = .Default,

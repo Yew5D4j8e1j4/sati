@@ -1,7 +1,6 @@
 package sati
 
 import CLAY "../clay"
-import "core:fmt"
 import "core:math"
 import "core:mem"
 import "core:slice"
@@ -13,7 +12,12 @@ Widget_Settings :: struct {
 	control_height, button_width, row_height, tab_width, content_width: f32,
 	corner_radius, border_width, focus_width, icon_size: f32,
 	scrollbar_width, thumb_size, slider_length, viewport_height: f32,
-	splitter_width: f32,
+	slider_padding: u16,
+	slider_track_width, slider_step_fraction: f32,
+	slider_page_steps: u16,
+	scrollbar_step: f32,
+	splitter_width, splitter_step, splitter_page_step: f32,
+	tab_indicator_height, tab_page_button_size: f32,
 	font_size: u16,
 	motion: Motion,
 }
@@ -24,12 +28,19 @@ WIDGETS_DEFAULT :: Widget_Settings{
 	border_width = 1, focus_width = 2, icon_size = 18,
 	scrollbar_width = 14, thumb_size = 16, slider_length = 200,
 	viewport_height = 240, font_size = 18, motion = SNAPPY,
-	splitter_width = 8,
+	slider_padding = 4, slider_track_width = 6, slider_step_fraction = 0.01, slider_page_steps = 10,
+	scrollbar_step = 32, splitter_width = 8, splitter_step = 0.01, splitter_page_step = 0.1,
+	tab_indicator_height = 3, tab_page_button_size = 28,
 }
 
 // Mutable defaults for this context. The pointer is valid until deinit.
 widgets_get :: proc(ui: ^Context = nil) -> ^Widget_Settings {
 	return &get_state(ui).widgets
+}
+
+@(private)
+widget_box_close :: proc(ui: ^Context) {
+	if ui != nil {box_close(ui)}
 }
 
 @(private)
@@ -40,22 +51,20 @@ widget_text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil)
 }
 
 // Unset size, alignment, radius, motion, and colors use the button defaults.
-Button_Config :: struct {
-	using box:          Box_Config,
+Control_Colors :: struct {
 	color_hovered:     Color,
 	color_pressed:     Color,
 	color_focused:     Color, // Optional focus fill override; nil leaves the fill alone.
 	color_focus_border: Color, // Nil uses the theme. Transparent disables the ring.
 	motion:            Maybe(Motion),
-	activate_on:       Activation_Trigger,
-	click_count:       u8, // Mouse clicks per activation; 0 defaults to 1. Keyboard is unchanged.
-	disabled:          bool,
+}
+
+Button_Config :: struct {
+	using box:          Box_Config,
 	icon:              Image_Handle, // Foreground icon, separate from the box's background image.
 	icon_size:         Maybe(f32), // Omitted uses the context icon size.
-	pointer_only:      bool, // Composite widgets use one keyboard stop for their children.
-	cursor:            Maybe(Cursor_Style), // Omitted uses the pointer cursor.
-	touch_drag:        bool, // Capture touch drags instead of panning a surrounding scrollpane.
-	gamepad_arrows:    bool, // Send D-pad arrows to this control instead of moving focus.
+	using control: Control_Config,
+	using colors: Control_Colors,
 }
 
 button :: proc {
@@ -75,7 +84,7 @@ button_with_label :: proc(
 	defer box_close(ui)
 	button_icon(config, ui)
 	if len(label) > 0 {widget_text(label, label_style, ui)}
-	return activated(element, ui)
+	return !config.disabled && activated(element, ui)
 }
 
 @(private, deferred_out = box_close)
@@ -104,58 +113,52 @@ label :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 
 @(private)
 open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.ElementId {
+	settings, theme := widgets_get(ui), theme_get(ui)
+	style := button_box_config(config.box, settings^)
+	if style.color == nil {style.color = theme.color_surface}
+	colors := config.colors
+	if colors.color_hovered == nil {colors.color_hovered = theme.color_hovered}
+	if colors.color_pressed == nil {colors.color_pressed = theme.color_pressed}
+	if colors.motion == nil {colors.motion = settings.motion}
+	return control_box_open(style, config.control, id, ui, colors)
+}
+
+@(private)
+control_box_open :: proc(box: Box_Config, control: Control_Config, id: ID, ui: ^Context,
+	colors: Control_Colors = {}, focus_ring := true,
+) -> CLAY.ElementId {
 	state := get_state(ui)
-	assert(state.in_frame)
+	if !state.in_frame {return {}}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	element := open_element(id)
-
+	style := box
 	theme := theme_get(ui)
-	focused := !config.disabled && keyboard_focused(element, ui)
-	target := config.color != nil ? config.color : Color(theme.color_surface)
-	if focused && config.color_focused != nil {target = config.color_focused}
-	pressed := !config.disabled &&
-		(pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id}))
-	if pressed {
-		target = config.color_pressed != nil ? config.color_pressed : Color(theme.color_pressed)
-	}
-
-	settings := widgets_get(ui)
-	style := button_box_config(config.box, settings^)
-	if config.icon != INVALID_IMAGE_HANDLE && style.child_gap == nil {
-		style.child_gap = settings.spacing
-	}
-	if config.disabled {
-		// The tint covers the background image, icon, and label alike.
+	if control.disabled {
 		tint := theme.color_background
 		tint.a = 160
 		style.overlay_color = tint
 	}
-	if focused {
-		color := config.color_focus_border != nil ? config.color_focus_border : Color(theme.color_focus_border)
+	focused := !control.disabled && keyboard_focused(element, ui)
+	if focused && focus_ring {
+		color := colors.color_focus_border != nil ? colors.color_focus_border : Color(theme.color_focus_border)
 		if solid, ok := color.(Solid_Color); !ok || solid.a > 0 {
-			style.border = button_focus_border(style.border, color, settings.focus_width)
+			style.border = button_focus_border(style.border, color, state.widgets.focus_width)
 		}
 	}
-	motion := config.motion.? or_else settings.motion
-	if motion == INSTANT {
-		style.color = target
-	} else {
-		style.color = animate(target, motion, id = element, ui = ui)
+	target := style.color
+	if focused && colors.color_focused != nil {target = colors.color_focused}
+	pressed := !control.disabled && (pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id}))
+	if pressed && colors.color_pressed != nil {target = colors.color_pressed}
+	if motion, ok := colors.motion.?; ok && motion != INSTANT {
+		target = animate(target, motion, id = element, ui = ui)
 	}
-	// Hover is an immediate override, never an animation target. Leaving it
-	// reveals the underlying fill without animating away from the hover color.
-	if !config.disabled && !pressed && !(focused && config.color_focused != nil) &&
-	   pointer_hovered(element, ui) {
-		style.color = config.color_hovered != nil ? config.color_hovered : Color(theme.color_hovered)
-	}
-
+	if !control.disabled && !pressed && !(focused && colors.color_focused != nil) &&
+	   colors.color_hovered != nil && pointer_hovered(element, ui) {target = colors.color_hovered}
+	style.color = target
 	configure_box(state, style)
-	activation := Activation_Policy{trigger = config.activate_on, click_count = config.click_count}
-	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index,
-		activation, pointer_only = config.pointer_only, disabled = config.disabled,
-		cursor = config.cursor.? or_else .Pointer, touch_drag = config.touch_drag, gamepad_arrows = config.gamepad_arrows)
+	control_register(state, element, control)
 	return element
 }
 
@@ -198,16 +201,13 @@ toggle :: proc(label: string, checked: ^bool, config: Toggle_Config = {}, id: ID
 
 @(private)
 choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, switch_style: bool, id: ID, ui: ^Context) -> bool {
-	assert(checked != nil)
+	if checked == nil {return false}
 	settings := widgets_get(ui)
 	size := settings.icon_size + 6
-	row := Button_Config{
-		width = fit(), height = max(settings.control_height, size), child_gap = settings.spacing, padding = 0,
-		child_alignment = {y = .Center}, disabled = config.disabled,
-		color = Solid_Color{}, color_hovered = Solid_Color{}, color_pressed = Solid_Color{},
-		color_focus_border = Solid_Color{}, motion = INSTANT,
-	}
-	element := open_button(row, id, ui)
+	element := control_box_open({
+		width = fit(), height = max(settings.control_height, size), child_gap = settings.spacing,
+		child_alignment = {y = .Center},
+	}, {disabled = config.disabled}, id, ui, focus_ring = false)
 	defer box_close(ui)
 	changed := !config.disabled && activated(element, ui)
 	if changed {checked^ = !checked^}
@@ -272,9 +272,13 @@ tabs :: proc{tabs_labels, tabs_inline}
 Tabs_Scope :: struct {
 	ui: ^Context,
 	root, back, forward: CLAY.ElementId,
-	config: Tabs_Config,
+	disabled: bool,
+	disabled_items: []bool,
+	motion: Maybe(Motion),
+	color_selected: Color,
 	count, selected: int,
 	width, height, offset, limit: f32,
+	content_width, indicator_x, indicator_height, page_size: f32,
 	gap: u16,
 	overflow: bool,
 }
@@ -296,13 +300,12 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 	ui := scope.ui
 	if ui == nil {return false}
 	assert(index >= 0 && index < scope.count)
-	config := scope.config
 	settings, theme := widgets_get(ui), theme_get(ui)
-	disabled := config.disabled || item_disabled(config.disabled_items, index)
+	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
 	style := Button_Config{
 		width = scope.width, height = scope.height, pointer_only = true, disabled = disabled,
 		color = index == scope.selected ? Color(theme.color_surface) : Color(Solid_Color{}),
-		motion = config.motion,
+		motion = scope.motion,
 	}
 	if index == scope.selected && !disabled && keyboard_focused(scope.root, ui) {
 		style.border = Border{width = settings.focus_width, color = theme.color_focus_border}
@@ -335,14 +338,26 @@ tabs_labels :: proc(labels: []string, selected: ^int, config: Tabs_Config = {},
 tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	config: Tabs_Config, id: ID, ui: ^Context,
 ) -> bool {
-	assert(scope != nil && scope.ui == nil)
-	assert(count >= 0 && u64(count) <= u64(max(u32)))
-	assert(selected != nil)
+	if scope == nil || scope.ui != nil || selected == nil || count < 0 || u64(count) > u64(max(u32)) {
+		log_error("Tabs: invalid scope or selection", "the scope, selection pointer, or item count is invalid",
+			"pass a fresh tabs scope, a selection pointer, and a valid item count")
+		return false
+	}
 	settings := widgets_get(ui)
-	before := resolve_item_selection(config.disabled_items, selected^, count, 1)
-	if selected^ != before {selected^ = before}
 	width := config.item_width.? or_else settings.tab_width
 	height := config.item_height.? or_else settings.control_height
+	indicator_height := settings.tab_indicator_height
+	page_size := settings.tab_page_button_size
+	content_width := f32(count) * width
+	if !(width >= 0 && height >= 0 && indicator_height >= 0 && page_size >= 0) ||
+	   math.is_inf(width) || math.is_inf(height) || math.is_inf(content_width) ||
+	   math.is_inf(indicator_height) || math.is_inf(page_size) {
+		log_error("Tabs: invalid geometry", "the item, strip, or page button dimensions are invalid",
+			"use finite nonnegative dimensions and a finite total strip width")
+		return false
+	}
+	before := resolve_item_selection(config.disabled_items, selected^, count, 1)
+	if selected^ != before {selected^ = before}
 	if width == 0 || height == 0 {return false}
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_gap = config.child_gap, child_alignment = config.child_alignment}
@@ -379,17 +394,16 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	}
 	strip := id_child(root, "strip", ui = ui)
 	info := scroll_get(strip, ui)
-	content_width := f32(count) * width
 	limit := max(content_width - info.viewport.x, 0)
 	overflow := info.found && info.viewport.x > 0 && limit > 0
 	back := id_child(root, "page-back", ui = ui)
 	forward := id_child(root, "page-forward", ui = ui)
-	if info.found && selected^ >= 0 && (navigated || selected^ != before) {
-		left := f32(selected^) * width
-		right := left + width
-		if left < info.offset.x || width >= info.viewport.x {info.offset.x = left}
-		else if right > info.offset.x + info.viewport.x {info.offset.x = right - info.viewport.x}
-	} else if overflow && !config.disabled {
+	indicator_x := selected^ >= 0 ? f32(selected^) * width : 0
+	if overflow && selected^ >= 0 && (navigated || selected^ != before) {
+		item_end := min(indicator_x + width, content_width)
+		if indicator_x < info.offset.x || width >= info.viewport.x {info.offset.x = indicator_x}
+		else if item_end > info.offset.x + info.viewport.x {info.offset.x = item_end - info.viewport.x}
+	} else if overflow && page_size > 0 && !config.disabled {
 		page := max(math.floor(info.viewport.x / width) * width, min(width, info.viewport.x))
 		if info.offset.x > 0 && activated(back, ui) {
 			info.offset.x -= page
@@ -403,39 +417,42 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	info.offset.x = clamp(info.offset.x, 0, limit)
 	if info.found {scroll_set(info.offset, strip, ui)}
 	strip_height := height
-	if selected^ >= 0 {strip_height += f32(gap) + 3}
+	if selected^ >= 0 && indicator_height > 0 {strip_height += f32(gap) + indicator_height}
 	box_open({width = grow(), height = strip_height, layout_direction = .TopToBottom, child_gap = gap,
 		clip = {horizontal = true, childOffset = scroll_offset(strip, ui)}}, strip, ui)
 	box_open({width = content_width, height = height, layout_direction = .LeftToRight}, ui = ui)
-	scope^ = {ui = ui, root = root, back = back, forward = forward, config = config,
+	scope^ = {ui = ui, root = root, back = back, forward = forward, disabled = config.disabled,
+		disabled_items = config.disabled_items, motion = config.motion, color_selected = config.color_selected,
 		count = count, selected = selected^, width = width, height = height, offset = info.offset.x,
-		limit = limit, gap = gap, overflow = overflow}
+		limit = limit, content_width = content_width, indicator_x = indicator_x, indicator_height = indicator_height,
+		page_size = min(height, page_size), gap = gap, overflow = overflow}
 	return selected^ != before
 }
 
 @(private)
 tabs_close :: proc(scope: ^Tabs_Scope) {
+	if scope == nil {return}
 	ui := scope.ui
 	if ui == nil {return}
 	box_close(ui) // items
-	config := scope.config
-	if scope.selected >= 0 {
+	if scope.selected >= 0 && scope.indicator_height > 0 {
 		settings, theme := widgets_get(ui), theme_get(ui)
-		box({width = f32(scope.count) * scope.width, height = 3, layout_direction = .LeftToRight}, ui = ui)
-		x := animate(f32(scope.selected) * scope.width, config.motion.? or_else settings.motion, id = scope.root, ui = ui)
-		{box({width = max(x, 0), height = 3}, ui = ui)}
-		color := config.color_selected != nil ? config.color_selected : Color(theme.color_accent)
-		if config.disabled {color = theme.color_border}
-		{box({width = scope.width, height = 3, color = color, corner_radius = 2}, ui = ui)}
+		box({width = scope.content_width, height = scope.indicator_height, layout_direction = .LeftToRight}, ui = ui)
+		x := animate(scope.indicator_x, scope.motion.? or_else settings.motion, id = scope.root, ui = ui)
+		{box({width = clamp(x, 0, max(scope.content_width - scope.width, 0)), height = scope.indicator_height}, ui = ui)}
+		color := scope.color_selected != nil ? scope.color_selected : Color(theme.color_accent)
+		if scope.disabled {color = theme.color_border}
+		{box({width = scope.width, height = scope.indicator_height, color = color,
+			corner_radius = scope.indicator_height / 2}, ui = ui)}
 	}
 	box_close(ui) // strip
-	if scope.overflow {
-		size := min(scope.height, 28)
+	if scope.overflow && scope.page_size > 0 {
+		size := scope.page_size
 		box({width = grow(), height = size, child_gap = scope.gap, child_alignment = {x = .Right}}, ui = ui)
 		button("<", {width = size, height = size, padding = 0, pointer_only = true,
-			disabled = config.disabled || scope.offset <= 0}, scope.back, ui)
+			disabled = scope.disabled || scope.offset <= 0}, scope.back, ui)
 		button(">", {width = size, height = size, padding = 0, pointer_only = true,
-			disabled = config.disabled || scope.offset >= scope.limit}, scope.forward, ui)
+			disabled = scope.disabled || scope.offset >= scope.limit}, scope.forward, ui)
 	}
 	box_close(ui) // root
 	scope^ = {}
@@ -443,12 +460,15 @@ tabs_close :: proc(scope: ^Tabs_Scope) {
 
 Axis :: enum { Horizontal, Vertical }
 
+@(private)
+bounds_axis :: proc(bounds: Bounds, vertical: bool) -> (origin, length: f32) {
+	if vertical {return bounds.y, bounds.height}
+	return bounds.x, bounds.width
+}
+
 Slider_Config :: struct {
 	using sizing: Sizing,
-	corner_radius: Edge_Value(Corner_Radius),
-	border: Borders,
-	shadow: Shadows,
-	overlay_color: Color,
+	using paint: Box_Paint,
 	min, max, step: Maybe(f32), // Defaults: 0..1, step = 1% of range.
 	axis: Axis,
 	disabled: bool,
@@ -456,63 +476,72 @@ Slider_Config :: struct {
 }
 
 @(private)
-slider_value :: proc(value, low, high, step: f32) -> f32 {
+slider_value :: proc(value, low, high, step: f64) -> f32 {
 	// Endpoints remain reachable when the step does not divide the range.
-	if value <= low {return low}
-	if value >= high {return high}
-	result := clamp(value, low, high)
-	if step > 0 {result = clamp(low + math.round((result - low) / step) * step, low, high)}
-	return result
+	if math.is_nan(value) || value <= low {return f32(low)}
+	if value >= high {return f32(high)}
+	if step > 0 {return f32(clamp(low + math.round((value - low) / step) * step, low, high))}
+	return f32(value)
 }
 
 // Click or drag the track. Arrows step; Page keys move ten steps; Home/End jump.
 slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
-	assert(value != nil)
 	settings := widgets_get(ui)
 	thumb_size := settings.thumb_size
-	inset := thumb_size / 2 + 4
+	track_width := settings.slider_track_width
 	low, high := config.min.? or_else 0, config.max.? or_else 1
-	assert(high >= low && !math.is_inf(low) && !math.is_inf(high))
-	step := config.step.? or_else ((high - low) / 100)
-	assert(step >= 0)
-	before := slider_value(value^, low, high, step)
+	if value == nil || !(high >= low && thumb_size >= 0 && track_width >= 0) ||
+	   math.is_inf(low) || math.is_inf(high) || math.is_inf(thumb_size) || math.is_inf(track_width) {
+		log_error("Slider: invalid geometry or value", "the value range, dimensions, or pointer are invalid",
+			"pass a value pointer and use finite bounds and nonnegative dimensions")
+		return false
+	}
+	range := f64(high) - f64(low)
+	default_step := range * f64(settings.slider_step_fraction)
+	step := config.step.? or_else f32(default_step)
+	if !(step >= 0 && default_step >= 0) || math.is_inf(step) || math.is_inf(default_step) {
+		log_error("Slider: invalid step", "the step is negative or not finite", "use a finite nonnegative step")
+		return false
+	}
+	before := slider_value(f64(value^), f64(low), f64(high), f64(step))
 	next := before
-	style := Box_Config{sizing = config.sizing, corner_radius = config.corner_radius,
-		border = config.border, shadow = config.shadow, overlay_color = config.overlay_color}
+	style := Box_Config{sizing = config.sizing, paint = config.paint}
 	vertical := config.axis == .Vertical
 	if style.width == nil {style.width = vertical ? settings.control_height : settings.slider_length}
 	if style.height == nil {style.height = vertical ? settings.slider_length : settings.control_height}
-	style.padding = 4
+	style.padding = int(settings.slider_padding)
 	style.child_gap = 0
 	style.child_alignment = {x = .Center, y = .Center}
 	style.layout_direction = vertical ? .TopToBottom : .LeftToRight
-	button_config := Button_Config{box = style, disabled = config.disabled, activate_on = .Press, touch_drag = true, gamepad_arrows = true,
-		color = Solid_Color{}, color_hovered = Solid_Color{}, color_pressed = Solid_Color{}, motion = INSTANT}
-	root := open_button(button_config, id, ui)
+	root := control_box_open(style, {disabled = config.disabled, activate_on = .Press, touch_drag = true,
+		gamepad_arrows = true}, id, ui)
 	defer box_close(ui)
-	geometry, found := bounds_get(root, ui)
-	length := vertical ? geometry.height : geometry.width
+	track_id := id_child(root, "track", ui = ui)
 	if !config.disabled {
-		if found && (pointer_pressed(root, ui = ui) ||
-			pointer_drag_delta(root, ui) != [2]f32{}) && length > inset * 2 {
-			position := pointer_position(ui)
-			t := ((vertical ? position.y - geometry.y : position.x - geometry.x) - inset) / (length - inset * 2)
-			if vertical {t = 1 - t}
-			next = slider_value(low + clamp(t, 0, 1) * (high - low), low, high, step)
+		if pointer_pressed(root, ui = ui) || (pointer_drag_delta(root, ui) != [2]f32{}) {
+			geometry, found := bounds_get(track_id, ui)
+			origin, length := bounds_axis(geometry, vertical)
+			if found && length > 0 {
+				position := pointer_position(ui)
+				t := clamp(((vertical ? position.y : position.x) - origin) / length, 0, 1)
+				if vertical {t = 1 - t}
+				next = slider_value(f64(low) + f64(t) * range, f64(low), f64(high), f64(step))
+			}
 		}
 		direction := f32(0)
 		if key_pressed(.Left, root, ui) || key_pressed(.Down, root, ui) {direction -= 1}
 		if key_pressed(.Right, root, ui) || key_pressed(.Up, root, ui) {direction += 1}
-		if key_pressed(.Page_Down, root, ui) {direction -= 10}
-		if key_pressed(.Page_Up, root, ui) {direction += 10}
+		if key_pressed(.Page_Down, root, ui) {direction -= f32(settings.slider_page_steps)}
+		if key_pressed(.Page_Up, root, ui) {direction += f32(settings.slider_page_steps)}
 		if direction != 0 {
-			next = slider_value(next + direction * (step > 0 ? step : (high - low) / 100), low, high, step)
+			key_step := step > 0 ? f64(step) : default_step
+			next = slider_value(f64(next) + f64(direction) * key_step, f64(low), f64(high), f64(step))
 		}
 		if key_pressed(.Home, root, ui) {next = low}
 		if key_pressed(.End, root, ui) {next = high}
 	}
 	theme := theme_get(ui)
-	t := high > low ? (next - low) / (high - low) : 0
+	t := range > 0 ? f32((f64(next) - f64(low)) / range) : 0
 	// The filled segment is layout-driven; the thumb remains a real child.
 	track := config.color_track != nil ? config.color_track : Color(theme.color_surface)
 	fill := config.color_fill != nil ? config.color_fill : Color(theme.color_accent)
@@ -523,10 +552,10 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 		height = vertical ? Sizing_Axis(thumb_size / 2) : Sizing_Axis(1)}
 	{box(cap_size, ui = ui)}
 	{
-		box({width = vertical ? Sizing_Axis(6) : grow(), height = vertical ? grow() : Sizing_Axis(6),
-			corner_radius = 3, color = vertical ? fill : track}, ui = ui)
+		box({width = vertical ? Sizing_Axis(track_width) : grow(), height = vertical ? grow() : Sizing_Axis(track_width),
+			corner_radius = track_width / 2, color = vertical ? fill : track}, track_id, ui)
 		box({width = vertical ? grow() : percent(t), height = vertical ? percent(1 - t) : grow(),
-			corner_radius = 3, color = vertical ? track : fill}, ui = ui)
+			corner_radius = track_width / 2, color = vertical ? track : fill}, ui = ui)
 		box({width = thumb_size, height = thumb_size, corner_radius = thumb_size / 2, color = thumb,
 			floating = {attachTo = .Parent, clipTo = .AttachedParent, pointerCaptureMode = .Passthrough,
 				attachment = {element = .CenterCenter, parent = vertical ? .CenterBottom : .RightCenter}}},
@@ -551,10 +580,16 @@ Scrollbar_Config :: struct {
 scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config = {},
 	id: ID = {}, ui: ^Context = nil,
 ) -> bool {
-	assert(offset != nil && viewport >= 0 && content >= 0)
 	settings := widgets_get(ui)
+	min_thumb := config.min_thumb.? or_else (settings.thumb_size * 1.5)
+	if offset == nil || !(viewport >= 0 && content >= 0 && min_thumb >= 0 && settings.scrollbar_step >= 0) ||
+	   math.is_inf(viewport) || math.is_inf(content) || math.is_inf(min_thumb) || math.is_inf(settings.scrollbar_step) {
+		log_error("Scrollbar: invalid geometry or offset", "the dimensions, step, or offset pointer are invalid",
+			"pass an offset pointer and use finite nonnegative dimensions and steps")
+		return false
+	}
 	limit := max(content - viewport, 0)
-	before := clamp(offset^, 0, limit)
+	before := math.is_nan(offset^) ? 0 : clamp(offset^, 0, limit)
 	next := before
 	vertical := config.axis == .Vertical
 	style := Box_Config{sizing = config.sizing, paint = config.paint}
@@ -568,33 +603,32 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	theme := theme_get(ui)
 	if style.color == nil {style.color = theme.color_surface}
 	disabled := config.disabled || limit <= 0 || viewport <= 0
-	root := open_button({
-		box = style, disabled = disabled, pointer_only = config.pointer_only,
-		color_hovered = style.color, color_pressed = style.color, motion = INSTANT,
-		activate_on = .Press,
-		touch_drag = true,
-		gamepad_arrows = true,
+	root := control_box_open(style, {disabled = disabled, pointer_only = config.pointer_only, activate_on = .Press,
+		touch_drag = true, gamepad_arrows = true,
 		cursor = vertical ? Cursor_Style.Resize_Vertical : Cursor_Style.Resize_Horizontal,
 	}, id, ui)
 	defer box_close(ui)
 	bounds, found := bounds_get(root, ui)
-	length := vertical ? bounds.height : bounds.width
-	length = widget_axis_length(vertical ? style.height : style.width, found && length > 0 ? length : settings.slider_length)
-	thumb := content > 0 ? length * min(viewport / content, 1) : length
-	thumb = clamp(thumb, min(config.min_thumb.? or_else (settings.thumb_size * 1.5), length), length)
-	travel := max(length - thumb, 0)
+	_, previous_length := bounds_axis(bounds, vertical)
+	thumb_id := id_child(root, "thumb", ui = ui)
 	if !disabled {
-		if pointer_pressed(root, ui = ui) && travel > 0 {
-			position := pointer_position(ui)
-			cursor := vertical ? position.y - bounds.y : position.x - bounds.x
-			start := next / limit * travel
-			if cursor < start {next -= viewport}
-			if cursor > start + thumb {next += viewport}
+		if found {
+			thumb_bounds, thumb_found := bounds_get(thumb_id, ui)
+			origin, thumb_length := bounds_axis(thumb_bounds, vertical)
+			travel := previous_length - thumb_length
+			if thumb_found && travel > 0 {
+				if pointer_pressed(root, ui = ui) {
+					position := pointer_position(ui)
+					cursor := vertical ? position.y : position.x
+					if cursor < origin {next -= viewport}
+					if cursor > origin + thumb_length {next += viewport}
+				}
+				delta := pointer_drag_delta(root, ui)
+				next += f32(f64(vertical ? delta.y : delta.x) * f64(limit) / f64(travel))
+			}
 		}
-		delta := pointer_drag_delta(root, ui)
-		if travel > 0 {next += (vertical ? delta.y : delta.x) * limit / travel}
-		if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {next -= 32}
-		if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {next += 32}
+		if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {next -= settings.scrollbar_step}
+		if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {next += settings.scrollbar_step}
 		if key_pressed(.Page_Up, root, ui) {next -= viewport}
 		if key_pressed(.Page_Down, root, ui) {next += viewport}
 		if key_pressed(.Home, root, ui) {next = 0}
@@ -603,7 +637,9 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	}
 	// Percentages follow the current track size, so resizing the bar does not
 	// leave the thumb at a pixel offset from the previous layout.
-	ratio := length > 0 ? min(thumb / length, 1) : 1
+	length := widget_axis_length(vertical ? style.height : style.width, found ? previous_length : settings.slider_length)
+	ratio := content > 0 ? min(viewport / content, 1) : 1
+	if length > 0 {ratio = min(max(ratio, min_thumb / length), 1)}
 	start := limit > 0 ? next / limit * (1 - ratio) : 0
 	{
 		spacer := Box_Config{}
@@ -616,7 +652,7 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 		handle := Box_Config{color = color, corner_radius = settings.corner_radius}
 		handle.width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(percent(ratio))
 		handle.height = vertical ? Sizing_Axis(percent(ratio)) : Sizing_Axis(grow())
-		box(handle, id_child(root, "thumb", ui = ui), ui)
+		box(handle, thumb_id, ui)
 	}
 	{
 		spacer := Box_Config{}
@@ -1052,7 +1088,8 @@ Radio_Scope :: struct {
 	ui: ^Context,
 	root: CLAY.ElementId,
 	count, selected: int,
-	config: Radio_Config,
+	disabled: bool,
+	disabled_items: []bool,
 }
 
 @(private, deferred_in = radio_end)
@@ -1122,7 +1159,8 @@ radio_open :: proc(scope: ^Radio_Scope, count: int, selected: ^int,
 			}
 		}
 	}
-	scope^ = {ui = ui, root = root, count = count, selected = selected^, config = config}
+	scope^ = {ui = ui, root = root, count = count, selected = selected^,
+		disabled = config.disabled, disabled_items = config.disabled_items}
 	return before != selected^
 }
 
@@ -1131,7 +1169,7 @@ radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 	assert(scope.ui != nil && index >= 0 && index < scope.count)
 	ui := scope.ui
 	settings, theme := widgets_get(ui), theme_get(ui)
-	disabled := scope.config.disabled || item_disabled(scope.config.disabled_items, index)
+	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
 	open_button({
 		width = fit(), height = settings.control_height, pointer_only = true, disabled = disabled,
 		child_alignment = {x = .Left, y = .Center}, color = Solid_Color{},
@@ -1184,13 +1222,13 @@ progress :: proc(value: f32, config: Progress_Config = {}, id: ID = {}, ui: ^Con
 disclosure :: proc(label: string, expanded: ^bool, config: Button_Config = {},
 	id: ID = {}, ui: ^Context = nil,
 ) -> bool {
-	assert(expanded != nil)
+	if expanded == nil {return false}
 	style := config
 	if style.width == nil {style.width = grow()}
 	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
 	{
 		button(style, id, ui)
-		widget_text(expanded^ ? "−" : "+", ui = ui)
+		disclosure_mark(expanded^, widgets_get(ui).icon_size * 0.5, theme_get(ui).color_text, ui)
 		widget_text(label, ui = ui)
 		if !config.disabled && activated(ui = ui) {expanded^ = !expanded^}
 	}
@@ -1214,7 +1252,8 @@ Accordion_Scope :: struct {
 	root: CLAY.ElementId,
 	count: int,
 	selected: ^int,
-	config: Accordion_Config,
+	disabled: bool,
+	disabled_items: []bool,
 }
 
 @(deferred_in = accordion_inline_end)
@@ -1231,7 +1270,8 @@ accordion :: proc(scope: ^Accordion_Scope, count: int, selected: ^int,
 	if style.child_gap == nil {style.child_gap = widgets_get(ui).spacing}
 	ui := box_open(style, id, ui)
 	root := resolve_element_id(get_state(ui), {})
-	scope^ = {ui = ui, root = root, count = count, selected = selected, config = config}
+	scope^ = {ui = ui, root = root, count = count, selected = selected,
+		disabled = config.disabled, disabled_items = config.disabled_items}
 }
 
 @(private)
@@ -1249,10 +1289,10 @@ accordion_close :: proc(scope: ^Accordion_Scope) {
 // Submit the section header and return whether to submit its contents.
 accordion_section :: proc(scope: ^Accordion_Scope, index: int, title: string) -> bool {
 	assert(scope.ui != nil && index >= 0 && index < scope.count)
-	selected, config, ui := scope.selected, scope.config, scope.ui
+	selected, ui := scope.selected, scope.ui
 	expanded := selected^ == index
 	open := disclosure(title, &expanded, {
-		disabled = config.disabled || item_disabled(config.disabled_items, index),
+		disabled = scope.disabled || item_disabled(scope.disabled_items, index),
 	}, id_child(scope.root, "section", u32(index), ui), ui)
 	if expanded != (selected^ == index) {selected^ = expanded ? index : -1}
 	return open
@@ -1431,12 +1471,13 @@ Dropdown_Config :: struct {
 dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> bool {
-	assert(selected != nil && popup != nil)
+	if selected == nil || popup == nil {return false}
 	before := resolve_item_selection(config.disabled_items, selected^, len(labels), 1)
 	if selected^ != before {selected^ = before}
 	style := config.button
 	style.disabled = style.disabled || selected^ < 0
 	trigger := open_button(style, id, ui)
+	button_icon(style, ui)
 	widget_text(selected^ >= 0 ? labels[selected^] : "No options", ui = ui)
 	widget_text("˅", ui = ui)
 	clicked := !style.disabled && activated(trigger, ui)
@@ -1489,7 +1530,9 @@ Menu_Item :: struct {
 menu :: proc(title: string, items: []Menu_Item, popup: ^Popup_State,
 	config: Menu_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> int {
+	if popup == nil {return -1}
 	trigger := open_button(config.button, id, ui)
+	button_icon(config.button, ui)
 	widget_text(title, ui = ui)
 	clicked := !config.disabled && activated(trigger, ui)
 	box_close(ui)
@@ -1693,9 +1736,21 @@ Split_Scope :: struct {
 split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 	config: Split_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> bool {
-	assert(scope != nil && scope.ui == nil)
-	assert(ratio != nil)
+	if scope == nil || scope.ui != nil || ratio == nil {
+		log_error("Split pane: invalid scope or ratio", "the scope is missing or open, or the ratio pointer is missing",
+			"pass a fresh split scope and a ratio pointer")
+		return false
+	}
 	settings := widgets_get(ui)
+	divider := config.divider_width.? or_else settings.splitter_width
+	first_min, second_min := config.min_first.? or_else settings.row_height, config.min_second.? or_else settings.row_height
+	if !(divider > 0 && first_min >= 0 && second_min >= 0 && settings.splitter_step >= 0 && settings.splitter_page_step >= 0) ||
+	   math.is_inf(divider) || math.is_inf(first_min) || math.is_inf(second_min) ||
+	   math.is_inf(settings.splitter_step) || math.is_inf(settings.splitter_page_step) {
+		log_error("Split pane: invalid geometry or step", "the divider width, pane minima, or steps are invalid",
+			"use a finite positive divider width and finite nonnegative pane minima and steps")
+		return false
+	}
 	vertical := config.axis == .Vertical
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_alignment = config.child_alignment}
@@ -1707,33 +1762,47 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 	root := resolve_element_id(get_state(ui), {})
 	bounds, found := bounds_get(root, ui)
 	padding := resolve_edges(style.padding)
-	length := vertical ? widget_axis_length(style.height, found ? bounds.height : settings.viewport_height) :
-		widget_axis_length(style.width, found ? bounds.width : settings.content_width)
-	length -= vertical ? f32(padding.top + padding.bottom) : f32(padding.left + padding.right)
-	divider := config.divider_width.? or_else settings.splitter_width
-	assert(divider > 0)
-	divider = min(divider, max(length, 0))
-	available := max(length - divider, 0)
-	first_min, second_min := config.min_first.? or_else settings.row_height, config.min_second.? or_else settings.row_height
-	assert(first_min >= 0 && second_min >= 0)
-	if first_min + second_min > available {
-		scale := available / (first_min + second_min)
-		first_min *= scale
-		second_min *= scale
+	_, previous_length := bounds_axis(bounds, vertical)
+	fallback_length := vertical ? settings.viewport_height : settings.content_width
+	length := widget_axis_length(vertical ? style.height : style.width, found ? previous_length : fallback_length)
+	padding_length := vertical ? f32(padding.top) + f32(padding.bottom) : f32(padding.left) + f32(padding.right)
+	inner_length := max(length - padding_length, 0)
+	divider = min(divider, inner_length)
+	available := inner_length - divider
+	low, high := f32(0.5), f32(0.5)
+	minimum_total := f64(first_min) + f64(second_min)
+	if available > 0 {
+		if minimum_total > f64(available) {
+			low = f32(f64(first_min) / minimum_total)
+			high = low
+		} else {
+			low = first_min / available
+			high = max(low, 1 - second_min / available)
+		}
 	}
-	before := available > 0 ? clamp(ratio^, first_min / available, 1 - second_min / available) : 0.5
+	before := clamp(math.is_nan(ratio^) ? 0.5 : ratio^, low, high)
 	next := before
 	handle := id_child(root, "divider", ui = ui)
 	if !config.disabled && available > 0 {
 		delta := pointer_drag_delta(handle, ui)
-		next += (vertical ? delta.y : delta.x) / available
-		if key_pressed(.Left, handle, ui) || key_pressed(.Up, handle, ui) {next -= 0.01}
-		if key_pressed(.Right, handle, ui) || key_pressed(.Down, handle, ui) {next += 0.01}
-		if key_pressed(.Page_Up, handle, ui) {next -= 0.1}
-		if key_pressed(.Page_Down, handle, ui) {next += 0.1}
+		movement := vertical ? delta.y : delta.x
+		if movement != 0 {
+			first, first_found := bounds_get(id_child(root, "pane", 0, ui), ui)
+			second, second_found := bounds_get(id_child(root, "pane", 1, ui), ui)
+			_, first_length := bounds_axis(first, vertical)
+			_, second_length := bounds_axis(second, vertical)
+			previous_available := f64(first_length) + f64(second_length)
+			if first_found && second_found && previous_available > 0 {
+				next += f32(f64(movement) / previous_available)
+			}
+		}
+		if key_pressed(.Left, handle, ui) || key_pressed(.Up, handle, ui) {next -= settings.splitter_step}
+		if key_pressed(.Right, handle, ui) || key_pressed(.Down, handle, ui) {next += settings.splitter_step}
+		if key_pressed(.Page_Up, handle, ui) {next -= settings.splitter_page_step}
+		if key_pressed(.Page_Down, handle, ui) {next += settings.splitter_page_step}
 		if key_pressed(.Home, handle, ui) {next = 0}
 		if key_pressed(.End, handle, ui) {next = 1}
-		next = clamp(next, first_min / available, 1 - second_min / available)
+		next = clamp(next, low, high)
 	}
 	scope^ = {ui = ui, root = root, handle = handle, pane_sizes = {available * next, available * (1 - next)},
 		divider = divider, vertical = vertical, disabled = config.disabled || available <= 0}
@@ -1748,28 +1817,35 @@ split_inline_end :: proc(scope: ^Split_Scope, _: ^f32, _: Split_Config, _: ID, _
 
 @(private)
 split_close :: proc(scope: ^Split_Scope) {
-	assert(scope.next == 2, "submit both split sections")
+	if scope == nil || scope.ui == nil {return}
+	if scope.next != len(scope.pane_sizes) {
+		get_state(scope.ui).layout.layout_failed = true
+		log_error("Split pane: missing sections", "the split pane needs two sections", "submit both sections before closing the pane")
+	}
 	box_close(scope.ui)
 	scope^ = {}
 }
 
 
 // Submit two scopes in order. The divider is inserted before the second.
-@(deferred_out = box_close)
+@(deferred_out = widget_box_close)
 split_section :: proc(scope: ^Split_Scope) -> ^Context {
-	assert(scope.ui != nil && scope.next < len(scope.pane_sizes))
+	if scope == nil || scope.ui == nil {return nil}
+	if scope.next >= len(scope.pane_sizes) {
+		get_state(scope.ui).layout.layout_failed = true
+		return nil
+	}
 	ui, vertical, pane := scope.ui, scope.vertical, scope.next
 	if pane == 1 {
 		theme := theme_get(ui)
-		button({
+		control_box_open({
 			width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(scope.divider),
 			height = vertical ? Sizing_Axis(scope.divider) : Sizing_Axis(grow()),
-			disabled = scope.disabled, padding = 0, corner_radius = 0,
-			touch_drag = true, gamepad_arrows = true,
+			color = theme.color_border,
+		}, {disabled = scope.disabled, touch_drag = true, gamepad_arrows = true,
 			cursor = vertical ? Cursor_Style.Resize_Vertical : Cursor_Style.Resize_Horizontal,
-			color = theme.color_border, color_hovered = theme.color_accent,
-			color_pressed = theme.color_accent, motion = INSTANT,
-		}, scope.handle, ui)
+		}, scope.handle, ui, {color_hovered = theme.color_accent, color_pressed = theme.color_accent})
+		box_close(ui)
 	}
 	pane_size := scope.pane_sizes[pane]
 	scope.next += 1
@@ -1940,9 +2016,9 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true) -> ^Context 
 	if multi != nil ? multi.items[node] : node == scope.selected {
 		color = scope.color_selected != nil ? scope.color_selected : Color(theme.color_surface)
 	}
-	style := Button_Config{
-		width = grow(), height = scope.body.height, pointer_only = true, disabled = disabled,
-		child_alignment = {x = .Left, y = .Center}, color = color, motion = INSTANT,
+	style := Box_Config{
+		width = grow(), height = scope.body.height,
+		child_alignment = {x = .Left, y = .Center}, color = color, child_gap = settings.spacing,
 		corner_radius = 0, padding = {left = u16(clamp(f32(scope.model.entries[node].depth) * scope.indent,
 			0, f32(max(u16)))), right = 1},
 	}
@@ -1950,20 +2026,31 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true) -> ^Context 
 		style.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 	}
 	row_id := id_child(scope.root, "node", u32(node), ui)
-	open_button(style, row_id, ui)
+	control_box_open(style, {pointer_only = true, disabled = disabled}, row_id, ui,
+		{color_hovered = theme.color_hovered, color_pressed = theme.color_pressed})
 	if show_marker {
-		marker := "•"
+		box({width = settings.icon_size, height = grow(), child_alignment = {x = .Center, y = .Center}},
+			id_child(row_id, "disclosure", ui = ui), ui)
+		size := settings.icon_size * 0.5
 		if scope.model.entries[node].has_children {
-			marker = scope.expanded[node] ? "˅" : "›"
-			box({width = settings.icon_size, height = grow(), child_alignment = {x = .Center, y = .Center}},
-				id_child(row_id, "disclosure", ui = ui), ui)
 			if !disabled {pointer_target(ui = ui)}
-			widget_text(marker, {font_size = u16(settings.font_size)}, ui)
+			disclosure_mark(scope.expanded[node], size, theme.color_text, ui)
 		} else {
-			widget_text(marker, {font_size = u16(settings.font_size)}, ui)
+			{box({width = size / 2, height = size / 2, color = theme.color_text, corner_radius = size / 4}, ui = ui)}
 		}
 	}
 	return ui
+}
+
+@(private)
+disclosure_mark :: proc(expanded: bool, size: f32, color: Color, ui: ^Context) {
+	box({width = size, height = size, child_alignment = {x = .Center, y = .Center}}, ui = ui)
+	box({width = size, height = max(size / 5, 1), color = color}, ui = ui)
+	if !expanded {
+		box({width = max(size / 5, 1), height = size, color = color,
+			floating = {attachTo = .Parent, clipTo = .AttachedParent, pointerCaptureMode = .Passthrough,
+				attachment = {element = .CenterCenter, parent = .CenterCenter}}}, ui = ui)
+	}
 }
 
 @(private)
@@ -2349,11 +2436,9 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			if next_column == index && keyboard_focused(root, ui) {
 				header_button.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 			}
-			title := column.title
-			arrow := ""
-			if next_column == index {arrow = next_descending ? " ˅" : " ˄"}
-			if next_column == index {title = fmt.tprintf("%s%s", title, arrow)}
-			button(title, header_button, column_id, ui, config.header_style)
+			button(header_button, column_id, ui)
+			widget_text(column.title, config.header_style, ui)
+			if next_column == index {widget_text(next_descending ? "˅" : "˄", config.header_style, ui)}
 		}
 	}
 	result := Table_Result{activated = !disabled && activated(root, ui), sorted = sorted, last = row_count}

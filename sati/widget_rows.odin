@@ -62,9 +62,9 @@ widget_selection_row :: proc(
 	if multi != nil ? multi.items[index] : index == selected {
 		color = color_selected != nil ? color_selected : Color(theme.color_surface)
 	}
-	style := Button_Config{
-		width = grow(), height = height, pointer_only = true, disabled = disabled,
-		child_alignment = {x = .Left, y = .Center}, color = color, motion = INSTANT,
+	style := Box_Config{
+		width = grow(), height = height,
+		child_alignment = {x = .Left, y = .Center}, color = color, child_gap = settings.spacing,
 		layout_direction = .LeftToRight, padding = 0, corner_radius = 0,
 	}
 	if table_style {
@@ -76,5 +76,6 @@ widget_selection_row :: proc(
 	if index == selected && !disabled && keyboard_focused(root, ui) {
 		style.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 	}
-	open_button(style, row, ui)
+	control_box_open(style, {pointer_only = true, disabled = disabled}, row, ui,
+		{color_hovered = theme.color_hovered, color_pressed = theme.color_pressed})
 }
