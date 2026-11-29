@@ -70,11 +70,12 @@ Deliberate defects confirmed failures for both time-unit mistakes, clamped
 animation, overwritten input, rejected exact upload budget, lost decode
 cancellation, and partially accepted paint/quad frames.
 
-The assertion runner checks the exact assertion and source file in a child
-process; a crash or a different assertion fails the scenario.
+The assertion runner checks 73 invalid calls in child processes: lifecycle,
+layout/paint inputs, resource lifetime, and widget arguments. A crash or a
+different assertion message/source file fails the scenario.
 
 **Open paths:** SDL/TTF/GPU failures beyond the cases above; cancellation during
-decode/shutdown races; remaining widget preconditions; other GPU/window backends.
+decode/shutdown races; other GPU/window backends.
 Sati calls Clay scroll update with drag disabled, so Clay does not consume its
 delta there. Input saturation currently drops all queued event types, including
 late quit/release.
