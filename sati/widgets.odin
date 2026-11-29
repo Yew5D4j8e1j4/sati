@@ -212,7 +212,7 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 	}
 	element := open_button(row, id, ui)
 	defer box_close(ui)
-	changed := activated(element, ui)
+	changed := !config.disabled && activated(element, ui)
 	if changed {checked^ = !checked^}
 
 	state := get_state(ui)
@@ -346,11 +346,11 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	assert(count >= 0 && u64(count) <= u64(max(u32)))
 	assert(selected != nil)
 	settings := widgets_get(ui)
-	before := selected^
-	selected^ = resolve_item_selection(config.disabled_items, selected^, count, 1)
+	before := resolve_item_selection(config.disabled_items, selected^, count, 1)
+	if selected^ != before {selected^ = before}
 	width := config.item_width.? or_else settings.tab_width
 	height := config.item_height.? or_else settings.control_height
-	if width == 0 || height == 0 {return selected^ != before}
+	if width == 0 || height == 0 {return false}
 	style := config.box
 	style.layout_direction = .TopToBottom
 	gap := style.child_gap.? or_else settings.spacing
@@ -361,7 +361,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled, gamepad_arrows = true)
 	if count == 0 {
 		box_close(ui)
-		return selected^ != before
+		return false
 	}
 	navigated := false
 	if !disabled {
@@ -475,8 +475,8 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	assert(high >= low && !math.is_inf(low) && !math.is_inf(high))
 	step := config.step.? or_else ((high - low) / 100)
 	assert(step >= 0)
-	before := value^
-	value^ = slider_value(value^, low, high, step)
+	before := slider_value(value^, low, high, step)
+	next := before
 	style := config.box
 	vertical := config.axis == .Vertical
 	if style.width == nil {style.width = vertical ? settings.control_height : settings.slider_length}
@@ -492,24 +492,26 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	geometry, found := bounds_get(root, ui)
 	length := vertical ? geometry.height : geometry.width
 	if !config.disabled {
-		if found && (pointer_pressed(root, ui = ui) || pointer_captured(root, ui) ||
+		if found && (pointer_pressed(root, ui = ui) ||
 			pointer_drag_delta(root, ui) != [2]f32{}) && length > inset * 2 {
 			position := pointer_position(ui)
 			t := ((vertical ? position.y - geometry.y : position.x - geometry.x) - inset) / (length - inset * 2)
 			if vertical {t = 1 - t}
-			value^ = slider_value(low + clamp(t, 0, 1) * (high - low), low, high, step)
+			next = slider_value(low + clamp(t, 0, 1) * (high - low), low, high, step)
 		}
 		direction := f32(0)
 		if key_pressed(.Left, root, ui) || key_pressed(.Down, root, ui) {direction -= 1}
 		if key_pressed(.Right, root, ui) || key_pressed(.Up, root, ui) {direction += 1}
 		if key_pressed(.Page_Down, root, ui) {direction -= 10}
 		if key_pressed(.Page_Up, root, ui) {direction += 10}
-		value^ = slider_value(value^ + direction * (step > 0 ? step : (high - low) / 100), low, high, step)
-		if key_pressed(.Home, root, ui) {value^ = low}
-		if key_pressed(.End, root, ui) {value^ = high}
+		if direction != 0 {
+			next = slider_value(next + direction * (step > 0 ? step : (high - low) / 100), low, high, step)
+		}
+		if key_pressed(.Home, root, ui) {next = low}
+		if key_pressed(.End, root, ui) {next = high}
 	}
 	theme := theme_get(ui)
-	t := high > low ? (value^ - low) / (high - low) : 0
+	t := high > low ? (next - low) / (high - low) : 0
 	// The filled segment is layout-driven; the thumb remains a real child.
 	track := config.color_track != nil ? config.color_track : Color(theme.color_surface)
 	fill := config.color_fill != nil ? config.color_fill : Color(theme.color_accent)
@@ -530,7 +532,8 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 			id_child(root, "thumb", ui = ui), ui)
 	}
 	{box(cap_size, ui = ui)}
-	return value^ != before
+	if value^ != next {value^ = next}
+	return next != before
 }
 
 Scrollbar_Config :: struct {
@@ -548,9 +551,9 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 ) -> bool {
 	assert(offset != nil && viewport >= 0 && content >= 0)
 	settings := widgets_get(ui)
-	before := offset^
 	limit := max(content - viewport, 0)
-	offset^ = clamp(offset^, 0, limit)
+	before := clamp(offset^, 0, limit)
+	next := before
 	vertical := config.axis == .Vertical
 	style := config.box
 	if style.width == nil {style.width = vertical ? settings.scrollbar_width : settings.slider_length}
@@ -582,24 +585,24 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 		if pointer_pressed(root, ui = ui) && travel > 0 {
 			position := pointer_position(ui)
 			cursor := vertical ? position.y - bounds.y : position.x - bounds.x
-			start := offset^ / limit * travel
-			if cursor < start {offset^ -= viewport}
-			if cursor > start + thumb {offset^ += viewport}
+			start := next / limit * travel
+			if cursor < start {next -= viewport}
+			if cursor > start + thumb {next += viewport}
 		}
 		delta := pointer_drag_delta(root, ui)
-		if travel > 0 {offset^ += (vertical ? delta.y : delta.x) * limit / travel}
-		if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {offset^ -= 32}
-		if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {offset^ += 32}
-		if key_pressed(.Page_Up, root, ui) {offset^ -= viewport}
-		if key_pressed(.Page_Down, root, ui) {offset^ += viewport}
-		if key_pressed(.Home, root, ui) {offset^ = 0}
-		if key_pressed(.End, root, ui) {offset^ = limit}
-		offset^ = clamp(offset^, 0, limit)
+		if travel > 0 {next += (vertical ? delta.y : delta.x) * limit / travel}
+		if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {next -= 32}
+		if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {next += 32}
+		if key_pressed(.Page_Up, root, ui) {next -= viewport}
+		if key_pressed(.Page_Down, root, ui) {next += viewport}
+		if key_pressed(.Home, root, ui) {next = 0}
+		if key_pressed(.End, root, ui) {next = limit}
+		next = clamp(next, 0, limit)
 	}
 	// Percentages follow the current track size, so resizing the bar does not
 	// leave the thumb at a pixel offset from the previous layout.
 	ratio := length > 0 ? min(thumb / length, 1) : 1
-	start := limit > 0 ? offset^ / limit * (1 - ratio) : 0
+	start := limit > 0 ? next / limit * (1 - ratio) : 0
 	{
 		spacer := Box_Config{}
 		spacer.width = vertical ? Sizing_Axis(1) : Sizing_Axis(percent(start))
@@ -619,7 +622,8 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 		spacer.height = vertical ? Sizing_Axis(grow()) : Sizing_Axis(1)
 		box(spacer, ui = ui)
 	}
-	return offset^ != before
+	if offset^ != next {offset^ = next}
+	return next != before
 }
 
 Scrollpane_Config :: struct {
@@ -997,10 +1001,10 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 	assert(count >= 0 && count <= int(max(u32)) && selected != nil)
 	if config.multi != nil {assert(len(config.multi.items) == count)}
 	settings := widgets_get(ui)
-	before := selected^
-	selected^ = count == 0 ? -1 : resolve_item_selection(config.disabled_items, selected^, count, 1)
+	before := resolve_item_selection(config.disabled_items, selected^, count, 1)
+	if selected^ != before {selected^ = before}
 	row_height := config.row_height > 0 ? config.row_height : settings.row_height
-	if row_height <= 0 {return {changed = selected^ != before}}
+	if row_height <= 0 {return {}}
 	theme := theme_get(ui)
 	style := config.box
 	if style.width == nil {style.width = settings.content_width}
@@ -1122,8 +1126,8 @@ radio_open :: proc(scope: ^Radio_Scope, count: int, selected: ^int,
 	assert(scope != nil && scope.ui == nil)
 	assert(count >= 0 && u64(count) <= u64(max(u32)))
 	assert(selected != nil)
-	before := selected^
-	selected^ = resolve_item_selection(config.disabled_items, selected^, count, 1)
+	before := resolve_item_selection(config.disabled_items, selected^, count, 1)
+	if selected^ != before {selected^ = before}
 	settings := widgets_get(ui)
 	style := config.box
 	if style.layout_direction == nil {style.layout_direction = .TopToBottom}
@@ -1255,9 +1259,9 @@ accordion_callbacks :: proc(labels: []string, selected: ^int, draw: Widget_Draw_
 	config: Radio_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> bool {
 	assert(selected != nil && draw != nil)
-	before := selected^
 	scope: Accordion_Scope
 	accordion_open(&scope, len(labels), selected, config.view, id, ui)
+	before := selected^
 	defer accordion_close(&scope)
 	for title, index in labels {
 		if accordion_section(&scope, index, title) {draw(index, data, ui)}
@@ -1441,16 +1445,19 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> bool {
 	assert(selected != nil && popup != nil)
-	before := selected^
-	selected^ = len(labels) == 0 ? -1 : resolve_item_selection(config.disabled_items, selected^, len(labels), 1)
+	before := resolve_item_selection(config.disabled_items, selected^, len(labels), 1)
+	if selected^ != before {selected^ = before}
 	style := config.button
 	style.disabled = style.disabled || selected^ < 0
 	trigger := open_button(style, id, ui)
 	widget_text(selected^ >= 0 ? labels[selected^] : "No options", ui = ui)
 	widget_text("˅", ui = ui)
-	clicked := activated(trigger, ui)
+	clicked := !style.disabled && activated(trigger, ui)
 	box_close(ui)
-	if style.disabled && popup.open {popup_close(popup, ui)}
+	if style.disabled {
+		if popup.open {popup_close(popup, ui)}
+		return false
+	}
 	if clicked {
 		if popup.open {popup_close(popup, ui)} else {
 			popup_open(popup, trigger, ui)
@@ -1472,8 +1479,9 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 		if !committed && popup.highlighted >= 0 && !item_disabled(config.disabled_items, popup.highlighted) {
 			committed = pointer_clicked(id_child(list_id, "row", u32(popup.highlighted), ui = ui), ui = ui)
 		}
-		if committed {
-			selected^ = popup.highlighted
+		if committed && popup.highlighted >= 0 && popup.highlighted < len(labels) &&
+			!item_disabled(config.disabled_items, popup.highlighted) {
+			if selected^ != popup.highlighted {selected^ = popup.highlighted}
 			popup_close(popup, ui)
 		}
 	}
@@ -1491,9 +1499,12 @@ menu :: proc(title: string, items: []Menu_Item, popup: ^Popup_State,
 ) -> int {
 	trigger := open_button(config.button, id, ui)
 	widget_text(title, ui = ui)
-	clicked := activated(trigger, ui)
+	clicked := !config.disabled && activated(trigger, ui)
 	box_close(ui)
-	if config.disabled && popup.open {popup_close(popup, ui)}
+	if config.disabled {
+		if popup.open {popup_close(popup, ui)}
+		return -1
+	}
 	if clicked {
 		if popup.open {popup_close(popup, ui)} else {popup_open(popup, trigger, ui)}
 	}
@@ -1713,7 +1724,6 @@ split_open :: proc(scope: ^Split_Scope, ratio: ^f32,
 ) -> bool {
 	assert(scope != nil && scope.ui == nil)
 	assert(ratio != nil)
-	before := ratio^
 	settings := widgets_get(ui)
 	vertical := config.axis == .Vertical
 	style := config.box
@@ -1739,21 +1749,24 @@ split_open :: proc(scope: ^Split_Scope, ratio: ^f32,
 		first_min *= scale
 		second_min *= scale
 	}
+	before := available > 0 ? clamp(ratio^, first_min / available, 1 - second_min / available) : 0.5
+	next := before
 	handle := id_child(root, "divider", ui = ui)
 	if !config.disabled && available > 0 {
 		delta := pointer_drag_delta(handle, ui)
-		ratio^ += (vertical ? delta.y : delta.x) / available
-		if key_pressed(.Left, handle, ui) || key_pressed(.Up, handle, ui) {ratio^ -= 0.01}
-		if key_pressed(.Right, handle, ui) || key_pressed(.Down, handle, ui) {ratio^ += 0.01}
-		if key_pressed(.Page_Up, handle, ui) {ratio^ -= 0.1}
-		if key_pressed(.Page_Down, handle, ui) {ratio^ += 0.1}
-		if key_pressed(.Home, handle, ui) {ratio^ = 0}
-		if key_pressed(.End, handle, ui) {ratio^ = 1}
+		next += (vertical ? delta.y : delta.x) / available
+		if key_pressed(.Left, handle, ui) || key_pressed(.Up, handle, ui) {next -= 0.01}
+		if key_pressed(.Right, handle, ui) || key_pressed(.Down, handle, ui) {next += 0.01}
+		if key_pressed(.Page_Up, handle, ui) {next -= 0.1}
+		if key_pressed(.Page_Down, handle, ui) {next += 0.1}
+		if key_pressed(.Home, handle, ui) {next = 0}
+		if key_pressed(.End, handle, ui) {next = 1}
+		next = clamp(next, first_min / available, 1 - second_min / available)
 	}
-	ratio^ = available > 0 ? clamp(ratio^, first_min / available, 1 - second_min / available) : 0.5
-	scope^ = {ui, root, handle, {available * ratio^, available * (1 - ratio^)},
+	scope^ = {ui, root, handle, {available * next, available * (1 - next)},
 		divider, vertical, config.disabled, 0}
-	return ratio^ != before
+	if ratio^ != next {ratio^ = next}
+	return next != before
 }
 
 // Submit two scopes in order. The divider is inserted before the second.
@@ -1991,10 +2004,9 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	assert(len(expanded) >= len(nodes))
 	if config.multi != nil {assert(len(config.multi.items) == len(nodes))}
 	settings := widgets_get(ui)
-	before := selected^
-	if len(nodes) == 0 {selected^ = -1} else {selected^ = clamp(selected^, 0, len(nodes) - 1)}
+	repaired := len(nodes) == 0 ? -1 : clamp(selected^, 0, len(nodes) - 1)
 	row_height := config.row_height.? or_else settings.row_height
-	if row_height <= 0 {return {changed = selected^ != before}}
+	if row_height <= 0 {return {}}
 	theme := theme_get(ui)
 	style := config.box
 	if style.width == nil {style.width = settings.content_width}
@@ -2007,7 +2019,6 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	root := resolve_element_id(state, {})
 	model, model_ready := tree_model_get(nodes, expanded, config.cache, &state.scratch)
 	if !model_ready {
-		selected^ = before
 		log_error(
 			"Tree: scratch exhausted", "frame rejected",
 			"supply Tree_Cache or increase Options.scratch_bytes",
@@ -2029,11 +2040,13 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		info.offset.y = clamp(info.offset.y, 0, max(f32(len(visible)) * row_height - view_height, 0))
 		scroll_set(info.offset, viewport_id, ui)
 	}
-	position := tree_model_position(model, selected^)
+	position := tree_model_position(model, repaired)
 	if model.has_enabled && position >= 0 && visible_disabled[position] {
 		position = resolve_item_selection(visible_disabled, position, len(visible), 1)
-		if position >= 0 {selected^ = visible[position]}
+		if position >= 0 {repaired = visible[position]}
 	}
+	if selected^ != repaired {selected^ = repaired}
+	before := repaired
 	expansion_changed := false
 	multi_changed := false
 	if !disabled {
@@ -2306,12 +2319,11 @@ table_open :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	assert(len(config.columns) > 0)
 	assert(config.order == nil || len(config.order) == row_count)
 	settings, theme := widgets_get(ui), theme_get(ui)
-	before := selected^
+	repaired := row_count == 0 ? -1 : clamp(selected^, 0, row_count - 1)
 	sort_before, descending_before := sort_column^, sort_descending^
-	if row_count == 0 {selected^ = -1} else {selected^ = clamp(selected^, 0, row_count - 1)}
-	sort_column^ = clamp(sort_column^, -1, len(config.columns) - 1)
+	sort_baseline := clamp(sort_before, -1, len(config.columns) - 1)
 	row_height := config.row_height.? or_else settings.row_height
-	if row_height <= 0 {return {changed = selected^ != before}}
+	if row_height <= 0 {return {}}
 	style := config.box
 	if style.width == nil {style.width = settings.content_width}
 	if style.height == nil {style.height = settings.viewport_height}
@@ -2338,19 +2350,18 @@ table_open :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	}
 	auto_width = max(auto_width, 0) / f32(max(flex, 1))
 	headers_disabled := config.disabled || row_count == 0
-	sorted := false
+	next_column, next_descending := sort_baseline, descending_before
 	for column, index in config.columns {
 		column_id := id_child(root, "column", u32(index), ui)
 		if (column.width.? or_else auto_width) > 0 && column.sortable && !headers_disabled && activated(column_id, ui) {
-			sort_descending^ = sort_column^ == index && !sort_descending^
-			sort_column^ = index
-			sorted = true
+			next_descending = next_column == index && !next_descending
+			next_column = index
 		}
 	}
 	order := config.order // nil means source order; no identity array needed.
 	row_disabled := config.disabled_items
-	position := selected^
-	sort_rows := config.compare != nil && sort_column^ >= 0 && config.columns[sort_column^].sortable
+	position := repaired
+	sort_rows := config.compare != nil && next_column >= 0 && config.columns[next_column].sortable
 	if sort_rows || order != nil {
 		offset := state.scratch.offset
 		allocator := mem.arena_allocator(&state.scratch)
@@ -2365,31 +2376,34 @@ table_open :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		if remap_disabled {row_disabled = make([]bool, row_count, allocator)}
 		if len(order) != row_count || (remap_disabled && len(row_disabled) != row_count) {
 			state.scratch.offset = offset
-			selected^, sort_column^, sort_descending^ = before, sort_before, descending_before
 			log_error("Table: scratch exhausted", "frame rejected", "increase Options.scratch_bytes")
 			state.layout.layout_failed = true
 			box_close(ui)
 			return {}
 		}
 		if sort_rows && (cache == nil || !cache.valid || cache.count != row_count ||
-		   cache.column != sort_column^ || cache.descending != sort_descending^ ||
+		   cache.column != next_column || cache.descending != next_descending ||
 		   cache.compare != config.compare || cache.data != config.data) {
 			for i in 0 ..< row_count {order[i] = i}
-			ctx := Table_Sort_Context{column = sort_column^, descending = sort_descending^, data = config.data, compare = config.compare}
+			ctx := Table_Sort_Context{column = next_column, descending = next_descending, data = config.data, compare = config.compare}
 			slice.sort_by_with_data(order, table_less, &ctx)
 			if cache != nil {
-				cache.valid, cache.count, cache.column = true, row_count, sort_column^
-				cache.descending, cache.compare, cache.data = sort_descending^, config.compare, config.data
+				cache.valid, cache.count, cache.column = true, row_count, next_column
+				cache.descending, cache.compare, cache.data = next_descending, config.compare, config.data
 			}
 		}
 		for source, row in order {
 			assert(source >= 0 && source < row_count, "Table: order must contain source row indices")
-			if source == selected^ {position = row}
+			if source == repaired {position = row}
 			if len(row_disabled) > 0 {row_disabled[row] = item_disabled(config.disabled_items, source)}
 		}
 	}
 	position = resolve_item_selection(row_disabled, position, row_count, 1)
-	selected^ = position >= 0 && order != nil ? order[position] : position
+	sorted := next_column != sort_baseline || next_descending != descending_before
+	if sort_column^ != next_column {sort_column^ = next_column}
+	if sort_descending^ != next_descending {sort_descending^ = next_descending}
+	before := selection_source(order, position)
+	if selected^ != before {selected^ = before}
 	disabled := config.disabled || position < 0
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
 		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
@@ -2399,7 +2413,7 @@ table_open :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	if !disabled {
 		page := max(int(view_height / row_height), 1)
 		_, multi_changed = row_selection_input(&position, config.multi, order, row_disabled, row_count, page, root, state)
-		selected^ = selection_source(order, position)
+		if source := selection_source(order, position); selected^ != source {selected^ = source}
 		if info.found && position >= 0 && selected^ != before {
 			top, bottom := f32(position) * row_height, f32(position + 1) * row_height
 			if top < info.offset.y {info.offset.y = top}
@@ -2422,14 +2436,14 @@ table_open :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 				color = Solid_Color{}, padding = {left = settings.padding, right = settings.padding},
 				child_alignment = {x = .Left}, corner_radius = 0, motion = INSTANT,
 			}
-			if sort_column^ == index {header_button.color = theme.color_hovered}
-			if sort_column^ == index && keyboard_focused(root, ui) {
+			if next_column == index {header_button.color = theme.color_hovered}
+			if next_column == index && keyboard_focused(root, ui) {
 				header_button.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 			}
 			title := column.title
 			arrow := ""
-			if sort_column^ == index {arrow = sort_descending^ ? " ˅" : " ˄"}
-			if sort_column^ == index {title = fmt.tprintf("%s%s", title, arrow)}
+			if next_column == index {arrow = next_descending ? " ˅" : " ˄"}
+			if next_column == index {title = fmt.tprintf("%s%s", title, arrow)}
 			button(title, header_button, column_id, ui, config.header_style)
 		}
 	}
@@ -2458,7 +2472,7 @@ table_open :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		root = root, view = config.view, order = order, row_disabled = row_disabled,
 		selected = selected^, disabled = disabled, auto_width = auto_width,
 	}
-	result.changed = selected^ != before || multi_changed
+	result.changed = selected^ != before || multi_changed || sorted
 	return result
 }
 
