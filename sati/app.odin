@@ -466,6 +466,11 @@ get_state :: proc(ui: ^Context) -> ^State {
 }
 
 frame_begin :: proc(ui: ^Context = nil) -> bool {
+	return frame_begin_with_clock(ui, SDL.GetTicksNS)
+}
+
+@(private)
+frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> bool {
 	state := get_state(ui)
 	assert(!state.in_frame)
 	previous := CLAY.GetCurrentContext()
@@ -508,7 +513,7 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 	if !state.show_on_first_frame {
 		images_sync(&state.images, &state.renderer)
 	}
-	frame_ticks_ns := SDL.GetTicksNS()
+	frame_ticks_ns := ticks_ns()
 	elapsed_ms := f64(0)
 	if state.last_frame_ticks_ns != 0 && frame_ticks_ns >= state.last_frame_ticks_ns {
 		elapsed_ms = f64(frame_ticks_ns - state.last_frame_ticks_ns) / 1e6

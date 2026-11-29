@@ -13,6 +13,59 @@ import SDL "vendor:sdl3"
 @(private)
 test_clay_mutex: sync.Mutex
 
+// Accessed only under test_clay_mutex.
+@(private)
+test_clock_ns: u64
+
+@(private)
+test_ticks_ns :: proc "c" () -> u64 {
+	return test_clock_ns
+}
+
+@(private)
+Test_Failing_Allocator :: struct {
+	backing: mem.Allocator,
+	fail_at, attempts, live: int,
+}
+
+@(private)
+test_fail_allocation :: proc(
+	data: rawptr, mode: mem.Allocator_Mode, size, alignment: int,
+	old_memory: rawptr, old_size: int, loc := #caller_location,
+) -> ([]byte, mem.Allocator_Error) {
+	state := cast(^Test_Failing_Allocator)data
+	allocating := mode == .Alloc || mode == .Alloc_Non_Zeroed
+	if allocating {
+		state.attempts += 1
+		if state.attempts == state.fail_at {return nil, .Out_Of_Memory}
+	}
+	result, err := state.backing.procedure(
+		state.backing.data, mode, size, alignment, old_memory, old_size, loc,
+	)
+	if err == nil {
+		if allocating && result != nil {state.live += 1}
+		if mode == .Free && old_memory != nil {state.live -= 1}
+	}
+	return result, err
+}
+
+when #config(SATI_GPU_TESTS, false) {
+	@(test)
+	async_images_upload_after_first_frame :: proc(t: ^testing.T) {
+		test_async_images(t)
+	}
+
+	@(test)
+	image_batch_uploads_shared_atlas_tiles_and_reuses_cells :: proc(t: ^testing.T) {
+		test_image_atlas(t)
+	}
+
+	@(test)
+	gpu_shared_paint_readback :: proc(t: ^testing.T) {
+		test_gpu_paint_readback(t)
+	}
+}
+
 test_element_center :: proc(state: ^State, element_id: u32) -> [2]f32 {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
@@ -35,6 +88,97 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 		if now >= deadline {return false}
 		_ = sync.cond_wait_with_timeout(&loader.changed, &loader.mutex, time.Duration(deadline - now))
 	}
+}
+
+@(test)
+init_allocation_failures_release_partial_context_and_allow_retry :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui, current: Context
+	if !testing.expect(t, init({headless = true}, &current) == .None) {return}
+	defer deinit(&current)
+	previous := get_state(&current).layout.clay
+	restore := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(previous)
+	defer CLAY.SetCurrentContext(restore)
+	for fail_at in 1 ..= 3 {
+		fault := Test_Failing_Allocator{backing = context.allocator, fail_at = fail_at}
+		options := Options{headless = true, allocator = {test_fail_allocation, &fault}}
+		err := init(options, &ui)
+		if err == .None {deinit(&ui)}
+		testing.expect(t, err == .Out_Of_Memory && fault.attempts == fail_at)
+		testing.expect(t, ui.internal == nil && fault.live == 0 && CLAY.GetCurrentContext() == previous)
+
+		fault.attempts, fault.fail_at = 0, 0
+		if !testing.expect(t, init(options, &ui) == .None) {return}
+		deinit(&ui)
+		deinit(&ui)
+		testing.expect(t, ui.internal == nil && fault.live == 0 && CLAY.GetCurrentContext() == previous)
+	}
+}
+
+@(test)
+frame_clock_caps_layout_delta_but_animation_keeps_elapsed_time :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	cases := [?]struct{tick_ms: u64, layout_ms: f32, anim_seconds: f64, progress: f32}{
+		{1000,   0, 0,     0},     // First frame.
+		{1099,  99, 0.099, 0.099}, // Below the cap.
+		{1199, 100, 0.100, 0.199}, // At the cap.
+		{1300, 100, 0.101, 0.300}, // Past the cap.
+		{1550, 100, 0.250, 0.550}, // A long pause still advances animation.
+		{1550,   0, 0,     0.550}, // Identical clock reading.
+		{1500,   0, 0,     0.550}, // Clock moved backwards; no underflow.
+		{1516,  16, 0.016, 0.566}, // Recover from the new reading.
+	}
+	for item in cases {
+		test_clock_ns = item.tick_ms * 1_000_000
+		if !testing.expect(t, frame_begin_with_clock(&ui, test_ticks_ns)) {return}
+		testing.expect_value(t, state.dt_ms, item.layout_ms)
+		testing.expect(t, abs(state.anims.dt - item.anim_seconds) < 1e-9)
+		progress := animate(f32(1), tween(1, .Linear), from = f32(0), ui = &ui)
+		testing.expect(t, abs(progress - item.progress) < 1e-5)
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+input_queue_keeps_fifo_prefix_at_capacity_and_accepts_next_frame :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	input := &get_state(&ui).interaction.input
+	move: SDL.Event
+	move.motion = {type = .MOUSE_MOTION}
+	for i in 0 ..< INPUT_EVENT_COUNT_MAX + 1 {
+		move.motion.x = f32(i)
+		feed_event(&move, &ui)
+		testing.expect_value(t, input.event_count, u32(min(i + 1, INPUT_EVENT_COUNT_MAX)))
+	}
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	for event, i in input.events[:input.event_count] {
+		testing.expect(t, event.kind == .Pointer_Move && event.position.x == f32(i))
+	}
+	if !testing.expect(t, frame_end(&ui)) {return}
+	testing.expect_value(t, input.event_count, u32(0))
+
+	move.motion.x = -1
+	feed_event(&move, &ui)
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	testing.expect(t, input.event_count == 1 && input.events[0].position.x == -1)
+	if !testing.expect(t, frame_end(&ui)) {return}
+
+	quit: SDL.Event
+	quit.type = .QUIT
+	feed_event(&quit, &ui)
+	testing.expect(t, !frame_begin(&ui))
+	testing.expect(t, !get_state(&ui).in_frame && input.event_count == 0)
 }
 
 @(test)
@@ -1944,6 +2088,45 @@ hit_target_reserve_is_context_local_and_preserves_input :: proc(t: ^testing.T) {
 }
 
 @(test)
+hit_target_overflow_and_failed_growth_preserve_completed_targets :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	root := id("hit.limit")
+	capacity := DEFAULT_HIT_TARGET_CAPACITY
+	last := id_child(root, "target", u32(capacity - 1), &ui)
+	excess := id_child(root, "target", u32(capacity), &ui)
+	for count in ([4]int{capacity - 1, capacity, capacity + 1, capacity + 1}) {
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		for i in 0 ..< count {
+			box({width = 1, height = 1}, id_child(root, "target", u32(i), &ui), &ui)
+			focusable(ui = &ui)
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		scene := &state.layout.hit_scene
+		testing.expect_value(t, scene.entry_count, u32(min(count, capacity)))
+		if count <= capacity {continue}
+		testing.expect(t, scene.entries[capacity - 1].id.id == last.id)
+		// Force allocation failure without touching existing storage or input.
+		small: [16]u8
+		arena: mem.Arena
+		mem.arena_init(&arena, small[:])
+		allocator := state.allocator
+		state.allocator = mem.arena_allocator(&arena)
+		grew := set_hit_targets(capacity + 1, &ui)
+		state.allocator = allocator
+		testing.expect(t, !grew && len(scene.entries) == capacity)
+		testing.expect(t, scene.entry_count == u32(capacity) && scene.entries[capacity - 1].id.id == last.id)
+		if !testing.expect(t, set_hit_targets(capacity + 1, &ui)) {return}
+		capacity += 1
+	}
+	testing.expect(t, state.layout.hit_scene.entries[capacity - 1].id.id == excess.id)
+}
+
+@(test)
 image_slots_reuse_capacity_without_reviving_stale_handles :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -1978,9 +2161,8 @@ image_slots_reuse_capacity_without_reviving_stale_handles :: proc(t: ^testing.T)
 	}
 }
 
-@(test)
-async_images_upload_after_first_frame :: proc(t: ^testing.T) {
-	when !#config(SATI_GPU_TESTS, false) {return}
+@(private)
+test_async_images :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
 	ui: Context
@@ -2005,14 +2187,6 @@ async_images_upload_after_first_frame :: proc(t: ^testing.T) {
 	width, height = image_size(handle, &ui)
 	testing.expect(t, width > 0 && height > 0)
 	if !testing.expect(t, frame_end(&ui)) {return}
-
-	// Losing the GPU texture requeues the image while retaining its dimensions.
-	gpu_forget_image(&state.renderer, handle)
-	testing.expect(t, image_status(handle, &ui) == .Loading)
-	images_sync(&state.images, &state.renderer)
-	if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, handle)) {return}
-	images_sync(&state.images, &state.renderer)
-	testing.expect(t, image_status(handle, &ui) == .Ready)
 
 	// A decoded result whose handle was destroyed is freed, never uploaded.
 	cancelled := load_image(path, mipmaps = true, ui = &ui)
@@ -2042,6 +2216,54 @@ async_images_upload_after_first_frame :: proc(t: ^testing.T) {
 	testing.expect(t, image_status(missing, &ui) == .Failed && !gpu_image_ready(&state.renderer, missing))
 }
 
+when #config(SATI_GPU_RECOVERY_TESTS, false) {
+	// Requires a window backend that can reclaim a released swapchain.
+	@(test)
+	gpu_device_rebuild_reloads_images_without_reviving_old_textures :: proc(t: ^testing.T) {
+		sync.mutex_lock(&test_clay_mutex)
+		defer sync.mutex_unlock(&test_clay_mutex)
+		ui: Context
+		options := Options{width = 64, height = 64, show_before_first_frame = true}
+		if !testing.expect(t, init(options, &ui) == .None) {return}
+		defer deinit(&ui)
+		state := get_state(&ui)
+		renderer := &state.renderer
+		handle := load_image("assets/Graves.png", mipmaps = false, ui = &ui)
+		if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, handle)) {return}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		testing.expect(t, image_status(handle, &ui) == .Ready && gpu_image_ready(renderer, handle))
+		width, height := image_size(handle, &ui)
+		{box({width = 32, height = 32, image = handle}, ui = &ui)}
+		if !testing.expect(t, frame_end(&ui)) {return}
+
+		// Drive SDL teardown/recreation without inducing an actual GPU fault.
+		renderer.gpu.device_lost = true
+		renderer.gpu_recovery_not_before_ms = max(u64)
+		render_frame_before := renderer.atlas.frame_index
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{box({width = 32, height = 32, image = handle}, ui = &ui)}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		testing.expect(t, !gpu_available(renderer) && .Frame_Skipped in renderer.warnings)
+		testing.expect_value(t, renderer.atlas.frame_index, render_frame_before)
+		renderer.gpu_recovery_not_before_ms = 0
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{box({width = 32, height = 32, image = handle}, ui = &ui)}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if !testing.expect(t, gpu_available(renderer) && !gpu_image_ready(renderer, handle)) {return}
+
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		testing.expect(t, image_status(handle, &ui) == .Loading && !gpu_image_ready(renderer, handle))
+		recovering_width, recovering_height := image_size(handle, &ui)
+		testing.expect(t, recovering_width == width && recovering_height == height)
+		if !testing.expect(t, frame_end(&ui)) {return}
+		if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, handle)) {return}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		testing.expect(t, image_status(handle, &ui) == .Ready && gpu_image_ready(renderer, handle))
+		{box({width = 32, height = 32, image = handle}, ui = &ui)}
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
 @(test)
 image_upload_budget_drains_large_results_alone :: proc(t: ^testing.T) {
 	loader: Image_Loader
@@ -2060,8 +2282,103 @@ image_upload_budget_drains_large_results_alone :: proc(t: ^testing.T) {
 }
 
 @(test)
-image_batch_uploads_shared_atlas_tiles_and_reuses_cells :: proc(t: ^testing.T) {
-	when !#config(SATI_GPU_TESTS, false) {return}
+image_worker_cancels_queued_and_ready_jobs_and_drains_in_order :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	images := Images{allocator = context.allocator}
+	loader := &images.loader
+	defer {
+		images_shutdown(&images)
+		testing.expect(t, loader.thread == nil)
+	}
+	entry: Image_Resource
+	copy(entry.path[:], "assets/Graves.png")
+	full :: IMAGE_DECODE_RESULT_COUNT
+	for handle in 1 ..= full {
+		image_enqueue(loader, &entry, handle, images.allocator)
+	}
+	if !testing.expect(t, test_wait_for_image_decode(loader, full)) {return}
+
+	// The full mailbox pins these jobs in the pending ring until a result is removed.
+	for handle in full + 1 ..= full + 3 {
+		image_enqueue(loader, &entry, handle, images.allocator)
+	}
+	image_cancel(loader, full + 2)
+	image_cancel(loader, 2)
+	if !testing.expect(t, test_wait_for_image_decode(loader, full + 1)) {return}
+
+	out: [IMAGE_UPLOAD_COUNT]Image_Decode_Result
+	next := 1
+	for _ in 0 ..< 3 {
+		count := image_take_results(loader, out[:])
+		for result in out[:count] {
+			if next == 2 || next == full + 2 {next += 1}
+			testing.expect(t, result.handle == next && result.surface != nil && result.bytes > 0)
+			if result.surface != nil {SDL.DestroySurface(result.surface)}
+			next += 1
+		}
+		if next <= full + 3 && !testing.expect(t, test_wait_for_image_decode(loader, full + 3)) {return}
+	}
+	testing.expect_value(t, next, full + 4)
+	testing.expect_value(t, image_take_results(loader, out[:]), 0)
+
+	// Leave the worker backpressured with another pending job at shutdown.
+	for handle in 1 ..= full + 1 {
+		image_enqueue(loader, &entry, handle, images.allocator)
+	}
+	testing.expect(t, test_wait_for_image_decode(loader, full))
+}
+
+@(test)
+image_upload_budget_keeps_fifo_at_count_and_byte_limits :: proc(t: ^testing.T) {
+	// A 1022 px square plus border costs exactly the upload budget.
+	exact := SDL.Surface{w = 1022, h = 1022}
+	one_over := SDL.Surface{w = 1023, h = 1022}
+	small := SDL.Surface{w = 1, h = 1}
+	out: [IMAGE_UPLOAD_COUNT]Image_Decode_Result
+	for total in ([3]int{IMAGE_UPLOAD_COUNT - 1, IMAGE_UPLOAD_COUNT, IMAGE_UPLOAD_COUNT + 1}) {
+		loader: Image_Loader
+		for i in 0 ..< total {
+			loader.results[i] = {handle = i + 1, surface = &small, bytes = 4}
+		}
+		loader.result_count, loader.result_bytes = total, u64(total * 4)
+		count := image_take_results(&loader, out[:])
+		testing.expect_value(t, count, min(total, len(out)))
+		for result, i in out[:count] {testing.expect_value(t, result.handle, i + 1)}
+		left := total - count
+		testing.expect(t, loader.result_count == left && loader.result_bytes == u64(left * 4))
+		if left == 1 {
+			testing.expect_value(t, image_take_results(&loader, out[:]), 1)
+			testing.expect_value(t, out[0].handle, total)
+		}
+		testing.expect_value(t, image_take_results(&loader, out[:]), 0)
+	}
+	for surface in ([2]^SDL.Surface{&exact, &one_over}) {
+		// A failed decode carries no upload cost. Test whether the next
+		// result fits alongside it, then ensure a large head can drain alone.
+		loader: Image_Loader
+		bytes := u64(surface.w) * u64(surface.h) * 4
+		loader.results[0] = {handle = 1}
+		loader.results[1] = {handle = 2, surface = surface, bytes = bytes}
+		loader.results[2] = {handle = 3, surface = &small, bytes = 4}
+		loader.result_count, loader.result_bytes = 3, bytes + 4
+		expected := surface == &exact ? 2 : 1
+		testing.expect_value(t, image_take_results(&loader, out[:]), expected)
+		testing.expect_value(t, out[0].handle, 1)
+		if expected == 1 {
+			testing.expect_value(t, image_take_results(&loader, out[:]), 1)
+			testing.expect_value(t, out[0].handle, 2)
+		} else {
+			testing.expect_value(t, out[1].handle, 2)
+		}
+		testing.expect_value(t, image_take_results(&loader, out[:]), 1)
+		testing.expect_value(t, out[0].handle, 3)
+		testing.expect(t, loader.result_count == 0 && loader.result_bytes == 0)
+	}
+}
+
+@(private)
+test_image_atlas :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
 	ui: Context
@@ -2137,6 +2454,36 @@ image_batch_uploads_shared_atlas_tiles_and_reuses_cells :: proc(t: ^testing.T) {
 	destroy_image(b, &ui)
 	destroy_image(d, &ui)
 	testing.expect(t, state.renderer.image_pages[0] == nil)
+}
+
+@(test)
+font_table_rejects_overflow_and_keeps_stale_handles_invalid :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	fonts := &get_state(&ui).fonts
+	options := Font_Options{path = "assets/NotoSans-Regular.ttf"}
+	handles: [FONT_COUNT_MAX]Font
+	for &handle, i in handles {
+		loaded, err := load_font(options, &ui)
+		if !testing.expect(t, err == .None && loaded != FONT_DEFAULT) {return}
+		handle = loaded
+		testing.expect(t, fonts.font_count == u32(i + 1) && default_font(&ui) == handles[0])
+	}
+	refused, err := load_font(options, &ui)
+	testing.expect(t, refused == FONT_DEFAULT && err == .Font_Table_Full)
+	testing.expect(t, fonts.font_count == len(handles) && default_font(&ui) == handles[0])
+	for handle in handles {testing.expect(t, font_entry(fonts, handle) != nil)}
+
+	if !testing.expect(t, destroy_font(handles[0], &ui) == .None) {return}
+	testing.expect(t, default_font(&ui) == FONT_DEFAULT && fonts.font_count == len(handles) - 1)
+	replacement, replacement_err := load_font(options, &ui)
+	if !testing.expect(t, replacement_err == .None && replacement != handles[0]) {return}
+	testing.expect(t, set_default_font(handles[0], &ui) == .Font_Not_Loaded)
+	testing.expect(t, destroy_font(handles[0], &ui) == .Font_Not_Loaded)
+	testing.expect(t, fonts.font_count == len(handles) && default_font(&ui) == replacement)
 }
 
 @(test)
@@ -2441,6 +2788,210 @@ floating_clips_keep_attachment_axes_for_paint_and_hit_testing :: proc(t: ^testin
 }
 
 @(test)
+paint_rejects_partial_frames_and_recovers_after_invalid_scopes :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	frame := new(Paint_Frame)
+	defer free(frame)
+	items := make([]CLAY.RenderCommand, PAINT_COMMAND_CAPACITY + 1)
+	defer delete(items)
+	for &item in items {
+		item.commandType = .Rectangle
+		item.boundingBox = {0, 0, 32, 32}
+		item.renderData.rectangle.backgroundColor = {15, 30, 45, 255}
+	}
+	commands := CLAY.ClayArray(CLAY.RenderCommand){i32(len(items)), 0, raw_data(items)}
+	geometry: [1]Clip_Geometry
+	viewport := Clip_Rect{0, 0, 64, 64}
+	capacity := i32(PAINT_COMMAND_CAPACITY)
+	for n in ([3]i32{capacity - 1, capacity, capacity + 1}) {
+		commands.length = n
+		testing.expect(t, ui_paint_build(state, &commands, frame, viewport, geometry[:]) == (n <= capacity))
+		testing.expect_value(t, frame.command_count, u32(n <= capacity ? n : 0))
+	}
+
+	commands.length = 2
+	markers := [?]CLAY.RenderCommandType{.ScissorStart, .ScissorEnd, .OverlayColorStart, .OverlayColorEnd}
+	for marker in markers {
+		items[1] = {commandType = marker}
+		testing.expect(t, !ui_paint_build(state, &commands, frame, viewport, geometry[:]))
+		testing.expect_value(t, frame.command_count, u32(0))
+	}
+	commands.length = 1
+	testing.expect(t, ui_paint_build(state, &commands, frame, viewport, geometry[:]))
+	if !testing.expect(t, frame.command_count == 1) {return}
+	testing.expect(t, frame.commands[0].clip == viewport && frame.commands[0].overlay == PAINT_OVERLAY_NONE)
+}
+
+@(test)
+paint_scope_stacks_reject_overflow_without_losing_parents :: proc(t: ^testing.T) {
+	frame := new(Paint_Frame)
+	defer free(frame)
+	geometry: [2]Clip_Geometry
+	frame.clips = geometry[:]
+	build := Paint_Build{
+		frame = frame, viewport = {0, 0, 64, 64},
+		overlays = {value = PAINT_OVERLAY_NONE},
+	}
+	for i in 0 ..< CLIP_DEPTH_MAX {
+		clip_index: u32 = i == 0 ? 1 : 0
+		if !testing.expect(t, paint_clip_start(&build, {0, 0, 32, 32}, {true, true}, clip_index)) {return}
+	}
+	testing.expect(t, !paint_clip_start(&build, {}, {true, true}, 0))
+	for i in 0 ..< CLIP_DEPTH_MAX {
+		testing.expect(t, build.clips.depth == u32(CLIP_DEPTH_MAX - i) && build.clips.rounded_index == 1)
+		testing.expect(t, paint_clip_end(&build))
+	}
+	testing.expect(t, !paint_clip_end(&build) && build.clips.depth == 0 && build.clips.rounded_index == 0)
+	testing.expect(t, !paint_clip_start(&build, {}, {true, true}, u32(len(geometry))))
+
+	tint := Solid_Color{200, 100, 50, 128}
+	for _ in 0 ..< PAINT_OVERLAY_DEPTH_MAX {
+		if !testing.expect(t, paint_overlay_start(&build, tint, {})) {return}
+	}
+	active := build.overlays.value
+	testing.expect(t, !paint_overlay_start(&build, tint, {}))
+	testing.expect(t, build.overlays.value == active && build.overlays.depth == PAINT_OVERLAY_DEPTH_MAX)
+	for _ in 0 ..< PAINT_OVERLAY_DEPTH_MAX {
+		testing.expect(t, paint_overlay_end(&build))
+	}
+	testing.expect(t, !paint_overlay_end(&build) && build.overlays.depth == 0)
+	testing.expect(t, build.overlays.value == PAINT_OVERLAY_NONE)
+}
+
+@(test)
+paint_tables_refuse_new_entries_at_capacity :: proc(t: ^testing.T) {
+	frame := new(Paint_Frame)
+	defer free(frame)
+	build := Paint_Build{frame = frame}
+	gradient := gradient_linear({255, 0, 0, 255}, {0, 0, 255, 255}, 0)
+	for i in 0 ..< PAINT_GRADIENT_CAPACITY {
+		paint := paint_color(&build, gradient, {f32(i), 0, 1, 1})
+		if !testing.expect(t, paint.gradient == u32(i + 1)) {return}
+	}
+	rejected := paint_color(&build, gradient, {-1, 0, 1, 1})
+	testing.expect(t, rejected.gradient == 0 && build.failed)
+	testing.expect_value(t, frame.gradient_count, u32(PAINT_GRADIENT_CAPACITY))
+	testing.expect(t, frame.gradients[0].bounds.x == 0)
+	testing.expect(t, frame.gradients[PAINT_GRADIENT_CAPACITY - 1].bounds.x == PAINT_GRADIENT_CAPACITY - 1)
+	testing.expect(t, !paint_append(&build, {}))
+
+	frame.gradient_count = 0
+	build = {frame = frame, overlays = {value = PAINT_OVERLAY_NONE}}
+	if !testing.expect(t, paint_overlay_start(&build, gradient, {0, 0, 16, 16})) {return}
+	tint := Solid_Color{255, 255, 255, 128}
+	for i in 1 ..< PAINT_OVERLAY_NODE_CAPACITY {
+		if !testing.expect(t, paint_overlay_start(&build, tint, {})) {return}
+		testing.expect(t, build.overlays.index == u32(i + 1) && frame.overlay_nodes[i].parent == 1)
+		testing.expect(t, paint_overlay_end(&build) && build.overlays.index == 1)
+	}
+	testing.expect(t, !paint_overlay_start(&build, tint, {}))
+	testing.expect_value(t, frame.overlay_node_count, u32(PAINT_OVERLAY_NODE_CAPACITY))
+	testing.expect(t, frame.overlay_nodes[0].gradient == 1 && build.overlays.index == 1)
+}
+
+@(test)
+glyph_table_keeps_pages_used_this_frame_and_reindexes_after_eviction :: proc(t: ^testing.T) {
+	renderer := new(Renderer)
+	defer free(renderer)
+	renderer.atlas.frame_index = 1
+	font := Font(1)
+	for i in 0 ..< GLYPH_CAPACITY - 1 {
+		page_index := u8(i % 2)
+		testing.expect_value(t, atlas_commit_glyph(renderer, {
+			font = font, font_glyph_index = u32(i), pixel_size = 16, width = 1, page_index = page_index,
+		}), i)
+	}
+	invisible_index := u32(GLYPH_CAPACITY - 1)
+	testing.expect_value(t, atlas_commit_glyph(renderer, {
+		font = font, font_glyph_index = invisible_index, pixel_size = 16,
+	}), GLYPH_CAPACITY - 1)
+	fonts: Fonts
+	excess := Glyph_Key{font = font, index = u32(GLYPH_CAPACITY), pixel_size = 16}
+	testing.expect_value(t, atlas_add_glyph(renderer, &fonts, excess), -1)
+	testing.expect_value(t, renderer.atlas.glyph_count, GLYPH_CAPACITY)
+	testing.expect_value(t, atlas_lookup_glyph(renderer, font, 0, 16), 0)
+
+	renderer.atlas.frame_index += 1
+	// This frame's lookup pins page 1. The older page 0 is now reusable.
+	testing.expect_value(t, atlas_lookup_glyph(renderer, font, 1, 16), 1)
+	if !testing.expect(t, atlas_evict_page(renderer)) {return}
+	testing.expect_value(t, renderer.atlas.pages[0].glyph_count, 0)
+	for i in 0 ..< GLYPH_CAPACITY - 1 {
+		hit := atlas_lookup_glyph(renderer, font, u32(i), 16)
+		testing.expect_value(t, hit, i % 2 == 0 ? -1 : i / 2)
+	}
+	testing.expect(t, atlas_lookup_glyph(renderer, font, invisible_index, 16) >= 0)
+}
+
+when QUAD_INSTANCE_CAPACITY < PAINT_COMMAND_CAPACITY {
+	@(test)
+	quad_collection_rejects_overflow_then_accepts_next_frame :: proc(t: ^testing.T) {
+		renderer := new(Renderer)
+		defer free(renderer)
+		frame := new(Paint_Frame)
+		defer free(frame)
+		viewport := Clip_Rect{0, 0, 64, 64}
+		geometry: [1]Clip_Geometry
+		frame.clips = geometry[:]
+		for &command in frame.commands[:QUAD_INSTANCE_CAPACITY + 1] {
+			command = {
+				bounds = {4, 4, 16, 16}, clip = viewport,
+				data = Paint_Rect{fill = {solid = {255, 255, 255, 255}}},
+			}
+		}
+		capacity := QUAD_INSTANCE_CAPACITY
+		for count in ([4]int{capacity - 1, capacity, capacity + 1, 1}) {
+			renderer.gpu.batch_count = 0
+			gpu_begin_batch(renderer, 0)
+			frame.command_count = u32(count)
+			result := gpu_collect_instances(renderer, frame, viewport, 1)
+			testing.expect_value(t, result, count > QUAD_INSTANCE_CAPACITY ? -1 : count)
+			testing.expect(t, renderer.gpu.instance_overflow == (count > QUAD_INSTANCE_CAPACITY))
+			testing.expect(t, renderer.gpu.batch_count == 1)
+			testing.expect_value(t, renderer.gpu.batches[0].instance_count, u32(min(count, QUAD_INSTANCE_CAPACITY)))
+		}
+	}
+}
+
+when QUAD_INSTANCE_CAPACITY > SAMPLER_SLOT_CAPACITY + 1 {
+	@(test)
+	texture_batch_splits_only_for_a_new_texture_past_capacity :: proc(t: ^testing.T) {
+		renderer := new(Renderer)
+		defer free(renderer)
+		gpu_begin_batch(renderer, 0)
+		count := 0
+		// Identity tokens only; these pointers never reach SDL or get dereferenced.
+		texture_tokens: [SAMPLER_SLOT_CAPACITY + 1]uintptr
+		sampler_token: uintptr
+		sampler := cast(^SDL.GPUSampler)&sampler_token
+		for i in 0 ..< SAMPLER_SLOT_CAPACITY {
+			texture := cast(^SDL.GPUTexture)&texture_tokens[i]
+			testing.expect_value(t, gpu_sampler_slot(renderer, texture, sampler, u32(count)), i)
+			if !testing.expect(t, gpu_append_instance(renderer, {texture_slot = u32(i)}, &count)) {return}
+			testing.expect_value(t, renderer.gpu.batch_count, u32(1))
+		}
+		duplicate := cast(^SDL.GPUTexture)&texture_tokens[0]
+		testing.expect_value(t, gpu_sampler_slot(renderer, duplicate, sampler, u32(count)), 0)
+		testing.expect_value(t, renderer.gpu.batch_count, u32(1))
+		if !testing.expect(t, gpu_append_instance(renderer, {}, &count)) {return}
+
+		new_texture := cast(^SDL.GPUTexture)&texture_tokens[SAMPLER_SLOT_CAPACITY]
+		testing.expect_value(t, gpu_sampler_slot(renderer, new_texture, sampler, u32(count)), 0)
+		if !testing.expect(t, gpu_append_instance(renderer, {}, &count)) {return}
+		testing.expect_value(t, renderer.gpu.batch_count, u32(2))
+		first, second := renderer.gpu.batches[0], renderer.gpu.batches[1]
+		testing.expect(t, first.instance_count == SAMPLER_SLOT_CAPACITY + 1 && first.textures[0] == duplicate)
+		testing.expect(t, second.instance_start_index == first.instance_count && second.instance_count == 1)
+		testing.expect(t, second.texture_count == 1 && second.textures[0] == new_texture)
+	}
+}
+
+@(test)
 shared_gradient_domains_and_premultiplication :: proc(t: ^testing.T) {
 	gradient := gradient_linear({255, 0, 0, 0}, {0, 0, 255, 255}, 0)
 	prepared := gpu_gradient({gradient, {10, 20, 100, 50}}, 2)
@@ -2521,9 +3072,8 @@ wrapped_text_shares_one_gradient :: proc(t: ^testing.T) {
 	}
 }
 
-@(test)
-gpu_shared_paint_readback :: proc(t: ^testing.T) {
-	when !#config(SATI_GPU_TESTS, false) {return}
+@(private)
+test_gpu_paint_readback :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
 	ui: Context
