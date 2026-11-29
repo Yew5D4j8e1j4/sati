@@ -28,9 +28,8 @@ GPU_Renderer :: struct {
 	offscreen_texture  : ^SDL.GPUTexture,
 	offscreen_width_px : u32,
 	offscreen_height_px: u32,
-	instances          : []Quad_Instance,
-	batches            : []GPU_Batch,
-	instance_capacity  : int,
+	instances          : [QUAD_INSTANCE_CAPACITY]Quad_Instance,
+	batches            : [GPU_BATCH_CAPACITY]GPU_Batch,
 	batch_count        : u32,
 
 	device_lost        : bool,
@@ -96,49 +95,10 @@ gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 	return true
 }
 
-@(private)
-gpu_alloc_instance_storage :: proc(renderer: ^Renderer) -> bool {
-	capacity := renderer.gpu.instance_capacity
-	assert(capacity > 0, "gpu_alloc_instance_storage: capacity must be positive")
-
-	instances, instance_error := make([]Quad_Instance, capacity, renderer.allocator)
-	if instance_error != nil {
-		log_error(
-			"SDL_GPU: failed to allocate the instance storage",
-			fmt.tprintf("%v instances need %v KiB", capacity,
-				(capacity * size_of(Quad_Instance)) / 1024),
-			"lower Options.instance_capacity or free memory",
-		)
-		return false
-	}
-
-	batch_capacity := gpu_batch_capacity(capacity)
-	batches, batch_error := make([]GPU_Batch, batch_capacity, renderer.allocator)
-	if batch_error != nil {
-		delete(instances, renderer.allocator)
-		log_error(
-			"SDL_GPU: failed to allocate the batch storage",
-			fmt.tprintf("%v batches need %v KiB", batch_capacity,
-				(batch_capacity * size_of(GPU_Batch)) / 1024),
-			"lower Options.instance_capacity or free memory",
-		)
-		return false
-	}
-
-	delete(renderer.gpu.instances, renderer.allocator)
-	delete(renderer.gpu.batches, renderer.allocator)
-	renderer.gpu.instances = instances
-	renderer.gpu.batches = batches
-	return true
-}
-
 gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window, prefer_low_power := true) -> bool {
 	assert(window != nil, "gpu_init: window must not be nil")
 	renderer.gpu.window = window
 	renderer.gpu.prefer_low_power = prefer_low_power
-	if renderer.gpu.instance_capacity <= 0 {
-		renderer.gpu.instance_capacity = DEFAULT_QUAD_INSTANCE_CAPACITY
-	}
 
 	if !gpu_create_device(renderer, window) {
 		return false
@@ -147,8 +107,7 @@ gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window, prefer_low_power := t
 	renderer.gpu.swapchain_format = SDL.GetGPUSwapchainTextureFormat(renderer.gpu.device, window)
 	renderer.gpu.device_lost = false
 
-	if !gpu_alloc_instance_storage(renderer) ||
-	   !gpu_create_quad_pipeline(renderer) || !gpu_create_present_pipeline(renderer) ||
+	if !gpu_create_quad_pipeline(renderer) || !gpu_create_present_pipeline(renderer) ||
 	   !gpu_create_buffers(renderer) || !gpu_create_atlas(renderer) || !gpu_create_image_sampler(renderer) {
 		gpu_shutdown(renderer)
 		return false
@@ -260,14 +219,8 @@ gpu_release_device :: proc(renderer: ^Renderer, wait_for_idle: bool) {
 	SDL.DestroyGPUDevice(renderer.gpu.device)
 
 	window := renderer.gpu.window
-	instances := renderer.gpu.instances
-	batches := renderer.gpu.batches
-	instance_capacity := renderer.gpu.instance_capacity
 	renderer.gpu = {}
 	renderer.gpu.window = window
-	renderer.gpu.instances = instances
-	renderer.gpu.batches = batches
-	renderer.gpu.instance_capacity = instance_capacity
 
 	renderer.atlas.sampler = nil
 	renderer.atlas.transfer_buffer = nil
@@ -283,8 +236,6 @@ gpu_shutdown :: proc(renderer: ^Renderer) {
 			_ = mem.free_bytes(renderer.atlas.pages[page_index].pixels, renderer.allocator)
 		}
 	}
-	delete(renderer.gpu.instances, renderer.allocator)
-	delete(renderer.gpu.batches, renderer.allocator)
 	renderer.gpu = {}
 	renderer.atlas = {}
 	renderer.image_pool = {}

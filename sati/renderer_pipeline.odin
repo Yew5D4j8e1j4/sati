@@ -9,10 +9,7 @@ GPU_VIEWPORT_UNIFORM_SLOT   :: 0
 
 GPU_TEXTURE_SAMPLER_SLOT    :: 0
 
-quad_vertex_buffer_bytes :: proc(instance_capacity: int) -> u32 {
-	assert(instance_capacity > 0, "quad_vertex_buffer_bytes: capacity must be positive")
-	return u32(instance_capacity * QUAD_INSTANCE_BYTES)
-}
+QUAD_VERTEX_BUFFER_BYTES :: u32(QUAD_INSTANCE_CAPACITY * QUAD_INSTANCE_BYTES)
 
 SCENE_COLOR_FORMAT :: SDL.GPUTextureFormat.R8G8B8A8_UNORM_SRGB
 
@@ -233,12 +230,6 @@ gpu_instance_attribute :: proc(
 }
 
 gpu_create_buffers :: proc(renderer: ^Renderer) -> bool {
-	assert(renderer.gpu.instance_capacity > 0, "gpu_create_buffers: no instance capacity")
-	assert(len(renderer.gpu.instances) == renderer.gpu.instance_capacity,
-		"gpu_create_buffers: instance storage does not match the capacity")
-	assert(len(renderer.gpu.batches) == gpu_batch_capacity(renderer.gpu.instance_capacity),
-		"gpu_create_buffers: batch storage does not match the capacity")
-
 	renderer.gpu.gradient_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {
 		usage = {.GRAPHICS_STORAGE_READ}, size = GPU_GRADIENT_BUFFER_BYTES,
 	})
@@ -260,28 +251,26 @@ gpu_create_buffers :: proc(renderer: ^Renderer) -> bool {
 	}
 	renderer.gpu.vertex_buffer = SDL.CreateGPUBuffer(renderer.gpu.device, {
 		usage = {.VERTEX},
-		size  = quad_vertex_buffer_bytes(renderer.gpu.instance_capacity),
+		size  = QUAD_VERTEX_BUFFER_BYTES,
 	})
 	if renderer.gpu.vertex_buffer == nil {
 		log_error(
 			"SDL_GPU: failed to create the instance vertex buffer",
 			sdl_error(),
-			fmt.tprintf("%v instances reserve %v bytes", renderer.gpu.instance_capacity,
-				quad_vertex_buffer_bytes(renderer.gpu.instance_capacity)),
+			fmt.tprintf("QUAD_INSTANCE_CAPACITY reserves %v bytes", QUAD_VERTEX_BUFFER_BYTES),
 		)
 		return false
 	}
 
 	renderer.gpu.transfer_buffer = SDL.CreateGPUTransferBuffer(renderer.gpu.device, {
 		usage = .UPLOAD,
-		size  = quad_vertex_buffer_bytes(renderer.gpu.instance_capacity),
+		size  = QUAD_VERTEX_BUFFER_BYTES,
 	})
 	if renderer.gpu.transfer_buffer == nil {
 		log_error(
 			"SDL_GPU: failed to create the instance upload buffer",
 			sdl_error(),
-			fmt.tprintf("%v instances reserve %v bytes", renderer.gpu.instance_capacity,
-				quad_vertex_buffer_bytes(renderer.gpu.instance_capacity)),
+			fmt.tprintf("QUAD_INSTANCE_CAPACITY reserves %v bytes", QUAD_VERTEX_BUFFER_BYTES),
 		)
 		return false
 	}

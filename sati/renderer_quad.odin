@@ -1,7 +1,6 @@
 #+private
 package sati
 
-import "core:fmt"
 import "core:math"
 import SDL "vendor:sdl3"
 
@@ -60,18 +59,13 @@ QUAD_VECTOR_BYTES   :: 16
 #assert(offset_of(Quad_Instance, gradient_index) == 140)
 #assert(offset_of(Quad_Instance, overlay_index) == 144)
 
-// Default per-frame quad instance limit. At 2048 instances each GPU buffer
-// (vertex and upload) is 2048 * 148 B = 296 KiB, so the pair takes 592 KiB;
-// the CPU copy adds another 296 KiB. Override for the next init with
-// Options.instance_capacity or set_instance_capacity.
-DEFAULT_QUAD_INSTANCE_CAPACITY :: 2048
+// Build with -define:SATI_QUAD_INSTANCE_CAPACITY=4096 to raise it.
+// 2048 instances is 296 KiB per GPU buffer; vertex + upload take 592 KiB.
+QUAD_INSTANCE_CAPACITY   :: #config(SATI_QUAD_INSTANCE_CAPACITY, 2048)
 
-// A batch binds SAMPLER_SLOT_CAPACITY textures and, apart from the last batch,
-// always holds at least that many instances.
-gpu_batch_capacity :: proc(instance_capacity: int) -> int {
-	assert(instance_capacity > 0)
-	return (instance_capacity + SAMPLER_SLOT_CAPACITY - 1) / SAMPLER_SLOT_CAPACITY
-}
+GPU_BATCH_CAPACITY :: (QUAD_INSTANCE_CAPACITY + SAMPLER_SLOT_CAPACITY - 1) /
+                     SAMPLER_SLOT_CAPACITY
+#assert(GPU_BATCH_CAPACITY * SAMPLER_SLOT_CAPACITY >= QUAD_INSTANCE_CAPACITY)
 
 GPU_Batch :: struct {
 	instance_start_index : u32,
@@ -171,7 +165,7 @@ gpu_collect_primitive :: proc(
 }
 
 gpu_append_instance :: proc(renderer: ^Renderer, instance: Quad_Instance, instance_count: ^int) -> bool {
-	if instance_count^ == renderer.gpu.instance_capacity {
+	if instance_count^ == QUAD_INSTANCE_CAPACITY {
 		renderer.gpu.instance_overflow = true
 		gpu_report_overflow(renderer)
 		return false
@@ -353,18 +347,15 @@ gpu_report_overflow :: proc(renderer: ^Renderer) {
 	}
 	renderer.warnings += {.Instance_Overflow}
 	log_warning(
-		"SDL_GPU: the frame needs more instances than the instance capacity allows",
+		"SDL_GPU: the frame needs more instances than QUAD_INSTANCE_CAPACITY allows",
 		"the frame is rejected to avoid drawing partial UI",
-		fmt.tprintf(
-			"raise Options.instance_capacity or call set_instance_capacity before init (currently %v)",
-			renderer.gpu.instance_capacity,
-		),
+		"raise QUAD_INSTANCE_CAPACITY; the vertex buffer size is derived from it",
 	)
 }
 
 gpu_begin_batch :: proc(renderer: ^Renderer, instance_start_index: u32) {
-	assert(int(renderer.gpu.batch_count) < len(renderer.gpu.batches), "gpu_begin_batch: capacity exceeded")
-	assert(instance_start_index < u32(renderer.gpu.instance_capacity), "gpu_begin_batch: no instance space left")
+	assert(renderer.gpu.batch_count < GPU_BATCH_CAPACITY, "gpu_begin_batch: capacity exceeded")
+	assert(instance_start_index < QUAD_INSTANCE_CAPACITY, "gpu_begin_batch: no instance space left")
 	if renderer.gpu.batch_count > 0 {
 		previous := &renderer.gpu.batches[renderer.gpu.batch_count - 1]
 

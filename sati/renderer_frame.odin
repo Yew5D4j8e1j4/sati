@@ -134,13 +134,13 @@ gpu_upload_frame :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUCommandBuf
 			{buffer = renderer.gpu.overlay_buffer, size = size}, true)
 	}
 	if instance_count > 0 {
-		assert(instance_count <= renderer.gpu.instance_capacity, "gpu_upload_frame: capacity exceeded")
+		assert(instance_count <= QUAD_INSTANCE_CAPACITY, "gpu_upload_frame: capacity exceeded")
 
 		upload_size_bytes := u32(instance_count * QUAD_INSTANCE_BYTES)
 
 		mapped := SDL.MapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.transfer_buffer, true)
 		assert(mapped != nil, "gpu_upload_frame: failed to map transfer buffer")
-		mem.copy(mapped, raw_data(renderer.gpu.instances), int(upload_size_bytes))
+		mem.copy(mapped, raw_data(renderer.gpu.instances[:]), int(upload_size_bytes))
 		SDL.UnmapGPUTransferBuffer(renderer.gpu.device, renderer.gpu.transfer_buffer)
 
 		SDL.UploadToGPUBuffer(
@@ -258,7 +258,7 @@ gpu_draw_batch :: proc(renderer: ^Renderer, render_pass: ^SDL.GPURenderPass, bat
 	assert(batch.instance_count > 0, "gpu_draw_batch: empty batch")
 
 	assert(batch.texture_count <= SAMPLER_SLOT_CAPACITY, "gpu_draw_batch: too many textures")
-	assert(batch.instance_start_index + batch.instance_count <= u32(renderer.gpu.instance_capacity))
+	assert(batch.instance_start_index + batch.instance_count <= QUAD_INSTANCE_CAPACITY)
 
 	vertex_binding := SDL.GPUBufferBinding{
 		buffer = renderer.gpu.vertex_buffer,

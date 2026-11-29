@@ -1942,31 +1942,6 @@ hit_target_reserve_is_context_local_and_preserves_input :: proc(t: ^testing.T) {
 }
 
 @(test)
-instance_capacity_is_fixed_at_init :: proc(t: ^testing.T) {
-	sync.mutex_lock(&test_clay_mutex)
-	defer sync.mutex_unlock(&test_clay_mutex)
-	defer set_instance_capacity(0)
-
-	ui: Context
-	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
-	testing.expect(t, get_state(&ui).renderer.gpu.instance_capacity == DEFAULT_QUAD_INSTANCE_CAPACITY)
-	deinit(&ui)
-
-	if !testing.expect(t, set_instance_capacity(4096)) {return}
-	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
-	testing.expect(t, get_state(&ui).renderer.gpu.instance_capacity == 4096)
-	deinit(&ui)
-
-	if !testing.expect(t, init({headless = true, instance_capacity = 8192}, &ui) == .None) {return}
-	testing.expect(t, get_state(&ui).renderer.gpu.instance_capacity == 8192)
-	deinit(&ui)
-
-	testing.expect(t, !set_instance_capacity(-1))
-	testing.expect(t, !set_instance_capacity(instance_capacity_max() + 1))
-	testing.expect(t, init({headless = true, instance_capacity = -5}, &ui) == .Invalid_Options)
-}
-
-@(test)
 image_slots_reuse_capacity_without_reviving_stale_handles :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -2549,29 +2524,6 @@ gpu_shared_paint_readback :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, glyph_pixels > 0)
 	testing.expect(t, pixels[(24 * 64 + 32) * 4 + 3] == 0) // Border interior.
-}
-
-@(test)
-instance_capacity_sizes_gpu_storage :: proc(t: ^testing.T) {
-	when !#config(SATI_GPU_TESTS, false) {return}
-	sync.mutex_lock(&test_clay_mutex)
-	defer sync.mutex_unlock(&test_clay_mutex)
-	ui: Context
-	if !testing.expect(t, init({width = 64, height = 64, instance_capacity = 4096}, &ui) == .None) {return}
-	defer deinit(&ui)
-	renderer := &get_state(&ui).renderer
-	testing.expect(t, renderer.gpu.instance_capacity == 4096)
-	testing.expect(t, len(renderer.gpu.instances) == 4096)
-	testing.expect(t, len(renderer.gpu.batches) == gpu_batch_capacity(4096))
-	testing.expect(t, renderer.gpu.vertex_buffer != nil && renderer.gpu.transfer_buffer != nil)
-
-	renderer.gpu.batch_count = 0
-	gpu_begin_batch(renderer, 0)
-	count := 0
-	for _ in 0 ..< 3000 {
-		if !testing.expect(t, gpu_append_instance(renderer, {}, &count)) {return}
-	}
-	testing.expect(t, count == 3000 && !renderer.gpu.instance_overflow)
 }
 
 @(test)

@@ -73,10 +73,6 @@ Options :: struct {
 	window_flags:  SDL.WindowFlags,
 	allocator:     mem.Allocator,
 	scratch_bytes: u32,
-	// Maximum quad instances drawn in one frame. 0 uses set_instance_capacity's
-	// value, then the built-in default (2048 instances, 296 KiB per GPU buffer).
-	// Fixed at init; it cannot be changed afterwards.
-	instance_capacity: int,
 	headless:      bool,
 	gamepad_navigation: bool, // Opt in to a controller: shoulders move focus, D-pad navigates.
 	layout_size:   CLAY.Dimensions,
@@ -119,42 +115,7 @@ Error :: enum {
 	Renderer_Init,
 }
 
-@(private)
-instance_capacity_default: int
-
-@(private)
-instance_capacity_max :: proc() -> int {
-	return int(max(u32) / QUAD_INSTANCE_BYTES)
-}
-
-// set_instance_capacity sets the draw-instance limit for later init calls.
-// Call it before init; a context keeps the capacity it was created with.
-// 0 restores the built-in default. Returns false for a negative or oversized
-// value. Do not call it concurrently with init.
-set_instance_capacity :: proc(capacity: int) -> bool {
-	if capacity < 0 || capacity > instance_capacity_max() {return false}
-	instance_capacity_default = capacity
-	return true
-}
-
-@(private)
-resolve_instance_capacity :: proc(requested: int) -> (capacity: int, ok: bool) {
-	capacity = requested
-	if capacity == 0 {capacity = instance_capacity_default}
-	if capacity == 0 {capacity = DEFAULT_QUAD_INSTANCE_CAPACITY}
-	return capacity, capacity > 0 && capacity <= instance_capacity_max()
-}
-
 init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
-	instance_capacity, capacity_ok := resolve_instance_capacity(options.instance_capacity)
-	if !capacity_ok {
-		log_error(
-			"Sati: invalid instance capacity",
-			fmt.tprintf("%v is outside 1..%v", options.instance_capacity, instance_capacity_max()),
-			"set Options.instance_capacity or call set_instance_capacity before init",
-		)
-		return .Invalid_Options
-	}
 	target := ui != nil ? ui : &default_ui
 	assert(target.internal == nil, "Sati: context is already initialized")
 	allocator := options.allocator
@@ -189,7 +150,6 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 
 	state.fonts.font_handle_next = 1
 	state.renderer.allocator = allocator
-	state.renderer.gpu.instance_capacity = instance_capacity
 	target.internal = state
 	state.widgets = WIDGETS_DEFAULT
 	succeeded := false
@@ -240,9 +200,6 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 				)
 			}
 			clear_vulkan_driver(options.vulkan_driver, filter)
-			// gpu_init's failure path shuts the renderer down and clears the
-			// capacity; restore the requested value for the retry.
-			state.renderer.gpu.instance_capacity = instance_capacity
 			if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {
 				return .Renderer_Init
 			}
