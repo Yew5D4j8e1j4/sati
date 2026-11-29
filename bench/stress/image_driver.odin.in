@@ -9,7 +9,7 @@ import SDL "vendor:sdl3"
 
 Bench :: struct {
 	ui: s.Context,
-	handles: [144]s.Image_Handle,
+	handles: [272]s.Image_Handle,
 	draw_offset, draws: int,
 	fixtures: string,
 	photos: bool,
@@ -55,7 +55,7 @@ frame :: proc(b: ^Bench, phase: string, change_ns: u64 = 0) -> int {
 	instances, submissions, batches, collect, overflow := s.stress_render_facts(&b.ui)
 	assert(!overflow)
 	submitted := submissions > b.submission
-	textures := s.stress_image_frame_end(submitted, t3)
+	textures := s.stress_image_frame_end(&b.ui, submitted, t3)
 	gap: u64
 	if submitted {
 		assert(instances == ready, "rendered image count differs from ready grid count")
@@ -89,27 +89,27 @@ main :: proc() {
 	b := Bench{fixtures = os.args[3], photos = mode == "photos"}
 	assert(s.init({width = 800, height = 640, gpu = .Integrated}, &b.ui) == .None)
 	defer s.deinit(&b.ui)
-	atlas := strings.has_suffix(mode, "-atlas")
+	atlas := strings.has_suffix(mode, "-atlas") || mode == "icons" || mode == "limits"
 	s.stress_image_setup(atlas, !b.photos, &b.ui)
 	fmt.printfln("video %s", s.stress_video_driver())
-	b.draws = b.photos ? 4 : mode == "limits" ? 144 : strings.has_prefix(mode, "churn") ? 96 : 128
+	b.draws = b.photos ? 4 : mode == "limits" ? len(b.handles) : strings.has_prefix(mode, "churn") ? 96 : 128
 
 	for i in 0 ..< b.draws {b.handles[i] = load(&b, i)}
 	if mode == "limits" {
-		assert(b.refused == 16)
-		for i in 0 ..< 32 {assert(load(&b, i) == b.handles[i], "dedup failed at capacity")}
+		assert(b.refused == 0)
+		for i in 0 ..< 32 {assert(load(&b, i) == b.handles[i], "dedup failed after growth")}
 		for i in 0 ..< 64 {
 			slot := i % 8
 			old := b.handles[slot]
 			s.destroy_image(old, &b.ui)
 			assert(s.image_status(old, &b.ui) == .Invalid)
 			b.canceled += 1
-			b.handles[slot] = load(&b, 128 + i % 16)
+			b.handles[slot] = load(&b, b.draws + i % 16)
 			assert(b.handles[slot] != 0 && b.handles[slot] != old)
 			if i % 8 == 0 {_ = frame(&b, "cancel")}
 		}
 	}
-	settle(&b, mode == "limits" ? 128 : b.draws)
+	settle(&b, b.draws)
 
 	switch mode {
 	case "redraw-standalone", "redraw-atlas":
@@ -147,9 +147,9 @@ main :: proc() {
 		}
 		assert(b.failed == 1)
 		s.destroy_image(b.handles[0], &b.ui)
-		b.handles[0] = load(&b, 160)
+		b.handles[0] = load(&b, 300)
 		assert(b.handles[0] != 0)
-		settle(&b, 128)
+		settle(&b, b.draws)
 	case "icons", "photos":
 	case: panic("unknown case")
 	}

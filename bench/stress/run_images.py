@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare Sati image phases and a fixed-cell atlas on an actual SDL GPU window."""
+"""Compare Sati batched image uploads with and without atlas placement on SDL GPU."""
 
 import argparse
 import csv
@@ -20,7 +20,8 @@ from run import HERE, ROOT, capture, nearest, png_chunk, prepare, run_bounded
 CASES = ("icons", "photos", "redraw-standalone", "redraw-atlas", "churn-standalone", "churn-atlas", "limits")
 FRAME = "frame phase begin_ns build_ns end_ns change_ns collect_ns submit_gap_ns ready instances batches textures submitted frame_ns".split()
 LOAD = "handle queued started decoded taken uploaded drawn bytes placement_ns".split()
-RESOURCES = "peak_texture_payload_bytes atlas_reuses canceled_queued canceled_mailbox stale_results".split()
+RESOURCES = ("peak_texture_payload_bytes atlas_reuses canceled_queued canceled_mailbox stale_results "
+             "upload_submits max_upload_batch registry_capacity queue_capacity gpu_lookup_capacity").split()
 OUTCOMES = "attempts refused failed canceled".split()
 LOAD_PHASES = {
     "queue_ns": ("queued", "started"), "decode_ns": ("started", "decoded"),
@@ -35,10 +36,10 @@ def make_fixtures(directory):
         path.write_bytes(b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", header)
                          + png_chunk(b"IDAT", zlib.compress(rows, 3)) + png_chunk(b"IEND", b""))
 
-    for index in range(192):
+    for index in range(304):
         # Nonuniform, distinct opaque icons make UV and slot mix-ups visible in readback.
         rows = b"".join(b"\0" + bytes(value for x in range(32)
-                        for value in (index, (x * 8 + index) % 256, (y * 8) ^ index, 255))
+                        for value in (index % 256, (x * 8 + index) % 256, ((y * 8) ^ index) % 256, 255))
                         for y in range(32))
         png(directory / f"icon-{index:03d}.png", 32, 32, 4, rows)
     rng = random.Random(862)
@@ -61,40 +62,34 @@ def prepare_image_bench(out):
             raise ValueError(f"image probe anchor changed: {old!r}")
         text = text.replace(old, new)
 
-    hook("surface: ^SDL.Surface,\n}", "surface: ^SDL.Surface,\n\tstress_started, stress_decoded: u64,\n}")
+    hook("\tbytes: u64,\n}", "\tbytes: u64,\n\tstress_started, stress_decoded: u64,\n}")
     hook("\t\tsurface := image_decode(cstring(&job.path[0]))",
          "\t\tstarted := SDL.GetTicksNS()\n\t\tsurface := image_decode(cstring(&job.path[0]))\n\t\tdecoded := SDL.GetTicksNS()")
-    hook("loader.result = {job.handle, surface}", "loader.result = {job.handle, surface, started, decoded}")
+    hook("{handle = job.handle, surface = surface, bytes = bytes}",
+         "{handle = job.handle, surface = surface, bytes = bytes, stress_started = started, stress_decoded = decoded}")
     hook("\tloader.jobs[tail] = {handle, entry.path}", "\tstress_queued(handle)\n\tloader.jobs[tail] = {handle, entry.path}")
     hook("\t\tloader.count -= 1\n\t\tbreak", "\t\tloader.count -= 1\n\t\tstress_cancel_queued += 1\n\t\tbreak")
-    hook("\tif loader.result.handle == handle {", "\tif loader.result.handle == handle {\n\t\tstress_cancel_ready += 1")
-    hook("\tresult := image_take_result(&images.loader)", "\tresult := image_take_result(&images.loader)\n\tstress_taken(result)")
-    hook("\t\t\tentry.status = .Failed\n\t\t}\n\t}", "\t\t\tentry.status = .Failed\n\t\t}\n\t} else if result.handle != INVALID_IMAGE_HANDLE {\n\t\tstress_cancel_stale += 1\n\t}")
-    hook("texture: ^SDL.GPUTexture, level_count: u32) -> bool {",
-         "texture: ^SDL.GPUTexture, level_count: u32, x: u32 = 0, y: u32 = 0) -> bool {")
-    hook("gpu_submit_image_copy(renderer, transfer_buffer, texture, width, height, level_count)",
-         "gpu_submit_image_copy(renderer, transfer_buffer, texture, width, height, level_count, x, y)")
-    hook("\tlevel_count: u32,\n) -> bool {", "\tlevel_count: u32,\n\tx, y: u32,\n) -> bool {")
-    hook("\t\t\tmip_level = 0,", "\t\t\tmip_level = 0,\n\t\t\tx = x, y = y,")
-    hook("    _ = gpu_append_instance(renderer, {\n        bounds", """    i := image_handle_index(data.handle)
-    stress_drawn[i] = data.handle
-    uv := data.uv
-    if stress_atlas_mode {
-        x, y := f32(i % STRESS_ATLAS_COLS), f32(i / STRESS_ATLAS_COLS)
-        uv = {(uv.x + x) / STRESS_ATLAS_COLS, (uv.y + y) / STRESS_ATLAS_ROWS,
-              (uv.z + x) / STRESS_ATLAS_COLS, (uv.w + y) / STRESS_ATLAS_ROWS}
-    }
-    _ = gpu_append_instance(renderer, {
-        bounds""")
-    hook("uv_rect = data.uv, clip = clip,", "uv_rect = uv, clip = clip,")
-    hook("\tif entry.texture != nil && renderer.gpu.device != nil {", """\ti := image_handle_index(handle)
-\tstress_texture_bytes -= stress_slot_bytes[i]
-\tstress_slot_bytes[i] = 0
-\tif !stress_atlas_mode && entry.texture != nil && renderer.gpu.device != nil {""")
-    hook("\twidth, height := u32(image.width), u32(image.height)",
-         "\tif stress_atlas_mode {return stress_atlas_store(renderer, handle, image, mipmaps)}\n\twidth, height := u32(image.width), u32(image.height)")
-    hook("\tentry^ = {handle = handle, texture = texture}",
-         "\tentry^ = {handle = handle, texture = texture}\n\tstress_uploaded(handle, width, height, level_count)")
+    hook("\t\tsurface = loader.results[i].surface", "\t\tstress_cancel_ready += 1\n\t\tsurface = loader.results[i].surface")
+    hook("\t\tout[count] = result", "\t\tstress_taken(result)\n\t\tout[count] = result")
+    hook("    _ = gpu_append_instance(renderer, {\n        bounds",
+         "    stress_drawn[image_handle_index(data.handle)] = data.handle\n    _ = gpu_append_instance(renderer, {\n        bounds")
+    source.write_text(text)
+    source = source.with_name("image_upload.odin")
+    text = source.read_text()
+    hook("\tif !resource.mipmaps {", "\tif stress_atlas_mode && !resource.mipmaps {")
+    hook("\tclass, live: int,", "\tclass, live: int,\n\tstress_ever_used: [IMAGE_ATLAS_CELLS_MAX / 64]u64,")
+    hook("\t\tpage.occupied[i / 64] |= mask", "\t\tif page.stress_ever_used[i / 64] & mask != 0 {stress_atlas_reuses += 1}\n"
+         "\t\tpage.stress_ever_used[i / 64] |= mask\n\t\tpage.occupied[i / 64] |= mask")
+    hook("if resource == nil {continue} // A completion for a released generation.",
+         "if resource == nil {stress_cancel_stale += 1; continue}")
+    hook("\t\tupload := gpu_prepare_image(renderer, resource, surface)",
+         "\t\tstarted := SDL.GetTicksNS()\n\t\tupload := gpu_prepare_image(renderer, resource, surface)\n"
+         "\t\tif upload.image.page != nil {\n\t\t\tif load := stress_load(result.handle); load != nil {load.placement_ns = SDL.GetTicksNS() - started}\n\t\t}")
+    hook("\t\tindex := image_handle_index(upload.image.handle)",
+         "\t\tstress_uploaded(upload)\n\t\tindex := image_handle_index(upload.image.handle)")
+    hook("\t\tlog_error(\"Image: failed to submit the upload batch\", sdl_error(), \"the batch is not drawn\")\n\t\treturn false\n\t}",
+         "\t\tlog_error(\"Image: failed to submit the upload batch\", sdl_error(), \"the batch is not drawn\")\n\t\treturn false\n\t}"
+         "\n\tstress_upload_submits += 1\n\tstress_max_upload_batch = max(stress_max_upload_batch, copied)")
     source.write_text(text)
     make_fixtures(out / "fixtures")
     return driver
@@ -126,7 +121,7 @@ def csv_out(path, rows, compressed=False):
     with path.open("wb") as raw:
         target = gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) if compressed else raw
         with io.TextIOWrapper(target, encoding="utf-8", newline="") as text:
-            writer = csv.DictWriter(text, fieldnames=list(rows[0]))
+            writer = csv.DictWriter(text, fieldnames=list(rows[0]), lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
 

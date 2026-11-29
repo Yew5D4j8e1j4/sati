@@ -27,12 +27,14 @@ test_wait_for_image_decode :: proc(loader: ^Image_Loader, handle: Image_Handle) 
 	deadline := SDL.GetTicksNS() + u64(2 * time.Second)
 	sync.mutex_lock(&loader.mutex)
 	defer sync.mutex_unlock(&loader.mutex)
-	for loader.result.handle == INVALID_IMAGE_HANDLE {
+	for {
+		for result in loader.results[:loader.result_count] {
+			if result.handle == handle {return true}
+		}
 		now := SDL.GetTicksNS()
 		if now >= deadline {return false}
 		_ = sync.cond_wait_with_timeout(&loader.changed, &loader.mutex, time.Duration(deadline - now))
 	}
-	return loader.result.handle == handle
 }
 
 @(test)
@@ -1949,13 +1951,18 @@ image_slots_reuse_capacity_without_reviving_stale_handles :: proc(t: ^testing.T)
 	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
 	defer deinit(&ui)
 	images := &get_state(&ui).images
-	handles: [IMAGE_CAPACITY]Image_Handle
+	handles: [IMAGE_CAPACITY * 2 + 1]Image_Handle
 	for &handle, i in handles {
 		path := fmt.ctprintf("image-slot-%d.png", i)
 		handle = images_acquire(images, path, false)
 		if !testing.expect(t, handle != INVALID_IMAGE_HANDLE) {return}
+		if i == IMAGE_CAPACITY - 1 {testing.expect(t, len(images.entries) == IMAGE_CAPACITY)}
+		if i == IMAGE_CAPACITY {testing.expect(t, len(images.entries) == IMAGE_CAPACITY * 2)}
 	}
-	testing.expect(t, images_acquire(images, "overflow.png", false) == INVALID_IMAGE_HANDLE)
+	testing.expect(t, len(images.entries) == IMAGE_CAPACITY * 4)
+	for handle, i in handles {
+		testing.expect(t, image_handle_index(handle) == i && image_entry(images, handle) != nil)
+	}
 	initial := handles[17]
 	handle := initial
 	for i in 0 ..< 2 * IMAGE_CAPACITY {
@@ -2010,20 +2017,16 @@ async_images_upload_after_first_frame :: proc(t: ^testing.T) {
 	// A decoded result whose handle was destroyed is freed, never uploaded.
 	cancelled := load_image(path, mipmaps = true, ui = &ui)
 	if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, cancelled)) {return}
-	// The full result mailbox keeps the next job queued so cancellation is deterministic.
-	queued := load_image("assets/sati-test-queued-image.png", ui = &ui)
-	destroy_image(queued, &ui)
-	sync.mutex_lock(&state.images.loader.mutex)
-	pending := state.images.loader.count
-	sync.mutex_unlock(&state.images.loader.mutex)
-	testing.expect(t, pending == 0)
 	// Hold the old result as if the worker finished after destroy_image.
-	old_result := image_take_result(&state.images.loader)
+	old: [1]Image_Decode_Result
+	if !testing.expect(t, image_take_results(&state.images.loader, old[:]) == 1) {return}
 	destroy_image(cancelled, &ui)
 	replacement := images_acquire(&state.images, path, true)
 	testing.expect(t, replacement != cancelled && image_handle_index(replacement) == image_handle_index(cancelled))
 	sync.mutex_lock(&state.images.loader.mutex)
-	state.images.loader.result = old_result
+	state.images.loader.results[0] = old[0]
+	state.images.loader.result_count = 1
+	state.images.loader.result_bytes = old[0].bytes
 	sync.mutex_unlock(&state.images.loader.mutex)
 	images_sync(&state.images, &state.renderer)
 	testing.expect(t, image_status(cancelled, &ui) == .Invalid && !gpu_image_ready(&state.renderer, cancelled))
@@ -2037,6 +2040,103 @@ async_images_upload_after_first_frame :: proc(t: ^testing.T) {
 	if !testing.expect(t, test_wait_for_image_decode(&state.images.loader, missing)) {return}
 	images_sync(&state.images, &state.renderer)
 	testing.expect(t, image_status(missing, &ui) == .Failed && !gpu_image_ready(&state.renderer, missing))
+}
+
+@(test)
+image_upload_budget_drains_large_results_alone :: proc(t: ^testing.T) {
+	loader: Image_Loader
+	small := SDL.Surface{w = 32, h = 32}
+	large := SDL.Surface{w = 2048, h = 2048}
+	loader.results[0] = {handle = 1, surface = &small, bytes = 4096}
+	loader.results[1] = {handle = 2, surface = &large, bytes = 16 * 1024 * 1024}
+	loader.results[2] = {handle = 3, surface = &small, bytes = 4096}
+	loader.result_count = 3
+	loader.result_bytes = 16 * 1024 * 1024 + 8192
+	out: [IMAGE_UPLOAD_COUNT]Image_Decode_Result
+	for i in 1 ..= 3 {
+		testing.expect(t, image_take_results(&loader, out[:]) == 1 && out[0].handle == i)
+	}
+	testing.expect(t, loader.result_count == 0 && loader.result_bytes == 0)
+}
+
+@(test)
+image_batch_uploads_shared_atlas_tiles_and_reuses_cells :: proc(t: ^testing.T) {
+	when !#config(SATI_GPU_TESTS, false) {return}
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({width = 64, height = 64}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	fill :: proc(r: u8) -> ^SDL.Surface {
+		surface := SDL.CreateSurface(2, 2, .RGBA32)
+		assert(surface != nil && SDL.LockSurface(surface))
+		pixels := cast([^]u8)surface.pixels
+		for y in 0 ..< 2 {
+			for x in 0 ..< 2 {
+				row := pixels[y * int(surface.pitch) + x * 4:]
+				row[0], row[1], row[2], row[3] = r, u8(x), u8(y), 255
+			}
+		}
+		SDL.UnlockSurface(surface)
+		return surface
+	}
+	// Place these beyond the original capacity in the renderer lookup, too.
+	for i in 0 ..< IMAGE_CAPACITY * 2 {
+		assert(images_acquire(&state.images, fmt.ctprintf("held-%d", i), false) != 0)
+	}
+	a := images_acquire(&state.images, "small-a", false)
+	b := images_acquire(&state.images, "small-b", false)
+	c := images_acquire(&state.images, "mipmapped", true)
+	gpu_store_images(&state.images, &state.renderer, []Image_Decode_Result{
+		{handle = a, surface = fill(40), bytes = 16},
+		{handle = b, surface = fill(90), bytes = 16},
+		{handle = c, surface = fill(120), bytes = 16},
+	})
+	first, second, mip := gpu_image_slot(&state.renderer, a), gpu_image_slot(&state.renderer, b), gpu_image_slot(&state.renderer, c)
+	if !testing.expect(t, first != nil && second != nil && mip != nil && first.page != nil) {return}
+	testing.expect(t, image_status(a, &ui) == .Ready && image_status(b, &ui) == .Ready && image_status(c, &ui) == .Ready)
+	testing.expect(t, first.page == second.page && first.texture == second.texture && first.cell != second.cell)
+	testing.expect(t, mip.page == nil && mip.texture != first.texture)
+	page, cell := first.page, first.cell
+	destroy_image(a, &ui)
+	d := images_acquire(&state.images, "small-d", false)
+	gpu_store_images(&state.images, &state.renderer, []Image_Decode_Result{{handle = d, surface = fill(200), bytes = 16}})
+	slot := gpu_image_slot(&state.renderer, d)
+	if !testing.expect(t, slot != nil && slot.page == page && slot.cell == cell) {return}
+	testing.expect(t, !gpu_image_ready(&state.renderer, a))
+	testing.expect(t, gpu_image_uv(slot, {0, 0, 1, 1}) == [4]f32{1, 1, 3, 3} / f32(IMAGE_ATLAS_SIZE))
+
+	// Read both tile regions: check reuse did not clobber the adjacent tile,
+	// and that edge pixels are replicated for linear filtering.
+	device := state.renderer.gpu.device
+	width :: 32
+	transfer := SDL.CreateGPUTransferBuffer(device, {usage = .DOWNLOAD, size = width * 4 * 4})
+	if !testing.expect(t, transfer != nil) {return}
+	defer SDL.ReleaseGPUTransferBuffer(device, transfer)
+	command := SDL.AcquireGPUCommandBuffer(device)
+	if !testing.expect(t, command != nil) {return}
+	pass := SDL.BeginGPUCopyPass(command)
+	SDL.DownloadFromGPUTexture(pass, {texture = page.texture, w = width, h = 4, d = 1},
+		{transfer_buffer = transfer, pixels_per_row = width, rows_per_layer = 4})
+	SDL.EndGPUCopyPass(pass)
+	fence := SDL.SubmitGPUCommandBufferAndAcquireFence(command)
+	if !testing.expect(t, fence != nil) {return}
+	defer SDL.ReleaseGPUFence(device, fence)
+	if !testing.expect(t, SDL.WaitForGPUFences(device, true, &fence, 1)) {return}
+	pixels := cast([^]u8)SDL.MapGPUTransferBuffer(device, transfer, false)
+	if !testing.expect(t, pixels != nil) {return}
+	defer SDL.UnmapGPUTransferBuffer(device, transfer)
+	for y in 0 ..< 4 {
+		for x in 0 ..< 4 {
+			i := (y * width + x) * 4
+			testing.expect(t, pixels[i] == 200 && pixels[i+64] == 90)
+			testing.expect(t, pixels[i+1] == u8(x >= 2) && pixels[i+2] == u8(y >= 2) && pixels[i+3] == 255)
+		}
+	}
+	destroy_image(b, &ui)
+	destroy_image(d, &ui)
+	testing.expect(t, state.renderer.image_pages[0] == nil)
 }
 
 @(test)

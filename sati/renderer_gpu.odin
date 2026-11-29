@@ -42,7 +42,8 @@ Renderer :: struct {
 	allocator: mem.Allocator,
 	gpu: GPU_Renderer,
 	atlas: Glyph_Atlas,
-	image_pool: [IMAGE_CAPACITY]GPU_Image,
+	image_pool: []GPU_Image,
+	image_pages: [IMAGE_ATLAS_CLASS_COUNT]^Image_Atlas_Page,
 	gpu_clips: [CLIP_CAPACITY]GPU_Clip,
 	gpu_recovery_not_before_ms: u64,
 	warnings: bit_set[Render_Warning],
@@ -189,11 +190,9 @@ gpu_release_device :: proc(renderer: ^Renderer, wait_for_idle: bool) {
 	if renderer.atlas.transfer_buffer != nil {
 		SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, renderer.atlas.transfer_buffer)
 	}
-	for image_index in 0 ..< IMAGE_CAPACITY {
-		if renderer.image_pool[image_index].texture != nil {
-			SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.image_pool[image_index].texture)
-			renderer.image_pool[image_index] = {}
-		}
+	for &image in renderer.image_pool {
+		gpu_release_image(renderer, image)
+		image = {}
 	}
 	if renderer.gpu.image_sampler != nil {
 		SDL.ReleaseGPUSampler(renderer.gpu.device, renderer.gpu.image_sampler)
@@ -238,7 +237,8 @@ gpu_shutdown :: proc(renderer: ^Renderer) {
 	}
 	renderer.gpu = {}
 	renderer.atlas = {}
-	renderer.image_pool = {}
+	delete(renderer.image_pool, renderer.allocator)
+	renderer.image_pool = nil
 }
 
 gpu_mark_device_lost :: proc(renderer: ^Renderer, operation: string, help: string) {

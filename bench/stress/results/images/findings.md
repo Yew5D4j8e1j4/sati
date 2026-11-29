@@ -1,5 +1,7 @@
 # Sati image pipeline: standalone textures vs. a fixed-cell atlas
 
+This report records the original single-upload baseline and benchmark-only prototype at `bbf1d8f`. See [production follow-up](production/findings.md) for the shipped atlas and batched uploads.
+
 **Recommendation: keep standalone textures for now.** The atlas reduced draw batches from eight to one on redraw and six to one under churn, with identical readback pixels. It saved a few microseconds collecting instances and about 79 µs per replacement upload on the CPU, but replacements did not reach a submitted frame sooner. The larger problem is the loader's one-result-per-frame cadence for bursts of small images.
 
 ## Results
@@ -50,6 +52,8 @@ The prototype lives only in the harness's disposable copy of Sati. This is the e
 ## Reproduce
 
 ```sh
+git worktree add --detach /tmp/opencode/sati-image-baseline-src bbf1d8f
+cd /tmp/opencode/sati-image-baseline-src
 python3 -B bench/stress/run_images.py \
   --out /tmp/opencode/sati-image-repro --repeat 5 --frames 720
 ```

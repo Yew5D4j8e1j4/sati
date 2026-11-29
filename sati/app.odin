@@ -150,6 +150,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 
 	state.fonts.font_handle_next = 1
 	state.renderer.allocator = allocator
+	state.images.allocator = allocator
 	target.internal = state
 	state.widgets = WIDGETS_DEFAULT
 	succeeded := false
