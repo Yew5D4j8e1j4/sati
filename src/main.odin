@@ -34,13 +34,11 @@ main :: proc() {
 		_ = sati.font_fallback_add(primary, symbols)
 	}
 
-	running := true
-	for running {
+	for {
 		event: SDL.Event
 		for SDL.PollEvent(&event) {
 			sati.feed_event(&event)
 		}
-		if !running {break}
 
 		if !sati.frame_begin() {break}
 		render_frame()

@@ -113,11 +113,12 @@ Error :: enum {
 	Font_Not_Loaded,
 	Layout_Init,
 	Renderer_Init,
+	Already_Initialized,
 }
 
 init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	target := ui != nil ? ui : &default_ui
-	assert(target.internal == nil, "Sati: context is already initialized")
+	if target.internal != nil {return .Already_Initialized}
 	allocator := options.allocator
 	if allocator.procedure == nil {
 		allocator = context.allocator
@@ -157,8 +158,12 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	defer if !succeeded {
 		deinit(target)
 	}
-	filter, filter_is_explicit := effective_vulkan_filter(options)
-	apply_vulkan_driver(options.vulkan_driver, filter)
+	filter: cstring
+	filter_is_explicit: bool
+	if !options.headless {
+		filter, filter_is_explicit = effective_vulkan_filter(options)
+		apply_vulkan_driver(options.vulkan_driver, filter)
+	}
 	if error := init_platform(state, options); error != .None {
 		return error
 	}
