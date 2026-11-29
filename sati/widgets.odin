@@ -1612,20 +1612,27 @@ tree_model_build :: proc(model: ^Tree_Model, nodes: []Tree_Node, expanded: []boo
 }
 
 @(private)
-tree_model_get :: proc(nodes: []Tree_Node, expanded: []bool, cache: ^Tree_Cache, allocator: mem.Allocator) -> Tree_Model {
+tree_model_get :: proc(nodes: []Tree_Node, expanded: []bool, cache: ^Tree_Cache,
+	scratch: ^mem.Arena) -> (Tree_Model, bool) {
 	count := len(nodes)
 	model: Tree_Model
 	if cache != nil {
 		assert(len(cache.rows) >= count && len(cache.disabled_rows) >= count && len(cache.entries) >= count)
 		if cache.valid && raw_data(nodes) == cache.source && raw_data(expanded) == cache.expansion &&
-		   len(cache.model.entries) == count {return cache.model}
+		   len(cache.model.entries) == count {return cache.model, true}
 		model = {rows = cache.rows[:count], disabled = cache.disabled_rows[:count], entries = cache.entries[:count]}
 	} else {
+		offset := scratch.offset
+		allocator := mem.arena_allocator(scratch)
 		model = {rows = make([]int, count, allocator), disabled = make([]bool, count, allocator),
 			entries = make([]Tree_Cache_Node, count, allocator)}
+		if len(model.rows) != count || len(model.disabled) != count || len(model.entries) != count {
+			scratch.offset = offset
+			return {}, false
+		}
 	}
 	tree_model_build(&model, nodes, expanded, cache)
-	return model
+	return model, true
 }
 
 @(private)
@@ -1635,6 +1642,7 @@ tree_model_position :: proc(model: Tree_Model, node: int) -> int {
 
 // Up/Down navigate visible nodes, Right expands or steps into children,
 // Left collapses or goes to the parent, Home/End jump. One keyboard stop.
+// If uncached workspace runs out, selection is preserved and frame_end returns false.
 tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 	config: Tree_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> Tree_Result {
@@ -1656,7 +1664,16 @@ tree :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 	box(style, id, ui)
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
-	model := tree_model_get(nodes, expanded, config.cache, mem.arena_allocator(&state.scratch))
+	model, model_ready := tree_model_get(nodes, expanded, config.cache, &state.scratch)
+	if !model_ready {
+		selected^ = before
+		log_error(
+			"Tree: scratch exhausted", "frame rejected",
+			"supply Tree_Cache or increase Options.scratch_bytes",
+		)
+		state.layout.layout_failed = true
+		return {}
+	}
 	visible, visible_disabled := model.rows[:model.count], model.disabled[:model.count]
 	disabled := config.disabled || !model.has_enabled
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
@@ -1868,6 +1885,7 @@ table_less :: proc(a, b: int, user_data: rawptr) -> bool {
 
 // Application owns selection and sort state; the widget owns hit/scroll behavior.
 // Clicking a sortable header toggles direction. Rows are virtualized.
+// If sort workspace runs out, selection and sort state are preserved and frame_end returns false.
 table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending: ^bool,
 	config: Table_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> Table_Result {
@@ -1880,6 +1898,7 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 	assert(!sortable || config.compare != nil)
 	settings, theme := widgets_get(ui), theme_get(ui)
 	before := selected^
+	sort_before, descending_before := sort_column^, sort_descending^
 	if row_count == 0 {selected^ = -1} else {selected^ = clamp(selected^, 0, row_count - 1)}
 	sort_column^ = clamp(sort_column^, -1, len(config.columns) - 1)
 	row_height := config.row_height.? or_else settings.row_height
@@ -1919,16 +1938,26 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 			sorted = true
 		}
 	}
-	allocator := mem.arena_allocator(&get_state(ui).scratch)
 	order: []int // nil means source order; no identity array needed.
 	row_disabled := config.disabled_items
 	position := selected^
 	if sort_column^ >= 0 && config.columns[sort_column^].sortable {
+		offset := state.scratch.offset
+		allocator := mem.arena_allocator(&state.scratch)
 		cache := config.sort_cache
 		if cache != nil {
 			assert(len(cache.order) >= row_count)
 			order = cache.order[:row_count]
 		} else {order = make([]int, row_count, allocator)}
+		remap_disabled := len(config.disabled_items) > 0
+		if remap_disabled {row_disabled = make([]bool, row_count, allocator)}
+		if len(order) != row_count || (remap_disabled && len(row_disabled) != row_count) {
+			state.scratch.offset = offset
+			selected^, sort_column^, sort_descending^ = before, sort_before, descending_before
+			log_error("Table: scratch exhausted", "frame rejected", "increase Options.scratch_bytes")
+			state.layout.layout_failed = true
+			return {}
+		}
 		if cache == nil || !cache.valid || cache.count != row_count || cache.column != sort_column^ ||
 		   cache.descending != sort_descending^ || cache.compare != config.compare || cache.data != config.data {
 			for i in 0 ..< row_count {order[i] = i}
@@ -1939,7 +1968,6 @@ table :: proc(row_count: int, selected: ^int, sort_column: ^int, sort_descending
 				cache.descending, cache.compare, cache.data = sort_descending^, config.compare, config.data
 			}
 		}
-		if len(config.disabled_items) > 0 {row_disabled = make([]bool, row_count, allocator)}
 		for source, row in order {
 			if source == selected^ {position = row}
 			if len(row_disabled) > 0 {row_disabled[row] = item_disabled(config.disabled_items, source)}

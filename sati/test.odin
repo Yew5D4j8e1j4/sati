@@ -329,6 +329,36 @@ font_fallback_uses_matching_size_in_measurement_and_glyph_rasterization :: proc(
 }
 
 @(test)
+tree_workspace_failure_rejects_frame_without_losing_selection :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	scratch_bytes :: 512
+	if !testing.expect(t, init({headless = true, scratch_bytes = scratch_bytes}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	count :: scratch_bytes / size_of(Tree_Cache_Node) + 1
+	nodes: [count]Tree_Node
+	expanded, disabled: [count]bool
+	for &node in nodes {node = {"Node", -1, false}}
+	selected := count
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	offset := state.scratch.offset
+	result := tree(nodes[:], &selected, expanded[:], id = "tree.scratch", ui = &ui)
+	testing.expect(t, result == Tree_Result{} && selected == count)
+	testing.expect_value(t, state.scratch.offset, offset)
+	testing.expect(t, !frame_end(&ui) && !state.in_frame)
+
+	rows: [count]int
+	entries: [count]Tree_Cache_Node
+	cache := Tree_Cache{rows = rows[:], disabled_rows = disabled[:], entries = entries[:]}
+	if !testing.expect(t, frame_begin(&ui)) {return}
+	result = tree(nodes[:], &selected, expanded[:], {cache = &cache}, "tree.scratch", &ui)
+	testing.expect(t, result.visible == count && selected == count - 1 && cache.valid)
+	testing.expect(t, frame_end(&ui))
+}
+
+@(test)
 tree_cache_reuses_model_and_rebuilds_on_expansion :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -614,6 +644,44 @@ list_multi_selection_supports_shift_navigation_and_ctrl_click :: proc(t: ^testin
 		if step == 3 {testing.expect(t, result.changed && selected == 2 && flags == [4]bool{true, false, false, true})}
 		if !testing.expect(t, frame_end(&ui)) {return}
 		if step == 1 {point = test_element_center(get_state(&ui), row.id)}
+	}
+}
+
+@(test)
+table_workspace_failure_preserves_sort_selection_and_disabled_rows :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	scratch_bytes :: 512
+	if !testing.expect(t, init({headless = true, scratch_bytes = scratch_bytes}, &ui) == .None) {return}
+	defer deinit(&ui)
+	state := get_state(&ui)
+	columns := [1]Table_Column{{title = "Sort", sortable = true}}
+	cmp :: proc(a, b, column: int, data: rawptr) -> int {return a - b}
+	limit :: scratch_bytes / size_of(int)
+	disabled: [limit + 1]bool
+	order: [limit + 1]int
+	for count in ([2]int{limit, limit + 1}) {
+		// At the limit the index array fits but the disabled-row remap does not.
+		// One row past the limit the index array itself cannot fit.
+		disabled[count - 1] = true
+		selected, sort_column, descending := count, 2, true
+		config := Table_Config{columns = columns[:], compare = cmp, disabled_items = disabled[:count]}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		offset := state.scratch.offset
+		result := table(count, &selected, &sort_column, &descending, config, "table.scratch", &ui)
+		testing.expect(t, result == Table_Result{} && selected == count && sort_column == 2 && descending)
+		testing.expect_value(t, state.scratch.offset, offset)
+		testing.expect(t, !frame_end(&ui) && !state.in_frame)
+
+		cache := Table_Sort_Cache{order = order[:]}
+		config.sort_cache = &cache
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		_ = table(count, &selected, &sort_column, &descending, config, "table.scratch", &ui)
+		testing.expect(t, cache.valid && sort_column == 0 && descending)
+		testing.expect(t, selected >= 0 && selected < count && !disabled[selected])
+		testing.expect(t, frame_end(&ui))
+		disabled[count - 1] = false
 	}
 }
 

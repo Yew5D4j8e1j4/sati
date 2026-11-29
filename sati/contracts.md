@@ -13,6 +13,7 @@ catch. A checked boundary is not proof of every branch in its subsystem.
 | 63/64/65 queued events, then another frame | Preserve the first 64 in FIFO order; drain and accept new events | Overwrite retained events or replay them next frame | `input_queue_keeps_fifo_prefix_at_capacity_and_accepts_next_frame` |
 | Hit-target capacity exceeded; grow fails; retry succeeds | Keep completed targets on failure; include the extra target after growth | Lose or replace the old hit scene on allocation failure | `hit_target_overflow_and_failed_growth_preserve_completed_targets` |
 | Nested scroller, clipped controls, or disabled item | Inner viewport gets wheel input; focus scrolls into view and skips disabled items | Ancestor also scrolls or disabled item activates | `nested_scrollpanes_route_wheel_to_the_inner_viewport`, `tab_navigation_scrolls_clipped_controls_into_view`, `selection_widgets_skip_disabled_items` |
+| Tree or sorted table workspace allocation fails | Reject the frame, preserve selection and sort state, allow a retry with workspace | Index an empty slice or accidentally enable disabled rows | `tree_workspace_failure_rejects_frame_without_losing_selection`, `table_workspace_failure_preserves_sort_selection_and_disabled_rows` |
 | Tween delay, retarget, or disappearance | Start on schedule; retarget from the current value; re-entry starts fresh | Consume idle time before the request or leak progress across tracks | `animation_delay_and_idle`, `animation_retarget_and_duplicate_sample`, `animation_tracks_are_independent_and_reenter` |
 
 ## Resources
@@ -61,8 +62,8 @@ Use `--strict` for workloads expected to pass; the full preset also probes limit
 
 | Full-preset case | Observed boundary |
 |---|---|
-| Focusable layout boxes | 8,000 passed; 10,000 rejected by Clay (`UnbalancedOpenClose`) |
-| Uncached 100k-node tree | 8 MiB scratch passed; default 2 MiB hit a bounds check after allocation failed |
+| Focusable layout boxes | 8,000 pass by default; 10,000 pass after `CLAY.SetMaxElementCount(16_384)` before init |
+| Uncached 100k-node tree | 8 MiB scratch passes; default 2 MiB rejects the frame with a scratch diagnostic |
 | Mixed draw workload | 180 tiles passed; 192 and 256 correctly exceeded the 2,048-instance cap |
 
 Deliberate defects confirmed failures for both time-unit mistakes, clamped
