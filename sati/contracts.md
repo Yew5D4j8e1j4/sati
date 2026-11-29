@@ -17,6 +17,8 @@ catch. A checked boundary is not proof of every branch in its subsystem.
 | Hit-target capacity exceeded; grow fails; retry succeeds | Keep completed targets on failure; include the extra target after growth | Lose or replace the old hit scene on allocation failure | `hit_target_overflow_and_failed_growth_preserve_completed_targets` |
 | Nested scroller, clipped controls, or disabled item | Inner viewport gets wheel input; focus scrolls into view and skips disabled items | Ancestor also scrolls or disabled item activates | `nested_scrollpanes_route_wheel_to_the_inner_viewport`, `tab_navigation_scrolls_clipped_controls_into_view`, `selection_widgets_skip_disabled_items` |
 | Tree or sorted table workspace allocation fails | Reject the frame, preserve selection and sort state, allow a retry with workspace | Index an empty slice or accidentally enable disabled rows | `tree_workspace_failure_rejects_frame_without_losing_selection`, `table_workspace_failure_preserves_sort_selection_and_disabled_rows` |
+| 100k inline list/table rows | Submit only nearby rows; reveal keyboard selection; keep source IDs and sort state | Build all rows or shift cell geometry when a column is hidden | `inline_vlist_submits_only_nearby_rows_and_reveals_keyboard_selection`, `inline_table_uses_sort_state_and_source_order_without_cell_callbacks` |
+| Grid spans; tile wrap at exact width and one less | Preserve grid hit geometry and tile identities across reflow | Ignore track gaps, stretch a partial row, or lose input | `grid_places_spans_inline_and_preserves_hit_geometry`, `tilepane_wraps_at_exact_width_and_reflows_without_changing_ids` |
 | Tween delay, retarget, or disappearance | Start on schedule; retarget from the current value; re-entry starts fresh | Consume idle time before the request or leak progress across tracks | `animation_delay_and_idle`, `animation_retarget_and_duplicate_sample`, `animation_tracks_are_independent_and_reenter` |
 
 ## Resources
@@ -73,7 +75,7 @@ Deliberate defects confirmed failures for both time-unit mistakes, clamped
 animation, overwritten input, rejected exact upload budget, lost decode
 cancellation, and partially accepted paint/quad frames.
 
-The assertion runner checks 73 invalid calls in child processes: lifecycle,
+The assertion runner checks invalid calls in child processes: lifecycle,
 layout/paint inputs, resource lifetime, and widget arguments. A crash or a
 different assertion message/source file fails the scenario.
 

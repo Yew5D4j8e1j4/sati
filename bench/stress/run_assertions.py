@@ -58,6 +58,12 @@ CASES = {
         "image-width-range": "Sati: image width cannot be less than zero",
         "image-height-range": "Sati: image height cannot be less than zero",
     },
+    "widget_layouts": {
+        "grid-negative-track": "Grid: tracks must be finite and nonnegative",
+        "grid-span-overflow": "column >= 0 && column < columns && column_span > 0 && column_span <= columns - column",
+        "tilepane-zero-width": "config.tile_width > 0 && !math.is_inf(config.tile_width)",
+    },
+    "widget_rows": {"list-row-order": "submit visible rows in ascending order"},
     "widgets": {
         "checkbox-nil": "checked != nil",
         "slider-nil": "value != nil",
@@ -96,6 +102,7 @@ CASES = {
         "table-multi-short": "len(config.multi.items) == row_count",
         "table-no-compare": "!sortable || config.compare != nil",
         "table-cache-short": "len(cache.order) >= row_count",
+        "table-column-outside-row": "ui != nil && get_state(ui).layout.ui_box_depth == scope.body.depth + 1",
     },
 }
 

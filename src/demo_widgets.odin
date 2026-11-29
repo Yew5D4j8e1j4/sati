@@ -1,6 +1,7 @@
 package main
 
 import "core:fmt"
+import "core:slice"
 import sati "../sati"
 
 Widget_Demo :: struct {
@@ -28,57 +29,18 @@ TREE_NODES := [6]sati.Tree_Node{
 }
 TABLE_VALUES := [12]int{5, 3, 9, 1, 7, 2, 8, 4, 6, 0, 11, 10}
 table_order: [len(TABLE_VALUES)]int
-table_cache := sati.Table_Sort_Cache{order = table_order[:]}
 TABLE_DISABLED := [12]bool{false, false, true, false, false, true, false, false, true, false, false, false}
 TABLE_COLUMNS := [3]sati.Table_Column{
 	{title = "Value", width = 90, sortable = true}, {title = "Label"}, {title = "Info"},
 }
 
-widget_demo := Widget_Demo{enabled = true, value = 0.35, section = -1, menu_action = -1, split_ratio = 0.4, tree_expanded = {true, false, false, false, false, false}}
+widget_demo := Widget_Demo{enabled = true, value = 0.35, section = -1, menu_action = -1, split_ratio = 0.4,
+	table_sort = -1, tree_expanded = {true, false, false, false, false, false}}
 WIDGET_TABS := [7]string{"Controls", "Selection", "Scrolling", "More", "Appearance", "Layout", "Data"}
 WIDGET_ITEMS := [6]string{"Background", "Surface", "Primary", "Accent", "Text", "Border"}
 WIDGET_RADIO := [3]string{"Fast", "Balanced", "Quiet"}
 WIDGET_MENU := [3]sati.Menu_Item{
 	{label = "Refresh"}, {label = "Unavailable", disabled = true}, {label = "Reset value"},
-}
-
-demo_row_label :: proc(index: int, _: rawptr) -> string {
-	return fmt.tprintf("Virtual row %06d", index + 1)
-}
-
-demo_custom_row :: proc(index: int, _: rawptr, ui: ^sati.Context) {
-	{sati.box({width = 8, height = 8, corner_radius = 4, color = sati.theme_get(ui).color_accent}, ui = ui)}
-	sati.label(demo_row_label(index, nil), {font_size = 14}, ui)
-}
-
-demo_split_content :: proc(index: int, _: rawptr, ui: ^sati.Context) {
-	theme := sati.theme_get(ui)
-	sati.box({width = sati.grow(), height = sati.grow(), padding = 8, color = theme.color_surface}, ui = ui)
-	sati.label(index == 0 ? "Left pane" : "Right pane", ui = ui)
-	sati.label("Drag the divider or focus it and use arrows.", {font_size = 13}, ui)
-}
-
-demo_table_compare :: proc(a, b: int, _: int, data: rawptr) -> int {
-	items := cast(^[len(TABLE_VALUES)]int)data
-	return (items^)[a] - (items^)[b]
-}
-
-demo_table_cell :: proc(row, col: int, data: rawptr, ui: ^sati.Context) {
-	items := cast(^[len(TABLE_VALUES)]int)data
-	if col == 0 {
-		sati.label(fmt.tprintf("%d", (items^)[row]), {font_size = 14}, ui)
-	} else if col == 1 {
-		sati.label(fmt.tprintf("Item %02d", row), {font_size = 14}, ui)
-	} else {
-		sati.label("Read-only", {font_size = 13}, ui)
-	}
-}
-
-demo_section_content :: proc(index: int, _: rawptr, ui: ^sati.Context) {
-	settings := sati.widgets_get(ui)
-	sati.box({width = sati.grow(), padding = int(settings.padding), color = sati.theme_get(ui).color_surface}, ui = ui)
-	sati.label(fmt.tprintf("Section %d: ordinary widgets, no special event handling.", index + 1),
-		{font_size = 14}, ui)
 }
 
 draw_widget_demo :: proc() {
@@ -89,7 +51,13 @@ draw_widget_demo :: proc() {
 		border = sati.Border{width = 1, color = theme.color_border},
 	}, "widgets.demo")
 	sati.label("Library widgets", {font_size = 22})
-	sati.tabs(WIDGET_TABS[:], &widget_demo.tab, {label_style = {font_size = 14}}, id = "widgets.tabs")
+	{
+		tabs: sati.Tabs_Scope
+		sati.tabs(&tabs, len(WIDGET_TABS), &widget_demo.tab, id = "widgets.tabs")
+		for title, index in WIDGET_TABS {
+			if sati.tab_item(&tabs, index) {sati.label(title, {font_size = 14})}
+		}
+	}
 	switch widget_demo.tab {
 	case 0:
 		{
@@ -110,9 +78,16 @@ draw_widget_demo :: proc() {
 			if sati.list(WIDGET_ITEMS[:], &widget_demo.selected, {height = 180}, "widgets.list").activated {
 				widget_demo.activated += 1
 			}
-			result := sati.vlist(100_000, &widget_demo.virtual_selected, demo_row_label,
-				config = {height = 180, draw_row = demo_custom_row}, id = "widgets.vlist")
-			if result.activated {widget_demo.activated += 1}
+			{
+				list: sati.List_Scope
+				result := sati.vlist(&list, 100_000, &widget_demo.virtual_selected, {height = 180}, "widgets.vlist")
+				if result.activated {widget_demo.activated += 1}
+				for index in result.first ..< result.last {
+					sati.list_row(&list, index)
+					{sati.box({width = 8, height = 8, corner_radius = 4, color = theme.color_accent})}
+					sati.label(fmt.tprintf("Virtual row %06d", index + 1), {font_size = 14})
+				}
+			}
 		}
 		sati.label(fmt.tprintf("Selection: %s / row %d. Activations: %d",
 			WIDGET_ITEMS[widget_demo.selected], widget_demo.virtual_selected + 1, widget_demo.activated),
@@ -138,7 +113,15 @@ draw_widget_demo :: proc() {
 		sati.label("Wheel to scroll; drag a thumb or click its track to page. Bars also support keyboard navigation.",
 			{font_size = 13})
 	case 3:
-		sati.radio_group(WIDGET_RADIO[:], &widget_demo.radio, {layout_direction = .LeftToRight}, "widgets.radio")
+		{
+			radio: sati.Radio_Scope
+			sati.radio_group(&radio, len(WIDGET_RADIO), &widget_demo.radio,
+				{layout_direction = .LeftToRight}, "widgets.radio")
+			for title, index in WIDGET_RADIO {
+				sati.radio_item(&radio, index)
+				sati.label(title)
+			}
+		}
 		{
 			sati.box({child_gap = 16})
 			sati.dropdown(WIDGET_RADIO[:], &widget_demo.dropdown, &widget_demo.dropdown_popup, id = "widgets.dropdown")
@@ -150,7 +133,16 @@ draw_widget_demo :: proc() {
 		}
 		sati.label(fmt.tprintf("Mode: %s. Choice: %s. Last command: %d.",
 			WIDGET_RADIO[widget_demo.radio], WIDGET_RADIO[widget_demo.dropdown], widget_demo.menu_action), {font_size = 14})
-		sati.accordion(WIDGET_RADIO[:], &widget_demo.section, demo_section_content, id = "widgets.accordion")
+		{
+			accordion: sati.Accordion_Scope
+			sati.accordion(&accordion, len(WIDGET_RADIO), &widget_demo.section, id = "widgets.accordion")
+			for title, index in WIDGET_RADIO {
+				if sati.accordion_section(&accordion, index, title) {
+					sati.box({width = sati.grow(), padding = 8, color = theme.color_surface})
+					sati.label(fmt.tprintf("Section %d: ordinary widgets.", index + 1), {font_size = 14})
+				}
+			}
+		}
 		if sati.disclosure("Details", &widget_demo.details, id = "widgets.disclosure") {
 			sati.label("Popups trap Tab, dismiss on Escape or outside click, and restore their trigger's focus.",
 				{font_size = 14, wrap_mode = .Words})
@@ -172,9 +164,18 @@ draw_widget_demo :: proc() {
 		sati.button("Local override", {height = 52, corner_radius = 0, padding = 0}, "widgets.override")
 		sati.label("Settings affect widgets only. Raw box/text primitives stay unchanged.", {font_size = 14})
 	case 5:
-		sati.split_pane(&widget_demo.split_ratio, demo_split_content, nil, {
-			width = 600, height = 140, min_first = 60, min_second = 60,
-		}, "widgets.split")
+		{
+			split: sati.Split_Scope
+			sati.split_pane(&split, &widget_demo.split_ratio, {
+				width = 600, height = 140, min_first = 60, min_second = 60,
+			}, "widgets.split")
+			for title in ([2]string{"Left pane", "Right pane"}) {
+				sati.split_section(&split)
+				sati.box({width = sati.grow(), height = sati.grow(), padding = 8, color = theme.color_surface})
+				sati.label(title)
+				sati.label("Drag the divider or focus it and use arrows.", {font_size = 13})
+			}
+		}
 		sati.label(fmt.tprintf("Split ratio: %.0f%%", widget_demo.split_ratio * 100), {font_size = 14})
 		image := sati.load_image("assets/Graves.png")
 		{
@@ -185,24 +186,78 @@ draw_widget_demo :: proc() {
 			sati.spacer(8, 0)
 			sati.label("Image and icon widgets use ordinary boxes and the theme.", {font_size = 14})
 		}
+		draw_demo_grid_and_tiles()
 	case 6:
+		sorted := false
 		{
 			sati.box({child_gap = 16})
-			sati.tree(TREE_NODES[:], &widget_demo.tree_selected, widget_demo.tree_expanded[:], {
-				width = 240, height = 160, label_style = {font_size = 14},
-			}, "widgets.tree")
-
-			result := sati.table(len(TABLE_VALUES), &widget_demo.table_selected,
-				&widget_demo.table_sort, &widget_demo.table_descending, {
-					width = 400, height = 200, columns = TABLE_COLUMNS[:],
-					compare = demo_table_compare, data = &TABLE_VALUES, sort_cache = &table_cache, draw_cell = demo_table_cell,
-					disabled_items = TABLE_DISABLED[:],
-				}, "widgets.table")
-			if result.sorted {
-				widget_demo.status = widget_demo.table_descending ? "Sorted descending" : "Sorted ascending"
+			{
+				tree: sati.Tree_Scope
+				result := sati.tree(&tree, TREE_NODES[:], &widget_demo.tree_selected, widget_demo.tree_expanded[:],
+					{width = 220, height = 160}, "widgets.tree")
+				for row in result.first ..< result.last {
+					sati.tree_row(&tree, row)
+					node := sati.tree_node_index(&tree, row)
+					sati.label(TREE_NODES[node].label, {font_size = 14})
+				}
 			}
+			{
+				order := widget_demo.table_sort >= 0 ? table_order[:] : nil
+				table: sati.Table_Scope
+				result := sati.table(&table, len(TABLE_VALUES), &widget_demo.table_selected,
+					&widget_demo.table_sort, &widget_demo.table_descending, {
+						width = 400, height = 200, columns = TABLE_COLUMNS[:], order = order,
+						disabled_items = TABLE_DISABLED[:],
+					}, "widgets.table")
+				sorted = result.sorted
+				for row in result.first ..< result.last {
+					sati.table_row(&table, row)
+					index := sati.table_row_index(&table, row)
+					if sati.table_column(&table) {sati.label(fmt.tprintf("%d", TABLE_VALUES[index]), {font_size = 14})}
+					if sati.table_column(&table) {sati.label(fmt.tprintf("Item %02d", index), {font_size = 14})}
+					if sati.table_column(&table) {sati.label("Read-only", {font_size = 13})}
+				}
+			}
+		}
+		if sorted {
+			for &source, index in table_order {source = index}
+			slice.sort_by(table_order[:], proc(a, b: int) -> bool {
+				return widget_demo.table_descending ? TABLE_VALUES[a] > TABLE_VALUES[b] : TABLE_VALUES[a] < TABLE_VALUES[b]
+			})
+			widget_demo.status = widget_demo.table_descending ? "Sorted descending" : "Sorted ascending"
 		}
 		sati.label(fmt.tprintf("Tree row %d, table row %d. Tables sort by header click.",
 			widget_demo.tree_selected, widget_demo.table_selected), {font_size = 14})
+	}
+}
+
+draw_demo_grid_and_tiles :: proc() {
+	theme := sati.theme_get()
+	cols := [2]f32{100, 165}
+	rows := [2]f32{30, 32}
+	{
+		grid: sati.Grid_Scope
+		if sati.grid(&grid, {columns = cols[:], rows = rows[:], column_gap = 8, row_gap = 4}, "widgets.grid") {
+			{
+				sati.grid_cell(&grid, 0, 0)
+				sati.label("Grid")
+			}
+			{
+				sati.grid_cell(&grid, 0, 1, {color = theme.color_surface, padding = 4})
+				sati.label("Two distinct widths", {font_size = 14})
+			}
+			{
+				sati.grid_cell(&grid, 1, 0, {column_span = 2, color = theme.color_surface, padding = 4})
+				sati.label("This cell spans both columns", {font_size = 14})
+			}
+		}
+	}
+	{
+		tiles: sati.Tilepane_Scope
+		sati.tilepane(&tiles, {width = 330, tile_width = 100, tile_height = 36, gap = 6}, "widgets.tiles")
+		for index in 0 ..< 5 {
+			sati.tile(&tiles)
+			sati.button(fmt.tprintf("Tile %d", index + 1), {width = sati.grow(), height = sati.grow()})
+		}
 	}
 }

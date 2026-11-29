@@ -84,6 +84,32 @@ frame_case :: proc(scenario: string, ui: ^s.Context) {
 	case "fallback-in-frame": _ = s.font_fallback_add(s.FONT_DEFAULT, s.FONT_DEFAULT, ui)
 	case "default-font-in-frame": _ = s.set_default_font(s.FONT_DEFAULT, ui)
 	case "destroy-image-in-frame": s.destroy_image(0, ui)
+	case "grid-negative-track":
+		scope: s.Grid_Scope
+		tracks := [1]f32{-1}
+		_ = s.grid(&scope, {columns = tracks[:]}, ui = ui)
+	case "grid-span-overflow":
+		scope: s.Grid_Scope
+		tracks := [1]f32{20}
+		if s.grid(&scope, {columns = tracks[:], rows = tracks[:]}, ui = ui) {
+			s.grid_cell(&scope, 0, 0, {column_span = 2})
+		}
+	case "tilepane-zero-width":
+		scope: s.Tilepane_Scope
+		s.tilepane(&scope, {tile_height = 20}, ui = ui)
+	case "list-row-order":
+		scope: s.List_Scope
+		selected := 0
+		_ = s.vlist(&scope, 2, &selected, ui = ui)
+		{s.list_row(&scope, 1)}
+		{s.list_row(&scope, 0)}
+	case "table-column-outside-row":
+		scope: s.Table_Scope
+		columns := [1]s.Table_Column{{title = "Column"}}
+		selected, sort := 0, -1
+		descending := false
+		_ = s.table(&scope, 1, &selected, &sort, &descending, {columns = columns[:]}, ui = ui)
+		{_ = s.table_column(&scope)}
 	case: widget_case(scenario, ui)
 	}
 	_ = s.frame_end(ui)

@@ -342,6 +342,167 @@ input_overflow_delivers_touch_cancel :: proc(t: ^testing.T) {
 }
 
 @(test)
+grid_places_spans_inline_and_preserves_hit_geometry :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true, layout_size = {320, 240}}, &ui) == .None) {return}
+	defer deinit(&ui)
+	columns := [2]f32{40, 70}
+	rows := [3]f32{20, 30, 10}
+	click: SDL.Event
+	for step in 0 ..< 2 {
+		if step == 1 {
+			click.button = {type = .MOUSE_BUTTON_DOWN, button = SDL.BUTTON_LEFT, x = 60, y = 15, clicks = 1}
+			feed_event(&click, &ui)
+			click.type = .MOUSE_BUTTON_UP
+			feed_event(&click, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			box({layout_direction = .TopToBottom}, "grid.parent", &ui)
+			{
+				scope: Grid_Scope
+				opened := grid(&scope, {columns = columns[:], rows = rows[:], column_gap = 6, row_gap = 4},
+					"grid.root", &ui)
+				if testing.expect(t, opened) {
+					{grid_cell(&scope, 2, 0, {column_span = 2}, "grid.footer")}
+					{
+						grid_cell(&scope, 0, 1, {row_span = 2}, "grid.right")
+						picked := button("Pick", {width = 60, height = 30}, "grid.pick", &ui)
+						testing.expect(t, picked == (step == 1))
+					}
+					{grid_cell(&scope, 0, 0, id = "grid.left")}
+				}
+			}
+			{box({width = 10, height = 6}, "grid.after", &ui)}
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		for item in ([4]struct{name: string, expected: Bounds}{
+			{"grid.left", {0, 0, 40, 20}}, {"grid.right", {46, 0, 70, 54}},
+			{"grid.footer", {0, 58, 116, 10}}, {"grid.after", {0, 68, 10, 6}},
+		}) {
+			bounds, found := bounds_get(item.name, &ui)
+			testing.expect(t, found)
+			testing.expect_value(t, bounds, item.expected)
+		}
+	}
+}
+
+@(test)
+tilepane_wraps_at_exact_width_and_reflows_without_changing_ids :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	root := id("tiles.wrap")
+	for width in ([2]f32{102, 101}) {
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scope: Tilepane_Scope
+			tilepane(&scope, {width = width, tile_width = 48, tile_height = 20, gap = 6}, root, &ui)
+			for _ in 0 ..< 3 {
+				tile(&scope)
+				label("Tile", ui = &ui)
+			}
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		for index in 0 ..< 3 {
+			element := id_child(root, "tile", u32(index), &ui)
+			bounds, found := bounds_get(element, &ui)
+			testing.expect(t, found)
+			columns := width == 102 ? 2 : 1
+			testing.expect_value(t, bounds, Bounds{f32(index % columns) * 54, f32(index / columns) * 26, 48, 20})
+		}
+	}
+}
+
+@(test)
+inline_vlist_submits_only_nearby_rows_and_reveals_keyboard_selection :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	const_count :: 100_000
+	selected := 0
+	for step in 0 ..< 2 {
+		if step == 1 {
+			key: SDL.Event
+			key.key = {type = .KEY_DOWN, scancode = .END}
+			feed_event(&key, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scope: List_Scope
+			result := vlist(&scope, const_count, &selected, {width = 200, height = 96, row_height = 24},
+				"inline.vlist", &ui)
+			if step == 0 {focus_set("inline.vlist", ui = &ui)}
+			else {testing.expect(t, result.changed && selected == const_count - 1 && result.last == const_count)}
+			testing.expect(t, result.last - result.first <= 6)
+			submitted := 0
+			for index in result.first ..< result.last {
+				list_row(&scope, index)
+				label(fmt.tprintf("%d", index), ui = &ui)
+				submitted += 1
+			}
+			testing.expect(t, submitted > 0 && submitted == result.last - result.first)
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+	}
+}
+
+@(test)
+inline_table_uses_sort_state_and_source_order_without_cell_callbacks :: proc(t: ^testing.T) {
+	sync.mutex_lock(&test_clay_mutex)
+	defer sync.mutex_unlock(&test_clay_mutex)
+	ui: Context
+	if !testing.expect(t, init({headless = true}, &ui) == .None) {return}
+	defer deinit(&ui)
+	columns := [3]Table_Column{{title = "Sort", sortable = true, width = 60},
+		{title = "Hidden", width = 0}, {title = "Data", width = 80}}
+	order := make([]int, 100_000)
+	defer delete(order)
+	for &source, row in order {source = len(order) - 1 - row}
+	root := id("inline.table")
+	selected, sort_column := order[0], -1
+	descending := false
+	for step in 0 ..< 2 {
+		columns[1].width = f32(step * 40)
+		if step == 1 {
+			click: SDL.Event
+			click.button = {type = .MOUSE_BUTTON_DOWN, button = SDL.BUTTON_LEFT, x = 20, y = 16, clicks = 1}
+			feed_event(&click, &ui)
+			click.type = .MOUSE_BUTTON_UP
+			feed_event(&click, &ui)
+		}
+		if !testing.expect(t, frame_begin(&ui)) {return}
+		{
+			scope: Table_Scope
+			result := table(&scope, len(order), &selected, &sort_column, &descending,
+				{width = 200, height = 120, columns = columns[:], order = order}, root, &ui)
+			testing.expect(t, result.sorted == (step == 1))
+			testing.expect_value(t, sort_column, step - 1)
+			testing.expect(t, result.last - result.first <= 5)
+			for row in result.first ..< result.last {
+				table_row(&scope, row)
+				testing.expect_value(t, table_row_index(&scope, row), order[row])
+				for _, column in columns {
+					shown := table_column(&scope)
+					testing.expect(t, shown == (column != 1 || step == 1))
+					if shown {label("Data", ui = &ui)}
+				}
+			}
+		}
+		if !testing.expect(t, frame_end(&ui)) {return}
+		first_row := id_child(root, "row", u32(order[0]), &ui)
+		cell, found := bounds_get(id_child(first_row, "cell", 2, &ui), &ui)
+		testing.expect(t, found && cell.x == 60 + f32(step * 40) && cell.width == 80)
+	}
+}
+
+@(test)
 split_panes_enforce_minima_and_support_keyboard_resizing :: proc(t: ^testing.T) {
 	sync.mutex_lock(&test_clay_mutex)
 	defer sync.mutex_unlock(&test_clay_mutex)
@@ -350,10 +511,6 @@ split_panes_enforce_minima_and_support_keyboard_resizing :: proc(t: ^testing.T) 
 	defer deinit(&ui)
 	ratio: f32 = 0.5
 	drawn := 0
-	draw :: proc(index: int, data: rawptr, ui: ^Context) {
-		(cast(^int)data)^ += 1
-		label(index == 0 ? "First" : "Second", ui = ui)
-	}
 	root := id("split.test")
 	divider := id_child(root, "divider", ui = &ui)
 	for step in 0 ..< 4 {
@@ -363,9 +520,16 @@ split_panes_enforce_minima_and_support_keyboard_resizing :: proc(t: ^testing.T) 
 			feed_event(&event, &ui)
 		}
 		if !testing.expect(t, frame_begin(&ui)) {return}
-		split_pane(&ratio, draw, &drawn, {
-			width = step == 3 ? 40 : 200, height = 100, disabled = step == 3,
-		}, root, &ui)
+		{
+			scope: Split_Scope
+			split_pane(&scope, &ratio, {width = step == 3 ? 40 : 200, height = 100, disabled = step == 3},
+				root, &ui)
+			for title in ([2]string{"First", "Second"}) {
+				split_section(&scope)
+				label(title, ui = &ui)
+				drawn += 1
+			}
+		}
 		if step == 0 {focus_set(divider, ui = &ui)}
 		expected := step == 1 ? 1 - f32(32) / 192 : step == 2 ? f32(32) / 192 : 0.5
 		testing.expect(t, abs(ratio - expected) < 0.001 && drawn == (step + 1) * 2)
@@ -397,9 +561,16 @@ tree_navigation_expands_collapses_and_uses_one_tab_stop :: proc(t: ^testing.T) {
 			})
 		}
 		if !testing.expect(t, frame_begin(&ui)) {return}
-		result := tree(nodes[:], &selected, expanded[:], {width = 240, height = 160}, root, &ui)
-		testing.expect(t, selected == expected[step], fmt.tprintf("step %d selected=%d", step, selected))
-		testing.expect(t, result.visible == visible[step], fmt.tprintf("step %d visible=%d", step, result.visible))
+		{
+			scope: Tree_Scope
+			result := tree(&scope, nodes[:], &selected, expanded[:], {width = 240, height = 160}, root, &ui)
+			testing.expect(t, selected == expected[step], fmt.tprintf("step %d selected=%d", step, selected))
+			testing.expect_value(t, result.visible, visible[step])
+			for row in result.first ..< result.last {
+				tree_row(&scope, row)
+				label(nodes[tree_node_index(&scope, row)].label, ui = &ui)
+			}
+		}
 		if !testing.expect(t, frame_end(&ui)) {return}
 	}
 	testing.expect(t, expanded[2] == false)
@@ -1273,10 +1444,6 @@ radio_progress_and_accordion_are_library_compositions :: proc(t: ^testing.T) {
 	defer deinit(&ui)
 	labels := [2]string{"One", "Two"}
 	selected, expanded, drawn := 0, -1, 0
-	draw :: proc(index: int, data: rawptr, ui: ^Context) {
-		(cast(^int)data)^ += 1
-		label("Section", ui = ui)
-	}
 	for step in 0 ..< 3 {
 		if step == 1 {
 			event: SDL.Event
@@ -1285,11 +1452,27 @@ radio_progress_and_accordion_are_library_compositions :: proc(t: ^testing.T) {
 			expanded = 1
 		}
 		if !testing.expect(t, frame_begin(&ui)) {return}
-		radio_group(labels[:], &selected, id = "radio.test", ui = &ui)
+		{
+			scope: Radio_Scope
+			radio_group(&scope, len(labels), &selected, id = "radio.test", ui = &ui)
+			for title, index in labels {
+				radio_item(&scope, index)
+				label(title, ui = &ui)
+			}
+		}
 		if step == 0 {focus_set("radio.test", ui = &ui)}
 		testing.expect(t, selected == (step > 0 ? 1 : 0))
 		progress(0.5, id = "progress.test", ui = &ui)
-		accordion(labels[:], &expanded, draw, &drawn, id = "accordion.test", ui = &ui)
+		{
+			scope: Accordion_Scope
+			accordion(&scope, len(labels), &expanded, id = "accordion.test", ui = &ui)
+			for title, index in labels {
+				if accordion_section(&scope, index, title) {
+					label("Section", ui = &ui)
+					drawn += 1
+				}
+			}
+		}
 		testing.expect(t, drawn == step)
 		if !testing.expect(t, frame_end(&ui)) {return}
 	}
@@ -1628,7 +1811,13 @@ tabs_use_one_keyboard_stop_and_scope_their_children :: proc(t: ^testing.T) {
 			feed_event(&event, &ui)
 		}
 		if !testing.expect(t, frame_begin(&ui)) {return}
-		tabs(labels[:], &selected, {disabled = step == 4}, root, &ui)
+		{
+			scope: Tabs_Scope
+			tabs(&scope, len(labels), &selected, {disabled = step == 4}, root, &ui)
+			for title, index in labels {
+				if tab_item(&scope, index) {label(title, ui = &ui)}
+			}
+		}
 		if step == 0 {focus_set(root, ui = &ui)}
 		tabs(labels[:], &other, id = "tabs.other", ui = &ui)
 		expected := step == 1 ? 1 : step == 2 ? 2 : 0
