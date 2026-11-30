@@ -14,6 +14,11 @@ srgb_to_linear_f32 :: proc(encoded: f32) -> f32 {
 	return math.pow((encoded + 0.055) / 1.055, 2.4)
 }
 
+@(private)
+linear_to_srgb_f32 :: proc(linear: f32) -> f32 {
+	return linear <= 0.0031308 ? linear * 12.92 : 1.055 * math.pow(linear, 1.0 / 2.4) - 0.055
+}
+
 color_to_linear :: proc(color: RGBA) -> [4]f32 {
     return {
         srgb_to_linear_f32(clamp(color.r, 0, 255) / 255),
@@ -36,7 +41,7 @@ color_unpremultiply :: proc(linear: [4]f32) -> RGBA {
 	color := RGBA{0, 0, 0, min(linear.a, 1) * 255}
 	for i in 0 ..< 3 {
 		v := clamp(linear[i] / linear.a, 0, 1)
-		color[i] = (v <= 0.0031308 ? v * 12.92 : 1.055 * math.pow(v, 1.0 / 2.4) - 0.055) * 255
+		color[i] = linear_to_srgb_f32(v) * 255
 	}
 	return color
 }

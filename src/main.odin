@@ -44,12 +44,15 @@ main :: proc() {
 			}
 		}
 	}
+	emoji, emoji_error := sati.load_font({path = "assets/OpenMoji-Color.ttf"})
+	if emoji_error == .None {_ = sati.font_fallback_add(primary, emoji)}
 	_ = sati.set_default_font(primary)
 	if symbols, error := sati.load_font({path = "assets/NotoSansSymbols2-UI-Subset.ttf"}); error == .None {
 		_ = sati.font_fallback_add(primary, symbols)
 	}
 	if medium, error := sati.load_font({path = INTER_MEDIUM_PATH}); error == .None {
 		sati.widgets_get().button_font = medium
+		if emoji_error == .None {_ = sati.font_fallback_add(medium, emoji)}
 		_ = sati.font_fallback_add(medium, primary)
 	}
 	mono_font, _ = sati.load_font({path = MONO_FONT_PATH})

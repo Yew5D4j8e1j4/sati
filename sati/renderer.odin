@@ -226,6 +226,7 @@ gpu_shutdown :: proc(renderer: ^Renderer) {
 		delete(page.pixels, renderer.allocator)
 	}
 	delete(renderer.atlas.pages)
+	delete(renderer.atlas.raster_pixels)
 	delete(renderer.atlas.glyphs)
 	delete(renderer.instances)
 	delete(renderer.batches)
@@ -776,6 +777,7 @@ KIND_GLYPH    :: 1
 KIND_IMAGE    :: 2
 KIND_SHADOW   :: 3
 KIND_RING     :: 4
+KIND_COLOR_GLYPH :: 5
 
 SAMPLER_SLOT_CAPACITY :: 16
 
@@ -1165,6 +1167,7 @@ Atlas_Page :: struct {
 	shelf_height_px : int,
 	used_height_px  : int,
 	dirty           : bool,
+	color           : bool,
 	frame_last_used : u64,
 	texture         : ^SDL.GPUTexture,
 }
@@ -1172,6 +1175,7 @@ Atlas_Page :: struct {
 Glyph_Atlas :: struct {
 	pages            : [dynamic]Atlas_Page,
 	glyphs           : map[Glyph_Key]Glyph,
+	raster_pixels    : [dynamic]u8,
 	frame_index      : u64,
 	sampler          : ^SDL.GPUSampler,
 	transfer_buffer  : ^SDL.GPUTransferBuffer,
@@ -1202,7 +1206,7 @@ gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
 		width, height := f32(page.width_px), f32(page.height_px)
 		if !gpu_append_instance(renderer, {
 			bounds = pixel_bounds,
-			color0 = color_to_fcolor(data.color.solid), clip = clip, kind = KIND_GLYPH,
+			color0 = color_to_fcolor(data.color.solid), clip = clip, kind = page.color ? KIND_COLOR_GLYPH : KIND_GLYPH,
 			gradient_index = data.color.gradient,
 			rounded_clip_index = command.rounded_clip_index,
 			overlay_index = command.overlay_index,
@@ -1255,12 +1259,13 @@ gpu_create_atlas :: proc(renderer: ^Renderer) -> bool {
 
 atlas_page_ensure_pixels :: proc(renderer: ^Renderer, page: ^Atlas_Page) -> bool {
 	if len(page.pixels) > 0 {return true}
-	if u64(page.width_px) * u64(page.height_px) > min(u64(max(u32)), u64(max(int))) {
+	stride := page.color ? 4 : 1
+	if u64(page.width_px) * u64(page.height_px) > min(u64(max(u32)), u64(max(int))) / u64(stride) {
 		log_error("SDL_GPU: glyph page exceeds the addressable upload buffer range", "frame rejected", "")
 		return false
 	}
 	pixels, error := mem.alloc_bytes(
-		page.width_px * page.height_px, alignment = 16, allocator = renderer.allocator,
+		page.width_px * page.height_px * stride, alignment = 16, allocator = renderer.allocator,
 	)
 	if error != nil || pixels == nil {
 		log_error("SDL_GPU: could not allocate a glyph atlas page", "allocation failed", "frame rejected")
@@ -1275,7 +1280,7 @@ atlas_page_ensure_texture :: proc(renderer: ^Renderer, page: ^Atlas_Page) -> boo
 	if page.texture != nil {return true}
 	texture := SDL.CreateGPUTexture(renderer.gpu.device, {
 		type                 = .D2,
-		format               = .R8_UNORM,
+		format               = page.color ? .R8G8B8A8_UNORM_SRGB : .R8_UNORM,
 		usage                = {.SAMPLER},
 		width                = u32(page.width_px),
 		height               = u32(page.height_px),
@@ -1303,7 +1308,7 @@ atlas_upload :: proc(renderer: ^Renderer, copy_pass: ^SDL.GPUCopyPass) -> bool {
 	atlas := &renderer.atlas
 	required: u32
 	for page in atlas.pages {
-		if page.dirty {required = max(required, u32(page.width_px * page.used_height_px))}
+		if page.dirty {required = max(required, u32(page.width_px * page.used_height_px * (page.color ? 4 : 1)))}
 	}
 	if required == 0 {return true}
 	if required > atlas.transfer_bytes {
@@ -1323,7 +1328,7 @@ atlas_upload :: proc(renderer: ^Renderer, copy_pass: ^SDL.GPUCopyPass) -> bool {
 		if !page.dirty {continue}
 		if !atlas_page_ensure_texture(renderer, &page) {return false}
 		upload_height_px := u32(page.used_height_px)
-		upload_size_bytes := page.width_px * page.used_height_px
+		upload_size_bytes := page.width_px * page.used_height_px * (page.color ? 4 : 1)
 		mapped := SDL.MapGPUTransferBuffer(renderer.gpu.device, atlas.transfer_buffer, true)
 		if mapped == nil {
 			log_error("SDL_GPU: failed to map glyph upload buffer", sdl_error(), "frame rejected")
@@ -1371,7 +1376,8 @@ atlas_glyph_position :: proc(page: ^Atlas_Page, width, height: int) -> (x, y: in
 	return
 }
 
-atlas_select_page :: proc(atlas: ^Glyph_Atlas, width, height: int) -> (int, bool) {
+atlas_select_page :: proc(renderer: ^Renderer, width, height: int, color: bool) -> (int, bool) {
+	atlas := &renderer.atlas
 	if len(atlas.pages) == 0 {
 		if resize(&atlas.pages, ATLAS_CACHE_PAGES) != nil {return 0, false}
 		for &page in atlas.pages {
@@ -1380,7 +1386,13 @@ atlas_select_page :: proc(atlas: ^Glyph_Atlas, width, height: int) -> (int, bool
 	}
 	oldest := -1
 	for &page, index in atlas.pages {
-		if _, _, fits := atlas_glyph_position(&page, width, height); fits {return index, true}
+		if _, _, fits := atlas_glyph_position(&page, width, height); fits {
+			if page.pixels == nil && page.texture == nil {
+				page.color = color
+				return index, true
+			}
+			if page.color == color {return index, true}
+		}
 		if index < ATLAS_CACHE_PAGES && max(width, height) <= ATLAS_PAGE_SIZE_PX &&
 		   page.frame_last_used != atlas.frame_index &&
 		   (oldest < 0 || page.frame_last_used < atlas.pages[oldest].frame_last_used) {
@@ -1392,29 +1404,35 @@ atlas_select_page :: proc(atlas: ^Glyph_Atlas, width, height: int) -> (int, bool
 			if glyph.page_index == oldest {delete_key(&atlas.glyphs, key)}
 		}
 		page := &atlas.pages[oldest]
-		mem.zero_slice(page.pixels)
+		if page.color == color {
+			mem.zero_slice(page.pixels)
+		} else {
+			if page.texture != nil {SDL.ReleaseGPUTexture(renderer.gpu.device, page.texture)}
+			delete(page.pixels, renderer.allocator)
+			page.texture, page.pixels = nil, nil
+			page.color = color
+		}
 		page.cursor_x_px, page.cursor_y_px, page.shelf_height_px, page.used_height_px = 0, 0, 0, 0
 		page.dirty = false
 		return oldest, true
 	}
-	page := Atlas_Page{width_px = max(width, ATLAS_PAGE_SIZE_PX), height_px = max(height, ATLAS_PAGE_SIZE_PX)}
+	page := Atlas_Page{width_px = max(width, ATLAS_PAGE_SIZE_PX), height_px = max(height, ATLAS_PAGE_SIZE_PX), color = color}
 	if _, error := append(&atlas.pages, page); error != nil {return 0, false}
 	return len(atlas.pages) - 1, true
 }
 
 atlas_add_glyph :: proc(renderer: ^Renderer, fonts: ^Fonts, key: Glyph_Key) -> (Glyph, bool) {
-	bitmap, ok := font_rasterize(fonts, key, renderer.allocator)
+	atlas := &renderer.atlas
+	bitmap, ok := font_rasterize(fonts, key, &atlas.raster_pixels)
 	if !ok {
 		log_error(fmt.tprintf("SDL_ttf: could not rasterize glyph %v in font %v", key.index, key.font), sdl_error(), "frame rejected")
 		return {}, false
 	}
-	defer delete(bitmap.pixels, renderer.allocator)
 	if bitmap.width <= 0 || bitmap.height <= 0 {
 		log_error("SDL_ttf: a visible glyph has no rasterized pixels", "frame rejected", "")
 		return {}, false
 	}
-	atlas := &renderer.atlas
-	page_index, selected := atlas_select_page(atlas, bitmap.width, bitmap.height)
+	page_index, selected := atlas_select_page(renderer, bitmap.width, bitmap.height, bitmap.color)
 	if !selected {
 		log_error("SDL_GPU: could not grow glyph atlas page storage", "allocation failed", "frame rejected")
 		return {}, false
@@ -1436,9 +1454,11 @@ atlas_add_glyph :: proc(renderer: ^Renderer, fonts: ^Fonts, key: Glyph_Key) -> (
 	page.shelf_height_px = max(page.shelf_height_px, bitmap.height)
 	page.used_height_px = max(page.used_height_px, y + bitmap.height)
 	page.dirty = true
+	stride := bitmap.color ? 4 : 1
+	row_bytes := bitmap.width * stride
 	for row_index in 0 ..< bitmap.height {
-		copy(page.pixels[(y + row_index) * page.width_px + x:],
-			bitmap.pixels[row_index * bitmap.width:(row_index + 1) * bitmap.width])
+		destination := ((y + row_index) * page.width_px + x) * stride
+		copy(page.pixels[destination:][:row_bytes], bitmap.pixels[row_index * row_bytes:][:row_bytes])
 	}
 	slot^ = {x, y, page_index}
 	return slot^, true

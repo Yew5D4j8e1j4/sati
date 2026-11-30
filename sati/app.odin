@@ -269,6 +269,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.renderer.clips.allocator = allocator
 	state.renderer.gradients.allocator = allocator
 	state.renderer.atlas.pages.allocator = allocator
+	state.renderer.atlas.raster_pixels.allocator = allocator
 	state.renderer.atlas.glyphs = make(map[Glyph_Key]Glyph, allocator)
 	state.images.allocator = allocator
 	target.internal = state

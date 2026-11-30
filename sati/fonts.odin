@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:math"
 import "core:mem"
 import "core:slice"
+import "core:unicode/utf8"
 import SDL "vendor:sdl3"
 import SDL_TTF "vendor:sdl3/ttf"
 
@@ -78,6 +79,7 @@ Text_Run :: struct {
 Glyph_Bitmap :: struct {
 	pixels: []u8,
 	width, height: int,
+	color: bool,
 }
 
 // SDL_ttf supplies the same shaped draw operations for measuring and painting.
@@ -105,6 +107,48 @@ font_cluster_index :: proc(clusters: []SDL_TTF.SubString, offset: int) -> int {
 		if cluster_offset < offset {left = middle + 1} else {right = middle}
 	}
 	return -1
+}
+
+@(private)
+Text_Cluster_Fallback :: struct {
+	glyph: Maybe(Text_Glyph),
+	width, shift: f32,
+	emitted: bool,
+}
+
+@(private)
+font_cluster_fallback :: proc(fonts: ^Fonts, entry: ^Font_Entry, value: string, rtl: bool,
+	pixel_size: u16, density: f32,
+) -> (Text_Glyph, f32, bool) {
+	if len(value) < 2 || value[0] < 0x80 {return {}, 0, false}
+	first, size := utf8.decode_rune(value)
+	if len(value) <= size {return {}, 0, false}
+	iterator := utf8.decode_grapheme_iterator_make(value)
+	grapheme, _, ok := utf8.decode_grapheme_iterate(&iterator)
+	if !ok || len(grapheme) != len(value) {return {}, 0, false}
+	for handle in entry.fallbacks {
+		fallback := font_entry(fonts, handle)
+		if !SDL_TTF.FontHasGlyph(fallback.font, u32(first)) {continue}
+		shaped := SDL_TTF.CreateText(&fonts.engine, fallback.font, raw_data(value), c.size_t(len(value)))
+		if shaped == nil {continue}
+		defer SDL_TTF.DestroyText(shaped)
+		if rtl && !SDL_TTF.SetTextDirection(shaped, .RTL) {continue}
+		if !SDL_TTF.UpdateText(shaped) || shaped.internal.num_ops != 1 {continue}
+		operation := shaped.internal.ops[0]
+		if operation.cmd != .COPY {continue}
+		copy := operation.copy
+		if copy.glyph_font != fallback.font || copy.glyph_index == 0 {continue}
+		width: c.int
+		if !SDL_TTF.GetTextSize(shaped, &width, nil) {continue}
+		glyph := Text_Glyph{
+			key = {handle, copy.glyph_index, pixel_size},
+			source = {f32(copy.src.x), f32(copy.src.y), f32(copy.src.w), f32(copy.src.h)},
+			bounds = {f32(copy.dst.x) / density, f32(copy.dst.y) / density,
+				f32(copy.dst.w) / density, f32(copy.dst.h) / density},
+		}
+		return glyph, f32(width) / density, true
+	}
+	return {}, 0, false
 }
 
 font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
@@ -170,8 +214,10 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	run := Text_Run{width = f32(width) / density, height = f32(height) / density}
 	data := text.internal
 	clusters: []SDL_TTF.SubString
+	replacements: []Text_Cluster_Fallback
+	defer delete(replacements, allocator)
 	// Clay passes one laid-out line at a time; glyph offsets are line-relative.
-	if (geometry || spacing != 0) && text.num_lines == 1 {
+	if (geometry || spacing != 0 || len(entry.fallbacks) != 0) && text.num_lines == 1 {
 		clusters = data.clusters[:int(data.num_clusters)]
 		// SDL_ttf keeps spaces in the shaped clusters even when there is no
 		// glyph to draw. The zero-length caret entries at the end are not gaps.
@@ -180,11 +226,63 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		}
 		run.width += f32(max(len(clusters) - 1, 0)) * spacing
 	}
-	if geometry {
-		if text.num_lines != 1 || len(clusters) == 0 {return {}, false}
-		if !font_cluster_advances(&run, editable, clusters, len(line), density, spacing) {return {}, false}
+	if len(entry.fallbacks) > 0 && len(clusters) != 0 {
+		previous_offset := c.int(-1)
+		for operation in data.ops[:int(data.num_ops)] {
+			if operation.cmd != .COPY {continue}
+			copy := operation.copy
+			if copy.text_offset == previous_offset || (copy.glyph_font == entry.font && copy.glyph_index != 0) {continue}
+			previous_offset = copy.text_offset
+			index := font_cluster_index(clusters, int(copy.text_offset))
+			if index < 0 {continue}
+			cluster := clusters[index]
+			first, length := int(cluster.offset), int(cluster.length)
+			if first < 0 || first > len(line) || length < 2 || length > len(line) - first {continue}
+			rtl := cluster.flags.direction == u8(SDL_TTF.Direction.RTL)
+			glyph, width, found := font_cluster_fallback(fonts, entry, line[first:][:length], rtl, pixel_size, density)
+			if !found {continue}
+			if replacements == nil {
+				error: mem.Allocator_Error
+				replacements, error = make([]Text_Cluster_Fallback, len(clusters), allocator)
+				if error != nil {return {}, false}
+			}
+			replacements[index] = {glyph = glyph, width = width}
+		}
 	}
-	if !positions { return run, true }
+	temporary: Text_Run_Buffer
+	defer if !geometry {
+		delete(temporary.clusters)
+		delete(temporary.visual_order)
+	}
+	if geometry || replacements != nil {
+		if len(clusters) == 0 {return {}, false}
+		buffer := editable
+		if !geometry {
+			temporary.clusters.allocator = allocator
+			temporary.visual_order.allocator = allocator
+			buffer = &temporary
+		}
+		if !font_cluster_advances(&run, buffer, clusters, len(line), density, spacing) {return {}, false}
+	}
+	if replacements != nil {
+		delta: f32
+		for index, visual_index in run.visual_order {
+			cluster := &run.clusters[index]
+			replacement := &replacements[index]
+			replacement.shift = delta
+			cluster.left += delta
+			if glyph, found := replacement.glyph.?; found {
+				band := replacement.width + (visual_index + 1 < len(run.visual_order) ? spacing : 0)
+				delta = cluster.left + band - cluster.right
+				glyph.bounds.x += cluster.left
+				replacement.glyph = glyph
+			}
+			cluster.right += delta
+		}
+		run.width += delta
+	}
+	if !geometry {run.clusters, run.visual_order = nil, nil}
+	if !positions {return run, true}
 	op_count := int(data.num_ops)
 	glyphs: []Text_Glyph
 	if geometry {
@@ -198,21 +296,36 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	glyph_count := 0
 	text_offset_previous := c.int(-1)
 	cluster_shift: f32
+	cluster_index := -1
 	for operation_index in 0 ..< int(data.num_ops) {
 		operation := data.ops[operation_index]
 		if operation.cmd != .COPY { continue }
 		copy := operation.copy
-		if len(clusters) > 1 && copy.text_offset != text_offset_previous {
+		if (spacing != 0 || replacements != nil) && len(clusters) != 0 && copy.text_offset != text_offset_previous {
 			text_offset_previous = copy.text_offset
-			cluster_index := font_cluster_index(clusters, int(copy.text_offset))
+			cluster_index = font_cluster_index(clusters, int(copy.text_offset))
 			cluster_shift = 0
 			if cluster_index >= 0 {
-				if geometry {
-					cluster_index = run.clusters[cluster_index].visual_index
+				visual_index := cluster_index
+				if geometry || replacements != nil {
+					buffer := geometry ? editable : &temporary
+					visual_index = buffer.clusters[cluster_index].visual_index
 				} else if clusters[cluster_index].flags.direction == u8(SDL_TTF.Direction.RTL) {
-					cluster_index = len(clusters) - 1 - cluster_index
+					visual_index = len(clusters) - 1 - cluster_index
 				}
-				cluster_shift = f32(cluster_index) * spacing
+				cluster_shift = f32(visual_index) * spacing
+				if replacements != nil {cluster_shift += replacements[cluster_index].shift}
+			}
+		}
+		if replacements != nil && cluster_index >= 0 {
+			replacement := &replacements[cluster_index]
+			if glyph, found := replacement.glyph.?; found {
+				if !replacement.emitted {
+					glyphs[glyph_count] = glyph
+					glyph_count += 1
+					replacement.emitted = true
+				}
+				continue
 			}
 		}
 		// All fonts available through Sati are registered here; no backend font pointers escape.
@@ -288,29 +401,52 @@ font_cluster_advances :: proc(run: ^Text_Run, editable: ^Text_Run_Buffer, cluste
 	return true
 }
 
-font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key,
-	allocator: mem.Allocator) -> (Glyph_Bitmap, bool) {
+font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key, pixels: ^[dynamic]u8) -> (Glyph_Bitmap, bool) {
 	entry := font_entry(fonts, key.font)
-	if entry == nil || !font_ensure_pixel_size(entry, key.pixel_size) { return {}, false }
-	image := SDL_TTF.GetGlyphImageForIndex(entry.font, key.index, nil)
-	if image == nil { return {}, false }
+	if entry == nil || !font_ensure_pixel_size(entry, key.pixel_size) {return {}, false}
+	image_type: SDL_TTF.ImageType
+	image := SDL_TTF.GetGlyphImageForIndex(entry.font, key.index, &image_type)
+	if image == nil {return {}, false}
 	defer SDL.DestroySurface(image)
-	surface := SDL.ConvertSurface(image, .ARGB8888)
-	if surface == nil { return {}, false }
-	defer SDL.DestroySurface(surface)
-	if surface.w <= 0 || surface.h <= 0 || u64(surface.w) * u64(surface.h) > u64(max(int)) {return {}, false}
-	pixels, error := make([]u8, int(surface.w) * int(surface.h), allocator)
-	if error != nil { return {}, false }
-	if !SDL.LockSurface(surface) { delete(pixels, allocator); return {}, false }
+	surface := image
+	if image.format != .ARGB8888 {
+		surface = SDL.ConvertSurface(image, .ARGB8888)
+		if surface == nil {return {}, false}
+	}
+	defer if surface != image {SDL.DestroySurface(surface)}
+	color := image_type == .COLOR
+	stride := color ? 4 : 1
+	width, height := int(surface.w), int(surface.h)
+	if width <= 0 || height <= 0 ||
+	   u64(width) * u64(height) > min(u64(max(int)), u64(max(u32))) / u64(stride) {return {}, false}
+	if non_zero_resize(pixels, width * height * stride) != nil {return {}, false}
+	if !SDL.LockSurface(surface) {return {}, false}
 	defer SDL.UnlockSurface(surface)
 	source := cast([^]u8)surface.pixels
-	for y in 0 ..< int(surface.h) {
-		for x in 0 ..< int(surface.w) {
-			pixel := (cast([^]u32)source[y * int(surface.pitch):])[x]
-			pixels[y * int(surface.w) + x] = u8(pixel >> 24)
+	for y in 0 ..< height {
+		row := (cast([^]u32)source[y * int(surface.pitch):])[:width]
+		if !color {
+			dest := pixels^[y * width:][:width]
+			for pixel, x in row {dest[x] = u8(pixel >> 24)}
+			continue
+		}
+		dest := pixels^[y * width * stride:][:width * stride]
+		for pixel, x in row {
+			channels := [4]u8{u8(pixel >> 16), u8(pixel >> 8), u8(pixel), u8(pixel >> 24)}
+			alpha := f32(channels[3])
+			if alpha == 0 {
+				channels = {}
+			} else if alpha < 255 {
+				for &channel in channels[:3] {
+					straight := min(f32(channel) / alpha, 1)
+					premul_linear := srgb_to_linear_f32(straight) * (alpha / 255)
+					channel = u8(math.round(linear_to_srgb_f32(premul_linear) * 255))
+				}
+			}
+			copy(dest[x * stride:], channels[:])
 		}
 	}
-	return {pixels, int(surface.w), int(surface.h)}, true
+	return {pixels = pixels^[:], width = width, height = height, color = color}, true
 }
 
 load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {

@@ -56,6 +56,7 @@ const uint KIND_GLYPH = 1u;
 const uint KIND_IMAGE = 2u;
 const uint KIND_SHADOW = 3u;
 const uint KIND_RING = 4u;
+const uint KIND_COLOR_GLYPH = 5u;
 
 // Must match GRADIENT_STOP_MAX in sati/ui.odin.
 const int GRADIENT_STOP_MAX = 4;
@@ -419,6 +420,12 @@ void main() {
     if (in_position.x < in_clip.x || in_position.y < in_clip.y ||
         in_position.x >= in_clip.z || in_position.y >= in_clip.w) {
         discard;
+    }
+
+    if (in_kind == KIND_COLOR_GLYPH) {
+        vec4 glyph = sample_image(in_texture_slot, in_uv) * sample_paint().a;
+        out_color = apply_overlays(glyph) * clip_coverage();
+        return;
     }
 
     float coverage;
