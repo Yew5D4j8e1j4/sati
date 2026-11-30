@@ -87,10 +87,10 @@ button_with_label :: proc(
 ) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
-	element, color := open_button(config, id, ui, animate_label = label_style.color == nil && len(label) > 0)
+	element, color := open_button(config, id, ui, animate_label = label_style.color == nil && (len(label) > 0 || config.icon != INVALID_IMAGE_HANDLE))
 	defer box_close(ui)
 	if state.layout.layout_failed {return false}
-	button_icon(config, ui)
+	button_icon(config, label_style.color != nil ? label_style.color : Color(color), ui)
 	if len(label) > 0 {button_text(label, color, label_style, ui)}
 	return !state.layout.layout_failed && !config.disabled && activated(element, ui)
 }
@@ -103,8 +103,8 @@ button_with_content :: proc(
 ) -> ^Context {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return nil}
-	open_button(config, id, ui)
-	button_icon(config, ui)
+	_, color := open_button(config, id, ui, animate_label = config.icon != INVALID_IMAGE_HANDLE)
+	button_icon(config, color, ui)
 	return state.owner
 }
 
@@ -119,11 +119,11 @@ button_text :: proc(value: string, color: Solid_Color, config: Text_Config, ui: 
 }
 
 @(private)
-button_icon :: proc(config: Button_Config, ui: ^Context) {
+button_icon :: proc(config: Button_Config, color: Color, ui: ^Context) {
 	if config.icon == INVALID_IMAGE_HANDLE {return}
 	size := config.icon_size.? or_else widgets_get(ui).icon_size
 	if size == 0 {return}
-	{box({width = size, height = size, image = config.icon}, ui = ui)}
+	{box({width = size, height = size, image = config.icon, overlay_color = color}, ui = ui)}
 }
 
 // Draw themed text without registering a focus or pointer target.
@@ -205,13 +205,7 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label :
 		style.border = widget_border_add(style.border, {inset = settings.border_width,
 			width = Border_Width{left = 2}, color = theme.color_accent})
 	}
-	if focused && settings.focus_width > 0 {
-		color := config.color_focus_border != nil ? config.color_focus_border : Color(theme.color_focus_border)
-		if solid, ok := color.(Solid_Color); !ok || solid.a > 0 {
-			style.border = widget_border_add(style.border,
-				{inset = -(2 + settings.focus_width), width = settings.focus_width, color = color})
-		}
-	}
+
 	if pressed && padding_valid(style.padding) {
 		padding := resolve_edges(style.padding)
 		if padding.bottom > 0 && padding.top < max(u16) {
@@ -222,6 +216,10 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label :
 	}
 	configure_box(state, style)
 	if state.layout.layout_failed {return {}, {}}
+	if focused {
+		color := config.color_focus_border != nil ? config.color_focus_border : Color(theme.color_focus_border)
+		widget_focus_outline(settings.focus_width, color, 2, ui)
+	}
 	control_register(state, element, config.control)
 	return element, label
 }
@@ -1790,7 +1788,7 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	style := config.button
 	style.disabled = style.disabled || before < 0
 	trigger, color := open_button(style, id, ui, animate_label = true)
-	button_icon(style, ui)
+	button_icon(style, color, ui)
 	button_text(before >= 0 ? labels[before] : "No options", color, {}, ui)
 	button_text("˅", color, {}, ui)
 	clicked := !style.disabled && activated(trigger, ui)
@@ -1844,7 +1842,7 @@ menu :: proc(title: string, labels: []string, popup: ^Popup_State,
 	if state == nil || state.layout.layout_failed {return -1}
 	if popup == nil {return -1}
 	trigger, color := open_button(config.button, id, ui, animate_label = true)
-	button_icon(config.button, ui)
+	button_icon(config.button, color, ui)
 	button_text(title, color, {}, ui)
 	clicked := !config.disabled && activated(trigger, ui)
 	box_close(ui)
@@ -2910,6 +2908,17 @@ table_column_end :: proc(scope: ^Table_Scope, _: Table_Cell_Config, _: ID, opene
 	if opened {box_close(scope.body.ui)}
 }
 
+
+@(private)
+widget_focus_outline :: proc(width: f32, color: Color, gap: f32, ui: ^Context, radius: f32 = 0) {
+	if width <= 0 {return}
+	if solid, ok := color.(Solid_Color); ok && solid.a <= 0 {return}
+	expansion := width + gap
+	box({width = grow(), height = grow(), corner_radius = radius,
+		border = Border{width = width, color = color},
+		floating = {attachTo = .Parent, expand = {expansion, expansion},
+			clipTo = .AttachedParent, pointerCaptureMode = .Passthrough}}, ui = ui)
+}
 
 @(private)
 widget_border_add :: proc(border: Borders, layer: Border) -> Border_List {
