@@ -309,11 +309,13 @@ ui_paint_image :: proc(build: ^Paint_Build, images: ^Images, box: Bounds,
     if image == nil || image.magic != IMAGE_REFERENCE_MAGIC || image.image == INVALID_IMAGE_HANDLE {
         return true
     }
+    entry := image_entry(images, image.image)
+    if entry != nil && entry.status != .Ready {
+        return true
+    }
     uv := [4]f32{0, 0, 1, 1}
-    if image.fit == .Cover {
-        if entry := image_entry(images, image.image); entry != nil {
-            uv = cover_image_uv(image, f32(entry.width), f32(entry.height), box)
-        }
+    if image.fit == .Cover && entry != nil {
+        uv = cover_image_uv(image, f32(entry.width), f32(entry.height), box)
     }
     return paint_append(build, ui_paint_command(box, radius, Paint_Image{handle = image.image, uv = uv}))
 }

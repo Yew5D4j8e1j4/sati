@@ -158,6 +158,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.theme_name = options.theme
 	state.theme_mode = options.theme_mode
 	state.layout.pixel_density = 1
+	state.layout.scroll_snapshot.allocator = allocator
 
 	state.fonts.font_handle_next = 1
 	state.renderer.allocator = allocator
@@ -448,6 +449,92 @@ init_layout :: proc(state: ^State, options: Options) -> Error {
 	return .None
 }
 
+@(private)
+clay_grow :: proc(state: ^State) -> bool {
+	layout := &state.layout
+	if !layout.grow_elements && !layout.grow_words {return true}
+	old := layout.clay
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(old)
+	elements, words := CLAY.GetMaxElementCount(), CLAY.GetMaxMeasureTextCacheWordCount()
+	next_elements, next_words := elements, words
+	if layout.grow_elements {
+		if elements <= 0 || elements > max(i32) / 2 {
+			CLAY.SetCurrentContext(previous)
+			log_error("Sati: cannot grow Clay elements", "element count exceeds Clay's integer range", "")
+			return false
+		}
+		next_elements *= 2
+	}
+	if layout.grow_words {
+		if words <= 0 || words > max(i32) / 2 {
+			CLAY.SetCurrentContext(previous)
+			log_error("Sati: cannot grow Clay text cache", "word count exceeds Clay's integer range", "")
+			return false
+		}
+		next_words *= 2
+	}
+	old_bytes := len(layout.clay_memory)
+	if u64(old_bytes) * 2 > min(u64(max(u32)), u64(max(int))) {
+		CLAY.SetCurrentContext(previous)
+		log_error("Sati: cannot grow Clay arena", "the next allocation cannot be safely sized through Clay_MinMemorySize", "")
+		return false
+	}
+	CLAY.SetMaxElementCount(next_elements)
+	CLAY.SetMaxMeasureTextCacheWordCount(next_words)
+	required := CLAY.MinMemorySize()
+	CLAY.SetMaxElementCount(elements)
+	CLAY.SetMaxMeasureTextCacheWordCount(words)
+	CLAY.SetCurrentContext(previous)
+	if u64(required) <= u64(old_bytes) || u64(required) > u64(max(int)) {
+		log_error("Sati: cannot grow Clay arena", "Clay returned an invalid memory requirement", "")
+		return false
+	}
+	bytes := int(required)
+	memory, error := mem.alloc_bytes(bytes, alignment = 64, allocator = state.allocator)
+	if error != nil || memory == nil {
+		log_error("Sati: cannot grow Clay arena", fmt.tprintf("allocation of %v bytes failed", bytes), "the old arena was retained")
+		return false
+	}
+	layout.layout_failed = false
+	CLAY.SetCurrentContext(old)
+	CLAY.SetMaxElementCount(next_elements)
+	CLAY.SetMaxMeasureTextCacheWordCount(next_words)
+	arena := CLAY.CreateArenaWithCapacityAndMemory(c.size_t(len(memory)), raw_data(memory))
+	replacement := CLAY.Initialize(arena, {layout.viewport.x, layout.viewport.y}, {handler = clay_error, userData = state})
+	CLAY.SetCurrentContext(old)
+	CLAY.SetMaxElementCount(elements)
+	CLAY.SetMaxMeasureTextCacheWordCount(words)
+	if replacement != nil && !layout.layout_failed {
+		CLAY.SetCurrentContext(replacement)
+		if CLAY.GetMaxElementCount() != next_elements || CLAY.GetMaxMeasureTextCacheWordCount() != next_words {
+			layout.layout_failed = true
+		} else {
+			CLAY.SetMeasureTextFunction(measure_text, state)
+		}
+	}
+	if replacement == nil || layout.layout_failed {
+		CLAY.SetCurrentContext(previous)
+		delete(memory, state.allocator)
+		layout.layout_failed = true
+		log_error("Sati: cannot grow Clay arena", "replacement context initialization failed", "the old arena was retained")
+		return false
+	}
+	CLAY.SetCurrentContext(previous == old ? replacement : previous)
+	old_memory := layout.clay_memory
+	layout.clay, layout.clay_memory = replacement, memory
+	delete(old_memory, state.allocator)
+	layout.grow_elements, layout.grow_words = false, false
+	layout.restore_scroll = true
+	layout.ui_clip_count = 0
+	layout.ui_clip_current_index = 0
+	layout.hit_scene.entry_count = 0
+	layout.hit_scene.clip_count = 0
+	log_note(fmt.tprintf("Sati: Clay arena grew: elements %v -> %v, text cache words %v -> %v, bytes %v -> %v",
+		elements, next_elements, words, next_words, old_bytes, bytes))
+	return true
+}
+
 deinit :: proc(ui: ^Context = nil) {
 	target := ui != nil ? ui : &default_ui
 	if target.internal == nil {
@@ -477,6 +564,7 @@ deinit :: proc(ui: ^Context = nil) {
 	allocator := state.allocator
 	memory := state.memory
 	delete(state.layout.clay_memory, allocator)
+	delete(state.layout.scroll_snapshot)
 	delete(state.scratch.data, allocator)
 	delete(state.hit_storage, allocator)
 
@@ -520,6 +608,11 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	state := state_find(ui)
 	if state == nil || state.in_frame {
 		log_error("Sati: cannot begin frame", "the context is unavailable or already in a frame", "initialize the context and end any open frame")
+		return false
+	}
+	if !clay_grow(state) {
+		input_reset_batch(&state.interaction.input)
+		input_text_session(state, false)
 		return false
 	}
 	previous := CLAY.GetCurrentContext()
@@ -587,6 +680,11 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	// routes the wheel so a clip on the wrong axis cannot swallow a delta.
 	CLAY.UpdateScrollContainers(false, {}, state.dt_ms / 1000)
 	wheel_route_scroll(state)
+	if !scroll_snapshot_save(&state.layout) {
+		input_reset_batch(&state.interaction.input)
+		input_text_session(state, false)
+		return false
+	}
 	state.interaction.focus.hovered = {
 		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
 	}
@@ -643,6 +741,7 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 	focus := &state.interaction.focus
 	if state.layout.layout_failed || focus.overflowed {return false}
 	if !ui_hits_resolve(&state.layout, focus.candidates[:focus.candidate_count]) {return false}
+	state.layout.restore_scroll = false
 	scene := &state.layout.hit_scene
 	input_targets_reconcile(&state.interaction, scene.entries[:scene.entry_count])
 	if !state.headless {
@@ -707,6 +806,22 @@ clay_error :: proc "c" (error: CLAY.ErrorData) {
 	state.layout.layout_failed = true
 	state.fonts.measure_cache_dirty = true
 	message := string(error.errorText.chars[:int(error.errorText.length)])
+	if state.in_frame {
+		switch error.errorType {
+		case .ElementsCapacityExceeded, .HashMapCapacityExceeded:
+			if !state.layout.grow_elements {log_warning("Sati: Clay element capacity reached", message, "the arena will grow before the next frame")}
+			state.layout.grow_elements = true
+			return
+		case .TextMeasurementCapacityExceeded:
+			if !state.layout.grow_words {log_warning("Sati: Clay text cache capacity reached", message, "the arena will grow before the next frame")}
+			state.layout.grow_words = true
+			return
+		case .TextMeasurementFunctionNotProvided, .ArenaCapacityExceeded, .DuplicateId,
+		     .FloatingContainerParentNotFound, .PercentageOver1, .InternalError, .UnbalancedOpenClose:
+			log_error(fmt.tprintf("Clay: %v", error.errorType), message, "the frame is rejected")
+			return
+		}
+	}
 	log_error(fmt.tprintf("Clay: %v", error.errorType), message, "the frame is rejected")
 }
 

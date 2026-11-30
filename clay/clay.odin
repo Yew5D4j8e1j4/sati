@@ -455,6 +455,7 @@ ErrorType :: enum EnumBackingType {
 	PercentageOver1,
 	InternalError,
 	UnbalancedOpenClose,
+	HashMapCapacityExceeded,
 }
 
 ErrorData :: struct {

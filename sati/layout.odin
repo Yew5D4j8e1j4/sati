@@ -44,24 +44,19 @@ all_f32 :: proc($T: typeid, value: f32) -> T where T == Corner_Radius || T == Bo
 
 @(private)
 resolve_edges :: proc(edges: Edge_Value($T)) -> T {
-	switch value in edges {
-	case T:
-		return value
-	case int:
-		return resolve_edges(Edge_Value(T)(Uniform_Value(value)))
-	case f32:
-		return resolve_edges(Edge_Value(T)(Uniform_Value(value)))
-	case Uniform_Value:
-		when T == Padding || T == Clay_Border_Width {
-			if !(0 <= value && value <= 65535) || Uniform_Value(u16(value)) != value {
-				panic("Sati: uniform padding and Clay border widths must be whole numbers in 0..65535")
-			}
-			return all(T, u16(value))
-		} else {
-			return all(T, f32(value))
-		}
+	value: Uniform_Value
+	switch scalar in edges {
+	case T: return scalar
+	case int: value = Uniform_Value(scalar)
+	case f32: value = Uniform_Value(scalar)
+	case Uniform_Value: value = scalar
 	}
-	return {}
+	when T == Padding || T == Clay_Border_Width {
+		if !(0 <= value && value <= 65535) || Uniform_Value(u16(value)) != value {return {}}
+		return all(T, u16(value))
+	} else {
+		return all(T, f32(value))
+	}
 }
 
 // Omitted = fit, negative numbers = grow, nonnegative numbers = fixed layout units.
@@ -214,6 +209,9 @@ Layout :: struct {
 	viewport: [2]f32,
 	clay: ^CLAY.Context,
 	clay_memory: []u8,
+	grow_elements, grow_words: bool,
+	restore_scroll: bool,
+	scroll_snapshot: [dynamic]Scroll_Snapshot,
 	layout_failed: bool,
 	pixel_density: f32,
 	ui_clips: [CLIP_CAPACITY]UI_Clip,
@@ -283,6 +281,58 @@ scroll_geometry :: proc(element: CLAY.ElementId) -> (position: ^CLAY.Vector2, li
 	return
 }
 
+@(private)
+Scroll_Snapshot :: struct {
+	id: u32,
+	info: Scroll_Info,
+}
+
+@(private)
+scroll_info_read :: proc(element: CLAY.ElementId) -> Scroll_Info {
+	data := CLAY.GetScrollContainerData(element)
+	if !data.found || data.scrollPosition == nil {return {}}
+	return {
+		offset = -data.scrollPosition^,
+		viewport = {data.scrollContainerDimensions.width, data.scrollContainerDimensions.height},
+		content = {data.contentDimensions.width, data.contentDimensions.height},
+		found = true,
+	}
+}
+
+@(private)
+scroll_snapshot_save :: proc(layout: ^Layout) -> bool {
+	if layout.restore_scroll || layout.layout_failed {return true}
+	if layout.ui_clip_count <= 1 {
+		clear(&layout.scroll_snapshot)
+		return true
+	}
+	if reserve(&layout.scroll_snapshot, int(layout.ui_clip_count) - 1) != nil {
+		log_error("Sati: failed to save scroll positions", "allocation failed", "the frame was not started")
+		return false
+	}
+	clear(&layout.scroll_snapshot)
+	for clip_index in 1 ..< layout.ui_clip_count {
+		id := layout.ui_clips[clip_index].id
+		info := scroll_info_read({id = id})
+		if !info.found {continue}
+		if _, error := append(&layout.scroll_snapshot, Scroll_Snapshot{id = id, info = info}); error != nil {
+			clear(&layout.scroll_snapshot)
+			log_error("Sati: failed to save scroll positions", "allocation failed", "the frame was not started")
+			return false
+		}
+	}
+	return true
+}
+
+@(private)
+scroll_snapshot_find :: proc(layout: ^Layout, id: u32) -> ^Scroll_Info {
+	if !layout.restore_scroll {return nil}
+	for &entry in layout.scroll_snapshot {
+		if entry.id == id {return &entry.info}
+	}
+	return nil
+}
+
 scroll_offset :: proc(id: ID = {}, ui: ^Context = nil) -> CLAY.Vector2 {
 	state := frame_submit_state(ui)
 	if state == nil {return {}}
@@ -291,11 +341,8 @@ scroll_offset :: proc(id: ID = {}, ui: ^Context = nil) -> CLAY.Vector2 {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	data := CLAY.GetScrollContainerData(element)
-	if !data.found || data.scrollPosition == nil {
-		return {}
-	}
-	return data.scrollPosition^
+	if saved := scroll_snapshot_find(&state.layout, element.id); saved != nil {return -saved.offset}
+	return -scroll_info_read(element).offset
 }
 
 // Bounds from the last completed layout, in logical window coordinates.
@@ -334,14 +381,8 @@ scroll_get :: proc(id: ID = {}, ui: ^Context = nil) -> Scroll_Info {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	data := CLAY.GetScrollContainerData(element)
-	if !data.found || data.scrollPosition == nil {return {}}
-	return {
-		offset = -data.scrollPosition^,
-		viewport = {data.scrollContainerDimensions.width, data.scrollContainerDimensions.height},
-		content = {data.contentDimensions.width, data.contentDimensions.height},
-		found = true,
-	}
+	if saved := scroll_snapshot_find(&state.layout, element.id); saved != nil {return saved^}
+	return scroll_info_read(element)
 }
 
 scroll_set :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
@@ -351,6 +392,13 @@ scroll_set :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	data := CLAY.GetScrollContainerData(element)
+	saved := scroll_snapshot_find(&state.layout, element.id)
+	if saved != nil {
+		limit := [2]f32{max(saved.content.x - saved.viewport.x, 0), max(saved.content.y - saved.viewport.y, 0)}
+		saved.offset = {clamp(offset.x, 0, limit.x), clamp(offset.y, 0, limit.y)}
+		if data.found && data.scrollPosition != nil {data.scrollPosition^ = -saved.offset}
+		return
+	}
 	if !data.found || data.scrollPosition == nil {return}
 	limit := [2]f32{
 		max(data.contentDimensions.width - data.scrollContainerDimensions.width, 0),

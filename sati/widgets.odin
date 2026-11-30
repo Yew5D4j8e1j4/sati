@@ -80,7 +80,7 @@ Button_Variant :: enum { Default, Primary, Ghost, Destructive }
 
 Button_Config :: struct {
 	variant:           Button_Variant,
-	selected:          bool,
+	selected:          Maybe(bool),
 	using box:          Box_Config,
 	icon:              Image_Handle, // Foreground icon, separate from the box's background image.
 	icon_size:         Maybe(f32), // Omitted uses the context icon size.
@@ -156,7 +156,6 @@ button_colors :: proc(theme: Theme_Palette, variant: Button_Variant, selected, d
 	if selected {
 		fill = theme.color_selected
 		if hovered {fill = theme.color_primary}
-		if pressed {fill = theme.color_primary_pressed}
 		return fill, theme.color_accent_border, theme.color_accent_text
 	}
 	switch variant {
@@ -181,7 +180,7 @@ button_colors :: proc(theme: Theme_Palette, variant: Button_Variant, selected, d
 }
 
 @(private)
-open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label := false) -> (CLAY.ElementId, RGBA) {
+open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label := false, selection_control := false) -> (CLAY.ElementId, RGBA) {
 	state := get_state(ui)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
@@ -193,11 +192,13 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label :
 	style := button_box_config(config.box, settings)
 	focused := !config.disabled && keyboard_focused(element, ui)
 	hovered := !config.disabled && pointer_hovered(element, ui)
-	pressed := !config.disabled &&
+	selected, selectable := config.selected.?
+	selection := selectable || selection_control
+	pressed := !selection && !config.disabled &&
 		(pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id}))
-	fill, stroke, label := button_colors(theme, config.variant, config.selected, config.disabled, hovered, pressed)
+	fill, stroke, label := button_colors(theme, config.variant, selected, config.disabled, hovered, pressed)
 	target: Color = fill
-	if !config.disabled && !config.selected {
+	if !config.disabled && !selected {
 		switch {
 		case pressed:
 			if config.color_pressed != nil {target = config.color_pressed}
@@ -209,15 +210,11 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label :
 			if config.color != nil {target = config.color}
 		}
 	}
-	motion := config.motion.? or_else (settings.motion == INSTANT ? INSTANT : tween(pressed ? 0.035 : 0.110, .Out_Cubic))
+	motion := config.motion.? or_else (selection || settings.motion == INSTANT ? INSTANT : tween(pressed ? 0.035 : 0.110, .Out_Cubic))
 	style.color = animate(target, motion, id = element, ui = ui)
 	if style.border == nil {stroke = animate(stroke, motion, id = element, ui = ui)}
 	if animate_label {label = animate(label, motion, id = element, ui = ui)}
 	if style.border == nil {style.border = Border{width = settings.border_width, color = stroke}}
-	if config.selected && !config.disabled {
-		style.border = widget_border_add(style.border, {inset = settings.border_width,
-			width = Border_Width{left = 2}, color = theme.color_accent})
-	}
 
 	if pressed && padding_valid(style.padding) {
 		padding := resolve_edges(style.padding)
@@ -372,20 +369,14 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 	next := checked^ != changed
 
 	theme := theme_get(ui)
-	motion := config.motion.? or_else (settings.motion == INSTANT ? INSTANT : tween(0.110))
+	motion := config.motion.? or_else INSTANT
 	hovered := !config.disabled && pointer_hovered(element, ui)
-	held := !config.disabled && (pointer_held(element, ui) ||
-		keyboard_activation_held(&state.interaction.focus, {element.id}))
 	fill: Color = theme.color_input
 	stroke := theme.color_border
 	if hovered {fill, stroke = theme.color_surface, theme.color_border_hovered}
 	if next {
 		fill, stroke = theme.color_primary, theme.color_accent_border
 		if config.color != nil {fill = config.color}
-	}
-	if held {
-		fill = next ? theme.color_primary_pressed : theme.color_pressed
-		if next && config.color != nil {fill = config.color}
 	}
 	track := Box_Config{
 		width = switch_style ? settings.switch_width : size, height = size,
@@ -404,7 +395,7 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 			widget_focus_outline(settings.focus_width, theme.color_focus_border, 2, ui)
 		}
 		if switch_style {
-			travel_motion := config.motion.? or_else (settings.motion == INSTANT ? INSTANT : tween(0.130))
+			travel_motion := config.motion.? or_else INSTANT
 			on := clamp(animate(next, travel_motion, id = element, ui = ui), 0, 1)
 			thumb := settings.switch_thumb
 			travel := max(settings.switch_width - 2 * (f32(settings.switch_inset) + settings.border_width) - thumb, 0)
@@ -506,10 +497,7 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 	}
 	element := id_child(scope.root, "tab", u32(index), ui)
 	feedback: RGBA
-	if !disabled && pointer_held(element, ui) {
-		feedback = theme.color_pressed
-		feedback.a *= 0.4
-	} else if !disabled && pointer_hovered(element, ui) {
+	if !disabled && pointer_hovered(element, ui) {
 		feedback = theme.color_border_hovered
 		feedback.a *= 0.1
 	}
@@ -659,8 +647,8 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 		padding = int(inset)}, ui = ui)
 	scope^ = {kind = config.kind, ui = state.owner, root = root, back = back, forward = forward, disabled = config.disabled,
 		disabled_items = config.disabled_items, color_selected = config.color_selected,
-		feedback_motion = config.motion.? or_else (settings.motion == INSTANT ? INSTANT : tween(0.110)),
-		indicator_motion = config.motion.? or_else (settings.motion == INSTANT ? INSTANT : tween(0.140)),
+		feedback_motion = config.motion.? or_else INSTANT,
+		indicator_motion = config.motion.? or_else INSTANT,
 		count = count, selected = selected^, width = width, height = height, offset = info.offset.x,
 		limit = limit, content_width = content_width, indicator_x = indicator_x, indicator_height = indicator_height,
 		page_size = min(height, page_size), gap = gap, overflow = overflow}
@@ -1275,12 +1263,11 @@ widget_rows_close :: proc(rows: ^Widget_Rows) {
 
 @(private)
 widget_selection_row :: proc(ui: ^Context, root, row: CLAY.ElementId, box: Box_Config,
-	selected, cursor, disabled: bool, color_selected: Color, table_indicator := false, header_focused := false) -> RGBA {
+	selected, cursor, disabled: bool, color_selected: Color, header_focused := false) -> RGBA {
 	state := get_state(ui)
 	settings, theme := &state.widgets, theme_get(ui)
 	focused := !disabled && (state.interaction.focus.id.id == root.id || header_focused)
 	hovered := !disabled && pointer_hovered(row, ui)
-	pressed := !disabled && pointer_held(row, ui)
 	style := box
 	style.corner_radius = 0
 	style.child_alignment.y = .Center
@@ -1290,18 +1277,11 @@ widget_selection_row :: proc(ui: ^Context, root, row: CLAY.ElementId, box: Box_C
 		style.border = Border{width = settings.border_width, color = theme.color_line}
 		if focused {
 			style.color = theme.color_selected
-			if pressed {style.color = theme.color_primary_pressed}
 			if color_selected != nil {style.color = color_selected}
 			stroke := hovered ? theme.color_accent_border : theme.color_selected_border
 			style.border = Border{width = settings.border_width, color = stroke}
 			foreground = theme.color_accent_text
-			if table_indicator {
-				style.border = widget_border_add(style.border, {inset = settings.border_width,
-					width = Border_Width{left = 2}, color = theme.color_accent})
-			}
 		}
-	} else if pressed {
-		style.color, foreground = theme.color_pressed, theme.color_text
 	} else if hovered {
 		style.color, foreground = theme.color_surface, theme.color_text
 	}
@@ -1599,7 +1579,6 @@ radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 	fill, stroke := theme.color_input, theme.color_border
 	if !disabled && pointer_hovered(element, ui) {fill, stroke = theme.color_surface, theme.color_border_hovered}
 	if selected {fill, stroke = theme.color_selected, theme.color_accent_border}
-	if !disabled && pointer_held(element, ui) {fill = selected ? theme.color_primary_pressed : theme.color_pressed}
 	{
 		size := settings.radio_size
 		box({width = size, height = size, corner_radius = size / 2, color = fill,
@@ -2000,7 +1979,7 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	if popup.open && !style.disabled && style.border == nil {
 		style.border = Border{width = state.widgets.border_width, color = theme_get(ui).color_menu_border}
 	}
-	trigger, color := open_button(style, id, ui, animate_label = true)
+	trigger, color := open_button(style, id, ui, animate_label = true, selection_control = true)
 	button_icon(style, color, ui)
 	{
 		box({width = grow(), child_alignment = {y = .Center}}, ui = ui)
@@ -2120,7 +2099,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 			foreground = theme.color_text_disabled
 		} else if index == selected {
 			row.color, foreground = theme.color_selected, theme.color_accent_text
-		} else if pointer_held(row_id, ui) {
+		} else if selected < 0 && pointer_held(row_id, ui) {
 			row.color = theme.color_pressed
 		} else if pointer_hovered(row_id, ui) {
 			row.color, foreground = theme.color_hovered, theme.color_text_bright
@@ -3056,7 +3035,6 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			}
 			if sorted_column {header.color = theme.color_surface}
 			if enabled && pointer_hovered(column_id, ui) {header.color = theme.color_hovered}
-			if enabled && pointer_held(column_id, ui) {header.color = theme.color_pressed}
 			if enabled && keyboard_focused(column_id, ui) {
 				header.border = widget_border_add(header.border, {width = settings.focus_width, color = theme.color_focus_border})
 			}
@@ -3122,7 +3100,7 @@ table_row :: proc(scope: ^Table_Scope, row: int, foreground: ^RGBA = nil) -> ^Co
 	selected := scope.multi != nil ? scope.multi.items[index] : index == scope.selected
 	color := widget_selection_row(ui, scope.root, scope.row_id, {width = grow(), height = scope.body.height},
 		selected, index == scope.selected, scope.disabled || item_disabled(scope.source_disabled, index),
-		scope.color_selected, table_indicator = true, header_focused = scope.header_focused)
+		scope.color_selected, header_focused = scope.header_focused)
 	if foreground != nil {foreground^ = color}
 	scope.next_column = 0
 	return ui

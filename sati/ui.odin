@@ -221,7 +221,8 @@ layout_element_reserve :: proc(state: ^State) -> bool {
 	if state.layout.layout_failed {return false}
 	if state.layout.ui_element_count >= state.layout.ui_element_limit {
 		state.layout.layout_failed = true
-		log_error("Sati: layout element capacity exceeded", "frame rejected", "reduce the number of elements submitted in a frame")
+		state.layout.grow_elements = true
+		log_warning("Sati: Clay element capacity reached", "frame rejected", "the arena will grow before the next frame")
 		return false
 	}
 	state.layout.ui_element_count += 1
@@ -324,6 +325,14 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 	}
 
 	_ = CLAY.ConfigureOpenElement(element)
+	if state.layout.layout_failed {return}
+	if element.clip.horizontal || element.clip.vertical {
+		id := CLAY.GetOpenElementId()
+		if saved := scroll_snapshot_find(&state.layout, id); saved != nil {
+			data := CLAY.GetScrollContainerData({id = id})
+			if data.found && data.scrollPosition != nil {data.scrollPosition^ = -saved.offset}
+		}
+	}
 	if element.floating.attachTo != .None {
 		// Floating roots inherit their attachment's clip (or none), not their
 		// lexical parent's. Drawing and focus use the same inherited chain.
@@ -386,7 +395,7 @@ measure_text :: proc "c" (
 	context = runtime.default_context()
 	ui := cast(^State)data
 	if ui == nil || config == nil || text.length <= 0 || text.chars == nil {return {}}
-	if ui.headless && config.fontId == u16(FONT_DEFAULT) && ui.fonts.font_default == FONT_DEFAULT {return {}}
+	if ui.headless && config.fontId == 0 && ui.fonts.font_default == FONT_DEFAULT {return {}}
 	temp := mem.begin_arena_temp_memory(&ui.scratch)
 	defer mem.end_arena_temp_memory(temp)
 	run, ok := font_shape(

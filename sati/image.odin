@@ -506,7 +506,7 @@ gpu_report_unknown_image :: proc(renderer: ^Renderer) {
 	log_warning(
 		"SDL_GPU: an image command has no uploaded resource in this renderer",
 		"the image is not drawn",
-		"load images with img",
+		"load images with load_image",
 	)
 }
 
