@@ -2190,7 +2190,7 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 	padding := resolve_edges(style.padding)
 	_, previous_length := bounds_axis(bounds, vertical)
 	fallback_length := vertical ? settings.viewport_height : settings.content_width
-	length := widget_axis_length(vertical ? style.height : style.width, found ? previous_length : fallback_length)
+	length := widget_axis_length(vertical ? style.height : style.width, found && previous_length > 0 ? previous_length : fallback_length)
 	padding_length := vertical ? f32(padding.top) + f32(padding.bottom) : f32(padding.left) + f32(padding.right)
 	inner_length := max(length - padding_length, 0)
 	divider = min(divider, inner_length)
@@ -2232,7 +2232,7 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 	}
 	scope^ = {ui = state.owner, root = root, handle = handle, pane_sizes = {available * next, available * (1 - next)},
 		divider = divider, vertical = vertical, disabled = config.disabled || available <= 0}
-	if ratio^ != next {ratio^ = next}
+	if available > 0 && ratio^ != next {ratio^ = next}
 	return next != before, true
 }
 
