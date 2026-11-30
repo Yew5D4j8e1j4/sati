@@ -1,6 +1,7 @@
 package main
 
 import sati "../sati"
+import "core:os"
 import SDL "vendor:sdl3"
 
 WINDOW_WIDTH :: 900
@@ -34,6 +35,14 @@ main :: proc() {
 		if font_error != .None {return}
 	} else if noto, error := sati.load_font({path = NOTO_FONT_PATH}); error == .None {
 		_ = sati.font_fallback_add(primary, noto)
+	}
+	when ODIN_OS == .Linux {
+		for path in ([2]cstring{"/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf"}) {
+			if !os.is_file(string(path)) {continue}
+			if fallback, error := sati.load_font({path = path}); error == .None {
+				_ = sati.font_fallback_add(primary, fallback)
+			}
+		}
 	}
 	_ = sati.set_default_font(primary)
 	if symbols, error := sati.load_font({path = "assets/NotoSansSymbols2-UI-Subset.ttf"}); error == .None {

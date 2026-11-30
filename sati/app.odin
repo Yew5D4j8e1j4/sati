@@ -620,6 +620,8 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 	if state.layout.ui_box_depth != 0 {
 		state.layout.layout_failed = true
 		log_error("Sati: cannot end frame", "a box scope is still open", "close the box scopes before ending the frame")
+		input_reset_batch(&state.interaction.input)
+		input_text_session(state, false)
 		return false
 	}
 	defer if !accepted {

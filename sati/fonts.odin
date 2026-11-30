@@ -66,6 +66,12 @@ Text_Cluster :: struct {
 	rtl: bool,
 }
 
+@(private)
+Text_Run_Buffer :: struct {
+	glyphs: [dynamic]Text_Glyph,
+	clusters: [dynamic]Text_Cluster,
+}
+
 Text_Run :: struct {
 	clusters: []Text_Cluster,
 	glyphs: []Text_Glyph,
@@ -105,7 +111,7 @@ font_cluster_index :: proc(clusters: []SDL_TTF.SubString, offset: int) -> int {
 }
 
 font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
-	value: string, allocator: mem.Allocator, positions: bool = true, geometry := false) -> (Text_Run, bool) {
+	value: string, allocator: mem.Allocator, positions: bool = true, editable: ^Text_Run_Buffer = nil, right_to_left := false) -> (Text_Run, bool) {
 	entry, handle := font_resolve(fonts, id)
 	requested_size := math.round(f32(size) * density)
 	if entry == nil || size == 0 || !(density > 0 && requested_size <= f32(max(u16))) {return {}, false}
@@ -120,6 +126,7 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 			CreateText = font_engine_create, DestroyText = font_engine_destroy,
 		}
 	}
+	geometry := editable != nil
 	if geometry && len(value) == 0 {return {height = f32(SDL_TTF.GetFontHeight(entry.font)) / density}, true}
 	if geometry && len(value) > int(max(i32)) {return {}, false}
 	line := value
@@ -151,6 +158,7 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	text := SDL_TTF.CreateText(&fonts.engine, entry.font, raw_data(line), c.size_t(len(line)))
 	if text == nil { return {}, false }
 	defer SDL_TTF.DestroyText(text)
+	if right_to_left && !SDL_TTF.SetTextDirection(text, .RTL) {return {}, false}
 	if (geometry || spacing != 0) && len(line) > 0 {
 		last := line[len(line) - 1]
 		// SDL_ttf otherwise combines an entire trailing whitespace run into
@@ -177,15 +185,15 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	}
 	if !positions { return run, true }
 	op_count := int(data.num_ops)
-	allocation_count := op_count
+	glyphs: []Text_Glyph
 	if geometry {
-		allocation_count = 0
-		for op in data.ops[:op_count] {
-			if op.cmd == .COPY {allocation_count += 1}
-		}
+		if non_zero_resize(&editable.glyphs, op_count) != nil {return {}, false}
+		glyphs = editable.glyphs[:]
+	} else {
+		error: mem.Allocator_Error
+		glyphs, error = make([]Text_Glyph, op_count, allocator)
+		if error != nil {return {}, false}
 	}
-	glyphs, error := make([]Text_Glyph, allocation_count, allocator)
-	if error != nil { return {}, false }
 	glyph_count := 0
 	text_offset_previous := c.int(-1)
 	cluster_shift: f32
@@ -215,7 +223,10 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 					break
 				}
 			}
-			if !found { delete(glyphs, allocator); return {}, false }
+			if !found {
+				if !geometry {delete(glyphs, allocator)}
+				return {}, false
+			}
 		}
 		glyphs[glyph_count] = {
 			key = {glyph_handle, copy.glyph_index, pixel_size},
@@ -230,18 +241,14 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	}
 	run.glyphs = glyphs[:glyph_count]
 	if geometry {
-		if text.num_lines != 1 || len(clusters) == 0 {delete(glyphs, allocator); return {}, false}
-		cluster_count := 0
-		for cluster in clusters {if cluster.length != 0 {cluster_count += 1}}
-		output, err := make([]Text_Cluster, cluster_count, allocator)
-		if err != nil {delete(glyphs, allocator); return {}, false}
+		if text.num_lines != 1 || len(clusters) == 0 {return {}, false}
+		if non_zero_resize(&editable.clusters, len(clusters)) != nil {return {}, false}
+		output := editable.clusters[:]
 		n := 0
 		for cluster, index in clusters {
 			first, length := int(cluster.offset), int(cluster.length)
 			if length == 0 {continue}
 			if first < 0 || length < 0 || first > len(line) || length > len(line) - first {
-				delete(output, allocator)
-				delete(glyphs, allocator)
 				return {}, false
 			}
 			rtl := cluster.flags.direction == u8(SDL_TTF.Direction.RTL)

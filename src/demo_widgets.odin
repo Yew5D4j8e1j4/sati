@@ -387,40 +387,84 @@ draw_rows_gallery :: proc() {
 	}
 }
 
-input_query, input_proportional, input_long, input_unicode, input_readonly, input_disabled: [dynamic]u8
+input_query, input_search, input_proportional, input_long, input_unicode, input_rtl, input_readonly, input_disabled: [dynamic]u8
+input_font_size := f64(13)
+input_scale := f64(1.25)
+input_size_edit, input_scale_edit: sati.Number_Input_State
 
 input_gallery_init :: proc() {
 	input_query = make([dynamic]u8, context.allocator)
+	input_search = make([dynamic]u8, context.allocator)
+	input_size_edit.draft = make([dynamic]u8, context.allocator)
+	input_scale_edit.draft = make([dynamic]u8, context.allocator)
 	input_proportional = make([dynamic]u8, context.allocator)
 	input_long = make([dynamic]u8, context.allocator)
 	input_unicode = make([dynamic]u8, context.allocator)
+	input_rtl = make([dynamic]u8, context.allocator)
 	input_readonly = make([dynamic]u8, context.allocator)
 	input_disabled = make([dynamic]u8, context.allocator)
 	append(&input_proportional, "AV office")
 	append(&input_long, "Projects / Sati / Source / widgets.odin — a long line with trailing spaces   ")
-	append(&input_unicode, "Café · é · 👍🏽 · 👨‍👩‍👧 · 🇯🇲 · 日本語")
+	append(&input_unicode, "Café · é · 日本語 · 👍🏽 · 👨‍👩‍👧 · 🇯🇲")
+	append(&input_rtl, "مرحبا")
 	append(&input_readonly, "Copy this value")
 	append(&input_disabled, "Unavailable")
 }
 
 input_gallery_deinit :: proc() {
 	delete(input_query)
+	delete(input_search)
+	delete(input_size_edit.draft)
+	delete(input_scale_edit.draft)
 	delete(input_proportional)
 	delete(input_long)
 	delete(input_unicode)
+	delete(input_rtl)
 	delete(input_readonly)
 	delete(input_disabled)
 }
 
 draw_input_gallery :: proc() {
-	sati.box({width = sati.grow(max = 800), layout_direction = .TopToBottom, child_gap = 10}, "inputs-gallery")
+	theme := sati.theme_get()
+	sati.box({width = sati.grow(max = 800), layout_direction = .TopToBottom, child_gap = 12}, "inputs-gallery")
 	sati.label("Text and input", {font = sati.widgets_get().button_font, font_size = 30})
-	sati.label("Text fields", {font = sati.widgets_get().button_font})
-	sati.text_input(&input_query, {width = 320, placeholder = "Enter a name"}, "inputs.query")
-	sati.text_input(&input_proportional, {width = 320}, "inputs.proportional")
-	sati.text_input(&input_long, {width = 320}, "inputs.long")
-	sati.text_input(&input_unicode, {width = 320}, "inputs.unicode")
-	sati.label("Read-only and disabled", {font = sati.widgets_get().button_font})
-	sati.text_input(&input_readonly, {width = 320, read_only = true}, "inputs.readonly")
-	sati.text_input(&input_disabled, {width = 320, disabled = true}, "inputs.disabled")
+	{
+		sati.box({width = sati.grow(), child_gap = 20})
+		{
+			sati.box({width = sati.grow(max = 358), layout_direction = .TopToBottom, child_gap = 8})
+			sati.label("Text fields", {font = sati.widgets_get().button_font})
+			sati.text_input(&input_proportional, {width = sati.grow()}, "inputs.proportional")
+			sati.text_input(&input_long, {width = sati.grow()}, "inputs.long")
+			sati.text_input(&input_unicode, {width = sati.grow()}, "inputs.unicode")
+			sati.text_input(&input_query, {width = sati.grow(), placeholder = "Workspace name",
+				invalid = len(input_query) == 0}, "inputs.query")
+			if len(input_query) == 0 {sati.label("Enter a workspace name.", {font_size = 11, color = theme.color_danger})}
+			sati.label("Read-only and disabled", {font = sati.widgets_get().button_font})
+			sati.text_input(&input_readonly, {width = sati.grow(), read_only = true}, "inputs.readonly")
+			sati.text_input(&input_disabled, {width = sati.grow(), disabled = true}, "inputs.disabled")
+			sati.label("Right to left", {font = sati.widgets_get().button_font})
+			sati.text_input(&input_rtl, {width = sati.grow(), right_to_left = true}, "inputs.rtl")
+		}
+		{
+			sati.box({width = sati.grow(max = 358), layout_direction = .TopToBottom, child_gap = 8})
+			sati.label("Search", {font = sati.widgets_get().button_font})
+			when ODIN_OS == .Darwin {SELECT_ALL_HINT :: "⌘A"} else {SELECT_ALL_HINT :: "Ctrl+A"}
+			sati.search_input(&input_search, {width = sati.grow(), placeholder = "Search files…"}, "inputs.search",
+				shortcut_hint = SELECT_ALL_HINT)
+			sati.label("Font size", {font = sati.widgets_get().button_font})
+			size := sati.number_input(&input_font_size, &input_size_edit, {width = sati.grow(), minimum = 8, maximum = 32,
+				step = 1, integer = true, unit = "px", font = mono_font}, "inputs.font-size")
+			if size.invalid {sati.label("Use a whole number from 8 to 32.", {font_size = 11, color = theme.color_danger})}
+			sati.label("Scale", {font = sati.widgets_get().button_font})
+			scale := sati.number_input(&input_scale, &input_scale_edit, {width = sati.grow(), minimum = 0.5, maximum = 2,
+				step = 0.25, unit = "×", font = mono_font}, "inputs.scale")
+			if scale.invalid {sati.label("Enter a scale from 0.5 to 2.", {font_size = 11, color = theme.color_danger})}
+			sati.label("Typography preview", {font = sati.widgets_get().button_font})
+			{
+				sati.box({width = sati.grow(), height = 72, padding = 9, child_alignment = {y = .Center}, color = theme.color_sidebar,
+					border = sati.Border{width = 1, color = theme.color_line}})
+				sati.label("AV office", {font_size = u16(input_font_size * input_scale), wrap_mode = .None})
+			}
+		}
+	}
 }

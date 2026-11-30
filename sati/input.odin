@@ -851,8 +851,10 @@ input_clipboard_write :: proc(state: ^State, value: string) -> bool {
 @(private)
 input_clipboard_read :: proc(state: ^State) -> ([^]u8, bool) {
 	if state.headless {return nil, false}
+	_ = SDL.ClearError()
 	data := SDL.GetClipboardText()
-	if data != nil {return data, true}
+	if data != nil && (data[0] != 0 || sdl_error() == "") {return data, true}
+	if data != nil {SDL.free(data)}
 	log_warning("SDL: could not read clipboard", sdl_error(), "")
 	return nil, false
 }
@@ -908,6 +910,7 @@ Hit_Entry :: struct {
 	pointer_only: bool,
 	disabled: bool,
 	selection_keys, touch_drag, gamepad_arrows: bool,
+	keep_focus: bool,
 	keyboard: Keyboard_Policy,
 	cursor: Cursor_Style,
 	scope: Element_ID,
@@ -959,6 +962,7 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 
 Control_Config :: struct {
 	activate_on:       Activation_Trigger,
+	keep_focus: bool,
 	keyboard: Keyboard_Policy,
 	click_count:       u8, // Mouse clicks per activation; 0 defaults to 1. Keyboard is unchanged.
 	disabled:          bool,
@@ -973,13 +977,13 @@ control_register :: proc(state: ^State, element: CLAY.ElementId, config: Control
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index,
 		Activation_Policy{trigger = config.activate_on, click_count = config.click_count},
 		pointer_only = config.pointer_only, disabled = config.disabled,
-		cursor = config.cursor.? or_else .Pointer, touch_drag = config.touch_drag, gamepad_arrows = config.gamepad_arrows, keyboard = config.keyboard)
+		cursor = config.cursor.? or_else .Pointer, touch_drag = config.touch_drag, gamepad_arrows = config.gamepad_arrows, keyboard = config.keyboard, keep_focus = config.keep_focus)
 }
 
 @(private)
 focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 	activation: Maybe(Activation_Policy) = nil, pointer_only := false, disabled := false, cursor: Cursor_Style = .Default,
-	selection_keys := false, touch_drag := false, gamepad_arrows := false, keyboard := Keyboard_Policy.Default,
+	selection_keys := false, touch_drag := false, gamepad_arrows := false, keyboard := Keyboard_Policy.Default, keep_focus := false,
 ) {
 	if id.id == 0 {return}
 	if disabled {
@@ -1003,6 +1007,7 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 		ui.focus.candidates[i].gamepad_arrows = ui.focus.candidates[i].gamepad_arrows || gamepad_arrows
 		if policy, ok := activation.?; ok {ui.focus.candidates[i].activation = policy}
 		if keyboard != .Default {ui.focus.candidates[i].keyboard = keyboard}
+		ui.focus.candidates[i].keep_focus = ui.focus.candidates[i].keep_focus || keep_focus
 		if cursor != .Default {ui.focus.candidates[i].cursor = cursor}
 		return
 	}
@@ -1013,7 +1018,7 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 	}
 	entry := Hit_Entry{id = id, clip_index = clip_index, pointer_only = pointer_only,
 		disabled = disabled, scope = ui.scope_current, cursor = cursor,
-		selection_keys = selection_keys, touch_drag = touch_drag, gamepad_arrows = gamepad_arrows, keyboard = keyboard}
+		selection_keys = selection_keys, touch_drag = touch_drag, gamepad_arrows = gamepad_arrows, keyboard = keyboard, keep_focus = keep_focus}
 	if policy, ok := activation.?; ok {entry.activation = policy}
 	ui.focus.candidates[ui.focus.candidate_count] = entry
 	ui.focus.candidate_count += 1
@@ -1302,7 +1307,8 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 
 	candidate := event.target
 	index := focus_index_of(ui, candidate)
-	if ui.scope_active.id == 0 || index < 0 || !ui.focus.candidates[index].pointer_only {
+	keep_focus := index >= 0 && ui.focus.candidates[index].keep_focus
+	if !keep_focus && (ui.scope_active.id == 0 || index < 0 || !ui.focus.candidates[index].pointer_only) {
 		ui.focus.id = candidate
 		ui.focus.release_owners = {}
 		ui.focus.visible = false
