@@ -276,8 +276,9 @@ ui_paint_command :: proc(box: CLAY.BoundingBox, radius: CLAY.CornerRadius,
 
 ui_paint_box_shadows :: proc(build: ^Paint_Build, style: ^Box_Style,
     box: CLAY.BoundingBox, radius: CLAY.CornerRadius, inset: bool) -> bool {
-    for shadow_index := style.shadows.count - 1; shadow_index >= 0; shadow_index -= 1 {
-        shadow := style.shadows.items[shadow_index]
+    shadows := paint_layers(&style.shadows)
+    for shadow_index := len(shadows) - 1; shadow_index >= 0; shadow_index -= 1 {
+        shadow := shadows[shadow_index]
         if shadow.inset != inset { continue }
         if !paint_append(build, ui_paint_command(box, radius,
             Paint_Shadow{
@@ -340,8 +341,7 @@ ui_paint_box :: proc(build: ^Paint_Build, images: ^Images, command: CLAY.RenderC
     if !ui_paint_box_shadows(build, style, box, radius, true) {
         return false
     }
-    for border_index in 0 ..< style.borders.count {
-        ring := style.borders.items[border_index]
+    for ring in paint_layers(&style.borders) {
         width := resolve_edges(ring.width)
         if !paint_append(build, ui_paint_command(box, radius,
             Paint_Border{

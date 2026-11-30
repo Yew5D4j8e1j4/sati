@@ -149,13 +149,12 @@ touch_route_scroll :: proc(state: ^State) {
 			if index >= 0 && state.interaction.focus.candidates[index].touch_drag {continue}
 			CLAY.SetPointerState(event.position, input.pointer.down)
 			over := CLAY.GetPointerOverIds()
-			scene := &state.layout.hit_scene
 			for i := int(over.length) - 1; i >= 0; i -= 1 {
 				id := over.internalArray[i]
 				_, limit := scroll_geometry(id)
 				if limit.x == 0 && limit.y == 0 {continue}
 				clip := ui_clip_index(&state.layout, id.id)
-				if !scroll_viewport_contains(scene.clips[:], clip, event.position) {continue}
+				if !scroll_viewport_contains(state.layout.hit_clips[:], clip, event.position) {continue}
 				input.touch_scroll = id
 				break
 			}
@@ -243,7 +242,7 @@ wheel_target :: proc(state: ^State, position: [2]f32, axis: int, delta: f32) -> 
 	defer CLAY.SetPointerState(pointer.position, pointer.down)
 	over := CLAY.GetPointerOverIds()
 	layout := &state.layout
-	clips := layout.hit_scene.clips[:]
+	clips := layout.hit_clips[:]
 	// Keep Clay's ordering and floating capture rules. Walk the clip chain so
 	// a child that can't consume this axis doesn't hide its scrolled ancestor.
 	for i := int(over.length) - 1; i >= 0; i -= 1 {
@@ -893,12 +892,6 @@ Hit_Entry :: struct {
 }
 
 @(private)
-Hit_Scene :: struct {
-	entries: [dynamic]Hit_Entry,
-	clips: [dynamic]Clip_Geometry,
-}
-
-@(private)
 Activation :: struct {
 	target: Element_ID,
 	modifiers: SDL.Keymod,
@@ -912,7 +905,8 @@ Focus :: struct {
 	release_owners: [Activation_Key]Element_ID,
 	activated: [dynamic]Activation,
 	candidates: [dynamic]Hit_Entry,
-	overflowed: bool,
+	candidate_indices: map[Element_ID]int,
+	registration_failed: bool,
 }
 
 focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLAY.ElementId {
@@ -921,15 +915,13 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 	CLAY.SetPointerState(position, ui.interaction.input.pointer.down)
 	defer CLAY.SetPointerState(ui.interaction.input.pointer.position, ui.interaction.input.pointer.down)
 	over := CLAY.GetPointerOverIds()
-	scene := &ui.layout.hit_scene
 	for pointer_over_index := int(over.length) - 1; pointer_over_index >= 0; pointer_over_index -= 1 {
 		id := over.internalArray[pointer_over_index]
-		for &entry in scene.entries {
-			if entry.id.id != id.id { continue }
-			if clip_chain_contains(scene.clips[:], entry.clip_index, position) {
-				// A disabled control blocks hits behind it without receiving them.
-				return entry.disabled ? CLAY.ElementId{} : id
-			}
+		if index := focus_index_of(&ui.interaction, {id.id}); index >= 0 {
+			entry := &ui.interaction.focus.candidates[index]
+			if !clip_chain_contains(ui.layout.hit_clips[:], entry.clip_index, position) {continue}
+			// A disabled control blocks hits behind it without receiving them.
+			return entry.disabled ? CLAY.ElementId{} : id
 		}
 	}
 	return {}
@@ -960,7 +952,8 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 	activation: Maybe(Activation_Policy) = nil, pointer_only := false, disabled := false, cursor: Cursor_Style = .Default,
 	selection_keys := false, touch_drag := false, gamepad_arrows := false, keyboard := Keyboard_Policy.Default, keep_focus := false,
 ) {
-	if id.id == 0 {return}
+	focus := &ui.focus
+	if id.id == 0 || focus.registration_failed {return}
 	if disabled {
 		if ui.focus.id == id {
 			ui.focus.release_owners = {}
@@ -973,58 +966,55 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 	}
 
 	if i := focus_index_of(ui, id); i >= 0 {
-		ui.focus.candidates[i].clip_index = clip_index
+		entry := &focus.candidates[i]
+		entry.clip_index = clip_index
 		// Explicit keyboard registration wins if the same element is registered twice.
-		ui.focus.candidates[i].pointer_only = ui.focus.candidates[i].pointer_only && pointer_only
-		ui.focus.candidates[i].disabled = ui.focus.candidates[i].disabled || disabled
-		ui.focus.candidates[i].selection_keys = ui.focus.candidates[i].selection_keys || selection_keys
-		ui.focus.candidates[i].touch_drag = ui.focus.candidates[i].touch_drag || touch_drag
-		ui.focus.candidates[i].gamepad_arrows = ui.focus.candidates[i].gamepad_arrows || gamepad_arrows
-		if policy, ok := activation.?; ok {ui.focus.candidates[i].activation = policy}
-		if keyboard != .Default {ui.focus.candidates[i].keyboard = keyboard}
-		ui.focus.candidates[i].keep_focus = ui.focus.candidates[i].keep_focus || keep_focus
-		if cursor != .Default {ui.focus.candidates[i].cursor = cursor}
+		entry.pointer_only = entry.pointer_only && pointer_only
+		entry.disabled = entry.disabled || disabled
+		entry.selection_keys = entry.selection_keys || selection_keys
+		entry.touch_drag = entry.touch_drag || touch_drag
+		entry.gamepad_arrows = entry.gamepad_arrows || gamepad_arrows
+		if policy, ok := activation.?; ok {entry.activation = policy}
+		if keyboard != .Default {entry.keyboard = keyboard}
+		entry.keep_focus = entry.keep_focus || keep_focus
+		if cursor != .Default {entry.cursor = cursor}
 		return
 	}
-	if ui.focus.overflowed {return}
 	entry := Hit_Entry{id = id, clip_index = clip_index, pointer_only = pointer_only,
 		disabled = disabled, scope = ui.scope_current, cursor = cursor,
 		selection_keys = selection_keys, touch_drag = touch_drag, gamepad_arrows = gamepad_arrows, keyboard = keyboard, keep_focus = keep_focus}
 	if policy, ok := activation.?; ok {entry.activation = policy}
-	if _, error := append(&ui.focus.candidates, entry); error != nil {
-		ui.focus.overflowed = true
+	if _, error := append(&focus.candidates, entry); error != nil {
+		focus.registration_failed = true
 		log_error("Sati: could not register an input target", "allocation failed", "frame rejected")
+		return
 	}
+	_, slot, _, error := map_entry(&focus.candidate_indices, id)
+	if error != nil {
+		pop(&focus.candidates)
+		focus.registration_failed = true
+		log_error("Sati: could not index an input target", "allocation failed", "frame rejected")
+		return
+	}
+	slot^ = len(focus.candidates) - 1
 }
 
 @(private)
 focus_index_of :: proc(ui: ^Interaction, id: Element_ID) -> int {
-	for candidate, candidate_index in ui.focus.candidates {
-		if candidate.id == id {
-			return candidate_index
-		}
-	}
-	return -1
+	index, found := ui.focus.candidate_indices[id]
+	return found ? index : -1
 }
 
 @(private)
-hit_target_present :: proc(entries: []Hit_Entry, target: Element_ID) -> bool {
-	for entry in entries {
-		if entry.id == target {return true}
-	}
-	return false
-}
-
-@(private)
-input_targets_reconcile :: proc(interaction: ^Interaction, entries: []Hit_Entry) {
+input_targets_reconcile :: proc(interaction: ^Interaction) {
 	focus := &interaction.focus
-	if focus.id.id != 0 && !hit_target_present(entries, focus.id) {
+	if focus.id.id != 0 && focus_index_of(interaction, focus.id) < 0 {
 		focus.id = {}
 		focus.visible = false
 		focus.release_owners = {}
 	}
 	gesture := &interaction.pointer_gesture
-	if gesture.owner.id != 0 && !hit_target_present(entries, gesture.owner) {
+	if gesture.owner.id != 0 && focus_index_of(interaction, gesture.owner) < 0 {
 		gesture.owner = {}
 		gesture.cancelled = true
 	}

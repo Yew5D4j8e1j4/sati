@@ -1,6 +1,8 @@
 package sati
 
 import CLAY "../clay"
+import "core:mem"
+import "core:slice"
 import "base:runtime"
 import "core:math"
 
@@ -279,13 +281,7 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		}
 	}
 
-	border_layers := resolve_borders(config.border)
-	shadow_layers := resolve_shadows(config.shadow)
-	if border_layers.count < 0 || border_layers.count > len(border_layers.items) ||
-	   shadow_layers.count < 0 || shadow_layers.count > len(shadow_layers.items) {
-		box_config_failed(state, "invalid border or shadow layer count")
-		return
-	}
+	border, shadow := config.border, config.shadow
 	_, is_gradient := config.color.(Gradient)
 	image := Image_Reference{
 		magic = IMAGE_REFERENCE_MAGIC,
@@ -295,15 +291,22 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		zoom  = config.image_zoom,
 	}
 	has_image := image.image != INVALID_IMAGE_HANDLE
-	if is_gradient || border_layers.count > 0 || shadow_layers.count > 0 ||
+	if is_gradient || len(paint_layers(&border)) > 0 || len(paint_layers(&shadow)) > 0 ||
 	   (has_image && element.backgroundColor.a > 0) {
-		style := new(Box_Style, scratch_allocator(&state.scratch))
+		allocator := scratch_allocator(&state.scratch)
+		style := new(Box_Style, allocator)
 		if style == nil {box_config_failed(state, "box paint storage exhausted"); return}
+		borders, borders_error := paint_layers_copy(border, allocator)
+		shadows, shadows_error := paint_layers_copy(shadow, allocator)
+		if borders_error != nil || shadows_error != nil {
+			box_config_failed(state, "could not copy box paint layers")
+			return
+		}
 		style^ = {
 			magic    = BOX_STYLE_MAGIC,
 			color    = config.color,
-			shadows  = shadow_layers,
-			borders  = border_layers,
+			shadows  = shadows,
+			borders  = borders,
 			image    = image,
 		}
 		element.custom = {
@@ -466,9 +469,6 @@ text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	CLAY.Text(value, clay)
 }
 
-SHADOW_COUNT_MAX :: 8
-BORDER_COUNT_MAX :: 8
-
 Shadow :: struct {
 	color:  Color,
 	offset: [2]f32,
@@ -477,31 +477,28 @@ Shadow :: struct {
 	inset:  bool,
 }
 
-Shadow_List :: struct {
-	items: [SHADOW_COUNT_MAX]Shadow,
-	count: int,
-}
-
-Shadows :: union {Shadow, Shadow_List}
+Paint_Layers :: union($T: typeid) {T, []T}
+Shadows :: Paint_Layers(Shadow)
+Borders :: Paint_Layers(Border)
 
 @(private)
-resolve_shadows :: proc(value: Shadows) -> Shadow_List {
-	switch layers in value {
-	case Shadow:
-		return shadows(layers)
-	case Shadow_List:
+paint_layers :: proc(value: ^Paint_Layers($T)) -> []T {
+	switch &layers in value^ {
+	case T:
+		return mem.slice_ptr(&layers, 1)
+	case []T:
 		return layers
 	}
-	return {}
+	return nil
 }
 
-shadows :: proc(items: ..Shadow) -> Shadow_List {
-	result: Shadow_List
-	result.count = min(len(items), SHADOW_COUNT_MAX)
-	for index in 0 ..< result.count {
-		result.items[index] = items[index]
+@(private)
+paint_layers_copy :: proc(value: Paint_Layers($T), allocator: mem.Allocator) -> (Paint_Layers(T), mem.Allocator_Error) {
+	if layers, ok := value.([]T); ok {
+		cloned, error := slice.clone(layers, allocator)
+		return cloned, error
 	}
-	return result
+	return value, nil
 }
 
 Gradient_Kind :: enum {
@@ -591,33 +588,6 @@ Border :: struct {
 	color: Color,
 }
 
-Border_List :: struct {
-	items: [BORDER_COUNT_MAX]Border,
-	count: int,
-}
-
-Borders :: union {Border, Border_List}
-
-@(private)
-resolve_borders :: proc(value: Borders) -> Border_List {
-	switch layers in value {
-	case Border:
-		return borders(layers)
-	case Border_List:
-		return layers
-	}
-	return {}
-}
-
-borders :: proc(items: ..Border) -> Border_List {
-	result: Border_List
-	result.count = min(len(items), BORDER_COUNT_MAX)
-	for index in 0 ..< result.count {
-		result.items[index] = items[index]
-	}
-	return result
-}
-
 Image_Fit :: enum u8 {
 	Stretch,
 	Cover,
@@ -660,8 +630,8 @@ BOX_STYLE_MAGIC :: 0x424f_5853
 Box_Style :: struct {
 	magic:    u32,
 	color:    Color,
-	shadows:  Shadow_List,
-	borders:  Border_List,
+	shadows:  Shadows,
+	borders:  Borders,
 	image:    Image_Reference,
 }
 

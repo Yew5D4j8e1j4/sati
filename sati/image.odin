@@ -173,8 +173,10 @@ image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32) {
 // makes the bounds incompatible. Without image dimensions, reserve a 100 x 100 box.
 image_sizing :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 = 200.0,
 	width_min: f32 = 0.0, height_min: f32 = 0.0, ui: ^Context = nil) -> Sizing {
-	assert(0 <= width_min && width_min <= width_max, "Sati: image width cannot be less than zero")
-	assert(0 <= height_min && height_min <= height_max, "Sati: image height cannot be less than zero")
+	if !(0 <= width_min && width_min <= width_max && 0 <= height_min && height_min <= height_max) {
+		log_error("Image: invalid sizing bounds", "minimum dimensions must be nonnegative and no greater than the maxima", "")
+		return {}
+	}
 
 	width, height := image_size(image, ui)
 	if width <= 0 || height <= 0 {
@@ -466,8 +468,8 @@ gpu_image_slot :: proc(renderer: ^Renderer, handle: Image_Handle) -> ^GPU_Image 
 
 @(private)
 gpu_copy_pixel_rows :: proc(image: Image_Pixels, destination: [^]u8) -> bool {
-	assert(image.pixels != nil, "gpu_copy_pixel_rows: pixels must not be nil")
-	assert(destination != nil, "gpu_copy_pixel_rows: destination must not be nil")
+	if image.pixels == nil || destination == nil || image.width <= 0 ||
+	   image.height <= 0 || image.width > max(int) / IMAGE_BYTES_PER_PIXEL {return false}
 
 	row_size_bytes := image.width * IMAGE_BYTES_PER_PIXEL
 	if image.row_pitch_bytes < row_size_bytes { return false }
@@ -479,8 +481,7 @@ gpu_copy_pixel_rows :: proc(image: Image_Pixels, destination: [^]u8) -> bool {
 
 @(private)
 gpu_mip_level_count :: proc(width: u32, height: u32) -> u32 {
-	assert(width > 0, "gpu_mip_level_count: width must be positive")
-	assert(height > 0, "gpu_mip_level_count: height must be positive")
+	if width == 0 || height == 0 {return 0}
 
 	level_count := u32(1)
 	level_width := width
@@ -595,7 +596,8 @@ gpu_image_tile :: proc(renderer: ^Renderer, class, side: int) -> (page: ^Image_A
 		page.live += 1
 		return page, i
 	}
-	unreachable()
+	log_error("Image: could not reserve an atlas tile", "page occupancy and live tile count disagree", "")
+	return nil, 0
 }
 
 @(private)
@@ -615,15 +617,23 @@ gpu_release_image :: proc(renderer: ^Renderer, image: GPU_Image) {
 		SDL.ReleaseGPUTexture(renderer.gpu.device, image.texture)
 		return
 	}
+	if image.cell < 0 || image.cell >= IMAGE_ATLAS_CELLS_MAX || page.live <= 0 {
+		log_error("Image: cannot release an invalid atlas tile", "tile index or page occupancy is invalid", "")
+		return
+	}
 	mask := u64(1) << uint(image.cell % 64)
-	assert(page.occupied[image.cell / 64] & mask != 0)
+	if page.occupied[image.cell / 64] & mask == 0 {
+		log_error("Image: cannot release an unoccupied atlas tile", "", "")
+		return
+	}
 	page.occupied[image.cell / 64] &= ~mask
 	page.live -= 1
 	if page.live != 0 {return}
 	link := &renderer.image_pages[page.class]
-	for link^ != page {
-		assert(link^ != nil)
-		link = &link^.next
+	for link^ != nil && link^ != page {link = &link^.next}
+	if link^ == nil {
+		log_error("Image: atlas page is missing from its size class", "", "")
+		return
 	}
 	link^ = page.next
 	SDL.ReleaseGPUTexture(renderer.gpu.device, page.texture)

@@ -221,7 +221,7 @@ Layout :: struct {
 	ui_boxes: [dynamic]Box_Scope,
 	ui_skipped_boxes: int,
 	ui_element_count, ui_element_limit: i32,
-	hit_scene: Hit_Scene,
+	hit_clips: [dynamic]Clip_Geometry,
 }
 
 @(private)
@@ -251,24 +251,32 @@ ui_clips_resolve :: proc(layout: ^Layout, clips: []Clip_Geometry) -> bool {
 }
 
 // This is the only stage that translates Clay IDs and geometry into hit-test data.
-ui_hits_resolve :: proc(layout: ^Layout, candidates: []Hit_Entry) -> bool {
-	scene := &layout.hit_scene
-	if reserve(&scene.entries, len(candidates)) != nil {
-		log_error("Sati: cannot publish input targets", "allocation failed", "")
-		return false
-	}
-	if resize(&scene.clips, len(layout.ui_clips)) != nil {
+ui_hits_resolve :: proc(layout: ^Layout, focus: ^Focus) -> bool {
+	if resize(&layout.hit_clips, len(layout.ui_clips)) != nil {
 		log_error("Sati: cannot publish clip geometry", "allocation failed", "frame rejected")
 		return false
 	}
-	scene.clips[0] = {}
-	if !ui_clips_resolve(layout, scene.clips[:]) {return false}
-	clear(&scene.entries)
-	for candidate in candidates {
+	layout.hit_clips[0] = {}
+	if !ui_clips_resolve(layout, layout.hit_clips[:]) {return false}
+	write := 0
+	for candidate, index in focus.candidates {
 		data := CLAY.GetElementData({id = candidate.id.id})
-		if !data.found {continue}
-		append(&scene.entries, candidate)
+		if !data.found {
+			delete_key(&focus.candidate_indices, candidate.id)
+			continue
+		}
+		if write != index {
+			_, slot, _, error := map_entry(&focus.candidate_indices, candidate.id)
+			if error != nil {
+				log_error("Sati: cannot publish input targets", "index update failed", "frame rejected")
+				return false
+			}
+			slot^ = write
+			focus.candidates[write] = candidate
+		}
+		write += 1
 	}
+	resize(&focus.candidates, write)
 	return true
 }
 
@@ -415,6 +423,16 @@ scroll_set :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
 	data.scrollPosition^ = {-clamp(offset.x, 0, limit.x), -clamp(offset.y, 0, limit.y)}
 }
 
+@(private)
+scroll_position_write :: proc(layout: ^Layout, element: CLAY.ElementId, offset: [2]f32) {
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	if saved := scroll_snapshot_find(layout, element.id); saved != nil {saved.offset = offset}
+	data := CLAY.GetScrollContainerData(element)
+	if data.found && data.scrollPosition != nil {data.scrollPosition^ = -offset}
+}
+
 viewport_get :: proc(ui: ^Context = nil) -> [2]f32 {
 	return get_state(ui).layout.viewport
 }
@@ -463,11 +481,10 @@ layout_clipped_bounds :: proc(layout: ^Layout, element: CLAY.ElementId) -> (Boun
 	box := data.boundingBox
 	left, top := max(0, box.x), max(0, box.y)
 	right, bottom := min(layout.viewport.x, box.x + box.width), min(layout.viewport.y, box.y + box.height)
-	scene := &layout.hit_scene
 	index := element_clip_index(layout, element.id)
 	for index != 0 {
-		if u64(index) >= u64(len(scene.clips)) {return box, {}, false}
-		clip := scene.clips[index]
+		if u64(index) >= u64(len(layout.hit_clips)) {return box, {}, false}
+		clip := layout.hit_clips[index]
 		if clip.parent_index >= index {return box, {}, false}
 		if clip.axes.horizontal {
 			left = max(left, clip.bounds.x)

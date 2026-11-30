@@ -55,16 +55,8 @@ draw_original_demo :: proc() {
 					width = sati.fixed(88),
 					height = sati.fixed(88),
 					color = {255, 230, 255, 255},
-					border = sati.borders(
-						{
-							inset = -3,
-							width = 2,
-							color = {255, 230, 255, 255},
-						},
-					),
-					shadow = sati.shadows(
-						{color = {0, 0, 0, 160}, offset = {0, 6}, blur = 16},
-					),
+					border = sati.Border{inset = -3, width = 2, color = {255, 230, 255, 255}},
+					shadow = sati.Shadow{color = {0, 0, 0, 160}, offset = {0, 6}, blur = 16},
 				},
 			)
 		}
@@ -89,7 +81,7 @@ draw_original_demo :: proc() {
 					sizing = {width = sati.fixed(88), height = sati.fixed(88)},
 					color = {48, 46, 84, 255},
 					corner_radius = sati.Corner_Radius{topLeft = 44, bottomRight = 44},
-					border = sati.borders(
+					border = []sati.Border{
 						{
 							inset = 0,
 							width = 1,
@@ -100,7 +92,7 @@ draw_original_demo :: proc() {
 							width = 2,
 							color = {168, 166, 200, 255},
 						},
-					),
+					},
 				},
 			)
 		}
@@ -258,7 +250,7 @@ draw_navigation_gallery :: proc() {
 	disabled := [5]bool{false, false, true, false, false}
 	sati.tabs(GALLERY_DOCUMENTS[:], &gallery_document, {
 		kind = .Document, width = 370, item_width = 100, disabled_items = disabled[:],
-	}, "gallery.documents")
+	}, "gallery.documents", elide_labels = true)
 	{sati.box({width = sati.grow(), height = 58, padding = 12, color = theme.color_input,
 		border = sati.Border{width = 1, color = theme.color_line}, child_alignment = {y = .Center}})
 	sati.label(GALLERY_DOCUMENTS[gallery_document], {font = mono_font, color = theme.color_text_secondary})}

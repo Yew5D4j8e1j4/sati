@@ -333,16 +333,32 @@
                  float extraSpace = currentElement->dimensions.height - (float)(layoutConfig->padding.top + layoutConfig->padding.bottom) - contentSizeCurrent.height;
                  switch (layoutConfig->childAlignment.y) {
                      case CLAY_ALIGN_Y_TOP: extraSpace = 0; break;
-@@ -3996,7 +4028,7 @@
+@@ -3996,20 +4028,10 @@
  Clay_Color Clay__debugViewHighlightColor = { 168, 66, 28, 100 };
  
  Clay__WarningArray Clay__WarningArray_Allocate_Arena(int32_t capacity, Clay_Arena *arena) {
 -    size_t totalSizeBytes = capacity * sizeof(Clay_String);
-+    size_t totalSizeBytes = capacity * sizeof(Clay__Warning);
-     Clay__WarningArray array = {.capacity = capacity, .length = 0};
-     uintptr_t nextAllocOffset = arena->nextAllocation + (64 - (arena->nextAllocation % 64));
-     if (nextAllocOffset + totalSizeBytes <= arena->capacity) {
-@@ -4023,12 +4055,15 @@
+-    Clay__WarningArray array = {.capacity = capacity, .length = 0};
+-    uintptr_t nextAllocOffset = arena->nextAllocation + (64 - (arena->nextAllocation % 64));
+-    if (nextAllocOffset + totalSizeBytes <= arena->capacity) {
+-        array.internalArray = (Clay__Warning*)((uintptr_t)arena->memory + (uintptr_t)nextAllocOffset);
+-        arena->nextAllocation = nextAllocOffset + totalSizeBytes;
+-    }
+-    else {
+-        Clay__currentContext->errorHandler.errorHandlerFunction(CLAY__INIT(Clay_ErrorData) {
+-            .errorType = CLAY_ERROR_TYPE_ARENA_CAPACITY_EXCEEDED,
+-            .errorText = CLAY_STRING("Clay attempted to allocate memory in its arena, but ran out of capacity. Try increasing the capacity of the arena passed to Clay_Initialize()"),
+-            .userData = Clay__currentContext->errorHandler.userData });
+-    }
+-    return array;
++    return CLAY__INIT(Clay__WarningArray) {
++        .capacity = capacity,
++        .internalArray = (Clay__Warning *)Clay__Array_Allocate_Arena(capacity, sizeof(Clay__Warning), arena)
++    };
+ }
+ 
+ Clay__Warning *Clay__WarningArray_Add(Clay__WarningArray *array, Clay__Warning item)
+@@ -4023,12 +4045,15 @@
  
  void* Clay__Array_Allocate_Arena(int32_t capacity, uint32_t itemSize, Clay_Arena *arena)
  {
@@ -362,7 +378,7 @@
      else {
          Clay__currentContext->errorHandler.errorHandlerFunction(CLAY__INIT(Clay_ErrorData) {
                  .errorType = CLAY_ERROR_TYPE_ARENA_CAPACITY_EXCEEDED,
-@@ -4066,26 +4101,29 @@
+@@ -4066,26 +4091,29 @@
  
  // PUBLIC API FROM HERE ---------------------------------------
  
@@ -403,7 +419,7 @@
  }
  
  CLAY_WASM_EXPORT("Clay_CreateArenaWithCapacityAndMemory")
-@@ -4230,19 +4268,28 @@
+@@ -4230,19 +4258,28 @@
      return Clay_GetCurrentContext()->pointerInfo;
  }
  
@@ -437,7 +453,7 @@
          .errorHandler = errorHandler.errorHandlerFunction ? errorHandler : CLAY__INIT(Clay_ErrorHandler) { Clay__ErrorHandlerFunctionDefault, 0 },
          .layoutDimensions = layoutDimensions,
          .internalArena = arena,
-@@ -4261,6 +4308,14 @@
+@@ -4261,6 +4298,14 @@
      return context;
  }
  
@@ -452,7 +468,7 @@
  CLAY_WASM_EXPORT("Clay_GetCurrentContext")
  Clay_Context* Clay_GetCurrentContext(void) {
      return Clay__currentContext;
-@@ -4298,13 +4353,15 @@
+@@ -4298,13 +4343,15 @@
          Clay__ScrollContainerDataInternal *scrollData = Clay__ScrollContainerDataInternalArray_Get(&context->scrollContainerDatas, i);
          if (!scrollData->openThisFrame) {
              Clay__ScrollContainerDataInternalArray_RemoveSwapback(&context->scrollContainerDatas, i);
@@ -469,7 +485,7 @@
              continue;
          }
  
-@@ -4570,7 +4627,7 @@
+@@ -4570,7 +4617,7 @@
                          if (bfsMapItem->generation <= context->generation) {
                              Clay__AddHashMapItem(CLAY__INIT(Clay_ElementId){ layoutElement->id }, layoutElement);
                              int32_t firstChildSlot = context->layoutElementChildren.length;
@@ -478,7 +494,7 @@
                              for (int j = 0; j < layoutElement->children.length; ++j) {
                                  Clay_LayoutElement* childElement = Clay_LayoutElementArray_GetCheckCapacity(&context->layoutElements, layoutElement->children.elements[j]);
                                  Clay_LayoutElementHashMapItem* childMapItem = Clay__GetHashMapItem(childElement->id);
-@@ -4662,6 +4719,8 @@
+@@ -4662,6 +4709,8 @@
      } else {
          if (context->transitionDatas.length > 0) {
              Clay__CalculateFinalLayout(deltaTime, false, false);

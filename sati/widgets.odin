@@ -72,7 +72,6 @@ Control_Colors :: struct {
 	color_pressed:     Color,
 	color_focused:     Color, // Optional focus fill override; nil leaves the fill alone.
 	color_focus_border: Color, // Nil uses the theme. Transparent disables the ring.
-	motion:            Maybe(Motion),
 }
 
 Button_Variant :: enum { Default, Primary, Ghost, Destructive }
@@ -85,6 +84,7 @@ Button_Config :: struct {
 	icon_size:         Maybe(f32), // Omitted uses the context icon size.
 	using control: Control_Config,
 	using colors: Control_Colors,
+	motion:            Maybe(Motion),
 }
 
 button :: proc {
@@ -179,7 +179,7 @@ button_colors :: proc(theme: Theme_Palette, variant: Button_Variant, selected, d
 }
 
 @(private)
-open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label := false, selection_control := false) -> (CLAY.ElementId, RGBA) {
+open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label := false) -> (CLAY.ElementId, RGBA) {
 	state := get_state(ui)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
@@ -191,8 +191,7 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label :
 	style := button_box_config(config.box, settings)
 	focused := !config.disabled && keyboard_focused(element, ui)
 	hovered := !config.disabled && pointer_hovered(element, ui)
-	selected, selectable := config.selected.?
-	selection := selectable || selection_control
+	selected, selection := config.selected.?
 	pressed := !selection && !config.disabled &&
 		(pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id}))
 	fill, stroke, label := button_colors(theme, config.variant, selected, config.disabled, hovered, pressed)
@@ -209,10 +208,13 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label :
 			if config.color != nil {target = config.color}
 		}
 	}
-	motion := config.motion.? or_else (selection || settings.motion == INSTANT ? INSTANT : tween(pressed ? 0.035 : 0.110, .Out_Cubic))
-	style.color = animate(target, motion, id = element, ui = ui)
-	if style.border == nil {stroke = animate(stroke, motion, id = element, ui = ui)}
-	if animate_label {label = animate(label, motion, id = element, ui = ui)}
+	style.color = target
+	if !selection {
+		motion := config.motion.? or_else (settings.motion == INSTANT ? INSTANT : tween(pressed ? 0.035 : 0.110))
+		style.color = animate(target, motion, id = element, ui = ui)
+		if style.border == nil {stroke = animate(stroke, motion, id = element, ui = ui)}
+		if animate_label {label = animate(label, motion, id = element, ui = ui)}
+	}
 	if style.border == nil {style.border = Border{width = settings.border_width, color = stroke}}
 
 	if pressed && padding_valid(style.padding) {
@@ -235,7 +237,7 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label :
 
 @(private)
 control_box_open :: proc(box: Box_Config, control: Control_Config, id: ID, ui: ^Context,
-	colors: Control_Colors = {}, focus_ring := true,
+	focus_ring := true,
 ) -> CLAY.ElementId {
 	state := get_state(ui)
 	if !state.in_frame {return {}}
@@ -253,18 +255,8 @@ control_box_open :: proc(box: Box_Config, control: Control_Config, id: ID, ui: ^
 	}
 	focused := !control.disabled && keyboard_focused(element, ui)
 	if focused && focus_ring {
-		color := colors.color_focus_border != nil ? colors.color_focus_border : Color(theme.color_focus_border)
-		if solid, ok := color.(RGBA); !ok || solid.a > 0 {
-			style.border = widget_border_add(style.border, {width = state.widgets.focus_width, color = color})
-		}
+		style.border = widget_border_add(state, style.border, {width = state.widgets.focus_width, color = theme.color_focus_border})
 	}
-	target := style.color
-	if focused && colors.color_focused != nil {target = colors.color_focused}
-	pressed := !control.disabled && (pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id}))
-	if pressed && colors.color_pressed != nil {target = colors.color_pressed}
-	if !control.disabled && !pressed && !(focused && colors.color_focused != nil) &&
-	   colors.color_hovered != nil && pointer_hovered(element, ui) {target = colors.color_hovered}
-	style.color = target
 	configure_box(state, style)
 	if state.layout.layout_failed {return {}}
 	control_register(state, element, control)
@@ -272,18 +264,18 @@ control_box_open :: proc(box: Box_Config, control: Control_Config, id: ID, ui: ^
 }
 
 @(private)
-Chevron_Direction :: enum {Down, Up, Right}
+Chevron_Direction :: enum {Down, Up, Right, Left}
 
 @(private)
 widget_chevron :: proc(direction: Chevron_Direction, size: f32, color: Color, ui: ^Context) {
 	if size <= 0 {return}
-	vertical := direction == .Right
+	vertical := direction == .Right || direction == .Left
 	unit := size / 14
 	box({width = size, height = size, layout_direction = vertical ? .TopToBottom : .LeftToRight}, ui = ui)
 	{box({width = vertical ? f32(1) : 3.0 * unit, height = vertical ? 3.0 * unit : f32(1)}, ui = ui)}
 	for step in 0 ..< 7 {
 		offset := f32(5 + min(step, 6 - step))
-		if direction == .Up {offset = 12 - offset}
+		if direction == .Up || direction == .Left {offset = 12 - offset}
 		box({width = vertical ? size : unit, height = vertical ? unit : size,
 			layout_direction = vertical ? .LeftToRight : .TopToBottom}, ui = ui)
 		{box({width = vertical ? offset * unit : unit, height = vertical ? unit : offset * unit}, ui = ui)}
@@ -328,7 +320,6 @@ button_box_config :: proc(box: Box_Config, settings := WIDGETS_DEFAULT) -> Box_C
 
 Toggle_Config :: struct {
 	disabled: bool,
-	motion: Maybe(Motion),
 	color: Color, // Checked color; nil uses the theme accent.
 	label_style: Text_Config,
 }
@@ -368,7 +359,6 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 	next := checked^ != changed
 
 	theme := theme_get(ui)
-	motion := config.motion.? or_else INSTANT
 	hovered := !config.disabled && pointer_hovered(element, ui)
 	fill: Color = theme.color_input
 	stroke := theme.color_border
@@ -380,8 +370,8 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 	track := Box_Config{
 		width = switch_style ? settings.switch_width : size, height = size,
 		child_alignment = {x = .Center, y = .Center},
-		color = animate(fill, motion, id = element, ui = ui),
-		border = Border{width = settings.border_width, color = animate(stroke, motion, id = element, ui = ui)},
+		color = fill,
+		border = Border{width = settings.border_width, color = stroke},
 	}
 	if switch_style {
 		inset := f32(settings.switch_inset) + settings.border_width
@@ -394,19 +384,12 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 			widget_focus_outline(settings.focus_width, theme.color_focus_border, 2, ui)
 		}
 		if switch_style {
-			travel_motion := config.motion.? or_else INSTANT
-			on := clamp(animate(next, travel_motion, id = element, ui = ui), 0, 1)
 			thumb := settings.switch_thumb
 			travel := max(settings.switch_width - 2 * (f32(settings.switch_inset) + settings.border_width) - thumb, 0)
-			color := animate(next ? theme.color_accent_text : theme.color_text_muted, motion, id = element, ui = ui)
-			{box({width = travel * on, height = thumb}, ui = ui)}
+			color := next ? theme.color_accent_text : theme.color_text_muted
+			if next {box({width = travel, height = thumb}, ui = ui)}
 			{box({width = thumb, height = thumb, color = color}, ui = ui)}
-		} else {
-			on := clamp(animate(next, motion, id = element, ui = ui), 0, 1)
-			color := theme.color_accent_text
-			color.a *= on
-			if color.a > 0 {widget_check_mark(size, color, ui)}
-		}
+		} else if next {widget_check_mark(size, theme.color_accent_text, ui)}
 	}
 	if len(label) > 0 {widget_text(label, config.label_style, ui)}
 	if state.layout.layout_failed {return false}
@@ -424,9 +407,11 @@ Tabs_Config :: struct {
 	child_gap: Maybe(u16),
 	child_alignment: Child_Alignment,
 	item_width, item_height: Maybe(f32),
+	page_button_size: Maybe(f32),
+	page_button_labels: [2]string,
 	disabled: bool,
 	disabled_items: []bool, // Optional per-tab disabled flags.
-	motion: Maybe(Motion),
+	hover_motion: Motion,
 	color_selected: Color,
 }
 
@@ -438,16 +423,16 @@ tabs :: proc{tabs_labels, tabs_inline}
 Tabs_Scope :: struct {
 	kind: Tabs_Kind,
 	ui: ^Context,
-	root, back, forward: CLAY.ElementId,
+	root: CLAY.ElementId,
 	disabled: bool,
 	disabled_items: []bool,
-	feedback_motion, indicator_motion: Motion,
+	hover_motion: Motion,
 	color_selected: Color,
 	count, selected: int,
 	width, height, offset, limit: f32,
 	content_width, indicator_x, indicator_height, page_size: f32,
-	gap: u16,
-	overflow: bool,
+	item_padding: Padding,
+	page_button_labels: [2]string,
 }
 
 @(private, deferred_in_out = tabs_inline_end)
@@ -467,19 +452,20 @@ tabs_inline_end :: proc(scope: ^Tabs_Scope, _: int, _: ^int, _: Tabs_Config, _: 
 tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 	if scope == nil || scope.ui == nil {return false}
 	ui := scope.ui
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed {return false}
 	if index < 0 || index >= scope.count {
-		layout_submit_failed(get_state(ui), "invalid tab index")
+		layout_submit_failed(state, "invalid tab index")
 		return false
 	}
 	settings, theme := widgets_get(ui), theme_get(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
 	selected := index == scope.selected
-	style := Box_Config{width = scope.width, height = scope.height}
+	style := Box_Config{width = scope.width, height = scope.height, padding = scope.item_padding}
 	base: RGBA
 	switch scope.kind {
 	case .Section:
 	case .Document:
-		style.padding = Padding{left = 11, right = 11}
 		if selected {
 			base = theme.color_background
 			marker := scope.color_selected != nil ? scope.color_selected : Color(theme.color_accent)
@@ -491,7 +477,7 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 		if selected {base = theme.color_hovered}
 	}
 	if selected && !disabled && keyboard_focused(scope.root, ui) {
-		style.border = widget_border_add(style.border,
+		style.border = widget_border_add(state, style.border,
 			{inset = settings.border_width, width = settings.focus_width, color = theme.color_focus_border})
 	}
 	element := id_child(scope.root, "tab", u32(index), ui)
@@ -500,7 +486,7 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 		feedback = theme.color_border_hovered
 		feedback.a *= 0.1
 	}
-	style.color = color_over(animate(feedback, scope.feedback_motion, id = element, ui = ui), base)
+	style.color = color_over(animate(feedback, scope.hover_motion, id = element, ui = ui), base)
 	control_box_open(button_box_config(style, settings^), {pointer_only = true, disabled = disabled},
 		element, ui, focus_ring = false)
 	return true
@@ -513,29 +499,115 @@ tab_item_end :: proc(scope: ^Tabs_Scope, _: int, opened: bool) {
 
 @(private)
 tabs_labels :: proc(labels: []string, selected: ^int, config: Tabs_Config = {},
-	id: ID = {}, ui: ^Context = nil, label_style: Text_Config = {},
+	id: ID = {}, ui: ^Context = nil, label_style: Text_Config = {}, elide_labels := false,
 ) -> bool {
 	scope: Tabs_Scope
-	changed, _ := tabs_open(&scope, len(labels), selected, config, id, ui)
+	changed, opened := tabs_open(&scope, len(labels), selected, config, id, ui)
+	if !opened {return false}
 	defer tabs_close(&scope)
+	state := state_find(ui)
 	theme := theme_get(ui)
 	for title, index in labels {
 		if tab_item(&scope, index) {
 			if len(title) == 0 {continue}
+			label := title
 			style := label_style
 			if style.color == nil {
 				disabled := scope.disabled || item_disabled(scope.disabled_items, index)
 				hovered := !disabled && pointer_hovered(ui = ui)
-				foreground := animate(hovered ? theme.color_text : theme.color_text_muted, scope.feedback_motion, ui = ui)
+				foreground := animate(hovered ? theme.color_text : theme.color_text_muted, scope.hover_motion, ui = ui)
 				if index == scope.selected {foreground = theme.color_text}
 				if disabled {foreground = theme.color_text_disabled}
 				style.color = foreground
 			}
 			if style.font_size == 0 {style.font_size = 12}
-			widget_text(title, style, ui)
+			if elide_labels {
+				width := max(scope.width - f32(scope.item_padding.left) - f32(scope.item_padding.right), 0)
+				style.wrap_mode = .None
+				label = tab_label_elide(state, title, style, width)
+			}
+			if len(label) > 0 {widget_text(label, style, ui)}
 		}
 	}
 	return changed
+}
+
+@(private)
+single_choice_input :: proc(state: ^State, selected: ^int, root: CLAY.ElementId,
+	item_name: string, disabled: []bool, count: int, vertical := false) -> bool {
+	touched := false
+	for &event in state.interaction.input.events {
+		if event.kind != .Key_Down || event.target.id != root.id ||
+		   event.consumed || event.editing || event.modifiers & KEY_SHORTCUT_MODIFIERS != {} {continue}
+		#partial switch event.scancode {
+		case .LEFT, .UP:
+			if event.scancode == .UP && !vertical {continue}
+			selected^ = item_find(disabled, selected^ - 1, count, -1, wrap = true)
+		case .RIGHT, .DOWN:
+			if event.scancode == .DOWN && !vertical {continue}
+			selected^ = item_find(disabled, selected^ + 1, count, 1, wrap = true)
+		case .HOME: selected^ = item_find(disabled, 0, count, 1)
+		case .END: selected^ = item_find(disabled, count - 1, count, -1)
+		case: continue
+		}
+		touched, event.consumed = true, true
+	}
+	activations := state.interaction.focus.activated[:]
+	if len(activations) == 0 {return touched}
+	latest := -1
+	for index in 0 ..< count {
+		if item_disabled(disabled, index) {continue}
+		element := id_child(root, item_name, u32(index), state.owner)
+		for activation := len(activations) - 1; activation > latest; activation -= 1 {
+			if activations[activation].target.id != element.id {continue}
+			selected^, latest = index, activation
+			break
+		}
+		if latest == len(activations) - 1 {break}
+	}
+	if latest < 0 {return touched}
+	focus_set(root, visible = false, ui = state.owner)
+	return true
+}
+
+@(private)
+tab_label_elide :: proc(state: ^State, value: string, style: Text_Config, width: f32) -> string {
+	if width <= 0 {return ""}
+	ellipsis :: string("…")
+	if len(value) > TEXT_SHAPE_BYTE_LIMIT - len(ellipsis) {
+		layout_submit_failed(state, "tab label exceeds the text length representation")
+		return ""
+	}
+	measurement := clay_text_config(style)
+	if measure_text({length = i32(len(value)), chars = raw_data(value)}, &measurement, state).width <= width {return value}
+	if measure_text({length = len(ellipsis), chars = raw_data(ellipsis)}, &measurement, state).width > width {return ""}
+	allocator := scratch_allocator(&state.scratch)
+	bytes, error := make([]u8, len(value) + len(ellipsis), allocator)
+	if error != nil {
+		layout_submit_failed(state, "could not allocate a tab label")
+		return ""
+	}
+	stops: [dynamic]int
+	stops.allocator = allocator
+	if !text_reserve(&stops, len(value) + 1, TEXT_SHAPE_BYTE_LIMIT + 1) {
+		layout_submit_failed(state, "could not allocate tab label boundaries")
+		return ""
+	}
+	text_boundaries_update(&stops, value)
+	copy(bytes, value)
+	lo, hi := 0, len(stops) - 1
+	for lo + 1 < hi {
+		middle := lo + (hi - lo) / 2
+		end := stops[middle]
+		copy(bytes[end:], ellipsis)
+		length := end + len(ellipsis)
+		fits := measure_text({length = i32(length), chars = raw_data(bytes)}, &measurement, state).width <= width
+		copy(bytes[end:length], value[end:min(length, len(value))])
+		if fits {lo = middle} else {hi = middle}
+	}
+	end := stops[lo]
+	copy(bytes[end:], ellipsis)
+	return string(bytes[:end + len(ellipsis)])
 }
 
 @(private)
@@ -551,19 +623,22 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	settings := widgets_get(ui)
 	width := config.item_width.? or_else settings.tab_width
 	height := settings.control_height
+	item_padding := Padding{left = settings.button_padding, right = settings.button_padding, top = 1, bottom = 1}
 	inset, item_gap: u16
 	indicator_height := f32(0)
 	switch config.kind {
 	case .Section:
 		indicator_height = settings.tab_indicator_height
 		height = max(height - indicator_height, 0)
-	case .Document: height = settings.document_tab_height
+	case .Document:
+		height = settings.document_tab_height
+		item_padding = {left = 11, right = 11}
 	case .Segmented:
 		height = settings.segment_height
 		inset, item_gap = settings.segment_padding, settings.segment_gap
 	}
 	height = config.item_height.? or_else height
-	page_size := settings.tab_page_button_size
+	page_size := config.page_button_size.? or_else settings.tab_page_button_size
 	stride := width + f32(item_gap)
 	content_width := f32(count) * width + f32(max(count - 1, 0)) * f32(item_gap) + f32(inset) * 2
 	if !(width >= 0 && height >= 0 && indicator_height >= 0 && page_size >= 0) ||
@@ -580,61 +655,54 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	}
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_gap = config.child_gap, child_alignment = config.child_alignment}
-	style.layout_direction = .TopToBottom
+	style.layout_direction = .LeftToRight
+	if style.child_alignment.y == nil {style.child_alignment.y = .Center}
 	gap := style.child_gap.? or_else settings.spacing
+	style.child_gap = gap
 	box_open(style, id, ui)
 	if state.layout.layout_failed {box_close(ui); return false, false}
 	if selected^ != before {selected^ = before}
 	root := resolve_element_id(state, {})
 	disabled := config.disabled || selected^ < 0
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled, gamepad_arrows = true)
-	navigated := false
+	touched := false
 	if !disabled {
-		if key_pressed(.Left, root, ui) {
-			selected^ = item_find(config.disabled_items, selected^ - 1, count, -1, wrap = true)
-			navigated = true
-		}
-		if key_pressed(.Right, root, ui) {
-			selected^ = item_find(config.disabled_items, selected^ + 1, count, 1, wrap = true)
-			navigated = true
-		}
-		if key_pressed(.Home, root, ui) {selected^ = item_find(config.disabled_items, 0, count, 1); navigated = true}
-		if key_pressed(.End, root, ui) {selected^ = item_find(config.disabled_items, count - 1, count, -1); navigated = true}
-		for index in 0 ..< count {
-			if !item_disabled(config.disabled_items, index) &&
-				activated(id_child(root, "tab", u32(index), ui), ui) {
-				selected^ = index
-				focus_set(root, visible = false, ui = ui)
-			}
-		}
+		touched = single_choice_input(state, selected, root, "tab", config.disabled_items, count)
 	}
 	strip := id_child(root, "strip", ui = ui)
 	info := scroll_get(strip, ui)
-	limit := max(content_width - info.viewport.x, 0)
-	overflow := info.found && info.viewport.x > 0 && limit > 0
-	back := id_child(root, "page-back", ui = ui)
-	forward := id_child(root, "page-forward", ui = ui)
+	available := info.viewport.x
+	if bounds, found := bounds_get(root, ui); found && bounds.width > 0 {
+		padding := resolve_edges(style.padding)
+		available = max(bounds.width - f32(padding.left) - f32(padding.right), 0)
+	}
+	viewport_width := available
+	overflow := info.found && available > 0 && content_width > available
+	page_size = overflow ? min(page_size, height, max((available - 2 * f32(gap) - 1) * 0.5, 0)) : 0
+	if page_size >= 1 {
+		viewport_width -= 2 * (page_size + f32(gap))
+	} else {page_size = 0}
+	limit := max(content_width - viewport_width, 0)
 	indicator_x := selected^ >= 0 ? f32(selected^) * stride + f32(inset) : 0
-	if overflow && selected^ >= 0 && (navigated || selected^ != before) {
+	if overflow && selected^ >= 0 && (touched || abs(viewport_width - info.viewport.x) > 0.01) {
 		item_end := min(indicator_x + width, content_width)
-		if indicator_x < info.offset.x || width >= info.viewport.x {info.offset.x = indicator_x}
-		else if item_end > info.offset.x + info.viewport.x {info.offset.x = item_end - info.viewport.x}
-	} else if overflow && page_size > 0 && !config.disabled {
-		page := max(math.floor(info.viewport.x / width) * width, min(width, info.viewport.x))
-		if info.offset.x > 0 && activated(back, ui) {
+		if indicator_x < info.offset.x || width >= viewport_width {info.offset.x = indicator_x}
+		else if item_end > info.offset.x + viewport_width {info.offset.x = item_end - viewport_width}
+	} else if page_size > 0 && !config.disabled {
+		page := max(math.floor(viewport_width / stride) * stride, min(stride, viewport_width))
+		if info.offset.x > 0 && activated(id_child(root, "page-back", ui = ui), ui) {
 			info.offset.x -= page
 			focus_set(root, visible = false, ui = ui)
 		}
-		if info.offset.x < limit && activated(forward, ui) {
+		if info.offset.x < limit && activated(id_child(root, "page-forward", ui = ui), ui) {
 			info.offset.x += page
 			focus_set(root, visible = false, ui = ui)
 		}
 	}
 	info.offset.x = clamp(info.offset.x, 0, limit)
-	if info.found {scroll_set(info.offset, strip, ui)}
 	items_height := height + f32(inset) * 2
 	strip_style := Box_Config{width = grow(), height = items_height + indicator_height, layout_direction = .TopToBottom,
-		clip = {horizontal = true, childOffset = scroll_offset(strip, ui)}}
+		clip = {horizontal = true, childOffset = -info.offset}}
 	theme := theme_get(ui)
 	if config.kind == .Document {strip_style.color = theme.color_recessed}
 	if config.kind == .Segmented {
@@ -642,15 +710,15 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 		strip_style.border = Border{width = settings.border_width, color = theme.color_line}
 	}
 	box_open(strip_style, strip, ui)
+	scroll_position_write(&state.layout, strip, info.offset)
 	box_open({width = content_width, height = items_height, layout_direction = .LeftToRight, child_gap = item_gap,
 		padding = int(inset)}, ui = ui)
-	scope^ = {kind = config.kind, ui = state.owner, root = root, back = back, forward = forward, disabled = config.disabled,
+	scope^ = {kind = config.kind, ui = state.owner, root = root, disabled = config.disabled,
 		disabled_items = config.disabled_items, color_selected = config.color_selected,
-		feedback_motion = config.motion.? or_else INSTANT,
-		indicator_motion = config.motion.? or_else INSTANT,
+		hover_motion = config.hover_motion, item_padding = item_padding,
 		count = count, selected = selected^, width = width, height = height, offset = info.offset.x,
 		limit = limit, content_width = content_width, indicator_x = indicator_x, indicator_height = indicator_height,
-		page_size = min(height, page_size), gap = gap, overflow = overflow}
+		page_size = page_size, page_button_labels = config.page_button_labels}
 	return selected^ != before, true
 }
 
@@ -663,20 +731,29 @@ tabs_close :: proc(scope: ^Tabs_Scope) {
 	if scope.selected >= 0 && scope.indicator_height > 0 {
 		theme := theme_get(ui)
 		box({width = scope.content_width, height = scope.indicator_height, layout_direction = .LeftToRight}, ui = ui)
-		x := animate(scope.indicator_x, scope.indicator_motion, id = scope.root, ui = ui)
-		{box({width = clamp(x, 0, max(scope.content_width - scope.width, 0)), height = scope.indicator_height}, ui = ui)}
+		{box({width = scope.indicator_x, height = scope.indicator_height}, ui = ui)}
 		color := scope.color_selected != nil ? scope.color_selected : Color(theme.color_accent)
 		if scope.disabled {color = theme.color_border}
 		{box({width = scope.width, height = scope.indicator_height, color = color}, ui = ui)}
 	}
 	box_close(ui) // strip
-	if scope.overflow && scope.page_size > 0 {
+	if scope.page_size > 0 {
 		size := scope.page_size
-		box({width = grow(), height = size, child_gap = scope.gap, child_alignment = {x = .Right}}, ui = ui)
-		button("<", {width = size, height = size, padding = 0, pointer_only = true,
-			disabled = scope.disabled || scope.offset <= 0}, scope.back, ui)
-		button(">", {width = size, height = size, padding = 0, pointer_only = true,
-			disabled = scope.disabled || scope.offset >= scope.limit}, scope.forward, ui)
+		for direction in 0 ..< 2 {
+			previous := direction == 0
+			disabled := scope.disabled || (previous ? scope.offset <= 0 : scope.offset >= scope.limit)
+			element := id_child(scope.root, previous ? "page-back" : "page-forward", ui = ui)
+			title := scope.page_button_labels[direction]
+			config := Button_Config{width = size, height = size, padding = 0, pointer_only = true, disabled = disabled}
+			if len(title) > 0 {
+				button(title, config, element, ui)
+			} else {
+				button(config, element, ui)
+				theme := theme_get(ui)
+				widget_chevron(previous ? .Left : .Right, min(size, widgets_get(ui).icon_size),
+					disabled ? theme.color_text_disabled : theme.color_text, ui)
+			}
+		}
 	}
 	box_close(ui) // root
 	scope^ = {}
@@ -1285,7 +1362,7 @@ widget_selection_row :: proc(ui: ^Context, root, row: CLAY.ElementId, box: Box_C
 		style.color, foreground = theme.color_surface, theme.color_text
 	}
 	if focused && cursor && keyboard_focused(root, ui) {
-		style.border = widget_border_add(style.border, {inset = settings.border_width,
+		style.border = widget_border_add(state, style.border, {inset = settings.border_width,
 			width = settings.focus_width, color = theme.color_focus_border})
 	}
 	if disabled {foreground = theme.color_text_disabled}
@@ -1538,23 +1615,7 @@ radio_open :: proc(scope: ^Radio_Scope, count: int, selected: ^int,
 	root := resolve_element_id(state, {})
 	disabled := config.disabled || selected^ < 0
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled, gamepad_arrows = true)
-	if !disabled {
-		if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {
-			selected^ = item_find(config.disabled_items, selected^ - 1, count, -1, wrap = true)
-		}
-		if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {
-			selected^ = item_find(config.disabled_items, selected^ + 1, count, 1, wrap = true)
-		}
-		if key_pressed(.Home, root, ui) {selected^ = item_find(config.disabled_items, 0, count, 1)}
-		if key_pressed(.End, root, ui) {selected^ = item_find(config.disabled_items, count - 1, count, -1)}
-		for index in 0 ..< count {
-			if !item_disabled(config.disabled_items, index) &&
-				activated(id_child(root, "radio", u32(index), ui), ui) {
-				selected^ = index
-				focus_set(root, visible = false, ui = ui)
-			}
-		}
-	}
+	if !disabled {single_choice_input(state, selected, root, "radio", config.disabled_items, count, vertical = true)}
 	scope^ = {ui = state.owner, root = root, count = count, selected = selected^,
 		disabled = config.disabled, disabled_items = config.disabled_items}
 	return before != selected^, true
@@ -1600,7 +1661,7 @@ Progress_Config :: struct {
 	padding: Edge_Value(Padding),
 	child_alignment: Child_Alignment,
 	color_fill: Color,
-	motion: Maybe(Motion),
+	motion: Motion,
 }
 
 progress :: proc(value: f32, config: Progress_Config = {}, id: ID = {}, ui: ^Context = nil) {
@@ -1616,7 +1677,7 @@ progress :: proc(value: f32, config: Progress_Config = {}, id: ID = {}, ui: ^Con
 	style.clip = {horizontal = true, vertical = true}
 	box(style, id, ui)
 	root := resolve_element_id(get_state(ui), {})
-	level := clamp(animate(clamp(value, 0, 1), config.motion.? or_else INSTANT, id = root, ui = ui), 0, 1)
+	level := clamp(animate(clamp(value, 0, 1), config.motion, id = root, ui = ui), 0, 1)
 	if level > 0 {
 		color := config.color_fill != nil ? config.color_fill : Color(theme.color_accent_border)
 		{box({width = percent(level), height = grow(), color = color, corner_radius = style.corner_radius}, ui = ui)}
@@ -1634,12 +1695,14 @@ disclosure :: proc(label: string, expanded: ^bool, config: Button_Config = {},
 	style := config
 	if style.width == nil {style.width = grow()}
 	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
-	{
-		button(style, id, ui)
-		widget_chevron(expanded^ ? .Down : .Right, widgets_get(ui).icon_size, theme_get(ui).color_text, ui)
-		widget_text(label, ui = ui)
-		if !state.layout.layout_failed && !config.disabled && activated(ui = ui) {expanded^ = !expanded^}
-	}
+	if style.selected == nil {style.selected = false}
+	element, color := open_button(style, id, ui)
+	defer box_close(ui)
+	if state.layout.layout_failed {return expanded^}
+	if !style.disabled && activated(element, ui) {expanded^ = !expanded^}
+	button_icon(style, color, ui)
+	widget_chevron(expanded^ ? .Down : .Right, state.widgets.icon_size, color, ui)
+	widget_text(label, {color = color}, ui)
 	return expanded^
 }
 
@@ -1938,7 +2001,9 @@ tooltip :: proc(message: string, anchor: ID, config: Tooltip_Config = {}, ui: ^C
 	size := overlay_size(style.sizing, screen, old, old_found, fallback)
 	offset := overlay_position(bounds, screen, size, 6)
 	foreground := theme.color_text_secondary
-	if config.paint == (Box_Paint{}) {
+	if style.color == nil && style.overlay_color == nil && style.corner_radius == nil &&
+	   style.border == nil && style.shadow == nil && style.image == INVALID_IMAGE_HANDLE &&
+	   style.image_fit == .Stretch && style.image_focus == {} && style.image_zoom == 0 {
 		opacity := animate(f32(1), settings.motion == INSTANT ? INSTANT : tween(0.100), id = root, from = 0, ui = ui)
 		fill, border := theme.color_recessed, theme.color_scroll_thumb
 		fill.a *= opacity
@@ -1978,28 +2043,27 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	if popup.open && !style.disabled && style.border == nil {
 		style.border = Border{width = state.widgets.border_width, color = theme_get(ui).color_menu_border}
 	}
-	trigger, color := open_button(style, id, ui, animate_label = true, selection_control = true)
-	button_icon(style, color, ui)
-	{
-		box({width = grow(), child_alignment = {y = .Center}}, ui = ui)
-		button_text(before >= 0 ? labels[before] : "No options", color, {}, ui)
-	}
-	widget_chevron(popup.open ? .Up : .Down, state.widgets.icon_size, color, ui)
+	if style.selected == nil {style.selected = false}
+	trigger, color := open_button(style, id, ui)
+	defer box_close(ui)
 	clicked := !style.disabled && activated(trigger, ui)
-	box_close(ui)
 	if state.layout.layout_failed {return false}
 	if style.disabled {
 		if popup.open {popup_close(popup, ui)}
-		if selected^ != before {selected^ = before}
-		return false
-	}
-	if clicked {
+	} else if clicked {
 		if popup.open {popup_close(popup, ui)} else {
 			popup_open(popup, trigger, ui)
 			popup.highlighted = before
 		}
 	}
 	if picked := popup_menu_items(state, popup, labels, config, before); picked >= 0 {next = picked}
+	if state.layout.layout_failed {return false}
+	button_icon(style, color, ui)
+	{
+		box({width = grow(), child_alignment = {y = .Center}}, ui = ui)
+		button_text(next >= 0 ? labels[next] : "No options", color, {}, ui)
+	}
+	widget_chevron(popup.open ? .Up : .Down, state.widgets.icon_size, color, ui)
 	if state.layout.layout_failed {return false}
 	if selected^ != next {selected^ = next}
 	return next != before
@@ -2087,6 +2151,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 		}
 	}
 	popup.item_first, popup.item_last = first, last
+	display_selection := selected >= 0 && result >= 0 ? result : selected
 	for index in first ..< last {
 		if !widget_rows_advance(&rows, index) {return -1}
 		disabled := item_disabled(config.disabled_items, index)
@@ -2096,7 +2161,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 		foreground := theme.color_text
 		if disabled {
 			foreground = theme.color_text_disabled
-		} else if index == selected {
+		} else if index == display_selection {
 			row.color, foreground = theme.color_selected, theme.color_accent_text
 		} else if selected < 0 && pointer_held(row_id, ui) {
 			row.color = theme.color_pressed
@@ -2111,7 +2176,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 		control_register(state, row_id, {pointer_only = true, disabled = disabled})
 		if selected >= 0 {
 			box({width = settings.icon_size, height = settings.icon_size, child_alignment = {x = .Center, y = .Center}}, ui = ui)
-			if index == selected {widget_check_mark(settings.icon_size, theme.color_accent, ui)}
+			if index == display_selection {widget_check_mark(settings.icon_size, theme.color_accent, ui)}
 		}
 		text(labels[index], {color = foreground, font_size = 12, wrap_mode = .None}, ui)
 	}
@@ -3035,7 +3100,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			if sorted_column {header.color = theme.color_surface}
 			if enabled && pointer_hovered(column_id, ui) {header.color = theme.color_hovered}
 			if enabled && keyboard_focused(column_id, ui) {
-				header.border = widget_border_add(header.border, {width = settings.focus_width, color = theme.color_focus_border})
+				header.border = widget_border_add(state, header.border, {width = settings.focus_width, color = theme.color_focus_border})
 			}
 			box_open(header, column_id, ui)
 			defer box_close(ui)
@@ -3153,12 +3218,21 @@ widget_focus_outline :: proc(width: f32, color: Color, gap: f32, ui: ^Context, r
 }
 
 @(private)
-widget_border_add :: proc(border: Borders, layer: Border) -> Border_List {
-	layers := resolve_borders(border)
-	if layers.count >= 0 && layers.count < len(layers.items) {
-		layers.items[layers.count] = layer
-		layers.count += 1
+widget_border_add :: proc(state: ^State, border: Borders, layer: Border) -> Borders {
+	border := border
+	existing := paint_layers(&border)
+	if len(existing) == 0 {return layer}
+	if len(existing) >= max(int) / size_of(Border) {
+		layout_submit_failed(state, "border layers exceed the addressable storage range")
+		return {}
 	}
+	layers, error := make([]Border, len(existing) + 1, scratch_allocator(&state.scratch))
+	if error != nil {
+		layout_submit_failed(state, "could not allocate a widget border")
+		return {}
+	}
+	copy(layers, existing)
+	layers[len(existing)] = layer
 	return layers
 }
 
@@ -3975,9 +4049,10 @@ text_selection_draw :: proc(state: ^State, run: Text_Run, stops: []int, lo, hi: 
 		if end <= start {continue}
 		if right <= left || start > right {
 			text_field_band(state, left, right - left, height, floating, color)
-			left = start
+			left, right = start, end
+		} else {
+			right = max(right, end)
 		}
-		right = end
 	}
 	text_field_band(state, left, right - left, height, floating, color)
 }
@@ -4157,8 +4232,8 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	if style.disabled {border = theme.color_line}
 	fill := style.read_only || style.disabled ? theme.color_sidebar : theme.color_input
 	label := style.disabled ? theme.color_text_disabled : theme.color_text
-	decoration := Borders(Border{width = 1, color = animate(border, state.widgets.motion == INSTANT ? INSTANT : tween(0.110), id = element, ui = ui)})
-	if field.focused {decoration = widget_border_add(decoration, {inset = 1, width = 1, color = theme.color_focus_border})}
+	decoration: Borders = Border{width = 1, color = animate(border, state.widgets.motion == INSTANT ? INSTANT : tween(0.110), id = element, ui = ui)}
+	if field.focused {decoration = widget_border_add(state, decoration, {inset = 1, width = 1, color = theme.color_focus_border})}
 	outer := Box_Config{sizing = style.sizing, color = fill, border = decoration,
 		padding = Padding{left = 9, right = 9}, child_alignment = {y = .Center}}
 	if outer.width == nil {outer.width = f32(220)}

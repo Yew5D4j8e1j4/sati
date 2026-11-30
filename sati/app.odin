@@ -238,8 +238,8 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.interaction.focus.activated.allocator = allocator
 	state.interaction.pointer_gesture.pressed.allocator = allocator
 	state.interaction.pointer_gesture.clicked.allocator = allocator
-	state.layout.hit_scene.entries.allocator = allocator
-	state.layout.hit_scene.clips.allocator = allocator
+	state.interaction.focus.candidate_indices = make(map[Element_ID]int, allocator)
+	state.layout.hit_clips.allocator = allocator
 	state.layout.ui_boxes.allocator = allocator
 	state.layout.ui_clips.allocator = allocator
 	state.layout.ui_clip_indices = make(map[u32]u32, allocator)
@@ -615,8 +615,9 @@ clay_grow :: proc(state: ^State) -> bool {
 	clear(&layout.ui_clips)
 	clear(&layout.ui_clip_indices)
 	layout.ui_clip_current_index = 0
-	clear(&layout.hit_scene.entries)
-	clear(&layout.hit_scene.clips)
+	clear(&state.interaction.focus.candidates)
+	clear(&state.interaction.focus.candidate_indices)
+	clear(&layout.hit_clips)
 	log_note(fmt.tprintf("Sati: Clay arena grew: elements %v -> %v, text cache words %v -> %v, bytes %v -> %v",
 		elements, next_elements, words, next_words, old_bytes, bytes))
 	return true
@@ -639,8 +640,8 @@ deinit :: proc(ui: ^Context = nil) {
 	delete(state.interaction.focus.activated)
 	delete(state.interaction.pointer_gesture.pressed)
 	delete(state.interaction.pointer_gesture.clicked)
-	delete(state.layout.hit_scene.entries)
-	delete(state.layout.hit_scene.clips)
+	delete(state.interaction.focus.candidate_indices)
+	delete(state.layout.hit_clips)
 	delete(state.layout.ui_boxes)
 	delete(state.layout.ui_clips)
 	delete(state.layout.ui_clip_indices)
@@ -803,8 +804,9 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
 	}
 	clear(&focus.candidates)
+	clear(&focus.candidate_indices)
 	state.interaction.input.text_area_owner = {}
-	focus.overflowed = false
+	focus.registration_failed = false
 	scratch_reset(&state.scratch)
 	clear(&state.text_paints)
 	clear(&state.overlay_paints)
@@ -841,15 +843,15 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 		focus := &state.interaction.focus
 		gesture := &state.interaction.pointer_gesture
 		clear(&focus.candidates)
+		clear(&focus.candidate_indices)
 		clear(&focus.activated)
 		clear(&gesture.pressed)
 		clear(&gesture.clicked)
-		focus^ = {candidates = focus.candidates, activated = focus.activated}
+		focus^ = {candidates = focus.candidates, activated = focus.activated, candidate_indices = focus.candidate_indices}
 		gesture^ = {pressed = gesture.pressed, clicked = gesture.clicked}
 		state.interaction.scope_active = {}
 		state.interaction.input.wheel_axes = {}
-		clear(&state.layout.hit_scene.entries)
-		clear(&state.layout.hit_scene.clips)
+		clear(&state.layout.hit_clips)
 	}
 	// Consumers may inspect this frame's events until layout/composition finishes.
 	defer input_reset_batch(&state.interaction.input)
@@ -865,10 +867,8 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 		return false
 	}
 	state.layout.restore_scroll = false
-	if focus.overflowed {return false}
-	if !ui_hits_resolve(&state.layout, focus.candidates[:]) {return false}
-	scene := &state.layout.hit_scene
-	input_targets_reconcile(&state.interaction, scene.entries[:])
+	if focus.registration_failed || !ui_hits_resolve(&state.layout, focus) {return false}
+	input_targets_reconcile(&state.interaction)
 	layout_published = true
 	defer input_text_session(state, true)
 	if !state.headless {
@@ -893,7 +893,7 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 		defer clear(&frame.commands)
 		defer frame.clips = nil
 		viewport := Clip_Rect{0, 0, f32(window_width_units), f32(window_height_units)}
-		if !ui_paint_build(state, &commands, frame, viewport, scene.clips[:]) {
+		if !ui_paint_build(state, &commands, frame, viewport, state.layout.hit_clips[:]) {
 			return false
 		}
 		// Some backends cannot acquire a swapchain texture until the window is visible.
