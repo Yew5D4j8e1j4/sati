@@ -4,6 +4,7 @@ import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:mem"
+import "core:slice"
 import SDL "vendor:sdl3"
 import SDL_TTF "vendor:sdl3/ttf"
 
@@ -62,7 +63,8 @@ Text_Glyph :: struct {
 @(private)
 Text_Cluster :: struct {
 	first, last: int,
-	x, width: f32,
+	visual_index: int,
+	left, right: f32,
 	rtl: bool,
 }
 
@@ -70,10 +72,12 @@ Text_Cluster :: struct {
 Text_Run_Buffer :: struct {
 	glyphs: [dynamic]Text_Glyph,
 	clusters: [dynamic]Text_Cluster,
+	visual_order: [dynamic]int,
 }
 
 Text_Run :: struct {
 	clusters: []Text_Cluster,
+	visual_order: []int,
 	glyphs: []Text_Glyph,
 	width, height: f32,
 }
@@ -183,6 +187,10 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		}
 		run.width += f32(max(len(clusters) - 1, 0)) * spacing
 	}
+	if geometry {
+		if text.num_lines != 1 || len(clusters) == 0 {return {}, false}
+		if !font_cluster_advances(&run, editable, clusters, len(line), density, spacing) {return {}, false}
+	}
 	if !positions { return run, true }
 	op_count := int(data.num_ops)
 	glyphs: []Text_Glyph
@@ -206,7 +214,9 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 			cluster_index := font_cluster_index(clusters, int(copy.text_offset))
 			cluster_shift = 0
 			if cluster_index >= 0 {
-				if clusters[cluster_index].flags.direction == u8(SDL_TTF.Direction.RTL) {
+				if geometry {
+					cluster_index = run.clusters[cluster_index].visual_index
+				} else if clusters[cluster_index].flags.direction == u8(SDL_TTF.Direction.RTL) {
 					cluster_index = len(clusters) - 1 - cluster_index
 				}
 				cluster_shift = f32(cluster_index) * spacing
@@ -240,27 +250,49 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		glyph_count += 1
 	}
 	run.glyphs = glyphs[:glyph_count]
-	if geometry {
-		if text.num_lines != 1 || len(clusters) == 0 {return {}, false}
-		if non_zero_resize(&editable.clusters, len(clusters)) != nil {return {}, false}
-		output := editable.clusters[:]
-		n := 0
-		for cluster, index in clusters {
-			first, length := int(cluster.offset), int(cluster.length)
-			if length == 0 {continue}
-			if first < 0 || length < 0 || first > len(line) || length > len(line) - first {
-				return {}, false
-			}
-			rtl := cluster.flags.direction == u8(SDL_TTF.Direction.RTL)
-			visual_index := rtl ? len(clusters) - 1 - index : index
-			output[n] = {first = first, last = first + length,
-				x = f32(cluster.rect.x) / density + f32(visual_index) * spacing,
-				width = f32(cluster.rect.w) / density, rtl = rtl}
-			n += 1
-		}
-		run.clusters = output[:n]
-	}
 	return run, true
+}
+
+@(private)
+font_cluster_advances :: proc(run: ^Text_Run, editable: ^Text_Run_Buffer, clusters: []SDL_TTF.SubString,
+	length: int, density, spacing: f32) -> bool {
+	if non_zero_resize(&editable.clusters, len(clusters)) != nil ||
+	   non_zero_resize(&editable.visual_order, len(clusters)) != nil {return false}
+	output := editable.clusters[:]
+	order := editable.visual_order[:]
+	count := 0
+	for cluster, index in clusters {
+		first, size := int(cluster.offset), int(cluster.length)
+		if first < 0 || size < 0 || first > length || size > length - first {return false}
+		output[index] = {first = first, last = first + size, left = f32(cluster.rect.x) / density,
+			rtl = cluster.flags.direction == u8(SDL_TTF.Direction.RTL)}
+		if size == 0 {continue}
+		order[count] = index
+		count += 1
+	}
+	order = order[:count]
+	slice.sort_by_with_data(order, proc(a, b: int, data: rawptr) -> bool {
+		cells := (cast([^]Text_Cluster)data)
+		left, right := cells[a], cells[b]
+		if left.left != right.left {return left.left < right.left}
+		if left.rtl != right.rtl {return !left.rtl}
+		return left.rtl ? a > b : a < b
+	}, raw_data(output))
+
+	edge: f32
+	for index, visual_index in order {
+		next_edge := run.width
+		if visual_index + 1 < len(order) {
+			next := output[order[visual_index + 1]]
+			next_edge = clamp(next.left + f32(visual_index + 1) * spacing, edge, run.width)
+		}
+		output[index].left, output[index].right = edge, next_edge
+		output[index].visual_index = visual_index
+		edge = next_edge
+	}
+	run.clusters = output
+	run.visual_order = order
+	return true
 }
 
 font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key,

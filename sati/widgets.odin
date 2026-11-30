@@ -3531,6 +3531,7 @@ text_fields_prune :: proc(state: ^State, release_all := false) {
 		if !release_all && state.anims.frame - field.frame <= 120 {continue}
 		delete(field.run_buffer.glyphs)
 		delete(field.run_buffer.clusters)
+		delete(field.run_buffer.visual_order)
 		delete(field.boundaries)
 		delete(field.preedit)
 		delete(field.preedit_stops)
@@ -3755,8 +3756,10 @@ text_cluster_x :: proc(cluster: Text_Cluster, stops: []int, offset: int) -> f32 
 	start := text_boundary_index(stops, cluster.first)
 	end := text_boundary_index(stops, cluster.last)
 	index := text_boundary_index(stops, offset)
-	t := clamp(f32(index - start) / f32(max(end - start, 1)), 0, 1)
-	return cluster.x + cluster.width * (cluster.rtl ? 1 - t : t)
+	if index <= start {return cluster.rtl ? cluster.right : cluster.left}
+	if index >= end {return cluster.rtl ? cluster.left : cluster.right}
+	t := f32(index - start) / f32(end - start)
+	return cluster.left + (cluster.right - cluster.left) * (cluster.rtl ? 1 - t : t)
 }
 
 @(private)
@@ -3774,16 +3777,20 @@ text_caret_x :: proc(run: Text_Run, stops: []int, offset: int) -> f32 {
 text_caret_hit :: proc(run: Text_Run, stops: []int, x: f32, word_hit := false) -> int {
 	nearest: int
 	distance := f32(math.F32_MAX)
-	for cluster in run.clusters {
+	for index in run.visual_order {
+		cluster := run.clusters[index]
 		start := text_boundary_index(stops, cluster.first)
 		end := text_boundary_index(stops, cluster.last)
-		t := clamp((x - cluster.x) / max(cluster.width, 0.001), 0, 1)
+		t: f32
+		if cluster.right > cluster.left {
+			t = clamp((x - cluster.left) / (cluster.right - cluster.left), 0, 1)
+		}
 		advance := f32(end - start) * (cluster.rtl ? 1 - t : t)
-		if word_hit && x >= cluster.x && x < cluster.x + cluster.width {
+		if word_hit && x >= cluster.left && x < cluster.right {
 			return stops[start + min(int(advance), max(end - start - 1, 0))]
 		}
-		index := start + int(math.round(advance))
-		offset := stops[index]
+		stop_index := start + int(math.round(advance))
+		offset := stops[stop_index]
 		d := abs(x - text_cluster_x(cluster, stops, offset))
 		if d < distance {nearest, distance = offset, d}
 		if distance == 0 {break}
@@ -3967,25 +3974,23 @@ text_field_band :: proc(state: ^State, position, width, height: f32, floating: C
 text_selection_draw :: proc(state: ^State, run: Text_Run, stops: []int, lo, hi: int,
 	floating: CLAY.FloatingElementConfig, color: Color, view_width: f32, band_height: f32 = 0) {
 	height := band_height > 0 ? band_height : run.height
+	view_left := -floating.offset.x
+	view_right := view_left + view_width
 	left, right: f32
-	previous: Text_Cluster
-	for cluster in run.clusters {
-		if cluster.last <= lo {continue}
-		if cluster.first >= hi {break}
+	for index in run.visual_order {
+		cluster := run.clusters[index]
+		if cluster.right <= view_left {continue}
+		if cluster.left >= view_right {break}
+		if cluster.last <= lo || cluster.first >= hi || cluster.right <= cluster.left {continue}
 		a := text_cluster_x(cluster, stops, max(lo, cluster.first))
 		b := text_cluster_x(cluster, stops, min(hi, cluster.last))
-		x, y := min(a, b), max(a, b)
-		if y <= -floating.offset.x || x >= view_width - floating.offset.x {continue}
-		gap: f32 = previous.last == cluster.first && previous.rtl == cluster.rtl ? 1.0 : 0.01
-		previous = cluster
-		if right > left && (x > right + gap || y < left - gap) {
+		start, end := max(min(a, b), view_left), min(max(a, b), view_right)
+		if end <= start {continue}
+		if right <= left || start > right {
 			text_field_band(state, left, right - left, height, floating, color)
-			left, right = x, y
-		} else if right <= left {
-			left, right = x, y
-		} else {
-			left, right = min(left, x), max(right, y)
+			left = start
 		}
+		right = end
 	}
 	text_field_band(state, left, right - left, height, floating, color)
 }
@@ -4022,6 +4027,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 		text_preedit_clear(field)
 		field.preedit.allocator, field.preedit_stops.allocator = state.allocator, state.allocator
 		field.run_buffer.glyphs.allocator, field.run_buffer.clusters.allocator = state.allocator, state.allocator
+		field.run_buffer.visual_order.allocator = state.allocator
 		field.observed = false
 		field.valid = false
 		field.shape_valid = false
