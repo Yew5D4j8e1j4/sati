@@ -285,3 +285,63 @@ draw_button_examples :: proc() {
 	}
 	sati.label(hint, {font_size = 14})
 }
+
+OVERLAY_CHOICES := [?]string{"Inter", "Unavailable font", "JetBrains Mono", "Noto Sans"}
+OVERLAY_COMMANDS := [?]string{"Refresh preview", "Unavailable command", "Reset preview"}
+OVERLAY_DISABLED := [?]bool{false, true, false, false}
+
+gallery_overlay_choice: int
+gallery_overlay_result := "Ready"
+gallery_guides: bool
+gallery_dropdown, gallery_menu, gallery_rich_menu: sati.Popup_State
+
+draw_overlay_gallery :: proc() {
+	theme := sati.theme_get()
+	sati.box({width = sati.grow(max = 800), layout_direction = .TopToBottom, child_gap = 18}, "overlay-gallery")
+	sati.label("Floating surfaces", {font = sati.widgets_get().button_font, font_size = 30})
+	{
+		sati.box({width = sati.grow(), padding = 14, child_gap = 10, layout_direction = .TopToBottom,
+			color = theme.color_input, border = sati.Border{width = 1, color = theme.color_line}})
+		sati.label("Dropdown and menu", {font = sati.widgets_get().button_font})
+		{
+			sati.box({child_gap = 10})
+			if sati.dropdown(OVERLAY_CHOICES[:], &gallery_overlay_choice, &gallery_dropdown,
+				{width = 158, disabled_items = OVERLAY_DISABLED[:]}, "gallery.dropdown") {
+				gallery_overlay_result = OVERLAY_CHOICES[gallery_overlay_choice]
+			}
+			if command := sati.menu("Commands", OVERLAY_COMMANDS[:], &gallery_menu,
+				{disabled_items = OVERLAY_DISABLED[:3]}, "gallery.commands"); command >= 0 {
+				gallery_overlay_result = OVERLAY_COMMANDS[command]
+			}
+		}
+		sati.label(gallery_overlay_result, {color = theme.color_text_secondary})
+	}
+	{
+		sati.box({width = sati.grow(), padding = 14, child_gap = 10, child_alignment = {y = .Center},
+			color = theme.color_input, border = sati.Border{width = 1, color = theme.color_line}})
+		sati.button("Preview details", id = "gallery.tooltip")
+		sati.tooltip("Preview uses the selected typeface.", "gallery.tooltip")
+	}
+	{
+		sati.box({width = sati.grow(), child_alignment = {x = .Right}})
+		if sati.button("View options", id = "gallery.rich-menu") {sati.popup_open(&gallery_rich_menu, "gallery.rich-menu")}
+		if sati.popup(&gallery_rich_menu, {width = 224, height = 120}) {
+			values := [3]string{gallery_guides ? "On" : "Off", "100%", "Fit"}
+			for name, index in ([3]string{"Toggle guides", "Reset zoom", "Fit preview"}) {
+				if index == 2 {{sati.box({width = sati.grow(), height = 1, color = theme.color_line})}}
+				item := sati.id_child("gallery.rich-menu", "option", u32(index))
+				if sati.button(sati.Button_Config{variant = .Ghost, width = sati.grow(), height = 28,
+					padding = {left = 8, right = 8}, child_alignment = {x = .Left}}, item) != nil {
+					sati.label(name, {font_size = 12})
+					{sati.box({width = sati.grow(), height = 1})}
+					sati.label(values[index], {font = mono_font, font_size = 11, color = theme.color_text_muted})
+					if sati.activated(item) {
+						if index == 0 {gallery_guides = !gallery_guides}
+						gallery_overlay_result = name
+						sati.popup_close(&gallery_rich_menu)
+					}
+				}
+			}
+		}
+	}
+}

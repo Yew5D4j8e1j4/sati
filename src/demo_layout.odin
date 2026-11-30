@@ -16,7 +16,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 	}, "showcase")
 	{
 		sati.box({child_gap = 8}, "showcase.navigation")
-		for name, page in ([3]string{"Buttons", "Controls", "Navigation"}) {
+		for name, page in ([4]string{"Buttons", "Controls", "Navigation", "Overlays"}) {
 			if sati.button(name, {variant = .Ghost, selected = demo_gallery_page == page},
 				sati.id_child("showcase.navigation", "page", u32(page))) {demo_gallery_page = page}
 		}
@@ -29,6 +29,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 		draw_choice_gallery()
 		draw_range_gallery()
 	case 2: draw_navigation_gallery()
+	case 3: draw_overlay_gallery()
 	}
 }
 

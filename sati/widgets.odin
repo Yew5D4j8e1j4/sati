@@ -30,7 +30,7 @@ Widget_Settings :: struct {
 }
 
 WIDGETS_DEFAULT :: Widget_Settings{
-	spacing = 8, padding = 8, button_padding = 13, control_height = 32, popup_min_width = 160,
+	spacing = 8, padding = 8, button_padding = 13, control_height = 32, popup_min_width = 175,
 	choice_gap = 10, choice_height = 28, checkbox_size = 16, radio_size = 16, radio_dot = 6,
 	switch_width = 30, switch_height = 16, switch_thumb = 8, switch_inset = 3,
 	row_height = 28, tab_width = 104, content_width = 260, corner_radius = 0,
@@ -270,6 +270,44 @@ control_box_open :: proc(box: Box_Config, control: Control_Config, id: ID, ui: ^
 }
 
 @(private)
+Chevron_Direction :: enum {Down, Up, Right}
+
+@(private)
+widget_chevron :: proc(direction: Chevron_Direction, size: f32, color: Color, ui: ^Context) {
+	if size <= 0 {return}
+	vertical := direction == .Right
+	unit := size / 14
+	box({width = size, height = size, layout_direction = vertical ? .TopToBottom : .LeftToRight}, ui = ui)
+	{box({width = vertical ? f32(1) : 3.0 * unit, height = vertical ? 3.0 * unit : f32(1)}, ui = ui)}
+	for step in 0 ..< 7 {
+		offset := f32(5 + min(step, 6 - step))
+		if direction == .Up {offset = 12 - offset}
+		box({width = vertical ? size : unit, height = vertical ? unit : size,
+			layout_direction = vertical ? .LeftToRight : .TopToBottom}, ui = ui)
+		{box({width = vertical ? offset * unit : unit, height = vertical ? unit : offset * unit}, ui = ui)}
+		{box({width = vertical ? 2.0 * unit : unit, height = vertical ? unit : 2.0 * unit, color = color}, ui = ui)}
+	}
+}
+
+@(private)
+widget_check_mark :: proc(size: f32, color: RGBA, ui: ^Context) {
+	unit := size / 16
+	box({width = size * 0.75, height = size * 0.75, layout_direction = .TopToBottom}, ui = ui)
+	{box({width = unit, height = 3.0 * unit}, ui = ui)}
+	runs := [8][4]u8{{9, 2, 0, 0}, {8, 3, 0, 0}, {7, 3, 0, 0}, {1, 2, 3, 3},
+		{1, 2, 2, 3}, {2, 5, 0, 0}, {3, 3, 0, 0}, {4, 1, 0, 0}}
+	for run in runs {
+		box({width = grow(), height = unit}, ui = ui)
+		{box({width = f32(run[0]) * unit, height = unit}, ui = ui)}
+		{box({width = f32(run[1]) * unit, height = unit, color = color}, ui = ui)}
+		if run[3] > 0 {
+			{box({width = f32(run[2]) * unit, height = unit}, ui = ui)}
+			{box({width = f32(run[3]) * unit, height = unit, color = color}, ui = ui)}
+		}
+	}
+}
+
+@(private)
 button_box_config :: proc(box: Box_Config, settings := WIDGETS_DEFAULT) -> Box_Config {
 	style := box
 	if style.width == nil {
@@ -371,17 +409,7 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 			on := clamp(animate(next, motion, id = element, ui = ui), 0, 1)
 			color := theme.color_accent_text
 			color.a *= on
-			if color.a > 0 {
-				box({width = size * 0.75, height = size * 0.75}, ui = ui)
-				unit := size / 16
-				runs := [11][3]u8{{9, 3, 2}, {8, 4, 3}, {7, 5, 3}, {6, 6, 3}, {5, 7, 3}, {4, 8, 3},
-					{3, 9, 3}, {1, 6, 2}, {1, 7, 3}, {2, 8, 2}, {4, 10, 1}}
-				for run in runs {
-					{box({width = f32(run[2]) * unit, height = unit, color = color,
-						floating = {attachTo = .Parent, offset = {f32(run[0]) * unit, f32(run[1]) * unit},
-							pointerCaptureMode = .Passthrough}}, ui = ui)}
-				}
-			}
+			if color.a > 0 {widget_check_mark(size, color, ui)}
 		}
 	}
 	if len(label) > 0 {widget_text(label, config.label_style, ui)}
@@ -1687,6 +1715,8 @@ accordion_section :: proc(scope: ^Accordion_Scope, index: int, title: string) ->
 
 Popup_State :: struct {
 	open: bool,
+	label_width: f32,
+	reveal_pending: bool,
 	highlighted: int,
 	anchor, root: CLAY.ElementId,
 	restore: Element_ID,
@@ -1702,6 +1732,7 @@ Popup_Config :: struct {
 	child_gap: Maybe(u16),
 	child_alignment: Child_Alignment,
 	anchor: ID,
+	gap: Maybe(f32),
 }
 
 popup_open :: proc(popup: ^Popup_State, anchor: ID, ui: ^Context = nil) {
@@ -1716,6 +1747,8 @@ popup_open :: proc(popup: ^Popup_State, anchor: ID, ui: ^Context = nil) {
 	if popup.restore.id == 0 {popup.restore = {element.id}}
 	popup.scope = {}
 	popup.item_first, popup.item_last = 0, 0
+	popup.label_width = 0
+	popup.reveal_pending = true
 	popup.open = true
 }
 
@@ -1738,7 +1771,7 @@ popup :: proc(state: ^Popup_State, config: Popup_Config = {}, ui: ^Context = nil
 }
 
 @(private)
-popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context) -> bool {
+popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, preferred_size: [2]f32 = {}) -> bool {
 	if popup == nil || popup.built || !popup.open {return false}
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
@@ -1757,15 +1790,17 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context) -> 
 	settings, theme := widgets_get(ui), theme_get(ui)
 	screen := viewport_get(ui)
 	old, old_found := bounds_get(popup.root, ui)
-	width := max(anchor.width, settings.popup_min_width)
+	width := max(anchor.width, settings.popup_min_width, preferred_size.x)
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_gap = config.child_gap, child_alignment = config.child_alignment}
 	if style.width == nil {style.width = min(width, screen.x)}
-	if style.height == nil {style.height = fit(max = screen.y)}
+	if style.height == nil {
+		style.height = preferred_size.y > 0 ? Sizing_Axis(preferred_size.y) : fit(max = screen.y)
+	}
 	style.width = overlay_fixed_axis(style.width, screen.x)
 	style.height = overlay_fixed_axis(style.height, screen.y)
-	size := overlay_size(style.sizing, screen, old, old_found, {width, settings.viewport_height})
-	offset := overlay_position(anchor, screen, size)
+	size := overlay_size(style.sizing, screen, old, old_found, {width, preferred_size.y})
+	offset := overlay_position(anchor, screen, size, config.gap.? or_else 4)
 	popup.scope = focus_scope_begin(popup.root, ui)
 	{
 		box({
@@ -1775,11 +1810,12 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context) -> 
 		pointer_target(ui = ui)
 	}
 	style.clip = {horizontal = true, vertical = true}
-	if style.padding == nil {style.padding = int(settings.padding)}
-	if style.child_gap == nil {style.child_gap = settings.spacing}
+	if style.padding == nil {style.padding = 4}
+	if style.child_gap == nil {style.child_gap = 0}
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
-	if style.color == nil {style.color = theme.color_background}
-	if style.border == nil {style.border = Border{width = settings.border_width, color = theme.color_border}}
+	if style.color == nil {style.color = theme.color_menu}
+	if style.border == nil {style.border = Border{width = settings.border_width, color = theme.color_menu_border}}
+	if style.shadow == nil {style.shadow = Shadow{color = RGBA{0, 0, 0, 85}, offset = {0, 5}, blur = 15}}
 	style.layout_direction = .TopToBottom
 	style.floating = {attachTo = .Root, offset = offset, zIndex = 101, clipTo = .None}
 	box_open(style, popup.root, ui)
@@ -1830,15 +1866,27 @@ overlay_size :: proc(sizing: Sizing, screen: [2]f32, old: Bounds, found: bool, f
 			}
 		}
 	}
-	return size
+	return {clamp(size.x, 0, screen.x), clamp(size.y, 0, screen.y)}
 }
 
 @(private)
 overlay_position :: proc(anchor: Bounds, screen, size: [2]f32, gap: f32 = 0) -> [2]f32 {
 	x := clamp(anchor.x, 0, max(screen.x - size.x, 0))
-	y := anchor.y + anchor.height + gap
-	if y + size.y > screen.y {y = anchor.y - size.y - gap}
+	below := anchor.y + anchor.height + gap
+	above := anchor.y - gap
+	y := below
+	if below + size.y > screen.y && above > screen.y - below {y = above - size.y}
 	return {x, clamp(y, 0, max(screen.y - size.y, 0))}
+}
+
+@(private)
+overlay_text_size :: proc(state: ^State, value: string, size: u16) -> CLAY.Dimensions {
+	if len(value) > int(max(i32)) {
+		layout_submit_failed(state, "overlay label exceeds the text length limit")
+		return {}
+	}
+	config := clay_text_config({font_size = size})
+	return measure_text({length = i32(len(value)), chars = raw_data(value)}, &config, state)
 }
 
 Tooltip_Config :: struct {
@@ -1858,7 +1906,7 @@ tooltip :: proc(message: string, anchor: ID, config: Tooltip_Config = {}, ui: ^C
 	if !focused && !hovered {return}
 	root := id_child(target, "tooltip", ui = ui)
 	if hovered {
-		motion := focused ? INSTANT : Motion{delay = config.delay.? or_else 0.4}
+		motion := focused ? INSTANT : Motion{delay = config.delay.? or_else 0.45}
 		ready := animate(f32(1), motion, from = 0, id = root, ui = ui)
 		if !focused && ready < 1 {return}
 	}
@@ -1870,15 +1918,38 @@ tooltip :: proc(message: string, anchor: ID, config: Tooltip_Config = {}, ui: ^C
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_alignment = config.child_alignment}
 	if style.width == nil {style.width = fit(max = screen.x)}
-	size := overlay_size(style.sizing, screen, old, old_found,
-		{0, f32(settings.font_size) + f32(settings.padding) * 2})
-	offset := overlay_position(bounds, screen, size, f32(settings.spacing))
-	if style.padding == nil {style.padding = int(settings.padding)}
-	if style.color == nil {style.color = theme.color_surface}
+	if style.padding == nil {style.padding = Padding{left = 9, right = 9, top = 7, bottom = 7}}
+	padding := resolve_edges(style.padding)
+	fallback: [2]f32
+	if !old_found {
+		text_size := overlay_text_size(state, message, 11)
+		if state.layout.layout_failed {return}
+		horizontal := f32(padding.left) + f32(padding.right)
+		vertical := f32(padding.top) + f32(padding.bottom)
+		width := min(widget_axis_length(style.width, screen.x), screen.x)
+		lines := max(math.ceil(text_size.width / max(width - horizontal, 1)), 1)
+		fallback = {text_size.width + horizontal, text_size.height * lines + vertical}
+	}
+	size := overlay_size(style.sizing, screen, old, old_found, fallback)
+	offset := overlay_position(bounds, screen, size, 6)
+	foreground := theme.color_text_secondary
+	if config.paint == (Box_Paint{}) {
+		opacity := animate(f32(1), settings.motion == INSTANT ? INSTANT : tween(0.100), id = root, from = 0, ui = ui)
+		fill, border := theme.color_recessed, theme.color_scroll_thumb
+		fill.a *= opacity
+		border.a *= opacity
+		foreground.a *= opacity
+		style.color = fill
+		style.border = Border{width = settings.border_width, color = border}
+		style.shadow = Shadow{color = RGBA{0, 0, 0, 51 * opacity}, offset = {0, 3}, blur = 8}
+	} else {
+		if style.color == nil {style.color = theme.color_recessed}
+		if style.border == nil {style.border = Border{width = settings.border_width, color = theme.color_scroll_thumb}}
+	}
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
-	style.floating = {attachTo = .Root, offset = offset, zIndex = 200, pointerCaptureMode = .Passthrough}
+	style.floating = {attachTo = .Root, offset = offset, zIndex = 200, clipTo = .None, pointerCaptureMode = .Passthrough}
 	box(style, root, ui)
-	widget_text(message, {wrap_mode = .Words}, ui)
+	text(message, {font_size = 11, color = foreground, wrap_mode = .Words}, ui)
 }
 
 Dropdown_Config :: struct {
@@ -1897,10 +1968,18 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	next := before
 	style := config.button
 	style.disabled = style.disabled || before < 0
+	if style.padding == nil {style.padding = Padding{left = 10, right = 10, top = 1, bottom = 1}}
+	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
+	if popup.open && !style.disabled && style.border == nil {
+		style.border = Border{width = state.widgets.border_width, color = theme_get(ui).color_menu_border}
+	}
 	trigger, color := open_button(style, id, ui, animate_label = true)
 	button_icon(style, color, ui)
-	button_text(before >= 0 ? labels[before] : "No options", color, {}, ui)
-	button_text("˅", color, {}, ui)
+	{
+		box({width = grow(), child_alignment = {y = .Center}}, ui = ui)
+		button_text(before >= 0 ? labels[before] : "No options", color, {}, ui)
+	}
+	widget_chevron(popup.open ? .Up : .Down, state.widgets.icon_size, color, ui)
 	clicked := !style.disabled && activated(trigger, ui)
 	box_close(ui)
 	if state.layout.layout_failed {return false}
@@ -1915,30 +1994,7 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 			popup.highlighted = before
 		}
 	}
-	panel := config.popup
-	if panel.height == nil {
-		panel.height = min(f32(len(labels)) * widgets_get(ui).row_height + f32(widgets_get(ui).padding) * 2,
-			widgets_get(ui).viewport_height)
-	}
-	if popup_begin(popup, panel, ui) {
-		defer popup_end(popup, panel, ui, true)
-		list_id := id_child(popup.root, "choices", ui = ui)
-		result := vlist(labels, &popup.highlighted, {
-			width = grow(), height = grow(), disabled_items = config.disabled_items,
-		}, list_id, ui)
-		pending := result.activated ? popup.highlighted : -1
-		if state.interaction.pointer_gesture.clicked_count > 0 {
-			for index in min(popup.item_first, len(labels)) ..< min(popup.item_last, len(labels)) {
-				if !item_disabled(config.disabled_items, index) &&
-				   pointer_clicked(id_child(list_id, "row", u32(index), ui), ui = ui) {pending = index}
-			}
-		}
-		popup.item_first, popup.item_last = result.first, result.last
-		if !state.layout.layout_failed && pending >= 0 && pending < len(labels) && !item_disabled(config.disabled_items, pending) {
-			next = pending
-			popup_close(popup, ui)
-		}
-	}
+	if picked := popup_menu_items(state, popup, labels, config, before); picked >= 0 {next = picked}
 	if state.layout.layout_failed {return false}
 	if selected^ != next {selected^ = next}
 	return next != before
@@ -1962,59 +2018,97 @@ menu :: proc(title: string, labels: []string, popup: ^Popup_State,
 		return -1
 	}
 	if clicked {
-		if popup.open {popup_close(popup, ui)} else {popup_open(popup, trigger, ui)}
+		if popup.open {popup_close(popup, ui)} else {
+			popup_open(popup, trigger, ui)
+			popup.highlighted = -1
+		}
 	}
+	return popup_menu_items(state, popup, labels, config)
+}
+
+@(private)
+popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, config: Dropdown_Config,
+	selected := -1) -> int {
+	if !popup.open {return -1}
+	ui := state.owner
+	settings, theme := &state.widgets, theme_get(ui)
 	panel := config.popup
-	settings := widgets_get(ui)
-	if panel.height == nil {
-		panel.height = min(max(f32(len(labels)), 1) * settings.row_height + f32(settings.padding) * 2, settings.viewport_height)
+	padding := resolve_edges(panel.padding)
+	if panel.padding == nil {padding = {4, 4, 4, 4}}
+	row_padding := f32(padding.left) + f32(padding.right)
+	icon_width := selected >= 0 ? settings.icon_size + 9 : 0
+	if popup.item_last == 0 {
+		for label in labels {
+			popup.label_width = max(popup.label_width, overlay_text_size(state, label, 12).width)
+			if state.layout.layout_failed {return -1}
+		}
 	}
-	if !popup_begin(popup, panel, ui) {return -1}
+	height := min(f32(max(len(labels), 1)) * settings.row_height + f32(padding.top) + f32(padding.bottom), settings.viewport_height)
+	width := popup.label_width + row_padding + 16 + icon_width
+	if height < f32(len(labels)) * settings.row_height {width += settings.scrollbar_width + f32(settings.scrollbar_gap)}
+	if !popup_begin(popup, panel, ui, {width, height}) {return -1}
 	defer popup_end(popup, panel, ui, true)
-	root := id_child(popup.root, "commands", ui = ui)
+	root := id_child(popup.root, "items", ui = ui)
 	box_open({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0}, root, ui)
 	focusable(ui = ui, gamepad_arrows = true)
 	count := len(labels)
+	row_height := settings.row_height
+	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(count) * row_height) {
+		box_close(ui)
+		layout_submit_failed(state, "invalid menu row height or extent")
+		return -1
+	}
 	highlighted := item_find(config.disabled_items, popup.highlighted, count, 1)
 	if key_pressed(.Down, root, ui) {highlighted = item_find(config.disabled_items, highlighted + 1, count, 1, wrap = true)}
 	if key_pressed(.Up, root, ui) {highlighted = item_find(config.disabled_items, highlighted - 1, count, -1, wrap = true)}
 	if key_pressed(.Home, root, ui) {highlighted = item_find(config.disabled_items, 0, count, 1)}
 	if key_pressed(.End, root, ui) {highlighted = item_find(config.disabled_items, count - 1, count, -1)}
-	reveal := highlighted != popup.highlighted
+	popup.reveal_pending = popup.reveal_pending || highlighted != popup.highlighted
 	popup.highlighted = highlighted
-	result := -1
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport := id_child(scroll_id, "viewport", ui = ui)
 	info := scroll_get(viewport, ui)
-	view_height := info.found ? info.viewport.y : widget_axis_length(panel.height, settings.viewport_height)
-	if !(settings.row_height > 0) || math.is_inf(settings.row_height) || math.is_inf(f32(count) * settings.row_height) {
-		box_close(ui)
-		layout_submit_failed(state, "invalid menu row height or extent")
-		return -1
-	}
-	first, last := widget_rows_range(info, viewport, view_height, settings.row_height, count, reveal ? highlighted : -1, ui)
-	rows := widget_rows_open(get_state(ui).owner, scroll_id, first, last, count, settings.row_height)
+	view_height := widget_rows_height(info, {height = panel.height, padding = padding}, height)
+	first, last := widget_rows_range(info, viewport, view_height, row_height, count, popup.reveal_pending ? highlighted : -1, ui)
+	if info.found {popup.reveal_pending = false}
+	rows := widget_rows_open(ui, scroll_id, first, last, count, row_height)
 	defer widget_rows_close(&rows)
+	result := -1
 	if highlighted >= 0 && activated(root, ui) {result = highlighted}
 	if state.interaction.focus.activation_count > 0 {
 		for index in min(popup.item_first, count) ..< min(popup.item_last, count) {
 			if !item_disabled(config.disabled_items, index) &&
-			   activated(id_child(root, "command", u32(index), ui), ui) {result = index}
+			   activated(id_child(root, "item", u32(index), ui), ui) {result = index}
 		}
 	}
 	popup.item_first, popup.item_last = first, last
 	for index in first ..< last {
 		if !widget_rows_advance(&rows, index) {return -1}
 		disabled := item_disabled(config.disabled_items, index)
-		row_id := id_child(root, "command", u32(index), ui)
-		theme := theme_get(ui)
-		row := button_box_config({width = grow(), height = settings.row_height,
-			child_alignment = {x = .Left}, color = theme.color_surface}, settings^)
-		if index == popup.highlighted {row.border = Border{width = settings.focus_width, color = theme.color_focus_border}}
-		control_box_open(row, {pointer_only = true, disabled = disabled}, row_id, ui,
-			{color_hovered = theme.color_hovered, color_pressed = theme.color_pressed})
+		row_id := id_child(root, "item", u32(index), ui)
+		row := Box_Config{width = grow(), height = row_height, child_gap = 9,
+			padding = Padding{left = 8, right = 8}, child_alignment = {y = .Center}}
+		foreground := theme.color_text
+		if disabled {
+			foreground = theme.color_text_disabled
+		} else if index == selected {
+			row.color, foreground = theme.color_selected, theme.color_accent_text
+		} else if pointer_held(row_id, ui) {
+			row.color = theme.color_pressed
+		} else if pointer_hovered(row_id, ui) {
+			row.color, foreground = theme.color_hovered, theme.color_text_bright
+		}
+		if index == highlighted && keyboard_focused(root, ui) {
+			row.border = Border{width = settings.focus_width, color = theme.color_focus_border}
+		}
+		box_open(row, row_id, ui)
 		defer box_close(ui)
-		widget_text(labels[index], ui = ui)
+		control_register(state, row_id, {pointer_only = true, disabled = disabled})
+		if selected >= 0 {
+			box({width = settings.icon_size, height = settings.icon_size, child_alignment = {x = .Center, y = .Center}}, ui = ui)
+			if index == selected {widget_check_mark(settings.icon_size, theme.color_accent, ui)}
+		}
+		text(labels[index], {color = foreground, font_size = 12, wrap_mode = .None}, ui)
 	}
 	if state.layout.layout_failed {return -1}
 	if result >= 0 {popup_close(popup, ui)}
