@@ -3,6 +3,7 @@ package main
 import sati "../sati"
 
 demo_show_examples: bool
+demo_gallery_page: int
 
 render_frame :: proc(/*I swear if u add a parameter to this again imma crash out*/) {
 	if demo_show_examples {
@@ -13,8 +14,22 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 		width = sati.grow(), height = sati.grow(), padding = 24, child_gap = 20,
 		layout_direction = .TopToBottom, color = sati.theme_get().color_background,
 	}, "showcase")
-	if sati.button("Other demos", {variant = .Ghost}, "showcase.examples") {demo_show_examples = true}
-	draw_button_demo()
+	{
+		sati.box({child_gap = 8}, "showcase.navigation")
+		for name, page in ([3]string{"Buttons", "Controls", "Navigation"}) {
+			if sati.button(name, {variant = .Ghost, selected = demo_gallery_page == page},
+				sati.id_child("showcase.navigation", "page", u32(page))) {demo_gallery_page = page}
+		}
+		if sati.button("Other demos", {variant = .Ghost}, "showcase.examples") {demo_show_examples = true}
+	}
+	switch demo_gallery_page {
+	case 0: draw_button_demo()
+	case 1:
+		sati.box({width = sati.grow(max = 800), layout_direction = .TopToBottom, child_gap = 18}, "controls-gallery")
+		draw_choice_gallery()
+		draw_range_gallery()
+	case 2: draw_navigation_gallery()
+	}
 }
 
 draw_demo_examples :: proc() {

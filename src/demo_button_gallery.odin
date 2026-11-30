@@ -55,8 +55,6 @@ draw_button_demo :: proc() {
 			}
 		}
 	}
-	draw_choice_gallery()
-	draw_range_gallery()
 }
 
 gallery_checked: bool
@@ -111,6 +109,35 @@ draw_range_gallery :: proc() {
 			sati.label(caption, {color = theme.color_text_secondary})
 		}
 	}
+}
+
+gallery_document: int
+gallery_section: int
+gallery_segment: int
+GALLERY_DOCUMENTS := [5]string{"app.odin", "layout.odin", "theme.odin", "widgets.odin", "image.odin"}
+GALLERY_SECTIONS := [3]string{"General", "Appearance", "Advanced"}
+GALLERY_SEGMENTS := [3]string{"List", "Grid", "Details"}
+
+draw_navigation_gallery :: proc() {
+	theme := sati.theme_get()
+	sati.box({width = sati.grow(max = 800), layout_direction = .TopToBottom, child_gap = 18}, "navigation-gallery")
+	sati.label("Navigation & tabs", {font = sati.widgets_get().button_font, font_size = 30})
+	sati.label("Document tabs", {font = sati.widgets_get().button_font})
+	disabled := [5]bool{false, false, true, false, false}
+	sati.tabs(GALLERY_DOCUMENTS[:], &gallery_document, {
+		kind = .Document, width = 370, item_width = 100, disabled_items = disabled[:],
+	}, "gallery.documents")
+	{sati.box({width = sati.grow(), height = 58, padding = 12, color = theme.color_input,
+		border = sati.Border{width = 1, color = theme.color_line}, child_alignment = {y = .Center}})
+	sati.label(GALLERY_DOCUMENTS[gallery_document], {font = mono_font, color = theme.color_text_secondary})}
+
+	sati.label("Section tabs", {font = sati.widgets_get().button_font})
+	sati.tabs(GALLERY_SECTIONS[:], &gallery_section, {width = 312}, "gallery.sections")
+	sati.label(GALLERY_SECTIONS[gallery_section], {color = theme.color_text_secondary})
+
+	sati.label("Segmented control", {font = sati.widgets_get().button_font})
+	sati.tabs(GALLERY_SEGMENTS[:], &gallery_segment, {kind = .Segmented, width = 226, item_width = 72}, "gallery.segments")
+	sati.label(GALLERY_SEGMENTS[gallery_segment], {color = theme.color_text_secondary})
 }
 
 Button_Action :: struct {

@@ -22,7 +22,8 @@ Widget_Settings :: struct {
 	slider_page_steps: u16,
 	scrollbar_step: f32,
 	splitter_width, splitter_step, splitter_page_step: f32,
-	tab_indicator_height, tab_page_button_size: f32,
+	tab_indicator_height, tab_page_button_size, document_tab_height, segment_height: f32,
+	segment_padding, segment_gap: u16,
 	font_size, button_font_size: u16,
 	button_font: Font,
 	motion: Motion,
@@ -39,7 +40,8 @@ WIDGETS_DEFAULT :: Widget_Settings{
 	viewport_height = 240, font_size = 13, button_font_size = 12, motion = SNAPPY,
 	slider_padding = 4, slider_track_width = 4, slider_step_fraction = 0.01, slider_page_steps = 10,
 	scrollbar_step = 32, splitter_width = 8, splitter_step = 0.01, splitter_page_step = 0.1,
-	tab_indicator_height = 2, tab_page_button_size = 28,
+	tab_indicator_height = 2, tab_page_button_size = 28, document_tab_height = 34, segment_height = 26,
+	segment_padding = 3, segment_gap = 2,
 }
 
 // Mutable defaults for this context. The pointer is valid until deinit.
@@ -378,11 +380,11 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 			if color.a > 0 {
 				box({width = size * 0.75, height = size * 0.75}, ui = ui)
 				unit := size / 16
-				for row in 0 ..< 6 {
-					left := row < 3 ? 8 - row : row - 3
-					right := 11 - row
-					{box({width = f32(right - left) * unit, height = unit, color = color,
-						floating = {attachTo = .Parent, offset = {f32(left) * unit, f32(row + 3) * unit},
+				runs := [11][3]u8{{9, 3, 2}, {8, 4, 3}, {7, 5, 3}, {6, 6, 3}, {5, 7, 3}, {4, 8, 3},
+					{3, 9, 3}, {1, 6, 2}, {1, 7, 3}, {2, 8, 2}, {4, 10, 1}}
+				for run in runs {
+					{box({width = f32(run[2]) * unit, height = unit, color = color,
+						floating = {attachTo = .Parent, offset = {f32(run[0]) * unit, f32(run[1]) * unit},
 							pointerCaptureMode = .Passthrough}}, ui = ui)}
 				}
 			}
@@ -394,7 +396,10 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 	return changed
 }
 
+Tabs_Kind :: enum { Section, Document, Segmented }
+
 Tabs_Config :: struct {
+	kind: Tabs_Kind,
 	using sizing: Sizing,
 	using paint: Box_Paint,
 	padding: Edge_Value(Padding),
@@ -413,6 +418,7 @@ Tabs_Config :: struct {
 tabs :: proc{tabs_labels, tabs_inline}
 
 Tabs_Scope :: struct {
+	kind: Tabs_Kind,
 	ui: ^Context,
 	root, back, forward: CLAY.ElementId,
 	disabled: bool,
@@ -449,18 +455,32 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 	}
 	settings, theme := widgets_get(ui), theme_get(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
-	style := Box_Config{
-		width = scope.width, height = scope.height,
-		color = index == scope.selected ? Color(theme.color_surface) : Color(Solid_Color{}),
+	selected := index == scope.selected
+	style := Box_Config{width = scope.width, height = scope.height, color = Solid_Color{}}
+	hover, press := theme.color_surface, theme.color_pressed
+	switch scope.kind {
+	case .Section:
+	case .Document:
+		style.padding = Padding{left = 11, right = 11}
+		if selected {
+			style.color, hover, press = theme.color_background, theme.color_background, theme.color_background
+			marker := scope.color_selected != nil ? scope.color_selected : Color(theme.color_accent)
+			style.border = Border{width = Border_Width{top = settings.tab_indicator_height}, color = marker}
+		} else {
+			style.border = Border{width = Border_Width{right = settings.border_width}, color = theme.color_line}
+		}
+	case .Segmented:
+		if selected {style.color, hover, press = theme.color_hovered, theme.color_hovered, theme.color_hovered}
 	}
-	if index == scope.selected && !disabled && keyboard_focused(scope.root, ui) {
-		style.border = Border{width = settings.focus_width, color = theme.color_focus_border}
+	if selected && !disabled && keyboard_focused(scope.root, ui) {
+		style.border = widget_border_add(style.border,
+			{inset = settings.border_width, width = settings.focus_width, color = theme.color_focus_border})
 	}
 	control_box_open(button_box_config(style, settings^), {pointer_only = true, disabled = disabled},
 		id_child(scope.root, "tab", u32(index), ui), ui, {
-			color_hovered = theme.color_hovered, color_pressed = theme.color_pressed,
-			motion = scope.motion.? or_else settings.motion,
-		})
+			color_hovered = hover, color_pressed = press,
+			motion = scope.motion.? or_else (settings.motion == INSTANT ? INSTANT : tween(0.110)),
+		}, focus_ring = false)
 	return true
 }
 
@@ -476,9 +496,18 @@ tabs_labels :: proc(labels: []string, selected: ^int, config: Tabs_Config = {},
 	scope: Tabs_Scope
 	changed, _ := tabs_open(&scope, len(labels), selected, config, id, ui)
 	defer tabs_close(&scope)
+	theme := theme_get(ui)
 	for title, index in labels {
 		if tab_item(&scope, index) {
-			if len(title) > 0 {widget_text(title, label_style, ui)}
+			if len(title) == 0 {continue}
+			style := label_style
+			if style.color == nil {
+				style.color = theme.color_text_muted
+				if index == scope.selected || pointer_hovered(ui = ui) {style.color = theme.color_text}
+				if scope.disabled || item_disabled(scope.disabled_items, index) {style.color = theme.color_text_disabled}
+			}
+			if style.font_size == 0 {style.font_size = 12}
+			widget_text(title, style, ui)
 		}
 	}
 	return changed
@@ -496,10 +525,22 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	}
 	settings := widgets_get(ui)
 	width := config.item_width.? or_else settings.tab_width
-	height := config.item_height.? or_else settings.control_height
-	indicator_height := settings.tab_indicator_height
+	height := settings.control_height
+	inset, item_gap: u16
+	indicator_height := f32(0)
+	switch config.kind {
+	case .Section:
+		indicator_height = settings.tab_indicator_height
+		height = max(height - indicator_height, 0)
+	case .Document: height = settings.document_tab_height
+	case .Segmented:
+		height = settings.segment_height
+		inset, item_gap = settings.segment_padding, settings.segment_gap
+	}
+	height = config.item_height.? or_else height
 	page_size := settings.tab_page_button_size
-	content_width := f32(count) * width
+	stride := width + f32(item_gap)
+	content_width := f32(count) * width + f32(max(count - 1, 0)) * f32(item_gap) + f32(inset) * 2
 	if !(width >= 0 && height >= 0 && indicator_height >= 0 && page_size >= 0) ||
 	   math.is_inf(width) || math.is_inf(height) || math.is_inf(content_width) ||
 	   math.is_inf(indicator_height) || math.is_inf(page_size) {
@@ -548,7 +589,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	overflow := info.found && info.viewport.x > 0 && limit > 0
 	back := id_child(root, "page-back", ui = ui)
 	forward := id_child(root, "page-forward", ui = ui)
-	indicator_x := selected^ >= 0 ? f32(selected^) * width : 0
+	indicator_x := selected^ >= 0 ? f32(selected^) * stride + f32(inset) : 0
 	if overflow && selected^ >= 0 && (navigated || selected^ != before) {
 		item_end := min(indicator_x + width, content_width)
 		if indicator_x < info.offset.x || width >= info.viewport.x {info.offset.x = indicator_x}
@@ -566,12 +607,21 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	}
 	info.offset.x = clamp(info.offset.x, 0, limit)
 	if info.found {scroll_set(info.offset, strip, ui)}
-	strip_height := height
-	if selected^ >= 0 && indicator_height > 0 {strip_height += f32(gap) + indicator_height}
-	box_open({width = grow(), height = strip_height, layout_direction = .TopToBottom, child_gap = gap,
-		clip = {horizontal = true, childOffset = scroll_offset(strip, ui)}}, strip, ui)
-	box_open({width = content_width, height = height, layout_direction = .LeftToRight}, ui = ui)
-	scope^ = {ui = state.owner, root = root, back = back, forward = forward, disabled = config.disabled,
+	items_height := height + f32(inset) * 2
+	strip_height := items_height
+	if selected^ >= 0 {strip_height += indicator_height}
+	strip_style := Box_Config{width = grow(), height = strip_height, layout_direction = .TopToBottom,
+		clip = {horizontal = true, childOffset = scroll_offset(strip, ui)}}
+	theme := theme_get(ui)
+	if config.kind == .Document {strip_style.color = theme.color_recessed}
+	if config.kind == .Segmented {
+		strip_style.color = theme.color_input
+		strip_style.border = Border{width = settings.border_width, color = theme.color_line}
+	}
+	box_open(strip_style, strip, ui)
+	box_open({width = content_width, height = items_height, layout_direction = .LeftToRight, child_gap = item_gap,
+		padding = int(inset)}, ui = ui)
+	scope^ = {kind = config.kind, ui = state.owner, root = root, back = back, forward = forward, disabled = config.disabled,
 		disabled_items = config.disabled_items, motion = config.motion, color_selected = config.color_selected,
 		count = count, selected = selected^, width = width, height = height, offset = info.offset.x,
 		limit = limit, content_width = content_width, indicator_x = indicator_x, indicator_height = indicator_height,
@@ -588,12 +638,11 @@ tabs_close :: proc(scope: ^Tabs_Scope) {
 	if scope.selected >= 0 && scope.indicator_height > 0 {
 		settings, theme := widgets_get(ui), theme_get(ui)
 		box({width = scope.content_width, height = scope.indicator_height, layout_direction = .LeftToRight}, ui = ui)
-		x := animate(scope.indicator_x, scope.motion.? or_else settings.motion, id = scope.root, ui = ui)
+		x := animate(scope.indicator_x, scope.motion.? or_else (settings.motion == INSTANT ? INSTANT : tween(0.140)), id = scope.root, ui = ui)
 		{box({width = clamp(x, 0, max(scope.content_width - scope.width, 0)), height = scope.indicator_height}, ui = ui)}
 		color := scope.color_selected != nil ? scope.color_selected : Color(theme.color_accent)
 		if scope.disabled {color = theme.color_border}
-		{box({width = scope.width, height = scope.indicator_height, color = color,
-			corner_radius = scope.indicator_height / 2}, ui = ui)}
+		{box({width = scope.width, height = scope.indicator_height, color = color}, ui = ui)}
 	}
 	box_close(ui) // strip
 	if scope.overflow && scope.page_size > 0 {
