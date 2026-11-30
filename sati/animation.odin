@@ -3,7 +3,8 @@ package sati
 import "base:runtime"
 import "core:math"
 
-ANIM_EPSILON :: 0.005
+ANIM_SETTLE_ABSOLUTE :: 1e-5
+ANIM_SETTLE_RELATIVE :: 1e-3
 
 Ease :: enum u8 {
 	None, // No easing curve: use a spring.
@@ -62,9 +63,10 @@ Anim_Key :: struct {
 @(private)
 Anim_Slot_Of :: struct($N: int) {
 	touched:  u64, // frame index of last use; 0 = never used
-	value:    [N]f32,
-	velocity: [N]f32,
-	from:     [N]f32, // tween start
+	value:    [N]f64,
+	velocity: [N]f64,
+	tolerance: [N]f64,
+	from:     [N]f64, // tween start
 	goal:     [N]f32,
 	motion:   Motion,
 	elapsed:  f64, // seconds since retarget, including delay
@@ -100,7 +102,12 @@ Anim_Table :: struct {
 @(private)
 anim_begin_frame :: proc(table: ^Anim_Table, dt: f64) {
 	table.frame += 1
-	table.dt = dt
+	if dt >= 0 && dt <= math.F64_MAX {
+		table.dt = dt
+	} else {
+		table.dt = 0
+		log_error("Sati: invalid animation frame time", "expected finite nonnegative elapsed seconds", "")
+	}
 	table.active = false
 	table.overflowed = false
 	anim_prune(&table.compact, table.frame)
@@ -142,7 +149,37 @@ anim_slot_begin :: proc(table: ^Anim_Table, slots: ^map[Anim_Key]$T,
 @(private)
 anim_slot_sample :: proc(table: ^Anim_Table, slot: ^Anim_Slot_Of($N)) -> [N]f32 {
 	table.active = table.active || slot.running
-	return slot.value
+	return anim_f32(slot.value)
+}
+
+@(private)
+anim_f32 :: proc(values: [$N]f64) -> [N]f32 {
+	result: [N]f32
+	for value, i in values {result[i] = f32(value)}
+	return result
+}
+
+@(private)
+anim_f64 :: proc(values: [$N]f32) -> [N]f64 {
+	result: [N]f64
+	for value, i in values {result[i] = f64(value)}
+	return result
+}
+
+@(private)
+anim_values_valid :: proc(values: []f32) -> bool {
+	for value in values {
+		if !(abs(value) <= math.F32_MAX) {return false}
+	}
+	return true
+}
+
+@(private)
+anim_motion_valid :: proc(motion: Motion) -> bool {
+	return motion.duration >= 0 && motion.duration <= math.F32_MAX &&
+		motion.delay >= 0 && motion.delay <= math.F32_MAX &&
+		abs(motion.bounce) <= math.F32_MAX && motion.ease <= .Out_Back &&
+		(motion.ease != .None || motion.duration == 0 || abs(motion.bounce) < 1)
 }
 
 @(private)
@@ -179,37 +216,41 @@ ease_apply :: proc(ease: Ease, t: f32) -> f32 {
 }
 
 @(private)
-spring_advance :: proc(d, v: ^f32, omega, zeta, dt: f64) {
-	d0, v0 := f64(d^), f64(v^)
+spring_coefficients :: proc(omega, zeta, dt: f64) -> (dd, dv, vd, vv: f64) {
 	alpha := zeta * omega
-	if abs(zeta - 1) < 1e-3 {
+	if zeta == 1 {
 		decay := math.exp(-omega * dt)
-		k := v0 + omega * d0
-		d^ = f32(decay * (d0 + k * dt))
-		v^ = f32(decay * (v0 - omega * k * dt))
-	} else if zeta < 1 {
-		damped := omega * math.sqrt(1 - zeta * zeta)
-		decay := math.exp(-alpha * dt)
-		c, s := math.cos(damped * dt), math.sin(damped * dt)
-		d^ = f32(decay * (d0 * c + (v0 + alpha * d0) / damped * s))
-		v^ = f32(decay * (v0 * c - (alpha * v0 + omega * omega * d0) / damped * s))
-	} else {
-		rate := omega * math.sqrt(zeta * zeta - 1)
-		fast := -alpha - rate
-		slow := omega * omega / fast
-		a := (v0 - fast * d0) / (slow - fast)
-		b := d0 - a
-		// Both exponents decay, avoiding exp(-alpha*dt) * cosh(rate*dt) = 0 * inf.
-		p := a * math.exp(slow * dt)
-		q := b * math.exp(fast * dt)
-		d^ = f32(p + q)
-		v^ = f32(slow * p + fast * q)
+		if decay == 0 {return}
+		s := decay * dt
+		return decay + omega * s, s, -omega * omega * s, decay - omega * s
 	}
+	if zeta < 1 {
+		decay := math.exp(-alpha * dt)
+		if decay == 0 {return}
+		damped := omega * math.sqrt((1 - zeta) * (1 + zeta))
+		phase := damped * dt
+		c := decay * math.cos(phase)
+		s := decay * math.sin(phase) / damped
+		return c + alpha * s, s, -omega * omega * s, c - alpha * s
+	}
+
+	rate := omega * math.sqrt((zeta - 1) * (zeta + 1))
+	fast := -alpha - rate
+	slow := omega * omega / fast
+	slow_decay := math.exp(slow * dt)
+	fast_decay := math.exp(fast * dt)
+	gap := 2 * rate
+	x := gap * dt
+	s := (slow_decay - fast_decay) / gap
+	if x < 1e-4 {
+		s = slow_decay * dt * (1 - x * (0.5 - x / 6))
+	}
+	return fast_decay - fast * s, s, -omega * omega * s, fast_decay + slow * s
 }
 
 @(private)
 anim_finish :: proc(slot: ^Anim_Slot_Of($N)) {
-	slot.value = slot.goal
+	slot.value = anim_f64(slot.goal)
 	slot.velocity = {}
 	slot.running = false
 }
@@ -222,9 +263,17 @@ anim_retarget :: proc(slot: ^Anim_Slot_Of($N), goal: [N]f32, motion: Motion) {
 	slot.elapsed = 0
 	slot.running = true
 	if motion.ease != .None {slot.velocity = {}}
-	if (slot.value == goal && slot.velocity == [N]f32{}) ||
-	   (motion.duration <= 0 && motion.delay <= 0) {
+	if (slot.value == anim_f64(goal) && slot.velocity == [N]f64{}) ||
+	   (motion.duration == 0 && motion.delay == 0) {
 		anim_finish(slot)
+		return
+	}
+	if motion.ease == .None && motion.duration > 0 {
+		omega := 6 / f64(motion.duration)
+		for value, i in slot.value {
+			scale := max(abs(value - f64(goal[i])), abs(slot.velocity[i]) / omega)
+			slot.tolerance[i] = max(ANIM_SETTLE_ABSOLUTE, ANIM_SETTLE_RELATIVE * scale)
+		}
 	}
 }
 
@@ -232,46 +281,63 @@ anim_retarget :: proc(slot: ^Anim_Slot_Of($N), goal: [N]f32, motion: Motion) {
 anim_step :: proc(slot: ^Anim_Slot_Of($N), dt: f64, count: int) {
 	if !slot.running || dt <= 0 {return}
 	motion := slot.motion
-	delay := f64(max(motion.delay, 0))
-	before := max(slot.elapsed - delay, 0)
-	slot.elapsed += dt
+	delay := f64(motion.delay)
+	moving_dt := dt - max(delay - slot.elapsed, 0)
+	slot.elapsed = min(slot.elapsed + dt, math.F64_MAX)
 	if slot.elapsed < delay {return}
-	if motion.duration <= 0 {
+	if motion.duration == 0 {
 		anim_finish(slot)
 		return
 	}
-	elapsed := slot.elapsed - delay
-	moving_dt := elapsed - before
 	if moving_dt <= 0 {return}
+	elapsed := slot.elapsed - delay
 	if motion.ease != .None {
 		if elapsed >= f64(motion.duration) {
 			anim_finish(slot)
 			return
 		}
-		eased := ease_apply(motion.ease, f32(elapsed / f64(motion.duration)))
+		eased := f64(ease_apply(motion.ease, f32(elapsed / f64(motion.duration))))
 		for i in 0 ..< count {
 			previous := slot.value[i]
-			slot.value[i] = slot.from[i] + (slot.goal[i] - slot.from[i]) * eased
+			next := slot.from[i] + (f64(slot.goal[i]) - slot.from[i]) * eased
 			// Keep a velocity estimate so a later switch to a spring carries momentum.
-			slot.velocity[i] = f32(f64(slot.value[i] - previous) / moving_dt)
+			velocity := (next - previous) / moving_dt
+			if !(abs(next) <= math.F32_MAX && abs(velocity) <= math.F64_MAX) {
+				log_error("Sati: unrepresentable tween step", "settling the track at its finite target", "")
+				anim_finish(slot)
+				return
+			}
+			slot.value[i] = next
+			slot.velocity[i] = velocity
 		}
 	} else {
-		bounce := clamp(f64(motion.bounce), -0.9, 0.95)
+		bounce := f64(motion.bounce)
 		zeta := bounce >= 0 ? 1 - bounce : 1 / (1 + bounce)
 		omega := 6 / f64(motion.duration)
+		dd, dv, vd, vv := spring_coefficients(omega, zeta, moving_dt)
 		moving := false
 		for i in 0 ..< count {
-			d := slot.value[i] - slot.goal[i]
-			spring_advance(&d, &slot.velocity[i], omega, zeta, moving_dt)
-			if abs(d) < ANIM_EPSILON && abs(slot.velocity[i]) < ANIM_EPSILON {
-				slot.value[i] = slot.goal[i]
+			goal := f64(slot.goal[i])
+			d, v := slot.value[i] - goal, slot.velocity[i]
+			if d == 0 && v == 0 {continue}
+			displacement := dd * d + dv * v
+			velocity := vd * d + vv * v
+			next := goal + displacement
+			if !(abs(next) <= math.F32_MAX && abs(velocity) <= math.F64_MAX) {
+				log_error("Sati: unrepresentable spring step", "settling the track at its finite target", "")
+				anim_finish(slot)
+				return
+			}
+			if abs(displacement) <= slot.tolerance[i] && abs(velocity) / omega <= slot.tolerance[i] {
+				slot.value[i] = goal
 				slot.velocity[i] = 0
 			} else {
-				slot.value[i] = slot.goal[i] + d
+				slot.value[i] = next
+				slot.velocity[i] = velocity
 				moving = true
 			}
 		}
-		slot.running = moving
+		if !moving {anim_finish(slot)}
 	}
 }
 
@@ -297,21 +363,32 @@ anim_sample :: proc(
 	loc: runtime.Source_Code_Location,
 	domain: Anim_Domain,
 ) -> T {
-	state := frame_submit_state(ui)
-	if state == nil {return target}
-	element := resolve_element_id(state, id)
 	N :: size_of(T) / size_of(f32)
 	start := target
 	if value, ok := from.?; ok {start = value}
-	key := Anim_Key{id = element.id, salt = salt, site = loc, domain = domain, count = N}
-	slot, sample, fresh := anim_slot_begin(&state.anims, &state.anims.compact, key, N)
-	if slot == nil {return target}
-	if sample {
-		goal := anim_components(target)
-		if fresh {slot.value = anim_components(start)}
-		if fresh || slot.goal != goal || slot.motion != motion {anim_retarget(&slot.track, goal, motion)}
+	goal := anim_components(target)
+	initial := anim_components(start)
+	target_valid := anim_values_valid(goal[:N])
+	valid := target_valid && anim_values_valid(initial[:N]) && anim_motion_valid(motion)
+	if !valid {log_error("Sati: invalid animation request", "expected finite values and valid motion", "")}
+	values := goal
+	if !target_valid {values = {}}
+	if state := frame_submit_state(ui); state != nil {
+		element := resolve_element_id(state, id)
+		key := Anim_Key{id = element.id, salt = salt, site = loc, domain = domain, count = N}
+		if valid {
+			slot, sample, fresh := anim_slot_begin(&state.anims, &state.anims.compact, key, N)
+			if slot != nil {
+				if sample {
+					if fresh {slot.value = anim_f64(initial)}
+					if fresh || slot.goal != goal || slot.motion != motion {anim_retarget(&slot.track, goal, motion)}
+				}
+				values = anim_slot_sample(&state.anims, &slot.track)
+			}
+		} else if slot, found := state.anims.compact[key]; found {
+			values = anim_f32(slot.value)
+		}
 	}
-	values := anim_slot_sample(&state.anims, &slot.track)
 	when T == f32 {
 		return values[0]
 	} else {
@@ -340,23 +417,26 @@ animate_rgba :: proc(
 	ui: ^Context = nil,
 	loc := #caller_location,
 ) -> RGBA {
-	state := frame_submit_state(ui)
-	if state == nil {return target}
 	start := target
 	if value, ok := from.?; ok {start = value}
+	target_valid := color_rgba_valid(target)
+	valid := target_valid && color_rgba_valid(start) && anim_motion_valid(motion)
+	if !valid {log_error("Sati: invalid RGBA animation", "expected finite RGBA and valid motion", "")}
+	fallback := target_valid ? target : RGBA{}
+	state := frame_submit_state(ui)
+	if state == nil {return fallback}
 	element := resolve_element_id(state, id)
 	key := Anim_Key{id = element.id, site = loc, salt = salt, domain = .RGBA, count = 4}
-	if !color_valid(target) || !color_valid(start) {
-		log_error("Sati: invalid animated color", "expected finite RGBA", "")
+	if !valid {
 		if slot, found := state.anims.compact[key]; found {
-			return slot.running ? color_unpremultiply(slot.value) : slot.rgba_target
+			return slot.running ? color_unpremultiply(anim_f32(slot.value)) : slot.rgba_target
 		}
-		return {}
+		return fallback
 	}
 	slot, sample, fresh := anim_slot_begin(&state.anims, &state.anims.compact, key, 4)
 	if slot == nil {return target}
 	if sample && (fresh || slot.rgba_target != target || slot.motion != motion) {
-		if fresh {slot.value = color_premultiply(start)}
+		if fresh {slot.value = anim_f64(color_premultiply(start))}
 		slot.rgba_target = target
 		anim_retarget(&slot.track, color_premultiply(target), motion)
 	}
@@ -376,12 +456,17 @@ animate_color :: proc(
 	loc := #caller_location,
 ) -> Color {
 	state := frame_submit_state(ui)
-	if state == nil {return target}
-	element := resolve_element_id(state, id)
 	start := target
 	if value, ok := from.?; ok {start = value}
-	return anim_color_update(&state.anims, {id = element.id, site = loc, salt = salt, domain = .Color},
-		target, motion, start)
+	target_valid := color_valid(target)
+	valid := target_valid && color_valid(start) && anim_motion_valid(motion)
+	if !valid {log_error("Sati: invalid color animation", "expected finite RGBA or a valid gradient, and valid motion", "")}
+	fallback: Color
+	if target_valid {fallback = target}
+	if state == nil {return fallback}
+	element := resolve_element_id(state, id)
+	key := Anim_Key{id = element.id, site = loc, salt = salt, domain = .Color}
+	return anim_color_update(&state.anims, key, target, motion, start, valid, fallback)
 }
 
 // False targets 0, true targets 1. Overshooting motion can go outside that range.
@@ -461,15 +546,15 @@ anim_pack_color :: proc(color: Color, gradient_mode: bool, template: Gradient) -
 		for v, channel in linear {values[5 * i + channel] = v}
 		values[5 * i + 4] = stop.offset
 	}
-	values[ANIM_COLOR_ANGLE] = f32(math.mod(f64(gradient.angle_degrees), 360))
+	values[ANIM_COLOR_ANGLE] = f32(math.mod(f64(gradient.angle_degrees), 360) / 360)
 	return values
 }
 
 @(private)
-anim_unpack_color :: proc(values: ^Anim_Color_Values, gradient_mode: bool) -> Color {
+anim_unpack_color :: proc(values: Anim_Color_Values, gradient_mode: bool) -> Color {
 	if !gradient_mode {return color_unpremultiply({values[0], values[1], values[2], values[3]})}
 	gradient := Gradient{
-		kind = .Linear, count = GRADIENT_STOP_MAX, angle_degrees = values[ANIM_COLOR_ANGLE],
+		kind = .Linear, count = GRADIENT_STOP_MAX, angle_degrees = f32(math.mod(f64(values[ANIM_COLOR_ANGLE]), 1) * 360),
 	}
 	offset: f32
 	for &stop, i in gradient.stops {
@@ -483,26 +568,26 @@ anim_unpack_color :: proc(values: ^Anim_Color_Values, gradient_mode: bool) -> Co
 }
 
 @(private)
-anim_color_update :: proc(table: ^Anim_Table, key: Anim_Key, target: Color, motion: Motion, initial: Color) -> Color {
-	if !color_valid(target) || !color_valid(initial) {
-		log_error("Sati: invalid animated color", "expected finite RGBA or a valid gradient", "")
+anim_color_update :: proc(table: ^Anim_Table, key: Anim_Key, target: Color, motion: Motion, initial: Color,
+	valid: bool, fallback: Color) -> Color {
+	if !valid {
 		if slot, found := table.colors[key]; found {
-			return slot.running ? anim_unpack_color(&slot.value, slot.gradient) : slot.target
+			return slot.running ? anim_unpack_color(anim_f32(slot.value), slot.gradient) : slot.target
 		}
-		return nil
+		return fallback
 	}
 	slot, sample, fresh := anim_slot_begin(table, &table.colors, key, 4)
 	if slot == nil {return target}
 	if sample && (fresh || slot.target != target || slot.motion != motion) {
 		start := initial
-		if !fresh {start = slot.running ? anim_unpack_color(&slot.value, slot.gradient) : slot.target}
+		if !fresh {start = slot.running ? anim_unpack_color(anim_f32(slot.value), slot.gradient) : slot.target}
 		goal_gradient, _ := target.(Gradient)
 		start_gradient, _ := start.(Gradient)
 		gradient_mode := anim_has_gradient(target) || anim_has_gradient(start)
 		// A family change uses equivalent paint at the start of the new track.
 		if fresh || !slot.running || slot.gradient != gradient_mode {
 			velocity := slot.velocity
-			slot.value = anim_pack_color(start, gradient_mode, goal_gradient)
+			slot.value = anim_f64(anim_pack_color(start, gradient_mode, goal_gradient))
 			slot.velocity = {}
 			if slot.running && gradient_mode && !slot.gradient {
 				for i in 0 ..< GRADIENT_STOP_MAX {
@@ -514,12 +599,12 @@ anim_color_update :: proc(table: ^Anim_Table, key: Anim_Key, target: Color, moti
 		goal := anim_pack_color(target, gradient_mode, start_gradient)
 		if gradient_mode {
 			angle := slot.value[ANIM_COLOR_ANGLE]
-			delta := goal[ANIM_COLOR_ANGLE] - angle
-			goal[ANIM_COLOR_ANGLE] = angle + delta - 360 * math.floor((delta + 180) / 360)
+			delta := f64(goal[ANIM_COLOR_ANGLE]) - angle
+			goal[ANIM_COLOR_ANGLE] = f32(angle + delta - math.floor(delta + 0.5))
 		}
 		slot.target = target
 		anim_retarget(&slot.track, goal, motion)
 	}
 	values := anim_slot_sample(table, &slot.track)
-	return slot.running ? anim_unpack_color(&values, slot.gradient) : slot.target
+	return slot.running ? anim_unpack_color(values, slot.gradient) : slot.target
 }
