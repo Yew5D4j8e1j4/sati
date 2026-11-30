@@ -56,6 +56,7 @@ draw_button_demo :: proc() {
 		}
 	}
 	draw_choice_gallery()
+	draw_range_gallery()
 }
 
 gallery_checked: bool
@@ -75,6 +76,40 @@ draw_choice_gallery :: proc() {
 		sati.radio_group(&radio, 2, &gallery_radio, id = "gallery.radio")
 		{sati.radio_item(&radio, 0); sati.label("Compact")}
 		{sati.radio_item(&radio, 1); sati.label("Comfortable")}
+	}
+}
+
+gallery_slider := f32(0.56)
+gallery_vertical_slider := f32(0.35)
+gallery_scroll := f32(68)
+gallery_split := f32(0.45)
+
+draw_range_gallery :: proc() {
+	theme := sati.theme_get()
+	{sati.box({width = sati.grow(), height = 1, color = theme.color_line})}
+	sati.label("Continuous controls", {font = sati.widgets_get().button_font, font_size = 14})
+	{
+		sati.box({width = sati.grow(), padding = 16, child_gap = 24, color = theme.color_input,
+			child_alignment = {y = .Center}, border = sati.Border{width = 1, color = theme.color_line}})
+		{
+			sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 8})
+			sati.label(fmt.tprintf("Level  %.0f%%", gallery_slider * 100))
+			sati.slider(&gallery_slider, {width = sati.grow()}, "gallery.slider")
+			sati.progress(gallery_slider, {width = sati.grow(), height = 4}, "gallery.progress")
+			sati.label("Scroll position")
+			sati.scrollbar(&gallery_scroll, 100, 300, {width = sati.grow()}, "gallery.scrollbar")
+		}
+		sati.slider(&gallery_vertical_slider, {height = 126, axis = .Vertical}, "gallery.vertical-slider")
+	}
+	{
+		split: sati.Split_Scope
+		sati.split_pane(&split, &gallery_split, {width = sati.grow(), height = 88, color = theme.color_background}, "gallery.split")
+		for caption in ([2]string{"Left pane", "Right pane"}) {
+			sati.split_section(&split)
+			sati.box({width = sati.grow(), height = sati.grow(), color = theme.color_sidebar,
+				child_alignment = {x = .Center, y = .Center}})
+			sati.label(caption, {color = theme.color_text_secondary})
+		}
 	}
 }
 

@@ -14,7 +14,9 @@ Widget_Settings :: struct {
 	switch_inset: u16,
 	control_height, button_width, row_height, tab_width, content_width, popup_min_width: f32,
 	corner_radius, border_width, focus_width, icon_size: f32,
-	scrollbar_width, thumb_size, slider_length, viewport_height: f32,
+	scrollbar_width, scrollbar_thumb_width, scrollbar_min_thumb, slider_length, viewport_height: f32,
+	slider_hit_size, slider_thumb_length, slider_thumb_width: f32,
+	scrollbar_gap: u16,
 	slider_padding: u16,
 	slider_track_width, slider_step_fraction: f32,
 	slider_page_steps: u16,
@@ -32,7 +34,8 @@ WIDGETS_DEFAULT :: Widget_Settings{
 	switch_width = 30, switch_height = 16, switch_thumb = 8, switch_inset = 3,
 	row_height = 28, tab_width = 104, content_width = 260, corner_radius = 0,
 	border_width = 1, focus_width = 1, icon_size = 14,
-	scrollbar_width = 8, thumb_size = 16, slider_length = 200,
+	scrollbar_width = 8, scrollbar_thumb_width = 6, scrollbar_min_thumb = 24, slider_length = 200,
+	slider_hit_size = 26, slider_thumb_length = 12, slider_thumb_width = 16,
 	viewport_height = 240, font_size = 13, button_font_size = 12, motion = SNAPPY,
 	slider_padding = 4, slider_track_width = 4, slider_step_fraction = 0.01, slider_page_steps = 10,
 	scrollbar_step = 32, splitter_width = 8, splitter_step = 0.01, splitter_page_step = 0.1,
@@ -636,11 +639,11 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
 	settings := widgets_get(ui)
-	thumb_size := settings.thumb_size
+	thumb_size, thumb_width := settings.slider_thumb_length, settings.slider_thumb_width
 	track_width := settings.slider_track_width
 	low, high := config.min.? or_else 0, config.max.? or_else 1
-	if value == nil || !(high >= low && thumb_size >= 0 && track_width >= 0) ||
-	   math.is_inf(low) || math.is_inf(high) || math.is_inf(thumb_size) || math.is_inf(track_width) {
+	if value == nil || !(high >= low && thumb_size >= 0 && thumb_width >= 0 && track_width >= 0) ||
+	   math.is_inf(low) || math.is_inf(high) || math.is_inf(thumb_size) || math.is_inf(thumb_width) || math.is_inf(track_width) {
 		log_error("Slider: invalid geometry or value", "the value range, dimensions, or pointer are invalid",
 			"pass a value pointer and use finite bounds and nonnegative dimensions")
 		return false
@@ -656,14 +659,14 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	next := before
 	style := Box_Config{sizing = config.sizing, paint = config.paint}
 	vertical := config.axis == .Vertical
-	if style.width == nil {style.width = vertical ? settings.control_height : settings.slider_length}
-	if style.height == nil {style.height = vertical ? settings.slider_length : settings.control_height}
+	if style.width == nil {style.width = vertical ? settings.slider_hit_size : settings.slider_length}
+	if style.height == nil {style.height = vertical ? settings.slider_length : settings.slider_hit_size}
 	style.padding = int(settings.slider_padding)
 	style.child_gap = 0
 	style.child_alignment = {x = .Center, y = .Center}
 	style.layout_direction = vertical ? .TopToBottom : .LeftToRight
 	root := control_box_open(style, {disabled = config.disabled, activate_on = .Press, touch_drag = true,
-		gamepad_arrows = true}, id, ui)
+		gamepad_arrows = true}, id, ui, focus_ring = false)
 	defer box_close(ui)
 	if state.layout.layout_failed {return false}
 	track_id := id_child(root, "track", ui = ui)
@@ -693,9 +696,19 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	theme := theme_get(ui)
 	t := range > 0 ? f32((f64(next) - f64(low)) / range) : 0
 	// The filled segment is layout-driven; the thumb remains a real child.
-	track := config.color_track != nil ? config.color_track : Color(theme.color_surface)
-	fill := config.color_fill != nil ? config.color_fill : Color(theme.color_accent)
-	thumb := config.color_thumb != nil ? config.color_thumb : Color(theme.color_text)
+	track := config.color_track != nil ? config.color_track : Color(theme.color_recessed)
+	fill := config.color_fill != nil ? config.color_fill : Color(theme.color_accent_border)
+	thumb := config.color_thumb != nil ? config.color_thumb : Color(theme.color_text_secondary)
+	captured := !config.disabled && pointer_captured(root, ui)
+	hovered := !config.disabled && pointer_hovered(root, ui)
+	motion := settings.motion == INSTANT ? INSTANT : tween(0.110)
+	if hovered && config.color_fill == nil {fill = theme.color_accent}
+	if config.color_thumb == nil {
+		if hovered {thumb = theme.color_text_bright}
+		if captured {thumb = theme.color_accent_text}
+	}
+	fill = animate(fill, motion, id = root, ui = ui)
+	thumb = animate(thumb, motion, id = root, ui = ui)
 	// Reserve half a thumb at each end. Clay resolves the percentage against
 	// the current track, including on the first layout and during a resize.
 	cap_size := Box_Config{width = vertical ? Sizing_Axis(1) : Sizing_Axis(thumb_size / 2),
@@ -703,13 +716,17 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	{box(cap_size, ui = ui)}
 	{
 		box({width = vertical ? Sizing_Axis(track_width) : grow(), height = vertical ? grow() : Sizing_Axis(track_width),
-			corner_radius = track_width / 2, color = vertical ? fill : track}, track_id, ui)
+			color = vertical ? fill : track}, track_id, ui)
 		box({width = vertical ? grow() : percent(t), height = vertical ? percent(1 - t) : grow(),
-			corner_radius = track_width / 2, color = vertical ? track : fill}, ui = ui)
-		box({width = thumb_size, height = thumb_size, corner_radius = thumb_size / 2, color = thumb,
+			color = vertical ? track : fill}, ui = ui)
+		box({width = vertical ? thumb_width : thumb_size, height = vertical ? thumb_size : thumb_width, color = thumb,
+			border = Border{width = settings.border_width, color = captured ? theme.color_accent : theme.color_text},
 			floating = {attachTo = .Parent, clipTo = .AttachedParent, pointerCaptureMode = .Passthrough,
 				attachment = {element = .CenterCenter, parent = vertical ? .CenterBottom : .RightCenter}}},
 			id_child(root, "thumb", ui = ui), ui)
+		if !config.disabled && keyboard_focused(root, ui) {
+			widget_focus_outline(settings.focus_width, theme.color_focus_border, 3, ui)
+		}
 	}
 	{box(cap_size, ui = ui)}
 	if state.layout.layout_failed {return false}
@@ -734,7 +751,7 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
 	settings := widgets_get(ui)
-	min_thumb := config.min_thumb.? or_else (settings.thumb_size * 1.5)
+	min_thumb := config.min_thumb.? or_else settings.scrollbar_min_thumb
 	if offset == nil || !(viewport >= 0 && content >= 0 && min_thumb >= 0 && settings.scrollbar_step >= 0) ||
 	   math.is_inf(viewport) || math.is_inf(content) || math.is_inf(min_thumb) || math.is_inf(settings.scrollbar_step) {
 		log_error("Scrollbar: invalid geometry or offset", "the dimensions, step, or offset pointer are invalid",
@@ -749,12 +766,12 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	if style.width == nil {style.width = vertical ? settings.scrollbar_width : settings.slider_length}
 	if style.height == nil {style.height = vertical ? settings.slider_length : settings.scrollbar_width}
 	style.layout_direction = vertical ? .TopToBottom : .LeftToRight
-	style.child_alignment = {x = .Left, y = .Top}
+	style.child_alignment = vertical ? Child_Alignment{x = .Center, y = .Top} : Child_Alignment{x = .Left, y = .Center}
 	style.padding = 0
 	style.child_gap = 0
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
 	theme := theme_get(ui)
-	if style.color == nil {style.color = theme.color_surface}
+	if style.color == nil {style.color = theme.color_recessed}
 	disabled := config.disabled || limit <= 0 || viewport <= 0
 	root := control_box_open(style, {disabled = disabled, pointer_only = config.pointer_only, activate_on = .Press,
 		touch_drag = true, gamepad_arrows = true,
@@ -802,10 +819,15 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 		box(spacer, ui = ui)
 	}
 	{
-		color := !disabled && pointer_captured(root, ui) ? theme.color_accent : theme.color_border
+		color := theme.color_scroll_thumb
+		if !disabled && pointer_hovered(root, ui) {color = theme.color_text_subtle}
+		if !disabled && pointer_captured(root, ui) {color = theme.color_text_secondary}
+		color = animate(color, settings.motion == INSTANT ? INSTANT : tween(0.110), id = root, ui = ui)
+		cross := settings.scrollbar_thumb_width
+		if found {cross = min(cross, vertical ? bounds.width : bounds.height)}
 		handle := Box_Config{color = color, corner_radius = settings.corner_radius}
-		handle.width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(percent(ratio))
-		handle.height = vertical ? Sizing_Axis(percent(ratio)) : Sizing_Axis(grow())
+		handle.width = vertical ? Sizing_Axis(cross) : Sizing_Axis(percent(ratio))
+		handle.height = vertical ? Sizing_Axis(percent(ratio)) : Sizing_Axis(cross)
 		box(handle, thumb_id, ui)
 	}
 	{
@@ -845,11 +867,11 @@ scrollpane_open :: proc(config: Scrollpane_Config, id: ID, ui: ^Context) -> ^Con
 	if style.width == nil {style.width = grow()}
 	if style.height == nil {style.height = settings.viewport_height}
 	style.layout_direction = .TopToBottom
-	style.child_gap = settings.spacing
+	style.child_gap = settings.scrollbar_gap
 	box_open(style, id, ui)
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
-	box_open({width = grow(), height = grow(), child_gap = settings.spacing}, ui = ui)
+	box_open({width = grow(), height = grow(), child_gap = settings.scrollbar_gap}, ui = ui)
 	viewport_id := id_child(root, "viewport", ui = ui)
 	box_open({
 		width = grow(), height = grow(), child_gap = config.child_gap,
@@ -887,7 +909,7 @@ scrollpane_end :: proc(config: Scrollpane_Config, _: ID, ui: ^Context) {
 	// Recover the space reserved by last layout's bars before deciding which
 	// ones are needed. Otherwise two bars can keep each other visible.
 	available := info.viewport
-	gap := f32(settings.spacing)
+	gap := f32(settings.scrollbar_gap)
 	if bar, found := bounds_get(vertical_id, ui); found {available.x += bar.width + gap}
 	if bar, found := bounds_get(horizontal_id, ui); found {available.y += bar.height + gap}
 	reserve := settings.scrollbar_width + gap
@@ -1503,13 +1525,13 @@ progress :: proc(value: f32, config: Progress_Config = {}, id: ID = {}, ui: ^Con
 	if style.width == nil {style.width = settings.slider_length}
 	if style.height == nil {style.height = settings.scrollbar_width}
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
-	if style.color == nil {style.color = theme.color_surface}
+	if style.color == nil {style.color = theme.color_recessed}
 	style.clip = {horizontal = true, vertical = true}
 	box(style, id, ui)
 	root := resolve_element_id(get_state(ui), {})
-	level := clamp(animate(clamp(value, 0, 1), config.motion.? or_else settings.motion, id = root, ui = ui), 0, 1)
+	level := clamp(animate(clamp(value, 0, 1), config.motion.? or_else INSTANT, id = root, ui = ui), 0, 1)
 	if level > 0 {
-		color := config.color_fill != nil ? config.color_fill : Color(theme.color_accent)
+		color := config.color_fill != nil ? config.color_fill : Color(theme.color_accent_border)
 		{box({width = percent(level), height = grow(), color = color, corner_radius = style.corner_radius}, ui = ui)}
 	}
 }
@@ -2194,13 +2216,18 @@ split_section :: proc(scope: ^Split_Scope) -> ^Context {
 	ui, vertical, pane := scope.ui, scope.vertical, scope.next
 	if pane == 1 {
 		theme := theme_get(ui)
-		control_box_open({
+		handle := control_box_open({
 			width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(scope.divider),
 			height = vertical ? Sizing_Axis(scope.divider) : Sizing_Axis(grow()),
-			color = theme.color_border,
+			child_alignment = {x = .Center, y = .Center},
 		}, {disabled = scope.disabled, touch_drag = true, gamepad_arrows = true,
 			cursor = vertical ? Cursor_Style.Resize_Vertical : Cursor_Style.Resize_Horizontal,
-		}, scope.handle, ui, {color_hovered = theme.color_accent, color_pressed = theme.color_accent})
+		}, scope.handle, ui, focus_ring = false)
+		active := !scope.disabled && (pointer_hovered(handle, ui) || pointer_captured(handle, ui) || keyboard_focused(handle, ui))
+		line := min(scope.divider, active ? 3 : 1)
+		{box({width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(line),
+			height = vertical ? Sizing_Axis(line) : Sizing_Axis(grow()),
+			color = active ? theme.color_focus_border : theme.color_line}, ui = ui)}
 		box_close(ui)
 	}
 	pane_size := scope.pane_sizes[pane]
@@ -2781,7 +2808,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	padding := resolve_edges(style.padding)
 	auto_width -= f32(padding.left) + f32(padding.right)
 	if settings.scrollbar_width > 0 && f32(row_count) * row_height > view_height {
-		auto_width -= f32(settings.scrollbar_width) + f32(settings.spacing)
+		auto_width -= settings.scrollbar_width + f32(settings.scrollbar_gap)
 	}
 	flex := 0
 	for column in config.columns {
