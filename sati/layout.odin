@@ -2,6 +2,7 @@ package sati
 
 import CLAY "../clay"
 import "base:intrinsics"
+import "core:math"
 
 Padding :: CLAY.Padding
 Corner_Radius :: CLAY.CornerRadius
@@ -76,6 +77,37 @@ Child_Alignment :: struct {
 }
 
 @(private)
+sizing_axis_valid :: proc(axis: Sizing_Axis) -> bool {
+	switch value in axis {
+	case f32: return !math.is_nan(value) && !math.is_inf(value)
+	case CLAY.SizingAxis:
+		switch value.type {
+		case .Percent:
+			fraction := value.constraints.sizePercent
+			return fraction >= 0 && fraction <= 1
+		case .Fit, .Grow, .Fixed:
+			limits := value.constraints.sizeMinMax
+			return limits.min >= 0 && !math.is_inf(limits.min) &&
+				(limits.max == 0 || limits.max >= limits.min)
+		}
+	case int: return true
+	}
+	return true
+}
+
+@(private)
+padding_valid :: proc(edges: Edge_Value(Padding)) -> bool {
+	value: Uniform_Value
+	switch padding in edges {
+	case Padding: return true
+	case int: value = Uniform_Value(padding)
+	case f32: value = Uniform_Value(padding)
+	case Uniform_Value: value = padding
+	}
+	return value >= 0 && value <= 65535 && value == Uniform_Value(u16(value))
+}
+
+@(private)
 clay_sizing_axis :: proc(axis: Sizing_Axis) -> CLAY.SizingAxis {
 	switch value in axis {
 	case CLAY.SizingAxis:
@@ -85,7 +117,6 @@ clay_sizing_axis :: proc(axis: Sizing_Axis) -> CLAY.SizingAxis {
 		return CLAY.SizingFixed(f32(value))
 	case f32:
 		if value < 0 {return CLAY.SizingGrow()}
-		assert(value >= 0, "Sati: size cannot be NaN")
 		return CLAY.SizingFixed(value)
 	}
 	return CLAY.SizingFit()
@@ -172,7 +203,8 @@ Layout :: struct {
 	ui_clip_count: u32,
 	ui_clip_current_index: u32,
 	ui_clip_stack: [UI_BOX_DEPTH_MAX]u32,
-	ui_box_depth: u32,
+	ui_box_depth, ui_skipped_boxes: u32,
+	ui_element_count, ui_element_limit: i32,
 	hit_scene: Hit_Scene,
 }
 

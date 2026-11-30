@@ -296,8 +296,7 @@ apply_vulkan_driver :: proc(manifest, filter: cstring) {
 
 @(private)
 init_platform :: proc(state: ^State, options: Options) -> Error {
-	assert(state.platform_window == nil)
-	assert(!state.sdl_acquired)
+	if state.platform_window != nil || state.sdl_acquired {return .Already_Initialized}
 	state.gamepad_navigation = options.gamepad_navigation
 	if options.headless {
 		return .None
@@ -310,7 +309,7 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 		)
 		return .Invalid_Options
 	}
-	assert(sdl_context_count < 0xffff_ffff, "Sati: too many live SDL contexts")
+	if sdl_context_count == max(u32) {return .SDL_Init}
 	if sdl_context_count == 0 {
 		if !SDL.Init({.VIDEO}) {
 			log_error(
@@ -357,11 +356,10 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 
 @(private)
 deinit_platform :: proc(state: ^State) {
-	assert(state != nil)
+	if state == nil {return}
 	if state.gamepad != nil {SDL.CloseGamepad(state.gamepad); state.gamepad = nil}
 	if state.gamepad_acquired {SDL.QuitSubSystem({.GAMEPAD}); state.gamepad_acquired = false}
 	if state.platform_window != nil {
-		assert(state.sdl_acquired)
 		for cursor in state.cursors {
 			if cursor != nil {SDL.DestroyCursor(cursor)}
 		}
@@ -369,8 +367,8 @@ deinit_platform :: proc(state: ^State) {
 		state.platform_window = nil
 	}
 	if state.sdl_acquired {
-		assert(sdl_context_count > 0)
 		state.sdl_acquired = false
+		if sdl_context_count == 0 {return}
 		sdl_context_count -= 1
 		if sdl_context_count == 0 {
 			SDL.Quit()
@@ -380,8 +378,8 @@ deinit_platform :: proc(state: ^State) {
 
 @(private)
 init_layout :: proc(state: ^State, options: Options) -> Error {
-	assert(state != nil)
-	assert(state.layout.clay == nil)
+	if state == nil {return .Invalid_Options}
+	if state.layout.clay != nil {return .Already_Initialized}
 	size := options.layout_size
 	if options.headless {
 		if size.width == 0 && size.height == 0 {
@@ -446,8 +444,11 @@ deinit :: proc(ui: ^Context = nil) {
 	if target.internal == nil {
 		return
 	}
-	state := get_state(target)
-	assert(!state.in_frame, "Sati: end the frame before deinit")
+	state := state_find(target)
+	if state == nil || state.in_frame {
+		log_error("Sati: cannot deinitialize context", "the context was copied or has an open frame", "end the frame on the original context")
+		return
+	}
 	widget_models_prune(state, release_all = true)
 	delete(state.tree_models)
 	delete(state.table_models)
@@ -469,6 +470,23 @@ deinit :: proc(ui: ^Context = nil) {
 }
 
 @(private)
+state_find :: proc(ui: ^Context) -> ^State {
+	target := ui != nil ? ui : &default_ui
+	state := cast(^State)target.internal
+	return state != nil && state.owner == target ? state : nil
+}
+
+@(private)
+frame_submit_state :: proc(ui: ^Context) -> ^State {
+	state := state_find(ui)
+	if state == nil || !state.in_frame {
+		log_error("Sati: cannot submit layout", "no frame is open on this context", "submit between frame_begin and frame_end")
+		return nil
+	}
+	return state
+}
+
+@(private)
 get_state :: proc(ui: ^Context) -> ^State {
 	target := ui != nil ? ui : &default_ui
 	assert(target.internal != nil, "Sati: init must succeed first")
@@ -483,8 +501,11 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 
 @(private)
 frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> bool {
-	state := get_state(ui)
-	assert(!state.in_frame)
+	state := state_find(ui)
+	if state == nil || state.in_frame {
+		log_error("Sati: cannot begin frame", "the context is unavailable or already in a frame", "initialize the context and end any open frame")
+		return false
+	}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -559,29 +580,37 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		state.fonts.measure_cache_dirty = false
 	}
 	CLAY.BeginLayout()
-	assert(state.layout.ui_box_depth == 0, "ui: a box was not closed")
-	assert(state.layout.ui_clip_current_index == 0)
+	state.layout.ui_element_count = 1
+	state.layout.ui_element_limit = CLAY.GetMaxElementCount() - 1
 	state.layout.ui_clip_count = 1
 	return true
 }
 
-frame_end :: proc(ui: ^Context = nil) -> bool {
-	state := get_state(ui)
-	assert(state.in_frame)
+frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
+	state := frame_submit_state(ui)
+	if state == nil {return false}
+	if state.layout.ui_box_depth != 0 {
+		state.layout.layout_failed = true
+		log_error("Sati: cannot end frame", "a box scope is still open", "close the box scopes before ending the frame")
+		return false
+	}
+	defer if !accepted {
+		state.interaction.focus = {candidates = state.interaction.focus.candidates}
+		state.interaction.pointer_gesture = {}
+		state.interaction.scope_active = {}
+		state.interaction.input.wheel_axes = {}
+		state.layout.hit_scene.entry_count = 0
+		state.layout.hit_scene.clip_count = 0
+	}
 	// Consumers may inspect this frame's events until layout/composition finishes.
 	defer state.interaction.input.event_count = 0
-	assert(state.layout.ui_box_depth == 0, "Sati: a box scope outlived its frame")
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	commands := CLAY.EndLayout(state.dt_ms / 1000)
 	state.in_frame = false
+	if state.layout.layout_failed {return false}
 	ui_hits_resolve(state)
-	if state.layout.layout_failed {
-		state.interaction.focus = {candidates = state.interaction.focus.candidates}
-		state.interaction.pointer_gesture = {}
-		return false
-	}
 	if !state.headless {
 		cursor_update(state)
 		window_width_units, window_height_units: c.int
@@ -640,7 +669,9 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 clay_error :: proc "c" (error: CLAY.ErrorData) {
 	context = runtime.default_context()
 	state := cast(^State)error.userData
+	if state == nil {return}
 	state.layout.layout_failed = true
+	state.fonts.measure_cache_dirty = true
 	message := string(error.errorText.chars[:int(error.errorText.length)])
 	log_error(fmt.tprintf("Clay: %v", error.errorType), message, "the frame is rejected")
 }

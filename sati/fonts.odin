@@ -98,8 +98,9 @@ font_cluster_index :: proc(clusters: []SDL_TTF.SubString, offset: int) -> int {
 font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	value: string, allocator: mem.Allocator, positions: bool = true) -> (Text_Run, bool) {
 	entry, handle := font_resolve(fonts, id)
-	if entry == nil || size == 0 || density <= 0 { return {}, false }
-	pixel_size := max(u16(math.round(f32(size) * density)), 1)
+	requested_size := math.round(f32(size) * density)
+	if entry == nil || size == 0 || !(density > 0 && requested_size <= f32(max(u16))) {return {}, false}
+	pixel_size := u16(max(requested_size, 1))
 	if !font_ensure_pixel_size(entry, pixel_size) { return {}, false }
 	for fallback in entry.fallbacks {
 		if fallback != nil && !font_ensure_pixel_size(fallback, pixel_size) {return {}, false}
@@ -236,9 +237,9 @@ font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key,
 }
 
 load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
-	owner := get_state(ui)
+	owner := state_find(ui)
+	if owner == nil || owner.in_frame {return FONT_DEFAULT, .Invalid_Options}
 	state := &owner.fonts
-	assert(!owner.in_frame, "Sati: load fonts between frames")
 	has_path := options.path != nil
 	has_data := len(options.data) > 0
 	if has_path == has_data {
@@ -318,9 +319,9 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 }
 
 destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
-	owner := get_state(ui)
+	owner := state_find(ui)
+	if owner == nil || owner.in_frame {return .Invalid_Options}
 	state := &owner.fonts
-	assert(!owner.in_frame, "Sati: destroy fonts between frames")
 	if font == FONT_DEFAULT {
 		log_error(
 			"Sati: destroy_font received the default sentinel",
@@ -363,8 +364,8 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 // Try the fallback when the primary face lacks a glyph. Add faces in priority
 // order, between frames. FONT_DEFAULT may name the currently loaded primary.
 font_fallback_add :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
-	owner := get_state(ui)
-	assert(!owner.in_frame, "Sati: change font fallbacks between frames")
+	owner := state_find(ui)
+	if owner == nil || owner.in_frame {return false}
 	entry, _ := font_resolve(&owner.fonts, u16(primary))
 	other := font_entry(&owner.fonts, fallback)
 	if entry == nil || other == nil || entry == other {return false}
@@ -381,9 +382,9 @@ font_fallback_add :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
 }
 
 set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
-	owner := get_state(ui)
+	owner := state_find(ui)
+	if owner == nil || owner.in_frame {return .Invalid_Options}
 	state := &owner.fonts
-	assert(!owner.in_frame, "Sati: change the default font between frames")
 	if font != FONT_DEFAULT && font_entry(state, font) == nil {
 		log_error(
 			fmt.tprintf("Sati: font %d is not loaded", u32(font)),
@@ -408,8 +409,7 @@ default_font :: proc(ui: ^Context = nil) -> Font {
 @(private)
 font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
 	stream: ^SDL.IOStream) -> (Font, Error) {
-	assert(state != nil)
-	assert(font != nil)
+	if state == nil || font == nil {return FONT_DEFAULT, .Invalid_Options}
 	if state.font_count == FONT_COUNT_MAX {
 		return FONT_DEFAULT, .Font_Table_Full
 	}
@@ -425,7 +425,6 @@ font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
 			return handle, .None
 		}
 	}
-	assert(false, "font_add: a free slot must exist when font_count < FONT_COUNT_MAX")
 	return FONT_DEFAULT, .Font_Table_Full
 }
 
@@ -456,8 +455,7 @@ font_resolve :: proc(state: ^Fonts, id: u16) -> (^Font_Entry, Font) {
 
 @(private)
 font_ensure_pixel_size :: proc(entry: ^Font_Entry, pixel_size: u16) -> bool {
-	assert(entry != nil)
-	assert(pixel_size > 0, "font_ensure_pixel_size: size must be positive")
+	if entry == nil || pixel_size == 0 {return false}
 	if entry.pixel_size == pixel_size {
 		return true
 	}
@@ -472,7 +470,7 @@ font_ensure_pixel_size :: proc(entry: ^Font_Entry, pixel_size: u16) -> bool {
 
 @(private)
 font_shutdown :: proc(state: ^Fonts) {
-	assert(state != nil)
+	if state == nil {return}
 	for entry in state.fonts {
 		if entry.font != nil {SDL_TTF.ClearFallbackFonts(entry.font)}
 	}

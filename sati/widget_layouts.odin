@@ -30,13 +30,10 @@ Grid_Scope :: struct {
 // Track sizes are explicit. Cells may be submitted in any order.
 @(deferred_in_out = grid_end)
 grid :: proc(scope: ^Grid_Scope, config: Grid_Config, id: ID = {}, ui: ^Context = nil) -> bool {
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed {return false}
 	if scope == nil || scope.ui != nil {
-		log_error("Grid: cannot open scope", "the scope is missing or already open", "pass a fresh Grid_Scope")
-		return false
-	}
-	state := get_state(ui)
-	if !state.in_frame {
-		log_error("Grid: cannot open scope", "no frame is open", "open the grid inside a frame")
+		layout_submit_failed(state, "invalid grid scope")
 		return false
 	}
 	track_limit := max(int) / size_of(f32) - 2
@@ -70,6 +67,7 @@ grid :: proc(scope: ^Grid_Scope, config: Grid_Config, id: ID = {}, ui: ^Context 
 	if style.width == nil {style.width = grow(min = width)}
 	if style.height == nil {style.height = fit(min = height)}
 	box_open(style, id, ui)
+	if state.layout.layout_failed {box_close(ui); return false}
 	box_open({width = width, height = height}, ui = ui)
 	scope^ = {
 		ui = state.owner, root = resolve_element_id(state, {}), depth = state.layout.ui_box_depth,
@@ -169,13 +167,10 @@ Tilepane_Scope :: struct {
 // previous layout's bounds when available.
 @(deferred_in_out = tilepane_end)
 tilepane :: proc(scope: ^Tilepane_Scope, config: Tilepane_Config, id: ID = {}, ui: ^Context = nil) -> bool {
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed {return false}
 	if scope == nil || scope.ui != nil {
-		log_error("Tilepane: cannot open scope", "the scope is missing or already open", "pass a fresh Tilepane_Scope")
-		return false
-	}
-	state := get_state(ui)
-	if !state.in_frame {
-		log_error("Tilepane: cannot open scope", "no frame is open", "open the tilepane inside a frame")
+		layout_submit_failed(state, "invalid tilepane scope")
 		return false
 	}
 	if !(config.tile_width > 0 && config.tile_height > 0) ||
@@ -198,6 +193,7 @@ tilepane :: proc(scope: ^Tilepane_Scope, config: Tilepane_Config, id: ID = {}, u
 		if bounds, found := bounds_get(parent, ui); found {width = bounds.width}
 	}
 	box_open(style, id, ui)
+	if state.layout.layout_failed {box_close(ui); return false}
 	root := resolve_element_id(state, {})
 	// Fit width depends on how many tiles we put in each row. Using its old
 	// width as the limit would prevent a fit pane from growing again.
@@ -263,8 +259,9 @@ tilepane_end :: proc(scope: ^Tilepane_Scope, _: Tilepane_Config, _: ID, _: ^Cont
 
 @(private)
 widget_scope_at_depth :: proc(ui: ^Context, depth: u32) -> bool {
-	if ui != nil && ui.internal != nil {
-		state := get_state(ui)
+	if ui != nil {
+		state := state_find(ui)
+		if state == nil {return false}
 		if state.in_frame && state.layout.ui_box_depth == depth {return true}
 		if state.in_frame {state.layout.layout_failed = true}
 	}

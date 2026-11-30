@@ -66,16 +66,16 @@ resolve_element_id :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 
 // Register the current element (or an explicit ID) for focus and pointer routing.
 focusable :: proc(id: ID = {}, ui: ^Context = nil, gamepad_arrows := false) {
-	state := get_state(ui)
-	assert(state.in_frame)
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed {return}
 	element := resolve_element_id(state, id)
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, gamepad_arrows = gamepad_arrows)
 }
 
 // Register for hover, clicks, or drag without adding a keyboard Tab stop.
 pointer_target :: proc(id: ID = {}, ui: ^Context = nil) {
-	state := get_state(ui)
-	assert(state.in_frame)
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed {return}
 	element := resolve_element_id(state, id)
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, pointer_only = true)
 }
@@ -141,30 +141,49 @@ box_solid_color :: proc(color: Color) -> Solid_Color {
 	return {}
 }
 
-@(deferred_in = box_end)
+@(deferred_in_out = box_end)
 box :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> bool {
-	box_open(config, id, ui)
-	return true
+	return box_open(config, id, ui) != nil
 }
 
 @(private)
-box_end :: proc(_: Box_Config, _: ID, ui: ^Context) {
-	box_close(ui)
+box_end :: proc(_: Box_Config, _: ID, ui: ^Context, opened: bool) {
+	if opened {box_close(ui)}
 }
 
 box_open :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> ^Context {
-	state := get_state(ui)
-	assert(state.in_frame)
+	state := frame_submit_state(ui)
+	if state == nil {return nil}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	open_element(id)
-	configure_box(state, config)
+	if open_element(state, id).id != 0 {configure_box(state, config)}
 	return state.owner
 }
 
 @(private)
-open_element :: proc(arg: ID) -> CLAY.ElementId {
+layout_element_reserve :: proc(state: ^State) -> bool {
+	if state.layout.layout_failed {return false}
+	if state.layout.ui_element_count >= state.layout.ui_element_limit {
+		state.layout.layout_failed = true
+		log_error("Sati: layout element capacity exceeded", "frame rejected", "reduce the number of elements submitted in a frame")
+		return false
+	}
+	state.layout.ui_element_count += 1
+	return true
+}
+
+@(private)
+open_element :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
+	if !state.layout.layout_failed && state.layout.ui_box_depth >= UI_BOX_DEPTH_MAX {
+		state.layout.layout_failed = true
+		log_error("Sati: box nesting capacity exceeded", "frame rejected", "reduce box nesting")
+	}
+	if !layout_element_reserve(state) {
+		state.layout.ui_skipped_boxes += 1
+		state.layout.ui_box_depth += 1
+		return {}
+	}
 	element_id := explicit_element_id(arg)
 	if element_id.id != 0 {
 		CLAY.OpenElementWithId(element_id)
@@ -177,11 +196,13 @@ open_element :: proc(arg: ID) -> CLAY.ElementId {
 // The element is already open, with this state's Clay context selected.
 @(private)
 configure_box :: proc(state: ^State, config: Box_Config) {
-	element := clay_element(config)
-
-	assert(state.layout.ui_box_depth < UI_BOX_DEPTH_MAX, "ui: box nesting limit exceeded")
 	state.layout.ui_clip_stack[state.layout.ui_box_depth] = state.layout.ui_clip_current_index
 	state.layout.ui_box_depth += 1
+	if !sizing_axis_valid(config.width) || !sizing_axis_valid(config.height) || !padding_valid(config.padding) {
+		box_config_failed(state, "invalid sizing or padding")
+		return
+	}
+	element := clay_element(config)
 	if gradient, is_gradient := config.overlay_color.(Gradient); is_gradient {
 		if gradient.kind != .None {
 			// Clay only emits overlay start/end ranges for a positive alpha, so
@@ -190,8 +211,10 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 				state.overlay_paints = make([]Overlay_Paint_Style, OVERLAY_PAINT_CAPACITY,
 					mem.arena_allocator(&state.scratch))
 			}
-			assert(state.overlay_paint_count < len(state.overlay_paints),
-				"Sati: gradient overlay capacity exceeded")
+			if state.overlay_paint_count >= len(state.overlay_paints) {
+				box_config_failed(state, "gradient overlay storage exhausted")
+				return
+			}
 			style := &state.overlay_paints[state.overlay_paint_count]
 			state.overlay_paint_count += 1
 			style^ = {id = CLAY.GetOpenElementId(), color = gradient}
@@ -214,7 +237,7 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 	if is_gradient || border_layers.count > 0 || shadow_layers.count > 0 ||
 	   (has_image && element.backgroundColor.a > 0) {
 		style := new(Box_Style, mem.arena_allocator(&state.scratch))
-		assert(style != nil, "Sati frame scratch exhausted")
+		if style == nil {box_config_failed(state, "box paint storage exhausted"); return}
 		style^ = {
 			magic    = BOX_STYLE_MAGIC,
 			color    = config.color,
@@ -232,7 +255,7 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		element.image = {}
 	} else if has_image {
 		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
-		assert(image_reference != nil, "Sati frame scratch exhausted")
+		if image_reference == nil {box_config_failed(state, "image reference storage exhausted"); return}
 		image_reference^ = image
 		element.image.imageData = image_reference
 	}
@@ -245,10 +268,10 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		state.layout.ui_clip_current_index = ui_clip_index(&state.layout, clip_id)
 	}
 	if element.clip.horizontal || element.clip.vertical {
-		assert(state.layout.ui_clip_count < CLIP_CAPACITY, "ui: clip container limit exceeded")
+		if state.layout.ui_clip_count >= CLIP_CAPACITY {layout_submit_failed(state, "clip capacity exceeded"); return}
 		parent_index := state.layout.ui_clip_current_index
 		depth := state.layout.ui_clips[parent_index].depth + 1
-		assert(depth <= CLIP_DEPTH_MAX, "ui: clip nesting limit exceeded")
+		if depth > CLIP_DEPTH_MAX {layout_submit_failed(state, "clip nesting limit exceeded"); return}
 		state.layout.ui_clip_current_index = state.layout.ui_clip_count
 		state.layout.ui_clip_count += 1
 		state.layout.ui_clips[state.layout.ui_clip_current_index] = {
@@ -262,10 +285,27 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 }
 
 @(private)
+layout_submit_failed :: proc(state: ^State, cause: string) {
+	state.layout.layout_failed = true
+	log_error("Sati: layout submission failed", cause, "frame rejected")
+}
+
+@(private)
+box_config_failed :: proc(state: ^State, cause: string) {
+	layout_submit_failed(state, cause)
+	_ = CLAY.ConfigureOpenElement({})
+}
+
+@(private)
 box_close :: proc(ui: ^Context = nil) {
-	state := get_state(ui)
-	assert(state.in_frame)
-	assert(state.layout.ui_box_depth > 0, "ui: closing a box that was never opened")
+	state := frame_submit_state(ui)
+	if state == nil {return}
+	if state.layout.ui_box_depth == 0 {layout_submit_failed(state, "no box is open"); return}
+	if state.layout.ui_skipped_boxes > 0 {
+		state.layout.ui_skipped_boxes -= 1
+		state.layout.ui_box_depth -= 1
+		return
+	}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -282,6 +322,10 @@ measure_text :: proc "c" (
 ) -> CLAY.Dimensions {
 	context = runtime.default_context()
 	ui := cast(^State)data
+	if ui == nil || config == nil || text.length <= 0 || text.chars == nil {return {}}
+	if ui.headless && config.fontId == u16(FONT_DEFAULT) && ui.fonts.font_default == FONT_DEFAULT {return {}}
+	temp := mem.begin_arena_temp_memory(&ui.scratch)
+	defer mem.end_arena_temp_memory(temp)
 	run, ok := font_shape(
 		&ui.fonts,
 		config.fontId,
@@ -289,10 +333,14 @@ measure_text :: proc "c" (
 		ui.layout.pixel_density,
 		f32(config.letterSpacing),
 		string(text.chars[:int(text.length)]),
-		context.temp_allocator,
+		mem.arena_allocator(&ui.scratch),
 		false,
 	)
-	if !ok {return {}}
+	if !ok {
+		if !ui.layout.layout_failed {layout_submit_failed(ui, "text measurement failed")}
+		ui.fonts.measure_cache_dirty = true
+		return {}
+	}
 	return {run.width, run.height}
 }
 
@@ -316,8 +364,8 @@ clay_text_config :: proc(config: Text_Config, default_color := GRUVBOX.dark.colo
 
 // Omitted color uses the theme; omitted font size is 18. Explicit transparent colors stay transparent.
 text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
-	state := get_state(ui)
-	assert(state.in_frame)
+	state := frame_submit_state(ui)
+	if state == nil || !layout_element_reserve(state) {return}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -326,7 +374,7 @@ text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 		if state.text_paints == nil {
 			state.text_paints = make([]Text_Paint_Style, TEXT_PAINT_CAPACITY, mem.arena_allocator(&state.scratch))
 		}
-		assert(state.text_paint_count < len(state.text_paints), "Sati: gradient text capacity exceeded")
+		if state.text_paint_count >= len(state.text_paints) {layout_submit_failed(state, "gradient text storage exhausted"); return}
 		style := &state.text_paints[state.text_paint_count]
 		state.text_paint_count += 1
 		clay.textColor = clay_paint_marker(state.text_paint_count)
