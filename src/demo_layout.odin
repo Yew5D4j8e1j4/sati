@@ -2,7 +2,22 @@ package main
 
 import sati "../sati"
 
+demo_show_examples: bool
+
 render_frame :: proc(/*I swear if u add a parameter to this again imma crash out*/) {
+	if demo_show_examples {
+		draw_demo_examples()
+		return
+	}
+	sati.scrollpane({
+		width = sati.grow(), height = sati.grow(), padding = 24, child_gap = 20,
+		layout_direction = .TopToBottom, color = sati.theme_get().color_background,
+	}, "showcase")
+	if sati.button("Other demos", {variant = .Ghost}, "showcase.examples") {demo_show_examples = true}
+	draw_button_demo()
+}
+
+draw_demo_examples :: proc() {
 	{
 		sati.scrollpane(
 			{
@@ -18,12 +33,14 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 			"root",
 		)
 
+		if sati.button("Button gallery", {variant = .Ghost}, "root.gallery") {demo_show_examples = false}
+
 		sati.text(
 			"Clay, Odin, SDL3, StrawBerryyBreastMilk",
 			{color = FONT_COLOR, font = mono_font, font_size = 28},
 		)
 
-		draw_button_demo()
+		draw_button_examples()
 
 		draw_widget_demo()
 

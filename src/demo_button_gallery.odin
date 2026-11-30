@@ -3,6 +3,71 @@ package main
 import "core:fmt"
 import sati "../sati"
 
+button_preview_selected: bool
+button_gallery_status := "Tab to focus. Hold Space or the mouse button to press."
+
+draw_button_demo :: proc() {
+	theme := sati.theme_get()
+	heading := sati.widgets_get().button_font
+	sati.box({width = sati.grow(max = 800), layout_direction = .TopToBottom, child_gap = 18}, "button-gallery")
+	sati.label("Button states", {font = heading, font_size = 30})
+	sati.label("Feedback, focus and persistent selection.", {color = theme.color_text_muted})
+	{sati.box({width = sati.grow(), height = 1, color = theme.color_line})}
+
+	{
+		sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 12})
+		sati.label("Interactive preview", {font = heading, font_size = 14})
+		icon := sati.load_image("assets/button-preview.png")
+		{
+			sati.box({
+				width = sati.grow(), height = 96, color = theme.color_input, child_gap = 8,
+				child_alignment = {x = .Center, y = .Center}, border = sati.Border{width = 1, color = theme.color_line},
+			})
+			if sati.button("Preview", {icon = icon, selected = button_preview_selected}, "button-gallery.preview") {
+				button_preview_selected = !button_preview_selected
+				button_gallery_status = button_preview_selected ? "Preview selected" : "Preview cleared"
+			}
+			sati.button("Unavailable", {disabled = true}, "button-gallery.unavailable")
+		}
+		sati.label(button_gallery_status, {font_size = 12, color = theme.color_text_muted, wrap_mode = .Words})
+	}
+
+	{sati.box({width = sati.grow(), height = 1, color = theme.color_line})}
+	{
+		sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 12})
+		sati.label("Action hierarchy", {font = heading, font_size = 14})
+		for variant in ([4]sati.Button_Variant{.Primary, .Default, .Ghost, .Destructive}) {
+			desc := BUTTON_ACTIONS[variant]
+			{
+				sati.box({
+					width = sati.grow(), height = 56, padding = {left = 12, right = 12},
+					child_alignment = {y = .Center},
+					border = sati.Border{width = sati.Border_Width{bottom = 1}, color = theme.color_line},
+				})
+				{
+					sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 2})
+					sati.label(desc.name, {font = heading})
+					sati.label(desc.description, {font_size = 11, color = theme.color_text_muted})
+				}
+				if sati.button(desc.action, {variant = variant}, sati.id_child("button-gallery", "action", u32(variant))) {
+					button_gallery_status = desc.result
+				}
+			}
+		}
+	}
+}
+
+Button_Action :: struct {
+	name, description, action, result: string,
+}
+
+BUTTON_ACTIONS := [sati.Button_Variant]Button_Action{
+	.Primary = {name = "Primary", description = "The main action.", action = "Apply changes", result = "Preview changes applied"},
+	.Default = {name = "Default", description = "Ordinary actions.", action = "Preferences", result = "Preferences selected"},
+	.Ghost = {name = "Ghost", description = "Low visual priority.", action = "Cancel", result = "Preview cancelled"},
+	.Destructive = {name = "Destructive", description = "Destructive actions only.", action = "Delete file", result = "Delete preview activated"},
+}
+
 Button_Demo :: struct {
 	count:         int,
 	applied_count: Maybe(int),
@@ -22,7 +87,7 @@ BUTTON_GRADIENTS := [?][2]sati.Solid_Color{
 	{{135, 58, 53, 255}, {138, 80, 34, 255}},
 }
 
-draw_button_demo :: proc() {
+draw_button_examples :: proc() {
 	theme := sati.theme_get()
 	sati.box({
 		padding = 16, child_gap = 12, layout_direction = .TopToBottom,

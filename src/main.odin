@@ -7,6 +7,7 @@ WINDOW_WIDTH :: 900
 WINDOW_HEIGHT :: 600
 FONT_COLOR :: sati.Solid_Color{255, 255, 255, 255}
 INTER_FONT_PATH :: "assets/Inter-Regular.ttf"
+INTER_MEDIUM_PATH :: "assets/Inter-Medium.ttf"
 MONO_FONT_PATH :: "assets/JetBrainsMonoNerdFont-Regular.ttf"
 NOTO_FONT_PATH :: "assets/NotoSans-Regular.ttf"
 
@@ -35,6 +36,10 @@ main :: proc() {
 	_ = sati.set_default_font(primary)
 	if symbols, error := sati.load_font({path = "assets/NotoSansSymbols2-UI-Subset.ttf"}); error == .None {
 		_ = sati.font_fallback_add(primary, symbols)
+	}
+	if medium, error := sati.load_font({path = INTER_MEDIUM_PATH}); error == .None {
+		sati.widgets_get().button_font = medium
+		_ = sati.font_fallback_add(medium, primary)
 	}
 	mono_font, _ = sati.load_font({path = MONO_FONT_PATH})
 

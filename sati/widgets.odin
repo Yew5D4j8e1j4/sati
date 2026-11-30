@@ -9,7 +9,7 @@ import "core:mem"
 // Context-wide widget metrics. Raw box/text primitives never consult these.
 Widget_Settings :: struct {
 	spacing, padding, button_padding: u16,
-	control_height, button_width, row_height, tab_width, content_width: f32,
+	control_height, button_width, row_height, tab_width, content_width, popup_min_width: f32,
 	corner_radius, border_width, focus_width, icon_size: f32,
 	scrollbar_width, thumb_size, slider_length, viewport_height: f32,
 	slider_padding: u16,
@@ -18,16 +18,17 @@ Widget_Settings :: struct {
 	scrollbar_step: f32,
 	splitter_width, splitter_step, splitter_page_step: f32,
 	tab_indicator_height, tab_page_button_size: f32,
-	font_size: u16,
+	font_size, button_font_size: u16,
+	button_font: Font,
 	motion: Motion,
 }
 
 WIDGETS_DEFAULT :: Widget_Settings{
-	spacing = 8, padding = 8, button_padding = 13, control_height = 32, button_width = 160,
+	spacing = 8, padding = 8, button_padding = 13, control_height = 32, popup_min_width = 160,
 	row_height = 28, tab_width = 104, content_width = 260, corner_radius = 0,
 	border_width = 1, focus_width = 1, icon_size = 14,
 	scrollbar_width = 8, thumb_size = 16, slider_length = 200,
-	viewport_height = 240, font_size = 13, motion = SNAPPY,
+	viewport_height = 240, font_size = 13, button_font_size = 12, motion = SNAPPY,
 	slider_padding = 4, slider_track_width = 4, slider_step_fraction = 0.01, slider_page_steps = 10,
 	scrollbar_step = 32, splitter_width = 8, splitter_step = 0.01, splitter_page_step = 0.1,
 	tab_indicator_height = 2, tab_page_button_size = 28,
@@ -59,7 +60,11 @@ Control_Colors :: struct {
 	motion:            Maybe(Motion),
 }
 
+Button_Variant :: enum { Default, Primary, Ghost, Destructive }
+
 Button_Config :: struct {
+	variant:           Button_Variant,
+	selected:          bool,
 	using box:          Box_Config,
 	icon:              Image_Handle, // Foreground icon, separate from the box's background image.
 	icon_size:         Maybe(f32), // Omitted uses the context icon size.
@@ -82,11 +87,11 @@ button_with_label :: proc(
 ) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
-	element := open_button(config, id, ui)
+	element, color := open_button(config, id, ui, animate_label = label_style.color == nil && len(label) > 0)
 	defer box_close(ui)
 	if state.layout.layout_failed {return false}
 	button_icon(config, ui)
-	if len(label) > 0 {widget_text(label, label_style, ui)}
+	if len(label) > 0 {button_text(label, color, label_style, ui)}
 	return !state.layout.layout_failed && !config.disabled && activated(element, ui)
 }
 
@@ -101,6 +106,16 @@ button_with_content :: proc(
 	open_button(config, id, ui)
 	button_icon(config, ui)
 	return state.owner
+}
+
+@(private)
+button_text :: proc(value: string, color: Solid_Color, config: Text_Config, ui: ^Context) {
+	settings := widgets_get(ui)
+	style := config
+	if style.color == nil {style.color = color}
+	if style.font == FONT_DEFAULT {style.font = settings.button_font}
+	if style.font_size == 0 {style.font_size = settings.button_font_size}
+	text(value, style, ui)
 }
 
 @(private)
@@ -119,15 +134,96 @@ label :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 }
 
 @(private)
-open_button :: proc(config: Button_Config, id: ID, ui: ^Context) -> CLAY.ElementId {
-	settings, theme := widgets_get(ui), theme_get(ui)
-	style := button_box_config(config.box, settings^)
-	if style.color == nil {style.color = theme.color_surface}
-	colors := config.colors
-	if colors.color_hovered == nil {colors.color_hovered = theme.color_hovered}
-	if colors.color_pressed == nil {colors.color_pressed = theme.color_pressed}
-	if colors.motion == nil {colors.motion = settings.motion}
-	return control_box_open(style, config.control, id, ui, colors)
+button_colors :: proc(theme: Theme_Palette, variant: Button_Variant, selected, disabled, hovered, pressed: bool) ->
+	(fill, border, label: Solid_Color) {
+	if disabled {return theme.color_sidebar, theme.color_line, theme.color_text_disabled}
+	if selected {
+		fill = theme.color_selected
+		if hovered {fill = theme.color_primary}
+		if pressed {fill = theme.color_primary_pressed}
+		return fill, theme.color_accent_border, theme.color_accent_text
+	}
+	switch variant {
+	case .Default:
+		fill, border, label = theme.color_surface, theme.color_border, theme.color_text
+		if hovered {fill, border, label = theme.color_hovered, theme.color_border_hovered, theme.color_text_bright}
+		if pressed {fill, border = theme.color_pressed, theme.color_menu_border}
+	case .Primary:
+		fill, border, label = theme.color_primary, theme.color_accent_border, theme.color_accent_text
+		if hovered {fill, border = theme.color_primary_hovered, theme.color_accent}
+		if pressed {fill = theme.color_primary_pressed}
+	case .Ghost:
+		label = theme.color_text_secondary
+		if hovered {fill, border, label = theme.color_surface, theme.color_line, theme.color_text}
+		if pressed {fill = theme.color_pressed}
+	case .Destructive:
+		fill, border, label = theme.color_danger_fill, theme.color_danger_border, theme.color_danger
+		if hovered {fill = theme.color_danger_hovered}
+		if pressed {fill = theme.color_danger_pressed}
+	}
+	return
+}
+
+@(private)
+open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label := false) -> (CLAY.ElementId, Solid_Color) {
+	state := get_state(ui)
+	previous := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous)
+	element := open_element(state, id)
+	if element.id == 0 {return {}, {}}
+
+	settings, theme := state.widgets, theme_get(ui)
+	style := button_box_config(config.box, settings)
+	focused := !config.disabled && keyboard_focused(element, ui)
+	hovered := !config.disabled && pointer_hovered(element, ui)
+	pressed := !config.disabled &&
+		(pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id}))
+	fill, stroke, label := button_colors(theme, config.variant, config.selected, config.disabled, hovered, pressed)
+	target: Color = fill
+	if !config.disabled && !config.selected {
+		switch {
+		case pressed:
+			if config.color_pressed != nil {target = config.color_pressed}
+		case focused && config.color_focused != nil:
+			target = config.color_focused
+		case hovered:
+			if config.color_hovered != nil {target = config.color_hovered}
+		case:
+			if config.color != nil {target = config.color}
+		}
+	}
+	motion := config.motion.? or_else (settings.motion == INSTANT ? INSTANT : tween(pressed ? 0.035 : 0.110, .Out_Cubic))
+	if motion != INSTANT {
+		target = animate(target, motion, id = element, ui = ui)
+		if style.border == nil {stroke = animate(stroke, motion, id = element, ui = ui)}
+		if animate_label {label = animate(label, motion, id = element, ui = ui)}
+	}
+	style.color = target
+	if style.border == nil {style.border = Border{width = settings.border_width, color = stroke}}
+	if config.selected && !config.disabled {
+		style.border = widget_border_add(style.border, {inset = settings.border_width,
+			width = Border_Width{left = 2}, color = theme.color_accent})
+	}
+	if focused && settings.focus_width > 0 {
+		color := config.color_focus_border != nil ? config.color_focus_border : Color(theme.color_focus_border)
+		if solid, ok := color.(Solid_Color); !ok || solid.a > 0 {
+			style.border = widget_border_add(style.border,
+				{inset = -(2 + settings.focus_width), width = settings.focus_width, color = color})
+		}
+	}
+	if pressed && padding_valid(style.padding) {
+		padding := resolve_edges(style.padding)
+		if padding.bottom > 0 && padding.top < max(u16) {
+			padding.top += 1
+			padding.bottom -= 1
+			style.padding = padding
+		}
+	}
+	configure_box(state, style)
+	if state.layout.layout_failed {return {}, {}}
+	control_register(state, element, config.control)
+	return element, label
 }
 
 @(private)
@@ -152,18 +248,18 @@ control_box_open :: proc(box: Box_Config, control: Control_Config, id: ID, ui: ^
 	if focused && focus_ring {
 		color := colors.color_focus_border != nil ? colors.color_focus_border : Color(theme.color_focus_border)
 		if solid, ok := color.(Solid_Color); !ok || solid.a > 0 {
-			style.border = button_focus_border(style.border, color, state.widgets.focus_width)
+			style.border = widget_border_add(style.border, {width = state.widgets.focus_width, color = color})
 		}
 	}
 	target := style.color
 	if focused && colors.color_focused != nil {target = colors.color_focused}
 	pressed := !control.disabled && (pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id}))
 	if pressed && colors.color_pressed != nil {target = colors.color_pressed}
+	if !control.disabled && !pressed && !(focused && colors.color_focused != nil) &&
+	   colors.color_hovered != nil && pointer_hovered(element, ui) {target = colors.color_hovered}
 	if motion, ok := colors.motion.?; ok && motion != INSTANT {
 		target = animate(target, motion, id = element, ui = ui)
 	}
-	if !control.disabled && !pressed && !(focused && colors.color_focused != nil) &&
-	   colors.color_hovered != nil && pointer_hovered(element, ui) {target = colors.color_hovered}
 	style.color = target
 	configure_box(state, style)
 	if state.layout.layout_failed {return {}}
@@ -174,12 +270,16 @@ control_box_open :: proc(box: Box_Config, control: Control_Config, id: ID, ui: ^
 @(private)
 button_box_config :: proc(box: Box_Config, settings := WIDGETS_DEFAULT) -> Box_Config {
 	style := box
-	if style.width == nil {style.width = settings.button_width}
+	if style.width == nil {
+		style.width = settings.button_width > 0 ? Sizing_Axis(settings.button_width) : fit()
+	}
 	if style.height == nil {style.height = settings.control_height}
 	if style.child_alignment.x == nil {style.child_alignment.x = .Center}
 	if style.child_alignment.y == nil {style.child_alignment.y = .Center}
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
-	if style.padding == nil {style.padding = Padding{left = settings.button_padding, right = settings.button_padding}}
+	if style.padding == nil {
+		style.padding = Padding{left = settings.button_padding, right = settings.button_padding, top = 1, bottom = 1}
+	}
 	if style.child_gap == nil {style.child_gap = settings.spacing}
 	return style
 }
@@ -240,7 +340,7 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 		border = Border{width = settings.border_width, color = theme.color_border},
 	}
 	if !config.disabled && keyboard_focused(element, ui) {
-		track.border = button_focus_border(track.border, theme.color_focus_border, settings.focus_width)
+		track.border = widget_border_add(track.border, {width = settings.focus_width, color = theme.color_focus_border})
 	}
 	{
 		box(track, ui = ui)
@@ -319,15 +419,18 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 	}
 	settings, theme := widgets_get(ui), theme_get(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
-	style := Button_Config{
-		width = scope.width, height = scope.height, pointer_only = true, disabled = disabled,
+	style := Box_Config{
+		width = scope.width, height = scope.height,
 		color = index == scope.selected ? Color(theme.color_surface) : Color(Solid_Color{}),
-		motion = scope.motion,
 	}
 	if index == scope.selected && !disabled && keyboard_focused(scope.root, ui) {
 		style.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 	}
-	open_button(style, id_child(scope.root, "tab", u32(index), ui), ui)
+	control_box_open(button_box_config(style, settings^), {pointer_only = true, disabled = disabled},
+		id_child(scope.root, "tab", u32(index), ui), ui, {
+			color_hovered = theme.color_hovered, color_pressed = theme.color_pressed,
+			motion = scope.motion.? or_else settings.motion,
+		})
 	return true
 }
 
@@ -1330,10 +1433,14 @@ radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 	ui := scope.ui
 	settings, theme := widgets_get(ui), theme_get(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
-	open_button({
-		width = fit(), height = settings.control_height, pointer_only = true, disabled = disabled,
+	style := button_box_config({
+		width = fit(), height = settings.control_height,
 		child_alignment = {x = .Left, y = .Center}, color = Solid_Color{},
-	}, id_child(scope.root, "radio", u32(index), ui), ui)
+	}, settings^)
+	control_box_open(style, {pointer_only = true, disabled = disabled},
+		id_child(scope.root, "radio", u32(index), ui), ui, {
+			color_hovered = theme.color_hovered, color_pressed = theme.color_pressed, motion = settings.motion,
+		})
 	ring := Border{width = settings.border_width, color = theme.color_border}
 	if index == scope.selected {ring.color = theme.color_accent}
 	if index == scope.selected && !disabled && keyboard_focused(scope.root, ui) {
@@ -1546,7 +1653,7 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context) -> 
 	settings, theme := widgets_get(ui), theme_get(ui)
 	screen := viewport_get(ui)
 	old, old_found := bounds_get(popup.root, ui)
-	width := max(anchor.width, settings.button_width)
+	width := max(anchor.width, settings.popup_min_width)
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_gap = config.child_gap, child_alignment = config.child_alignment}
 	if style.width == nil {style.width = min(width, screen.x)}
@@ -1682,10 +1789,10 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	next := before
 	style := config.button
 	style.disabled = style.disabled || before < 0
-	trigger := open_button(style, id, ui)
+	trigger, color := open_button(style, id, ui, animate_label = true)
 	button_icon(style, ui)
-	widget_text(before >= 0 ? labels[before] : "No options", ui = ui)
-	widget_text("˅", ui = ui)
+	button_text(before >= 0 ? labels[before] : "No options", color, {}, ui)
+	button_text("˅", color, {}, ui)
 	clicked := !style.disabled && activated(trigger, ui)
 	box_close(ui)
 	if state.layout.layout_failed {return false}
@@ -1736,9 +1843,9 @@ menu :: proc(title: string, labels: []string, popup: ^Popup_State,
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return -1}
 	if popup == nil {return -1}
-	trigger := open_button(config.button, id, ui)
+	trigger, color := open_button(config.button, id, ui, animate_label = true)
 	button_icon(config.button, ui)
-	widget_text(title, ui = ui)
+	button_text(title, color, {}, ui)
 	clicked := !config.disabled && activated(trigger, ui)
 	box_close(ui)
 	if state.layout.layout_failed {return -1}
@@ -1792,10 +1899,14 @@ menu :: proc(title: string, labels: []string, popup: ^Popup_State,
 		if !widget_rows_advance(&rows, index) {return -1}
 		disabled := item_disabled(config.disabled_items, index)
 		row_id := id_child(root, "command", u32(index), ui)
-		row := Button_Config{width = grow(), height = settings.row_height, pointer_only = true, disabled = disabled,
-			child_alignment = {x = .Left}}
-		if index == popup.highlighted {row.border = Border{width = settings.focus_width, color = theme_get(ui).color_focus_border}}
-		button(labels[index], row, row_id, ui)
+		theme := theme_get(ui)
+		row := button_box_config({width = grow(), height = settings.row_height,
+			child_alignment = {x = .Left}, color = theme.color_surface}, settings^)
+		if index == popup.highlighted {row.border = Border{width = settings.focus_width, color = theme.color_focus_border}}
+		control_box_open(row, {pointer_only = true, disabled = disabled}, row_id, ui,
+			{color_hovered = theme.color_hovered, color_pressed = theme.color_pressed})
+		defer box_close(ui)
+		widget_text(labels[index], ui = ui)
 	}
 	if state.layout.layout_failed {return -1}
 	if result >= 0 {popup_close(popup, ui)}
@@ -2703,16 +2814,18 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			column_id := id_child(root, "column", u32(index), ui)
 			width := column.width.? or_else auto_width
 			if width <= 0 {continue}
-			header_button := Button_Config{
-				width = width, height = header_height, disabled = !column.sortable || headers_disabled,
+			header := button_box_config({
+				width = width, height = header_height,
 				color = Solid_Color{}, padding = {left = settings.padding, right = settings.padding},
-				child_alignment = {x = .Left}, corner_radius = 0, motion = INSTANT,
-			}
-			if next_column == index {header_button.color = theme.color_hovered}
+				child_alignment = {x = .Left}, corner_radius = 0,
+			}, settings^)
+			if next_column == index {header.color = theme.color_hovered}
 			if next_column == index && keyboard_focused(root, ui) {
-				header_button.border = Border{width = settings.focus_width, color = theme.color_focus_border}
+				header.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 			}
-			button(header_button, column_id, ui)
+			control_box_open(header, {disabled = !column.sortable || headers_disabled}, column_id, ui,
+				{color_hovered = theme.color_hovered, color_pressed = theme.color_pressed})
+			defer box_close(ui)
 			widget_text(column.title, config.header_style, ui)
 			if next_column == index {widget_text(next_descending ? "˅" : "˄", config.header_style, ui)}
 		}
@@ -2799,19 +2912,11 @@ table_column_end :: proc(scope: ^Table_Scope, _: Table_Cell_Config, _: ID, opene
 
 
 @(private)
-button_focus_border :: proc(border: Borders, color: Color, width: f32 = 2) -> Border_List {
+widget_border_add :: proc(border: Borders, layer: Border) -> Border_List {
 	layers := resolve_borders(border)
-	if width == 0 || layers.count < 0 || layers.count > len(layers.items) {return layers}
-	if layers.count < len(layers.items) {
-		layers.items[layers.count] = {width = width, color = color}
+	if layers.count >= 0 && layers.count < len(layers.items) {
+		layers.items[layers.count] = layer
 		layers.count += 1
-	} else {
-		// A full border list has no room for a ring: recolor the outermost layer.
-		outer := 0
-		for index in 1 ..< layers.count {
-			if layers.items[index].inset < layers.items[outer].inset {outer = index}
-		}
-		layers.items[outer].color = color
 	}
 	return layers
 }
