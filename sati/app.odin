@@ -37,6 +37,8 @@ State :: struct {
 	theme_name:          Theme_Name,
 	theme_mode:          Theme_Mode,
 	widgets:             Widget_Settings,
+	tree_models:         [dynamic]Tree_Model,
+	table_models:        [dynamic]Table_Model,
 	dt_ms:              f32,
 	last_frame_ticks_ns: u64,
 	interaction:         Interaction,
@@ -141,6 +143,8 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state := cast(^State)raw_data(memory)
 	state.owner = target
 	state.allocator = allocator
+	state.tree_models.allocator = allocator
+	state.table_models.allocator = allocator
 	state.memory = memory
 	state.interaction.focus.candidates = state.hit_default[0][:]
 	state.layout.hit_scene.entries = state.hit_default[1][:]
@@ -444,6 +448,9 @@ deinit :: proc(ui: ^Context = nil) {
 	}
 	state := get_state(target)
 	assert(!state.in_frame, "Sati: end the frame before deinit")
+	widget_models_prune(state, release_all = true)
+	delete(state.tree_models)
+	delete(state.table_models)
 	images_shutdown(&state.images)
 	gpu_shutdown(&state.renderer)
 	font_shutdown(&state.fonts)
@@ -545,6 +552,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	state.overlay_paint_count = 0
 	state.layout.layout_failed = false
 	anim_begin_frame(&state.anims, elapsed_ms / 1000)
+	widget_models_prune(state)
 	state.in_frame = true
 	if state.fonts.measure_cache_dirty {
 		CLAY.ResetMeasureTextCache()

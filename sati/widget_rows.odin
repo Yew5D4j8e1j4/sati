@@ -70,12 +70,16 @@ widget_rows_open :: proc(
 }
 
 @(private)
-widget_rows_advance :: proc(rows: ^Widget_Rows, position: int) {
-	assert(rows.ui != nil && get_state(rows.ui).layout.ui_box_depth == rows.depth)
-	assert(position >= max(rows.first, rows.next) && position < rows.last,
-		"submit visible rows in ascending order")
+widget_rows_advance :: proc(rows: ^Widget_Rows, position: int) -> bool {
+	if !widget_scope_at_depth(rows.ui, rows.depth) {return false}
+	if position < max(rows.first, rows.next) || position >= rows.last {
+		get_state(rows.ui).layout.layout_failed = true
+		log_error("Rows: invalid position", "frame rejected", "submit visible rows in ascending order")
+		return false
+	}
 	widget_rows_gap(rows, position)
 	rows.next = position + 1
+	return true
 }
 
 @(private)
@@ -88,7 +92,7 @@ widget_rows_gap :: proc(rows: ^Widget_Rows, end: int) {
 @(private)
 widget_rows_close :: proc(rows: ^Widget_Rows) {
 	if rows.ui == nil {return}
-	assert(get_state(rows.ui).layout.ui_box_depth == rows.depth, "a row outlived its container")
+	if !widget_scope_at_depth(rows.ui, rows.depth) {return}
 	widget_rows_gap(rows, rows.count)
 	scrollpane_end(rows.config, {}, rows.ui)
 	box_close(rows.ui)
@@ -121,4 +125,25 @@ widget_selection_row :: proc(
 	}
 	control_box_open(style, {pointer_only = true, disabled = disabled}, row, ui,
 		{color_hovered = theme.color_hovered, color_pressed = theme.color_pressed})
+}
+
+@(private)
+MODEL_RETENTION_FRAMES :: 120
+
+@(private)
+widget_models_prune :: proc(state: ^State, release_all := false) {
+	for i := len(state.tree_models) - 1; i >= 0; i -= 1 {
+		model := &state.tree_models[i]
+		if !release_all && state.anims.frame - model.touched <= MODEL_RETENTION_FRAMES {continue}
+		delete(model.entries)
+		delete(model.rows)
+		delete(model.disabled)
+		unordered_remove(&state.tree_models, i)
+	}
+	for i := len(state.table_models) - 1; i >= 0; i -= 1 {
+		model := &state.table_models[i]
+		if !release_all && state.anims.frame - model.touched <= MODEL_RETENTION_FRAMES {continue}
+		table_model_release(model)
+		unordered_remove(&state.table_models, i)
+	}
 }

@@ -942,9 +942,9 @@ list_inline_end :: proc(scope: ^List_Scope, _: int, _: ^int, _: List_Config, _: 
 	scope^ = {}
 }
 
-@(deferred_out = box_close)
+@(deferred_out = widget_box_close)
 list_row :: proc(scope: ^List_Scope, index: int) -> ^Context {
-	widget_rows_advance(&scope.body, index)
+	if scope == nil || !widget_rows_advance(&scope.body, index) {return nil}
 	ui := scope.body.ui
 	widget_selection_row(ui, scope.root, id_child(scope.root, "row", u32(index), ui),
 		index, scope.selected, scope.body.height,
@@ -1521,7 +1521,7 @@ menu :: proc(title: string, labels: []string, popup: ^Popup_State,
 	defer widget_rows_close(&rows)
 	if highlighted >= 0 && activated(root, ui) {result = highlighted}
 	for index in first ..< last {
-		widget_rows_advance(&rows, index)
+		if !widget_rows_advance(&rows, index) {return -1}
 		disabled := item_disabled(config.disabled_items, index)
 		row_id := id_child(root, "command", u32(index), ui)
 		if !disabled && activated(row_id, ui) {result = index}
@@ -1812,110 +1812,115 @@ Tree_Config :: struct {
 	row_height: Maybe(f32),
 	disabled: bool,
 	multi: ^Multi_Selection,
-	cache: ^Tree_Cache,
+	revision: u64,
 	color_selected: Color,
 }
 
 Tree_Result :: struct {
+	opened: bool,
 	changed: bool,
 	activated: bool,
 	visible: int,
 	first, last: int, // Built row range, in visible order.
 }
 
-// Optional caller-owned workspace, one per tree. Each slice needs at least
-// len(nodes) entries. Set valid = false after changing parents, disabled
-// flags, expansion flags, or storage in place. The widget invalidates on its
-// own expand/collapse actions; editing labels does not require invalidation.
-Tree_Cache :: struct {
-	rows: []int,
-	disabled_rows: []bool,
-	entries: []Tree_Cache_Node,
-	valid: bool,
-	source: [^]Tree_Node,
-	expansion: [^]bool,
-	model: Tree_Model,
-}
-
-Tree_Cache_Node :: struct {
-	row, depth, first_child: int,
+@(private)
+Tree_Entry :: struct {
+	parent, row, depth, first_child: int,
 	has_children: bool,
 }
 
 @(private)
 Tree_Model :: struct {
-	rows: []int,
-	disabled: []bool,
-	entries: []Tree_Cache_Node,
+	id: u32,
+	revision, touched: u64,
+	valid, has_enabled: bool,
+	rows: [dynamic]int,
+	entries: [dynamic]Tree_Entry,
+	disabled: [dynamic]bool,
 	count: int,
-	has_enabled: bool,
 }
 
 @(private)
-tree_model_build :: proc(model: ^Tree_Model, nodes: []Tree_Node, expanded: []bool, cache: ^Tree_Cache) {
+tree_model_build :: proc(model: ^Tree_Model, expanded: []bool) {
 	model.count, model.has_enabled = 0, false
-	for node, index in nodes {
-		entry := &model.entries[index]
-		entry^ = {row = -1, first_child = -1}
-		model.disabled[index] = node.disabled
-		if node.parent >= 0 && node.parent < index {
-			parent := &model.entries[node.parent]
+	for &entry, index in model.entries {
+		entry.row, entry.depth, entry.first_child = -1, 0, -1
+		entry.has_children = false
+		if entry.parent >= 0 {
+			parent := &model.entries[entry.parent]
 			parent.has_children = true
-			if parent.row < 0 || !expanded[node.parent] {continue}
+			if parent.row < 0 || !expanded[entry.parent] {continue}
 			entry.depth = parent.depth + 1
-			if !node.disabled && parent.first_child < 0 {parent.first_child = model.count}
+			if !model.disabled[index] && parent.first_child < 0 {parent.first_child = model.count}
 		}
 		entry.row = model.count
 		model.rows[model.count] = index
-		model.has_enabled = model.has_enabled || !node.disabled
+		if !model.disabled[index] {model.has_enabled = true}
 		model.count += 1
 	}
-	if cache != nil {
-		cache.source = raw_data(nodes)
-		cache.expansion = raw_data(expanded)
-		cache.model = model^
-		cache.valid = true
-	}
 }
 
 @(private)
-tree_model_get :: proc(nodes: []Tree_Node, expanded: []bool, cache: ^Tree_Cache,
-	scratch: ^mem.Arena) -> (Tree_Model, bool) {
+tree_model_get :: proc(state: ^State, id: u32, revision: u64, nodes: []Tree_Node, expanded: []bool) -> ^Tree_Model {
 	count := len(nodes)
-	model: Tree_Model
-	if cache != nil {
-		assert(len(cache.rows) >= count && len(cache.disabled_rows) >= count && len(cache.entries) >= count)
-		if cache.valid && raw_data(nodes) == cache.source && raw_data(expanded) == cache.expansion &&
-		   len(cache.model.entries) == count {return cache.model, true}
-		model = {rows = cache.rows[:count], disabled = cache.disabled_rows[:count], entries = cache.entries[:count]}
-	} else {
-		offset := scratch.offset
-		allocator := mem.arena_allocator(scratch)
-		model = {rows = make([]int, count, allocator), disabled = make([]bool, count, allocator),
-			entries = make([]Tree_Cache_Node, count, allocator)}
-		if len(model.rows) != count || len(model.disabled) != count || len(model.entries) != count {
-			scratch.offset = offset
-			return {}, false
+	model: ^Tree_Model
+	for &entry in state.tree_models {
+		if entry.id != id {continue}
+		if entry.touched == state.anims.frame {
+			log_error("Tree: duplicate ID", "frame rejected", "use a distinct ID for each tree")
+			return nil
+		}
+		model = &entry
+		break
+	}
+	if model != nil && model.valid && model.revision == revision && len(model.entries) == count {
+		model.touched = state.anims.frame
+		return model
+	}
+	for node, index in nodes {
+		if node.parent < -1 || node.parent >= index {
+			log_error("Tree: invalid parent", "frame rejected", "use -1 for a root or the index of an earlier node")
+			return nil
 		}
 	}
-	tree_model_build(&model, nodes, expanded, cache)
-	return model, true
+	if model == nil {
+		if n, err := append(&state.tree_models, Tree_Model{id = id}); n != 1 || err != nil {return nil}
+		model = &state.tree_models[len(state.tree_models) - 1]
+		model.entries.allocator = state.allocator
+		model.rows.allocator = state.allocator
+		model.disabled.allocator = state.allocator
+	}
+	if non_zero_reserve(&model.entries, count) != nil ||
+	   non_zero_reserve(&model.rows, count) != nil ||
+	   non_zero_reserve(&model.disabled, count) != nil {return nil}
+	non_zero_resize(&model.entries, count)
+	non_zero_resize(&model.rows, count)
+	non_zero_resize(&model.disabled, count)
+	for node, index in nodes {
+		model.entries[index].parent = node.parent
+		model.disabled[index] = node.disabled
+	}
+	tree_model_build(model, expanded)
+	model.valid, model.revision, model.touched = true, revision, state.anims.frame
+	return model
 }
 
 @(private)
-tree_model_position :: proc(model: Tree_Model, node: int) -> int {
+tree_model_position :: proc(model: ^Tree_Model, node: int) -> int {
 	return node >= 0 && node < len(model.entries) ? model.entries[node].row : -1
 }
 
 // Up/Down navigate visible nodes, Right expands or steps into children,
 // Left collapses or goes to the parent, Home/End jump. One keyboard stop.
-// If uncached workspace runs out, selection is preserved and frame_end returns false.
 tree :: proc{tree_labels, tree_inline}
 
 Tree_Scope :: struct {
 	body: Widget_Rows,
 	root: CLAY.ElementId,
-	model: Tree_Model,
+	rows: []int,
+	entries: []Tree_Entry,
+	disabled_nodes: []bool,
 	expanded: []bool,
 	selected: int,
 	disabled: bool,
@@ -1924,7 +1929,7 @@ Tree_Scope :: struct {
 	color_selected: Color,
 }
 
-@(private, deferred_in = tree_inline_end)
+@(private, deferred_in_out = tree_inline_end)
 tree_inline :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expanded: []bool,
 	config: Tree_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> Tree_Result {
@@ -1932,24 +1937,25 @@ tree_inline :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expa
 }
 
 @(private)
-tree_inline_end :: proc(scope: ^Tree_Scope, _: []Tree_Node, _: ^int, _: []bool, _: Tree_Config, _: ID, _: ^Context) {
+tree_inline_end :: proc(scope: ^Tree_Scope, _: []Tree_Node, _: ^int, _: []bool, _: Tree_Config, _: ID, _: ^Context, result: Tree_Result) {
+	if !result.opened {return}
 	widget_rows_close(&scope.body)
 	scope^ = {}
 }
 
 // Convert a row from the returned visible range to its index in nodes.
 tree_node_index :: proc(scope: ^Tree_Scope, row: int) -> int {
-	assert(row >= scope.body.first && row < scope.body.last)
-	return scope.model.rows[row]
+	if scope == nil || scope.body.ui == nil || row < scope.body.first || row >= scope.body.last {return -1}
+	return scope.rows[row]
 }
 
-@(deferred_out = box_close)
+@(deferred_out = widget_box_close)
 tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true) -> ^Context {
-	widget_rows_advance(&scope.body, row)
+	if scope == nil || !widget_rows_advance(&scope.body, row) {return nil}
 	ui := scope.body.ui
 	node := tree_node_index(scope, row)
 	settings, theme := widgets_get(ui), theme_get(ui)
-	disabled := scope.disabled || scope.model.disabled[node]
+	disabled := scope.disabled || scope.disabled_nodes[node]
 	color: Color = Solid_Color{}
 	multi := scope.multi
 	if multi != nil ? multi.items[node] : node == scope.selected {
@@ -1958,7 +1964,7 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true) -> ^Context 
 	style := Box_Config{
 		width = grow(), height = scope.body.height,
 		child_alignment = {x = .Left, y = .Center}, color = color, child_gap = settings.spacing,
-		corner_radius = 0, padding = {left = u16(clamp(f32(scope.model.entries[node].depth) * scope.indent,
+		corner_radius = 0, padding = {left = u16(clamp(f32(scope.entries[node].depth) * scope.indent,
 			0, f32(max(u16)))), right = 1},
 	}
 	if node == scope.selected && !disabled && keyboard_focused(scope.root, ui) {
@@ -1971,7 +1977,7 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true) -> ^Context 
 		box({width = settings.icon_size, height = grow(), child_alignment = {x = .Center, y = .Center}},
 			id_child(row_id, "disclosure", ui = ui), ui)
 		size := settings.icon_size * 0.5
-		if scope.model.entries[node].has_children {
+		if scope.entries[node].has_children {
 			if !disabled {pointer_target(ui = ui)}
 			disclosure_mark(scope.expanded[node], size, theme.color_text, ui)
 		} else {
@@ -2011,10 +2017,14 @@ tree_labels :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expanded: []bool,
 	config: Tree_Config, id: ID, ui: ^Context,
 ) -> Tree_Result {
-	assert(scope != nil && scope.body.ui == nil)
-	assert(selected != nil)
-	assert(len(expanded) >= len(nodes))
-	if config.multi != nil {assert(len(config.multi.items) == len(nodes))}
+	state := get_state(ui)
+	if scope == nil || scope.body.ui != nil || selected == nil || len(expanded) < len(nodes) ||
+	   len(nodes) > max(int) / size_of(Tree_Entry) || u64(len(nodes)) > u64(max(u32)) ||
+	   (config.multi != nil && len(config.multi.items) != len(nodes)) {
+		state.layout.layout_failed = true
+		log_error("Tree: invalid submission", "frame rejected", "check the scope, selection and node array lengths")
+		return {}
+	}
 	settings := widgets_get(ui)
 	repaired := len(nodes) == 0 ? -1 : clamp(selected^, 0, len(nodes) - 1)
 	row_height := config.row_height.? or_else settings.row_height
@@ -2028,19 +2038,15 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	if style.color == nil {style.color = theme.color_background}
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
 	ui := box_open(style, id, ui)
-	state := get_state(ui)
 	root := resolve_element_id(state, {})
-	model, model_ready := tree_model_get(nodes, expanded, config.cache, &state.scratch)
-	if !model_ready {
-		log_error(
-			"Tree: scratch exhausted", "frame rejected",
-			"supply Tree_Cache or increase Options.scratch_bytes",
-		)
+	model := tree_model_get(state, root.id, config.revision, nodes, expanded)
+	if model == nil {
+		log_error("Tree: visible rows unavailable", "frame rejected", "check the tree input and available memory")
 		state.layout.layout_failed = true
 		box_close(ui)
 		return {}
 	}
-	visible, source_disabled := model.rows[:model.count], model.disabled
+	visible, source_disabled := model.rows[:model.count], model.disabled[:]
 	disabled := config.disabled || !model.has_enabled
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
 		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
@@ -2078,8 +2084,8 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 				expansion_changed = true
 			} else {
 				child := index
-				for parent := nodes[child].parent; parent >= 0 && parent < child; parent = nodes[child].parent {
-					if !nodes[parent].disabled && model.entries[parent].row >= 0 {
+				for parent := model.entries[child].parent; parent >= 0; parent = model.entries[child].parent {
+					if !source_disabled[parent] && model.entries[parent].row >= 0 {
 						position = model.entries[parent].row
 						break
 					}
@@ -2095,6 +2101,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	first, last := widget_rows_range(info, viewport_id, view_height, row_height, len(visible),
 		selected^ != before ? position : -1, ui)
 	result := Tree_Result{
+		opened = true,
 		activated = !disabled && activated(root, ui),
 		visible = len(visible),
 		first = first, last = last,
@@ -2117,7 +2124,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		}
 	}
 	if expansion_changed {
-		tree_model_build(&model, nodes, expanded, config.cache)
+		tree_model_build(model, expanded)
 		visible = model.rows[:model.count]
 		position = tree_model_position(model, selected^)
 		result.visible = len(visible)
@@ -2125,7 +2132,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 			selected^ != before ? position : -1, ui)
 	}
 	scope^ = {body = widget_rows_open(ui, scroll_id, result.first, result.last, len(visible), row_height),
-		root = root, model = model, expanded = expanded, selected = selected^, disabled = disabled, indent = indent,
+		root = root, rows = visible, entries = model.entries[:], disabled_nodes = source_disabled, expanded = expanded, selected = selected^, disabled = disabled, indent = indent,
 		multi = config.multi, color_selected = config.color_selected}
 	result.changed = selected^ != before || multi_changed
 	return result
@@ -2138,17 +2145,6 @@ Table_Column :: struct {
 	title: string,
 	width: Maybe(f32), // Omitted columns share the remaining width.
 	sortable: bool,
-}
-
-// Caller-owned, one per table. Supply storage for row_count indices. Clear
-// valid after editing sort keys in place or replacing the storage.
-Table_Sort_Cache :: struct {
-	order: []int,
-	valid: bool,
-	count, column: int,
-	descending: bool,
-	compare: Table_Compare,
-	data: rawptr,
 }
 
 Table_Config :: struct {
@@ -2168,11 +2164,12 @@ Table_Config :: struct {
 	color_selected: Color,
 
 	compare: Table_Compare,
-	sort_cache: ^Table_Sort_Cache,
+	revision: u64,
 	data: rawptr,
 }
 
 Table_Result :: struct {
+	opened: bool,
 	changed: bool,
 	activated: bool,
 	sorted: bool,
@@ -2195,6 +2192,96 @@ table_less :: proc(a, b: int, user_data: rawptr) -> bool {
 	return ctx.descending ? result > 0 : result < 0
 }
 
+@(private)
+Table_Model_Key :: struct {
+	revision: u64,
+	count, column, disabled_count: int,
+	descending, supplied: bool,
+	compare: Table_Compare,
+}
+
+@(private)
+Table_Model :: struct {
+	id: u32,
+	touched: u64,
+	key: Table_Model_Key,
+	order, positions: [dynamic]int,
+	has_enabled: bool,
+}
+
+@(private)
+table_model_release :: proc(model: ^Table_Model) {
+	delete(model.order)
+	delete(model.positions)
+}
+
+@(private)
+table_model_get :: proc(state: ^State, id: u32, key: Table_Model_Key, config: Table_Config,
+) -> (order, positions: []int, has_enabled: bool, failure: string) {
+	slot := len(state.table_models)
+	for model, index in state.table_models {
+		if model.id == id {slot = index; break}
+	}
+	if slot == len(state.table_models) {
+		model := Table_Model{id = id, key = {count = -1}}
+		model.order.allocator = state.allocator
+		model.positions.allocator = state.allocator
+		if _, err := append(&state.table_models, model); err != nil {
+			return nil, nil, false, "could not allocate a table entry"
+		}
+	}
+	model := &state.table_models[slot]
+	if model.touched == state.anims.frame {
+		return nil, nil, false, "two table submissions used the same element ID"
+	}
+	model.touched = state.anims.frame
+	mapped := key.supplied || key.compare != nil
+	if key == model.key {
+		if mapped {
+			order, positions = model.order[:key.count], model.positions[:key.count]
+		}
+		return order, positions, model.has_enabled, ""
+	}
+	if mapped {
+		if key.count > len(model.order) && non_zero_resize(&model.order, key.count) != nil ||
+		   key.count > len(model.positions) && non_zero_resize(&model.positions, key.count) != nil {
+			return nil, nil, false, "could not allocate table row mappings"
+		}
+		order, positions = model.order[:key.count], model.positions[:key.count]
+		if key.supplied {
+			for &position in positions {position = -1}
+			for source, row in config.order {
+				if source < 0 || source >= key.count || positions[source] >= 0 {
+					if model.key.supplied || model.key.compare != nil {
+						for old_source, old_row in model.order[:model.key.count] {
+							model.positions[old_source] = old_row
+						}
+					}
+					return nil, nil, false, "the supplied order is not a permutation of source row indices"
+				}
+				positions[source] = row
+			}
+			copy(order, config.order)
+		} else {
+			for &source, row in order {source = row}
+		}
+		if key.compare != nil {
+			ctx := Table_Sort_Context{column = key.column, descending = key.descending, data = config.data, compare = key.compare}
+			slice.sort_by_with_data(order, table_less, &ctx)
+			for source, row in order {positions[source] = row}
+		}
+	}
+	has_enabled = key.disabled_count < key.count
+	if !has_enabled {
+		for disabled in config.disabled_items[:key.count] {
+			if !disabled {has_enabled = true; break}
+		}
+	}
+	state.table_models[slot].key = key
+	state.table_models[slot].has_enabled = has_enabled
+	return order, positions, has_enabled, ""
+}
+
 // Application owns selection and sort state; the widget owns hit/scroll behavior.
 // Clicking a sortable header toggles direction. Rows are virtualized.
 // If sort workspace runs out, selection and sort state are preserved and frame_end returns false.
@@ -2215,17 +2302,21 @@ Table_Scope :: struct {
 
 // Submit table_row scopes for the returned [first, last) display range.
 // A header click updates sort state; use that state to prepare the next order.
-@(deferred_in = table_inline_end)
+@(deferred_in_out = table_inline_end)
 table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	sort_column: ^int, sort_descending: ^bool,
 	config: Table_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> Table_Result {
-	assert(scope != nil && scope.body.ui == nil)
-	assert(row_count >= 0 && row_count <= int(max(u32)) && selected != nil)
-	if config.multi != nil {assert(len(config.multi.items) == row_count)}
-	assert(sort_column != nil && sort_descending != nil)
-	assert(len(config.columns) > 0)
-	assert(config.order == nil || len(config.order) == row_count)
+	state := get_state(ui)
+	if scope == nil || scope.body.ui != nil || row_count < 0 || u64(row_count) > u64(max(u32)) ||
+	   row_count > max(int) / size_of(int) || selected == nil || sort_column == nil || sort_descending == nil ||
+	   len(config.columns) == 0 || u64(len(config.columns)) > u64(max(u32)) ||
+	   config.multi != nil && len(config.multi.items) != row_count ||
+	   config.order != nil && len(config.order) != row_count {
+		state.layout.layout_failed = true
+		log_error("Table: invalid submission", "invalid scope, row count, configuration or value pointers", "check the table arguments")
+		return {}
+	}
 	settings, theme := widgets_get(ui), theme_get(ui)
 	repaired := row_count == 0 ? -1 : clamp(selected^, 0, row_count - 1)
 	sort_before, descending_before := sort_column^, sort_descending^
@@ -2240,7 +2331,6 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	if style.color == nil {style.color = theme.color_background}
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
 	ui := box_open(style, id, ui)
-	state := get_state(ui)
 	root := resolve_element_id(state, {})
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
@@ -2266,44 +2356,24 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			next_column = index
 		}
 	}
-	order := config.order // nil means source order; no identity array needed.
-	source_disabled := config.disabled_items
-	position := repaired
-	sort_rows := config.compare != nil && next_column >= 0 && config.columns[next_column].sortable
-	if sort_rows || order != nil {
-		offset := state.scratch.offset
-		allocator := mem.arena_allocator(&state.scratch)
-		cache := config.sort_cache
-		if sort_rows {
-			if cache != nil {
-				assert(len(cache.order) >= row_count)
-				order = cache.order[:row_count]
-			} else {order = make([]int, row_count, allocator)}
-		}
-		if len(order) != row_count {
-			state.scratch.offset = offset
-			log_error("Table: scratch exhausted", "frame rejected", "increase Options.scratch_bytes")
-			state.layout.layout_failed = true
-			box_close(ui)
-			return {}
-		}
-		if sort_rows && (cache == nil || !cache.valid || cache.count != row_count ||
-		   cache.column != next_column || cache.descending != next_descending ||
-		   cache.compare != config.compare || cache.data != config.data) {
-			for i in 0 ..< row_count {order[i] = i}
-			ctx := Table_Sort_Context{column = next_column, descending = next_descending, data = config.data, compare = config.compare}
-			slice.sort_by_with_data(order, table_less, &ctx)
-			if cache != nil {
-				cache.valid, cache.count, cache.column = true, row_count, next_column
-				cache.descending, cache.compare, cache.data = next_descending, config.compare, config.data
-			}
-		}
-		for source, row in order {
-			assert(source >= 0 && source < row_count, "Table: order must contain source row indices")
-			if source == repaired {position = row}
-		}
+	key := Table_Model_Key{
+		revision = config.revision, count = row_count, column = next_column, descending = next_descending,
+		disabled_count = min(len(config.disabled_items), row_count), supplied = config.order != nil,
 	}
-	position = item_find(source_disabled, position, row_count, 1, order)
+	if next_column >= 0 && config.columns[next_column].sortable {key.compare = config.compare}
+	order, positions, has_enabled, failure := table_model_get(state, root.id, key, config)
+	if failure != "" {
+		state.layout.layout_failed = true
+		log_error("Table: could not build row mappings", failure, "frame rejected")
+		box_close(ui)
+		return {}
+	}
+	source_disabled := config.disabled_items
+	position := -1
+	if has_enabled {
+		position = positions != nil ? positions[repaired] : repaired
+		position = item_find(source_disabled, position, row_count, 1, order)
+	}
 	sorted := next_column != sort_baseline || next_descending != descending_before
 	if sort_column^ != next_column {sort_column^ = next_column}
 	if sort_descending^ != next_descending {sort_descending^ = next_descending}
@@ -2344,7 +2414,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			if next_column == index {widget_text(next_descending ? "˅" : "˄", config.header_style, ui)}
 		}
 	}
-	result := Table_Result{activated = !disabled && activated(root, ui), sorted = sorted, first = first, last = last}
+	result := Table_Result{opened = true, activated = !disabled && activated(root, ui), sorted = sorted, first = first, last = last}
 	if !disabled && state.interaction.focus.activation_count > 0 {
 		for row in result.first ..< result.last {
 			index := selection_source(order, row)
@@ -2366,20 +2436,21 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 
 @(private)
 table_inline_end :: proc(scope: ^Table_Scope, _: int, _: ^int, _: ^int, _: ^bool,
-	_: Table_Config, _: ID, _: ^Context,
+	_: Table_Config, _: ID, _: ^Context, result: Table_Result,
 ) {
+	if !result.opened {return}
 	widget_rows_close(&scope.body)
 	scope^ = {}
 }
 
 table_row_index :: proc(scope: ^Table_Scope, row: int) -> int {
-	assert(row >= scope.body.first && row < scope.body.last)
+	if scope == nil || scope.body.ui == nil || row < scope.body.first || row >= scope.body.last {return -1}
 	return selection_source(scope.order, row)
 }
 
-@(deferred_out = box_close)
+@(deferred_out = widget_box_close)
 table_row :: proc(scope: ^Table_Scope, row: int) -> ^Context {
-	widget_rows_advance(&scope.body, row)
+	if scope == nil || !widget_rows_advance(&scope.body, row) {return nil}
 	ui := scope.body.ui
 	index := table_row_index(scope, row)
 	scope.row_id = id_child(scope.root, "row", u32(index), ui)
@@ -2400,9 +2471,12 @@ Table_Cell_Config :: struct {
 // Advance one column in the current row. A zero-width column is skipped.
 @(deferred_in_out = table_column_end)
 table_column :: proc(scope: ^Table_Scope, config: Table_Cell_Config = {}, id: ID = {}) -> bool {
+	if scope == nil || !widget_scope_at_depth(scope.body.ui, scope.body.depth + 1) {return false}
 	ui := scope.body.ui
-	assert(ui != nil && get_state(ui).layout.ui_box_depth == scope.body.depth + 1)
-	assert(scope.next_column < len(scope.columns))
+	if scope.next_column >= len(scope.columns) {
+		get_state(ui).layout.layout_failed = true
+		return false
+	}
 	index := scope.next_column
 	column := scope.columns[index]
 	scope.next_column += 1

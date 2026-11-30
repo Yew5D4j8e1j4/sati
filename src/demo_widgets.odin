@@ -1,7 +1,6 @@
 package main
 
 import "core:fmt"
-import "core:slice"
 import sati "../sati"
 
 Widget_Demo :: struct {
@@ -28,7 +27,6 @@ TREE_NODES := [6]sati.Tree_Node{
 	{"2024", 2, false}, {"Pictures", -1, false}, {"Trash", 4, true},
 }
 TABLE_VALUES := [12]int{5, 3, 9, 1, 7, 2, 8, 4, 6, 0, 11, 10}
-table_order: [len(TABLE_VALUES)]int
 TABLE_DISABLED := [12]bool{false, false, true, false, false, true, false, false, true, false, false, false}
 TABLE_COLUMNS := [3]sati.Table_Column{
 	{title = "Value", width = 90, sortable = true}, {title = "Label"}, {title = "Info"},
@@ -41,6 +39,10 @@ WIDGET_ITEMS := [6]string{"Background", "Surface", "Primary", "Accent", "Text", 
 WIDGET_RADIO := [3]string{"Fast", "Balanced", "Quiet"}
 WIDGET_MENU := [3]string{"Refresh", "Unavailable", "Reset value"}
 WIDGET_MENU_DISABLED := [3]bool{false, true, false}
+
+table_value_compare :: proc(a, b, _: int, _: rawptr) -> int {
+	return TABLE_VALUES[a] - TABLE_VALUES[b]
+}
 
 draw_widget_demo :: proc() {
 	theme := sati.theme_get()
@@ -188,7 +190,6 @@ draw_widget_demo :: proc() {
 		}
 		draw_demo_grid_and_tiles()
 	case 6:
-		sorted := false
 		{
 			sati.box({child_gap = 16})
 			{
@@ -202,14 +203,15 @@ draw_widget_demo :: proc() {
 				}
 			}
 			{
-				order := widget_demo.table_sort >= 0 ? table_order[:] : nil
 				table: sati.Table_Scope
 				result := sati.table(&table, len(TABLE_VALUES), &widget_demo.table_selected,
 					&widget_demo.table_sort, &widget_demo.table_descending, {
-						width = 400, height = 200, columns = TABLE_COLUMNS[:], order = order,
+						width = 400, height = 200, columns = TABLE_COLUMNS[:], compare = table_value_compare,
 						disabled_items = TABLE_DISABLED[:],
 					}, "widgets.table")
-				sorted = result.sorted
+				if result.sorted {
+					widget_demo.status = widget_demo.table_descending ? "Sorted descending" : "Sorted ascending"
+				}
 				for row in result.first ..< result.last {
 					sati.table_row(&table, row)
 					index := sati.table_row_index(&table, row)
@@ -218,13 +220,6 @@ draw_widget_demo :: proc() {
 					if sati.table_column(&table) {sati.label("Read-only", {font_size = 13})}
 				}
 			}
-		}
-		if sorted {
-			for &source, index in table_order {source = index}
-			slice.sort_by(table_order[:], proc(a, b: int) -> bool {
-				return widget_demo.table_descending ? TABLE_VALUES[a] > TABLE_VALUES[b] : TABLE_VALUES[a] < TABLE_VALUES[b]
-			})
-			widget_demo.status = widget_demo.table_descending ? "Sorted descending" : "Sorted ascending"
 		}
 		sati.label(fmt.tprintf("Tree row %d, table row %d. Tables sort by header click.",
 			widget_demo.tree_selected, widget_demo.table_selected), {font_size = 14})
