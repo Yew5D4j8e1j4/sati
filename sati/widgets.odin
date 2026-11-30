@@ -6,7 +6,6 @@ import "core:math"
 import "core:strconv"
 import "core:slice"
 import SDL "vendor:sdl3"
-import "core:mem"
 import "core:unicode"
 import "core:unicode/utf8"
 
@@ -1453,7 +1452,7 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 	first, last := widget_rows_range(info, viewport_id, view_height, row_height, count, navigated ? selected^ : -1, ui)
 	if !virtual {first, last = 0, count}
 	result := List_Result{opened = true, activated = !disabled && activated(root, ui), first = first, last = last}
-	if !disabled && state.interaction.focus.activation_count > 0 {
+	if !disabled && len(state.interaction.focus.activated) > 0 {
 		for index in result.first ..< result.last {
 			row_id := id_child(root, "row", u32(index), ui)
 			if item_disabled(config.disabled_items, index) || !activated(row_id, ui) {continue}
@@ -2081,7 +2080,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	defer widget_rows_close(&rows)
 	result := -1
 	if highlighted >= 0 && activated(root, ui) {result = highlighted}
-	if state.interaction.focus.activation_count > 0 {
+	if len(state.interaction.focus.activated) > 0 {
 		for index in min(popup.item_first, count) ..< min(popup.item_last, count) {
 			if !item_disabled(config.disabled_items, index) &&
 			   activated(id_child(root, "item", u32(index), ui), ui) {result = index}
@@ -2708,7 +2707,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		visible = len(visible),
 		first = first, last = last,
 	}
-	if !disabled && state.interaction.focus.activation_count > 0 {
+	if !disabled && len(state.interaction.focus.activated) > 0 {
 		for row in first ..< last {
 			node := visible[row]
 			row_id := id_child(root, "node", u32(node), ui)
@@ -3058,7 +3057,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		}
 	}
 	result := Table_Result{opened = true, activated = !disabled && activated(root, ui), sorted = sorted, first = first, last = last}
-	if !disabled && state.interaction.focus.activation_count > 0 {
+	if !disabled && len(state.interaction.focus.activated) > 0 {
 		for row in result.first ..< result.last {
 			index := selection_source(order, row)
 			row_id := id_child(root, "row", u32(index), ui)
@@ -3202,10 +3201,10 @@ grid :: proc(scope: ^Grid_Scope, config: Grid_Config, id: ID = {}, ui: ^Context 
 		return false
 	}
 	row_start := len(config.columns) + 1
-	offsets, err := make([]f32, row_start + len(config.rows) + 1, mem.arena_allocator(&state.scratch))
+	offsets, err := make([]f32, row_start + len(config.rows) + 1, scratch_allocator(&state.scratch))
 	if err != nil {
 		state.layout.layout_failed = true
-		log_error("Grid: scratch exhausted", "frame rejected", "increase Options.scratch_bytes")
+		log_error("Grid: could not allocate row layout", "frame scratch allocation failed", "frame rejected")
 		return false
 	}
 	x, y := offsets[:row_start], offsets[row_start:]
@@ -3429,10 +3428,8 @@ widget_scope_at_depth :: proc(ui: ^Context, depth: u32) -> bool {
 	return false
 }
 
-TEXT_INPUT_DEFAULT_BYTES :: 64 * 1024
-
 @(private)
-TEXT_INPUT_CAPACITY :: 128
+TEXT_SHAPE_BYTE_LIMIT :: min(int(max(i32)), max(int) - 1)
 
 @(private)
 TEXT_UNDO_BYTES :: 256 * 1024
@@ -3530,10 +3527,9 @@ text_line_valid :: proc(value: string) -> bool {
 
 @(private)
 text_line_insert :: proc(state: ^State, value: string) -> (string, Text_Input_Status) {
-	if len(value) > INPUT_TEXT_BYTES_MAX {return "", .Limit}
 	if text_line_valid(value) {return value, .OK}
 	if !utf8.valid_string(value) {return "", .Invalid_Text}
-	bytes, err := make([]u8, len(value), mem.arena_allocator(&state.scratch))
+	bytes, err := make([]u8, len(value), scratch_allocator(&state.scratch))
 	if err != nil {return "", .Out_Of_Memory}
 	n, pos := 0, 0
 	for pos < len(value) {
@@ -3583,7 +3579,9 @@ text_splice :: proc(buffer: ^[dynamic]u8, lo, hi: int, value: string) {
 @(private)
 text_reserve :: proc(buffer: ^[dynamic]$T, length, limit: int) -> bool {
 	if length <= cap(buffer) {return true}
-	capacity := max(length, min(limit, max(16, cap(buffer) * 2)))
+	capacity_limit := min(limit, max(int) / size_of(T))
+	if length > capacity_limit {return false}
+	capacity := max(length, min(capacity_limit, max(16, min(cap(buffer), capacity_limit / 2) * 2)))
 	return non_zero_reserve(buffer, capacity) == nil
 }
 
@@ -3596,12 +3594,14 @@ text_replace :: proc(field: ^Text_Field, buffer: ^[dynamic]u8, lo, hi: int, valu
 		return false, .Invalid_Arguments
 	}
 	if string(buffer^[lo:hi]) == value {return false, .OK}
-	length := len(buffer) - (hi - lo) + len(value)
-	if length > INPUT_TEXT_BYTES_MAX || length > limit && length > len(buffer) {return false, .Limit}
 	removed := hi - lo
-	payload := removed + len(value)
-	if !text_reserve(buffer, length, INPUT_TEXT_BYTES_MAX) || !text_reserve(&field.boundaries, length + 1, INPUT_TEXT_BYTES_MAX + 1) {return false, .Out_Of_Memory}
-	if payload > TEXT_UNDO_BYTES {
+	retained := len(buffer) - removed
+	if len(value) > TEXT_SHAPE_BYTE_LIMIT - retained {return false, .Limit}
+	length := retained + len(value)
+	if limit > 0 && length > limit && length > len(buffer) {return false, .Limit}
+	if !text_reserve(buffer, length, TEXT_SHAPE_BYTE_LIMIT) ||
+	   !text_reserve(&field.boundaries, length + 1, TEXT_SHAPE_BYTE_LIMIT + 1) {return false, .Out_Of_Memory}
+	if removed > TEXT_UNDO_BYTES || len(value) > TEXT_UNDO_BYTES - removed {
 		text_splice(buffer, lo, hi, value)
 		text_boundaries_update(&field.boundaries, string(buffer^[:]))
 		caret := field.boundaries[text_boundary_index(field.boundaries[:], lo + len(value))]
@@ -3612,6 +3612,7 @@ text_replace :: proc(field: ^Text_Field, buffer: ^[dynamic]u8, lo, hi: int, valu
 		return true, .Undo_Unavailable
 	}
 
+	payload := removed + len(value)
 	end := 0
 	if field.applied > 0 {
 		last := field.edits[field.applied - 1]
@@ -3659,7 +3660,7 @@ text_replace :: proc(field: ^Text_Field, buffer: ^[dynamic]u8, lo, hi: int, valu
 }
 
 @(private)
-text_undo :: proc(field: ^Text_Field, buffer: ^[dynamic]u8, redo: bool) -> (bool, Text_Input_Status) {
+text_undo :: proc(field: ^Text_Field, buffer: ^[dynamic]u8, redo: bool, limit: int) -> (bool, Text_Input_Status) {
 	first, last := field.applied, field.applied
 	if redo {
 		if last >= len(field.edits) {return false, .OK}
@@ -3675,10 +3676,14 @@ text_undo :: proc(field: ^Text_Field, buffer: ^[dynamic]u8, redo: bool) -> (bool
 		edit := field.edits[redo ? i : last - 1 - (i - first)]
 		removed, inserted := redo ? edit.removed : edit.inserted, redo ? edit.inserted : edit.removed
 		if edit.at < 0 || removed > length - edit.at {return false, .Invalid_Arguments}
-		length += inserted - removed
+		retained := length - removed
+		if inserted > TEXT_SHAPE_BYTE_LIMIT - retained {return false, .Limit}
+		length = retained + inserted
 		capacity = max(length, capacity)
 	}
-	if !text_reserve(buffer, capacity, INPUT_TEXT_BYTES_MAX) || !text_reserve(&field.boundaries, length + 1, INPUT_TEXT_BYTES_MAX + 1) {return false, .Out_Of_Memory}
+	if limit > 0 && length > limit && length > len(buffer) {return false, .Limit}
+	if !text_reserve(buffer, capacity, TEXT_SHAPE_BYTE_LIMIT) ||
+	   !text_reserve(&field.boundaries, length + 1, TEXT_SHAPE_BYTE_LIMIT + 1) {return false, .Out_Of_Memory}
 	for i in first ..< last {
 		edit := field.edits[redo ? i : last - 1 - (i - first)]
 		at := edit.offset
@@ -3784,13 +3789,18 @@ text_preedit_clear :: proc(field: ^Text_Field) {
 }
 
 @(private)
-text_preedit_update :: proc(field: ^Text_Field, value: string, first, length: i32) -> Text_Input_Status {
-	if len(value) > TEXT_INPUT_DEFAULT_BYTES {return .Limit}
+text_preedit_update :: proc(field: ^Text_Field, value: string, buffer_length: int, first, length: i32) -> Text_Input_Status {
 	if !text_line_valid(value) {return .Invalid_Text}
-	if reserve(&field.preedit, len(value)) != nil {return .Out_Of_Memory}
+	range := field.preedit_range
 	if !field.preedit_pending && len(value) != 0 {
 		head, anchor := field.selection[0], field.selection[1]
-		field.preedit_range = {min(head, anchor), max(head, anchor)}
+		range = {min(head, anchor), max(head, anchor)}
+	}
+	retained := buffer_length - (range[1] - range[0])
+	if len(value) > TEXT_SHAPE_BYTE_LIMIT - retained {return .Limit}
+	if !text_reserve(&field.preedit, len(value), TEXT_SHAPE_BYTE_LIMIT) {return .Out_Of_Memory}
+	if !field.preedit_pending && len(value) != 0 {
+		field.preedit_range = range
 		field.preedit_pending = true
 	}
 	if string(field.preedit[:]) != value {field.shape_valid = false}
@@ -3817,14 +3827,13 @@ text_field_shape :: proc(state: ^State, field: ^Text_Field, value: string, confi
 	   field.shape_spacing == config.letter_spacing && field.shape_revision == state.fonts.revision &&
 	   field.shape_density == density && field.shape_rtl == config.right_to_left {return true}
 	if state.headless && state.fonts.font_default == FONT_DEFAULT && config.font == FONT_DEFAULT {return true}
-	temp := mem.begin_arena_temp_memory(&state.scratch)
-	defer mem.end_arena_temp_memory(temp)
+	scratch_reset(&state.text_scratch)
 	display := value
 	if len(field.preedit) != 0 {
 		lo, hi := field.preedit_range[0], field.preedit_range[1]
 		length := len(value) - (hi - lo) + len(field.preedit)
-		bytes, err := make([]u8, length, mem.arena_allocator(&state.scratch))
-		if err != nil || reserve(&field.preedit_stops, length + 1) != nil {return false}
+		bytes, err := make([]u8, length, scratch_allocator(&state.text_scratch))
+		if err != nil || !text_reserve(&field.preedit_stops, length + 1, TEXT_SHAPE_BYTE_LIMIT + 1) {return false}
 		copy(bytes, value[:lo])
 		copy(bytes[lo:], field.preedit[:])
 		copy(bytes[lo + len(field.preedit):], value[hi:])
@@ -3886,7 +3895,7 @@ text_field_key :: proc(state: ^State, field: ^Text_Field, buffer: ^[dynamic]u8, 
 			}
 			return
 		case SDL.K_Z, SDL.K_Y:
-			if !config.read_only {changed, status = text_undo(field, buffer, shift || event.keycode == SDL.K_Y)}
+			if !config.read_only {changed, status = text_undo(field, buffer, shift || event.keycode == SDL.K_Y, config.max_bytes)}
 			return
 		}
 	}
@@ -3989,12 +3998,10 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	if state == nil || state.layout.layout_failed {return {status = .Invalid_Arguments}}
 	element := explicit_element_id(id)
 	style := config
-	if style.max_bytes == 0 {style.max_bytes = TEXT_INPUT_DEFAULT_BYTES}
 	if style.font_size == 0 {style.font_size = state.widgets.font_size}
 	if buffer == nil || buffer.allocator.procedure == nil || element.id == 0 ||
-	   style.max_bytes < 0 || style.max_bytes > INPUT_TEXT_BYTES_MAX {return {status = .Invalid_Arguments}}
-	if len(buffer) > INPUT_TEXT_BYTES_MAX {return {status = .Limit}}
-	if len(state.text_fields) >= TEXT_INPUT_CAPACITY && element.id not_in state.text_fields {return {status = .Limit}}
+	   style.max_bytes < 0 {return {status = .Invalid_Arguments}}
+	if len(buffer) > TEXT_SHAPE_BYTE_LIMIT {return {status = .Limit}}
 	_, field, fresh, error := map_entry(&state.text_fields, element.id)
 	if error != nil {return {status = .Out_Of_Memory}}
 	if field.frame == state.anims.frame {return {status = .Invalid_Arguments}}
@@ -4014,7 +4021,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 		field.applied, field.edit_kind = 0, .Separate
 		field.boundaries.allocator, field.edits.allocator, field.undo_bytes.allocator = state.allocator, state.allocator, state.allocator
 		value := string(buffer^[:])
-		if !text_reserve(&field.boundaries, len(value) + 1, INPUT_TEXT_BYTES_MAX + 1) {return {status = .Out_Of_Memory}}
+		if !text_reserve(&field.boundaries, len(value) + 1, TEXT_SHAPE_BYTE_LIMIT + 1) {return {status = .Out_Of_Memory}}
 		field.revision, field.observed = style.revision, true
 		field.valid = text_line_valid(value)
 		if field.valid {
@@ -4055,7 +4062,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 			case .Text_Composition:
 				if event.target != element_key || style.read_only {continue}
 				status := text_preedit_update(field, string(input.text_bytes[event.text_offset:event.text_offset + event.text_length]),
-					event.composition_start, event.composition_length)
+					len(buffer), event.composition_start, event.composition_length)
 				if status != .OK {
 					result.status = status
 					text_preedit_clear(field)

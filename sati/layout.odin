@@ -248,18 +248,17 @@ ui_clips_resolve :: proc(layout: ^Layout, clips: ^[CLIP_CAPACITY]Clip_Geometry) 
 // This is the only stage that translates Clay IDs and geometry into hit-test data.
 ui_hits_resolve :: proc(layout: ^Layout, candidates: []Hit_Entry) -> bool {
 	scene := &layout.hit_scene
-	if len(candidates) > len(scene.entries) {
-		log_error("Sati: cannot publish input targets", "completed target storage is too small", "")
+	if reserve(&scene.entries, len(candidates)) != nil {
+		log_error("Sati: cannot publish input targets", "allocation failed", "")
 		return false
 	}
-	scene.entry_count = 0
+	clear(&scene.entries)
 	scene.clip_count = layout.ui_clip_count
 	ui_clips_resolve(layout, &scene.clips)
 	for candidate in candidates {
 		data := CLAY.GetElementData({id = candidate.id.id})
 		if !data.found {continue}
-		scene.entries[scene.entry_count] = candidate
-		scene.entry_count += 1
+		append(&scene.entries, candidate)
 	}
 	return true
 }

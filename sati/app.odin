@@ -12,6 +12,97 @@ import SDL "vendor:sdl3"
 @(private)
 FRAME_DELTA_MAX_MS :: 100
 
+@(private)
+Frame_Scratch :: struct {
+	blocks: [dynamic]mem.Arena,
+	current, initial_bytes: int,
+}
+
+@(private)
+scratch_allocator :: proc(scratch: ^Frame_Scratch) -> mem.Allocator {
+	return {procedure = scratch_allocate, data = scratch}
+}
+
+@(private)
+scratch_grow :: proc(scratch: ^Frame_Scratch, bytes: int) -> mem.Allocator_Error {
+	allocator := scratch.blocks.allocator
+	memory, error := mem.alloc_bytes_non_zeroed(bytes, allocator = allocator)
+	if error != nil {return error}
+	if len(memory) != bytes {
+		delete(memory, allocator)
+		return .Out_Of_Memory
+	}
+	block: mem.Arena
+	mem.arena_init(&block, memory)
+	if _, error = append(&scratch.blocks, block); error != nil {
+		delete(memory, allocator)
+		return error
+	}
+	if len(scratch.blocks) > 1 || bytes > scratch.initial_bytes && scratch.initial_bytes > 0 {
+		log_note(fmt.tprintf("Sati: frame scratch added a %v-byte block", bytes))
+	}
+	return nil
+}
+
+@(private)
+scratch_reset :: proc(scratch: ^Frame_Scratch) {
+	for &block in scratch.blocks {mem.arena_free_all(&block)}
+	scratch.current = 0
+}
+
+@(private)
+scratch_destroy :: proc(scratch: ^Frame_Scratch) {
+	for block in scratch.blocks {delete(block.data, scratch.blocks.allocator)}
+	delete(scratch.blocks)
+}
+
+@(private)
+scratch_allocate :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, alignment: int,
+	old_memory: rawptr, old_size: int, loc := #caller_location) -> ([]byte, mem.Allocator_Error) {
+	scratch := cast(^Frame_Scratch)allocator_data
+	zeroed: bool
+	switch mode {
+	case .Alloc, .Resize: zeroed = true
+	case .Alloc_Non_Zeroed, .Resize_Non_Zeroed:
+	case .Free_All:
+		scratch_reset(scratch)
+		return nil, nil
+	case .Query_Features:
+		if old_memory != nil {
+			(cast(^mem.Allocator_Mode_Set)old_memory)^ = {.Alloc, .Alloc_Non_Zeroed, .Resize, .Resize_Non_Zeroed, .Free_All, .Query_Features}
+		}
+		return nil, nil
+	case .Free, .Query_Info: return nil, .Mode_Not_Implemented
+	}
+	if size == 0 {return nil, nil}
+	if size < 0 || alignment <= 0 || size > max(int) - alignment {return nil, .Invalid_Argument}
+	old_memory, old_size := old_memory, old_size
+	if (mode == .Resize || mode == .Resize_Non_Zeroed) && old_memory != nil {
+		if size <= old_size {return mem.byte_slice(old_memory, size), nil}
+	} else {
+		old_memory, old_size = nil, 0
+	}
+	first := scratch.current
+	for index in first ..< len(scratch.blocks) {
+		block := &scratch.blocks[index]
+		if size > len(block.data) - block.offset || size + alignment > max(int) - block.offset {continue}
+		memory, error := mem.arena_alloc_bytes_non_zeroed(block, size, alignment, loc)
+		if error != nil {continue}
+		scratch.current = index
+		if old_memory != nil {copy(memory, mem.byte_slice(old_memory, old_size))}
+		if zeroed {mem.zero_slice(memory[old_size:])}
+		return memory, nil
+	}
+	bytes := max(scratch.initial_bytes, size + alignment)
+	if len(scratch.blocks) > 0 {
+		last := len(scratch.blocks[len(scratch.blocks) - 1].data)
+		bytes = max(bytes, last <= max(int) / 2 ? last * 2 : last)
+	}
+	if error := scratch_grow(scratch, bytes); error != nil {return nil, error}
+	scratch.current = len(scratch.blocks) - 1
+	return scratch_allocate(allocator_data, mode, size, alignment, old_memory, old_size, loc)
+}
+
 Context :: struct {
 	internal: rawptr,
 }
@@ -21,9 +112,7 @@ State :: struct {
 	owner:               ^Context,
 	allocator:           mem.Allocator,
 	memory:              []u8,
-	hit_default:         [2][DEFAULT_HIT_TARGET_CAPACITY]Hit_Entry,
-	hit_storage:         []Hit_Entry,
-	scratch:             mem.Arena,
+	scratch, text_scratch: Frame_Scratch,
 	in_frame:            bool,
 	headless:            bool,
 	platform_window:     ^SDL.Window,
@@ -146,21 +235,24 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.allocator = allocator
 	state.interaction.input.events.allocator = allocator
 	state.interaction.input.text_bytes.allocator = allocator
+	state.interaction.focus.candidates.allocator = allocator
+	state.interaction.focus.activated.allocator = allocator
+	state.interaction.pointer_gesture.pressed.allocator = allocator
+	state.interaction.pointer_gesture.clicked.allocator = allocator
+	state.layout.hit_scene.entries.allocator = allocator
 	state.text_fields = make(map[u32]Text_Field, allocator)
 	state.anims.compact = make(map[Anim_Key]Anim_Slot, allocator)
 	state.anims.colors = make(map[Anim_Key]Anim_Color_Slot, allocator)
 	state.tree_models.allocator = allocator
 	state.table_models.allocator = allocator
 	state.memory = memory
-	state.interaction.focus.candidates = state.hit_default[0][:]
-	state.layout.hit_scene.entries = state.hit_default[1][:]
 	state.headless = options.headless
 	state.theme_name = options.theme
 	state.theme_mode = options.theme_mode
 	state.layout.pixel_density = 1
 	state.layout.scroll_snapshot.allocator = allocator
 
-	state.fonts.font_handle_next = 1
+	state.fonts.fonts.allocator = allocator
 	state.renderer.allocator = allocator
 	state.images.allocator = allocator
 	target.internal = state
@@ -179,12 +271,11 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 		return error
 	}
 	scratch_bytes := options.scratch_bytes > 0 ? options.scratch_bytes : u32(2 * 1024 * 1024)
-	scratch_memory, scratch_error := mem.alloc_bytes(
-		int(scratch_bytes),
-		alignment = 16,
-		allocator = allocator,
-	)
-	if scratch_error != nil || scratch_memory == nil {
+	state.scratch.blocks.allocator = allocator
+	state.text_scratch.blocks.allocator = allocator
+	state.text_scratch.initial_bytes = 64 * 1024
+	if u64(scratch_bytes) > u64(max(int)) {return .Invalid_Options}
+	if scratch_grow(&state.scratch, int(scratch_bytes)) != nil {
 		log_error(
 			"Sati: failed to allocate frame scratch",
 			"the allocator could not provide the requested scratch buffer",
@@ -192,7 +283,6 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 		)
 		return .Out_Of_Memory
 	}
-	mem.arena_init(&state.scratch, scratch_memory)
 	if error := init_layout(state, options); error != .None {
 		return error
 	}
@@ -508,7 +598,7 @@ clay_grow :: proc(state: ^State) -> bool {
 	layout.restore_scroll = true
 	layout.ui_clip_count = 0
 	layout.ui_clip_current_index = 0
-	layout.hit_scene.entry_count = 0
+	clear(&layout.hit_scene.entries)
 	layout.hit_scene.clip_count = 0
 	log_note(fmt.tprintf("Sati: Clay arena grew: elements %v -> %v, text cache words %v -> %v, bytes %v -> %v",
 		elements, next_elements, words, next_words, old_bytes, bytes))
@@ -528,6 +618,11 @@ deinit :: proc(ui: ^Context = nil) {
 	input_text_session(state, false)
 	delete(state.interaction.input.events)
 	delete(state.interaction.input.text_bytes)
+	delete(state.interaction.focus.candidates)
+	delete(state.interaction.focus.activated)
+	delete(state.interaction.pointer_gesture.pressed)
+	delete(state.interaction.pointer_gesture.clicked)
+	delete(state.layout.hit_scene.entries)
 	text_fields_prune(state, release_all = true)
 	delete(state.text_fields)
 	widget_models_prune(state, release_all = true)
@@ -545,8 +640,8 @@ deinit :: proc(ui: ^Context = nil) {
 	memory := state.memory
 	delete(state.layout.clay_memory, allocator)
 	delete(state.layout.scroll_snapshot)
-	delete(state.scratch.data, allocator)
-	delete(state.hit_storage, allocator)
+	scratch_destroy(&state.scratch)
+	scratch_destroy(&state.text_scratch)
 
 	deinit_platform(state)
 	target.internal = nil
@@ -625,7 +720,10 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	ui_resolve_pointer_targets(state)
 	touch_route_scroll(state)
 	previous_focus := state.interaction.focus.id
-	input_route(&state.interaction)
+	if !input_route(&state.interaction) {
+		input_text_session(state, false)
+		return false
+	}
 	focus := &state.interaction.focus
 	if focus.id != previous_focus && focus.visible {
 		if index := focus_index_of(&state.interaction, focus.id); index >= 0 {
@@ -670,10 +768,10 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	state.interaction.focus.hovered = {
 		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
 	}
-	focus.candidate_count = 0
+	clear(&focus.candidates)
 	state.interaction.input.text_area_owner = {}
 	focus.overflowed = false
-	free_all(mem.arena_allocator(&state.scratch))
+	scratch_reset(&state.scratch)
 	state.text_paints = nil
 	state.text_paint_count = 0
 	state.overlay_paints = nil
@@ -705,11 +803,17 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 		return false
 	}
 	defer if !accepted {
-		state.interaction.focus = {candidates = state.interaction.focus.candidates}
-		state.interaction.pointer_gesture = {}
+		focus := &state.interaction.focus
+		gesture := &state.interaction.pointer_gesture
+		clear(&focus.candidates)
+		clear(&focus.activated)
+		clear(&gesture.pressed)
+		clear(&gesture.clicked)
+		focus^ = {candidates = focus.candidates, activated = focus.activated}
+		gesture^ = {pressed = gesture.pressed, clicked = gesture.clicked}
 		state.interaction.scope_active = {}
 		state.interaction.input.wheel_axes = {}
-		state.layout.hit_scene.entry_count = 0
+		clear(&state.layout.hit_scene.entries)
 		state.layout.hit_scene.clip_count = 0
 	}
 	// Consumers may inspect this frame's events until layout/composition finishes.
@@ -727,9 +831,9 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 	}
 	state.layout.restore_scroll = false
 	if focus.overflowed {return false}
-	if !ui_hits_resolve(&state.layout, focus.candidates[:focus.candidate_count]) {return false}
+	if !ui_hits_resolve(&state.layout, focus.candidates[:]) {return false}
 	scene := &state.layout.hit_scene
-	input_targets_reconcile(&state.interaction, scene.entries[:scene.entry_count])
+	input_targets_reconcile(&state.interaction, scene.entries[:])
 	if !state.headless {
 		cursor_update(state)
 		window_width_units, window_height_units: c.int
@@ -738,12 +842,12 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 		   window_height_units <= 0 {
 			return false
 		}
-		frame := new(Paint_Frame, mem.arena_allocator(&state.scratch))
+		frame := new(Paint_Frame, scratch_allocator(&state.scratch))
 		if frame == nil {
 			log_error(
 				"Sati: failed to allocate paint frame",
-				"scratch exhausted",
-				"increase Options.scratch_bytes",
+				"frame scratch allocation failed",
+				"",
 			)
 			return false
 		}

@@ -3,6 +3,7 @@ package sati
 import "base:runtime"
 import "core:c"
 import "core:mem"
+import "core:strings"
 import "core:sync"
 import SDL "vendor:sdl3"
 import SDL_IMG "vendor:sdl3/image"
@@ -10,7 +11,6 @@ import "core:fmt"
 
 // Initial capacity; the registry, decode queue and GPU lookup grow on demand.
 IMAGE_CAPACITY :: 128
-IMAGE_PATH_CAPACITY_BYTES :: 256
 IMAGE_INDEX_STRIDE :: 1 << (size_of(int) * 4)
 
 Image_Handle :: int
@@ -25,8 +25,7 @@ Image_Status :: enum {
 
 Image_Resource :: struct {
 	handle: Image_Handle, // Retained on release so the next occupant gets a new handle.
-	path: [IMAGE_PATH_CAPACITY_BYTES]u8,
-	path_size_bytes: int,
+	path: cstring,
 	width, height: u32,
 	mipmaps: bool,
 	status: Image_Status,
@@ -60,8 +59,15 @@ image_handle_index :: proc(handle: Image_Handle) -> int {
 @(private)
 image_grow :: proc(storage: ^[]$T, needed: int, allocator: mem.Allocator) -> bool {
 	if needed <= len(storage^) {return true}
+	if needed > max(int) / size_of(T) {return false}
 	capacity := max(IMAGE_CAPACITY, len(storage^))
-	for capacity < needed {capacity *= 2}
+	for capacity < needed {
+		if capacity > max(int) / size_of(T) / 2 {
+			capacity = needed
+			break
+		}
+		capacity *= 2
+	}
 	next, error := make([]T, capacity, allocator)
 	if error != nil {return false}
 	copy(next, storage^)
@@ -74,29 +80,34 @@ image_entry :: proc(images: ^Images, handle: Image_Handle) -> ^Image_Resource {
 	index := image_handle_index(handle)
 	if index < 0 || index >= images.entry_count { return nil }
 	entry := &images.entries[index]
-	if entry.handle != handle || entry.path_size_bytes == 0 { return nil }
+	if entry.handle != handle || entry.path == nil { return nil }
 	return entry
 }
 
 // Resource identity and CPU metadata survive device loss. Only this layer opens files.
 images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_Handle {
 	source := string(path)
-	if len(source) == 0 || len(source) >= IMAGE_PATH_CAPACITY_BYTES {return INVALID_IMAGE_HANDLE}
+	if len(source) == 0 || len(source) == max(int) {return INVALID_IMAGE_HANDLE}
 	free_index := -1
 	for image_index in 0 ..< images.entry_count {
 		entry := &images.entries[image_index]
-		if entry.path_size_bytes == 0 && entry.handle <= max(int) - IMAGE_INDEX_STRIDE && free_index < 0 {
+		if entry.path == nil && entry.handle <= max(int) - IMAGE_INDEX_STRIDE && free_index < 0 {
 			free_index = image_index
 		}
-		if entry.path_size_bytes > 0 && entry.mipmaps == mipmaps &&
-		   string(entry.path[:entry.path_size_bytes]) == source {
+		if entry.path != nil && entry.mipmaps == mipmaps && string(entry.path) == source {
 			return entry.handle
 		}
+	}
+	owned_path, error := strings.clone_to_cstring(source, images.allocator)
+	if error != nil {
+		log_error("Image: could not copy the file path", "allocation failed", source)
+		return INVALID_IMAGE_HANDLE
 	}
 	if free_index < 0 {
 		if images.entry_count == IMAGE_INDEX_STRIDE ||
 		   !image_grow(&images.entries, images.entry_count + 1, images.allocator) {
 			log_error("Image: could not grow the image registry", "out of memory or handle slots", string(path))
+			mem.free(rawptr(owned_path), images.allocator)
 			return INVALID_IMAGE_HANDLE
 		}
 		free_index = images.entry_count
@@ -104,8 +115,7 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 	}
 	entry := &images.entries[free_index]
 	entry.handle = entry.handle == INVALID_IMAGE_HANDLE ? free_index + 1 : entry.handle + IMAGE_INDEX_STRIDE
-	mem.copy(&entry.path[0], raw_data(source), len(source))
-	entry.path_size_bytes = len(source)
+	entry.path = owned_path
 	entry.mipmaps = mipmaps
 	return entry.handle
 }
@@ -115,9 +125,11 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 // Pass mipmaps = false to use a single texture level. Small single-level
 // images may share an atlas page; mipmapped images own their textures.
 load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_Handle {
-	state := get_state(ui)
-	assert(!state.headless)
-	assert(path != nil)
+	state := state_find(ui)
+	if state == nil || state.headless || path == nil || (cast(^u8)path)^ == 0 {
+		log_error("Image: cannot load the image", "a windowed context and a nonempty path are required", "")
+		return INVALID_IMAGE_HANDLE
+	}
 	handle := images_acquire(&state.images, path, mipmaps)
 	if entry := image_entry(&state.images, handle); entry != nil && entry.status == .Invalid {
 		image_enqueue(&state.images.loader, entry, handle, state.images.allocator)
@@ -137,11 +149,15 @@ image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status {
 
 // Release the slot between frames. The released handle stays invalid.
 destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
-	state := get_state(ui)
-	assert(!state.in_frame)
+	state := state_find(ui)
+	if state == nil || state.in_frame {
+		log_error("Image: cannot release the image", "release images between frames on a live context", "")
+		return
+	}
 	entry := image_entry(&state.images, handle)
 	if entry == nil { return }
 	gpu_forget_image(&state.renderer, handle)
+	mem.free(rawptr(entry.path), state.images.allocator)
 	entry^ = {handle = handle}
 	image_cancel(&state.images.loader, handle)
 }
@@ -177,7 +193,7 @@ image_sizing :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f3
 @(private)
 Image_Decode_Job :: struct {
 	handle: Image_Handle,
-	path: [IMAGE_PATH_CAPACITY_BYTES]u8,
+	path: [^]u8,
 }
 
 @(private)
@@ -232,7 +248,8 @@ image_decode_worker :: proc "c" (data: rawptr) -> c.int {
 		loader.count -= 1
 		sync.mutex_unlock(&loader.mutex)
 
-		surface := image_decode(cstring(&job.path[0]))
+		surface := image_decode(cstring(job.path))
+		SDL.free(job.path)
 		bytes: u64
 		if surface != nil {bytes = u64(surface.pitch) * u64(surface.h)}
 
@@ -278,7 +295,7 @@ image_enqueue :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle: Ima
 	defer sync.mutex_unlock(&loader.mutex)
 	if loader.count == len(loader.jobs) {
 		fresh: []Image_Decode_Job
-		if !image_grow(&fresh, max(IMAGE_CAPACITY, len(loader.jobs) * 2), allocator) {
+		if !image_grow(&fresh, len(loader.jobs) + 1, allocator) {
 			entry.status = .Failed
 			log_error("Image: could not grow the decode queue", "out of memory", "the image is not drawn")
 			return
@@ -287,8 +304,14 @@ image_enqueue :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle: Ima
 		delete(loader.jobs, allocator)
 		loader.jobs, loader.head = fresh, 0
 	}
+	path := SDL.strdup(entry.path)
+	if path == nil {
+		entry.status = .Failed
+		log_error("Image: could not copy the decoder path", sdl_error(), string(entry.path))
+		return
+	}
 	tail := (loader.head + loader.count) % len(loader.jobs)
-	loader.jobs[tail] = {handle, entry.path}
+	loader.jobs[tail] = {handle, path}
 	loader.count += 1
 	entry.status = .Loading
 	sync.cond_signal(&loader.changed)
@@ -299,7 +322,9 @@ image_cancel :: proc(loader: ^Image_Loader, handle: Image_Handle) {
 	if loader.thread == nil {return}
 	sync.mutex_lock(&loader.mutex)
 	for i in 0 ..< loader.count {
-		if loader.jobs[(loader.head + i) % len(loader.jobs)].handle != handle {continue}
+		index := (loader.head + i) % len(loader.jobs)
+		if loader.jobs[index].handle != handle {continue}
+		SDL.free(loader.jobs[index].path)
 		for j in i ..< loader.count - 1 {
 			loader.jobs[(loader.head + j) % len(loader.jobs)] = loader.jobs[(loader.head + j + 1) % len(loader.jobs)]
 		}
@@ -371,6 +396,9 @@ images_sync :: proc(images: ^Images, renderer: ^Renderer) {
 images_shutdown :: proc(images: ^Images) {
 	loader := &images.loader
 	defer delete(images.entries, images.allocator)
+	defer for entry in images.entries[:images.entry_count] {
+		if entry.path != nil {mem.free(rawptr(entry.path), images.allocator)}
+	}
 	defer delete(loader.jobs, images.allocator)
 	if loader.thread == nil {return}
 	sync.mutex_lock(&loader.mutex)
@@ -379,6 +407,7 @@ images_shutdown :: proc(images: ^Images) {
 	sync.mutex_unlock(&loader.mutex)
 	SDL.WaitThread(loader.thread, nil)
 	loader.thread = nil
+	for i in 0 ..< loader.count {SDL.free(loader.jobs[(loader.head + i) % len(loader.jobs)].path)}
 	for result in loader.results[:loader.result_count] {
 		if result.surface != nil {SDL.DestroySurface(result.surface)}
 	}
@@ -694,17 +723,17 @@ gpu_store_images :: proc(images: ^Images, renderer: ^Renderer, results: []Image_
 		if surface == nil {continue}
 		if surface.w <= 0 || surface.h <= 0 {continue}
 		if !image_grow(&renderer.image_pool, image_handle_index(result.handle) + 1, renderer.allocator) {
-			log_error("Image: could not grow the GPU lookup", "out of memory", string(resource.path[:resource.path_size_bytes]))
+			log_error("Image: could not grow the GPU lookup", "out of memory", string(resource.path))
 			continue
 		}
 		start := (total + 511) &~ u64(511)
 		if start + (u64(surface.w) + 2) * (u64(surface.h) + 2) * IMAGE_BYTES_PER_PIXEL > min(u64(max(u32)), u64(max(int))) {
-			log_error("Image: too large for an upload buffer", "byte size exceeds addressable buffer range", string(resource.path[:resource.path_size_bytes]))
+			log_error("Image: too large for an upload buffer", "byte size exceeds addressable buffer range", string(resource.path))
 			continue
 		}
 		upload := gpu_prepare_image(renderer, resource, surface)
 		if upload.image.texture == nil {
-			log_error("Image: could not create a texture", sdl_error(), string(resource.path[:resource.path_size_bytes]))
+			log_error("Image: could not create a texture", sdl_error(), string(resource.path))
 			continue
 		}
 		upload.offset = u32(start)
@@ -752,7 +781,7 @@ gpu_submit_images :: proc(renderer: ^Renderer, uploads: []Image_Upload, size: u3
 			SDL.UnlockSurface(surface)
 		}
 		if !ok {
-			log_error("Image: could not copy decoded pixels", "invalid or inaccessible surface", string(upload.resource.path[:upload.resource.path_size_bytes]))
+			log_error("Image: could not copy decoded pixels", "invalid or inaccessible surface", string(upload.resource.path))
 			gpu_release_image(renderer, upload.image)
 			upload.image = {}
 			continue

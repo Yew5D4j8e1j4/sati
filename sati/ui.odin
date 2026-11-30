@@ -2,7 +2,6 @@ package sati
 
 import CLAY "../clay"
 import "base:runtime"
-import "core:mem"
 import "core:math"
 
 RGBA :: CLAY.Color
@@ -268,7 +267,7 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 			// force the range and replace the tint from the typed table later.
 			if state.overlay_paints == nil {
 				state.overlay_paints = make([]Overlay_Paint_Style, OVERLAY_PAINT_CAPACITY,
-					mem.arena_allocator(&state.scratch))
+					scratch_allocator(&state.scratch))
 			}
 			if state.overlay_paint_count >= len(state.overlay_paints) {
 				box_config_failed(state, "gradient overlay storage exhausted")
@@ -300,7 +299,7 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 	has_image := image.image != INVALID_IMAGE_HANDLE
 	if is_gradient || border_layers.count > 0 || shadow_layers.count > 0 ||
 	   (has_image && element.backgroundColor.a > 0) {
-		style := new(Box_Style, mem.arena_allocator(&state.scratch))
+		style := new(Box_Style, scratch_allocator(&state.scratch))
 		if style == nil {box_config_failed(state, "box paint storage exhausted"); return}
 		style^ = {
 			magic    = BOX_STYLE_MAGIC,
@@ -318,7 +317,7 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		element.backgroundColor = {}
 		element.image = {}
 	} else if has_image {
-		image_reference := new(Image_Reference, mem.arena_allocator(&state.scratch))
+		image_reference := new(Image_Reference, scratch_allocator(&state.scratch))
 		if image_reference == nil {box_config_failed(state, "image reference storage exhausted"); return}
 		image_reference^ = image
 		element.image.imageData = image_reference
@@ -396,8 +395,7 @@ measure_text :: proc "c" (
 	ui := cast(^State)data
 	if ui == nil || config == nil || text.length <= 0 || text.chars == nil {return {}}
 	if ui.headless && config.fontId == 0 && ui.fonts.font_default == FONT_DEFAULT {return {}}
-	temp := mem.begin_arena_temp_memory(&ui.scratch)
-	defer mem.end_arena_temp_memory(temp)
+	scratch_reset(&ui.text_scratch)
 	run, ok := font_shape(
 		&ui.fonts,
 		config.fontId,
@@ -405,7 +403,7 @@ measure_text :: proc "c" (
 		ui.layout.pixel_density,
 		f32(config.letterSpacing),
 		string(text.chars[:int(text.length)]),
-		mem.arena_allocator(&ui.scratch),
+		scratch_allocator(&ui.text_scratch),
 		false,
 	)
 	if !ok {
@@ -444,7 +442,7 @@ text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	clay := clay_text_config(config, theme_get(ui).color_text)
 	if gradient, ok := config.color.(Gradient); ok && gradient.kind != .None {
 		if state.text_paints == nil {
-			state.text_paints = make([]Text_Paint_Style, TEXT_PAINT_CAPACITY, mem.arena_allocator(&state.scratch))
+			state.text_paints = make([]Text_Paint_Style, TEXT_PAINT_CAPACITY, scratch_allocator(&state.scratch))
 		}
 		if state.text_paint_count >= len(state.text_paints) {layout_submit_failed(state, "gradient text storage exhausted"); return}
 		style := &state.text_paints[state.text_paint_count]
@@ -636,7 +634,7 @@ Prepared_Text :: struct {
 @(private)
 text_prepared :: proc(state: ^State, run: Text_Run, color: Color, floating: CLAY.FloatingElementConfig = {}) {
 	if len(run.glyphs) == 0 {return}
-	paint := new(Prepared_Text, mem.arena_allocator(&state.scratch))
+	paint := new(Prepared_Text, scratch_allocator(&state.scratch))
 	if paint == nil {
 		layout_submit_failed(state, "prepared text storage exhausted")
 		return

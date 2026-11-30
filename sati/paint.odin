@@ -1,7 +1,6 @@
 package sati
 
 import CLAY "../clay"
-import "core:mem"
 
 PAINT_COMMAND_CAPACITY :: #config(SATI_PAINT_COMMAND_CAPACITY, 4096)
 #assert(PAINT_COMMAND_CAPACITY > 0)
@@ -395,7 +394,7 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 			data := command.renderData.text
 			value := string(data.stringContents.chars[:int(data.stringContents.length)])
 			run, shaped := font_shape(&ui.fonts, data.fontId, data.fontSize, ui.layout.pixel_density,
-				f32(data.letterSpacing), value, mem.arena_allocator(&ui.scratch))
+				f32(data.letterSpacing), value, scratch_allocator(&ui.scratch))
 			if !shaped { frame.command_count = 0; return false }
 			color := Paint_Color{solid = data.textColor}
 			if index := clay_paint_marker_index(data.textColor, ui.text_paint_count); index >= 0 {

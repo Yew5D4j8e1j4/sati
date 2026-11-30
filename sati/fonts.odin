@@ -12,11 +12,6 @@ Font :: distinct u16
 
 FONT_DEFAULT :: Font(0)
 
-FONT_COUNT_MAX :: 16
-
-@(private)
-FONT_HANDLE_LIMIT :: 0xffff
-
 FONT_POINT_SIZE_DEFAULT :: f32(20)
 
 Font_Options :: struct {
@@ -34,14 +29,12 @@ Font_Entry :: struct {
 	stream: ^SDL.IOStream,
 
 	pixel_size: u16,
-	fallbacks: [FONT_COUNT_MAX]^Font_Entry,
+	fallbacks: [dynamic]Font,
 }
 
 Fonts :: struct {
-	fonts: [FONT_COUNT_MAX]Font_Entry,
-	font_count: u32,
+	fonts: [dynamic]Font_Entry,
 	font_default: Font,
-	font_handle_next: u16,
 	ttf_initialized: bool,
 	measure_cache_dirty: bool,
 	revision: u64,
@@ -122,7 +115,7 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	pixel_size := u16(max(requested_size, 1))
 	if !font_ensure_pixel_size(entry, pixel_size) { return {}, false }
 	for fallback in entry.fallbacks {
-		if fallback != nil && !font_ensure_pixel_size(fallback, pixel_size) {return {}, false}
+		if !font_ensure_pixel_size(font_entry(fonts, fallback), pixel_size) {return {}, false}
 	}
 	if fonts.engine.version == 0 {
 		fonts.engine = {
@@ -384,8 +377,8 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 	if error != .None {
 		log_error(
 			"Sati: could not register the font",
-			fmt.tprintf("%d faces are already loaded", state.font_count),
-			"destroy a font that is no longer in use before loading another",
+			error == .Font_Table_Full ? "the context exhausted the Clay font ID range" : "allocation failed",
+			"",
 		)
 		SDL_TTF.CloseFont(font)
 		if stream != nil {
@@ -424,10 +417,11 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 		return .Font_Not_Loaded
 	}
 	for &primary in state.fonts {
-		for &fallback in primary.fallbacks {
-			if fallback == entry {
+		for fallback, index in primary.fallbacks {
+			if fallback == font {
 				SDL_TTF.RemoveFallbackFont(primary.font, entry.font)
-				fallback = nil
+				ordered_remove(&primary.fallbacks, index)
+				break
 			}
 		}
 	}
@@ -436,8 +430,8 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	if entry.stream != nil {
 		SDL.CloseIO(entry.stream)
 	}
+	delete(entry.fallbacks)
 	entry^ = {}
-	state.font_count -= 1
 	if state.font_default == font {
 		state.font_default = FONT_DEFAULT
 	}
@@ -454,17 +448,19 @@ font_fallback_add :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
 	entry, _ := font_resolve(&owner.fonts, u16(primary))
 	other := font_entry(&owner.fonts, fallback)
 	if entry == nil || other == nil || entry == other {return false}
-	for current in entry.fallbacks {if current == other {return true}}
-	for &slot in entry.fallbacks {
-		if slot == nil {
-			if !SDL_TTF.AddFallbackFont(entry.font, other.font) {return false}
-			slot = other
-			owner.fonts.measure_cache_dirty = true
-			owner.fonts.revision += 1
-			return true
-		}
+	for current in entry.fallbacks {if current == fallback {return true}}
+	if _, error := append(&entry.fallbacks, fallback); error != nil {
+		log_error("Sati: could not register a fallback font", "allocation failed", "")
+		return false
 	}
-	return false
+	if !SDL_TTF.AddFallbackFont(entry.font, other.font) {
+		pop(&entry.fallbacks)
+		log_error("SDL_ttf: could not add a fallback font", sdl_error(), "")
+		return false
+	}
+	owner.fonts.measure_cache_dirty = true
+	owner.fonts.revision += 1
+	return true
 }
 
 set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
@@ -497,35 +493,19 @@ default_font :: proc(ui: ^Context = nil) -> Font {
 font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
 	stream: ^SDL.IOStream) -> (Font, Error) {
 	if state == nil || font == nil {return FONT_DEFAULT, .Invalid_Options}
-	if state.font_count == FONT_COUNT_MAX {
-		return FONT_DEFAULT, .Font_Table_Full
-	}
-	if u32(state.font_handle_next) >= u32(FONT_HANDLE_LIMIT) {
-		return FONT_DEFAULT, .Font_Table_Full
-	}
-	handle := Font(state.font_handle_next)
-	for font_index in 0 ..< FONT_COUNT_MAX {
-		if state.fonts[font_index].handle == FONT_DEFAULT {
-			state.fonts[font_index] = {handle = handle, font = font, stream = stream}
-			state.font_count += 1
-			state.font_handle_next += 1
-			return handle, .None
-		}
-	}
-	return FONT_DEFAULT, .Font_Table_Full
+	if len(state.fonts) == int(max(u16)) {return FONT_DEFAULT, .Font_Table_Full}
+	handle := Font(len(state.fonts) + 1)
+	entry := Font_Entry{handle = handle, font = font, stream = stream}
+	entry.fallbacks.allocator = state.fonts.allocator
+	if _, error := append(&state.fonts, entry); error != nil {return FONT_DEFAULT, .Out_Of_Memory}
+	return handle, .None
 }
 
 @(private)
 font_entry :: proc(state: ^Fonts, handle: Font) -> ^Font_Entry {
-	if handle == FONT_DEFAULT {
-		return nil
-	}
-	for font_index in 0 ..< FONT_COUNT_MAX {
-		if state.fonts[font_index].handle == handle {
-			return &state.fonts[font_index]
-		}
-	}
-	return nil
+	index := int(handle) - 1
+	if index < 0 || index >= len(state.fonts) || state.fonts[index].font == nil {return nil}
+	return &state.fonts[index]
 }
 
 @(private)
@@ -561,8 +541,7 @@ font_shutdown :: proc(state: ^Fonts) {
 	for entry in state.fonts {
 		if entry.font != nil {SDL_TTF.ClearFallbackFonts(entry.font)}
 	}
-	for font_index in 0 ..< FONT_COUNT_MAX {
-		entry := &state.fonts[font_index]
+	for &entry in state.fonts {
 		if entry.handle == FONT_DEFAULT {
 			continue
 		}
@@ -570,9 +549,10 @@ font_shutdown :: proc(state: ^Fonts) {
 		if entry.stream != nil {
 			SDL.CloseIO(entry.stream)
 		}
-		entry^ = {}
+		delete(entry.fallbacks)
 	}
-	state.font_count = 0
+	delete(state.fonts)
+	state.fonts = {}
 	state.font_default = FONT_DEFAULT
 	if state.ttf_initialized {
 		SDL_TTF.Quit()
