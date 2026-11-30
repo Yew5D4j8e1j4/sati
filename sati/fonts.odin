@@ -176,7 +176,15 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		run.width += f32(max(len(clusters) - 1, 0)) * spacing
 	}
 	if !positions { return run, true }
-	glyphs, error := make([]Text_Glyph, int(data.num_ops), allocator)
+	op_count := int(data.num_ops)
+	allocation_count := op_count
+	if geometry {
+		allocation_count = 0
+		for op in data.ops[:op_count] {
+			if op.cmd == .COPY {allocation_count += 1}
+		}
+	}
+	glyphs, error := make([]Text_Glyph, allocation_count, allocator)
 	if error != nil { return {}, false }
 	glyph_count := 0
 	text_offset_previous := c.int(-1)
@@ -223,7 +231,9 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	run.glyphs = glyphs[:glyph_count]
 	if geometry {
 		if text.num_lines != 1 || len(clusters) == 0 {delete(glyphs, allocator); return {}, false}
-		output, err := make([]Text_Cluster, len(clusters), allocator)
+		cluster_count := 0
+		for cluster in clusters {if cluster.length != 0 {cluster_count += 1}}
+		output, err := make([]Text_Cluster, cluster_count, allocator)
 		if err != nil {delete(glyphs, allocator); return {}, false}
 		n := 0
 		for cluster, index in clusters {

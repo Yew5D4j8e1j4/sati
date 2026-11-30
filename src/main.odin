@@ -25,6 +25,8 @@ main :: proc() {
 	   ) !=
 	   .None {return}
 	defer sati.deinit()
+	input_gallery_init()
+	defer input_gallery_deinit()
 
 	primary, font_error := sati.load_font({path = INTER_FONT_PATH})
 	if font_error != .None {

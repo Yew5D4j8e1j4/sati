@@ -275,6 +275,7 @@ Input :: struct {
 	text_bytes: [dynamic]u8,
 	text_owner: Element_ID,
 	text_handoff: bool,
+	window_focused: bool,
 	quit_requested: bool,
 	cancel_pending: bool,
 	pointer:     Pointer_State,
@@ -1267,6 +1268,7 @@ input_route_drag :: proc(ui: ^Interaction, event: ^Input_Event) {
 input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
 	if event.kind != .Pointer_Up {return}
 	pointer_check_slop(ui, event.position)
+	event.click_count = 0
 	ui.pointer_gesture.last_clicked = {}
 	if ui.pointer_gesture.owner.id != 0 {
 		if !ui.pointer_gesture.cancelled &&
@@ -1274,6 +1276,7 @@ input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
 			ui.pointer_gesture.clicked[ui.pointer_gesture.clicked_count] = ui.pointer_gesture.owner
 			ui.pointer_gesture.click_counts[ui.pointer_gesture.clicked_count] = ui.pointer_gesture.click_count
 			ui.pointer_gesture.clicked_count += 1
+			event.click_count = ui.pointer_gesture.click_count
 			ui.pointer_gesture.last_clicked = ui.pointer_gesture.owner
 			ui.pointer_gesture.last_click_count = ui.pointer_gesture.click_count
 			if ui.pointer_gesture.activate_on_release {record_activation(&ui.focus, ui.pointer_gesture.owner, event.modifiers)}

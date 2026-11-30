@@ -386,3 +386,41 @@ draw_rows_gallery :: proc() {
 		}
 	}
 }
+
+input_query, input_proportional, input_long, input_unicode, input_readonly, input_disabled: [dynamic]u8
+
+input_gallery_init :: proc() {
+	input_query = make([dynamic]u8, context.allocator)
+	input_proportional = make([dynamic]u8, context.allocator)
+	input_long = make([dynamic]u8, context.allocator)
+	input_unicode = make([dynamic]u8, context.allocator)
+	input_readonly = make([dynamic]u8, context.allocator)
+	input_disabled = make([dynamic]u8, context.allocator)
+	append(&input_proportional, "AV office")
+	append(&input_long, "Projects / Sati / Source / widgets.odin — a long line with trailing spaces   ")
+	append(&input_unicode, "Café · é · 👍🏽 · 👨‍👩‍👧 · 🇯🇲 · 日本語")
+	append(&input_readonly, "Copy this value")
+	append(&input_disabled, "Unavailable")
+}
+
+input_gallery_deinit :: proc() {
+	delete(input_query)
+	delete(input_proportional)
+	delete(input_long)
+	delete(input_unicode)
+	delete(input_readonly)
+	delete(input_disabled)
+}
+
+draw_input_gallery :: proc() {
+	sati.box({width = sati.grow(max = 800), layout_direction = .TopToBottom, child_gap = 10}, "inputs-gallery")
+	sati.label("Text and input", {font = sati.widgets_get().button_font, font_size = 30})
+	sati.label("Text fields", {font = sati.widgets_get().button_font})
+	sati.text_input(&input_query, {width = 320, placeholder = "Enter a name"}, "inputs.query")
+	sati.text_input(&input_proportional, {width = 320}, "inputs.proportional")
+	sati.text_input(&input_long, {width = 320}, "inputs.long")
+	sati.text_input(&input_unicode, {width = 320}, "inputs.unicode")
+	sati.label("Read-only and disabled", {font = sati.widgets_get().button_font})
+	sati.text_input(&input_readonly, {width = 320, read_only = true}, "inputs.readonly")
+	sati.text_input(&input_disabled, {width = 320, disabled = true}, "inputs.disabled")
+}

@@ -44,6 +44,7 @@ State :: struct {
 	last_frame_ticks_ns: u64,
 	interaction:         Interaction,
 	anims:               Anim_Table,
+	text_fields: map[u32]Text_Field,
 	renderer:            Renderer,
 	images:              Images,
 	text_paints:         []Text_Paint_Style,
@@ -145,6 +146,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.allocator = allocator
 	state.interaction.input.events.allocator = allocator
 	state.interaction.input.text_bytes.allocator = allocator
+	state.text_fields = make(map[u32]Text_Field, allocator)
 	state.anims.compact = make(map[Anim_Key]Anim_Slot, allocator)
 	state.anims.colors = make(map[Anim_Key]Anim_Color_Slot, allocator)
 	state.tree_models.allocator = allocator
@@ -459,6 +461,8 @@ deinit :: proc(ui: ^Context = nil) {
 	input_text_session(state, false)
 	delete(state.interaction.input.events)
 	delete(state.interaction.input.text_bytes)
+	text_fields_prune(state, release_all = true)
+	delete(state.text_fields)
 	widget_models_prune(state, release_all = true)
 	delete(state.tree_models)
 	delete(state.table_models)
@@ -544,6 +548,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 			CLAY.ResetMeasureTextCache()
 		}
 	}
+	state.interaction.input.window_focused = state.headless || SDL.GetKeyboardFocus() == state.platform_window
 	ui_resolve_pointer_targets(state)
 	touch_route_scroll(state)
 	previous_focus := state.interaction.focus.id
@@ -595,6 +600,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	state.layout.layout_failed = false
 	anim_begin_frame(&state.anims, elapsed_ms / 1000)
 	widget_models_prune(state)
+	text_fields_prune(state)
 	state.in_frame = true
 	if state.fonts.measure_cache_dirty {
 		CLAY.ResetMeasureTextCache()

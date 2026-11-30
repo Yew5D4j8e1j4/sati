@@ -5,6 +5,8 @@ import "core:math"
 import "core:slice"
 import SDL "vendor:sdl3"
 import "core:mem"
+import "core:unicode"
+import "core:unicode/utf8"
 
 // Context-wide widget metrics. Raw box/text primitives never consult these.
 Widget_Settings :: struct {
@@ -3445,4 +3447,611 @@ widget_scope_at_depth :: proc(ui: ^Context, depth: u32) -> bool {
 	log_error("Layout widget: invalid scope", "the scope is closed or at an unexpected box depth",
 		"keep widget and child scopes nested in the same frame")
 	return false
+}
+
+TEXT_INPUT_DEFAULT_BYTES :: 64 * 1024
+
+@(private)
+TEXT_INPUT_CAPACITY :: 128
+
+@(private)
+TEXT_UNDO_BYTES :: 256 * 1024
+
+@(private)
+TEXT_UNDO_EDITS :: 128
+
+Text_Input_Config :: struct {
+	using sizing: Sizing,
+	placeholder: string,
+	font: Font,
+	font_size: u16,
+	letter_spacing: u16,
+	disabled, read_only, invalid: bool,
+	max_bytes: int,
+	revision: u64,
+}
+
+Text_Input_Status :: enum {
+	OK,
+	Invalid_Arguments,
+	Invalid_Text,
+	Limit,
+	Out_Of_Memory,
+	Clipboard,
+	Undo_Unavailable,
+	Shape,
+}
+
+Text_Input_Result :: struct {
+	changed, submitted, canceled, focused: bool,
+	status: Text_Input_Status,
+}
+
+@(private)
+Text_Edit_Kind :: enum {Separate, Typing, Backspace, Delete}
+
+@(private)
+Text_Edit :: struct {
+	at, offset, removed, inserted: int,
+	before, after: [2]int,
+	group: u64,
+}
+
+@(private)
+Text_Field :: struct {
+	frame, revision, blink_ns, last_edit_ns: u64,
+	selection: [2]int,
+	boundaries: [dynamic]int,
+	run: Text_Run,
+	shape_font: Font,
+	shape_revision: u64,
+	shape_size, shape_spacing: u16,
+	shape_density: f32,
+	shape_valid, observed, valid, focused: bool,
+	scroll_x: f32,
+	edits: [dynamic]Text_Edit,
+	undo_bytes: [dynamic]u8,
+	applied: int,
+	edit_group: u64,
+	edit_kind: Text_Edit_Kind,
+}
+
+@(private)
+text_fields_prune :: proc(state: ^State, release_all := false) {
+	for key, &field in state.text_fields {
+		if !release_all && state.anims.frame - field.frame <= 120 {continue}
+		delete(field.run.glyphs, state.allocator)
+		delete(field.run.clusters, state.allocator)
+		delete(field.boundaries)
+		delete(field.edits)
+		delete(field.undo_bytes)
+		delete_key(&state.text_fields, key)
+	}
+}
+
+@(private)
+text_line_valid :: proc(value: string) -> bool {
+	if !utf8.valid_string(value) {return false}
+	for ch in value {
+		if unicode.is_control(ch) || ch == '\u2028' || ch == '\u2029' {return false}
+	}
+	return true
+}
+
+@(private)
+text_line_insert :: proc(state: ^State, value: string) -> (string, Text_Input_Status) {
+	if len(value) > INPUT_TEXT_BYTES_MAX {return "", .Limit}
+	if text_line_valid(value) {return value, .OK}
+	if !utf8.valid_string(value) {return "", .Invalid_Text}
+	bytes, err := make([]u8, len(value), mem.arena_allocator(&state.scratch))
+	if err != nil {return "", .Out_Of_Memory}
+	n, pos := 0, 0
+	for pos < len(value) {
+		ch, length := utf8.decode_rune(value[pos:])
+		if ch == '\r' || ch == '\n' || ch == '\t' {
+			bytes[n] = ' '
+			n += 1
+			if ch == '\r' && pos + 1 < len(value) && value[pos + 1] == '\n' {length += 1}
+		} else {
+			if unicode.is_control(ch) || ch == '\u2028' || ch == '\u2029' {return "", .Invalid_Text}
+			copy(bytes[n:], value[pos:pos + length])
+			n += length
+		}
+		pos += length
+	}
+	return string(bytes[:n]), .OK
+}
+
+@(private)
+text_boundaries_update :: proc(boundaries: ^[dynamic]int, value: string) {
+	clear(boundaries)
+	it := utf8.decode_grapheme_iterator_make(value)
+	for _, grapheme in utf8.decode_grapheme_iterate(&it) {append(boundaries, grapheme.byte_index)}
+	append(boundaries, len(value))
+}
+
+@(private)
+text_boundary_index :: proc(boundaries: []int, offset: int) -> int {
+	lo, hi := 0, len(boundaries) - 1
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		if boundaries[mid] < offset {lo = mid + 1} else {hi = mid}
+	}
+	return lo
+}
+
+@(private)
+text_splice :: proc(buffer: ^[dynamic]u8, lo, hi: int, value: string) {
+	old_len := len(buffer)
+	new_len := old_len - (hi - lo) + len(value)
+	if new_len > old_len {non_zero_resize(buffer, new_len)}
+	copy(buffer^[lo + len(value):new_len], buffer^[hi:old_len])
+	copy(buffer^[lo:lo + len(value)], value)
+	if new_len < old_len {non_zero_resize(buffer, new_len)}
+}
+
+@(private)
+text_replace :: proc(field: ^Text_Field, buffer: ^[dynamic]u8, lo, hi: int, value: string,
+	limit: int, kind: Text_Edit_Kind, now: u64) -> (bool, Text_Input_Status) {
+	if lo < 0 || hi < lo || hi > len(buffer) {return false, .Invalid_Arguments}
+	if string(buffer^[lo:hi]) == value {return false, .OK}
+	length := len(buffer) - (hi - lo) + len(value)
+	if length > INPUT_TEXT_BYTES_MAX || length > limit && length >= len(buffer) {return false, .Limit}
+	removed := hi - lo
+	payload := removed + len(value)
+	if reserve(buffer, length) != nil || reserve(&field.boundaries, length + 1) != nil {return false, .Out_Of_Memory}
+	if payload > TEXT_UNDO_BYTES {
+		text_splice(buffer, lo, hi, value)
+		text_boundaries_update(&field.boundaries, string(buffer^[:]))
+		caret := field.boundaries[text_boundary_index(field.boundaries[:], lo + len(value))]
+		field.selection = {caret, caret}
+		clear(&field.edits)
+		clear(&field.undo_bytes)
+		field.applied, field.edit_kind, field.shape_valid = 0, .Separate, false
+		return true, .Undo_Unavailable
+	}
+
+	end := 0
+	if field.applied > 0 {
+		last := field.edits[field.applied - 1]
+		end = last.offset + last.removed + last.inserted
+	}
+	keep := 0
+	discard := 0
+	for payload + end - discard > TEXT_UNDO_BYTES || field.applied - keep >= TEXT_UNDO_EDITS {
+		group := field.edits[keep].group
+		for keep < field.applied && field.edits[keep].group == group {
+			edit := field.edits[keep]
+			discard = edit.offset + edit.removed + edit.inserted
+			keep += 1
+		}
+	}
+	if reserve(&field.undo_bytes, end - discard + payload) != nil ||
+	   reserve(&field.edits, field.applied - keep + 1) != nil {return false, .Out_Of_Memory}
+
+	join := kind != .Separate && keep < field.applied && kind == field.edit_kind &&
+		now - field.last_edit_ns < 400_000_000
+	if join {
+		last := field.edits[field.applied - 1]
+		join = last.after == field.selection && field.selection[0] == field.selection[1]
+	}
+	if !join {field.edit_group += 1}
+	field.edit_kind, field.last_edit_ns = kind, now
+	before := field.selection
+	copy(field.undo_bytes[:], field.undo_bytes[discard:end])
+	copy(field.edits[:], field.edits[keep:field.applied])
+	non_zero_resize(&field.edits, field.applied - keep)
+	for &edit in field.edits {edit.offset -= discard}
+	offset := end - discard
+	non_zero_resize(&field.undo_bytes, offset + payload)
+	copy(field.undo_bytes[offset:offset + removed], buffer^[lo:hi])
+	copy(field.undo_bytes[offset + removed:], value)
+	text_splice(buffer, lo, hi, value)
+	text_boundaries_update(&field.boundaries, string(buffer^[:]))
+	caret := field.boundaries[text_boundary_index(field.boundaries[:], lo + len(value))]
+	field.selection = {caret, caret}
+	append(&field.edits, Text_Edit{at = lo, offset = offset, removed = removed, inserted = len(value),
+		before = before, after = field.selection, group = field.edit_group})
+	field.applied = len(field.edits)
+	field.shape_valid = false
+	return true, .OK
+}
+
+@(private)
+text_undo :: proc(field: ^Text_Field, buffer: ^[dynamic]u8, redo: bool) -> (bool, Text_Input_Status) {
+	first, last := field.applied, field.applied
+	if redo {
+		if last >= len(field.edits) {return false, .OK}
+		group := field.edits[last].group
+		for last < len(field.edits) && field.edits[last].group == group {last += 1}
+	} else {
+		if first == 0 {return false, .OK}
+		group := field.edits[first - 1].group
+		for first > 0 && field.edits[first - 1].group == group {first -= 1}
+	}
+	length, capacity := len(buffer), len(buffer)
+	for i in first ..< last {
+		edit := field.edits[redo ? i : last - 1 - (i - first)]
+		removed, inserted := redo ? edit.removed : edit.inserted, redo ? edit.inserted : edit.removed
+		if edit.at < 0 || removed > length - edit.at {return false, .Invalid_Arguments}
+		length += inserted - removed
+		capacity = max(length, capacity)
+	}
+	if reserve(buffer, capacity) != nil || reserve(&field.boundaries, length + 1) != nil {return false, .Out_Of_Memory}
+	for i in first ..< last {
+		edit := field.edits[redo ? i : last - 1 - (i - first)]
+		at := edit.offset
+		if redo {
+			text_splice(buffer, edit.at, edit.at + edit.removed, string(field.undo_bytes[at + edit.removed:at + edit.removed + edit.inserted]))
+		} else {
+			text_splice(buffer, edit.at, edit.at + edit.inserted, string(field.undo_bytes[at:at + edit.removed]))
+		}
+	}
+	field.selection = redo ? field.edits[last - 1].after : field.edits[first].before
+	field.applied = redo ? last : first
+	field.shape_valid = false
+	field.edit_kind = .Separate
+	text_boundaries_update(&field.boundaries, string(buffer^[:]))
+	return true, .OK
+}
+
+@(private)
+Text_Word_Class :: enum {Space, Word, Other}
+
+@(private)
+text_word_class :: proc(s: string) -> Text_Word_Class {
+	ch, _ := utf8.decode_rune(s)
+	if unicode.is_space(ch) {return .Space}
+	if unicode.is_letter(ch) || unicode.is_number(ch) || ch == '_' {return .Word}
+	return .Other
+}
+
+@(private)
+text_word_move :: proc(value: string, stops: []int, index, direction: int, skip_space := true) -> int {
+	at := index
+	last := len(stops) - 1
+	first := direction < 0 ? at - 1 : at
+	if first < 0 || first >= last {return at}
+	class := text_word_class(value[stops[first]:])
+	skipped := false
+	for {
+		i := direction < 0 ? at - 1 : at
+		if i < 0 || i >= last {break}
+		current := text_word_class(value[stops[i]:])
+		if current != class {
+			if class != .Space || !skip_space || skipped {break}
+			class = current
+			skipped = true
+		}
+		at += direction
+	}
+	return at
+}
+
+@(private)
+text_cluster_x :: proc(cluster: Text_Cluster, stops: []int, offset: int) -> f32 {
+	start := text_boundary_index(stops, cluster.first)
+	end := text_boundary_index(stops, cluster.last)
+	index := text_boundary_index(stops, offset)
+	t := clamp(f32(index - start) / f32(max(end - start, 1)), 0, 1)
+	return cluster.x + cluster.width * (cluster.rtl ? 1 - t : t)
+}
+
+@(private)
+text_caret_x :: proc(run: Text_Run, stops: []int, offset: int) -> f32 {
+	lo, hi := 0, len(run.clusters)
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		if run.clusters[mid].last <= offset {lo = mid + 1} else {hi = mid}
+	}
+	if len(run.clusters) == 0 {return 0}
+	return text_cluster_x(run.clusters[min(lo, len(run.clusters) - 1)], stops, offset)
+}
+
+@(private)
+text_caret_hit :: proc(run: Text_Run, stops: []int, x: f32) -> int {
+	nearest: int
+	distance := f32(math.F32_MAX)
+	for cluster in run.clusters {
+		start := text_boundary_index(stops, cluster.first)
+		end := text_boundary_index(stops, cluster.last)
+		t := clamp((x - cluster.x) / max(cluster.width, 0.001), 0, 1)
+		index := start + int(math.round(f32(end - start) * (cluster.rtl ? 1 - t : t)))
+		offset := stops[index]
+		d := abs(x - text_cluster_x(cluster, stops, offset))
+		if d < distance {nearest, distance = offset, d}
+		if distance == 0 {break}
+	}
+	return nearest
+}
+
+@(private)
+text_field_shape :: proc(state: ^State, field: ^Text_Field, value: string, config: Text_Input_Config) -> bool {
+	density := state.layout.pixel_density
+	if field.shape_valid && field.shape_font == config.font && field.shape_size == config.font_size &&
+	   field.shape_spacing == config.letter_spacing && field.shape_revision == state.fonts.revision &&
+	   field.shape_density == density {return true}
+	if state.headless && state.fonts.font_default == FONT_DEFAULT && config.font == FONT_DEFAULT {return true}
+	run, ok := font_shape(&state.fonts, u16(config.font), config.font_size, density, f32(config.letter_spacing),
+		value, state.allocator, geometry = true)
+	if !ok {return false}
+	delete(field.run.glyphs, state.allocator)
+	delete(field.run.clusters, state.allocator)
+	field.run, field.shape_valid = run, true
+	field.shape_font, field.shape_size, field.shape_spacing = config.font, config.font_size, config.letter_spacing
+	field.shape_density, field.shape_revision = density, state.fonts.revision
+	return true
+}
+
+@(private)
+text_field_key :: proc(state: ^State, field: ^Text_Field, buffer: ^[dynamic]u8, event: Input_Event,
+	config: Text_Input_Config, result: ^Text_Input_Result, now: u64) {
+	if event.gamepad {return}
+	shift := event.modifiers & SDL.KMOD_SHIFT != {}
+	shortcut := editing_shortcut(event.modifiers)
+	word := shortcut
+	line := false
+	when ODIN_OS == .Darwin {
+		word = event.modifiers & SDL.KMOD_ALT != {}
+		line = shortcut
+	}
+	head, anchor := field.selection[0], field.selection[1]
+	lo, hi := min(head, anchor), max(head, anchor)
+	stops := field.boundaries[:]
+	index := text_boundary_index(stops, head)
+	value := string(buffer^[:])
+	changed := false
+	status: Text_Input_Status
+	defer {
+		result.changed = result.changed || changed
+		if status != .OK {result.status = status}
+	}
+	if shortcut {
+		switch event.keycode {
+		case SDL.K_A: field.selection = {len(value), 0}; field.edit_kind = .Separate; return
+		case SDL.K_C, SDL.K_X:
+			if lo == hi {return}
+			if !input_clipboard_write(state, value[lo:hi]) {status = .Clipboard; return}
+			if event.keycode == SDL.K_X && !config.read_only {
+				changed, status = text_replace(field, buffer, lo, hi, "", config.max_bytes, .Separate, now)
+			}
+			return
+		case SDL.K_V:
+			if config.read_only || state.headless {return}
+			data := SDL.GetClipboardText()
+			if data == nil {status = .Clipboard; return}
+			defer SDL.free(data)
+			text: string
+			text, status = text_line_insert(state, string(cast(cstring)data))
+			if status == .OK && len(text) != 0 {
+				changed, status = text_replace(field, buffer, lo, hi, text, config.max_bytes, .Separate, now)
+			}
+			return
+		case SDL.K_Z, SDL.K_Y:
+			if !config.read_only {changed, status = text_undo(field, buffer, shift || event.keycode == SDL.K_Y)}
+			return
+		}
+	}
+	#partial switch event.scancode {
+	case .RETURN, .KP_ENTER: result.submitted = result.submitted || !event.repeat; field.edit_kind = .Separate
+	case .ESCAPE: result.canceled = result.canceled || !event.repeat; field.edit_kind = .Separate
+	case .LEFT, .RIGHT, .HOME, .END:
+		left := event.scancode == .LEFT || event.scancode == .HOME
+		dir := left ? -1 : 1
+		next := index
+		if event.scancode == .HOME || event.scancode == .END || line {
+			next = left ? 0 : len(stops) - 1
+		} else if lo != hi && !shift {
+			next = text_boundary_index(stops, left ? lo : hi)
+		} else {
+			next = word ? text_word_move(value, stops, index, dir) : clamp(index + dir, 0, len(stops) - 1)
+		}
+		head = stops[next]
+		field.selection = {head, shift ? anchor : head}
+		field.edit_kind = .Separate
+	case .BACKSPACE, .DELETE:
+		if config.read_only {return}
+		back := event.scancode == .BACKSPACE
+		kind: Text_Edit_Kind = .Separate
+		if lo == hi {
+			dir := back ? -1 : 1
+			next := word ? text_word_move(value, stops, index, dir) : clamp(index + dir, 0, len(stops) - 1)
+			lo, hi = min(head, stops[next]), max(head, stops[next])
+			if !word {kind = back ? .Backspace : .Delete}
+		}
+		changed, status = text_replace(field, buffer, lo, hi, "", config.max_bytes, kind, now)
+	}
+}
+
+@(private)
+text_field_pointer :: proc(field: ^Text_Field, value: string, event: Input_Event, view: Bounds, dragging: bool) {
+	head := text_caret_hit(field.run, field.boundaries[:], event.position.x - view.x + field.scroll_x)
+	anchor := field.selection[1]
+	if !dragging && event.modifiers & SDL.KMOD_SHIFT == {} {anchor = head}
+	if !dragging && event.click_count >= 3 {
+		head, anchor = len(value), 0
+	} else if !dragging && event.click_count == 2 && len(value) != 0 {
+		stops := field.boundaries[:]
+		index := text_boundary_index(stops, head)
+		index = min(index, len(stops) - 2)
+		anchor = stops[text_word_move(value, stops, index + 1, -1, skip_space = false)]
+		head = stops[text_word_move(value, stops, index, 1, skip_space = false)]
+	}
+	field.selection = {head, anchor}
+	field.edit_kind = .Separate
+}
+
+@(private)
+text_field_band :: proc(state: ^State, position, width, height: f32, floating: CLAY.FloatingElementConfig, color: Color) {
+	if width <= 0 || height <= 0 {return}
+	layer := floating
+	layer.offset.x += position
+	{box({width = width, height = height, color = color, floating = layer}, ui = state.owner)}
+}
+
+@(private)
+text_selection_draw :: proc(state: ^State, run: Text_Run, stops: []int, lo, hi: int,
+	floating: CLAY.FloatingElementConfig, color: Color, view_width: f32) {
+	left, right: f32
+	for cluster in run.clusters {
+		if cluster.last <= lo {continue}
+		if cluster.first >= hi {break}
+		a := text_cluster_x(cluster, stops, max(lo, cluster.first))
+		b := text_cluster_x(cluster, stops, min(hi, cluster.last))
+		x, y := min(a, b), max(a, b)
+		if y <= -floating.offset.x || x >= view_width - floating.offset.x {continue}
+		if right > left && (x > right + 0.01 || y < left - 0.01) {
+			text_field_band(state, left, right - left, run.height, floating, color)
+			left, right = x, y
+		} else if right <= left {
+			left, right = x, y
+		} else {
+			left, right = min(left, x), max(right, y)
+		}
+	}
+	text_field_band(state, left, right - left, run.height, floating, color)
+}
+
+text_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: ID = {}, ui: ^Context = nil) -> (result: Text_Input_Result) {
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed {return {status = .Invalid_Arguments}}
+	element := explicit_element_id(id)
+	style := config
+	if style.max_bytes == 0 {style.max_bytes = TEXT_INPUT_DEFAULT_BYTES}
+	if style.font_size == 0 {style.font_size = state.widgets.font_size}
+	if buffer == nil || buffer.allocator.procedure == nil || element.id == 0 ||
+	   style.max_bytes < 0 || style.max_bytes > INPUT_TEXT_BYTES_MAX {return {status = .Invalid_Arguments}}
+	if len(buffer) > INPUT_TEXT_BYTES_MAX {return {status = .Limit}}
+	if len(state.text_fields) >= TEXT_INPUT_CAPACITY && element.id not_in state.text_fields {return {status = .Limit}}
+	_, field, fresh, error := map_entry(&state.text_fields, element.id)
+	if error != nil {return {status = .Out_Of_Memory}}
+	if field.frame == state.anims.frame {return {status = .Invalid_Arguments}}
+	field.frame = state.anims.frame
+	if fresh || !field.observed || field.revision != style.revision {
+		field.observed = false
+		field.valid = false
+		field.shape_valid = false
+		clear(&field.edits)
+		clear(&field.undo_bytes)
+		field.applied, field.edit_kind = 0, .Separate
+		field.boundaries.allocator, field.edits.allocator, field.undo_bytes.allocator = state.allocator, state.allocator, state.allocator
+		value := string(buffer^[:])
+		if reserve(&field.boundaries, len(value) + 1) != nil {return {status = .Out_Of_Memory}}
+		field.revision, field.observed = style.revision, true
+		field.valid = text_line_valid(value)
+		if field.valid {
+			text_boundaries_update(&field.boundaries, value)
+			for &offset in field.selection {offset = field.boundaries[text_boundary_index(field.boundaries[:], offset)]}
+		}
+	}
+	if !field.valid {return {status = .Invalid_Text}}
+
+	element_key := Element_ID{element.id}
+	view_id := id_child(element, "line", ui = ui)
+	view, measured := bounds_get(view_id, ui)
+	now := state.last_frame_ticks_ns
+	input := &state.interaction.input
+	result.focused = !style.disabled && state.interaction.focus.id == element_key
+	window_focused := state.headless || input.window_focused
+	if result.focused && !field.focused {field.blink_ns = now}
+	field.focused = result.focused && window_focused
+	if !style.disabled {
+		for &event in input.events {
+			before := field.selection
+			#partial switch event.kind {
+			case .Key_Down:
+				if event.target != element_key || event.consumed {continue}
+				text_field_key(state, field, buffer, event, style, &result, now)
+				event.consumed = true
+			case .Text_Commit:
+				if event.target != element_key || style.read_only {continue}
+				value, status := text_line_insert(state, string(input.text_bytes[event.text_offset:event.text_offset + event.text_length]))
+				if status == .OK && len(value) != 0 {
+					kind := Text_Edit_Kind.Separate
+					ch, _ := utf8.decode_rune(value)
+					if field.selection[0] == field.selection[1] && !unicode.is_space(ch) {kind = .Typing}
+					head, anchor := field.selection[0], field.selection[1]
+					changed: bool
+					changed, status = text_replace(field, buffer, min(head, anchor), max(head, anchor), value, style.max_bytes, kind, now)
+					result.changed = result.changed || changed
+				}
+				if status != .OK {result.status = status}
+			case .Pointer_Down, .Pointer_Move, .Pointer_Up:
+				start := event.kind == .Pointer_Down && event.target == element_key && !event.touch
+				tap := event.kind == .Pointer_Up && event.target == element_key && event.drag_owner == element_key &&
+					event.touch && event.click_count != 0
+				drag := event.kind != .Pointer_Down && event.drag_owner == element_key && !event.touch &&
+					(event.kind == .Pointer_Move || event.drag_delta != {})
+				if measured && (start || tap || drag) {
+					if !text_field_shape(state, field, string(buffer^[:]), style) {result.status = .Shape; continue}
+					text_field_pointer(field, string(buffer^[:]), event, view, drag)
+					field.blink_ns = now
+				}
+			}
+			if before != field.selection {field.blink_ns = now}
+			if event.focus_before == element_key && event.focus_after != element_key ||
+			   event.kind == .Window_Focus && !event.focused {field.edit_kind = .Separate}
+		}
+	}
+	if result.changed {field.blink_ns = now}
+	if !text_field_shape(state, field, string(buffer^[:]), style) {result.status = .Shape; return}
+	run := field.run
+	dragging := field.focused && state.interaction.pointer_gesture.owner == element_key && input.pointer.down && !input.touch_active
+	width := measured ? view.width : max(widget_axis_length(style.width, 220) - 18, 1)
+	limit := max(run.width + 1 - width, 0)
+	if dragging && measured {
+		x := input.pointer.position.x - view.x
+		outside := x < 0 ? x : max(x - width, 0)
+		if outside != 0 {
+			speed := clamp(outside * 10, -800, 800)
+			field.scroll_x = clamp(field.scroll_x + speed * state.dt_ms / 1000, 0, limit)
+			field.selection[0] = text_caret_hit(run, field.boundaries[:], clamp(x, 0, width) + field.scroll_x)
+		}
+	}
+	caret := text_caret_x(run, field.boundaries[:], field.selection[0])
+	field.scroll_x = clamp(field.scroll_x, 0, limit)
+	if field.focused && !dragging {
+		margin := min(3, max((width - 1) / 2, 0))
+		field.scroll_x = clamp(clamp(field.scroll_x, caret + 1 + margin - width, caret - margin), 0, limit)
+	}
+
+	theme := theme_get(ui)
+	border := style.invalid ? theme.color_danger_border : theme.color_border
+	fill := style.read_only ? theme.color_sidebar : theme.color_input
+	label := style.disabled ? theme.color_text_disabled : theme.color_text
+	decoration := Borders(Border{width = 1, color = border})
+	if field.focused {decoration = widget_border_add(decoration, {inset = 1, width = 1, color = theme.color_focus_border})}
+	outer := Box_Config{sizing = style.sizing, color = fill, border = decoration,
+		padding = Padding{left = 9, right = 9}, child_alignment = {y = .Center}}
+	if outer.width == nil {outer.width = f32(220)}
+	if outer.height == nil {outer.height = f32(32)}
+	if axis, ok := outer.width.(CLAY.SizingAxis); ok && axis.type == .Fit {
+		minimum := max(axis.constraints.sizeMinMax.min, 19)
+		maximum := axis.constraints.sizeMinMax.max > 0 ? axis.constraints.sizeMinMax.max : max(f32(600), minimum)
+		outer.width = clamp(run.width + 19, min(minimum, maximum), maximum)
+	}
+	box(outer, element, ui)
+	if state.layout.layout_failed {return}
+	control_register(state, element, {disabled = style.disabled, cursor = .Text,
+		keyboard = style.read_only ? .Read_Only : .Editable})
+	box({width = grow(), height = grow(), clip = {horizontal = true, vertical = true},
+		child_alignment = {y = .Center}}, view_id, ui)
+	floating := CLAY.FloatingElementConfig{attachTo = .Parent, clipTo = .AttachedParent,
+		zIndex = state.layout.ui_z_stack[state.layout.ui_box_depth - 1],
+		attachment = {element = .LeftCenter, parent = .LeftCenter},
+		offset = {-field.scroll_x, 0}, pointerCaptureMode = .Passthrough}
+	if len(buffer) == 0 {
+		text(style.placeholder, {font = style.font, font_size = style.font_size, letter_spacing = style.letter_spacing,
+			wrap_mode = .None, color = style.disabled ? theme.color_text_disabled : theme.color_text_muted}, ui)
+	}
+	head, anchor := field.selection[0], field.selection[1]
+	if head != anchor && !style.disabled {
+		color := field.focused ? theme.color_text_selection : theme.color_selection_inactive
+		text_selection_draw(state, run, field.boundaries[:], min(head, anchor), max(head, anchor), floating, color, width)
+	}
+	text_prepared(state, run, label, floating)
+	if field.focused && (dragging || (now - field.blink_ns) / 500_000_000 % 2 == 0) {
+		text_field_band(state, caret, 1, run.height, floating, theme.color_text)
+	}
+	return
 }

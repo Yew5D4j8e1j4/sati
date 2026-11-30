@@ -220,6 +220,7 @@ Layout :: struct {
 	ui_clip_count: u32,
 	ui_clip_current_index: u32,
 	ui_clip_stack: [UI_BOX_DEPTH_MAX]u32,
+	ui_z_stack: [UI_BOX_DEPTH_MAX]i16,
 	ui_box_depth, ui_skipped_boxes: u32,
 	ui_element_count, ui_element_limit: i32,
 	hit_scene: Hit_Scene,

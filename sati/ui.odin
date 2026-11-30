@@ -251,7 +251,10 @@ open_element :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 // The element is already open, with this state's Clay context selected.
 @(private)
 configure_box :: proc(state: ^State, config: Box_Config) {
-	state.layout.ui_clip_stack[state.layout.ui_box_depth] = state.layout.ui_clip_current_index
+	box_depth := state.layout.ui_box_depth
+	state.layout.ui_clip_stack[box_depth] = state.layout.ui_clip_current_index
+	state.layout.ui_z_stack[box_depth] = box_depth > 0 ? state.layout.ui_z_stack[box_depth - 1] : 0
+	if config.floating.attachTo != .None {state.layout.ui_z_stack[box_depth] = config.floating.zIndex}
 	state.layout.ui_box_depth += 1
 	if !sizing_axis_valid(config.width) || !sizing_axis_valid(config.height) || !padding_valid(config.padding) {
 		box_config_failed(state, "invalid sizing or padding")
@@ -622,7 +625,7 @@ Prepared_Text :: struct {
 }
 
 @(private)
-text_prepared :: proc(state: ^State, run: Text_Run, color: Color) {
+text_prepared :: proc(state: ^State, run: Text_Run, color: Color, floating: CLAY.FloatingElementConfig = {}) {
 	if len(run.glyphs) == 0 {return}
 	paint := new(Prepared_Text, mem.arena_allocator(&state.scratch))
 	if paint == nil {
@@ -630,7 +633,7 @@ text_prepared :: proc(state: ^State, run: Text_Run, color: Color) {
 		return
 	}
 	paint^ = {magic = PREPARED_TEXT_MAGIC, run = run, color = color}
-	{box({width = run.width, height = run.height, custom = {customData = paint}}, ui = state.owner)}
+	{box({width = run.width, height = run.height, floating = floating, custom = {customData = paint}}, ui = state.owner)}
 }
 
 BOX_STYLE_MAGIC :: 0x424f_5853
