@@ -136,10 +136,9 @@ State :: struct {
 	text_fields: map[u32]Text_Field,
 	renderer:            Renderer,
 	images:              Images,
-	text_paints:         []Text_Paint_Style,
-	text_paint_count:    int,
-	overlay_paints:      []Overlay_Paint_Style,
-	overlay_paint_count: int,
+	text_paints:         [dynamic]Text_Paint_Style,
+	overlay_paints:      [dynamic]Overlay_Paint_Style,
+	paint:               Paint_Frame,
 }
 
 @(private)
@@ -240,6 +239,17 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.interaction.pointer_gesture.pressed.allocator = allocator
 	state.interaction.pointer_gesture.clicked.allocator = allocator
 	state.layout.hit_scene.entries.allocator = allocator
+	state.layout.hit_scene.clips.allocator = allocator
+	state.layout.ui_boxes.allocator = allocator
+	state.layout.ui_clips.allocator = allocator
+	state.layout.ui_clip_indices = make(map[u32]u32, allocator)
+	state.text_paints.allocator = allocator
+	state.overlay_paints.allocator = allocator
+	state.paint.commands.allocator = allocator
+	state.paint.gradients.allocator = allocator
+	state.paint.overlay_nodes.allocator = allocator
+	state.paint.clip_stack.allocator = allocator
+	state.paint.overlay_stack.allocator = allocator
 	state.text_fields = make(map[u32]Text_Field, allocator)
 	state.anims.compact = make(map[Anim_Key]Anim_Slot, allocator)
 	state.anims.colors = make(map[Anim_Key]Anim_Color_Slot, allocator)
@@ -596,10 +606,11 @@ clay_grow :: proc(state: ^State) -> bool {
 	delete(old_memory, state.allocator)
 	layout.grow_elements, layout.grow_words = false, false
 	layout.restore_scroll = true
-	layout.ui_clip_count = 0
+	clear(&layout.ui_clips)
+	clear(&layout.ui_clip_indices)
 	layout.ui_clip_current_index = 0
 	clear(&layout.hit_scene.entries)
-	layout.hit_scene.clip_count = 0
+	clear(&layout.hit_scene.clips)
 	log_note(fmt.tprintf("Sati: Clay arena grew: elements %v -> %v, text cache words %v -> %v, bytes %v -> %v",
 		elements, next_elements, words, next_words, old_bytes, bytes))
 	return true
@@ -623,6 +634,17 @@ deinit :: proc(ui: ^Context = nil) {
 	delete(state.interaction.pointer_gesture.pressed)
 	delete(state.interaction.pointer_gesture.clicked)
 	delete(state.layout.hit_scene.entries)
+	delete(state.layout.hit_scene.clips)
+	delete(state.layout.ui_boxes)
+	delete(state.layout.ui_clips)
+	delete(state.layout.ui_clip_indices)
+	delete(state.text_paints)
+	delete(state.overlay_paints)
+	delete(state.paint.commands)
+	delete(state.paint.gradients)
+	delete(state.paint.overlay_nodes)
+	delete(state.paint.clip_stack)
+	delete(state.paint.overlay_stack)
 	text_fields_prune(state, release_all = true)
 	delete(state.text_fields)
 	widget_models_prune(state, release_all = true)
@@ -765,6 +787,12 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		input_text_session(state, false)
 		return false
 	}
+	if reserve(&state.layout.ui_clips, 1) != nil {
+		log_error("Sati: cannot begin frame", "could not allocate the clip registry", "")
+		input_reset_batch(&state.interaction.input)
+		input_text_session(state, false)
+		return false
+	}
 	state.interaction.focus.hovered = {
 		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
 	}
@@ -772,10 +800,8 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	state.interaction.input.text_area_owner = {}
 	focus.overflowed = false
 	scratch_reset(&state.scratch)
-	state.text_paints = nil
-	state.text_paint_count = 0
-	state.overlay_paints = nil
-	state.overlay_paint_count = 0
+	clear(&state.text_paints)
+	clear(&state.overlay_paints)
 	state.layout.layout_failed = false
 	anim_begin_frame(&state.anims, elapsed_ms / 1000)
 	widget_models_prune(state)
@@ -788,14 +814,16 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	CLAY.BeginLayout()
 	state.layout.ui_element_count = 1
 	state.layout.ui_element_limit = CLAY.GetMaxElementCount() - 1
-	state.layout.ui_clip_count = 1
+	clear(&state.layout.ui_clip_indices)
+	clear(&state.layout.ui_clips)
+	append(&state.layout.ui_clips, UI_Clip{})
 	return true
 }
 
 frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 	state := frame_submit_state(ui)
 	if state == nil {return false}
-	if state.layout.ui_box_depth != 0 {
+	if layout_box_depth(&state.layout) != 0 {
 		state.layout.layout_failed = true
 		log_error("Sati: cannot end frame", "a box scope is still open", "close the box scopes before ending the frame")
 		input_reset_batch(&state.interaction.input)
@@ -814,7 +842,7 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 		state.interaction.scope_active = {}
 		state.interaction.input.wheel_axes = {}
 		clear(&state.layout.hit_scene.entries)
-		state.layout.hit_scene.clip_count = 0
+		clear(&state.layout.hit_scene.clips)
 	}
 	// Consumers may inspect this frame's events until layout/composition finishes.
 	defer input_reset_batch(&state.interaction.input)
@@ -842,19 +870,14 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 		   window_height_units <= 0 {
 			return false
 		}
-		frame := new(Paint_Frame, scratch_allocator(&state.scratch))
-		if frame == nil {
-			log_error(
-				"Sati: failed to allocate paint frame",
-				"frame scratch allocation failed",
-				"",
-			)
-			return false
-		}
+		frame := &state.paint
+		defer clear(&frame.commands)
+		defer frame.clips = nil
 		viewport := Clip_Rect{0, 0, f32(window_width_units), f32(window_height_units)}
-		if !ui_paint_build(state, &commands, frame, viewport, scene.clips[:scene.clip_count]) {
+		if !ui_paint_build(state, &commands, frame, viewport, scene.clips[:]) {
 			return false
 		}
+		if !gpu_paint_supported(frame) {return false}
 		if gpu_prepare(&state.renderer) {
 			// Some backends cannot acquire a swapchain texture until the window is visible.
 			if state.show_on_first_frame {

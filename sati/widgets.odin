@@ -1170,7 +1170,7 @@ row_selection_input :: proc(row: ^int, multi: ^Multi_Selection, order: []int, di
 Widget_Rows :: struct {
 	ui: ^Context,
 	config: Scrollpane_Config,
-	depth: u32,
+	depth: int,
 	first, last, next, count: int,
 	height: f32,
 }
@@ -1226,7 +1226,7 @@ widget_rows_open :: proc(
 		horizontal = horizontal, scrollbar_tab_stop = false,
 	}
 	scrollpane_open(config, scroll_id, ui)
-	depth := get_state(ui).layout.ui_box_depth
+	depth := layout_box_depth(&get_state(ui).layout)
 	return {ui = ui, config = config, depth = depth, first = first, last = last, count = count, height = height}
 }
 
@@ -3180,7 +3180,7 @@ Grid_Config :: struct {
 Grid_Scope :: struct {
 	ui: ^Context,
 	root: CLAY.ElementId,
-	depth: u32,
+	depth: int,
 	x, y: []f32, // Track starts, including the trailing gap.
 	column_gap, row_gap: f32,
 }
@@ -3228,7 +3228,7 @@ grid :: proc(scope: ^Grid_Scope, config: Grid_Config, id: ID = {}, ui: ^Context 
 	if state.layout.layout_failed {box_close(ui); return false}
 	box_open({width = width, height = height}, ui = ui)
 	scope^ = {
-		ui = state.owner, root = resolve_element_id(state, {}), depth = state.layout.ui_box_depth,
+		ui = state.owner, root = resolve_element_id(state, {}), depth = layout_box_depth(&state.layout),
 		x = x, y = y, column_gap = gap_x, row_gap = gap_y,
 	}
 	return true
@@ -3315,7 +3315,7 @@ Tilepane_Config :: struct {
 Tilepane_Scope :: struct {
 	ui: ^Context,
 	root: CLAY.ElementId,
-	depth: u32,
+	depth: int,
 	tile_width, tile_height: f32,
 	gap: u16,
 	columns, count: int,
@@ -3363,7 +3363,7 @@ tilepane :: proc(scope: ^Tilepane_Scope, config: Tilepane_Config, id: ID = {}, u
 	gap := f64(config.gap)
 	columns := int(clamp((f64(width) + gap) / (f64(config.tile_width) + gap), 1, f64(max(i32))))
 	scope^ = {
-		ui = state.owner, root = root, depth = state.layout.ui_box_depth,
+		ui = state.owner, root = root, depth = layout_box_depth(&state.layout),
 		tile_width = config.tile_width, tile_height = config.tile_height, gap = config.gap, columns = columns,
 	}
 	return true
@@ -3379,7 +3379,7 @@ Tile_Config :: struct {
 
 @(deferred_in_out = tile_end)
 tile :: proc(scope: ^Tilepane_Scope, config: Tile_Config = {}, id: ID = {}) -> bool {
-	if scope == nil || !widget_scope_at_depth(scope.ui, scope.depth + u32(scope.count > 0)) {return false}
+	if scope == nil || !widget_scope_at_depth(scope.ui, scope.depth + int(scope.count > 0)) {return false}
 	if scope.count == max(int) || u64(scope.count) >= u64(max(u32)) {
 		get_state(scope.ui).layout.layout_failed = true
 		log_error("Tilepane: cannot add tile", "the tile count limit was reached", "reduce the number of tiles")
@@ -3409,18 +3409,18 @@ tile_end :: proc(scope: ^Tilepane_Scope, _: Tile_Config, _: ID, opened: bool) {
 
 @(private)
 tilepane_end :: proc(scope: ^Tilepane_Scope, _: Tilepane_Config, _: ID, _: ^Context, opened: bool) {
-	if !opened || !widget_scope_at_depth(scope.ui, scope.depth + u32(scope.count > 0)) {return}
+	if !opened || !widget_scope_at_depth(scope.ui, scope.depth + int(scope.count > 0)) {return}
 	if scope.count > 0 {box_close(scope.ui)}
 	box_close(scope.ui)
 	scope^ = {}
 }
 
 @(private)
-widget_scope_at_depth :: proc(ui: ^Context, depth: u32) -> bool {
+widget_scope_at_depth :: proc(ui: ^Context, depth: int) -> bool {
 	if ui != nil {
 		state := state_find(ui)
 		if state == nil {return false}
-		if state.in_frame && state.layout.ui_box_depth == depth {return true}
+		if state.in_frame && layout_box_depth(&state.layout) == depth {return true}
 		if state.in_frame {state.layout.layout_failed = true}
 	}
 	log_error("Layout widget: invalid scope", "the scope is closed or at an unexpected box depth",
@@ -4178,7 +4178,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 			box({width = 22, height = 14, child_alignment = {y = .Center}}, ui = ui)
 			{box({width = 9, height = 9, corner_radius = f32(5), border = Border{width = 1, color = theme.color_text_muted}}, ui = ui)}
 			{box({width = 3, height = 3, color = theme.color_text_muted, floating = {
-				attachTo = .Parent, zIndex = state.layout.ui_z_stack[state.layout.ui_box_depth-1],
+				attachTo = .Parent, zIndex = state.layout.ui_boxes[len(state.layout.ui_boxes) - 1].z_index,
 				offset = {8, 9}, pointerCaptureMode = .Passthrough}}, ui = ui)}
 		}
 	}
@@ -4186,7 +4186,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 		box({width = grow(), height = grow(), clip = {horizontal = true, vertical = true},
 			child_alignment = {y = .Center}}, view_id, ui)
 		floating := CLAY.FloatingElementConfig{attachTo = .Parent, clipTo = .AttachedParent,
-			zIndex = state.layout.ui_z_stack[state.layout.ui_box_depth - 1],
+			zIndex = state.layout.ui_boxes[len(state.layout.ui_boxes) - 1].z_index,
 			attachment = {element = .LeftCenter, parent = .LeftCenter},
 			offset = {-field.scroll_x, 0}, pointerCaptureMode = .Passthrough}
 		if len(buffer) == 0 && !composing {

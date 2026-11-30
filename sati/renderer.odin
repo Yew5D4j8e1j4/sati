@@ -53,6 +53,42 @@ Renderer :: struct {
 Render_Warning :: enum { Device_Lost, Instance_Overflow, Atlas_Full, Unknown_Image, Frame_Skipped }
 
 GPU_RECOVERY_RETRY_MS :: 1000
+CLIP_CAPACITY :: 128
+CLIP_DEPTH_MAX :: 16
+PAINT_GRADIENT_CAPACITY :: 512
+PAINT_OVERLAY_NODE_CAPACITY :: 1024
+PAINT_OVERLAY_DEPTH_MAX :: 16
+
+gpu_paint_supported :: proc(frame: ^Paint_Frame) -> bool {
+	if len(frame.clips) > CLIP_CAPACITY || len(frame.gradients) > PAINT_GRADIENT_CAPACITY ||
+	   len(frame.overlay_nodes) > PAINT_OVERLAY_NODE_CAPACITY {
+		log_error("SDL_GPU: frame exceeds the paint table capacities", "frame rejected", "")
+		return false
+	}
+	for _, index in frame.clips {
+		current := u32(index)
+		for _ in 0 ..< CLIP_DEPTH_MAX {
+			if current == 0 {break}
+			current = frame.clips[current].parent_index
+		}
+		if current != 0 {
+			log_error("SDL_GPU: frame exceeds the shader's clip depth", "frame rejected", "")
+			return false
+		}
+	}
+	for _, index in frame.overlay_nodes {
+		current := u32(index + 1)
+		for _ in 0 ..< PAINT_OVERLAY_DEPTH_MAX {
+			if current == 0 {break}
+			current = frame.overlay_nodes[current - 1].parent
+		}
+		if current != 0 {
+			log_error("SDL_GPU: frame exceeds the shader's overlay depth", "frame rejected", "")
+			return false
+		}
+	}
+	return true
+}
 
 gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 	assert(window != nil, "gpu_create_device: window must not be nil")
@@ -919,13 +955,11 @@ gpu_collect_instances :: proc(
     renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32, fonts: ^Fonts = nil,
 ) -> int {
     assert(scale > 0)
-    assert(frame.command_count <= PAINT_COMMAND_CAPACITY)
     gpu_prepare_clips(renderer, frame, viewport, scale)
     gpu_prepare_paints(renderer, frame, scale)
     renderer.gpu.instance_overflow = false
     instance_count := 0
-    for command_index: u32 = 0; command_index < frame.command_count; command_index += 1 {
-        command := &frame.commands[command_index]
+    for &command in frame.commands {
         assert(command.rounded_clip_index < u32(len(frame.clips)))
         clip := Clip_Rect{
             max(viewport.left, math.round(command.clip.left * scale)),
@@ -933,7 +967,7 @@ gpu_collect_instances :: proc(
             min(viewport.right, math.round(command.clip.right * scale)),
             min(viewport.bottom, math.round(command.clip.bottom * scale)),
         }
-        gpu_collect_primitive(renderer, command, clip, scale, &instance_count, fonts)
+        gpu_collect_primitive(renderer, &command, clip, scale, &instance_count, fonts)
         if renderer.gpu.instance_overflow {
             return -1
         }
@@ -1247,16 +1281,14 @@ gpu_gradient :: proc(paint: Paint_Gradient, scale: f32) -> GPU_Gradient {
 }
 
 gpu_prepare_paints :: proc(renderer: ^Renderer, frame: ^Paint_Frame, scale: f32) {
-	assert(frame.gradient_count <= PAINT_GRADIENT_CAPACITY)
-	renderer.gpu.gradient_count = frame.gradient_count
+	renderer.gpu.gradient_count = u32(len(frame.gradients))
 	renderer.gpu.gradients[0] = {}
-	for i: u32 = 0; i < frame.gradient_count; i += 1 {
+	for i in 0 ..< len(frame.gradients) {
 		renderer.gpu.gradients[i + 1] = gpu_gradient(frame.gradients[i], scale)
 	}
-	assert(frame.overlay_node_count <= PAINT_OVERLAY_NODE_CAPACITY)
-	renderer.gpu.overlay_node_count = frame.overlay_node_count
+	renderer.gpu.overlay_node_count = u32(len(frame.overlay_nodes))
 	renderer.gpu.overlay_nodes[0] = {}
-	for i: u32 = 0; i < frame.overlay_node_count; i += 1 {
+	for i in 0 ..< len(frame.overlay_nodes) {
 		renderer.gpu.overlay_nodes[i + 1] = frame.overlay_nodes[i]
 	}
 }

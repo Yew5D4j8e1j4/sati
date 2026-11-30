@@ -138,9 +138,6 @@ percent :: proc(fraction: f32) -> Sizing_Axis {
 	return CLAY.SizingPercent(fraction)
 }
 
-CLIP_CAPACITY :: 128
-CLIP_DEPTH_MAX :: 16
-
 Bounds :: CLAY.BoundingBox
 
 Clip_Axes :: struct {
@@ -162,17 +159,18 @@ corner_radii :: proc(radius: CLAY.CornerRadius) -> [4]f32 {
 
 clip_chain_contains :: proc(clips: []Clip_Geometry, index: u32, position: [2]f32) -> bool {
 	current := index
-	for _ in 0 ..< CLIP_DEPTH_MAX {
-		if current == 0 {return true}
-		if current >= u32(len(clips)) || !clip_contains_point(clips[current], position) {return false}
-		current = clips[current].parent_index
+	for current != 0 {
+		if u64(current) >= u64(len(clips)) {return false}
+		clip := clips[current]
+		if clip.parent_index >= current || !clip_contains_point(clip, position) {return false}
+		current = clip.parent_index
 	}
-	return current == 0
+	return true
 }
 
 @(private)
 scroll_viewport_contains :: proc(clips: []Clip_Geometry, clip: u32, position: [2]f32) -> bool {
-	if clip == 0 || clip >= u32(len(clips)) {return false}
+	if clip == 0 || u64(clip) >= u64(len(clips)) {return false}
 	// A scroller occupies a rectangle even if its clip only constrains one axis.
 	bounds := clips[clip].bounds
 	if position.x < bounds.x || position.x >= bounds.x + bounds.width ||
@@ -195,14 +193,17 @@ clip_contains_point :: proc(clip: Clip_Geometry, position: [2]f32) -> bool {
 	return distance_x * distance_x + distance_y * distance_y <= radius * radius
 }
 
-UI_BOX_DEPTH_MAX :: 256
-
 UI_Clip :: struct {
 	id:           u32,
 	parent_index: u32,
-	depth:        u32,
 	axes:         Clip_Axes,
 	radius:       CLAY.CornerRadius,
+}
+
+@(private)
+Box_Scope :: struct {
+	clip_index: u32,
+	z_index: i16,
 }
 
 Layout :: struct {
@@ -214,35 +215,39 @@ Layout :: struct {
 	scroll_snapshot: [dynamic]Scroll_Snapshot,
 	layout_failed: bool,
 	pixel_density: f32,
-	ui_clips: [CLIP_CAPACITY]UI_Clip,
-	ui_clip_count: u32,
+	ui_clips: [dynamic]UI_Clip,
+	ui_clip_indices: map[u32]u32,
 	ui_clip_current_index: u32,
-	ui_clip_stack: [UI_BOX_DEPTH_MAX]u32,
-	ui_z_stack: [UI_BOX_DEPTH_MAX]i16,
-	ui_box_depth, ui_skipped_boxes: u32,
+	ui_boxes: [dynamic]Box_Scope,
+	ui_skipped_boxes: int,
 	ui_element_count, ui_element_limit: i32,
 	hit_scene: Hit_Scene,
 }
 
-ui_clip_index :: proc(layout: ^Layout, id: u32) -> u32 {
-	if id == 0 {return 0}
-	for index: u32 = 1; index < layout.ui_clip_count; index += 1 {
-		if layout.ui_clips[index].id == id {return index}
-	}
-	return 0
+@(private)
+layout_box_depth :: proc(layout: ^Layout) -> int {
+	return len(layout.ui_boxes) + layout.ui_skipped_boxes
 }
 
-ui_clips_resolve :: proc(layout: ^Layout, clips: ^[CLIP_CAPACITY]Clip_Geometry) {
-	clips[0] = {}
-	for clip_index: u32 = 1; clip_index < layout.ui_clip_count; clip_index += 1 {
+ui_clip_index :: proc(layout: ^Layout, id: u32) -> u32 {
+	return layout.ui_clip_indices[id]
+}
+
+ui_clips_resolve :: proc(layout: ^Layout, clips: []Clip_Geometry) -> bool {
+	for clip_index in 1 ..< len(layout.ui_clips) {
 		clip := &layout.ui_clips[clip_index]
 		data := CLAY.GetElementData({id = clip.id})
+		if !data.found {
+			log_error("Sati: could not resolve clip geometry", "Clay did not return the clip element", "frame rejected")
+			return false
+		}
 		clips[clip_index] = {
-			bounds = data.found ? data.boundingBox : Bounds{},
+			bounds = data.boundingBox,
 			radii = corner_radii(clip.radius), parent_index = clip.parent_index,
 			axes = clip.axes,
 		}
 	}
+	return true
 }
 
 // This is the only stage that translates Clay IDs and geometry into hit-test data.
@@ -252,9 +257,13 @@ ui_hits_resolve :: proc(layout: ^Layout, candidates: []Hit_Entry) -> bool {
 		log_error("Sati: cannot publish input targets", "allocation failed", "")
 		return false
 	}
+	if resize(&scene.clips, len(layout.ui_clips)) != nil {
+		log_error("Sati: cannot publish clip geometry", "allocation failed", "frame rejected")
+		return false
+	}
+	scene.clips[0] = {}
+	if !ui_clips_resolve(layout, scene.clips[:]) {return false}
 	clear(&scene.entries)
-	scene.clip_count = layout.ui_clip_count
-	ui_clips_resolve(layout, &scene.clips)
 	for candidate in candidates {
 		data := CLAY.GetElementData({id = candidate.id.id})
 		if !data.found {continue}
@@ -301,16 +310,16 @@ scroll_info_read :: proc(element: CLAY.ElementId) -> Scroll_Info {
 @(private)
 scroll_snapshot_save :: proc(layout: ^Layout) -> bool {
 	if layout.restore_scroll || layout.layout_failed {return true}
-	if layout.ui_clip_count <= 1 {
+	if len(layout.ui_clips) <= 1 {
 		clear(&layout.scroll_snapshot)
 		return true
 	}
-	if reserve(&layout.scroll_snapshot, int(layout.ui_clip_count) - 1) != nil {
+	if reserve(&layout.scroll_snapshot, len(layout.ui_clips) - 1) != nil {
 		log_error("Sati: failed to save scroll positions", "allocation failed", "the frame was not started")
 		return false
 	}
 	clear(&layout.scroll_snapshot)
-	for clip_index in 1 ..< layout.ui_clip_count {
+	for clip_index in 1 ..< len(layout.ui_clips) {
 		id := layout.ui_clips[clip_index].id
 		info := scroll_info_read({id = id})
 		if !info.found {continue}
@@ -455,11 +464,11 @@ layout_clipped_bounds :: proc(layout: ^Layout, element: CLAY.ElementId) -> (Boun
 	left, top := max(0, box.x), max(0, box.y)
 	right, bottom := min(layout.viewport.x, box.x + box.width), min(layout.viewport.y, box.y + box.height)
 	scene := &layout.hit_scene
-	index := ui_clip_index(layout, element.id)
-	for _ in 0 ..< CLIP_DEPTH_MAX {
-		if index == 0 {break}
-		if index >= scene.clip_count {return box, {}, false}
+	index := element_clip_index(layout, element.id)
+	for index != 0 {
+		if u64(index) >= u64(len(scene.clips)) {return box, {}, false}
 		clip := scene.clips[index]
+		if clip.parent_index >= index {return box, {}, false}
 		if clip.axes.horizontal {
 			left = max(left, clip.bounds.x)
 			right = min(right, clip.bounds.x + clip.bounds.width)
@@ -470,6 +479,6 @@ layout_clipped_bounds :: proc(layout: ^Layout, element: CLAY.ElementId) -> (Boun
 		}
 		index = clip.parent_index
 	}
-	if index != 0 || right <= left || bottom <= top {return box, {}, false}
+	if right <= left || bottom <= top {return box, {}, false}
 	return box, {left, top, right - left, bottom - top}, true
 }

@@ -2,10 +2,6 @@ package sati
 
 import CLAY "../clay"
 
-PAINT_COMMAND_CAPACITY :: #config(SATI_PAINT_COMMAND_CAPACITY, 4096)
-#assert(PAINT_COMMAND_CAPACITY > 0)
-PAINT_OVERLAY_DEPTH_MAX :: 16
-
 Clip_Rect :: struct {
     left, top, right, bottom: f32,
 }
@@ -70,11 +66,6 @@ Paint_Command :: struct {
     data: Paint_Data,
 }
 
-// Distinct gradient paints per frame. Far smaller than the command list because
-// one gradient can colour many commands, such as every line of wrapped text.
-PAINT_GRADIENT_CAPACITY :: 512
-PAINT_OVERLAY_NODE_CAPACITY :: 1024
-
 // One tint layer in a bounded overlay chain. Chain nodes are shared by every
 // command inside the overlay instead of being copied per instance.
 Paint_Overlay_Node :: struct {
@@ -86,13 +77,12 @@ Paint_Overlay_Node :: struct {
 #assert(size_of(Paint_Overlay_Node) == 32)
 
 Paint_Frame :: struct {
-    commands: [PAINT_COMMAND_CAPACITY]Paint_Command,
-    command_count: u32,
+    commands: [dynamic]Paint_Command,
     clips: []Clip_Geometry,
-    gradients: [PAINT_GRADIENT_CAPACITY]Paint_Gradient,
-    gradient_count: u32,
-    overlay_nodes: [PAINT_OVERLAY_NODE_CAPACITY]Paint_Overlay_Node,
-    overlay_node_count: u32,
+    gradients: [dynamic]Paint_Gradient,
+    overlay_nodes: [dynamic]Paint_Overlay_Node,
+    clip_stack: [dynamic]Paint_Clip_State,
+    overlay_stack: [dynamic]Paint_Overlay_State,
 }
 
 PAINT_OVERLAY_NONE :: [4]f32{0, 0, 0, 1}
@@ -112,17 +102,12 @@ paint_clip_rect :: proc(box: Bounds, axes: Clip_Axes,
     return rect
 }
 
-Paint_Clip_Stack :: struct {
-    rects: [CLIP_DEPTH_MAX]Clip_Rect,
-    saved_rounded_indices: [CLIP_DEPTH_MAX]u32,
-    depth: u32,
+Paint_Clip_State :: struct {
+    rect: Clip_Rect,
     rounded_index: u32,
 }
 
-Paint_Overlay_Stack :: struct {
-    saved: [PAINT_OVERLAY_DEPTH_MAX][4]f32,
-    saved_indices: [PAINT_OVERLAY_DEPTH_MAX]u32,
-    depth: u32,
+Paint_Overlay_State :: struct {
     value: [4]f32, // collapsed solid prefix, before the first gradient
     index: u32, // innermost overlay node, 1-based
 }
@@ -130,8 +115,8 @@ Paint_Overlay_Stack :: struct {
 Paint_Build :: struct {
     frame: ^Paint_Frame,
     viewport: Clip_Rect,
-    clips: Paint_Clip_Stack,
-    overlays: Paint_Overlay_Stack,
+    clip: Paint_Clip_State,
+    overlay: Paint_Overlay_State,
     failed: bool,
 }
 
@@ -147,16 +132,17 @@ paint_color :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> Paint_
     case Gradient:
         if value.kind == .None {return {}}
         frame := build.frame
-        if frame.gradient_count == PAINT_GRADIENT_CAPACITY {
-            if !build.failed {
-                log_warning("Paint: too many gradient paints", "frame discarded", "PAINT_GRADIENT_CAPACITY exceeded")
-            }
+        if u64(len(frame.gradients)) == u64(max(u32)) {
+            log_error("Paint: gradient index exceeds its representation", "frame rejected", "")
             build.failed = true
             return {}
         }
-        frame.gradients[frame.gradient_count] = {value, bounds}
-        frame.gradient_count += 1
-        return {gradient = frame.gradient_count}
+        if _, error := append(&frame.gradients, Paint_Gradient{value, bounds}); error != nil {
+            log_error("Paint: could not allocate gradient paint", "frame rejected", "")
+            build.failed = true
+            return {}
+        }
+        return {gradient = u32(len(frame.gradients))}
     }
     return {}
 }
@@ -168,59 +154,65 @@ paint_color_visible :: proc(color: Paint_Color) -> bool {
 // Paint colors use sRGB 0..255. Overlay coefficients and GPU blending use linear light.
 paint_append :: proc(build: ^Paint_Build, command: Paint_Command) -> bool {
     frame := build.frame
-    if build.failed || frame.command_count >= PAINT_COMMAND_CAPACITY { return false }
+    if build.failed {return false}
     resolved := command
-    resolved.clip = build.clips.depth > 0 ? build.clips.rects[build.clips.depth - 1] : build.viewport
-    resolved.rounded_clip_index = build.clips.rounded_index
-    resolved.overlay = build.overlays.value
-    resolved.overlay_index = build.overlays.index
-    frame.commands[frame.command_count] = resolved
-    frame.command_count += 1
+    resolved.clip = build.clip.rect
+    resolved.rounded_clip_index = build.clip.rounded_index
+    resolved.overlay = build.overlay.value
+    resolved.overlay_index = build.overlay.index
+    if _, error := append(&frame.commands, resolved); error != nil {
+        log_error("Paint: could not allocate a paint command", "frame rejected", "")
+        return false
+    }
     return true
 }
 
 paint_clip_start :: proc(build: ^Paint_Build, bounds: Bounds, axes: Clip_Axes, clip_index: u32) -> bool {
-    if build.clips.depth == CLIP_DEPTH_MAX || clip_index >= u32(len(build.frame.clips)) {
+    if clip_index != 0 && u64(clip_index) >= u64(len(build.frame.clips)) {
+        log_error("Paint: invalid clip geometry index", "frame rejected", "")
+        return false
+    }
+    if _, error := append(&build.frame.clip_stack, build.clip); error != nil {
+        log_error("Paint: could not allocate a clip scope", "frame rejected", "")
         return false
     }
     next := paint_clip_rect(bounds, axes, build.viewport)
-    if build.clips.depth > 0 {
-        outer := build.clips.rects[build.clips.depth - 1]
-        next = {max(next.left, outer.left), max(next.top, outer.top),
-                min(next.right, outer.right), min(next.bottom, outer.bottom)}
-    }
-    build.clips.rects[build.clips.depth] = next
-    build.clips.saved_rounded_indices[build.clips.depth] = build.clips.rounded_index
-    if clip_index != 0 { build.clips.rounded_index = clip_index }
-    build.clips.depth += 1
+    outer := build.clip.rect
+    build.clip.rect = {max(next.left, outer.left), max(next.top, outer.top),
+                       min(next.right, outer.right), min(next.bottom, outer.bottom)}
+    if clip_index != 0 {build.clip.rounded_index = clip_index}
     return true
 }
 
 paint_clip_end :: proc(build: ^Paint_Build) -> bool {
-    if build.clips.depth == 0 { return false }
-    build.clips.depth -= 1
-    build.clips.rounded_index = build.clips.saved_rounded_indices[build.clips.depth]
+    if len(build.frame.clip_stack) == 0 {
+        log_error("Paint: clip end without a matching start", "frame rejected", "")
+        return false
+    }
+    build.clip = pop(&build.frame.clip_stack)
     return true
 }
 
 @(private)
 paint_overlay_node :: proc(build: ^Paint_Build, node: Paint_Overlay_Node) -> (u32, bool) {
     frame := build.frame
-    if frame.overlay_node_count == PAINT_OVERLAY_NODE_CAPACITY {
-        log_warning("Paint: too many overlay nodes", "frame discarded", "PAINT_OVERLAY_NODE_CAPACITY exceeded")
+    if u64(len(frame.overlay_nodes)) == u64(max(u32)) {
+        log_error("Paint: overlay index exceeds its representation", "frame rejected", "")
         return 0, false
     }
-    frame.overlay_nodes[frame.overlay_node_count] = node
-    frame.overlay_node_count += 1
-    return frame.overlay_node_count, true
+    if _, error := append(&frame.overlay_nodes, node); error != nil {
+        log_error("Paint: could not allocate overlay paint", "frame rejected", "")
+        return 0, false
+    }
+    return u32(len(frame.overlay_nodes)), true
 }
 
 paint_overlay_start :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> bool {
-    stack := &build.overlays
-    if stack.depth == PAINT_OVERLAY_DEPTH_MAX { return false }
-    stack.saved[stack.depth] = stack.value
-    stack.saved_indices[stack.depth] = stack.index
-    stack.depth += 1
+    stack := &build.overlay
+    if _, error := append(&build.frame.overlay_stack, stack^); error != nil {
+        log_error("Paint: could not allocate an overlay scope", "frame rejected", "")
+        return false
+    }
     switch value in color {
     case RGBA:
         tint := color_to_linear(value)
@@ -251,11 +243,11 @@ paint_overlay_start :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -
 }
 
 paint_overlay_end :: proc(build: ^Paint_Build) -> bool {
-    stack := &build.overlays
-    if stack.depth == 0 { return false }
-    stack.depth -= 1
-    stack.value = stack.saved[stack.depth]
-    stack.index = stack.saved_indices[stack.depth]
+    if len(build.frame.overlay_stack) == 0 {
+        log_error("Paint: overlay end without a matching start", "frame rejected", "")
+        return false
+    }
+    build.overlay = pop(&build.frame.overlay_stack)
     return true
 }
 
@@ -362,19 +354,19 @@ ui_paint_box :: proc(build: ^Paint_Build, images: ^Images, command: CLAY.RenderC
 }
 
 ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
-	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> bool {
-	frame.command_count = 0
-	frame.gradient_count = 0
-	frame.overlay_node_count = 0
+	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> (built: bool) {
+	clear(&frame.commands)
+	clear(&frame.gradients)
+	clear(&frame.overlay_nodes)
+	clear(&frame.clip_stack)
+	clear(&frame.overlay_stack)
 	frame.clips = geometry
+	defer if !built {clear(&frame.commands)}
 	build := Paint_Build{
-		frame = frame, viewport = viewport, overlays = {value = PAINT_OVERLAY_NONE},
+		frame = frame, viewport = viewport, clip = {rect = viewport}, overlay = {value = PAINT_OVERLAY_NONE},
 	}
-	for i in 0 ..< ui.text_paint_count {
-		ui.text_paints[i].paint = {}
-	}
-	for command_index in 0 ..< int(commands.length) {
-		command := CLAY.RenderCommandArray_Get(commands, i32(command_index))^
+	for command_index in 0 ..< commands.length {
+		command := CLAY.RenderCommandArray_Get(commands, command_index)^
 		ok := true
 		switch command.commandType {
 		case .None:
@@ -395,15 +387,21 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 			value := string(data.stringContents.chars[:int(data.stringContents.length)])
 			run, shaped := font_shape(&ui.fonts, data.fontId, data.fontSize, ui.layout.pixel_density,
 				f32(data.letterSpacing), value, scratch_allocator(&ui.scratch))
-			if !shaped { frame.command_count = 0; return false }
+			if !shaped {
+				log_error("Paint: text shaping failed", "frame rejected", "")
+				return false
+			}
 			color := Paint_Color{solid = data.textColor}
-			if index := clay_paint_marker_index(data.textColor, ui.text_paint_count); index >= 0 {
+			if index := clay_paint_marker_index(data.textColor, len(ui.text_paints)); index >= 0 {
 				style := &ui.text_paints[index]
 				if style.paint.gradient == 0 {
 					// Each wrapped line shares the layout element's bounds, even
 					// when Clay culled the rest of the block.
 					element := CLAY.GetElementData({id = style.id})
-					if !element.found {frame.command_count = 0; return false}
+					if !element.found {
+						log_error("Paint: missing gradient text bounds", "frame rejected", "")
+						return false
+					}
 					style.paint = paint_color(&build, style.color, element.boundingBox)
 				}
 				color = style.paint
@@ -435,19 +433,22 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 			if gradient := ui_overlay_paint(ui, tint, command.id); gradient != nil {
 				// Clay's overlay start command has no bounding box of its own.
 				data := CLAY.GetElementData({id = command.id})
-				ok = data.found && paint_overlay_start(&build, gradient^, data.boundingBox)
+				if !data.found {
+					log_error("Paint: missing gradient overlay bounds", "frame rejected", "")
+					return false
+				}
+				ok = paint_overlay_start(&build, gradient^, data.boundingBox)
 			} else {
 				ok = paint_overlay_start(&build, tint, {})
 			}
 		case .OverlayColorEnd:
 			ok = paint_overlay_end(&build)
 		}
-		if !ok { frame.command_count = 0; return false }
+		if !ok {return false}
 	}
-	if build.clips.depth != 0 || build.overlays.depth != 0 {
-		frame.command_count = 0
-		log_warning("Paint: unbalanced scopes", "frame discarded", "check scope nesting")
+	if len(frame.clip_stack) != 0 || len(frame.overlay_stack) != 0 {
+		log_error("Paint: unbalanced scopes", "frame rejected", "check scope nesting")
 		return false
 	}
-	return true
+	return !build.failed
 }

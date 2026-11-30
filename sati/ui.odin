@@ -109,7 +109,7 @@ explicit_element_id :: proc(arg: ID) -> CLAY.ElementId {
 resolve_element_id :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 	element_id := explicit_element_id(arg)
 	if element_id.id != 0 {return element_id}
-	if !state.in_frame || state.layout.ui_box_depth == 0 {return {}}
+	if !state.in_frame || len(state.layout.ui_boxes) == 0 || state.layout.ui_skipped_boxes != 0 {return {}}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -230,13 +230,16 @@ layout_element_reserve :: proc(state: ^State) -> bool {
 
 @(private)
 open_element :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
-	if !state.layout.layout_failed && state.layout.ui_box_depth >= UI_BOX_DEPTH_MAX {
-		state.layout.layout_failed = true
-		log_error("Sati: box nesting capacity exceeded", "frame rejected", "reduce box nesting")
-	}
+	layout := &state.layout
 	if !layout_element_reserve(state) {
-		state.layout.ui_skipped_boxes += 1
-		state.layout.ui_box_depth += 1
+		layout.ui_skipped_boxes += 1
+		return {}
+	}
+	scope := Box_Scope{clip_index = layout.ui_clip_current_index}
+	if len(layout.ui_boxes) > 0 {scope.z_index = layout.ui_boxes[len(layout.ui_boxes) - 1].z_index}
+	if _, error := append(&layout.ui_boxes, scope); error != nil {
+		layout_submit_failed(state, "could not allocate box scope")
+		layout.ui_skipped_boxes += 1
 		return {}
 	}
 	element_id := explicit_element_id(arg)
@@ -251,11 +254,8 @@ open_element :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 // The element is already open, with this state's Clay context selected.
 @(private)
 configure_box :: proc(state: ^State, config: Box_Config) {
-	box_depth := state.layout.ui_box_depth
-	state.layout.ui_clip_stack[box_depth] = state.layout.ui_clip_current_index
-	state.layout.ui_z_stack[box_depth] = box_depth > 0 ? state.layout.ui_z_stack[box_depth - 1] : 0
-	if config.floating.attachTo != .None {state.layout.ui_z_stack[box_depth] = config.floating.zIndex}
-	state.layout.ui_box_depth += 1
+	layout := &state.layout
+	if config.floating.attachTo != .None {layout.ui_boxes[len(layout.ui_boxes) - 1].z_index = config.floating.zIndex}
 	if !sizing_axis_valid(config.width) || !sizing_axis_valid(config.height) || !padding_valid(config.padding) {
 		box_config_failed(state, "invalid sizing or padding")
 		return
@@ -265,19 +265,17 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		if gradient.kind != .None {
 			// Clay only emits overlay start/end ranges for a positive alpha, so
 			// force the range and replace the tint from the typed table later.
-			if state.overlay_paints == nil {
-				state.overlay_paints = make([]Overlay_Paint_Style, OVERLAY_PAINT_CAPACITY,
-					scratch_allocator(&state.scratch))
-			}
-			if state.overlay_paint_count >= len(state.overlay_paints) {
-				box_config_failed(state, "gradient overlay storage exhausted")
+			style := Overlay_Paint_Style{id = CLAY.GetOpenElementId(), color = gradient}
+			if u64(len(state.overlay_paints)) == u64(max(u32)) {
+				box_config_failed(state, "gradient overlay index exceeds its representation")
 				return
 			}
-			style := &state.overlay_paints[state.overlay_paint_count]
-			state.overlay_paint_count += 1
-			style^ = {id = CLAY.GetOpenElementId(), color = gradient}
+			if _, error := append(&state.overlay_paints, style); error != nil {
+				box_config_failed(state, "could not allocate gradient overlay style")
+				return
+			}
 			// Outside normal RGB range; Clay passes it through without interpreting RGB.
-			element.overlayColor = clay_paint_marker(state.overlay_paint_count)
+			element.overlayColor = clay_paint_marker(u32(len(state.overlay_paints)))
 		}
 	}
 
@@ -336,22 +334,31 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		// Floating roots inherit their attachment's clip (or none), not their
 		// lexical parent's. Drawing and focus use the same inherited chain.
 		clip_id := CLAY.GetElementClipId(CLAY.GetOpenElementId())
-		state.layout.ui_clip_current_index = ui_clip_index(&state.layout, clip_id)
+		layout.ui_clip_current_index = ui_clip_index(layout, clip_id)
 	}
 	if element.clip.horizontal || element.clip.vertical {
-		if state.layout.ui_clip_count >= CLIP_CAPACITY {layout_submit_failed(state, "clip capacity exceeded"); return}
-		parent_index := state.layout.ui_clip_current_index
-		depth := state.layout.ui_clips[parent_index].depth + 1
-		if depth > CLIP_DEPTH_MAX {layout_submit_failed(state, "clip nesting limit exceeded"); return}
-		state.layout.ui_clip_current_index = state.layout.ui_clip_count
-		state.layout.ui_clip_count += 1
-		state.layout.ui_clips[state.layout.ui_clip_current_index] = {
+		if u64(len(layout.ui_clips)) > u64(max(u32)) {
+			layout_submit_failed(state, "clip index exceeds its representation")
+			return
+		}
+		clip := UI_Clip{
 			id           = CLAY.GetOpenElementId(),
-			parent_index = parent_index,
-			depth        = depth,
+			parent_index = layout.ui_clip_current_index,
 			axes         = {element.clip.horizontal, element.clip.vertical},
 			radius       = element.clip.horizontal && element.clip.vertical ? element.cornerRadius : {},
 		}
+		index := u32(len(layout.ui_clips))
+		if _, error := append(&layout.ui_clips, clip); error != nil {
+			layout_submit_failed(state, "could not allocate a clip")
+			return
+		}
+		_, slot, _, error := map_entry(&layout.ui_clip_indices, clip.id)
+		if error != nil {
+			layout_submit_failed(state, "could not index a clip")
+			return
+		}
+		slot^ = index
+		layout.ui_clip_current_index = index
 	}
 }
 
@@ -371,17 +378,16 @@ box_config_failed :: proc(state: ^State, cause: string) {
 box_close :: proc(ui: ^Context = nil) {
 	state := frame_submit_state(ui)
 	if state == nil {return}
-	if state.layout.ui_box_depth == 0 {layout_submit_failed(state, "no box is open"); return}
-	if state.layout.ui_skipped_boxes > 0 {
-		state.layout.ui_skipped_boxes -= 1
-		state.layout.ui_box_depth -= 1
+	layout := &state.layout
+	if layout.ui_skipped_boxes > 0 {
+		layout.ui_skipped_boxes -= 1
 		return
 	}
+	if len(layout.ui_boxes) == 0 {layout_submit_failed(state, "no box is open"); return}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	state.layout.ui_box_depth -= 1
-	state.layout.ui_clip_current_index = state.layout.ui_clip_stack[state.layout.ui_box_depth]
+	layout.ui_clip_current_index = pop(&layout.ui_boxes).clip_index
 	CLAY.CloseElement()
 }
 
@@ -436,19 +442,25 @@ clay_text_config :: proc(config: Text_Config, default_color := GRUVBOX.dark.colo
 text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	state := frame_submit_state(ui)
 	if state == nil || !layout_element_reserve(state) {return}
+	if len(value) > int(max(i32)) {
+		layout_submit_failed(state, "text exceeds Clay's signed 32-bit length")
+		return
+	}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	clay := clay_text_config(config, theme_get(ui).color_text)
 	if gradient, ok := config.color.(Gradient); ok && gradient.kind != .None {
-		if state.text_paints == nil {
-			state.text_paints = make([]Text_Paint_Style, TEXT_PAINT_CAPACITY, scratch_allocator(&state.scratch))
+		if u64(len(state.text_paints)) == u64(max(u32)) {
+			layout_submit_failed(state, "gradient text index exceeds its representation")
+			return
 		}
-		if state.text_paint_count >= len(state.text_paints) {layout_submit_failed(state, "gradient text storage exhausted"); return}
-		style := &state.text_paints[state.text_paint_count]
-		state.text_paint_count += 1
-		clay.textColor = clay_paint_marker(state.text_paint_count)
-		style^ = {color = gradient, id = CLAY.TextWithId(value, clay).id}
+		if _, error := append(&state.text_paints, Text_Paint_Style{color = gradient}); error != nil {
+			layout_submit_failed(state, "could not allocate gradient text style")
+			return
+		}
+		clay.textColor = clay_paint_marker(u32(len(state.text_paints)))
+		state.text_paints[len(state.text_paints) - 1].id = CLAY.TextWithId(value, clay).id
 		return
 	}
 	CLAY.Text(value, clay)
@@ -654,9 +666,6 @@ Box_Style :: struct {
 }
 
 @(private)
-OVERLAY_PAINT_CAPACITY :: #config(SATI_OVERLAY_PAINT_CAPACITY, 256)
-
-@(private)
 Overlay_Paint_Style :: struct {
 	id: u32,
 	color: Gradient,
@@ -665,14 +674,11 @@ Overlay_Paint_Style :: struct {
 // Decode the marker without touching the caller's Clay userData.
 @(private)
 ui_overlay_paint :: proc(state: ^State, tint: RGBA, element_id: u32) -> ^Gradient {
-	index := clay_paint_marker_index(tint, state.overlay_paint_count)
+	index := clay_paint_marker_index(tint, len(state.overlay_paints))
 	if index < 0 {return nil}
 	style := &state.overlay_paints[index]
 	return style.id == element_id ? &style.color : nil
 }
-
-@(private)
-TEXT_PAINT_CAPACITY :: #config(SATI_TEXT_PAINT_CAPACITY, 512)
 
 @(private)
 Text_Paint_Style :: struct {
@@ -684,14 +690,16 @@ Text_Paint_Style :: struct {
 // Clay copies text and overlay colors into commands. Use an out-of-range
 // marker to carry a typed table index without replacing application userData.
 @(private)
-clay_paint_marker :: proc(index: int) -> RGBA {
-	return {f32(index), -1, -1, 255}
+clay_paint_marker :: proc(index: u32) -> RGBA {
+	return {f32(index & 0xffff), f32(index >> 16), -1, 255}
 }
 
 @(private)
 clay_paint_marker_index :: proc(color: RGBA, count: int) -> int {
-	if color.g != -1 || color.b != -1 || color.a != 255 ||
-	   !(color.r >= 1 && color.r <= f32(count)) {return -1}
-	index := int(color.r)
-	return color.r == f32(index) ? index - 1 : -1
+	if color.b != -1 || color.a != 255 ||
+	   !(color.r >= 0 && color.r <= 65535 && color.g >= 0 && color.g <= 65535) {return -1}
+	low, high := u32(color.r), u32(color.g)
+	index := low | (high << 16)
+	if color.r != f32(low) || color.g != f32(high) || index == 0 || u64(index) > u64(count) {return -1}
+	return int(index) - 1
 }

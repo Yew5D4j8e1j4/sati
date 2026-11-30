@@ -155,7 +155,7 @@ touch_route_scroll :: proc(state: ^State) {
 				_, limit := scroll_geometry(id)
 				if limit.x == 0 && limit.y == 0 {continue}
 				clip := ui_clip_index(&state.layout, id.id)
-				if !scroll_viewport_contains(scene.clips[:scene.clip_count], clip, event.position) {continue}
+				if !scroll_viewport_contains(scene.clips[:], clip, event.position) {continue}
 				input.touch_scroll = id
 				break
 			}
@@ -243,7 +243,7 @@ wheel_target :: proc(state: ^State, position: [2]f32, axis: int, delta: f32) -> 
 	defer CLAY.SetPointerState(pointer.position, pointer.down)
 	over := CLAY.GetPointerOverIds()
 	layout := &state.layout
-	clips := layout.hit_scene.clips[:layout.hit_scene.clip_count]
+	clips := layout.hit_scene.clips[:]
 	// Keep Clay's ordering and floating capture rules. Walk the clip chain so
 	// a child that can't consume this axis doesn't hide its scrolled ancestor.
 	for i := int(over.length) - 1; i >= 0; i -= 1 {
@@ -895,8 +895,7 @@ Hit_Entry :: struct {
 @(private)
 Hit_Scene :: struct {
 	entries: [dynamic]Hit_Entry,
-	clips: [CLIP_CAPACITY]Clip_Geometry,
-	clip_count: u32,
+	clips: [dynamic]Clip_Geometry,
 }
 
 @(private)
@@ -927,7 +926,7 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 		id := over.internalArray[pointer_over_index]
 		for &entry in scene.entries {
 			if entry.id.id != id.id { continue }
-			if clip_chain_contains(scene.clips[:scene.clip_count], entry.clip_index, position) {
+			if clip_chain_contains(scene.clips[:], entry.clip_index, position) {
 				// A disabled control blocks hits behind it without receiving them.
 				return entry.disabled ? CLAY.ElementId{} : id
 			}

@@ -475,6 +475,7 @@ Context :: struct {} // opaque structure, only use as a pointer
 foreign Clay {
 	_OpenElement :: proc() ---
 	_OpenElementWithId :: proc(id: ElementId) ---
+	OpenTextElementWithId :: proc(text: String, config: TextElementConfig) -> ElementId ---
 	_CloseElement :: proc() ---
 	MinMemorySize :: proc() -> u32 ---
 	MinMemorySizeForCounts :: proc(maxElementCount, maxMeasureTextCacheWordCount: i32) -> u32 ---
@@ -520,35 +521,12 @@ foreign Clay {
 	_HashString :: proc(key: String, seed: u32) -> ElementId ---
 	_HashStringWithOffset :: proc(key: String, index: u32, seed: u32) -> ElementId ---
 	_OpenTextElement :: proc(text: String, textConfig: TextElementConfig) ---
-	_HashNumber :: proc(offset, seed: u32) -> ElementId ---
-	_GetOpenLayoutElement :: proc() -> ^Layout_Element_Header ---
 }
-
-// Private ABI of the bundled Clay binaries. Only mirror the fields read by
-// Clay__OpenTextElement; the intervening declaration differs by target.
-@(private)
-LAYOUT_ELEMENT_ID_OFFSET :: 0x130 when ODIN_OS == .Windows else
-	(0xe4 when ODIN_ARCH == .wasm32 || ODIN_ARCH == .wasm64p32 else 0x118)
-
-@(private)
-Layout_Element_Header :: struct {
-	children_elements: [^]i32,
-	children_count: u16,
-	_: [LAYOUT_ELEMENT_ID_OFFSET - size_of(rawptr) - size_of(u16)]u8,
-	id: u32,
-	floating_children_count: u16,
-}
-#assert(offset_of(Layout_Element_Header, id) == LAYOUT_ELEMENT_ID_OFFSET)
 
 // Text opens a leaf without pushing it onto the open-element stack. Return its
 // generated ID so callers can query the full bounds even when lines are culled.
 TextWithId :: proc(text: string, config: TextElementConfig) -> ElementId {
-	parent := _GetOpenLayoutElement()
-	assert(parent.id == GetOpenElementId(), "Bundled Clay layout element ABI mismatch")
-	offset := u32(parent.children_count) + u32(parent.floating_children_count)
-	element := _HashNumber(offset, parent.id)
-	_OpenTextElement(MakeString(text), config)
-	return element
+	return OpenTextElementWithId(MakeString(text), config)
 }
 
 ConfigureOpenElement :: proc(config: ElementDeclaration) -> bool {
