@@ -2,7 +2,6 @@ package sati
 
 import CLAY "../clay"
 import "core:fmt"
-import "core:mem"
 import SDL "vendor:sdl3"
 
 @(private)
@@ -221,9 +220,11 @@ Interaction :: struct {
 Input_Warning :: enum { Input_Overflow, Focus_Overflow }
 
 feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
-	state := get_state(ui)
-	assert(!state.in_frame)
-	assert(event != nil)
+	state := state_find(ui)
+	if state == nil || state.in_frame || event == nil {
+		log_error("Sati: cannot feed event", "missing event or context, or a frame is open", "feed events between frames")
+		return
+	}
 	#partial switch event.type {
 	case .GAMEPAD_ADDED, .GAMEPAD_REMOVED, .GAMEPAD_BUTTON_DOWN, .GAMEPAD_BUTTON_UP:
 		gamepad_event(state, event)
@@ -275,7 +276,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 
 	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
 		if event.button.which == SDL.TOUCH_MOUSEID || state.interaction.input.touch_active {return}
-		assert(event.button.button != 0)
+		if event.button.button == 0 {return}
 		state.interaction.input.pointer.position = {event.button.x, event.button.y}
 		if event.button.button != SDL.BUTTON_LEFT {
 			return
@@ -393,6 +394,10 @@ input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 		if !event.repeat && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {focus_step(ui, event.modifiers)}
 		return
 	}
+	if event.scancode == .ESCAPE && ui.scope_active.id != 0 && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
+		event.target = ui.scope_active
+		return
+	}
 	focus := &ui.focus
 	index := focus_index_of(ui, focus.id)
 	if event.gamepad && (index < 0 || focus.candidates[index].pointer_only ||
@@ -503,7 +508,8 @@ focus_scope_end :: proc(scope: Focus_Scope, ui: ^Context = nil) {
 	focus := &state.interaction.focus
 	index := focus_index_of(&state.interaction, focus.id)
 	if state.interaction.scope_active == scope.id &&
-	   (index < 0 || focus.candidates[index].scope != scope.id) {
+	   (index < 0 || focus.candidates[index].scope != scope.id ||
+	    focus.candidates[index].pointer_only || focus.candidates[index].disabled) {
 		for candidate in focus.candidates[:focus.candidate_count] {
 			if candidate.scope == scope.id && !candidate.disabled && !candidate.pointer_only {
 				focus_set(CLAY.ElementId{id = candidate.id.id}, ui = ui)
@@ -707,7 +713,7 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 	activation: Maybe(Activation_Policy) = nil, pointer_only := false, disabled := false, cursor: Cursor_Style = .Default,
 	selection_keys := false, touch_drag := false, gamepad_arrows := false,
 ) {
-	assert(id.id != 0, "focus: a focusable element needs a stable, non-empty id")
+	if id.id == 0 {return}
 	if disabled {
 		if ui.focus.id == id {
 			ui.focus.release_owners = {}
@@ -956,6 +962,20 @@ pointer_captured :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
 		state.interaction.pointer_gesture.owner.id == element.id
 }
 
+@(private)
+control_pointer_positions :: proc(state: ^State, element: CLAY.ElementId) -> (press, last: Maybe([2]f32)) {
+	input := &state.interaction.input
+	for event in input.events[:input.event_count] {
+		if event.consumed {continue}
+		if event.kind == .Pointer_Down && event.target.id == element.id {
+			press, last = event.position, event.position
+		} else if event.drag_owner.id == element.id && event.drag_delta != ([2]f32{}) {
+			last = event.position
+		}
+	}
+	return
+}
+
 // Motion in layout units this frame, attributed to the element where the press began.
 pointer_drag_delta :: proc(id: ID = {}, ui: ^Context = nil) -> [2]f32 {
 	state := get_state(ui)
@@ -989,9 +1009,12 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	assert(event.kind == .Pointer_Down)
 
 	candidate := event.target
-	ui.focus.id = candidate
-	ui.focus.release_owners = {}
-	ui.focus.visible = false
+	index := focus_index_of(ui, candidate)
+	if ui.scope_active.id == 0 || index < 0 || !ui.focus.candidates[index].pointer_only {
+		ui.focus.id = candidate
+		ui.focus.release_owners = {}
+		ui.focus.visible = false
+	}
 
 	gesture := &ui.pointer_gesture
 	gesture.owner = candidate
@@ -1004,7 +1027,7 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 			gesture.click_count = u8(clamp(u16(event.click_count), 1, u16(gesture.last_click_count) + 1))
 		}
 		policy: Activation_Policy
-		if index := focus_index_of(ui, candidate); index >= 0 {
+		if index >= 0 {
 			policy = ui.focus.candidates[index].activation
 		}
 		if gesture.click_count % max(policy.click_count, 1) == 0 {

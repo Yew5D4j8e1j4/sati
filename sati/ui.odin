@@ -69,6 +69,7 @@ focusable :: proc(id: ID = {}, ui: ^Context = nil, gamepad_arrows := false) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return}
 	element := resolve_element_id(state, id)
+	if element.id == 0 {layout_submit_failed(state, "an input target needs an element ID"); return}
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, gamepad_arrows = gamepad_arrows)
 }
 
@@ -77,6 +78,7 @@ pointer_target :: proc(id: ID = {}, ui: ^Context = nil) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return}
 	element := resolve_element_id(state, id)
+	if element.id == 0 {layout_submit_failed(state, "an input target needs an element ID"); return}
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, pointer_only = true)
 }
 
@@ -225,6 +227,11 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 
 	border_layers := resolve_borders(config.border)
 	shadow_layers := resolve_shadows(config.shadow)
+	if border_layers.count < 0 || border_layers.count > len(border_layers.items) ||
+	   shadow_layers.count < 0 || shadow_layers.count > len(shadow_layers.items) {
+		box_config_failed(state, "invalid border or shadow layer count")
+		return
+	}
 	_, is_gradient := config.color.(Gradient)
 	image := Image_Reference{
 		magic = IMAGE_REFERENCE_MAGIC,

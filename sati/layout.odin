@@ -128,26 +128,18 @@ clay_sizing :: proc(sizing: Sizing) -> CLAY.Sizing {
 }
 
 fit :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis {
-	assert(min >= 0, "Sati: fit minimum cannot be negative")
-	assert(max >= 0, "Sati: fit maximum cannot be negative")
-	assert(max == 0 || min <= max, "Sati: fit minimum cannot exceed its maximum")
 	return CLAY.SizingFit({min, max})
 }
 
 grow :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis {
-	assert(min >= 0, "Sati: grow minimum cannot be negative")
-	assert(max >= 0, "Sati: grow maximum cannot be negative")
-	assert(max == 0 || min <= max, "Sati: grow minimum cannot exceed its maximum")
 	return CLAY.SizingGrow({min, max})
 }
 
 fixed :: proc(size: f32) -> Sizing_Axis {
-	assert(size >= 0, "Sati: fixed size cannot be negative")
 	return CLAY.SizingFixed(size)
 }
 
 percent :: proc(fraction: f32) -> Sizing_Axis {
-	assert(fraction >= 0 && fraction <= 1, "Sati: percent must be a 0..1 fraction")
 	return CLAY.SizingPercent(fraction)
 }
 
@@ -301,9 +293,13 @@ bounds_get :: proc(id: ID = {}, ui: ^Context = nil) -> (Bounds, bool) {
 
 // Stable child IDs scoped to an element, independent of visible row order.
 id_child :: proc(parent: ID, name: string, index: u32 = 0, ui: ^Context = nil) -> CLAY.ElementId {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return {}}
 	element := resolve_element_id(state, parent)
-	assert(element.id != 0, "id_child: parent needs a stable ID")
+	if element.id == 0 {
+		if state.in_frame && !state.layout.layout_failed {layout_submit_failed(state, "child ID has no parent")}
+		return {}
+	}
 	return CLAY.ID(name, element.id ~ (index * 0x9e37_79b9))
 }
 

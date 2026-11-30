@@ -4,6 +4,7 @@ import CLAY "../clay"
 import "base:runtime"
 import "core:c"
 import "core:fmt"
+import "core:math"
 import "core:mem"
 import "core:os"
 import SDL "vendor:sdl3"
@@ -397,7 +398,7 @@ init_layout :: proc(state: ^State, options: Options) -> Error {
 		}
 		size = {f32(width), f32(height)}
 	}
-	if !(size.width > 0 && size.height > 0) {
+	if !(size.width > 0 && size.height > 0) || math.is_inf(size.width) || math.is_inf(size.height) {
 		log_error(
 			"Sati: invalid layout dimensions",
 			"layout width and height must both be positive",
@@ -522,7 +523,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		CLAY.SetLayoutDimensions({f32(window_width_units), f32(window_height_units)})
 		state.layout.viewport = {f32(window_width_units), f32(window_height_units)}
 		pixel_density := SDL.GetWindowPixelDensity(state.platform_window)
-		if pixel_density <= 0 {
+		if !(pixel_density > 0) || math.is_inf(pixel_density) {
 			pixel_density = 1
 		}
 		if pixel_density != state.layout.pixel_density {

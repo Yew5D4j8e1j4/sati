@@ -2,7 +2,6 @@ package sati
 
 import "base:runtime"
 import "core:c"
-import "core:fmt"
 import "core:mem"
 import "core:sync"
 import SDL "vendor:sdl3"
