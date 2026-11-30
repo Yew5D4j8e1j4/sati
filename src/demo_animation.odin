@@ -13,18 +13,18 @@ anim_demo: Anim_Demo
 TAB_WIDTH :: 104
 
 TAB_LABELS := [?]string{"Spring", "Retarget", "Settle"}
-TAB_ACCENTS := [?]sati.Solid_Color{{168, 92, 255, 255}, {64, 196, 160, 255}, {255, 140, 96, 255}}
+TAB_ACCENTS := [?]sati.RGBA{{168, 92, 255, 255}, {64, 196, 160, 255}, {255, 140, 96, 255}}
 CARD_NOTES := [?]string {
 	"Duration plus bounce. No stiffness or mass to tune.",
 	"Hover in and out mid-flight. Velocity carries over.",
 	"Snaps to rest, then the table goes idle.",
 }
 
-mix :: proc(a, b: sati.Solid_Color, t: f32) -> sati.Solid_Color {
+mix :: proc(a, b: sati.RGBA, t: f32) -> sati.RGBA {
 	return a + (b - a) * clamp(t, 0, 1)
 }
 
-with_alpha :: proc(color: sati.Solid_Color, alpha: f32) -> sati.Solid_Color {
+with_alpha :: proc(color: sati.RGBA, alpha: f32) -> sati.RGBA {
 	return {color.r, color.g, color.b, color.a * clamp(alpha, 0, 1)}
 }
 
@@ -52,13 +52,13 @@ draw_animation_demo :: proc() {
 	draw_demo_switch_row(accent)
 }
 
-draw_demo_tabs :: proc(accent: sati.Solid_Color) {
+draw_demo_tabs :: proc(accent: sati.RGBA) {
 	sati.box({layout_direction = .TopToBottom, child_gap = 4})
 
 	{
 		sati.box({layout_direction = .LeftToRight})
 		for label, index in TAB_LABELS {
-			text_target := sati.Solid_Color{255, 255, 255, 140}
+			text_target := sati.RGBA{255, 255, 255, 140}
 			if anim_demo.tab == index {text_target = {255, 255, 255, 255}}
 			label_style := sati.Text_Config {
 				color     = sati.animate(text_target, sati.spring(0.25), salt = u32(index)),
@@ -96,7 +96,7 @@ draw_demo_tabs :: proc(accent: sati.Solid_Color) {
 	}
 }
 
-draw_demo_cards :: proc(accent: sati.Solid_Color) {
+draw_demo_cards :: proc(accent: sati.RGBA) {
 	sati.box({layout_direction = .LeftToRight, child_gap = 14})
 
 	for note, index in CARD_NOTES {
@@ -174,7 +174,7 @@ draw_demo_cards :: proc(accent: sati.Solid_Color) {
 	}
 }
 
-draw_demo_switch_row :: proc(accent: sati.Solid_Color) {
+draw_demo_switch_row :: proc(accent: sati.RGBA) {
 	sati.box({layout_direction = .LeftToRight, child_gap = 14, child_alignment = {y = .Center}})
 
 	sati.toggle("Fill", &anim_demo.switch_on, id = "demo.switch")

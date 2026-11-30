@@ -3,20 +3,66 @@ package sati
 import CLAY "../clay"
 import "base:runtime"
 import "core:mem"
+import "core:math"
 
-Solid_Color :: CLAY.Color
-Color :: union {Solid_Color, Gradient}
+RGBA :: CLAY.Color
+Color :: union {RGBA, Gradient}
 
-// Rendering paths without gradient support must reject one rather than silently discard it.
+srgb_to_linear_f32 :: proc(encoded: f32) -> f32 {
+	if encoded <= 0.04045 { return encoded / 12.92 }
+	return math.pow((encoded + 0.055) / 1.055, 2.4)
+}
+
+color_to_linear :: proc(color: RGBA) -> [4]f32 {
+    return {
+        srgb_to_linear_f32(clamp(color.r, 0, 255) / 255),
+        srgb_to_linear_f32(clamp(color.g, 0, 255) / 255),
+        srgb_to_linear_f32(clamp(color.b, 0, 255) / 255),
+        clamp(color.a / 255, 0, 1),
+    }
+}
+
 @(private)
-solid_color :: proc(color: Color, message: string) -> Solid_Color {
-	switch value in color {
-	case Solid_Color:
-		return value
-	case Gradient:
-		assert(false, message)
+color_premultiply :: proc(color: RGBA) -> [4]f32 {
+	linear := color_to_linear(color)
+	linear.rgb *= linear.a
+	return linear
+}
+
+@(private)
+color_unpremultiply :: proc(linear: [4]f32) -> RGBA {
+	alpha := clamp(linear.a, 0, 1)
+	if !(alpha > 0) {return {}}
+	color := RGBA{0, 0, 0, alpha * 255}
+	for i in 0 ..< 3 {
+		v := clamp(linear[i] / alpha, 0, 1)
+		color[i] = (v <= 0.0031308 ? v * 12.92 : 1.055 * math.pow(v, 1.0 / 2.4) - 0.055) * 255
 	}
-	return {}
+	return color
+}
+
+@(private)
+color_rgba_valid :: proc(color: RGBA) -> bool {
+	for v in color {if math.is_nan(v) || math.is_inf(v) {return false}}
+	return true
+}
+
+@(private)
+color_valid :: proc(color: Color) -> bool {
+	switch value in color {
+	case RGBA: return color_rgba_valid(value)
+	case Gradient:
+		if value.kind == .None {return true}
+		if value.kind != .Linear || value.count < 2 || value.count > GRADIENT_STOP_MAX ||
+		   math.is_nan(value.angle_degrees) || math.is_inf(value.angle_degrees) {return false}
+		previous := f32(0)
+		for i in 0 ..< int(value.count) {
+			stop := value.stops[i]
+			if !(stop.offset >= previous && stop.offset <= 1) || !color_rgba_valid(stop.color) {return false}
+			previous = stop.offset
+		}
+	}
+	return true
 }
 
 id :: CLAY.ID
@@ -138,8 +184,8 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 }
 
 @(private)
-box_solid_color :: proc(color: Color) -> Solid_Color {
-	if value, ok := color.(Solid_Color); ok {return value}
+box_solid_color :: proc(color: Color) -> RGBA {
+	if value, ok := color.(RGBA); ok {return value}
 	return {}
 }
 
@@ -443,7 +489,7 @@ Gradient_Stop :: struct {
 
 // Gradient storage is normalized to solid stops; nested gradients are not meaningful.
 Gradient_Color_Stop :: struct {
-	color:  Solid_Color,
+	color:  RGBA,
 	offset: f32,
 }
 
@@ -461,7 +507,7 @@ gradient_linear :: proc {
 }
 
 @(private)
-gradient_linear_solids :: proc(start, end: Solid_Color, angle_degrees: f32) -> Gradient {
+gradient_linear_solids :: proc(start, end: RGBA, angle_degrees: f32) -> Gradient {
 	return gradient_linear_colors(start, end, angle_degrees)
 }
 
@@ -475,16 +521,19 @@ gradient_linear_colors :: proc(start, end: Color, angle_degrees: f32) -> Gradien
 }
 
 gradient_linear_stops :: proc(angle_degrees: f32, stops: ..Gradient_Stop) -> Gradient {
-	assert(
-		len(stops) >= 2 && len(stops) <= GRADIENT_STOP_MAX,
-		"ui: a linear gradient needs 2..GRADIENT_STOP_MAX stops",
-	)
+	if !(2 <= len(stops) && len(stops) <= GRADIENT_STOP_MAX) ||
+	   math.is_nan(angle_degrees) || math.is_inf(angle_degrees) {
+		log_error("Sati: invalid gradient", "invalid stop count or angle", "")
+		return {kind = .Linear}
+	}
 	result := Gradient{kind = .Linear, count = u8(len(stops)), angle_degrees = angle_degrees}
 	for stop, index in stops {
-		result.stops[index] = {
-			color = solid_color(stop.color, "Sati: gradient stops must be solid colors"),
-			offset = clamp(stop.offset, 0, 1),
+		solid, ok := stop.color.(RGBA)
+		if !ok || !(0 <= stop.offset && stop.offset <= 1) || !color_rgba_valid(solid) {
+			log_error("Sati: invalid gradient stop", "expected finite RGBA and an offset in 0..1", "")
+			return {kind = .Linear}
 		}
+		result.stops[index] = {color = solid, offset = stop.offset}
 	}
 	// Keep equal offsets in caller order: the later colour starts at the hard stop.
 	for index in 1 ..< int(result.count) {
@@ -576,7 +625,7 @@ Overlay_Paint_Style :: struct {
 
 // Decode the marker without touching the caller's Clay userData.
 @(private)
-ui_overlay_paint :: proc(state: ^State, tint: Solid_Color, element_id: u32) -> ^Gradient {
+ui_overlay_paint :: proc(state: ^State, tint: RGBA, element_id: u32) -> ^Gradient {
 	index := clay_paint_marker_index(tint, state.overlay_paint_count)
 	if index < 0 {return nil}
 	style := &state.overlay_paints[index]
@@ -596,12 +645,12 @@ Text_Paint_Style :: struct {
 // Clay copies text and overlay colors into commands. Use an out-of-range
 // marker to carry a typed table index without replacing application userData.
 @(private)
-clay_paint_marker :: proc(index: int) -> Solid_Color {
+clay_paint_marker :: proc(index: int) -> RGBA {
 	return {f32(index), -1, -1, 255}
 }
 
 @(private)
-clay_paint_marker_index :: proc(color: Solid_Color, count: int) -> int {
+clay_paint_marker_index :: proc(color: RGBA, count: int) -> int {
 	if color.g != -1 || color.b != -1 || color.a != 255 ||
 	   !(color.r >= 1 && color.r <= f32(count)) {return -1}
 	index := int(color.r)

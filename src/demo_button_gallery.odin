@@ -164,7 +164,7 @@ Button_Demo :: struct {
 button_demo: Button_Demo
 
 BUTTON_AVATARS := [?]cstring{"assets/Graves.png", "assets/magik.jpg"}
-BUTTON_GRADIENTS := [?][2]sati.Solid_Color{
+BUTTON_GRADIENTS := [?][2]sati.RGBA{
 	{{78, 42, 139, 255}, {135, 48, 100, 255}},
 	{{26, 88, 97, 255}, {38, 105, 60, 255}},
 	{{135, 58, 53, 255}, {138, 80, 34, 255}},
@@ -256,7 +256,7 @@ draw_button_examples :: proc() {
 		}
 
 		if sati.button("Double-click", {
-			color = sati.Solid_Color{},
+			color = sati.RGBA{},
 			click_count = 2,
 			border = sati.borders(
 				{width = 1, color = theme.color_border},

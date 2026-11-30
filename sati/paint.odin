@@ -1,6 +1,5 @@
 package sati
 
-import "core:math"
 import CLAY "../clay"
 import "core:mem"
 
@@ -14,7 +13,7 @@ Clip_Rect :: struct {
 
 // Geometry and color are independent. Solids stay inline; gradients are shared by index.
 Paint_Color :: struct {
-    solid: Solid_Color,
+    solid: RGBA,
     gradient: u32, // 1-based frame-local index; zero uses solid
 }
 
@@ -138,12 +137,16 @@ Paint_Build :: struct {
 }
 
 paint_color :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> Paint_Color {
+    if !color_valid(color) {
+        if !build.failed {log_error("Paint: invalid color", "frame discarded", "check gradient stops and RGBA values")}
+        build.failed = true
+        return {}
+    }
     switch value in color {
-    case Solid_Color:
+    case RGBA:
         return {solid = value}
     case Gradient:
         if value.kind == .None {return {}}
-        assert(value.count >= 2 && value.count <= GRADIENT_STOP_MAX)
         frame := build.frame
         if frame.gradient_count == PAINT_GRADIENT_CAPACITY {
             if !build.failed {
@@ -164,20 +167,6 @@ paint_color_visible :: proc(color: Paint_Color) -> bool {
 }
 
 // Paint colors use sRGB 0..255. Overlay coefficients and GPU blending use linear light.
-srgb_to_linear_f32 :: proc(encoded: f32) -> f32 {
-	if encoded <= 0.04045 { return encoded / 12.92 }
-	return math.pow((encoded + 0.055) / 1.055, 2.4)
-}
-
-paint_color_linear :: proc(color: Solid_Color) -> [4]f32 {
-    return {
-        srgb_to_linear_f32(clamp(color.r, 0, 255) / 255),
-        srgb_to_linear_f32(clamp(color.g, 0, 255) / 255),
-        srgb_to_linear_f32(clamp(color.b, 0, 255) / 255),
-        clamp(color.a / 255, 0, 1),
-    }
-}
-
 paint_append :: proc(build: ^Paint_Build, command: Paint_Command) -> bool {
     frame := build.frame
     if build.failed || frame.command_count >= PAINT_COMMAND_CAPACITY { return false }
@@ -234,8 +223,8 @@ paint_overlay_start :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -
     stack.saved_indices[stack.depth] = stack.index
     stack.depth += 1
     switch value in color {
-    case Solid_Color:
-        tint := paint_color_linear(value)
+    case RGBA:
+        tint := color_to_linear(value)
         tint.rgb *= tint.a
         if stack.index == 0 {
             keep := 1 - tint.a

@@ -5,7 +5,7 @@ import SDL "vendor:sdl3"
 
 WINDOW_WIDTH :: 900
 WINDOW_HEIGHT :: 600
-FONT_COLOR :: sati.Solid_Color{255, 255, 255, 255}
+FONT_COLOR :: sati.RGBA{255, 255, 255, 255}
 INTER_FONT_PATH :: "assets/Inter-Regular.ttf"
 INTER_MEDIUM_PATH :: "assets/Inter-Medium.ttf"
 MONO_FONT_PATH :: "assets/JetBrainsMonoNerdFont-Regular.ttf"

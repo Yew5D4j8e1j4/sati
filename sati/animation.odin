@@ -322,8 +322,8 @@ anim_sample :: proc(
 	ui: ^Context,
 	loc: runtime.Source_Code_Location,
 ) -> T {
-	state := get_state(ui)
-	assert(state.in_frame)
+	state := frame_submit_state(ui)
+	if state == nil {return target}
 	element := resolve_element_id(state, id)
 	N :: size_of(T) / size_of(f32)
 	start := target
@@ -356,20 +356,27 @@ animate :: proc {
 	animate_bool,
 	animate_scalar,
 	animate_vector,
-	animate_solid_color,
+	animate_rgba,
 	animate_color,
 }
 
-animate_solid_color :: proc(
-	target: Solid_Color,
+animate_rgba :: proc(
+	target: RGBA,
 	motion: Motion = SMOOTH,
 	id: ID = {},
-	from: Maybe(Solid_Color) = nil,
+	from: Maybe(RGBA) = nil,
 	salt: u32 = 0,
 	ui: ^Context = nil,
 	loc := #caller_location,
-) -> Solid_Color {
-	return anim_sample(id, target, motion, from, salt, ui, loc)
+) -> RGBA {
+	state := frame_submit_state(ui)
+	if state == nil {return target}
+	start: Color = target
+	if value, ok := from.?; ok {start = value}
+	element := resolve_element_id(state, id)
+	value := anim_color_update(&state.anims, &state.color_anims, {id = element.id, site = loc, salt = salt, count = 4}, target, motion, start)
+	solid, _ := value.(RGBA)
+	return solid
 }
 
 // Gradients morph in premultiplied linear light. Stops are paired by order,
@@ -383,8 +390,8 @@ animate_color :: proc(
 	ui: ^Context = nil,
 	loc := #caller_location,
 ) -> Color {
-	state := get_state(ui)
-	assert(state.in_frame)
+	state := frame_submit_state(ui)
+	if state == nil {return target}
 	element := resolve_element_id(state, id)
 	start := target
 	if value, ok := from.?; ok {start = value}
@@ -431,7 +438,8 @@ animate_vector :: proc(
 
 // True if a track sampled this frame is moving or waiting for its delay.
 animating :: proc(ui: ^Context = nil) -> bool {
-	return get_state(ui).anims.active
+	state := state_find(ui)
+	return state != nil && state.anims.active
 }
 
 // Color and gradient tracks.
@@ -450,9 +458,9 @@ anim_has_gradient :: proc(color: Color) -> bool {
 @(private)
 anim_pack_color :: proc(color: Color, gradient_mode: bool, template: Gradient) -> Anim_Color_Values {
 	values: Anim_Color_Values
-	solid := box_solid_color(color)
+	solid, _ := color.(RGBA)
 	if !gradient_mode {
-		for v, i in solid {values[i] = v}
+		for v, i in color_premultiply(solid) {values[i] = v}
 		return values
 	}
 
@@ -462,35 +470,26 @@ anim_pack_color :: proc(color: Color, gradient_mode: bool, template: Gradient) -
 		gradient = template
 		for &stop in gradient.stops {stop.color = solid}
 	}
-	assert(gradient.count >= 2 && gradient.count <= GRADIENT_STOP_MAX)
 	for i in 0 ..< GRADIENT_STOP_MAX {
 		stop := gradient.stops[min(i, int(gradient.count) - 1)]
-		linear := paint_color_linear(stop.color)
-		linear.rgb *= linear.a
+		linear := color_premultiply(stop.color)
 		for v, channel in linear {values[5 * i + channel] = v}
 		values[5 * i + 4] = stop.offset
 	}
-	values[ANIM_COLOR_ANGLE] = gradient.angle_degrees
+	values[ANIM_COLOR_ANGLE] = f32(math.mod(f64(gradient.angle_degrees), 360))
 	return values
 }
 
 @(private)
 anim_unpack_color :: proc(values: ^Anim_Color_Values, gradient_mode: bool) -> Color {
-	if !gradient_mode {return Solid_Color{values[0], values[1], values[2], values[3]}}
+	if !gradient_mode {return color_unpremultiply({values[0], values[1], values[2], values[3]})}
 	gradient := Gradient{
 		kind = .Linear, count = GRADIENT_STOP_MAX, angle_degrees = values[ANIM_COLOR_ANGLE],
 	}
 	offset: f32
 	for &stop, i in gradient.stops {
-		alpha := clamp(values[5 * i + 3], 0, 1)
-		stop.color.a = alpha * 255
-		if alpha > 0 {
-			for channel in 0 ..< 3 {
-				v := clamp(values[5 * i + channel] / alpha, 0, 1)
-				encoded := v <= 0.0031308 ? v * 12.92 : 1.055 * math.pow(v, 1.0 / 2.4) - 0.055
-				stop.color[channel] = encoded * 255
-			}
-		}
+		base := 5 * i
+		stop.color = color_unpremultiply({values[base], values[base + 1], values[base + 2], values[base + 3]})
 		// A spring can overshoot or cross neighbouring stops while retargeting.
 		offset = clamp(values[5 * i + 4], offset, 1)
 		stop.offset = offset
@@ -501,6 +500,17 @@ anim_unpack_color :: proc(values: ^Anim_Color_Values, gradient_mode: bool) -> Co
 @(private)
 anim_color_update :: proc(table: ^Anim_Table, colors: ^Anim_Color_Table,
 	key: Anim_Key, target: Color, motion: Motion, initial: Color) -> Color {
+	if !color_valid(target) || !color_valid(initial) {
+		log_error("Sati: invalid animated color", "expected finite RGBA or a valid gradient", "")
+		for &slot in colors.slots {
+			if anim_slot_live(table, slot.touched) && slot.key == key {
+				slot.touched = table.frame
+				table.active = table.active || slot.running
+				return slot.running ? anim_unpack_color(&slot.value, slot.gradient) : slot.target
+			}
+		}
+		return RGBA{}
+	}
 	slot, fresh := anim_slot_acquire(table, colors.slots[:], &colors.overflowed, key)
 	if slot == nil {return target}
 	if !fresh && slot.touched == table.frame {

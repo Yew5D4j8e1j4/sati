@@ -1153,8 +1153,8 @@ quad_radii :: proc(corner_radii: [4]f32, scale: f32) -> [4]f32 {
     }
 }
 
-color_to_fcolor :: proc(color: Solid_Color) -> SDL.FColor {
-    return SDL.FColor(paint_color_linear(color))
+color_to_fcolor :: proc(color: RGBA) -> SDL.FColor {
+    return SDL.FColor(color_to_linear(color))
 }
 
 gpu_report_overflow :: proc(renderer: ^Renderer) {
@@ -1239,7 +1239,7 @@ gpu_gradient :: proc(paint: Paint_Gradient, scale: f32) -> GPU_Gradient {
 	}}
 	for i in 0 ..< GRADIENT_STOP_MAX {
 		stop := gradient.stops[min(i, int(gradient.count) - 1)]
-		color := paint_color_linear(stop.color)
+		color := color_to_linear(stop.color)
 		result.colors[i] = {color[0] * color[3], color[1] * color[3], color[2] * color[3], color[3]}
 		result.offsets[i] = stop.offset
 	}

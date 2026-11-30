@@ -119,7 +119,7 @@ button_with_content :: proc(
 }
 
 @(private)
-button_text :: proc(value: string, color: Solid_Color, config: Text_Config, ui: ^Context) {
+button_text :: proc(value: string, color: RGBA, config: Text_Config, ui: ^Context) {
 	settings := widgets_get(ui)
 	style := config
 	if style.color == nil {style.color = color}
@@ -145,7 +145,7 @@ label :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 
 @(private)
 button_colors :: proc(theme: Theme_Palette, variant: Button_Variant, selected, disabled, hovered, pressed: bool) ->
-	(fill, border, label: Solid_Color) {
+	(fill, border, label: RGBA) {
 	if disabled {return theme.color_sidebar, theme.color_line, theme.color_text_disabled}
 	if selected {
 		fill = theme.color_selected
@@ -175,7 +175,7 @@ button_colors :: proc(theme: Theme_Palette, variant: Button_Variant, selected, d
 }
 
 @(private)
-open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label := false) -> (CLAY.ElementId, Solid_Color) {
+open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label := false) -> (CLAY.ElementId, RGBA) {
 	state := get_state(ui)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
@@ -255,7 +255,7 @@ control_box_open :: proc(box: Box_Config, control: Control_Config, id: ID, ui: ^
 	focused := !control.disabled && keyboard_focused(element, ui)
 	if focused && focus_ring {
 		color := colors.color_focus_border != nil ? colors.color_focus_border : Color(theme.color_focus_border)
-		if solid, ok := color.(Solid_Color); !ok || solid.a > 0 {
+		if solid, ok := color.(RGBA); !ok || solid.a > 0 {
 			style.border = widget_border_add(style.border, {width = state.widgets.focus_width, color = color})
 		}
 	}
@@ -456,7 +456,7 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 	settings, theme := widgets_get(ui), theme_get(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
 	selected := index == scope.selected
-	style := Box_Config{width = scope.width, height = scope.height, color = Solid_Color{}}
+	style := Box_Config{width = scope.width, height = scope.height, color = RGBA{}}
 	hover, press := theme.color_surface, theme.color_pressed
 	switch scope.kind {
 	case .Section:
@@ -1241,7 +1241,7 @@ widget_selection_row :: proc(
 	disabled: bool, multi: ^Multi_Selection, color_selected: Color, table_style := false,
 ) {
 	settings, theme := widgets_get(ui), theme_get(ui)
-	color: Color = Solid_Color{}
+	color: Color = RGBA{}
 	if multi != nil ? multi.items[index] : index == selected {
 		color = color_selected != nil ? color_selected : Color(theme.color_surface)
 	}
@@ -2449,7 +2449,7 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true) -> ^Context 
 	node := tree_node_index(scope, row)
 	settings, theme := widgets_get(ui), theme_get(ui)
 	disabled := scope.disabled || scope.disabled_nodes[node]
-	color: Color = Solid_Color{}
+	color: Color = RGBA{}
 	multi := scope.multi
 	if multi != nil ? multi.items[node] : node == scope.selected {
 		color = scope.color_selected != nil ? scope.color_selected : Color(theme.color_surface)
@@ -2920,7 +2920,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			if width <= 0 {continue}
 			header := button_box_config({
 				width = width, height = header_height,
-				color = Solid_Color{}, padding = {left = settings.padding, right = settings.padding},
+				color = RGBA{}, padding = {left = settings.padding, right = settings.padding},
 				child_alignment = {x = .Left}, corner_radius = 0,
 			}, settings^)
 			if next_column == index {header.color = theme.color_hovered}
@@ -3018,7 +3018,7 @@ table_column_end :: proc(scope: ^Table_Scope, _: Table_Cell_Config, _: ID, opene
 @(private)
 widget_focus_outline :: proc(width: f32, color: Color, gap: f32, ui: ^Context, radius: f32 = 0) {
 	if width <= 0 {return}
-	if solid, ok := color.(Solid_Color); ok && solid.a <= 0 {return}
+	if solid, ok := color.(RGBA); ok && solid.a <= 0 {return}
 	expansion := width + gap
 	box({width = grow(), height = grow(), corner_radius = radius,
 		border = Border{width = width, color = color},
