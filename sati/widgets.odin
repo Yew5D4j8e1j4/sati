@@ -13,6 +13,7 @@ Widget_Settings :: struct {
 	switch_width, switch_height, switch_thumb: f32,
 	switch_inset: u16,
 	control_height, button_width, row_height, tab_width, content_width, popup_min_width: f32,
+	tree_row_height, tree_indent, tree_disclosure_width, table_header_height: f32,
 	corner_radius, border_width, focus_width, icon_size: f32,
 	scrollbar_width, scrollbar_thumb_width, scrollbar_min_thumb, slider_length, viewport_height: f32,
 	slider_hit_size, slider_thumb_length, slider_thumb_width: f32,
@@ -33,7 +34,8 @@ WIDGETS_DEFAULT :: Widget_Settings{
 	spacing = 8, padding = 8, button_padding = 13, control_height = 32, popup_min_width = 175,
 	choice_gap = 10, choice_height = 28, checkbox_size = 16, radio_size = 16, radio_dot = 6,
 	switch_width = 30, switch_height = 16, switch_thumb = 8, switch_inset = 3,
-	row_height = 28, tab_width = 104, content_width = 260, corner_radius = 0,
+	row_height = 28, tree_row_height = 27, tree_indent = 14, tree_disclosure_width = 18, table_header_height = 30,
+	tab_width = 104, content_width = 260, corner_radius = 0,
 	border_width = 1, focus_width = 1, icon_size = 14,
 	scrollbar_width = 8, scrollbar_thumb_width = 6, scrollbar_min_thumb = 24, slider_length = 200,
 	slider_hit_size = 26, slider_thumb_length = 12, slider_thumb_width = 16,
@@ -1268,32 +1270,45 @@ widget_rows_close :: proc(rows: ^Widget_Rows) {
 }
 
 @(private)
-widget_selection_row :: proc(
-	ui: ^Context, root: CLAY.ElementId, row: ID, index, selected: int, height: f32,
-	disabled: bool, multi: ^Multi_Selection, color_selected: Color, table_style := false,
-) {
-	settings, theme := widgets_get(ui), theme_get(ui)
-	color: Color = RGBA{}
-	feedback := Control_Colors{color_hovered = theme.color_hovered, color_pressed = theme.color_pressed}
-	if multi != nil ? multi.items[index] : index == selected {
-		color = color_selected != nil ? color_selected : Color(theme.color_surface)
-		feedback = {}
+widget_selection_row :: proc(ui: ^Context, root, row: CLAY.ElementId, box: Box_Config,
+	selected, cursor, disabled: bool, color_selected: Color, table_indicator := false, header_focused := false) -> RGBA {
+	state := get_state(ui)
+	settings, theme := &state.widgets, theme_get(ui)
+	focused := !disabled && (state.interaction.focus.id.id == root.id || header_focused)
+	hovered := !disabled && pointer_hovered(row, ui)
+	pressed := !disabled && pointer_held(row, ui)
+	style := box
+	style.corner_radius = 0
+	style.child_alignment.y = .Center
+	foreground := theme.color_text_secondary
+	if selected {
+		style.color = theme.color_selection_inactive
+		style.border = Border{width = settings.border_width, color = theme.color_line}
+		if focused {
+			style.color = theme.color_selected
+			if pressed {style.color = theme.color_primary_pressed}
+			if color_selected != nil {style.color = color_selected}
+			stroke := hovered ? theme.color_accent_border : theme.color_selected_border
+			style.border = Border{width = settings.border_width, color = stroke}
+			foreground = theme.color_accent_text
+			if table_indicator {
+				style.border = widget_border_add(style.border, {inset = settings.border_width,
+					width = Border_Width{left = 2}, color = theme.color_accent})
+			}
+		}
+	} else if pressed {
+		style.color, foreground = theme.color_pressed, theme.color_text
+	} else if hovered {
+		style.color, foreground = theme.color_surface, theme.color_text
 	}
-	style := Box_Config{
-		width = grow(), height = height,
-		child_alignment = {x = .Left, y = .Center}, color = color, child_gap = settings.spacing,
-		layout_direction = .LeftToRight, padding = 0, corner_radius = 0,
+	if focused && cursor && keyboard_focused(root, ui) {
+		style.border = widget_border_add(style.border, {inset = settings.border_width,
+			width = settings.focus_width, color = theme.color_focus_border})
 	}
-	if table_style {
-		style.child_gap = 0
-	} else {
-		style.padding = Padding{left = settings.padding, right = settings.padding}
-		style.corner_radius = settings.corner_radius
-	}
-	if index == selected && !disabled && keyboard_focused(root, ui) {
-		style.border = Border{width = settings.focus_width, color = theme.color_focus_border}
-	}
-	control_box_open(style, {pointer_only = true, disabled = disabled}, row, ui, feedback)
+	if disabled {foreground = theme.color_text_disabled}
+	box_open(style, row, ui)
+	control_register(state, row, {pointer_only = true, disabled = disabled})
+	return foreground
 }
 
 @(private)
@@ -1361,13 +1376,14 @@ list_inline_end :: proc(scope: ^List_Scope, _: int, _: ^int, _: List_Config, _: 
 }
 
 @(deferred_out = widget_box_close)
-list_row :: proc(scope: ^List_Scope, index: int) -> ^Context {
+list_row :: proc(scope: ^List_Scope, index: int, foreground: ^RGBA = nil) -> ^Context {
 	if scope == nil || !widget_rows_advance(&scope.body, index) {return nil}
 	ui := scope.body.ui
-	widget_selection_row(ui, scope.root, id_child(scope.root, "row", u32(index), ui),
-		index, scope.selected, scope.body.height,
-		scope.disabled || item_disabled(scope.disabled_items, index),
-		scope.multi, scope.color_selected)
+	selected := scope.multi != nil ? scope.multi.items[index] : index == scope.selected
+	color := widget_selection_row(ui, scope.root, id_child(scope.root, "row", u32(index), ui),
+		{width = grow(), height = scope.body.height, padding = Padding{left = 9, right = 9}, child_gap = 9},
+		selected, index == scope.selected, scope.disabled || item_disabled(scope.disabled_items, index), scope.color_selected)
+	if foreground != nil {foreground^ = color}
 	return ui
 }
 
@@ -1393,8 +1409,15 @@ list_widget :: proc(labels: []string, selected: ^int, label_style: Text_Config,
 	result := list_open(&scope, len(labels), selected, config, virtual, id, ui)
 	defer widget_rows_close(&scope.body)
 	for index in result.first ..< result.last {
-		list_row(&scope, index)
-		if caption := labels[index]; len(caption) > 0 {widget_text(caption, label_style, ui)}
+		foreground: RGBA
+		if list_row(&scope, index, &foreground) != nil {
+			if caption := labels[index]; len(caption) > 0 {
+				style := label_style
+				if style.color == nil {style.color = foreground}
+				if style.font_size == 0 {style.font_size = 12}
+				text(caption, style, ui)
+			}
+		}
 	}
 	return result
 }
@@ -1631,7 +1654,7 @@ disclosure :: proc(label: string, expanded: ^bool, config: Button_Config = {},
 	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
 	{
 		button(style, id, ui)
-		disclosure_mark(expanded^, widgets_get(ui).icon_size * 0.5, theme_get(ui).color_text, ui)
+		widget_chevron(expanded^ ? .Down : .Right, widgets_get(ui).icon_size, theme_get(ui).color_text, ui)
 		widget_text(label, ui = ui)
 		if !state.layout.layout_failed && !config.disabled && activated(ui = ui) {expanded^ = !expanded^}
 	}
@@ -2546,53 +2569,36 @@ tree_node_index :: proc(scope: ^Tree_Scope, row: int) -> int {
 }
 
 @(deferred_out = widget_box_close)
-tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true) -> ^Context {
+tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true, foreground: ^RGBA = nil) -> ^Context {
 	if scope == nil || !widget_rows_advance(&scope.body, row) {return nil}
 	ui := scope.body.ui
 	node := tree_node_index(scope, row)
 	settings, theme := widgets_get(ui), theme_get(ui)
 	disabled := scope.disabled || scope.disabled_nodes[node]
-	color: Color = RGBA{}
-	feedback := Control_Colors{color_hovered = theme.color_hovered, color_pressed = theme.color_pressed}
-	multi := scope.multi
-	if multi != nil ? multi.items[node] : node == scope.selected {
-		color = scope.color_selected != nil ? scope.color_selected : Color(theme.color_surface)
-		feedback = {}
-	}
-	style := Box_Config{
-		width = grow(), height = scope.body.height,
-		child_alignment = {x = .Left, y = .Center}, color = color, child_gap = settings.spacing,
-		corner_radius = 0, padding = {left = u16(clamp(f32(scope.entries[node].depth) * scope.indent,
-			0, f32(max(u16)))), right = 1},
-	}
-	if node == scope.selected && !disabled && keyboard_focused(scope.root, ui) {
-		style.border = Border{width = settings.focus_width, color = theme.color_focus_border}
-	}
+	selected := scope.multi != nil ? scope.multi.items[node] : node == scope.selected
 	row_id := id_child(scope.root, "node", u32(node), ui)
-	control_box_open(style, {pointer_only = true, disabled = disabled}, row_id, ui, feedback)
-	if show_marker {
-		box({width = settings.icon_size, height = grow(), child_alignment = {x = .Center, y = .Center}},
-			id_child(row_id, "disclosure", ui = ui), ui)
-		size := settings.icon_size * 0.5
-		if scope.entries[node].has_children {
+	color := widget_selection_row(ui, scope.root, row_id,
+		{width = grow(), height = scope.body.height, padding = Padding{left = 3, right = 4}},
+		selected, node == scope.selected, disabled, scope.color_selected)
+	if foreground != nil {foreground^ = color}
+	entry := scope.entries[node]
+	if entry.depth > 0 && scope.indent > 0 {
+		box({width = f32(entry.depth) * scope.indent, height = grow(), child_alignment = {x = .Right}}, ui = ui)
+		{box({width = 1, height = grow(), color = theme.color_line}, ui = ui)}
+		{box({width = scope.indent / 2, height = 1}, ui = ui)}
+	}
+	if show_marker && settings.tree_disclosure_width > 0 {
+		disclosure := id_child(row_id, "disclosure", ui = ui)
+		box({width = settings.tree_disclosure_width, height = grow(), child_alignment = {x = .Center, y = .Center}},
+			disclosure, ui)
+		if entry.has_children {
 			if !disabled {pointer_target(ui = ui)}
-			disclosure_mark(scope.expanded[node], size, theme.color_text, ui)
-		} else {
-			{box({width = size / 2, height = size / 2, color = theme.color_text, corner_radius = size / 4}, ui = ui)}
+			mark := color
+			if !disabled && pointer_hovered(disclosure, ui) {mark = theme.color_text_bright}
+			widget_chevron(scope.expanded[node] ? .Down : .Right, settings.icon_size, mark, ui)
 		}
 	}
 	return ui
-}
-
-@(private)
-disclosure_mark :: proc(expanded: bool, size: f32, color: Color, ui: ^Context) {
-	box({width = size, height = size, child_alignment = {x = .Center, y = .Center}}, ui = ui)
-	box({width = size, height = max(size / 5, 1), color = color}, ui = ui)
-	if !expanded {
-		box({width = max(size / 5, 1), height = size, color = color,
-			floating = {attachTo = .Parent, clipTo = .AttachedParent, pointerCaptureMode = .Passthrough,
-				attachment = {element = .CenterCenter, parent = .CenterCenter}}}, ui = ui)
-	}
 }
 
 @(private)
@@ -2603,9 +2609,14 @@ tree_labels :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 	result := tree_open(&scope, nodes, selected, expanded, config, id, ui)
 	defer widget_rows_close(&scope.body)
 	for row in result.first ..< result.last {
-		tree_row(&scope, row)
-		node := tree_node_index(&scope, row)
-		widget_text(nodes[node].label, label_style, ui)
+		foreground: RGBA
+		if tree_row(&scope, row, foreground = &foreground) != nil {
+			node := tree_node_index(&scope, row)
+			style := label_style
+			if style.color == nil {style.color = foreground}
+			if style.font_size == 0 {style.font_size = 12}
+			text(nodes[node].label, style, ui)
+		}
 	}
 	return result
 }
@@ -2625,10 +2636,16 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	}
 	settings := widgets_get(ui)
 	repaired := len(nodes) == 0 ? -1 : clamp(selected^, 0, len(nodes) - 1)
-	row_height := config.row_height.? or_else settings.row_height
+	row_height := config.row_height.? or_else settings.tree_row_height
+	indent := config.indent.? or_else settings.tree_indent
 	if row_height == 0 {return {}}
 	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(len(nodes)) * row_height) {
 		layout_submit_failed(state, "invalid row height or content extent")
+		return {}
+	}
+	if !(indent >= 0 && settings.tree_disclosure_width >= 0) ||
+	   math.is_inf(f32(len(nodes)) * indent) || math.is_inf(settings.tree_disclosure_width) {
+		layout_submit_failed(state, "invalid tree indentation or disclosure width")
 		return {}
 	}
 	theme := theme_get(ui)
@@ -2653,7 +2670,6 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	disabled := config.disabled || !model.has_enabled
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
 		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
-	indent := config.indent.? or_else settings.icon_size
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
 	info := scroll_get(viewport_id, ui)
@@ -2748,6 +2764,7 @@ Table_Column :: struct {
 	title: string,
 	width: Maybe(f32), // Omitted columns share the remaining width.
 	sortable: bool,
+	numeric: bool,
 }
 
 Table_Config :: struct {
@@ -2899,6 +2916,7 @@ Table_Scope :: struct {
 	source_disabled: []bool,
 	selected: int,
 	disabled: bool,
+	header_focused: bool,
 	auto_width: f32,
 	next_column: int,
 }
@@ -2931,7 +2949,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		layout_submit_failed(state, "invalid row height or content extent")
 		return {}
 	}
-	header_height := config.header_height.? or_else settings.row_height
+	header_height := config.header_height.? or_else settings.table_header_height
 	if !(header_height >= 0) || math.is_inf(header_height) {
 		layout_submit_failed(state, "invalid table header height")
 		return {}
@@ -3012,33 +3030,49 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	}
 	first, last := widget_rows_range(info, viewport_id, view_height, row_height, row_count,
 		selected^ != before ? position : -1, ui)
+	header_focused := false
 	{
 		box({
 			width = grow(), height = header_height, layout_direction = .LeftToRight,
 			clip = {horizontal = true, childOffset = {-info.offset.x, 0}},
-			color = theme.color_surface, corner_radius = 0,
+			color = theme.color_header, corner_radius = 0,
 		}, id_child(root, "header", ui = ui), ui)
 		for column, index in config.columns {
 			column_id := id_child(root, "column", u32(index), ui)
 			width := column.width.? or_else auto_width
 			if width <= 0 {continue}
-			header := button_box_config({
-				width = width, height = header_height,
-				color = RGBA{}, padding = {left = settings.padding, right = settings.padding},
-				child_alignment = {x = .Left}, corner_radius = 0,
-			}, settings^)
-			feedback := Control_Colors{color_hovered = theme.color_hovered, color_pressed = theme.color_pressed}
-			if next_column == index {
-				header.color = theme.color_hovered
-				feedback = {}
-				if keyboard_focused(root, ui) {
-					header.border = Border{width = settings.focus_width, color = theme.color_focus_border}
-				}
+			enabled := column.sortable && !headers_disabled
+			sorted_column := index == next_column
+			header_focused = header_focused || enabled && state.interaction.focus.id.id == column_id.id
+			header := Box_Config{width = width, height = header_height, child_gap = 4,
+				padding = Padding{left = 9, right = 9},
+				child_alignment = {x = column.numeric ? .Right : .Left, y = .Center}}
+			if index + 1 < len(config.columns) {
+				header.border = Border{width = Border_Width{right = settings.border_width}, color = theme.color_line}
 			}
-			control_box_open(header, {disabled = !column.sortable || headers_disabled}, column_id, ui, feedback)
+			if sorted_column {header.color = theme.color_surface}
+			if enabled && pointer_hovered(column_id, ui) {header.color = theme.color_hovered}
+			if enabled && pointer_held(column_id, ui) {header.color = theme.color_pressed}
+			if enabled && keyboard_focused(column_id, ui) {
+				header.border = widget_border_add(header.border, {width = settings.focus_width, color = theme.color_focus_border})
+			}
+			box_open(header, column_id, ui)
 			defer box_close(ui)
-			widget_text(column.title, config.header_style, ui)
-			if next_column == index {widget_text(next_descending ? "˅" : "˄", config.header_style, ui)}
+			if column.sortable {control_register(state, column_id, {disabled = !enabled})}
+			label := config.header_style
+			if label.font_size == 0 {label.font_size = 12}
+			if label.color == nil {
+				label.color = headers_disabled ? theme.color_text_disabled : theme.color_text_secondary
+				if enabled && sorted_column {label.color = theme.color_text}
+			}
+			direction: Chevron_Direction = next_descending ? .Down : .Up
+			mark := enabled ? theme.color_accent : theme.color_text_disabled
+			if !column.numeric {text(column.title, label, ui)}
+			if column.sortable {
+				if sorted_column {widget_chevron(direction, settings.icon_size, mark, ui)}
+				else {{box({width = settings.icon_size, height = settings.icon_size}, ui = ui)}}
+			}
+			if column.numeric {text(column.title, label, ui)}
 		}
 	}
 	result := Table_Result{opened = true, activated = !disabled && activated(root, ui), sorted = sorted, first = first, last = last}
@@ -3055,7 +3089,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		body = widget_rows_open(state.owner, scroll_id, result.first, result.last, row_count, row_height, horizontal = true),
 		root = root, columns = config.columns, multi = config.multi, color_selected = config.color_selected,
 		order = order, source_disabled = source_disabled,
-		selected = selected^, disabled = disabled, auto_width = auto_width,
+		selected = selected^, disabled = disabled, auto_width = auto_width, header_focused = header_focused,
 	}
 	result.changed = selected^ != before || multi_changed || sorted
 	return result
@@ -3076,15 +3110,16 @@ table_row_index :: proc(scope: ^Table_Scope, row: int) -> int {
 }
 
 @(deferred_out = widget_box_close)
-table_row :: proc(scope: ^Table_Scope, row: int) -> ^Context {
+table_row :: proc(scope: ^Table_Scope, row: int, foreground: ^RGBA = nil) -> ^Context {
 	if scope == nil || !widget_rows_advance(&scope.body, row) {return nil}
 	ui := scope.body.ui
 	index := table_row_index(scope, row)
 	scope.row_id = id_child(scope.root, "row", u32(index), ui)
-	widget_selection_row(ui, scope.root, scope.row_id,
-		index, scope.selected, scope.body.height,
-		scope.disabled || item_disabled(scope.source_disabled, index),
-		scope.multi, scope.color_selected, table_style = true)
+	selected := scope.multi != nil ? scope.multi.items[index] : index == scope.selected
+	color := widget_selection_row(ui, scope.root, scope.row_id, {width = grow(), height = scope.body.height},
+		selected, index == scope.selected, scope.disabled || item_disabled(scope.source_disabled, index),
+		scope.color_selected, table_indicator = true, header_focused = scope.header_focused)
+	if foreground != nil {foreground^ = color}
 	scope.next_column = 0
 	return ui
 }
@@ -3110,6 +3145,9 @@ table_column :: proc(scope: ^Table_Scope, config: Table_Cell_Config = {}, id: ID
 	width := column.width.? or_else scope.auto_width
 	if width <= 0 {return false}
 	style := Box_Config{width = width, height = scope.body.height, layout = config.layout, paint = config.paint, clip = config.clip}
+	if style.padding == nil {style.padding = Padding{left = 9, right = 9}}
+	if style.child_alignment.x == nil {style.child_alignment.x = column.numeric ? .Right : .Left}
+	if style.child_alignment.y == nil {style.child_alignment.y = .Center}
 	element := id
 	if element == nil {element = id_child(scope.row_id, "cell", u32(index), ui)}
 	box_open(style, element, ui)

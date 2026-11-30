@@ -29,7 +29,7 @@ TREE_NODES := [6]sati.Tree_Node{
 TABLE_VALUES := [12]int{5, 3, 9, 1, 7, 2, 8, 4, 6, 0, 11, 10}
 TABLE_DISABLED := [12]bool{false, false, true, false, false, true, false, false, true, false, false, false}
 TABLE_COLUMNS := [3]sati.Table_Column{
-	{title = "Value", width = 90, sortable = true}, {title = "Label"}, {title = "Info"},
+	{title = "Value", width = 90, sortable = true, numeric = true}, {title = "Label"}, {title = "Info"},
 }
 
 widget_demo := Widget_Demo{enabled = true, value = 0.35, section = -1, menu_action = -1, split_ratio = 0.4,
@@ -197,9 +197,11 @@ draw_widget_demo :: proc() {
 				result := sati.tree(&tree, TREE_NODES[:], &widget_demo.tree_selected, widget_demo.tree_expanded[:],
 					{width = 220, height = 160}, "widgets.tree")
 				for row in result.first ..< result.last {
-					sati.tree_row(&tree, row)
-					node := sati.tree_node_index(&tree, row)
-					sati.label(TREE_NODES[node].label, {font_size = 14})
+					foreground: sati.RGBA
+					if sati.tree_row(&tree, row, foreground = &foreground) != nil {
+						node := sati.tree_node_index(&tree, row)
+						sati.label(TREE_NODES[node].label, {font_size = 12, color = foreground})
+					}
 				}
 			}
 			{
@@ -213,11 +215,13 @@ draw_widget_demo :: proc() {
 					widget_demo.status = widget_demo.table_descending ? "Sorted descending" : "Sorted ascending"
 				}
 				for row in result.first ..< result.last {
-					sati.table_row(&table, row)
-					index := sati.table_row_index(&table, row)
-					if sati.table_column(&table) {sati.label(fmt.tprintf("%d", TABLE_VALUES[index]), {font_size = 14})}
-					if sati.table_column(&table) {sati.label(fmt.tprintf("Item %02d", index), {font_size = 14})}
-					if sati.table_column(&table) {sati.label("Read-only", {font_size = 13})}
+					foreground: sati.RGBA
+					if sati.table_row(&table, row, &foreground) != nil {
+						index := sati.table_row_index(&table, row)
+						if sati.table_column(&table) {sati.label(fmt.tprintf("%d", TABLE_VALUES[index]), {font = mono_font, font_size = 12, color = foreground})}
+						if sati.table_column(&table) {sati.label(fmt.tprintf("Item %02d", index), {font_size = 12, color = foreground})}
+						if sati.table_column(&table) {sati.label("Read-only", {font_size = 12, color = foreground})}
+					}
 				}
 			}
 		}
@@ -253,6 +257,132 @@ draw_demo_grid_and_tiles :: proc() {
 		for index in 0 ..< 5 {
 			sati.tile(&tiles)
 			sati.button(fmt.tprintf("Tile %d", index + 1), {width = sati.grow(), height = sati.grow()})
+		}
+	}
+}
+
+ROW_GALLERY_VIEWS := [?]string{"Explorer", "Open files", "Symbols", "Build output"}
+ROW_GALLERY_VIEW_DISABLED := [?]bool{false, false, false, true}
+ROW_GALLERY_NODES := [?]sati.Tree_Node{
+	{"Sati", -1, false}, {"Library", 0, false}, {"widgets.odin", 1, false},
+	{"theme.odin", 1, false}, {"Native gallery", 0, false}, {"main.odin", 4, false},
+	{"Assets", 0, false}, {"Inter-Regular.ttf", 6, false}, {"Archived", 0, true},
+}
+ROW_GALLERY_FOLDERS := [?]bool{true, true, false, false, true, false, true, false, true}
+ROW_GALLERY_NAMES := [?]string{
+	"widgets.odin", "theme.odin", "renderer.odin", "layout.odin", "input.odin", "paint.odin",
+	"animation.odin", "image.odin", "fonts.odin", "ui.odin", "app.odin", "main.odin",
+}
+ROW_GALLERY_SIZE_KB := [?]int{124, 6, 68, 18, 45, 22, 21, 31, 19, 25, 28, 4}
+ROW_GALLERY_COLUMNS := [?]sati.Table_Column{
+	{title = "Name", sortable = true},
+	{title = "Size (KB)", width = 99, sortable = true, numeric = true},
+	{title = "Language", width = 102},
+}
+
+gallery_view, gallery_tree, gallery_file: int
+gallery_tree_expanded := [len(ROW_GALLERY_NODES)]bool{0 = true, 1 = true}
+gallery_sort_column := -1
+gallery_sort_descending, gallery_multi_enabled: bool
+gallery_file_flags: [len(ROW_GALLERY_NAMES)]bool
+gallery_file_multi: sati.Multi_Selection
+
+gallery_file_compare :: proc(a, b, column: int, _: rawptr) -> int {
+	if column == 1 {return ROW_GALLERY_SIZE_KB[a] - ROW_GALLERY_SIZE_KB[b]}
+	if ROW_GALLERY_NAMES[a] < ROW_GALLERY_NAMES[b] {return -1}
+	if ROW_GALLERY_NAMES[a] > ROW_GALLERY_NAMES[b] {return 1}
+	return 0
+}
+
+gallery_file_icon :: proc(folder: bool, color: sati.RGBA) {
+	sati.box({width = 21, height = 14, layout_direction = .TopToBottom, child_alignment = {y = .Center}})
+	if folder {
+		{sati.box({width = 6, height = 2, color = color})}
+		{sati.box({width = 13, height = 8, color = color})}
+	} else {
+		sati.box({width = 10, height = 12, border = sati.Border{width = 1, color = color},
+			layout_direction = .TopToBottom, padding = 2, child_gap = 2})
+		{sati.box({width = 5, height = 1, color = color})}
+		{sati.box({width = 5, height = 1, color = color})}
+	}
+}
+
+draw_rows_gallery :: proc() {
+	theme := sati.theme_get()
+	sati.box({width = sati.grow(max = 800), layout_direction = .TopToBottom, child_gap = 18}, "rows-gallery")
+	sati.label("Structured information", {font = sati.widgets_get().button_font, font_size = 30})
+	{
+		sati.box({width = 232, layout_direction = .TopToBottom, child_gap = 6})
+		sati.label("Workspace views", {font = sati.widgets_get().button_font})
+		sati.list(ROW_GALLERY_VIEWS[:], &gallery_view, {width = sati.grow(), height = 122, padding = 5,
+			color = theme.color_sidebar, border = sati.Border{width = 1, color = theme.color_line},
+			disabled_items = ROW_GALLERY_VIEW_DISABLED[:]}, "gallery.views")
+	}
+	{
+		sati.box({width = sati.grow(), layout_direction = .TopToBottom, border = sati.Border{width = 1, color = theme.color_line}})
+		{
+			sati.box({width = sati.grow(), height = 42, padding = {left = 10, right = 10},
+				child_alignment = {y = .Center}, color = theme.color_header})
+			sati.label("Project explorer", {font = sati.widgets_get().button_font})
+			{sati.box({width = sati.grow(), height = 1})}
+			if sati.button("Multi-select", {height = 28, selected = gallery_multi_enabled}, "gallery.rows.multi") {
+				gallery_multi_enabled = !gallery_multi_enabled
+				if gallery_multi_enabled {
+					for &selected, index in gallery_file_flags {selected = index == gallery_file}
+					gallery_file_multi = {items = gallery_file_flags[:], anchor = gallery_file}
+				}
+			}
+		}
+		{
+			sati.box({width = sati.grow(), height = 234})
+			{
+				tree: sati.Tree_Scope
+				result := sati.tree(&tree, ROW_GALLERY_NODES[:], &gallery_tree, gallery_tree_expanded[:],
+					{width = 214, height = sati.grow(), padding = 5, color = theme.color_sidebar}, "gallery.tree")
+				for row in result.first ..< result.last {
+					foreground: sati.RGBA
+					if sati.tree_row(&tree, row, foreground = &foreground) != nil {
+						index := sati.tree_node_index(&tree, row)
+						folder := ROW_GALLERY_FOLDERS[index]
+						gallery_file_icon(folder, folder && !ROW_GALLERY_NODES[index].disabled ? theme.color_folder : foreground)
+						sati.label(ROW_GALLERY_NODES[index].label, {font_size = 12, color = foreground})
+					}
+				}
+			}
+			{sati.box({width = 1, height = sati.grow(), color = theme.color_line})}
+			{
+				table: sati.Table_Scope
+				result := sati.table(&table, len(ROW_GALLERY_NAMES), &gallery_file, &gallery_sort_column,
+					&gallery_sort_descending, {width = sati.grow(), height = sati.grow(), columns = ROW_GALLERY_COLUMNS[:],
+						compare = gallery_file_compare, disabled_items = TABLE_DISABLED[:],
+						multi = gallery_multi_enabled ? &gallery_file_multi : nil}, "gallery.table")
+				for row in result.first ..< result.last {
+					foreground: sati.RGBA
+					if sati.table_row(&table, row, &foreground) != nil {
+						index := sati.table_row_index(&table, row)
+						if sati.table_column(&table) {
+							gallery_file_icon(false, foreground)
+							sati.label(ROW_GALLERY_NAMES[index], {font_size = 12, color = foreground})
+						}
+						if sati.table_column(&table) {
+							sati.label(fmt.tprintf("%d", ROW_GALLERY_SIZE_KB[index]), {font = mono_font, font_size = 12, color = foreground})
+						}
+						if sati.table_column(&table) {sati.label("Odin", {font_size = 12, color = foreground})}
+					}
+				}
+			}
+		}
+		{
+			sati.box({width = sati.grow(), height = 28, padding = {left = 10, right = 10},
+				child_alignment = {y = .Center}, color = theme.color_header})
+			count := 1
+			if gallery_multi_enabled {
+				count = 0
+				for selected in gallery_file_flags {if selected {count += 1}}
+			}
+			sati.label(fmt.tprintf("%d selected", count), {font_size = 11, color = theme.color_text_secondary})
+			{sati.box({width = sati.grow(), height = 1})}
+			sati.label(fmt.tprintf("%d files", len(ROW_GALLERY_NAMES)), {font = mono_font, font_size = 11, color = theme.color_text_secondary})
 		}
 	}
 }
