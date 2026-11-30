@@ -413,7 +413,15 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 			data := command.renderData.image
 			ok = ui_paint_image(&build, &ui.images, command.boundingBox, data.cornerRadius, cast(^Image_Reference)data.imageData)
 		case .Custom:
-			ok = ui_paint_box(&build, &ui.images, command)
+			custom := command.renderData.custom.customData
+			if custom != nil && (cast(^u32)custom)^ == PREPARED_TEXT_MAGIC {
+				prepared := cast(^Prepared_Text)custom
+				bounds := command.boundingBox
+				ok = paint_append(&build, ui_paint_command(bounds, {},
+					Paint_Text{run = prepared.run, color = paint_color(&build, prepared.color, bounds)}))
+			} else {
+				ok = ui_paint_box(&build, &ui.images, command)
+			}
 		case .ScissorStart:
 			clip_index := ui_clip_index(&ui.layout, command.id)
 			axes := Clip_Axes{command.renderData.clip.horizontal, command.renderData.clip.vertical}

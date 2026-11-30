@@ -611,6 +611,28 @@ Image_Reference :: struct {
 	zoom:  f32,
 }
 
+@(private)
+PREPARED_TEXT_MAGIC :: 0x5458_5452
+
+@(private)
+Prepared_Text :: struct {
+	magic: u32,
+	run: Text_Run,
+	color: Color,
+}
+
+@(private)
+text_prepared :: proc(state: ^State, run: Text_Run, color: Color) {
+	if len(run.glyphs) == 0 {return}
+	paint := new(Prepared_Text, mem.arena_allocator(&state.scratch))
+	if paint == nil {
+		layout_submit_failed(state, "prepared text storage exhausted")
+		return
+	}
+	paint^ = {magic = PREPARED_TEXT_MAGIC, run = run, color = color}
+	{box({width = run.width, height = run.height, custom = {customData = paint}}, ui = state.owner)}
+}
+
 BOX_STYLE_MAGIC :: 0x424f_5853
 
 Box_Style :: struct {

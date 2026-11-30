@@ -43,6 +43,7 @@ Fonts :: struct {
 	font_handle_next: u16,
 	ttf_initialized: bool,
 	measure_cache_dirty: bool,
+	revision: u64,
 	engine: SDL_TTF.TextEngine,
 }
 
@@ -58,7 +59,15 @@ Text_Glyph :: struct {
 	bounds: Bounds,
 }
 
+@(private)
+Text_Cluster :: struct {
+	first, last: int,
+	x, width: f32,
+	rtl: bool,
+}
+
 Text_Run :: struct {
+	clusters: []Text_Cluster,
 	glyphs: []Text_Glyph,
 	width, height: f32,
 }
@@ -96,7 +105,7 @@ font_cluster_index :: proc(clusters: []SDL_TTF.SubString, offset: int) -> int {
 }
 
 font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
-	value: string, allocator: mem.Allocator, positions: bool = true) -> (Text_Run, bool) {
+	value: string, allocator: mem.Allocator, positions: bool = true, geometry := false) -> (Text_Run, bool) {
 	entry, handle := font_resolve(fonts, id)
 	requested_size := math.round(f32(size) * density)
 	if entry == nil || size == 0 || !(density > 0 && requested_size <= f32(max(u16))) {return {}, false}
@@ -111,12 +120,15 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 			CreateText = font_engine_create, DestroyText = font_engine_destroy,
 		}
 	}
+	if geometry && len(value) == 0 {return {height = f32(SDL_TTF.GetFontHeight(entry.font)) / density}, true}
+	if geometry && len(value) > int(max(i32)) {return {}, false}
 	line := value
 	flattened: []u8
 	defer if flattened != nil {delete(flattened, allocator)}
 	for i in 0 ..< len(value) {
 		ch := value[i]
 		if ch != '\r' && ch != '\n' {continue}
+		if geometry {return {}, false}
 		// Clay only leaves line breaks in a draw run for no-wrap text. SDL_ttf
 		// would split the run again, so display each hard break as one space.
 		error: mem.Allocator_Error
@@ -139,7 +151,7 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	text := SDL_TTF.CreateText(&fonts.engine, entry.font, raw_data(line), c.size_t(len(line)))
 	if text == nil { return {}, false }
 	defer SDL_TTF.DestroyText(text)
-	if spacing != 0 && len(line) > 0 {
+	if (geometry || spacing != 0) && len(line) > 0 {
 		last := line[len(line) - 1]
 		// SDL_ttf otherwise combines an entire trailing whitespace run into
 		// one cluster, even though those spaces still contribute to its width.
@@ -154,7 +166,7 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	data := text.internal
 	clusters: []SDL_TTF.SubString
 	// Clay passes one laid-out line at a time; glyph offsets are line-relative.
-	if spacing != 0 && text.num_lines == 1 {
+	if (geometry || spacing != 0) && text.num_lines == 1 {
 		clusters = data.clusters[:int(data.num_clusters)]
 		// SDL_ttf keeps spaces in the shaped clusters even when there is no
 		// glyph to draw. The zero-length caret entries at the end are not gaps.
@@ -209,6 +221,28 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		glyph_count += 1
 	}
 	run.glyphs = glyphs[:glyph_count]
+	if geometry {
+		if text.num_lines != 1 || len(clusters) == 0 {delete(glyphs, allocator); return {}, false}
+		output, err := make([]Text_Cluster, len(clusters), allocator)
+		if err != nil {delete(glyphs, allocator); return {}, false}
+		n := 0
+		for cluster, index in clusters {
+			first, length := int(cluster.offset), int(cluster.length)
+			if length == 0 {continue}
+			if first < 0 || length < 0 || first > len(line) || length > len(line) - first {
+				delete(output, allocator)
+				delete(glyphs, allocator)
+				return {}, false
+			}
+			rtl := cluster.flags.direction == u8(SDL_TTF.Direction.RTL)
+			visual_index := rtl ? len(clusters) - 1 - index : index
+			output[n] = {first = first, last = first + length,
+				x = f32(cluster.rect.x) / density + f32(visual_index) * spacing,
+				width = f32(cluster.rect.w) / density, rtl = rtl}
+			n += 1
+		}
+		run.clusters = output[:n]
+	}
 	return run, true
 }
 
@@ -315,6 +349,7 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 	}
 
 	state.measure_cache_dirty = true
+	state.revision += 1
 	return handle, .None
 }
 
@@ -358,6 +393,7 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 		state.font_default = FONT_DEFAULT
 	}
 	state.measure_cache_dirty = true
+	state.revision += 1
 	return .None
 }
 
@@ -375,6 +411,7 @@ font_fallback_add :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
 			if !SDL_TTF.AddFallbackFont(entry.font, other.font) {return false}
 			slot = other
 			owner.fonts.measure_cache_dirty = true
+			owner.fonts.revision += 1
 			return true
 		}
 	}
@@ -399,6 +436,7 @@ set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	state.font_default = font
 
 	state.measure_cache_dirty = true
+	state.revision += 1
 	return .None
 }
 
