@@ -1134,7 +1134,7 @@ selection_apply :: proc(multi: ^Multi_Selection, order: []int, disabled: []bool,
 row_selection_input :: proc(row: ^int, multi: ^Multi_Selection, order: []int, disabled: []bool, count, page: int,
 	root: CLAY.ElementId, state: ^State) -> (navigated, changed: bool) {
 	input := &state.interaction.input
-	for &event in input.events[:input.event_count] {
+	for &event in input.events {
 		if event.kind != .Key_Down || event.consumed || event.target.id != root.id {continue}
 		chord := multi != nil && selection_chord(event.scancode, event.modifiers)
 		if event.modifiers & KEY_SHORTCUT_MODIFIERS != {} && !chord {continue}

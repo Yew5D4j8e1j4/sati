@@ -143,6 +143,8 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state := cast(^State)raw_data(memory)
 	state.owner = target
 	state.allocator = allocator
+	state.interaction.input.events.allocator = allocator
+	state.interaction.input.text_bytes.allocator = allocator
 	state.anims.compact = make(map[Anim_Key]Anim_Slot, allocator)
 	state.anims.colors = make(map[Anim_Key]Anim_Color_Slot, allocator)
 	state.tree_models.allocator = allocator
@@ -313,6 +315,9 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 	}
 	if sdl_context_count == max(u32) {return .SDL_Init}
 	if sdl_context_count == 0 {
+		if .VIDEO not_in SDL.WasInit({.VIDEO}) && SDL.GetHint(SDL.HINT_IME_IMPLEMENTED_UI) == nil {
+			if !SDL.SetHint(SDL.HINT_IME_IMPLEMENTED_UI, "composition") {log_warning("SDL: could not request inline composition", sdl_error(), "")}
+		}
 		if !SDL.Init({.VIDEO}) {
 			log_error(
 				"SDL: failed to initialize video",
@@ -451,6 +456,9 @@ deinit :: proc(ui: ^Context = nil) {
 		log_error("Sati: cannot deinitialize context", "the context was copied or has an open frame", "end the frame on the original context")
 		return
 	}
+	input_text_session(state, false)
+	delete(state.interaction.input.events)
+	delete(state.interaction.input.text_bytes)
 	widget_models_prune(state, release_all = true)
 	delete(state.tree_models)
 	delete(state.table_models)
@@ -521,6 +529,8 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 				sdl_error(),
 				"the frame was not started; stop rendering and release the context",
 			)
+			input_reset_batch(&state.interaction.input)
+			input_text_session(state, false)
 			return false
 		}
 		CLAY.SetLayoutDimensions({f32(window_width_units), f32(window_height_units)})
@@ -548,7 +558,8 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	state.interaction.scope_active = {}
 	if state.interaction.input.quit_requested {
 		state.interaction.input.quit_requested = false
-		state.interaction.input.event_count = 0
+		input_reset_batch(&state.interaction.input)
+		input_text_session(state, false)
 		state.interaction.input.wheel_axes = {}
 		return false
 	}
@@ -613,7 +624,8 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 		state.layout.hit_scene.clip_count = 0
 	}
 	// Consumers may inspect this frame's events until layout/composition finishes.
-	defer state.interaction.input.event_count = 0
+	defer input_reset_batch(&state.interaction.input)
+	defer input_text_session(state, accepted)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
