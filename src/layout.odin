@@ -17,11 +17,10 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 	{
 		sati.scrollpane({width = sati.grow(), height = sati.grow(), horizontal = gallery_page == 0,
 			layout_direction = .TopToBottom}, sati.id_child("showcase", "page", u32(gallery_page)))
-		if gallery_page == 0 {
-			draw_original_demo()
-		} else {
+		
 			sati.box({width = sati.grow(), padding = 24, layout_direction = .TopToBottom, child_gap = 20})
 			switch gallery_page {
+			case 0: draw_original_demo()
 			case 1: draw_button_demo()
 			case 2:
 				sati.box({width = sati.grow(max = 800), layout_direction = .TopToBottom, child_gap = 18}, "controls-gallery")
@@ -32,7 +31,6 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 			case 5: draw_rows_gallery()
 			case 6: draw_input_gallery()
 			}
-		}
 	}
 }
 
@@ -52,9 +50,9 @@ draw_original_demo :: proc() {
 		{
 			sati.box(
 				{
-					width = sati.fixed(88),
+					width  = sati.fixed(88),
 					height = sati.fixed(88),
-					color = {255, 230, 255, 255},
+					color  = {255, 230, 255, 255},
 					border = sati.Border{inset = -3, width = 2, color = {255, 230, 255, 255}},
 					shadow = sati.Shadow{color = {0, 0, 0, 160}, offset = {0, 6}, blur = 16},
 				},
@@ -65,8 +63,9 @@ draw_original_demo :: proc() {
 			sati.box(
 				id = "circle",
 				config = {
-					sizing = {width = sati.fixed(88), height = sati.fixed(88)},
-					corner_radius = sati.all(44),
+					width  = sati.fixed(88), 
+					height = sati.fixed(88),
+					corner_radius = 44,
 					color = sati.gradient_linear(
 						{255, 230, 255, 255},
 						{104, 40, 148, 255},
