@@ -3,6 +3,7 @@ package sati
 import CLAY "../clay"
 import "core:fmt"
 import "core:math"
+import "core:mem"
 import "core:strconv"
 import "core:slice"
 import SDL "vendor:sdl3"
@@ -179,7 +180,7 @@ button_colors :: proc(theme: Theme_Palette, variant: Button_Variant, selected, d
 }
 
 @(private)
-open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label := false) -> (CLAY.ElementId, RGBA) {
+open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label := false, toggle_value: ^bool = nil) -> (CLAY.ElementId, RGBA) {
 	state := get_state(ui)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
@@ -192,6 +193,10 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label :
 	focused := !config.disabled && keyboard_focused(element, ui)
 	hovered := !config.disabled && pointer_hovered(element, ui)
 	selected, selection := config.selected.?
+	if toggle_value != nil {
+		selection = true
+		selected = toggle_value^ != (!config.disabled && activated(element, ui))
+	}
 	pressed := !selection && !config.disabled &&
 		(pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id}))
 	fill, stroke, label := button_colors(theme, config.variant, selected, config.disabled, hovered, pressed)
@@ -232,6 +237,7 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label :
 		widget_focus_outline(settings.focus_width, color, 2, ui)
 	}
 	control_register(state, element, config.control)
+	if toggle_value != nil && !state.interaction.focus.registration_failed {toggle_value^ = selected}
 	return element, label
 }
 
@@ -367,6 +373,11 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 		fill, stroke = theme.color_primary, theme.color_accent_border
 		if config.color != nil {fill = config.color}
 	}
+	mark := next ? theme.color_accent_text : theme.color_text_muted
+	if config.disabled {
+		fill, stroke = theme.color_sidebar, theme.color_line
+		mark = theme.color_text_disabled
+	}
 	track := Box_Config{
 		width = switch_style ? settings.switch_width : size, height = size,
 		child_alignment = {x = .Center, y = .Center},
@@ -386,12 +397,15 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 		if switch_style {
 			thumb := settings.switch_thumb
 			travel := max(settings.switch_width - 2 * (f32(settings.switch_inset) + settings.border_width) - thumb, 0)
-			color := next ? theme.color_accent_text : theme.color_text_muted
 			if next {box({width = travel, height = thumb}, ui = ui)}
-			{box({width = thumb, height = thumb, color = color}, ui = ui)}
-		} else if next {widget_check_mark(size, theme.color_accent_text, ui)}
+			{box({width = thumb, height = thumb, color = mark}, ui = ui)}
+		} else if next {widget_check_mark(size, mark, ui)}
 	}
-	if len(label) > 0 {widget_text(label, config.label_style, ui)}
+	if len(label) > 0 {
+		style := config.label_style
+		if config.disabled && style.color == nil {style.color = theme.color_text_disabled}
+		widget_text(label, style, ui)
+	}
 	if state.layout.layout_failed {return false}
 	if changed {checked^ = next}
 	return changed
@@ -409,6 +423,8 @@ Tabs_Config :: struct {
 	item_width, item_height: Maybe(f32),
 	page_button_size: Maybe(f32),
 	page_button_labels: [2]string,
+	arrows: bool,
+	elide: string,
 	disabled: bool,
 	disabled_items: []bool, // Optional per-tab disabled flags.
 	hover_motion: Motion,
@@ -430,7 +446,8 @@ Tabs_Scope :: struct {
 	color_selected: Color,
 	count, selected: int,
 	width, height, offset, limit: f32,
-	content_width, indicator_x, indicator_height, page_size: f32,
+	widths: []f32,
+	content_width, indicator_x, indicator_width, indicator_height, page_size: f32,
 	item_padding: Padding,
 	page_button_labels: [2]string,
 }
@@ -461,7 +478,9 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 	settings, theme := widgets_get(ui), theme_get(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
 	selected := index == scope.selected
-	style := Box_Config{width = scope.width, height = scope.height, padding = scope.item_padding}
+	width := scope.width
+	if scope.widths != nil {width = scope.widths[index]}
+	style := Box_Config{width = width, height = scope.height, padding = scope.item_padding}
 	base: RGBA
 	switch scope.kind {
 	case .Section:
@@ -469,6 +488,7 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 		if selected {
 			base = theme.color_background
 			marker := scope.color_selected != nil ? scope.color_selected : Color(theme.color_accent)
+			if disabled {marker = theme.color_border}
 			style.border = Border{width = Border_Width{top = settings.tab_indicator_height}, color = marker}
 		} else {
 			style.border = Border{width = Border_Width{right = settings.border_width}, color = theme.color_line}
@@ -486,7 +506,8 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 		feedback = theme.color_border_hovered
 		feedback.a *= 0.1
 	}
-	style.color = color_over(animate(feedback, scope.hover_motion, id = element, ui = ui), base)
+	if !disabled {feedback = animate(feedback, scope.hover_motion, id = element, ui = ui)}
+	style.color = color_over(feedback, base)
 	control_box_open(button_box_config(style, settings^), {pointer_only = true, disabled = disabled},
 		element, ui, focus_ring = false)
 	return true
@@ -499,10 +520,13 @@ tab_item_end :: proc(scope: ^Tabs_Scope, _: int, opened: bool) {
 
 @(private)
 tabs_labels :: proc(labels: []string, selected: ^int, config: Tabs_Config = {},
-	id: ID = {}, ui: ^Context = nil, label_style: Text_Config = {}, elide_labels := false,
+	id: ID = {}, ui: ^Context = nil, label_style: Text_Config = {},
 ) -> bool {
 	scope: Tabs_Scope
-	changed, opened := tabs_open(&scope, len(labels), selected, config, id, ui)
+	label_style := label_style
+	if label_style.font_size == 0 {label_style.font_size = 12}
+	label_style.wrap_mode = .None
+	changed, opened := tabs_open(&scope, len(labels), selected, config, id, ui, labels, label_style)
 	if !opened {return false}
 	defer tabs_close(&scope)
 	state := state_find(ui)
@@ -520,11 +544,9 @@ tabs_labels :: proc(labels: []string, selected: ^int, config: Tabs_Config = {},
 				if disabled {foreground = theme.color_text_disabled}
 				style.color = foreground
 			}
-			if style.font_size == 0 {style.font_size = 12}
-			if elide_labels {
+			if config.elide != "" {
 				width := max(scope.width - f32(scope.item_padding.left) - f32(scope.item_padding.right), 0)
-				style.wrap_mode = .None
-				label = tab_label_elide(state, title, style, width)
+				label = tab_label_elide(state, title, config.elide, style, width)
 			}
 			if len(label) > 0 {widget_text(label, style, ui)}
 		}
@@ -571,16 +593,15 @@ single_choice_input :: proc(state: ^State, selected: ^int, root: CLAY.ElementId,
 }
 
 @(private)
-tab_label_elide :: proc(state: ^State, value: string, style: Text_Config, width: f32) -> string {
+tab_label_elide :: proc(state: ^State, value, ellipsis: string, style: Text_Config, width: f32) -> string {
 	if width <= 0 {return ""}
-	ellipsis :: string("…")
 	if len(value) > TEXT_SHAPE_BYTE_LIMIT - len(ellipsis) {
 		layout_submit_failed(state, "tab label exceeds the text length representation")
 		return ""
 	}
 	measurement := clay_text_config(style)
 	if measure_text({length = i32(len(value)), chars = raw_data(value)}, &measurement, state).width <= width {return value}
-	if measure_text({length = len(ellipsis), chars = raw_data(ellipsis)}, &measurement, state).width > width {return ""}
+	if measure_text({length = i32(len(ellipsis)), chars = raw_data(ellipsis)}, &measurement, state).width > width {return ""}
 	allocator := scratch_allocator(&state.scratch)
 	bytes, error := make([]u8, len(value) + len(ellipsis), allocator)
 	if error != nil {
@@ -612,7 +633,7 @@ tab_label_elide :: proc(state: ^State, value: string, style: Text_Config, width:
 
 @(private)
 tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
-	config: Tabs_Config, id: ID, ui: ^Context,
+	config: Tabs_Config, id: ID, ui: ^Context, labels: []string = nil, label_style: Text_Config = {},
 ) -> (changed, opened: bool) #optional_ok {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false, false}
@@ -640,7 +661,31 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	height = config.item_height.? or_else height
 	page_size := config.page_button_size.? or_else settings.tab_page_button_size
 	stride := width + f32(item_gap)
-	content_width := f32(count) * width + f32(max(count - 1, 0)) * f32(item_gap) + f32(inset) * 2
+	content_width := f32(max(count - 1, 0)) * f32(item_gap) + f32(inset) * 2
+	widths: []f32
+	if config.elide == "" && len(labels) > 0 {
+		error: mem.Allocator_Error
+		widths, error = make([]f32, count, scratch_allocator(&state.scratch))
+		if error != nil {
+			layout_submit_failed(state, "could not allocate tab widths")
+			return false, false
+		}
+		measurement := clay_text_config(label_style)
+		padding := f32(item_padding.left) + f32(item_padding.right)
+		min_width := config.item_width.? or_else 0
+		for label, index in labels {
+			if len(label) > TEXT_SHAPE_BYTE_LIMIT {
+				layout_submit_failed(state, "tab label exceeds the text length representation")
+				return false, false
+			}
+			measured := measure_text({length = i32(len(label)), chars = raw_data(label)}, &measurement, state).width
+			widths[index] = max(min_width, padding + measured)
+			content_width += widths[index]
+		}
+		if state.layout.layout_failed {return false, false}
+	} else {
+		content_width += f32(count) * width
+	}
 	if !(width >= 0 && height >= 0 && indicator_height >= 0 && page_size >= 0) ||
 	   math.is_inf(width) || math.is_inf(height) || math.is_inf(content_width) ||
 	   math.is_inf(indicator_height) || math.is_inf(page_size) {
@@ -649,7 +694,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 		return false, false
 	}
 	before := item_find(config.disabled_items, selected^, count, 1)
-	if width == 0 || height == 0 || count == 0 {
+	if (width == 0 && widths == nil) || height == 0 || count == 0 {
 		if selected^ != before {selected^ = before}
 		return false, false
 	}
@@ -678,18 +723,24 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	}
 	viewport_width := available
 	overflow := info.found && available > 0 && content_width > available
-	page_size = overflow ? min(page_size, height, max((available - 2 * f32(gap) - 1) * 0.5, 0)) : 0
+	page_size = overflow && config.arrows ? min(page_size, height, max((available - 2 * f32(gap) - 1) * 0.5, 0)) : 0
 	if page_size >= 1 {
 		viewport_width -= 2 * (page_size + f32(gap))
 	} else {page_size = 0}
 	limit := max(content_width - viewport_width, 0)
 	indicator_x := selected^ >= 0 ? f32(selected^) * stride + f32(inset) : 0
+	indicator_width := width
+	if widths != nil && selected^ >= 0 {
+		indicator_x = f32(inset)
+		for item_width in widths[:selected^] {indicator_x += item_width + f32(item_gap)}
+		indicator_width = widths[selected^]
+	}
 	if overflow && selected^ >= 0 && (touched || abs(viewport_width - info.viewport.x) > 0.01) {
-		item_end := min(indicator_x + width, content_width)
-		if indicator_x < info.offset.x || width >= viewport_width {info.offset.x = indicator_x}
+		item_end := min(indicator_x + indicator_width, content_width)
+		if indicator_x < info.offset.x || indicator_width >= viewport_width {info.offset.x = indicator_x}
 		else if item_end > info.offset.x + viewport_width {info.offset.x = item_end - viewport_width}
 	} else if page_size > 0 && !config.disabled {
-		page := max(math.floor(viewport_width / stride) * stride, min(stride, viewport_width))
+		page := widths != nil ? viewport_width : max(math.floor(viewport_width / stride) * stride, min(stride, viewport_width))
 		if info.offset.x > 0 && activated(id_child(root, "page-back", ui = ui), ui) {
 			info.offset.x -= page
 			focus_set(root, visible = false, ui = ui)
@@ -717,7 +768,8 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 		disabled_items = config.disabled_items, color_selected = config.color_selected,
 		hover_motion = config.hover_motion, item_padding = item_padding,
 		count = count, selected = selected^, width = width, height = height, offset = info.offset.x,
-		limit = limit, content_width = content_width, indicator_x = indicator_x, indicator_height = indicator_height,
+		limit = limit, widths = widths, content_width = content_width, indicator_x = indicator_x,
+		indicator_width = indicator_width, indicator_height = indicator_height,
 		page_size = page_size, page_button_labels = config.page_button_labels}
 	return selected^ != before, true
 }
@@ -734,7 +786,7 @@ tabs_close :: proc(scope: ^Tabs_Scope) {
 		{box({width = scope.indicator_x, height = scope.indicator_height}, ui = ui)}
 		color := scope.color_selected != nil ? scope.color_selected : Color(theme.color_accent)
 		if scope.disabled {color = theme.color_border}
-		{box({width = scope.width, height = scope.indicator_height, color = color}, ui = ui)}
+		{box({width = scope.indicator_width, height = scope.indicator_height, color = color}, ui = ui)}
 	}
 	box_close(ui) // strip
 	if scope.page_size > 0 {
@@ -1242,7 +1294,7 @@ row_selection_input :: proc(row: ^int, multi: ^Multi_Selection, order: []int, di
 	root: CLAY.ElementId, state: ^State) -> (navigated, changed: bool) {
 	input := &state.interaction.input
 	for &event in input.events {
-		if event.kind != .Key_Down || event.consumed || event.target.id != root.id {continue}
+		if event.kind != .Key_Down || event.consumed || event.editing || event.target.id != root.id {continue}
 		chord := multi != nil && selection_chord(event.scancode, event.modifiers)
 		if event.modifiers & KEY_SHORTCUT_MODIFIERS != {} && !chord {continue}
 		previous := row^
@@ -1630,7 +1682,11 @@ radio_labels :: proc(labels: []string, selected: ^int, config: Radio_Config = {}
 	defer radio_close(&scope)
 	for title, index in labels {
 		radio_item(&scope, index)
-		widget_text(title, label_style, ui)
+		style := label_style
+		if style.color == nil && (scope.disabled || item_disabled(scope.disabled_items, index)) {
+			style.color = theme_get(ui).color_text_disabled
+		}
+		widget_text(title, style, ui)
 	}
 	return changed
 }
@@ -1680,6 +1736,11 @@ radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 	fill, stroke := theme.color_input, theme.color_border
 	if !disabled && pointer_hovered(element, ui) {fill, stroke = theme.color_surface, theme.color_border_hovered}
 	if selected {fill, stroke = theme.color_selected, theme.color_accent_border}
+	dot_color := theme.color_accent_text
+	if disabled {
+		fill, stroke = theme.color_sidebar, theme.color_line
+		dot_color = theme.color_text_disabled
+	}
 	{
 		size := settings.radio_size
 		box({width = size, height = size, corner_radius = size / 2, color = fill,
@@ -1690,7 +1751,7 @@ radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 				widget_focus_outline(settings.focus_width, theme.color_focus_border, 2, ui, size / 2 + 2 + settings.focus_width)
 			}
 			dot := settings.radio_dot
-			{box({width = dot, height = dot, corner_radius = dot / 2, color = theme.color_accent_text}, ui = ui)}
+			{box({width = dot, height = dot, corner_radius = dot / 2, color = dot_color}, ui = ui)}
 		}
 	}
 	return ui
@@ -1733,18 +1794,26 @@ disclosure :: proc(label: string, expanded: ^bool, config: Button_Config = {},
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
 	if expanded == nil {return false}
+	disclosure_draw(label, expanded^, config, id, ui, expanded)
+	return expanded^
+}
+
+@(private)
+disclosure_draw :: proc(label: string, expanded: bool, config: Button_Config, id: ID, ui: ^Context,
+	toggle_value: ^bool = nil,
+) {
+	state := get_state(ui)
 	style := config
 	if style.width == nil {style.width = grow()}
 	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
-	if style.selected == nil {style.selected = false}
-	element, color := open_button(style, id, ui)
+	style.selected = expanded
+	_, color := open_button(style, id, ui, toggle_value = toggle_value)
 	defer box_close(ui)
-	if state.layout.layout_failed {return expanded^}
-	if !style.disabled && activated(element, ui) {expanded^ = !expanded^}
+	if state.layout.layout_failed {return}
 	button_icon(style, color, ui)
-	widget_chevron(expanded^ ? .Down : .Right, state.widgets.icon_size, color, ui)
+	is_expanded := toggle_value != nil ? toggle_value^ : expanded
+	widget_chevron(is_expanded ? .Down : .Right, state.widgets.icon_size, color, ui)
 	widget_text(label, {color = color}, ui)
-	return expanded^
 }
 
 // One open section; -1 means all closed.
@@ -1762,8 +1831,7 @@ Accordion_Config :: struct {
 Accordion_Scope :: struct {
 	ui: ^Context,
 	root: CLAY.ElementId,
-	count: int,
-	selected: ^int,
+	count, selected: int,
 	disabled: bool,
 	disabled_items: []bool,
 }
@@ -1786,9 +1854,20 @@ accordion :: proc(scope: ^Accordion_Scope, count: int, selected: ^int,
 	if style.child_gap == nil {style.child_gap = widgets_get(ui).spacing}
 	box_open(style, id, ui)
 	if state.layout.layout_failed {box_close(ui); return false}
+	root := resolve_element_id(state, {})
+	if !config.disabled {
+		for activation in state.interaction.focus.activated {
+			for index in 0 ..< count {
+				if item_disabled(config.disabled_items, index) {continue}
+				if id_child(root, "section", u32(index), ui).id == activation.target.id {
+					next = next == index ? -1 : index
+					break
+				}
+			}
+		}
+	}
 	if next != selected^ {selected^ = next}
-	root := resolve_element_id(get_state(ui), {})
-	scope^ = {ui = state.owner, root = root, count = count, selected = selected,
+	scope^ = {ui = state.owner, root = root, count = count, selected = next,
 		disabled = config.disabled, disabled_items = config.disabled_items}
 	return true
 }
@@ -1813,13 +1892,12 @@ accordion_section :: proc(scope: ^Accordion_Scope, index: int, title: string) ->
 		layout_submit_failed(get_state(scope.ui), "invalid accordion section")
 		return false
 	}
-	selected, ui := scope.selected, scope.ui
-	expanded := selected^ == index
-	open := disclosure(title, &expanded, {
+	ui := scope.ui
+	expanded := scope.selected == index
+	disclosure_draw(title, expanded, {
 		disabled = scope.disabled || item_disabled(scope.disabled_items, index),
 	}, id_child(scope.root, "section", u32(index), ui), ui)
-	if !get_state(ui).layout.layout_failed && expanded != (selected^ == index) {selected^ = expanded ? index : -1}
-	return open
+	return !get_state(ui).layout.layout_failed && expanded
 }
 
 Popup_State :: struct {
@@ -3074,17 +3152,43 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		if width, ok := column.width.?; ok {auto_width -= width} else {flex += 1}
 	}
 	auto_width = max(auto_width, 0) / f32(max(flex, 1))
-	content_width := f32(flex) * auto_width
-	for column in config.columns {content_width += column.width.? or_else 0}
-	info.offset.x = min(info.offset.x, max(content_width - info.viewport.x, 0))
-	scroll_position_write(&state.layout, viewport_id, info.offset)
+	content_width: f32
 	headers_disabled := config.disabled || row_count == 0 || header_height == 0
-	next_column, next_descending := sort_baseline, descending_before
+	focus_reveal := false
+	if state.interaction.focus.visible && !headers_disabled {
+		for event in state.interaction.input.events {
+			if event.focus_before != event.focus_after && event.focus_after == state.interaction.focus.id {
+				focus_reveal = true
+				break
+			}
+		}
+	}
 	for column, index in config.columns {
-		column_id := id_child(root, "column", u32(index), ui)
-		if (column.width.? or_else auto_width) > 0 && column.sortable && !headers_disabled && activated(column_id, ui) {
-			next_descending = next_column == index && !next_descending
-			next_column = index
+		width := column.width.? or_else auto_width
+		if focus_reveal && column.sortable && width > 0 && info.viewport.x > 0 &&
+		   state.interaction.focus.id.id == id_child(root, "column", u32(index), ui).id {
+			info.offset.x = clamp(info.offset.x, content_width + min(width, info.viewport.x) - info.viewport.x, content_width)
+		}
+		content_width += width
+	}
+	if math.is_inf(content_width) {
+		layout_submit_failed(state, "invalid table content width")
+		box_close(ui)
+		return {}
+	}
+	info.offset.x = clamp(info.offset.x, 0, max(content_width - info.viewport.x, 0))
+	scroll_position_write(&state.layout, viewport_id, info.offset)
+	next_column, next_descending := sort_baseline, descending_before
+	if !headers_disabled {
+		for activation in state.interaction.focus.activated {
+			for column, index in config.columns {
+				if !column.sortable || (column.width.? or_else auto_width) <= 0 {continue}
+				if id_child(root, "column", u32(index), ui).id == activation.target.id {
+					next_descending = next_column == index && !next_descending
+					next_column = index
+					break
+				}
+			}
 		}
 	}
 	key := Table_Model_Key{

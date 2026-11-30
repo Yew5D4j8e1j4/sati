@@ -12,7 +12,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 	{
 		sati.box({width = sati.grow(), padding = {left = 24, right = 24, top = 16, bottom = 8},
 			layout_direction = .TopToBottom})
-		sati.tabs(GALLERY_PAGES[:], &gallery_page, {width = sati.grow(), item_width = 104}, "showcase.navigation")
+		sati.tabs(GALLERY_PAGES[:], &gallery_page, {width = sati.grow(), item_width = 104, arrows = true}, "showcase.navigation")
 	}
 	{
 		sati.scrollpane({width = sati.grow(), height = sati.grow(), horizontal = gallery_page == 0,
@@ -146,10 +146,11 @@ draw_button_demo :: proc() {
 				width = sati.grow(), height = 96, color = theme.color_input, child_gap = 8,
 				child_alignment = {x = .Center, y = .Center}, border = sati.Border{width = 1, color = theme.color_line},
 			})
-			if sati.button("Preview", {icon = icon, selected = button_preview_selected}, "button-gallery.preview") {
+			if sati.activated("button-gallery.preview") {
 				button_preview_selected = !button_preview_selected
 				button_gallery_status = button_preview_selected ? "Preview selected" : "Preview cleared"
 			}
+			sati.button("Preview", {icon = icon, selected = button_preview_selected}, "button-gallery.preview")
 			sati.button("Unavailable", {disabled = true}, "button-gallery.unavailable")
 		}
 		sati.label(button_gallery_status, {font_size = 12, color = theme.color_text_muted, wrap_mode = .Words})
@@ -248,8 +249,8 @@ draw_navigation_gallery :: proc() {
 	sati.label("Document tabs", {font = sati.widgets_get().button_font})
 	disabled := [5]bool{false, false, true, false, false}
 	sati.tabs(GALLERY_DOCUMENTS[:], &gallery_document, {
-		kind = .Document, width = 370, item_width = 100, disabled_items = disabled[:],
-	}, "gallery.documents", elide_labels = true)
+		kind = .Document, width = 370, item_width = 100, arrows = true, elide = "…", disabled_items = disabled[:],
+	}, "gallery.documents")
 	{sati.box({width = sati.grow(), height = 58, padding = 12, color = theme.color_input,
 		border = sati.Border{width = 1, color = theme.color_line}, child_alignment = {y = .Center}})
 	sati.label(GALLERY_DOCUMENTS[gallery_document], {font = mono_font, color = theme.color_text_secondary})}
@@ -400,13 +401,14 @@ draw_rows_gallery :: proc() {
 				child_alignment = {y = .Center}, color = theme.color_header})
 			sati.label("Project explorer", {font = sati.widgets_get().button_font})
 			{sati.box({width = sati.grow(), height = 1})}
-			if sati.button("Multi-select", {height = 28, selected = gallery_multi_enabled}, "gallery.rows.multi") {
+			if sati.activated("gallery.rows.multi") {
 				gallery_multi_enabled = !gallery_multi_enabled
 				if gallery_multi_enabled {
 					for &selected, index in gallery_file_flags {selected = index == gallery_file}
 					gallery_file_multi = {items = gallery_file_flags[:], anchor = gallery_file}
 				}
 			}
+			sati.button("Multi-select", {height = 28, selected = gallery_multi_enabled}, "gallery.rows.multi")
 		}
 		{
 			sati.box({width = sati.grow(), height = 234})
