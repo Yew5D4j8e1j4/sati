@@ -304,20 +304,21 @@ ui_paint_box_shadows :: proc(build: ^Paint_Build, style: ^Box_Style,
     return true
 }
 
-ui_paint_image :: proc(build: ^Paint_Build, ui: ^State, box: Bounds,
+ui_paint_image :: proc(build: ^Paint_Build, images: ^Images, box: Bounds,
     radius: CLAY.CornerRadius, image: ^Image_Reference) -> bool {
     if image == nil || image.magic != IMAGE_REFERENCE_MAGIC || image.image == INVALID_IMAGE_HANDLE {
         return true
     }
     uv := [4]f32{0, 0, 1, 1}
     if image.fit == .Cover {
-        width, height := image_size(image.image, ui.owner)
-        uv = cover_image_uv(image, width, height, box)
+        if entry := image_entry(images, image.image); entry != nil {
+            uv = cover_image_uv(image, f32(entry.width), f32(entry.height), box)
+        }
     }
     return paint_append(build, ui_paint_command(box, radius, Paint_Image{handle = image.image, uv = uv}))
 }
 
-ui_paint_box :: proc(build: ^Paint_Build, ui: ^State, command: CLAY.RenderCommand) -> bool {
+ui_paint_box :: proc(build: ^Paint_Build, images: ^Images, command: CLAY.RenderCommand) -> bool {
     style := cast(^Box_Style)command.renderData.custom.customData
     if style == nil || style.magic != BOX_STYLE_MAGIC {
         log_warning("Paint: unknown custom style", "custom command ignored",
@@ -336,7 +337,7 @@ ui_paint_box :: proc(build: ^Paint_Build, ui: ^State, command: CLAY.RenderComman
             return false
         }
     }
-    if !ui_paint_image(build, ui, box, radius, &style.image) {
+    if !ui_paint_image(build, images, box, radius, &style.image) {
         return false
     }
     if !ui_paint_box_shadows(build, style, box, radius, true) {
@@ -410,9 +411,9 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 				Paint_Text{run = run, color = color}))
 		case .Image:
 			data := command.renderData.image
-			ok = ui_paint_image(&build, ui, command.boundingBox, data.cornerRadius, cast(^Image_Reference)data.imageData)
+			ok = ui_paint_image(&build, &ui.images, command.boundingBox, data.cornerRadius, cast(^Image_Reference)data.imageData)
 		case .Custom:
-			ok = ui_paint_box(&build, ui, command)
+			ok = ui_paint_box(&build, &ui.images, command)
 		case .ScissorStart:
 			clip_index := ui_clip_index(&ui.layout, command.id)
 			axes := Clip_Axes{command.renderData.clip.horizontal, command.renderData.clip.vertical}

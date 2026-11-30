@@ -146,13 +146,10 @@ touch_route_scroll :: proc(state: ^State) {
 			scene := &state.layout.hit_scene
 			for i := int(over.length) - 1; i >= 0; i -= 1 {
 				id := over.internalArray[i]
-				data := CLAY.GetScrollContainerData(id)
-				if !data.found {continue}
-				axes := data.config
-				if !(axes.horizontal && data.contentDimensions.width > data.scrollContainerDimensions.width) &&
-				   !(axes.vertical && data.contentDimensions.height > data.scrollContainerDimensions.height) {continue}
+				_, limit := scroll_geometry(id)
+				if limit.x == 0 && limit.y == 0 {continue}
 				clip := ui_clip_index(&state.layout, id.id)
-				if !scroll_clip_contains(scene, clip, event.position) {continue}
+				if !scroll_viewport_contains(scene.clips[:scene.clip_count], clip, event.position) {continue}
 				input.touch_scroll = id
 				break
 			}
@@ -161,11 +158,9 @@ touch_route_scroll :: proc(state: ^State) {
 				delta := event.position - input.touch_scroll_position
 				if input.touch_scrolling || delta.x * delta.x + delta.y * delta.y > CLICK_SLOP_UNITS * CLICK_SLOP_UNITS {
 					input.touch_scrolling = true
-					data := CLAY.GetScrollContainerData(input.touch_scroll)
-					if data.found && data.scrollPosition != nil {
-						if !data.config.horizontal {delta.x = 0}
-						if !data.config.vertical {delta.y = 0}
-						scroll_set(-data.scrollPosition^ - delta, input.touch_scroll, state.owner)
+					offset, limit := scroll_geometry(input.touch_scroll)
+					if offset != nil {
+						offset^ = {clamp(offset.x + delta.x, -limit.x, 0), clamp(offset.y + delta.y, -limit.y, 0)}
 					}
 					input.touch_scroll_position = event.position
 				}
@@ -229,12 +224,9 @@ wheel_scroll_axis :: proc(state: ^State, event: Input_Event, axis: int, delta: f
 	// If an owner disappears or shrinks while scrolling, don't redirect the
 	// rest of that gesture to whatever is now underneath the pointer.
 	if ui_clip_index(&state.layout, latch.owner.id) == 0 {return}
-	data := CLAY.GetScrollContainerData(latch.owner)
-	limit := wheel_scroll_limit(data, axis)
-	if limit > 0 {
-		offset := data.scrollPosition^
-		offset[axis] = clamp(offset[axis] + delta, -limit, 0)
-		data.scrollPosition^ = offset
+	offset, limit := scroll_geometry(latch.owner)
+	if offset != nil && limit[axis] > 0 {
+		offset[axis] = clamp(offset[axis] + delta, -limit[axis], 0)
 	}
 }
 
@@ -245,50 +237,25 @@ wheel_target :: proc(state: ^State, position: [2]f32, axis: int, delta: f32) -> 
 	defer CLAY.SetPointerState(pointer.position, pointer.down)
 	over := CLAY.GetPointerOverIds()
 	layout := &state.layout
+	clips := layout.hit_scene.clips[:layout.hit_scene.clip_count]
 	// Keep Clay's ordering and floating capture rules. Walk the clip chain so
 	// a child that can't consume this axis doesn't hide its scrolled ancestor.
 	for i := int(over.length) - 1; i >= 0; i -= 1 {
 		element := over.internalArray[i]
-		clip := ui_clip_index(layout, element.id)
-		if clip == 0 {clip = ui_clip_index(layout, CLAY.GetElementClipId(element.id))}
+		clip := element_clip_index(layout, element.id)
 		for clip != 0 {
-			if !scroll_clip_contains(&layout.hit_scene, clip, position) {
+			if !scroll_viewport_contains(clips, clip, position) {
 				clip = layout.ui_clips[clip].parent_index
 				continue
 			}
 			candidate := CLAY.ElementId{id = layout.ui_clips[clip].id}
-			data := CLAY.GetScrollContainerData(candidate)
-			limit := wheel_scroll_limit(data, axis)
-			if limit > 0 {
-				offset := data.scrollPosition^[axis]
-				if clamp(offset + delta, -limit, 0) != offset {return candidate}
-			}
+			offset, limit := scroll_geometry(candidate)
+			if offset != nil && limit[axis] > 0 &&
+			   clamp(offset[axis] + delta, -limit[axis], 0) != offset[axis] {return candidate}
 			clip = layout.ui_clips[clip].parent_index
 		}
 	}
 	return {}
-}
-
-@(private)
-scroll_clip_contains :: proc(scene: ^Hit_Scene, clip: u32, position: [2]f32) -> bool {
-	if clip == 0 || clip >= scene.clip_count {return false}
-	// A scroller occupies a rectangle even if its clip only constrains one axis.
-	bounds := scene.clips[clip].bounds
-	if position.x < bounds.x || position.x >= bounds.x + bounds.width ||
-		position.y < bounds.y || position.y >= bounds.y + bounds.height {return false}
-	return clip_chain_contains(scene.clips[:scene.clip_count], clip, position)
-}
-
-@(private)
-wheel_scroll_limit :: proc(data: CLAY.ScrollContainerData, axis: int) -> f32 {
-	if !data.found || data.scrollPosition == nil {return 0}
-	if axis == 0 && data.config.horizontal {
-		return max(data.contentDimensions.width - data.scrollContainerDimensions.width, 0)
-	}
-	if axis == 1 && data.config.vertical {
-		return max(data.contentDimensions.height - data.scrollContainerDimensions.height, 0)
-	}
-	return 0
 }
 
 @(private)
@@ -721,8 +688,11 @@ DEFAULT_HIT_TARGET_CAPACITY :: 128
 // Raise this context's per-frame input target limit. Does not shrink.
 // Call between frames; false leaves the existing limit intact.
 set_hit_targets :: proc(capacity: int, ui: ^Context = nil) -> bool {
-	state := get_state(ui)
-	assert(!state.in_frame, "Sati: set hit targets between frames")
+	state := state_find(ui)
+	if state == nil || state.in_frame {
+		log_error("Sati: cannot set hit targets", "the context is unavailable or a frame is open", "call between frames on a live context")
+		return false
+	}
 	if capacity < 0 || u64(capacity) > u64(max(u32)) ||
 		capacity > max(int) / (2 * size_of(Hit_Entry)) {return false}
 	focus, scene := &state.interaction.focus, &state.layout.hit_scene
@@ -756,6 +726,26 @@ selection_chord :: proc(key: SDL.Scancode, mods: SDL.Keymod) -> bool {
 }
 
 @(private)
+Hit_Entry :: struct {
+	id: Element_ID,
+	clip_index: u32,
+	activation: Activation_Policy,
+	pointer_only: bool,
+	disabled: bool,
+	selection_keys, touch_drag, gamepad_arrows: bool,
+	cursor: Cursor_Style,
+	scope: Element_ID,
+}
+
+@(private)
+Hit_Scene :: struct {
+	entries: []Hit_Entry,
+	entry_count: u32,
+	clips: [CLIP_CAPACITY]Clip_Geometry,
+	clip_count: u32,
+}
+
+@(private)
 Focus :: struct {
 	id:      Element_ID,
 	hovered: Element_ID,
@@ -767,6 +757,7 @@ Focus :: struct {
 
 	candidates:      []Hit_Entry,
 	candidate_count: u32,
+	overflowed: bool,
 }
 
 focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLAY.ElementId {
@@ -837,7 +828,8 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 		if cursor != .Default {ui.focus.candidates[i].cursor = cursor}
 		return
 	}
-	if int(ui.focus.candidate_count) == len(ui.focus.candidates) {
+	if int(ui.focus.candidate_count) >= len(ui.focus.candidates) {
+		ui.focus.overflowed = true
 		focus_full_warn(ui)
 		return
 	}
@@ -860,8 +852,30 @@ focus_index_of :: proc(ui: ^Interaction, id: Element_ID) -> int {
 }
 
 @(private)
+hit_target_present :: proc(entries: []Hit_Entry, target: Element_ID) -> bool {
+	for entry in entries {
+		if entry.id == target {return true}
+	}
+	return false
+}
+
+@(private)
+input_targets_reconcile :: proc(interaction: ^Interaction, entries: []Hit_Entry) {
+	focus := &interaction.focus
+	if focus.id.id != 0 && !hit_target_present(entries, focus.id) {
+		focus.id = {}
+		focus.visible = false
+		focus.release_owners = {}
+	}
+	gesture := &interaction.pointer_gesture
+	if gesture.owner.id != 0 && !hit_target_present(entries, gesture.owner) {
+		gesture.owner = {}
+		gesture.cancelled = true
+	}
+}
+
+@(private)
 focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
-	assert(int(ui.focus.candidate_count) <= len(ui.focus.candidates))
 	if ui.focus.candidate_count == 0 {
 		return
 	}

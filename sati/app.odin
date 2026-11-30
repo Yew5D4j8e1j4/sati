@@ -538,7 +538,12 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	touch_route_scroll(state)
 	previous_focus := state.interaction.focus.id
 	input_route(&state.interaction)
-	if state.interaction.focus.id != previous_focus {focus_reveal(state)}
+	focus := &state.interaction.focus
+	if focus.id != previous_focus && focus.visible {
+		if index := focus_index_of(&state.interaction, focus.id); index >= 0 {
+			focus_bounds_reveal(&state.layout, focus.id, focus.candidates[index].clip_index)
+		}
+	}
 	state.interaction.scope_current = {}
 	state.interaction.scope_active = {}
 	if state.interaction.input.quit_requested {
@@ -569,7 +574,8 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	state.interaction.focus.hovered = {
 		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
 	}
-	state.interaction.focus.candidate_count = 0
+	focus.candidate_count = 0
+	focus.overflowed = false
 	free_all(mem.arena_allocator(&state.scratch))
 	state.text_paints = nil
 	state.text_paint_count = 0
@@ -613,8 +619,11 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 	defer CLAY.SetCurrentContext(previous)
 	commands := CLAY.EndLayout(state.dt_ms / 1000)
 	state.in_frame = false
-	if state.layout.layout_failed {return false}
-	ui_hits_resolve(state)
+	focus := &state.interaction.focus
+	if state.layout.layout_failed || focus.overflowed {return false}
+	if !ui_hits_resolve(&state.layout, focus.candidates[:focus.candidate_count]) {return false}
+	scene := &state.layout.hit_scene
+	input_targets_reconcile(&state.interaction, scene.entries[:scene.entry_count])
 	if !state.headless {
 		cursor_update(state)
 		window_width_units, window_height_units: c.int
@@ -633,7 +642,6 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 			return false
 		}
 		viewport := Clip_Rect{0, 0, f32(window_width_units), f32(window_height_units)}
-		scene := &state.layout.hit_scene
 		if !ui_paint_build(state, &commands, frame, viewport, scene.clips[:scene.clip_count]) {
 			return false
 		}

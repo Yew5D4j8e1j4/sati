@@ -143,7 +143,6 @@ percent :: proc(fraction: f32) -> Sizing_Axis {
 	return CLAY.SizingPercent(fraction)
 }
 
-// Final, logical-coordinate geometry shared by painting and hit testing.
 CLIP_CAPACITY :: 128
 CLIP_DEPTH_MAX :: 16
 
@@ -174,6 +173,16 @@ clip_chain_contains :: proc(clips: []Clip_Geometry, index: u32, position: [2]f32
 		current = clips[current].parent_index
 	}
 	return current == 0
+}
+
+@(private)
+scroll_viewport_contains :: proc(clips: []Clip_Geometry, clip: u32, position: [2]f32) -> bool {
+	if clip == 0 || clip >= u32(len(clips)) {return false}
+	// A scroller occupies a rectangle even if its clip only constrains one axis.
+	bounds := clips[clip].bounds
+	if position.x < bounds.x || position.x >= bounds.x + bounds.width ||
+		position.y < bounds.y || position.y >= bounds.y + bounds.height {return false}
+	return clip_chain_contains(clips, clip, position)
 }
 
 clip_contains_point :: proc(clip: Clip_Geometry, position: [2]f32) -> bool {
@@ -216,24 +225,6 @@ Layout :: struct {
 	hit_scene: Hit_Scene,
 }
 
-Hit_Entry :: struct {
-	id: Element_ID,
-	clip_index: u32,
-	activation: Activation_Policy,
-	pointer_only: bool,
-	disabled: bool,
-	selection_keys, touch_drag, gamepad_arrows: bool,
-	cursor: Cursor_Style,
-	scope: Element_ID,
-}
-
-Hit_Scene :: struct {
-	entries: []Hit_Entry,
-	entry_count: u32,
-	clips: [CLIP_CAPACITY]Clip_Geometry,
-	clip_count: u32,
-}
-
 ui_clip_index :: proc(layout: ^Layout, id: u32) -> u32 {
 	if id == 0 {return 0}
 	for index: u32 = 1; index < layout.ui_clip_count; index += 1 {
@@ -242,10 +233,10 @@ ui_clip_index :: proc(layout: ^Layout, id: u32) -> u32 {
 	return 0
 }
 
-ui_clips_resolve :: proc(ui: ^State, clips: ^[CLIP_CAPACITY]Clip_Geometry) {
+ui_clips_resolve :: proc(layout: ^Layout, clips: ^[CLIP_CAPACITY]Clip_Geometry) {
 	clips[0] = {}
-	for clip_index: u32 = 1; clip_index < ui.layout.ui_clip_count; clip_index += 1 {
-		clip := &ui.layout.ui_clips[clip_index]
+	for clip_index: u32 = 1; clip_index < layout.ui_clip_count; clip_index += 1 {
+		clip := &layout.ui_clips[clip_index]
 		data := CLAY.GetElementData({id = clip.id})
 		clips[clip_index] = {
 			bounds = data.found ? data.boundingBox : Bounds{},
@@ -256,34 +247,44 @@ ui_clips_resolve :: proc(ui: ^State, clips: ^[CLIP_CAPACITY]Clip_Geometry) {
 }
 
 // This is the only stage that translates Clay IDs and geometry into hit-test data.
-ui_hits_resolve :: proc(ui: ^State) {
-	scene := &ui.layout.hit_scene
-	focus := &ui.interaction.focus
+ui_hits_resolve :: proc(layout: ^Layout, candidates: []Hit_Entry) -> bool {
+	scene := &layout.hit_scene
+	if len(candidates) > len(scene.entries) {
+		log_error("Sati: cannot publish input targets", "completed target storage is too small", "")
+		return false
+	}
 	scene.entry_count = 0
-	scene.clip_count = ui.layout.ui_clip_count
-	ui_clips_resolve(ui, &scene.clips)
-	for candidate_index: u32 = 0; candidate_index < focus.candidate_count; candidate_index += 1 {
-		candidate := focus.candidates[candidate_index]
+	scene.clip_count = layout.ui_clip_count
+	ui_clips_resolve(layout, &scene.clips)
+	for candidate in candidates {
 		data := CLAY.GetElementData({id = candidate.id.id})
-		if !data.found { continue }
+		if !data.found {continue}
 		scene.entries[scene.entry_count] = candidate
 		scene.entry_count += 1
 	}
-	if focus.id.id != 0 && focus_index_of(&ui.interaction, focus.id) < 0 {
-		focus.id = {}
-		focus.visible = false
-		focus.release_owners = {}
-	}
-	if ui.interaction.pointer_gesture.owner.id != 0 &&
-	   focus_index_of(&ui.interaction, ui.interaction.pointer_gesture.owner) < 0 {
-		ui.interaction.pointer_gesture.owner = {}
-		ui.interaction.pointer_gesture.cancelled = true
-	}
+	return true
+}
+
+@(private)
+element_clip_index :: proc(layout: ^Layout, id: u32) -> u32 {
+	index := ui_clip_index(layout, id)
+	if index != 0 {return index}
+	return ui_clip_index(layout, CLAY.GetElementClipId(id))
+}
+
+@(private)
+scroll_geometry :: proc(element: CLAY.ElementId) -> (position: ^CLAY.Vector2, limit: [2]f32) {
+	data := CLAY.GetScrollContainerData(element)
+	if !data.found || data.scrollPosition == nil {return}
+	position = data.scrollPosition
+	if data.config.horizontal {limit.x = max(data.contentDimensions.width - data.scrollContainerDimensions.width, 0)}
+	if data.config.vertical {limit.y = max(data.contentDimensions.height - data.scrollContainerDimensions.height, 0)}
+	return
 }
 
 scroll_offset :: proc(id: ID = {}, ui: ^Context = nil) -> CLAY.Vector2 {
-	state := get_state(ui)
-	assert(state.in_frame)
+	state := frame_submit_state(ui)
+	if state == nil {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
 	previous := CLAY.GetCurrentContext()
@@ -362,17 +363,13 @@ viewport_get :: proc(ui: ^Context = nil) -> [2]f32 {
 }
 
 @(private)
-focus_reveal :: proc(state: ^State) {
-	focus := &state.interaction.focus
-	if !focus.visible {return}
-	index := focus_index_of(&state.interaction, focus.id)
-	if index < 0 {return}
-	data := CLAY.GetElementData({id = focus.id.id})
+focus_bounds_reveal :: proc(layout: ^Layout, target: Element_ID, clip_index: u32) {
+	data := CLAY.GetElementData({id = target.id})
 	if !data.found {return}
 	bounds := data.boundingBox
-	clip := focus.candidates[index].clip_index
+	clip := clip_index
 	for clip != 0 {
-		entry := state.layout.ui_clips[clip]
+		entry := layout.ui_clips[clip]
 		scroll := CLAY.GetScrollContainerData({id = entry.id})
 		parent := CLAY.GetElementData({id = entry.id})
 		if scroll.found && scroll.scrollPosition != nil && parent.found {
