@@ -765,7 +765,6 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		state.interaction.input.quit_requested = false
 		input_reset_batch(&state.interaction.input)
 		input_text_session(state, false)
-		state.interaction.input.wheel_axes = {}
 		return false
 	}
 	// Don't make the first visible frame wait for an image upload.
@@ -850,7 +849,6 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 		focus^ = {candidates = focus.candidates, activated = focus.activated, candidate_indices = focus.candidate_indices}
 		gesture^ = {pressed = gesture.pressed, clicked = gesture.clicked}
 		state.interaction.scope_active = {}
-		state.interaction.input.wheel_axes = {}
 		clear(&state.layout.hit_clips)
 	}
 	// Consumers may inspect this frame's events until layout/composition finishes.

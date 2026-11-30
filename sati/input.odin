@@ -48,8 +48,6 @@ Input_Event :: struct {
 	editing, composing, cancel_composition: bool,
 
 	wheel_delta: [2]f32,
-	wheel_ns: u64,
-	wheel_mouse: SDL.MouseID,
 }
 
 @(private)
@@ -151,10 +149,11 @@ touch_route_scroll :: proc(state: ^State) {
 			over := CLAY.GetPointerOverIds()
 			for i := int(over.length) - 1; i >= 0; i -= 1 {
 				id := over.internalArray[i]
-				_, limit := scroll_geometry(id)
-				if limit.x == 0 && limit.y == 0 {continue}
 				clip := ui_clip_index(&state.layout, id.id)
-				if !scroll_viewport_contains(state.layout.hit_clips[:], clip, event.position) {continue}
+				if !scroll_viewport_contains(state.layout.hit_clips[:], clip, event.position) ||
+				   !state.layout.ui_clips[clip].scrollable {continue}
+				_, limit := scroll_geometry(id)
+				if limit == {} {continue}
 				input.touch_scroll = id
 				break
 			}
@@ -177,31 +176,19 @@ touch_route_scroll :: proc(state: ^State) {
 	}
 }
 
-// SDL sends deltas, including trackpad momentum, without gesture boundaries.
 @(private)
-WHEEL_IDLE_NS :: 180_000_000
-@(private)
-WHEEL_UNITS_PER_TICK :: 10 // Same scale as Clay's wheel handler.
-
-@(private)
-Wheel_Axis :: struct {
-	owner: CLAY.ElementId,
-	mouse: SDL.MouseID,
-	last_ns: u64,
-}
+WHEEL_UNITS_PER_TICK :: 10
 
 @(private)
 wheel_route_scroll :: proc(state: ^State) {
 	input := &state.interaction.input
+	pointer := input.pointer
+	defer CLAY.SetPointerState(pointer.position, pointer.down)
 	for event in input.events {
-		#partial switch event.kind {
-		case .Wheel:
-			for ticks, axis in event.wheel_delta {
-				if ticks != 0 {wheel_scroll_axis(state, event, axis, wheel_delta_units(ticks, axis))}
-			}
-		case .Window_Focus:
-			if !event.focused {input.wheel_axes = {}}
-		case:
+		if event.kind != .Wheel {continue}
+		CLAY.SetPointerState(event.position, pointer.down)
+		for ticks, axis in event.wheel_delta {
+			if ticks != 0 {wheel_scroll_axis(state, event.position, axis, wheel_delta_units(ticks, axis))}
 		}
 	}
 }
@@ -217,50 +204,29 @@ wheel_delta_units :: proc(ticks: f32, axis: int) -> f32 {
 }
 
 @(private)
-wheel_scroll_axis :: proc(state: ^State, event: Input_Event, axis: int, delta: f32) {
-	latch := &state.interaction.input.wheel_axes[axis]
-	ongoing := latch.owner.id != 0 && latch.mouse == event.wheel_mouse &&
-		event.wheel_ns >= latch.last_ns && event.wheel_ns - latch.last_ns < WHEEL_IDLE_NS
-	if !ongoing {
-		latch.owner = wheel_target(state, event.position, axis, delta)
-		latch.mouse = event.wheel_mouse
-	}
-	latch.last_ns = event.wheel_ns
-	// If an owner disappears or shrinks while scrolling, don't redirect the
-	// rest of that gesture to whatever is now underneath the pointer.
-	if ui_clip_index(&state.layout, latch.owner.id) == 0 {return}
-	offset, limit := scroll_geometry(latch.owner)
-	if offset != nil && limit[axis] > 0 {
-		offset[axis] = clamp(offset[axis] + delta, -limit[axis], 0)
-	}
+wheel_scroll_axis :: proc(state: ^State, position: [2]f32, axis: int, delta: f32) {
+	offset, limit := wheel_target(state, position, axis, delta)
+	if offset != nil {offset[axis] = clamp(offset[axis] + delta, -limit, 0)}
 }
 
 @(private)
-wheel_target :: proc(state: ^State, position: [2]f32, axis: int, delta: f32) -> CLAY.ElementId {
-	pointer := state.interaction.input.pointer
-	CLAY.SetPointerState(position, pointer.down)
-	defer CLAY.SetPointerState(pointer.position, pointer.down)
+wheel_target :: proc(state: ^State, position: [2]f32, axis: int, delta: f32) -> (^CLAY.Vector2, f32) {
 	over := CLAY.GetPointerOverIds()
 	layout := &state.layout
 	clips := layout.hit_clips[:]
-	// Keep Clay's ordering and floating capture rules. Walk the clip chain so
-	// a child that can't consume this axis doesn't hide its scrolled ancestor.
 	for i := int(over.length) - 1; i >= 0; i -= 1 {
-		element := over.internalArray[i]
-		clip := element_clip_index(layout, element.id)
-		for clip != 0 {
-			if !scroll_viewport_contains(clips, clip, position) {
-				clip = layout.ui_clips[clip].parent_index
-				continue
+		clip := element_clip_index(layout, over.internalArray[i].id)
+		for clip != 0 && u64(clip) < u64(len(clips)) {
+			entry := layout.ui_clips[clip]
+			if entry.scrollable && scroll_viewport_contains(clips, clip, position) {
+				offset, limit := scroll_geometry({id = entry.id})
+				if offset != nil && limit[axis] > 0 &&
+				   clamp(offset[axis] + delta, -limit[axis], 0) != offset[axis] {return offset, limit[axis]}
 			}
-			candidate := CLAY.ElementId{id = layout.ui_clips[clip].id}
-			offset, limit := scroll_geometry(candidate)
-			if offset != nil && limit[axis] > 0 &&
-			   clamp(offset[axis] + delta, -limit[axis], 0) != offset[axis] {return candidate}
-			clip = layout.ui_clips[clip].parent_index
+			clip = entry.parent_index
 		}
 	}
-	return {}
+	return nil, 0
 }
 
 @(private)
@@ -280,7 +246,6 @@ Input :: struct {
 	quit_requested: bool,
 	cancel_pending: bool,
 	pointer:     Pointer_State,
-	wheel_axes: [2]Wheel_Axis,
 	touch_active: bool,
 	touch_device: SDL.TouchID,
 	touch_finger: SDL.FingerID,
@@ -386,9 +351,8 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		direction : f32 = event.wheel.direction == .FLIPPED ? -1 : 1
 		delta := [2]f32{event.wheel.x, event.wheel.y} * direction
 		if delta != {} {
-			timestamp := event.wheel.timestamp != 0 ? event.wheel.timestamp : SDL.GetTicksNS()
 			input_push(&state.interaction, {
-				kind = .Wheel, wheel_delta = delta, wheel_ns = timestamp, wheel_mouse = event.wheel.which,
+				kind = .Wheel, wheel_delta = delta,
 				position = {event.wheel.mouse_x, event.wheel.mouse_y},
 			})
 		}
@@ -437,7 +401,6 @@ input_route :: proc(ui: ^Interaction) -> bool {
 		ui.input.touch_active = false
 		ui.input.touch_scroll = {}
 		ui.input.touch_scrolling = false
-		ui.input.wheel_axes = {}
 		ui.input.text_handoff = true
 		ui.input.cancel_pending = false
 	}

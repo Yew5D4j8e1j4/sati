@@ -163,6 +163,7 @@ Box_Config :: struct {
 	floating:     CLAY.FloatingElementConfig,
 	custom:       CLAY.CustomElementConfig,
 	clip:         CLAY.ClipElementConfig,
+	scrollable:   bool,
 	user_data:    rawptr,
 }
 
@@ -328,7 +329,7 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 	if state.layout.layout_failed {return}
 	if element.clip.horizontal || element.clip.vertical {
 		id := CLAY.GetOpenElementId()
-		if saved := scroll_snapshot_find(&state.layout, id); saved != nil {
+		if saved := scroll_snapshot_find(&state.layout, id); config.scrollable && saved != nil {
 			data := CLAY.GetScrollContainerData({id = id})
 			if data.found && data.scrollPosition != nil {data.scrollPosition^ = -saved.offset}
 		}
@@ -347,6 +348,7 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		clip := UI_Clip{
 			id           = CLAY.GetOpenElementId(),
 			parent_index = layout.ui_clip_current_index,
+			scrollable   = config.scrollable,
 			axes         = {element.clip.horizontal, element.clip.vertical},
 			radius       = element.clip.horizontal && element.clip.vertical ? element.cornerRadius : {},
 		}

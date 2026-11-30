@@ -702,7 +702,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	info.offset.x = clamp(info.offset.x, 0, limit)
 	items_height := height + f32(inset) * 2
 	strip_style := Box_Config{width = grow(), height = items_height + indicator_height, layout_direction = .TopToBottom,
-		clip = {horizontal = true, childOffset = -info.offset}}
+		clip = {horizontal = true, childOffset = -info.offset}, scrollable = !config.disabled}
 	theme := theme_get(ui)
 	if config.kind == .Document {strip_style.color = theme.color_recessed}
 	if config.kind == .Segmented {
@@ -899,6 +899,13 @@ Scrollbar_Config :: struct {
 scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config = {},
 	id: ID = {}, ui: ^Context = nil,
 ) -> bool {
+	return scrollbar_draw(offset, viewport, content, config, id, ui)
+}
+
+@(private)
+scrollbar_draw :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config,
+	id: ID, ui: ^Context, route_input := true,
+) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
 	settings := widgets_get(ui)
@@ -930,33 +937,10 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	}, id, ui)
 	defer box_close(ui)
 	if state.layout.layout_failed {return false}
+	if route_input && !disabled {next = scrollbar_offset(state, root, before, viewport, limit, vertical, ui)}
 	bounds, found := bounds_get(root, ui)
 	_, previous_length := bounds_axis(bounds, vertical)
 	thumb_id := id_child(root, "thumb", ui = ui)
-	if !disabled {
-		if found {
-			thumb_bounds, thumb_found := bounds_get(thumb_id, ui)
-			origin, thumb_length := bounds_axis(thumb_bounds, vertical)
-			travel := previous_length - thumb_length
-			if thumb_found && travel > 0 {
-				press, _ := control_pointer_positions(state, root)
-				if position, pressed := press.?; pressed {
-					cursor := vertical ? position.y : position.x
-					if cursor < origin {next -= viewport}
-					if cursor > origin + thumb_length {next += viewport}
-				}
-				delta := pointer_drag_delta(root, ui)
-				next += f32(f64(vertical ? delta.y : delta.x) * f64(limit) / f64(travel))
-			}
-		}
-		if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {next -= settings.scrollbar_step}
-		if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {next += settings.scrollbar_step}
-		if key_pressed(.Page_Up, root, ui) {next -= viewport}
-		if key_pressed(.Page_Down, root, ui) {next += viewport}
-		if key_pressed(.Home, root, ui) {next = 0}
-		if key_pressed(.End, root, ui) {next = limit}
-		next = clamp(next, 0, limit)
-	}
 	// Percentages follow the current track size, so resizing the bar does not
 	// leave the thumb at a pixel offset from the previous layout.
 	length := widget_axis_length(vertical ? style.height : style.width, found ? previous_length : settings.slider_length)
@@ -992,6 +976,39 @@ scrollbar :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_Config
 	return next != before
 }
 
+@(private)
+scrollbar_offset :: proc(state: ^State, root: CLAY.ElementId, offset, viewport, limit: f32,
+	vertical: bool, ui: ^Context,
+) -> f32 {
+	next := offset
+	settings := &state.widgets
+	bounds, found := bounds_get(root, ui)
+	_, previous_length := bounds_axis(bounds, vertical)
+	thumb_id := id_child(root, "thumb", ui = ui)
+	if found {
+		thumb_bounds, thumb_found := bounds_get(thumb_id, ui)
+		origin, thumb_length := bounds_axis(thumb_bounds, vertical)
+		travel := previous_length - thumb_length
+		if thumb_found && travel > 0 {
+			press, _ := control_pointer_positions(state, root)
+			if position, pressed := press.?; pressed {
+				cursor := vertical ? position.y : position.x
+				if cursor < origin {next -= viewport}
+				if cursor > origin + thumb_length {next += viewport}
+			}
+			delta := pointer_drag_delta(root, ui)
+			next += f32(f64(vertical ? delta.y : delta.x) * f64(limit) / f64(travel))
+		}
+	}
+	if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {next -= settings.scrollbar_step}
+	if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {next += settings.scrollbar_step}
+	if key_pressed(.Page_Up, root, ui) {next -= viewport}
+	if key_pressed(.Page_Down, root, ui) {next += viewport}
+	if key_pressed(.Home, root, ui) {next = 0}
+	if key_pressed(.End, root, ui) {next = limit}
+	return clamp(next, 0, limit)
+}
+
 Scrollpane_Config :: struct {
 	using box: Box_Config,
 	horizontal: bool,
@@ -1012,7 +1029,7 @@ scrollpane :: proc(config: Scrollpane_Config = {}, id: ID = {}, ui: ^Context = n
 }
 
 @(private)
-scrollpane_open :: proc(config: Scrollpane_Config, id: ID, ui: ^Context) -> ^Context {
+scrollpane_open :: proc(config: Scrollpane_Config, id: ID, ui: ^Context, offset_prepared := false) -> ^Context {
 	settings := widgets_get(ui)
 	style := config.box
 	if style.width == nil {style.width = grow()}
@@ -1022,10 +1039,12 @@ scrollpane_open :: proc(config: Scrollpane_Config, id: ID, ui: ^Context) -> ^Con
 	box_open(style, id, ui)
 	state := get_state(ui)
 	root := resolve_element_id(state, {})
+	viewport_id := CLAY.ElementId{}
+	if root.id != 0 {viewport_id = id_child(root, "viewport", ui = ui)}
+	if viewport_id.id != 0 && !offset_prepared {scrollpane_input(viewport_id, config, ui)}
 	box_open({width = grow(), height = grow(), child_gap = settings.scrollbar_gap}, ui = ui)
-	viewport_id := id_child(root, "viewport", ui = ui)
 	box_open({
-		width = grow(), height = grow(), child_gap = config.child_gap,
+		width = grow(), height = grow(), child_gap = config.child_gap, scrollable = true,
 		layout_direction = config.layout_direction.? or_else CLAY.LayoutDirection.TopToBottom,
 		clip = {
 			horizontal = config.horizontal,
@@ -1072,19 +1091,39 @@ scrollpane_end :: proc(config: Scrollpane_Config, _: ID, ui: ^Context) {
 	offset := info.offset
 	if vertical_bar {
 		height := max(available.y - (horizontal_bar ? reserve : 0), 0)
-		scrollbar(&offset.y, height, info.content.y, {
+		scrollbar_draw(&offset.y, height, info.content.y, {
 			width = settings.scrollbar_width, height = grow(), axis = .Vertical, pointer_only = pointer_only,
-		}, vertical_id, ui)
+		}, vertical_id, ui, route_input = false)
 	}
 	box_close(ui) // body
 	if horizontal_bar {
 		width := max(available.x - (vertical_bar ? reserve : 0), 0)
-		scrollbar(&offset.x, width, info.content.x, {
+		scrollbar_draw(&offset.x, width, info.content.x, {
 			width = grow(), height = settings.scrollbar_width, pointer_only = pointer_only,
-		}, horizontal_id, ui)
+		}, horizontal_id, ui, route_input = false)
 	}
-	scroll_set(offset, viewport_id, ui)
 	box_close(ui) // outer
+}
+
+@(private)
+scrollpane_input :: proc(viewport: CLAY.ElementId, config: Scrollpane_Config, ui: ^Context) -> Scroll_Info {
+	info := scroll_get(viewport, ui)
+	if !info.found {return info}
+	state := get_state(ui)
+	bars := config.bars.? or_else true
+	if state.widgets.scrollbar_width <= 0 {return info}
+	for axis in 0 ..< 2 {
+		vertical := axis == 1
+		if vertical {
+			if !(config.vertical.? or_else true) || !(config.vertical_bar.? or_else bars) {continue}
+		} else if !config.horizontal || !(config.horizontal_bar.? or_else bars) {continue}
+		limit := max(info.content[axis] - info.viewport[axis], 0)
+		if limit <= 0 || info.viewport[axis] <= 0 {continue}
+		bar := id_child(viewport, vertical ? "vertical-bar" : "horizontal-bar", ui = ui)
+		info.offset[axis] = scrollbar_offset(state, bar, info.offset[axis], info.viewport[axis], limit, vertical, ui)
+	}
+	scroll_set(info.offset, viewport, ui)
+	return info
 }
 
 @(private)
@@ -1250,6 +1289,7 @@ Widget_Rows :: struct {
 	depth: int,
 	first, last, next, count: int,
 	height: f32,
+	width: Sizing_Axis,
 }
 
 @(private)
@@ -1265,7 +1305,7 @@ widget_rows_page :: proc(view_height, height: f32, count: int) -> int {
 }
 
 @(private)
-widget_rows_range :: proc(info: Scroll_Info, viewport: ID, view_height, height: f32,
+widget_rows_range :: proc(info: Scroll_Info, viewport: CLAY.ElementId, view_height, height: f32,
 	count, reveal: int, ui: ^Context,
 ) -> (first, last: int) {
 	offset := info.offset.y
@@ -1274,7 +1314,7 @@ widget_rows_range :: proc(info: Scroll_Info, viewport: ID, view_height, height: 
 		offset = clamp(offset, top + min(height, view_height) - view_height, top)
 	}
 	offset = clamp(offset, 0, max(f32(count) * height - view_height, 0))
-	if info.found && offset != info.offset.y {scroll_set({info.offset.x, offset}, viewport, ui)}
+	if info.found && offset != info.offset.y {scroll_position_write(&get_state(ui).layout, viewport, {info.offset.x, offset})}
 	first = int(clamp(math.floor(f64(offset) / f64(height)) - 1, 0, f64(count)))
 	last = int(clamp(math.ceil((f64(offset) + f64(view_height)) / f64(height)) + 1, f64(first), f64(count)))
 	return
@@ -1296,15 +1336,16 @@ widget_row_select :: proc(selected, position: ^int, multi: ^Multi_Selection, ord
 
 @(private)
 widget_rows_open :: proc(
-	ui: ^Context, scroll_id: ID, first, last, count: int, height: f32, horizontal := false,
+	ui: ^Context, scroll_id: ID, first, last, count: int, height: f32, table_width: Maybe(f32) = nil,
 ) -> Widget_Rows {
 	config := Scrollpane_Config{
 		width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0,
-		horizontal = horizontal, scrollbar_tab_stop = false,
+		horizontal = table_width != nil, scrollbar_tab_stop = false,
 	}
-	scrollpane_open(config, scroll_id, ui)
+	scrollpane_open(config, scroll_id, ui, offset_prepared = true)
 	depth := layout_box_depth(&get_state(ui).layout)
-	return {ui = ui, config = config, depth = depth, first = first, last = last, count = count, height = height}
+	return {ui = ui, config = config, depth = depth, first = first, last = last, count = count, height = height,
+		width = table_width != nil ? Sizing_Axis(table_width.?) : grow()}
 }
 
 @(private)
@@ -1323,7 +1364,7 @@ widget_rows_advance :: proc(rows: ^Widget_Rows, position: int) -> bool {
 @(private)
 widget_rows_gap :: proc(rows: ^Widget_Rows, end: int) {
 	if end > rows.next {
-		box({width = grow(), height = f32(end - rows.next) * rows.height}, ui = rows.ui)
+		box({width = rows.width, height = f32(end - rows.next) * rows.height}, ui = rows.ui)
 	}
 }
 
@@ -1518,7 +1559,7 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
-	info := scroll_get(viewport_id, ui)
+	info := scrollpane_input(viewport_id, {}, ui)
 	view_height := widget_rows_height(info, style, settings.viewport_height)
 	page := widget_rows_page(view_height, row_height, count)
 	navigated := false
@@ -2136,7 +2177,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	popup.highlighted = highlighted
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport := id_child(scroll_id, "viewport", ui = ui)
-	info := scroll_get(viewport, ui)
+	info := scrollpane_input(viewport, {}, ui)
 	view_height := widget_rows_height(info, {height = panel.height, padding = padding}, height)
 	first, last := widget_rows_range(info, viewport, view_height, row_height, count, popup.reveal_pending ? highlighted : -1, ui)
 	if info.found {popup.reveal_pending = false}
@@ -2719,7 +2760,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
-	info := scroll_get(viewport_id, ui)
+	info := scrollpane_input(viewport_id, {}, ui)
 	view_height := widget_rows_height(info, style, settings.viewport_height)
 	position := tree_model_position(model, repaired)
 	if position >= 0 && source_disabled[visible[position]] {
@@ -3019,7 +3060,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	root := resolve_element_id(state, {})
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
-	info := scroll_get(viewport_id, ui)
+	info := scrollpane_input(viewport_id, {horizontal = true}, ui)
 	bounds, _ := bounds_get(root, ui)
 	view_height := widget_rows_height(info, style, settings.viewport_height, header_height + f32(style.child_gap.? or_else 0))
 	auto_width := widget_axis_length(style.width, bounds.width > 0 ? bounds.width : settings.content_width)
@@ -3033,6 +3074,10 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		if width, ok := column.width.?; ok {auto_width -= width} else {flex += 1}
 	}
 	auto_width = max(auto_width, 0) / f32(max(flex, 1))
+	content_width := f32(flex) * auto_width
+	for column in config.columns {content_width += column.width.? or_else 0}
+	info.offset.x = min(info.offset.x, max(content_width - info.viewport.x, 0))
+	scroll_position_write(&state.layout, viewport_id, info.offset)
 	headers_disabled := config.disabled || row_count == 0 || header_height == 0
 	next_column, next_descending := sort_baseline, descending_before
 	for column, index in config.columns {
@@ -3132,7 +3177,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		}
 	}
 	scope^ = {
-		body = widget_rows_open(state.owner, scroll_id, result.first, result.last, row_count, row_height, horizontal = true),
+		body = widget_rows_open(state.owner, scroll_id, result.first, result.last, row_count, row_height, table_width = content_width),
 		root = root, columns = config.columns, multi = config.multi, color_selected = config.color_selected,
 		order = order, source_disabled = source_disabled,
 		selected = selected^, disabled = disabled, auto_width = auto_width, header_focused = header_focused,
@@ -3162,7 +3207,7 @@ table_row :: proc(scope: ^Table_Scope, row: int, foreground: ^RGBA = nil) -> ^Co
 	index := table_row_index(scope, row)
 	scope.row_id = id_child(scope.root, "row", u32(index), ui)
 	selected := scope.multi != nil ? scope.multi.items[index] : index == scope.selected
-	color := widget_selection_row(ui, scope.root, scope.row_id, {width = grow(), height = scope.body.height},
+	color := widget_selection_row(ui, scope.root, scope.row_id, {width = scope.body.width, height = scope.body.height},
 		selected, index == scope.selected, scope.disabled || item_disabled(scope.source_disabled, index),
 		scope.color_selected, header_focused = scope.header_focused)
 	if foreground != nil {foreground^ = color}

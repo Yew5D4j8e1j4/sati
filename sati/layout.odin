@@ -198,6 +198,7 @@ UI_Clip :: struct {
 	parent_index: u32,
 	axes:         Clip_Axes,
 	radius:       CLAY.CornerRadius,
+	scrollable:   bool,
 }
 
 @(private)
@@ -328,7 +329,9 @@ scroll_snapshot_save :: proc(layout: ^Layout) -> bool {
 	}
 	clear(&layout.scroll_snapshot)
 	for clip_index in 1 ..< len(layout.ui_clips) {
-		id := layout.ui_clips[clip_index].id
+		entry := layout.ui_clips[clip_index]
+		if !entry.scrollable {continue}
+		id := entry.id
 		info := scroll_info_read({id = id})
 		if !info.found {continue}
 		if _, error := append(&layout.scroll_snapshot, Scroll_Snapshot{id = id, info = info}); error != nil {
@@ -447,7 +450,7 @@ focus_bounds_reveal :: proc(layout: ^Layout, target: Element_ID, clip_index: u32
 		entry := layout.ui_clips[clip]
 		scroll := CLAY.GetScrollContainerData({id = entry.id})
 		parent := CLAY.GetElementData({id = entry.id})
-		if scroll.found && scroll.scrollPosition != nil && parent.found {
+		if entry.scrollable && scroll.found && scroll.scrollPosition != nil && parent.found {
 			move: [2]f32
 			if entry.axes.horizontal {
 				if bounds.x < parent.boundingBox.x {move.x = parent.boundingBox.x - bounds.x}
