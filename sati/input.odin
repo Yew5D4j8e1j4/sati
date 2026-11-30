@@ -151,18 +151,8 @@ touch_route_scroll :: proc(state: ^State) {
 				axes := data.config
 				if !(axes.horizontal && data.contentDimensions.width > data.scrollContainerDimensions.width) &&
 				   !(axes.vertical && data.contentDimensions.height > data.scrollContainerDimensions.height) {continue}
-				// Check the clip chain, not just the pointer-over list.
-				clipped := false
-				for clip in state.layout.ui_clips[1:scene.clip_count] {
-					if clip.id != id.id {continue}
-					parent := clip.parent_index
-					for parent != 0 && clip_contains_point(scene.clips[parent], event.position) {
-						parent = scene.clips[parent].parent_index
-					}
-					clipped = parent != 0
-					break
-				}
-				if clipped {continue}
+				clip := ui_clip_index(&state.layout, id.id)
+				if !scroll_clip_contains(scene, clip, event.position) {continue}
 				input.touch_scroll = id
 				break
 			}
@@ -262,7 +252,7 @@ wheel_target :: proc(state: ^State, position: [2]f32, axis: int, delta: f32) -> 
 		clip := ui_clip_index(layout, element.id)
 		if clip == 0 {clip = ui_clip_index(layout, CLAY.GetElementClipId(element.id))}
 		for clip != 0 {
-			if !wheel_clip_contains(&layout.hit_scene, clip, position) {
+			if !scroll_clip_contains(&layout.hit_scene, clip, position) {
 				clip = layout.ui_clips[clip].parent_index
 				continue
 			}
@@ -280,17 +270,13 @@ wheel_target :: proc(state: ^State, position: [2]f32, axis: int, delta: f32) -> 
 }
 
 @(private)
-wheel_clip_contains :: proc(scene: ^Hit_Scene, clip: u32, position: [2]f32) -> bool {
-	if clip >= scene.clip_count {return false}
+scroll_clip_contains :: proc(scene: ^Hit_Scene, clip: u32, position: [2]f32) -> bool {
+	if clip == 0 || clip >= scene.clip_count {return false}
 	// A scroller occupies a rectangle even if its clip only constrains one axis.
 	bounds := scene.clips[clip].bounds
 	if position.x < bounds.x || position.x >= bounds.x + bounds.width ||
 		position.y < bounds.y || position.y >= bounds.y + bounds.height {return false}
-	index := clip
-	for index != 0 && clip_contains_point(scene.clips[index], position) {
-		index = scene.clips[index].parent_index
-	}
-	return index == 0
+	return clip_chain_contains(scene.clips[:scene.clip_count], clip, position)
 }
 
 @(private)
@@ -795,11 +781,7 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 		for entry_index: u32 = 0; entry_index < scene.entry_count; entry_index += 1 {
 			entry := &scene.entries[entry_index]
 			if entry.id.id != id.id { continue }
-			clip_index := entry.clip_index
-			for clip_index != 0 && clip_contains_point(scene.clips[clip_index], position) {
-				clip_index = scene.clips[clip_index].parent_index
-			}
-			if clip_index == 0 {
+			if clip_chain_contains(scene.clips[:scene.clip_count], entry.clip_index, position) {
 				// A disabled control blocks hits behind it without receiving them.
 				return entry.disabled ? CLAY.ElementId{} : id
 			}

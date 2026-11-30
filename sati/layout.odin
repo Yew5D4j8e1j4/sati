@@ -153,11 +153,27 @@ Clip_Axes :: struct {
 	horizontal, vertical: bool,
 }
 
+// Painting and hit testing share resolved clip geometry so
+// visually clipped descendants cannot receive pointer input.
 Clip_Geometry :: struct {
 	bounds: Bounds,
 	radii: [4]f32,
 	parent_index: u32,
 	axes: Clip_Axes,
+}
+
+corner_radii :: proc(radius: CLAY.CornerRadius) -> [4]f32 {
+	return {radius.topLeft, radius.topRight, radius.bottomRight, radius.bottomLeft}
+}
+
+clip_chain_contains :: proc(clips: []Clip_Geometry, index: u32, position: [2]f32) -> bool {
+	current := index
+	for _ in 0 ..< CLIP_DEPTH_MAX {
+		if current == 0 {return true}
+		if current >= u32(len(clips)) || !clip_contains_point(clips[current], position) {return false}
+		current = clips[current].parent_index
+	}
+	return current == 0
 }
 
 clip_contains_point :: proc(clip: Clip_Geometry, position: [2]f32) -> bool {
@@ -233,7 +249,7 @@ ui_clips_resolve :: proc(ui: ^State, clips: ^[CLIP_CAPACITY]Clip_Geometry) {
 		data := CLAY.GetElementData({id = clip.id})
 		clips[clip_index] = {
 			bounds = data.found ? data.boundingBox : Bounds{},
-			radii = paint_radii(clip.radius), parent_index = clip.parent_index,
+			radii = corner_radii(clip.radius), parent_index = clip.parent_index,
 			axes = clip.axes,
 		}
 	}

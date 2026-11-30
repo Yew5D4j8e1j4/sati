@@ -275,14 +275,10 @@ cover_image_uv :: proc(image_reference: ^Image_Reference, width, height: f32,
     return {left / width, top / height, (left + crop_width) / width, (top + crop_height) / height}
 }
 
-paint_radii :: proc(radius: CLAY.CornerRadius) -> [4]f32 {
-    return {radius.topLeft, radius.topRight, radius.bottomRight, radius.bottomLeft}
-}
-
 ui_paint_command :: proc(box: CLAY.BoundingBox, radius: CLAY.CornerRadius,
     data: Paint_Data) -> Paint_Command {
     return {
-        bounds = box, radii = paint_radii(radius),
+        bounds = box, radii = corner_radii(radius),
         data = data,
     }
 }
