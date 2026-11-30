@@ -500,43 +500,22 @@ gpu_append_image :: proc(
     data: Paint_Image,
     clip: Clip_Rect,
     scale: f32,
-    instance_count: ^int,
-) {
+) -> bool {
     entry := gpu_image_slot(renderer, data.handle)
-    if entry == nil {
-        gpu_report_unknown_image(renderer)
-        return
+    if entry == nil || entry.texture == nil {
+        log_error("SDL_GPU: a ready image has no uploaded texture", "frame rejected", "")
+        return false
     }
-    if entry.texture == nil {
-        return
-    }
-    if instance_count^ == QUAD_INSTANCE_CAPACITY {
-        renderer.gpu.instance_overflow = true
-        gpu_report_overflow(renderer)
-        return
-    }
-    slot := gpu_sampler_slot(renderer, entry.texture, renderer.gpu.image_sampler, u32(instance_count^))
-    _ = gpu_append_instance(renderer, {
+    slot, bound := gpu_sampler_slot(renderer, entry.texture, renderer.gpu.image_sampler)
+    if !bound {return false}
+    return gpu_append_instance(renderer, {
         bounds = device_pixel_rect(command.bounds, scale),
         radii = quad_radii(command.radii, scale),
         uv_rect = gpu_image_uv(entry, data.uv), clip = clip,
         rounded_clip_index = command.rounded_clip_index,
         overlay_index = command.overlay_index,
-        kind = KIND_IMAGE, texture_slot = u32(slot), overlay = command.overlay,
-    }, instance_count)
-}
-
-@(private)
-gpu_report_unknown_image :: proc(renderer: ^Renderer) {
-	if .Unknown_Image in renderer.warnings {
-		return
-	}
-	renderer.warnings += {.Unknown_Image}
-	log_warning(
-		"SDL_GPU: an image command has no uploaded resource in this renderer",
-		"the image is not drawn",
-		"load images with load_image",
-	)
+        kind = KIND_IMAGE, texture_slot = slot, overlay = command.overlay,
+    })
 }
 
 @(private)
@@ -721,7 +700,10 @@ gpu_store_images :: proc(images: ^Images, renderer: ^Renderer, results: []Image_
 		resource.status = .Failed
 		surface := result.surface
 		if surface == nil {continue}
-		if surface.w <= 0 || surface.h <= 0 {continue}
+		if surface.w <= 0 || surface.h <= 0 {
+			log_error("Image: decoded surface has invalid dimensions", "the image was not uploaded", string(resource.path))
+			continue
+		}
 		if !image_grow(&renderer.image_pool, image_handle_index(result.handle) + 1, renderer.allocator) {
 			log_error("Image: could not grow the GPU lookup", "out of memory", string(resource.path))
 			continue
@@ -798,7 +780,9 @@ gpu_submit_images :: proc(renderer: ^Renderer, uploads: []Image_Upload, size: u3
 	pass := SDL.BeginGPUCopyPass(command)
 	if pass == nil {
 		log_error("Image: could not begin the upload copy pass", sdl_error(), "the batch is not drawn")
-		_ = SDL.CancelGPUCommandBuffer(command)
+		if !SDL.CancelGPUCommandBuffer(command) {
+			gpu_mark_device_lost(renderer, "Image: could not cancel upload commands", "the device is rebuilt before the next frame")
+		}
 		return false
 	}
 	for upload in uploads {

@@ -40,16 +40,13 @@ layout(location = 13) flat in uint in_rounded_clip;
 layout(location = 14) in vec2 in_screen_position;
 layout(location = 15) flat in uint in_overlay_index;
 
-// Must match CLIP_CAPACITY, CLIP_DEPTH_MAX and GPU_Clip in Odin.
-const uint CLIP_CAPACITY = 128u;
-const uint CLIP_DEPTH_MAX = 16u;
 struct ClipNode {
     vec4 bounds;
     vec4 radii;
     uvec4 link;
 };
-layout(std140, set = 3, binding = 0) uniform ClipTable {
-    ClipNode nodes[CLIP_CAPACITY];
+layout(std430, set = 2, binding = 18) readonly buffer ClipTable {
+    ClipNode nodes[];
 } clips;
 
 layout(location = 0) out vec4 out_color;
@@ -75,7 +72,6 @@ layout(std430, set = 2, binding = 16) readonly buffer GradientTable {
 
 // Overlay tints use the same storage-buffer set. A node names its parent, so a
 // command only stores the innermost index and nesting costs one node per layer.
-const uint OVERLAY_DEPTH_MAX = 16u; // PAINT_OVERLAY_DEPTH_MAX in Odin
 struct OverlayLayer {
     uvec4 meta; // parent, gradient index, unused, unused
     vec4 tint;  // premultiplied linear light for solid tints
@@ -167,8 +163,7 @@ float element_coverage(vec2 centre_to_point, vec2 half_size, vec4 radii) {
 float clip_coverage() {
     uint index = in_rounded_clip;
     float coverage = 1.0;
-    for (uint depth = 0u; depth < CLIP_DEPTH_MAX && index != 0u; ++depth) {
-        if (index >= CLIP_CAPACITY) return 0.0;
+    while (index != 0u && coverage > 0.0) {
         ClipNode node = clips.nodes[index];
         if (node.bounds.z <= 0.0 || node.bounds.w <= 0.0) return 0.0;
         vec2 half_size = node.bounds.zw * 0.5;
@@ -178,7 +173,7 @@ float clip_coverage() {
         coverage = min(coverage, element_coverage(point, half_size, node.radii));
         index = node.link.x;
     }
-    return index == 0u ? coverage : 0.0;
+    return coverage;
 }
 
 // GLSL has no built-in pi.
@@ -394,8 +389,8 @@ vec4 apply_overlays(vec4 painted) {
     vec3 add = vec3(0.0);
     float keep = 1.0;
     uint index = in_overlay_index;
-    for (uint depth = 0u; depth < OVERLAY_DEPTH_MAX && index != 0u && keep > 0.0; ++depth) {
-        OverlayLayer node = overlays.nodes[index];
+    while (index != 0u && keep > 0.0) {
+        OverlayLayer node = overlays.nodes[index - 1u];
         vec4 tint = node.meta.y != 0u ? gradient_paint(node.meta.y) : node.tint;
         add += tint.rgb * keep;
         keep *= 1.0 - tint.a;

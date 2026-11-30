@@ -301,11 +301,15 @@ ui_paint_image :: proc(build: ^Paint_Build, images: ^Images, box: Bounds,
         return true
     }
     entry := image_entry(images, image.image)
-    if entry != nil && entry.status != .Ready {
+    if entry == nil {
+        log_error("Paint: invalid image handle", "frame rejected", "")
+        return false
+    }
+    if entry.status != .Ready {
         return true
     }
     uv := [4]f32{0, 0, 1, 1}
-    if image.fit == .Cover && entry != nil {
+    if image.fit == .Cover {
         uv = cover_image_uv(image, f32(entry.width), f32(entry.height), box)
     }
     return paint_append(build, ui_paint_command(box, radius, Paint_Image{handle = image.image, uv = uv}))

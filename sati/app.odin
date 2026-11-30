@@ -264,6 +264,12 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 
 	state.fonts.fonts.allocator = allocator
 	state.renderer.allocator = allocator
+	state.renderer.instances.allocator = allocator
+	state.renderer.batches.allocator = allocator
+	state.renderer.clips.allocator = allocator
+	state.renderer.gradients.allocator = allocator
+	state.renderer.atlas.pages.allocator = allocator
+	state.renderer.atlas.glyphs = make(map[Glyph_Key]Glyph, allocator)
 	state.images.allocator = allocator
 	target.internal = state
 	state.widgets = WIDGETS_DEFAULT
@@ -820,7 +826,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	return true
 }
 
-frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
+frame_end :: proc(ui: ^Context = nil) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil {return false}
 	if layout_box_depth(&state.layout) != 0 {
@@ -830,7 +836,8 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 		input_text_session(state, false)
 		return false
 	}
-	defer if !accepted {
+	layout_published := false
+	defer if !layout_published {
 		focus := &state.interaction.focus
 		gesture := &state.interaction.pointer_gesture
 		clear(&focus.candidates)
@@ -846,7 +853,7 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 	}
 	// Consumers may inspect this frame's events until layout/composition finishes.
 	defer input_reset_batch(&state.interaction.input)
-	defer if !accepted {input_text_session(state, false)}
+	defer if !layout_published {input_text_session(state, false)}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -862,14 +869,26 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 	if !ui_hits_resolve(&state.layout, focus.candidates[:]) {return false}
 	scene := &state.layout.hit_scene
 	input_targets_reconcile(&state.interaction, scene.entries[:])
+	layout_published = true
+	defer input_text_session(state, true)
 	if !state.headless {
 		cursor_update(state)
-		window_width_units, window_height_units: c.int
-		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) ||
-		   window_width_units <= 0 ||
-		   window_height_units <= 0 {
+		was_lost := state.renderer.gpu.device_lost
+		if !gpu_prepare(&state.renderer) {
+			if .Frame_Skipped not_in state.renderer.warnings {
+				state.renderer.warnings += {.Frame_Skipped}
+				log_warning("Sati: frame skipped", "the renderer was not ready", "layout and input advanced")
+			}
 			return false
 		}
+		state.renderer.warnings -= {.Frame_Skipped}
+		if was_lost {images_sync(&state.images, &state.renderer)}
+		window_width_units, window_height_units: c.int
+		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) {
+			log_error("SDL: could not get the window size", sdl_error(), "")
+			return false
+		}
+		if window_width_units <= 0 || window_height_units <= 0 {return false}
 		frame := &state.paint
 		defer clear(&frame.commands)
 		defer frame.clips = nil
@@ -877,37 +896,20 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 		if !ui_paint_build(state, &commands, frame, viewport, scene.clips[:]) {
 			return false
 		}
-		if !gpu_paint_supported(frame) {return false}
-		if gpu_prepare(&state.renderer) {
-			// Some backends cannot acquire a swapchain texture until the window is visible.
-			if state.show_on_first_frame {
-				if !SDL.ShowWindow(state.platform_window) {
-					log_error(
-						"SDL: failed to show the first frame",
-						sdl_error(),
-						"check the window and video driver",
-					)
-					return false
-				}
-				state.show_on_first_frame = false
+		// Some backends cannot acquire a swapchain texture until the window is visible.
+		if state.show_on_first_frame {
+			if !SDL.ShowWindow(state.platform_window) {
+				log_error(
+					"SDL: failed to show the first frame",
+					sdl_error(),
+					"check the window and video driver",
+				)
+				return false
 			}
-			gpu_render(
-				&state.renderer,
-				frame,
-				{0, 0, 0, 1},
-				state.layout.pixel_density,
-				&state.fonts,
-			)
-		} else if .Frame_Skipped not_in state.renderer.warnings {
-			state.renderer.warnings += {.Frame_Skipped}
-			log_warning(
-				"Sati: frame skipped",
-				"the renderer was not ready; nothing was drawn",
-				"layout and input advanced; drawing resumes when the device is available",
-			)
+			state.show_on_first_frame = false
 		}
+		return gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
 	}
-	input_text_session(state, true)
 	return true
 }
 

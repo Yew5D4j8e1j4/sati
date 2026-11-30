@@ -298,6 +298,7 @@ font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key,
 	surface := SDL.ConvertSurface(image, .ARGB8888)
 	if surface == nil { return {}, false }
 	defer SDL.DestroySurface(surface)
+	if surface.w <= 0 || surface.h <= 0 || u64(surface.w) * u64(surface.h) > u64(max(int)) {return {}, false}
 	pixels, error := make([]u8, int(surface.w) * int(surface.h), allocator)
 	if error != nil { return {}, false }
 	if !SDL.LockSurface(surface) { delete(pixels, allocator); return {}, false }
