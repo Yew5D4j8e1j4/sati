@@ -3509,6 +3509,11 @@ Text_Field :: struct {
 	shape_density: f32,
 	shape_valid, observed, valid, focused: bool,
 	scroll_x: f32,
+	preedit: [dynamic]u8,
+	preedit_stops: [dynamic]int,
+	preedit_range: [2]int,
+	preedit_cursor, preedit_end: int,
+	preedit_pending: bool,
 	edits: [dynamic]Text_Edit,
 	undo_bytes: [dynamic]u8,
 	applied: int,
@@ -3523,6 +3528,8 @@ text_fields_prune :: proc(state: ^State, release_all := false) {
 		delete(field.run.glyphs, state.allocator)
 		delete(field.run.clusters, state.allocator)
 		delete(field.boundaries)
+		delete(field.preedit)
+		delete(field.preedit_stops)
 		delete(field.edits)
 		delete(field.undo_bytes)
 		delete_key(&state.text_fields, key)
@@ -3766,14 +3773,62 @@ text_caret_hit :: proc(run: Text_Run, stops: []int, x: f32) -> int {
 }
 
 @(private)
+text_preedit_clear :: proc(field: ^Text_Field) {
+	if len(field.preedit) != 0 {field.shape_valid = false}
+	clear(&field.preedit)
+	field.preedit_pending = false
+}
+
+@(private)
+text_preedit_update :: proc(field: ^Text_Field, value: string, first, length: i32) -> Text_Input_Status {
+	if len(value) > TEXT_INPUT_DEFAULT_BYTES {return .Limit}
+	if !text_line_valid(value) {return .Invalid_Text}
+	if reserve(&field.preedit, len(value)) != nil {return .Out_Of_Memory}
+	if !field.preedit_pending && len(value) != 0 {
+		head, anchor := field.selection[0], field.selection[1]
+		field.preedit_range = {min(head, anchor), max(head, anchor)}
+		field.preedit_pending = true
+	}
+	if string(field.preedit[:]) != value {field.shape_valid = false}
+	non_zero_resize(&field.preedit, len(value))
+	copy(field.preedit[:], value)
+	start := first < 0 ? len(value) : 0
+	end := start
+	count: i64
+	for _, byte_index in value {
+		if count == i64(first) {start = byte_index}
+		if count == i64(first) + i64(max(length, 0)) && first >= 0 {end = byte_index}
+		count += 1
+	}
+	if i64(first) >= count {start = len(value)}
+	if first < 0 || i64(first) + i64(max(length, 0)) >= count {end = len(value)}
+	field.preedit_cursor, field.preedit_end = start, max(start, end)
+	return .OK
+}
+
+@(private)
 text_field_shape :: proc(state: ^State, field: ^Text_Field, value: string, config: Text_Input_Config) -> bool {
 	density := state.layout.pixel_density
 	if field.shape_valid && field.shape_font == config.font && field.shape_size == config.font_size &&
 	   field.shape_spacing == config.letter_spacing && field.shape_revision == state.fonts.revision &&
 	   field.shape_density == density {return true}
 	if state.headless && state.fonts.font_default == FONT_DEFAULT && config.font == FONT_DEFAULT {return true}
+	temp := mem.begin_arena_temp_memory(&state.scratch)
+	defer mem.end_arena_temp_memory(temp)
+	display := value
+	if len(field.preedit) != 0 {
+		lo, hi := field.preedit_range[0], field.preedit_range[1]
+		length := len(value) - (hi - lo) + len(field.preedit)
+		bytes, err := make([]u8, length, mem.arena_allocator(&state.scratch))
+		if err != nil || reserve(&field.preedit_stops, length + 1) != nil {return false}
+		copy(bytes, value[:lo])
+		copy(bytes[lo:], field.preedit[:])
+		copy(bytes[lo + len(field.preedit):], value[hi:])
+		display = string(bytes)
+		text_boundaries_update(&field.preedit_stops, display)
+	}
 	run, ok := font_shape(&state.fonts, u16(config.font), config.font_size, density, f32(config.letter_spacing),
-		value, state.allocator, geometry = true)
+		display, state.allocator, geometry = true)
 	if !ok {return false}
 	delete(field.run.glyphs, state.allocator)
 	delete(field.run.clusters, state.allocator)
@@ -3818,8 +3873,8 @@ text_field_key :: proc(state: ^State, field: ^Text_Field, buffer: ^[dynamic]u8, 
 			return
 		case SDL.K_V:
 			if config.read_only || state.headless {return}
-			data := SDL.GetClipboardText()
-			if data == nil {status = .Clipboard; return}
+			data, ok := input_clipboard_read(state)
+			if !ok {status = .Clipboard; return}
 			defer SDL.free(data)
 			text: string
 			text, status = text_line_insert(state, string(cast(cstring)data))
@@ -3891,7 +3946,8 @@ text_field_band :: proc(state: ^State, position, width, height: f32, floating: C
 
 @(private)
 text_selection_draw :: proc(state: ^State, run: Text_Run, stops: []int, lo, hi: int,
-	floating: CLAY.FloatingElementConfig, color: Color, view_width: f32) {
+	floating: CLAY.FloatingElementConfig, color: Color, view_width: f32, band_height: f32 = 0) {
+	height := band_height > 0 ? band_height : run.height
 	left, right: f32
 	for cluster in run.clusters {
 		if cluster.last <= lo {continue}
@@ -3901,7 +3957,7 @@ text_selection_draw :: proc(state: ^State, run: Text_Run, stops: []int, lo, hi: 
 		x, y := min(a, b), max(a, b)
 		if y <= -floating.offset.x || x >= view_width - floating.offset.x {continue}
 		if right > left && (x > right + 0.01 || y < left - 0.01) {
-			text_field_band(state, left, right - left, run.height, floating, color)
+			text_field_band(state, left, right - left, height, floating, color)
 			left, right = x, y
 		} else if right <= left {
 			left, right = x, y
@@ -3909,7 +3965,7 @@ text_selection_draw :: proc(state: ^State, run: Text_Run, stops: []int, lo, hi: 
 			left, right = min(left, x), max(right, y)
 		}
 	}
-	text_field_band(state, left, right - left, run.height, floating, color)
+	text_field_band(state, left, right - left, height, floating, color)
 }
 
 text_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: ID = {}, ui: ^Context = nil) -> (result: Text_Input_Result) {
@@ -3927,7 +3983,11 @@ text_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: ID 
 	if error != nil {return {status = .Out_Of_Memory}}
 	if field.frame == state.anims.frame {return {status = .Invalid_Arguments}}
 	field.frame = state.anims.frame
-	if fresh || !field.observed || field.revision != style.revision {
+	revised := field.observed && field.revision != style.revision
+	if revised && state.interaction.input.text_owner.id == element.id {state.interaction.input.text_handoff = true}
+	if fresh || !field.observed || revised {
+		text_preedit_clear(field)
+		field.preedit.allocator, field.preedit_stops.allocator = state.allocator, state.allocator
 		field.observed = false
 		field.valid = false
 		field.shape_valid = false
@@ -3955,14 +4015,30 @@ text_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: ID 
 	window_focused := state.headless || input.window_focused
 	if result.focused && !field.focused {field.blink_ns = now}
 	field.focused = result.focused && window_focused
-	if !style.disabled {
+	if style.disabled || style.read_only {text_preedit_clear(field)}
+	if !style.disabled && !revised {
 		for &event in input.events {
 			before := field.selection
 			#partial switch event.kind {
 			case .Key_Down:
-				if event.target != element_key || event.consumed {continue}
+				if event.target != element_key || event.consumed || !event.editing {continue}
+				if event.composing {
+					if event.cancel_composition {text_preedit_clear(field)}
+					event.consumed = true
+					continue
+				}
+				if len(field.preedit) == 0 {text_preedit_clear(field)}
 				text_field_key(state, field, buffer, event, style, &result, now)
 				event.consumed = true
+			case .Text_Composition:
+				if event.target != element_key || style.read_only {continue}
+				status := text_preedit_update(field, string(input.text_bytes[event.text_offset:event.text_offset + event.text_length]),
+					event.composition_start, event.composition_length)
+				if status != .OK {
+					result.status = status
+					text_preedit_clear(field)
+					input.text_handoff = true
+				}
 			case .Text_Commit:
 				if event.target != element_key || style.read_only {continue}
 				value, status := text_line_insert(state, string(input.text_bytes[event.text_offset:event.text_offset + event.text_length]))
@@ -3971,10 +4047,16 @@ text_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: ID 
 					ch, _ := utf8.decode_rune(value)
 					if field.selection[0] == field.selection[1] && !unicode.is_space(ch) {kind = .Typing}
 					head, anchor := field.selection[0], field.selection[1]
+					lo, hi := min(head, anchor), max(head, anchor)
+					if field.preedit_pending {
+						lo, hi = field.preedit_range[0], field.preedit_range[1]
+						kind = .Separate
+					}
 					changed: bool
-					changed, status = text_replace(field, buffer, min(head, anchor), max(head, anchor), value, style.max_bytes, kind, now)
+					changed, status = text_replace(field, buffer, lo, hi, value, style.max_bytes, kind, now)
 					result.changed = result.changed || changed
 				}
+				text_preedit_clear(field)
 				if status != .OK {result.status = status}
 			case .Pointer_Down, .Pointer_Move, .Pointer_Up:
 				start := event.kind == .Pointer_Down && event.target == element_key && !event.touch
@@ -3983,6 +4065,7 @@ text_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: ID 
 				drag := event.kind != .Pointer_Down && event.drag_owner == element_key && !event.touch &&
 					(event.kind == .Pointer_Move || event.drag_delta != {})
 				if measured && (start || tap || drag) {
+					text_preedit_clear(field)
 					if !text_field_shape(state, field, string(buffer^[:]), style) {result.status = .Shape; continue}
 					text_field_pointer(field, string(buffer^[:]), event, view, drag)
 					field.blink_ns = now
@@ -3990,9 +4073,13 @@ text_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: ID 
 			}
 			if before != field.selection {field.blink_ns = now}
 			if event.focus_before == element_key && event.focus_after != element_key ||
-			   event.kind == .Window_Focus && !event.focused {field.edit_kind = .Separate}
+			   event.kind == .Window_Focus && !event.focused {
+				field.edit_kind = .Separate
+				text_preedit_clear(field)
+			}
 		}
 	}
+	if !field.focused || input.text_handoff && input.text_owner == element_key {text_preedit_clear(field)}
 	if result.changed {field.blink_ns = now}
 	if !text_field_shape(state, field, string(buffer^[:]), style) {result.status = .Shape; return}
 	run := field.run
@@ -4008,7 +4095,14 @@ text_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: ID 
 			field.selection[0] = text_caret_hit(run, field.boundaries[:], clamp(x, 0, width) + field.scroll_x)
 		}
 	}
-	caret := text_caret_x(run, field.boundaries[:], field.selection[0])
+	display_stops := field.boundaries[:]
+	display_caret := field.selection[0]
+	composing := len(field.preedit) != 0 && !state.headless
+	if composing {
+		display_stops = field.preedit_stops[:]
+		display_caret = field.preedit_range[0] + field.preedit_cursor
+	}
+	caret := text_caret_x(run, display_stops, display_caret)
 	field.scroll_x = clamp(field.scroll_x, 0, limit)
 	if field.focused && !dragging {
 		margin := min(3, max((width - 1) / 2, 0))
@@ -4040,17 +4134,32 @@ text_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: ID 
 		zIndex = state.layout.ui_z_stack[state.layout.ui_box_depth - 1],
 		attachment = {element = .LeftCenter, parent = .LeftCenter},
 		offset = {-field.scroll_x, 0}, pointerCaptureMode = .Passthrough}
-	if len(buffer) == 0 {
+	if len(buffer) == 0 && !composing {
 		text(style.placeholder, {font = style.font, font_size = style.font_size, letter_spacing = style.letter_spacing,
 			wrap_mode = .None, color = style.disabled ? theme.color_text_disabled : theme.color_text_muted}, ui)
 	}
 	head, anchor := field.selection[0], field.selection[1]
-	if head != anchor && !style.disabled {
+	if composing {
+		start := field.preedit_range[0]
+		clause_lo, clause_hi := start + field.preedit_cursor, start + field.preedit_end
+		if clause_lo < clause_hi {
+			text_selection_draw(state, run, display_stops, clause_lo, clause_hi, floating, theme.color_text_selection, width)
+		}
+	} else if head != anchor && !style.disabled {
 		color := field.focused ? theme.color_text_selection : theme.color_selection_inactive
-		text_selection_draw(state, run, field.boundaries[:], min(head, anchor), max(head, anchor), floating, color, width)
+		text_selection_draw(state, run, display_stops, min(head, anchor), max(head, anchor), floating, color, width)
 	}
 	text_prepared(state, run, label, floating)
-	if field.focused && (dragging || (now - field.blink_ns) / 500_000_000 % 2 == 0) {
+	if composing {
+		underline := floating
+		underline.offset.y += (run.height - 1) / 2
+		first := field.preedit_range[0]
+		text_selection_draw(state, run, display_stops, first, first + len(field.preedit), underline, theme.color_focus_border, width, 1)
+	}
+	if field.focused && !style.read_only {
+		input.text_area_owner, input.text_area_view, input.text_area_caret_x = element_key, view_id, caret - field.scroll_x
+	}
+	if field.focused && (composing || dragging || (now - field.blink_ns) / 500_000_000 % 2 == 0) {
 		text_field_band(state, caret, 1, run.height, floating, theme.color_text)
 	}
 	return

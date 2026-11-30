@@ -591,6 +591,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
 	}
 	focus.candidate_count = 0
+	state.interaction.input.text_area_owner = {}
 	focus.overflowed = false
 	free_all(mem.arena_allocator(&state.scratch))
 	state.text_paints = nil
@@ -631,7 +632,7 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 	}
 	// Consumers may inspect this frame's events until layout/composition finishes.
 	defer input_reset_batch(&state.interaction.input)
-	defer input_text_session(state, accepted)
+	defer if !accepted {input_text_session(state, false)}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -692,6 +693,7 @@ frame_end :: proc(ui: ^Context = nil) -> (accepted: bool) {
 			)
 		}
 	}
+	input_text_session(state, true)
 	return true
 }
 

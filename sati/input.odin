@@ -3,6 +3,7 @@ package sati
 import CLAY "../clay"
 import "core:fmt"
 import "core:mem"
+import "core:math"
 import "core:strings"
 import SDL "vendor:sdl3"
 
@@ -51,6 +52,7 @@ Input_Event :: struct {
 	focus_before, focus_after: Element_ID,
 	text_offset, text_length: int,
 	composition_start, composition_length: i32,
+	editing, composing, cancel_composition: bool,
 
 	wheel_delta: [2]f32,
 	wheel_ns: u64,
@@ -274,7 +276,14 @@ Input :: struct {
 	events:      [dynamic]Input_Event,
 	text_bytes: [dynamic]u8,
 	text_owner: Element_ID,
-	text_handoff: bool,
+	text_session_ns: u64,
+	text_handoff, text_composing, text_awaiting_commit: bool,
+	text_area_owner: Element_ID,
+	text_area_view: CLAY.ElementId,
+	text_area_caret_x: f32,
+	text_area_last: SDL.Rect,
+	text_area_last_cursor: i32,
+	text_area_known: bool,
 	window_focused: bool,
 	quit_requested: bool,
 	cancel_pending: bool,
@@ -343,7 +352,8 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 	case .KEY_DOWN:
 		if event.key.scancode != .TAB && activation_key(event.key.scancode) == .None &&
 		   !navigation_key(event.key.scancode) && !selection_chord(event.key.scancode, event.key.mod) &&
-		   !editing_key(event.key.scancode, event.key.key, event.key.mod) {return}
+		   !editing_key(event.key.scancode, event.key.key, event.key.mod) &&
+		   state.interaction.input.text_owner.id == 0 {return}
 		input_push(&state.interaction, {
 			kind = .Key_Down,
 			scancode = event.key.scancode,
@@ -358,10 +368,10 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		}
 
 	case .TEXT_INPUT:
-		input_text_push(&state.interaction, .Text_Commit, event.text.text)
+		input_text_push(&state.interaction, .Text_Commit, event.text.text, event.text.timestamp)
 
 	case .TEXT_EDITING:
-		input_text_push(&state.interaction, .Text_Composition, event.edit.text, event.edit.start, event.edit.length)
+		input_text_push(&state.interaction, .Text_Composition, event.edit.text, event.edit.timestamp, event.edit.start, event.edit.length)
 
 	case .MOUSE_MOTION:
 		if event.motion.which == SDL.TOUCH_MOUSEID || state.interaction.input.touch_active {return}
@@ -434,13 +444,34 @@ input_route :: proc(ui: ^Interaction) {
 		ui.focus.release_owners = {}
 	}
 
+	ime_commit := false
 	for event_index in 0 ..< len(ui.input.events) {
 		event := &ui.input.events[event_index]
 		event.focus_before = ui.focus.id
 
 		switch event.kind {
 		case .Key_Down:
-			input_route_key_down(ui, event)
+			input := &ui.input
+			if !event.gamepad && input_keyboard_get(ui, ui.focus.id) != .Default && event.scancode != .TAB {
+				pending := input.text_awaiting_commit
+				input.text_awaiting_commit = false
+				if input.text_composing || ime_commit && (event.scancode == .RETURN || event.scancode == .KP_ENTER) {
+					event.target = ui.focus.id
+					event.editing, event.composing = true, true
+					if event.scancode == .ESCAPE {
+						event.cancel_composition = true
+						input.text_composing = false
+						input.text_handoff = true
+					}
+				} else if pending && !editing_key(event.scancode, event.keycode, event.modifiers) {
+					event.target = ui.focus.id
+					event.editing = true
+				} else {
+					input_route_key_down(ui, event)
+				}
+			} else {
+				input_route_key_down(ui, event)
+			}
 
 		case .Key_Up:
 			if key := activation_key(event.scancode); key != .None {
@@ -452,6 +483,9 @@ input_route :: proc(ui: ^Interaction) {
 			}
 
 		case .Pointer_Down:
+			if ui.input.text_composing || ui.input.text_awaiting_commit {
+				ui.input.text_handoff = true
+			}
 			input_route_pointer_down(ui, event)
 
 		case .Pointer_Up:
@@ -481,10 +515,25 @@ input_route :: proc(ui: ^Interaction) {
 			if !ui.input.text_handoff && ui.focus.id == ui.input.text_owner &&
 			   input_keyboard_get(ui, ui.focus.id) == .Editable {
 				event.target = ui.focus.id
+				if event.kind == .Text_Composition {
+					if event.text_length > 0 {
+						ui.input.text_composing = true
+						ui.input.text_awaiting_commit = false
+					} else {
+						ui.input.text_awaiting_commit = ui.input.text_awaiting_commit || ui.input.text_composing
+						ui.input.text_composing = false
+					}
+				} else {
+					ime_commit = ui.input.text_composing || ui.input.text_awaiting_commit
+					ui.input.text_composing, ui.input.text_awaiting_commit = false, false
+				}
 			}
 		}
 		event.focus_after = ui.focus.id
 		if event.focus_after != event.focus_before {ui.input.text_handoff = true}
+		if ui.input.text_handoff {
+			ui.input.text_composing, ui.input.text_awaiting_commit = false, false
+		}
 	}
 }
 
@@ -494,14 +543,17 @@ input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 		if !event.repeat && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {focus_step(ui, event.modifiers)}
 		return
 	}
-	if !event.gamepad && input_keyboard_get(ui, ui.focus.id) != .Default &&
-	   editing_key(event.scancode, event.keycode, event.modifiers) {
-		event.target = ui.focus.id
-		return
-	}
 	if event.scancode == .ESCAPE && ui.scope_active.id != 0 && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
 		event.target = ui.scope_active
 		return
+	}
+	if input_keyboard_get(ui, ui.focus.id) != .Default {
+		if !event.gamepad && editing_key(event.scancode, event.keycode, event.modifiers) {
+			event.target = ui.focus.id
+			event.editing = true
+			return
+		}
+		if activation_key(event.scancode) != .None {return}
 	}
 	focus := &ui.focus
 	index := focus_index_of(ui, focus.id)
@@ -569,7 +621,7 @@ key_pressed :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
 	index := focus_index_of(&state.interaction, {element.id})
 	if index >= 0 && state.interaction.focus.candidates[index].disabled {return false}
 	for &event in state.interaction.input.events {
-		if event.kind == .Key_Down && !event.consumed && event.target.id == element.id &&
+		if event.kind == .Key_Down && !event.consumed && !event.editing && event.target.id == element.id &&
 		   event.scancode == key_scancode(key) &&
 		   (event.modifiers & KEY_SHORTCUT_MODIFIERS) == SDL.KMOD_NONE {
 			event.consumed = true
@@ -686,9 +738,10 @@ input_push :: proc(ui: ^Interaction, event: Input_Event) {
 }
 
 @(private)
-input_text_push :: proc(ui: ^Interaction, kind: Input_Event_Kind, payload: cstring, start: i32 = -1, length: i32 = -1) {
+input_text_push :: proc(ui: ^Interaction, kind: Input_Event_Kind, payload: cstring, timestamp: u64, start: i32 = -1, length: i32 = -1) {
 	input := &ui.input
-	if input.cancel_pending || input.text_owner.id == 0 {return}
+	if input.cancel_pending || input.text_owner.id == 0 ||
+	   timestamp != 0 && timestamp < input.text_session_ns {return}
 	value := string(payload)
 	offset := len(input.text_bytes)
 	if len(value) > INPUT_TEXT_BYTES_MAX - offset {
@@ -756,9 +809,30 @@ input_text_session :: proc(state: ^State, accepted: bool) {
 			}
 		}
 		input.text_owner = {}
+		input.text_composing, input.text_awaiting_commit = false, false
+		input.text_area_known = false
 	}
 	input.text_handoff = false
+	if desired.id != 0 && input.text_area_owner == desired {
+		view, clipped, found := layout_clipped_bounds(&state.layout, input.text_area_view)
+		area: SDL.Rect
+		caret: i32
+		if found {
+			area.x, area.y = i32(math.floor(clipped.x)), i32(math.floor(clipped.y))
+			area.w = i32(math.ceil(clipped.x + clipped.width)) - area.x
+			area.h = i32(math.ceil(clipped.y + clipped.height)) - area.y
+			caret = clamp(i32(math.round(view.x + input.text_area_caret_x)) - area.x, 0, area.w)
+		}
+		if !input.text_area_known || area != input.text_area_last || caret != input.text_area_last_cursor {
+			rectangle: Maybe(^SDL.Rect)
+			if found {rectangle = &area}
+			if SDL.SetTextInputArea(window, rectangle, caret) {
+				input.text_area_last, input.text_area_last_cursor, input.text_area_known = area, caret, true
+			} else {log_warning("SDL: could not update text input area", sdl_error(), "")}
+		}
+	}
 	if desired.id != 0 && (input.text_owner != desired || !SDL.TextInputActive(window)) {
+		input.text_session_ns = SDL.GetTicksNS()
 		if SDL.StartTextInput(window) {input.text_owner = desired}
 		else {log_error("SDL: could not start text input", sdl_error(), "")}
 	}
@@ -769,7 +843,18 @@ input_clipboard_write :: proc(state: ^State, value: string) -> bool {
 	if state.headless || len(value) >= INPUT_TEXT_BYTES_MAX {return false}
 	terminated, err := strings.clone_to_cstring(value, mem.arena_allocator(&state.scratch))
 	if err != nil {return false}
-	return SDL.SetClipboardText(terminated)
+	if SDL.SetClipboardText(terminated) {return true}
+	log_warning("SDL: could not write clipboard", sdl_error(), "")
+	return false
+}
+
+@(private)
+input_clipboard_read :: proc(state: ^State) -> ([^]u8, bool) {
+	if state.headless {return nil, false}
+	data := SDL.GetClipboardText()
+	if data != nil {return data, true}
+	log_warning("SDL: could not read clipboard", sdl_error(), "")
+	return nil, false
 }
 
 @(private)

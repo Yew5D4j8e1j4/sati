@@ -398,3 +398,31 @@ focus_bounds_reveal :: proc(layout: ^Layout, target: Element_ID, clip_index: u32
 		clip = entry.parent_index
 	}
 }
+
+
+@(private)
+layout_clipped_bounds :: proc(layout: ^Layout, element: CLAY.ElementId) -> (Bounds, Bounds, bool) {
+	data := CLAY.GetElementData(element)
+	if !data.found {return {}, {}, false}
+	box := data.boundingBox
+	left, top := max(0, box.x), max(0, box.y)
+	right, bottom := min(layout.viewport.x, box.x + box.width), min(layout.viewport.y, box.y + box.height)
+	scene := &layout.hit_scene
+	index := ui_clip_index(layout, element.id)
+	for _ in 0 ..< CLIP_DEPTH_MAX {
+		if index == 0 {break}
+		if index >= scene.clip_count {return box, {}, false}
+		clip := scene.clips[index]
+		if clip.axes.horizontal {
+			left = max(left, clip.bounds.x)
+			right = min(right, clip.bounds.x + clip.bounds.width)
+		}
+		if clip.axes.vertical {
+			top = max(top, clip.bounds.y)
+			bottom = min(bottom, clip.bounds.y + clip.bounds.height)
+		}
+		index = clip.parent_index
+	}
+	if index != 0 || right <= left || bottom <= top {return box, {}, false}
+	return box, {left, top, right - left, bottom - top}, true
+}
