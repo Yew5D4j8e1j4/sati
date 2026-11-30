@@ -55,6 +55,27 @@ draw_button_demo :: proc() {
 			}
 		}
 	}
+	draw_choice_gallery()
+}
+
+gallery_checked: bool
+gallery_switch := true
+gallery_radio: int
+
+draw_choice_gallery :: proc() {
+	theme := sati.theme_get()
+	{sati.box({width = sati.grow(), height = 1, color = theme.color_line})}
+	sati.label("Selection controls", {font = sati.widgets_get().button_font, font_size = 14})
+	sati.box({width = sati.grow(), padding = 16, color = theme.color_input, child_gap = 24,
+		border = sati.Border{width = 1, color = theme.color_line}})
+	sati.checkbox("Show guides", &gallery_checked, id = "gallery.check")
+	sati.toggle("Live preview", &gallery_switch, id = "gallery.switch")
+	{
+		radio: sati.Radio_Scope
+		sati.radio_group(&radio, 2, &gallery_radio, id = "gallery.radio")
+		{sati.radio_item(&radio, 0); sati.label("Compact")}
+		{sati.radio_item(&radio, 1); sati.label("Comfortable")}
+	}
 }
 
 Button_Action :: struct {

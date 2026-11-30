@@ -8,7 +8,10 @@ import "core:mem"
 
 // Context-wide widget metrics. Raw box/text primitives never consult these.
 Widget_Settings :: struct {
-	spacing, padding, button_padding: u16,
+	spacing, padding, button_padding, choice_gap: u16,
+	choice_height, checkbox_size, radio_size, radio_dot: f32,
+	switch_width, switch_height, switch_thumb: f32,
+	switch_inset: u16,
 	control_height, button_width, row_height, tab_width, content_width, popup_min_width: f32,
 	corner_radius, border_width, focus_width, icon_size: f32,
 	scrollbar_width, thumb_size, slider_length, viewport_height: f32,
@@ -25,6 +28,8 @@ Widget_Settings :: struct {
 
 WIDGETS_DEFAULT :: Widget_Settings{
 	spacing = 8, padding = 8, button_padding = 13, control_height = 32, popup_min_width = 160,
+	choice_gap = 10, choice_height = 28, checkbox_size = 16, radio_size = 16, radio_dot = 6,
+	switch_width = 30, switch_height = 16, switch_thumb = 8, switch_inset = 3,
 	row_height = 28, tab_width = 104, content_width = 260, corner_radius = 0,
 	border_width = 1, focus_width = 1, icon_size = 14,
 	scrollbar_width = 8, thumb_size = 16, slider_length = 200,
@@ -312,9 +317,10 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 	if state == nil || state.layout.layout_failed {return false}
 	if checked == nil {return false}
 	settings := widgets_get(ui)
-	size := settings.icon_size + 6
+	size := settings.checkbox_size
+	if switch_style {size = settings.switch_height}
 	element := control_box_open({
-		width = fit(), height = max(settings.control_height, size), child_gap = settings.spacing,
+		width = fit(), height = max(settings.choice_height, size), child_gap = settings.choice_gap,
 		child_alignment = {y = .Center},
 	}, {disabled = config.disabled}, id, ui, focus_ring = false)
 	defer box_close(ui)
@@ -323,37 +329,60 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 	next := checked^ != changed
 
 	theme := theme_get(ui)
-	motion := config.motion.? or_else settings.motion
-	on := animate(next, motion, id = element, ui = ui)
+	motion := config.motion.? or_else (settings.motion == INSTANT ? INSTANT : tween(0.110))
+	hovered := !config.disabled && pointer_hovered(element, ui)
 	held := !config.disabled && (pointer_held(element, ui) ||
 		keyboard_activation_held(&state.interaction.focus, {element.id}))
-	knob := animate(held ? size + 8 : size, motion, id = element, ui = ui)
-	off := !config.disabled && pointer_hovered(element, ui) ? theme.color_hovered : theme.color_surface
-	color := config.color != nil ? config.color : Color(theme.color_accent)
-	track := Box_Config{
-		width = switch_style ? size * 2 + 8 : size, height = switch_style ? size + 6 : size, padding = 3,
-		child_alignment = {x = switch_style ? CLAY.LayoutAlignmentX.Left : CLAY.LayoutAlignmentX.Center, y = .Center},
-		corner_radius = switch_style ? (size + 6) / 2 : settings.corner_radius,
-		color = next ? color : Color(off),
-		border = Border{width = settings.border_width, color = theme.color_border},
+	fill: Color = theme.color_input
+	stroke := theme.color_border
+	if hovered {fill, stroke = theme.color_surface, theme.color_border_hovered}
+	if next {
+		fill, stroke = theme.color_primary, theme.color_accent_border
+		if config.color != nil {fill = config.color}
 	}
-	if !config.disabled && keyboard_focused(element, ui) {
-		track.border = widget_border_add(track.border, {width = settings.focus_width, color = theme.color_focus_border})
+	if held {
+		fill = next ? theme.color_primary_pressed : theme.color_pressed
+		if next && config.color != nil {fill = config.color}
+	}
+	track := Box_Config{
+		width = switch_style ? settings.switch_width : size, height = size,
+		child_alignment = {x = .Center, y = .Center},
+		color = animate(fill, motion, id = element, ui = ui),
+		border = Border{width = settings.border_width, color = animate(stroke, motion, id = element, ui = ui)},
+	}
+	if switch_style {
+		inset := f32(settings.switch_inset) + settings.border_width
+		track.padding = Padding{left = u16(clamp(inset, 0, f32(max(u16))))}
+		track.child_alignment.x = .Left
 	}
 	{
 		box(track, ui = ui)
+		if !config.disabled && keyboard_focused(element, ui) {
+			widget_focus_outline(settings.focus_width, theme.color_focus_border, 2, ui)
+		}
 		if switch_style {
-			// An animated spacer moves the knob without moving the hit target.
-			{box({width = clamp(on, 0, 1) * max(size * 2 + 2 - knob, 0), height = size}, ui = ui)}
-			{
-				box({
-					width = knob, height = size, corner_radius = size / 2,
-					color = theme.color_text,
-					shadow = Shadow{color = {0, 0, 0, 110}, offset = {0, 2}, blur = 6},
-				}, ui = ui)
+			travel_motion := config.motion.? or_else (settings.motion == INSTANT ? INSTANT : tween(0.130))
+			on := clamp(animate(next, travel_motion, id = element, ui = ui), 0, 1)
+			thumb := settings.switch_thumb
+			travel := max(settings.switch_width - 2 * (f32(settings.switch_inset) + settings.border_width) - thumb, 0)
+			color := animate(next ? theme.color_accent_text : theme.color_text_muted, motion, id = element, ui = ui)
+			{box({width = travel * on, height = thumb}, ui = ui)}
+			{box({width = thumb, height = thumb, color = color}, ui = ui)}
+		} else {
+			on := clamp(animate(next, motion, id = element, ui = ui), 0, 1)
+			color := theme.color_accent_text
+			color.a *= on
+			if color.a > 0 {
+				box({width = size * 0.75, height = size * 0.75}, ui = ui)
+				unit := size / 16
+				for row in 0 ..< 6 {
+					left := row < 3 ? 8 - row : row - 3
+					right := 11 - row
+					{box({width = f32(right - left) * unit, height = unit, color = color,
+						floating = {attachTo = .Parent, offset = {f32(left) * unit, f32(row + 3) * unit},
+							pointerCaptureMode = .Passthrough}}, ui = ui)}
+				}
 			}
-		} else if next {
-			box({width = size / 2, height = size / 2, corner_radius = 2, color = theme.color_background}, ui = ui)
 		}
 	}
 	if len(label) > 0 {widget_text(label, config.label_style, ui)}
@@ -1431,25 +1460,26 @@ radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 	ui := scope.ui
 	settings, theme := widgets_get(ui), theme_get(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
-	style := button_box_config({
-		width = fit(), height = settings.control_height,
-		child_alignment = {x = .Left, y = .Center}, color = Solid_Color{},
-	}, settings^)
-	control_box_open(style, {pointer_only = true, disabled = disabled},
-		id_child(scope.root, "radio", u32(index), ui), ui, {
-			color_hovered = theme.color_hovered, color_pressed = theme.color_pressed, motion = settings.motion,
-		})
-	ring := Border{width = settings.border_width, color = theme.color_border}
-	if index == scope.selected {ring.color = theme.color_accent}
-	if index == scope.selected && !disabled && keyboard_focused(scope.root, ui) {
-		ring.width = settings.focus_width
-	}
+	element := control_box_open({
+		width = fit(), height = max(settings.choice_height, settings.radio_size),
+		child_gap = settings.choice_gap, child_alignment = {y = .Center},
+	}, {pointer_only = true, disabled = disabled}, id_child(scope.root, "radio", u32(index), ui), ui, focus_ring = false)
+	selected := index == scope.selected
+	fill, stroke := theme.color_input, theme.color_border
+	if !disabled && pointer_hovered(element, ui) {fill, stroke = theme.color_surface, theme.color_border_hovered}
+	if selected {fill, stroke = theme.color_selected, theme.color_accent_border}
+	if !disabled && pointer_held(element, ui) {fill = theme.color_pressed}
 	{
-		box({width = settings.icon_size, height = settings.icon_size, corner_radius = settings.icon_size / 2,
-			child_alignment = {x = .Center, y = .Center}, border = ring}, ui = ui)
-		if index == scope.selected {
-			{box({width = settings.icon_size / 2, height = settings.icon_size / 2,
-				corner_radius = settings.icon_size / 4, color = theme.color_accent}, ui = ui)}
+		size := settings.radio_size
+		box({width = size, height = size, corner_radius = size / 2, color = fill,
+			child_alignment = {x = .Center, y = .Center},
+			border = Border{width = settings.border_width, color = stroke}}, ui = ui)
+		if selected {
+			if !disabled && keyboard_focused(scope.root, ui) {
+				widget_focus_outline(settings.focus_width, theme.color_focus_border, 2, ui, size / 2 + 2 + settings.focus_width)
+			}
+			dot := settings.radio_dot
+			{box({width = dot, height = dot, corner_radius = dot / 2, color = theme.color_accent_text}, ui = ui)}
 		}
 	}
 	return ui
