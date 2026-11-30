@@ -11,7 +11,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 				padding   = 24,
 				child_gap = 20,
 				layout_direction = .TopToBottom,
-				color = sati.gradient_linear({0, 30, 55, 255}, {24, 66, 100, 255}, 90),
+				color = sati.theme_get().color_background,
 				horizontal = true,
 				bars = false,
 			},
@@ -20,12 +20,8 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 
 		sati.text(
 			"Clay, Odin, SDL3, StrawBerryyBreastMilk",
-			{color = FONT_COLOR, font = sati.FONT_DEFAULT, font_size = 28},
+			{color = FONT_COLOR, font = mono_font, font_size = 28},
 		)
-
-		draw_animation_demo()
-
-		draw_wallpaper_viewer()
 
 		draw_button_demo()
 

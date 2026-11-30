@@ -8,7 +8,7 @@ import "core:mem"
 
 // Context-wide widget metrics. Raw box/text primitives never consult these.
 Widget_Settings :: struct {
-	spacing, padding: u16,
+	spacing, padding, button_padding: u16,
 	control_height, button_width, row_height, tab_width, content_width: f32,
 	corner_radius, border_width, focus_width, icon_size: f32,
 	scrollbar_width, thumb_size, slider_length, viewport_height: f32,
@@ -23,14 +23,14 @@ Widget_Settings :: struct {
 }
 
 WIDGETS_DEFAULT :: Widget_Settings{
-	spacing = 8, padding = 8, control_height = 44, button_width = 160,
-	row_height = 32, tab_width = 104, content_width = 260, corner_radius = 8,
-	border_width = 1, focus_width = 2, icon_size = 18,
-	scrollbar_width = 14, thumb_size = 16, slider_length = 200,
-	viewport_height = 240, font_size = 18, motion = SNAPPY,
-	slider_padding = 4, slider_track_width = 6, slider_step_fraction = 0.01, slider_page_steps = 10,
+	spacing = 8, padding = 8, button_padding = 13, control_height = 32, button_width = 160,
+	row_height = 28, tab_width = 104, content_width = 260, corner_radius = 0,
+	border_width = 1, focus_width = 1, icon_size = 14,
+	scrollbar_width = 8, thumb_size = 16, slider_length = 200,
+	viewport_height = 240, font_size = 13, motion = SNAPPY,
+	slider_padding = 4, slider_track_width = 4, slider_step_fraction = 0.01, slider_page_steps = 10,
 	scrollbar_step = 32, splitter_width = 8, splitter_step = 0.01, splitter_page_step = 0.1,
-	tab_indicator_height = 3, tab_page_button_size = 28,
+	tab_indicator_height = 2, tab_page_button_size = 28,
 }
 
 // Mutable defaults for this context. The pointer is valid until deinit.
@@ -179,7 +179,7 @@ button_box_config :: proc(box: Box_Config, settings := WIDGETS_DEFAULT) -> Box_C
 	if style.child_alignment.x == nil {style.child_alignment.x = .Center}
 	if style.child_alignment.y == nil {style.child_alignment.y = .Center}
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
-	if style.padding == nil {style.padding = int(settings.padding)}
+	if style.padding == nil {style.padding = Padding{left = settings.button_padding, right = settings.button_padding}}
 	if style.child_gap == nil {style.child_gap = settings.spacing}
 	return style
 }

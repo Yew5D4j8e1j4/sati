@@ -120,7 +120,7 @@ draw_button_demo :: proc() {
 
 		{
 			sati.button({
-				layout_direction = .TopToBottom,
+				layout_direction = .TopToBottom, height = 52,
 				color = mix(theme.color_surface, {204, 36, 29, 255}, 0.18),
 				color_hovered = mix(theme.color_hovered, {204, 36, 29, 255}, 0.25),
 			}, "buttons.reset")
