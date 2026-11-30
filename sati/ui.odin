@@ -31,14 +31,21 @@ color_premultiply :: proc(color: RGBA) -> [4]f32 {
 
 @(private)
 color_unpremultiply :: proc(linear: [4]f32) -> RGBA {
-	alpha := clamp(linear.a, 0, 1)
-	if !(alpha > 0) {return {}}
-	color := RGBA{0, 0, 0, alpha * 255}
+	if !(linear.a > 0) {return {}}
+	color := RGBA{0, 0, 0, min(linear.a, 1) * 255}
 	for i in 0 ..< 3 {
-		v := clamp(linear[i] / alpha, 0, 1)
+		v := clamp(linear[i] / linear.a, 0, 1)
 		color[i] = (v <= 0.0031308 ? v * 12.92 : 1.055 * math.pow(v, 1.0 / 2.4) - 0.055) * 255
 	}
 	return color
+}
+
+@(private)
+color_over :: proc(top, bottom: RGBA) -> RGBA {
+	if top.a <= 0 {return bottom}
+	if top.a >= 255 || bottom.a <= 0 {return top}
+	foreground := color_premultiply(top)
+	return color_unpremultiply(foreground + color_premultiply(bottom) * (1 - foreground.a))
 }
 
 @(private)
