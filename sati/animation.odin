@@ -1,11 +1,8 @@
 package sati
 
 import "base:runtime"
-import "core:hash"
 import "core:math"
 
-ANIM_CAPACITY :: 512
-ANIM_PROBE_MAX :: 16
 ANIM_EPSILON :: 0.005
 
 Ease :: enum u8 {
@@ -52,15 +49,18 @@ BOUNCY 	:: Motion {
 }
 
 @(private)
+Anim_Domain :: enum u8 {Boolean, Scalar, Vector, RGBA, Color}
+
+@(private)
 Anim_Key :: struct {
 	id, salt: u32,
 	site:     runtime.Source_Code_Location,
+	domain:   Anim_Domain,
 	count:    int,
 }
 
 @(private)
 Anim_Slot_Of :: struct($N: int) {
-	key:      Anim_Key,
 	touched:  u64, // frame index of last use; 0 = never used
 	value:    [N]f32,
 	velocity: [N]f32,
@@ -72,7 +72,10 @@ Anim_Slot_Of :: struct($N: int) {
 }
 
 @(private)
-Anim_Slot :: Anim_Slot_Of(4)
+Anim_Slot :: struct {
+	using track: Anim_Slot_Of(4),
+	rgba_target: RGBA,
+}
 
 @(private)
 ANIM_COLOR_COMPONENTS :: GRADIENT_STOP_MAX * 5 + 1
@@ -85,17 +88,12 @@ Anim_Color_Slot :: struct {
 }
 
 @(private)
-Anim_Color_Table :: struct {
-	slots: [ANIM_CAPACITY]Anim_Color_Slot,
-	overflowed: bool,
-}
-
-@(private)
 Anim_Table :: struct {
-	slots:      [ANIM_CAPACITY]Anim_Slot,
-	frame:      u64,
-	dt:         f64,
-	active:     bool, // something is still moving this frame
+	compact: map[Anim_Key]Anim_Slot,
+	colors:  map[Anim_Key]Anim_Color_Slot,
+	frame:   u64,
+	dt:      f64,
+	active:  bool, // something is still moving this frame
 	overflowed: bool,
 }
 
@@ -104,45 +102,47 @@ anim_begin_frame :: proc(table: ^Anim_Table, dt: f64) {
 	table.frame += 1
 	table.dt = dt
 	table.active = false
+	table.overflowed = false
+	anim_prune(&table.compact, table.frame)
+	anim_prune(&table.colors, table.frame)
 }
 
 // A slot untouched for more than one frame is dead: its element left the tree.
 // When it comes back it is fresh again, so enter animations replay.
 @(private)
-anim_slot_live :: proc(table: ^Anim_Table, touched: u64) -> bool {
-	return touched != 0 && table.frame - touched <= 1
+anim_prune :: proc(slots: ^map[Anim_Key]$T, frame: u64) {
+	for key, &slot in slots^ {
+		if frame - slot.touched > 1 {delete_key(slots, key)}
+	}
 }
 
 @(private)
-anim_slot_acquire :: proc(table: ^Anim_Table, slots: []$T, overflowed: ^bool, key: Anim_Key) -> (^T, bool) {
-	site := hash.fnv32a(transmute([]u8)key.site.file_path)
-	site = (site ~ u32(key.site.line)) * 0x0100_0193
-	site = (site ~ u32(key.site.column)) * 0x0100_0193
-	bucket := (key.id ~ site) * 0x0100_0193
-	capacity := u32(len(slots))
-	start := ((bucket ~ key.salt) * 0x0100_0193) % capacity
-	free: ^T
-	for step in 0 ..< ANIM_PROBE_MAX {
-		candidate := &slots[(start + u32(step)) % capacity]
-		live := anim_slot_live(table, candidate.touched)
-		if live && candidate.key == key {return candidate, false}
-		if !live && free == nil {free = candidate}
-		if candidate.touched == 0 {break}
-	}
-	if free == nil {
-		if !overflowed^ {
-			overflowed^ = true
-			log_warning(
-				"Sati: animation table is crowded",
-				"every slot in a probe window is live; a new animation was skipped",
-				"raise ANIM_CAPACITY or ANIM_PROBE_MAX",
-			)
+anim_slot_begin :: proc(table: ^Anim_Table, slots: ^map[Anim_Key]$T,
+	key: Anim_Key, count: int) -> (slot: ^T, sample: bool, fresh: bool) {
+	_, entry, inserted, err := map_entry(slots, key)
+	if err != nil {
+		if !table.overflowed {
+			table.overflowed = true
+			log_error("Sati: failed to allocate animation track", "animation storage could not grow", "check the configured allocator and available memory")
 		}
-		return nil, false
+		return nil, false, false
 	}
-	free^ = {}
-	free.key = key
-	return free, true
+	if entry.touched == table.frame {return entry, false, false}
+	if !inserted {
+		components := count
+		when T == Anim_Color_Slot {
+			if entry.gradient {components = ANIM_COLOR_COMPONENTS}
+		}
+		anim_step(&entry.track, table.dt, components)
+	}
+	entry.touched = table.frame
+	return entry, true, inserted
+}
+
+@(private)
+anim_slot_sample :: proc(table: ^Anim_Table, slot: ^Anim_Slot_Of($N)) -> [N]f32 {
+	table.active = table.active || slot.running
+	return slot.value
 }
 
 @(private)
@@ -229,7 +229,7 @@ anim_retarget :: proc(slot: ^Anim_Slot_Of($N), goal: [N]f32, motion: Motion) {
 }
 
 @(private)
-anim_step :: proc(slot: ^Anim_Slot_Of($N), dt: f64, count := 0) {
+anim_step :: proc(slot: ^Anim_Slot_Of($N), dt: f64, count: int) {
 	if !slot.running || dt <= 0 {return}
 	motion := slot.motion
 	delay := f64(max(motion.delay, 0))
@@ -243,14 +243,13 @@ anim_step :: proc(slot: ^Anim_Slot_Of($N), dt: f64, count := 0) {
 	elapsed := slot.elapsed - delay
 	moving_dt := elapsed - before
 	if moving_dt <= 0 {return}
-	n := count > 0 ? count : slot.key.count
 	if motion.ease != .None {
 		if elapsed >= f64(motion.duration) {
 			anim_finish(slot)
 			return
 		}
 		eased := ease_apply(motion.ease, f32(elapsed / f64(motion.duration)))
-		for i in 0 ..< n {
+		for i in 0 ..< count {
 			previous := slot.value[i]
 			slot.value[i] = slot.from[i] + (slot.goal[i] - slot.from[i]) * eased
 			// Keep a velocity estimate so a later switch to a spring carries momentum.
@@ -261,7 +260,7 @@ anim_step :: proc(slot: ^Anim_Slot_Of($N), dt: f64, count := 0) {
 		zeta := bounce >= 0 ? 1 - bounce : 1 / (1 + bounce)
 		omega := 6 / f64(motion.duration)
 		moving := false
-		for i in 0 ..< n {
+		for i in 0 ..< count {
 			d := slot.value[i] - slot.goal[i]
 			spring_advance(&d, &slot.velocity[i], omega, zeta, moving_dt)
 			if abs(d) < ANIM_EPSILON && abs(slot.velocity[i]) < ANIM_EPSILON {
@@ -274,31 +273,6 @@ anim_step :: proc(slot: ^Anim_Slot_Of($N), dt: f64, count := 0) {
 		}
 		slot.running = moving
 	}
-}
-
-@(private)
-anim_update :: proc(
-	table: ^Anim_Table,
-	key: Anim_Key,
-	goal: [4]f32,
-	motion: Motion,
-	initial: [4]f32,
-) -> [4]f32 {
-	slot, fresh := anim_slot_acquire(table, table.slots[:], &table.overflowed, key)
-	if slot == nil {return goal}
-	if fresh {
-		slot.value = initial
-		anim_retarget(slot, goal, motion)
-	} else if slot.touched != table.frame {
-		// The elapsed interval belongs to the previous target. A new request starts now.
-		anim_step(slot, table.dt)
-		if slot.goal != goal || slot.motion != motion {
-			anim_retarget(slot, goal, motion)
-		}
-	}
-	slot.touched = table.frame
-	if slot.running {table.active = true}
-	return slot.value
 }
 
 @(private)
@@ -321,6 +295,7 @@ anim_sample :: proc(
 	salt: u32,
 	ui: ^Context,
 	loc: runtime.Source_Code_Location,
+	domain: Anim_Domain,
 ) -> T {
 	state := frame_submit_state(ui)
 	if state == nil {return target}
@@ -328,19 +303,15 @@ anim_sample :: proc(
 	N :: size_of(T) / size_of(f32)
 	start := target
 	if value, ok := from.?; ok {start = value}
-	key := Anim_Key {
-		id    = element.id,
-		salt  = salt,
-		site  = loc,
-		count = N,
+	key := Anim_Key{id = element.id, salt = salt, site = loc, domain = domain, count = N}
+	slot, sample, fresh := anim_slot_begin(&state.anims, &state.anims.compact, key, N)
+	if slot == nil {return target}
+	if sample {
+		goal := anim_components(target)
+		if fresh {slot.value = anim_components(start)}
+		if fresh || slot.goal != goal || slot.motion != motion {anim_retarget(&slot.track, goal, motion)}
 	}
-	values := anim_update(
-		&state.anims,
-		key,
-		anim_components(target),
-		motion,
-		anim_components(start),
-	)
+	values := anim_slot_sample(&state.anims, &slot.track)
 	when T == f32 {
 		return values[0]
 	} else {
@@ -371,12 +342,26 @@ animate_rgba :: proc(
 ) -> RGBA {
 	state := frame_submit_state(ui)
 	if state == nil {return target}
-	start: Color = target
+	start := target
 	if value, ok := from.?; ok {start = value}
 	element := resolve_element_id(state, id)
-	value := anim_color_update(&state.anims, &state.color_anims, {id = element.id, site = loc, salt = salt, count = 4}, target, motion, start)
-	solid, _ := value.(RGBA)
-	return solid
+	key := Anim_Key{id = element.id, site = loc, salt = salt, domain = .RGBA, count = 4}
+	if !color_valid(target) || !color_valid(start) {
+		log_error("Sati: invalid animated color", "expected finite RGBA", "")
+		if slot, found := state.anims.compact[key]; found {
+			return slot.running ? color_unpremultiply(slot.value) : slot.rgba_target
+		}
+		return {}
+	}
+	slot, sample, fresh := anim_slot_begin(&state.anims, &state.anims.compact, key, 4)
+	if slot == nil {return target}
+	if sample && (fresh || slot.rgba_target != target || slot.motion != motion) {
+		if fresh {slot.value = color_premultiply(start)}
+		slot.rgba_target = target
+		anim_retarget(&slot.track, color_premultiply(target), motion)
+	}
+	values := anim_slot_sample(&state.anims, &slot.track)
+	return slot.running ? color_unpremultiply(values) : slot.rgba_target
 }
 
 // Gradients morph in premultiplied linear light. Stops are paired by order,
@@ -395,7 +380,7 @@ animate_color :: proc(
 	element := resolve_element_id(state, id)
 	start := target
 	if value, ok := from.?; ok {start = value}
-	return anim_color_update(&state.anims, &state.color_anims, {id = element.id, site = loc, salt = salt},
+	return anim_color_update(&state.anims, {id = element.id, site = loc, salt = salt, domain = .Color},
 		target, motion, start)
 }
 
@@ -409,7 +394,7 @@ animate_bool :: proc(
 	ui: ^Context = nil,
 	loc := #caller_location,
 ) -> f32 {
-	return animate_scalar(target ? 1 : 0, motion, id, from, salt, ui, loc)
+	return anim_sample(id, target ? f32(1) : f32(0), motion, from, salt, ui, loc, .Boolean)
 }
 
 animate_scalar :: proc(
@@ -421,7 +406,7 @@ animate_scalar :: proc(
 	ui: ^Context = nil,
 	loc := #caller_location,
 ) -> f32 {
-	return anim_sample(id, target, motion, from, salt, ui, loc)
+	return anim_sample(id, target, motion, from, salt, ui, loc, .Scalar)
 }
 
 animate_vector :: proc(
@@ -433,7 +418,7 @@ animate_vector :: proc(
 	ui: ^Context = nil,
 	loc := #caller_location,
 ) -> [N]f32 where N >= 1 && N <= 4 {
-	return anim_sample(id, target, motion, from, salt, ui, loc)
+	return anim_sample(id, target, motion, from, salt, ui, loc, .Vector)
 }
 
 // True if a track sampled this frame is moving or waiting for its delay.
@@ -498,26 +483,17 @@ anim_unpack_color :: proc(values: ^Anim_Color_Values, gradient_mode: bool) -> Co
 }
 
 @(private)
-anim_color_update :: proc(table: ^Anim_Table, colors: ^Anim_Color_Table,
-	key: Anim_Key, target: Color, motion: Motion, initial: Color) -> Color {
+anim_color_update :: proc(table: ^Anim_Table, key: Anim_Key, target: Color, motion: Motion, initial: Color) -> Color {
 	if !color_valid(target) || !color_valid(initial) {
 		log_error("Sati: invalid animated color", "expected finite RGBA or a valid gradient", "")
-		for &slot in colors.slots {
-			if anim_slot_live(table, slot.touched) && slot.key == key {
-				slot.touched = table.frame
-				table.active = table.active || slot.running
-				return slot.running ? anim_unpack_color(&slot.value, slot.gradient) : slot.target
-			}
+		if slot, found := table.colors[key]; found {
+			return slot.running ? anim_unpack_color(&slot.value, slot.gradient) : slot.target
 		}
-		return RGBA{}
+		return nil
 	}
-	slot, fresh := anim_slot_acquire(table, colors.slots[:], &colors.overflowed, key)
+	slot, sample, fresh := anim_slot_begin(table, &table.colors, key, 4)
 	if slot == nil {return target}
-	if !fresh && slot.touched == table.frame {
-		return slot.running ? anim_unpack_color(&slot.value, slot.gradient) : slot.target
-	}
-	if !fresh {anim_step(&slot.track, table.dt, slot.gradient ? ANIM_COLOR_COMPONENTS : 4)}
-	if fresh || slot.target != target || slot.motion != motion {
+	if sample && (fresh || slot.target != target || slot.motion != motion) {
 		start := initial
 		if !fresh {start = slot.running ? anim_unpack_color(&slot.value, slot.gradient) : slot.target}
 		goal_gradient, _ := target.(Gradient)
@@ -525,8 +501,14 @@ anim_color_update :: proc(table: ^Anim_Table, colors: ^Anim_Color_Table,
 		gradient_mode := anim_has_gradient(target) || anim_has_gradient(start)
 		// A family change uses equivalent paint at the start of the new track.
 		if fresh || !slot.running || slot.gradient != gradient_mode {
+			velocity := slot.velocity
 			slot.value = anim_pack_color(start, gradient_mode, goal_gradient)
 			slot.velocity = {}
+			if slot.running && gradient_mode && !slot.gradient {
+				for i in 0 ..< GRADIENT_STOP_MAX {
+					copy(slot.velocity[5 * i:5 * i + 4], velocity[:4])
+				}
+			}
 		}
 		slot.gradient = gradient_mode
 		goal := anim_pack_color(target, gradient_mode, start_gradient)
@@ -538,8 +520,6 @@ anim_color_update :: proc(table: ^Anim_Table, colors: ^Anim_Color_Table,
 		slot.target = target
 		anim_retarget(&slot.track, goal, motion)
 	}
-	slot.touched = table.frame
-	if !slot.running {return slot.target}
-	table.active = true
-	return anim_unpack_color(&slot.value, slot.gradient)
+	values := anim_slot_sample(table, &slot.track)
+	return slot.running ? anim_unpack_color(&values, slot.gradient) : slot.target
 }

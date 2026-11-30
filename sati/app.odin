@@ -44,7 +44,6 @@ State :: struct {
 	last_frame_ticks_ns: u64,
 	interaction:         Interaction,
 	anims:               Anim_Table,
-	color_anims:         Anim_Color_Table,
 	renderer:            Renderer,
 	images:              Images,
 	text_paints:         []Text_Paint_Style,
@@ -144,6 +143,8 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state := cast(^State)raw_data(memory)
 	state.owner = target
 	state.allocator = allocator
+	state.anims.compact = make(map[Anim_Key]Anim_Slot, allocator)
+	state.anims.colors = make(map[Anim_Key]Anim_Color_Slot, allocator)
 	state.tree_models.allocator = allocator
 	state.table_models.allocator = allocator
 	state.memory = memory
@@ -453,6 +454,8 @@ deinit :: proc(ui: ^Context = nil) {
 	widget_models_prune(state, release_all = true)
 	delete(state.tree_models)
 	delete(state.table_models)
+	delete(state.anims.compact)
+	delete(state.anims.colors)
 	images_shutdown(&state.images)
 	gpu_shutdown(&state.renderer)
 	font_shutdown(&state.fonts)
