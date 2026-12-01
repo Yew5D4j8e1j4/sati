@@ -41,8 +41,26 @@ Font_Instance :: struct {
 	last_frame: u64,
 }
 
+@(private)
+Font_Run_Key :: struct {
+	text: string,
+	font: Font,
+	pixel_size: u16,
+	density, spacing: u32,
+	right_to_left: bool,
+}
+
+@(private)
+Font_Run_Entry :: struct {
+	run: Text_Run,
+	last_frame: u64,
+}
+
 Fonts :: struct {
 	frame: u64,
+	runs: map[Font_Run_Key]Font_Run_Entry,
+	runs_revision: u64,
+	runs_bytes: int,
 	fonts: [dynamic]Font_Entry,
 	font_default: Font,
 	ttf_initialized: bool,
@@ -309,6 +327,81 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	requested_size := math.round(f32(size) * density)
 	if entry == nil || size == 0 || !(density > 0 && requested_size <= f32(max(u16))) {return {}, false}
 	pixel_size := u16(max(requested_size, 1))
+	if fonts.runs_revision != fonts.revision {font_runs_prune(fonts, release_all = true)}
+	if editable != nil {
+		return font_shape_uncached(fonts, entry, pixel_size, density, spacing, value, allocator, positions, editable, right_to_left)
+	}
+	key := Font_Run_Key{
+		text = value, font = handle, pixel_size = pixel_size,
+		density = transmute(u32)density, spacing = transmute(u32)spacing, right_to_left = right_to_left,
+	}
+	if cached := &fonts.runs[key]; cached != nil {
+		cached.last_frame = fonts.frame
+		return cached.run, true
+	}
+	available := FONT_RUN_BYTES - fonts.runs_bytes - size_of(Font_Run_Key) - size_of(Font_Run_Entry)
+	retain := available >= len(value)
+	run, ok := font_shape_uncached(fonts, entry, pixel_size, density, spacing, value, allocator,
+		positions || retain, nil, right_to_left)
+	if !ok || !retain || len(run.glyphs) > (available - len(value)) / size_of(Text_Glyph) {return run, ok}
+	persistent := fonts.fonts.allocator
+	text, text_error := strings.clone(value, persistent)
+	if text_error != nil {return run, true}
+	glyphs, glyph_error := non_zero_make([]Text_Glyph, len(run.glyphs), persistent)
+	if glyph_error != nil {
+		delete(text, persistent)
+		return run, true
+	}
+	key.text = text
+	_, slot, _, entry_error := map_entry(&fonts.runs, key)
+	if entry_error != nil {
+		delete(glyphs, persistent)
+		delete(text, persistent)
+		return run, true
+	}
+	copy(glyphs, run.glyphs)
+	run.glyphs = glyphs
+	slot^ = {run = run, last_frame = fonts.frame}
+	fonts.runs_bytes += size_of(Font_Run_Key) + size_of(Font_Run_Entry) + len(text) + len(glyphs) * size_of(Text_Glyph)
+	return run, true
+}
+
+@(private)
+FONT_RUN_BYTES :: 4 * 1024 * 1024
+
+@(private)
+FONT_RUN_IDLE_FRAMES :: 8
+
+@(private)
+font_runs_prune :: proc(fonts: ^Fonts, release_all := false) {
+	allocator := fonts.fonts.allocator
+	if release_all || fonts.runs_revision != fonts.revision {
+		for key, entry in fonts.runs {
+			delete(key.text, allocator)
+			delete(entry.run.glyphs, allocator)
+		}
+		clear(&fonts.runs)
+		fonts.runs_bytes = 0
+		fonts.runs_revision = fonts.revision
+		return
+	}
+	if fonts.frame % FONT_RUN_IDLE_FRAMES != 0 {return}
+	for key, entry in fonts.runs {
+		if fonts.frame - entry.last_frame <= FONT_RUN_IDLE_FRAMES {continue}
+		delete_key(&fonts.runs, key)
+		fonts.runs_bytes -= size_of(Font_Run_Key) + size_of(Font_Run_Entry) + len(key.text) +
+			len(entry.run.glyphs) * size_of(Text_Glyph)
+		delete(key.text, allocator)
+		delete(entry.run.glyphs, allocator)
+	}
+}
+
+@(private)
+font_shape_uncached :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16, density, spacing: f32,
+	value: string, allocator: mem.Allocator, positions: bool, editable: ^Text_Run_Buffer,
+	right_to_left: bool,
+) -> (Text_Run, bool) {
+	handle := entry.handle
 	instance := font_instance_get(fonts, entry, pixel_size)
 	if instance == nil {return {}, false}
 	if fonts.engine.version == 0 {
@@ -899,6 +992,8 @@ font_instances_prune :: proc(fonts: ^Fonts, release_all := false) {
 @(private)
 font_shutdown :: proc(state: ^Fonts) {
 	if state == nil {return}
+	font_runs_prune(state, release_all = true)
+	delete(state.runs)
 	font_instances_prune(state, release_all = true)
 	for &entry in state.fonts {
 		if entry.handle == FONT_DEFAULT {

@@ -263,6 +263,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.layout.scroll_snapshot.allocator = allocator
 
 	state.fonts.fonts.allocator = allocator
+	state.fonts.runs = make(map[Font_Run_Key]Font_Run_Entry, allocator)
 	state.renderer.allocator = allocator
 	state.renderer.instances.allocator = allocator
 	state.renderer.batches.allocator = allocator
@@ -814,6 +815,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	anim_begin_frame(&state.anims, elapsed_ms / 1000)
 	state.fonts.frame += 1
 	font_instances_prune(&state.fonts)
+	font_runs_prune(&state.fonts)
 	widget_models_prune(state)
 	text_fields_prune(state)
 	state.in_frame = true
