@@ -135,8 +135,14 @@ touch_event :: proc(state: ^State, event: ^SDL.Event) {
 @(private)
 touch_route_scroll :: proc(state: ^State) {
 	input := &state.interaction.input
+	if input.cancel_pending {return}
+	pointer := input.pointer
+	defer CLAY.SetPointerState(pointer.position, pointer.down)
 	for &event in input.events {
-		if event.kind == .Window_Focus && !event.focused {input.touch_scroll = {}}
+		if event.kind == .Window_Focus && !event.focused {
+			input.touch_scroll = {}
+			input.touch_scrolling = false
+		}
 		if !event.touch {continue}
 		#partial switch event.kind {
 		case .Pointer_Down:
@@ -145,33 +151,30 @@ touch_route_scroll :: proc(state: ^State) {
 			input.touch_scroll_position = event.position
 			index := focus_index_of(&state.interaction, event.target)
 			if index >= 0 && state.interaction.focus.candidates[index].touch_drag {continue}
-			CLAY.SetPointerState(event.position, input.pointer.down)
-			over := CLAY.GetPointerOverIds()
-			for i := int(over.length) - 1; i >= 0; i -= 1 {
-				id := over.internalArray[i]
-				clip := ui_clip_index(&state.layout, id.id)
-				if !scroll_viewport_contains(state.layout.hit_clips[:], clip, event.position) ||
-				   !state.layout.ui_clips[clip].scrollable {continue}
-				_, limit := scroll_geometry(id)
-				if limit == {} {continue}
-				input.touch_scroll = id
-				break
-			}
+			CLAY.SetPointerState(event.position, pointer.down)
+			clip := scroll_target_clip(state, event.position)
+			if clip != 0 {input.touch_scroll = {id = state.layout.ui_clips[clip].id}}
 		case .Pointer_Move, .Pointer_Up:
+			released := event.kind == .Pointer_Up
 			if input.touch_scroll.id != 0 {
 				delta := event.position - input.touch_scroll_position
 				if input.touch_scrolling || delta.x * delta.x + delta.y * delta.y > CLICK_SLOP_UNITS * CLICK_SLOP_UNITS {
 					input.touch_scrolling = true
-					offset, limit := scroll_geometry(input.touch_scroll)
-					if offset != nil {
-						offset^ = {clamp(offset.x + delta.x, -limit.x, 0), clamp(offset.y + delta.y, -limit.y, 0)}
+					clip := ui_clip_index(&state.layout, input.touch_scroll.id)
+					for units, axis in delta {
+						if units != 0 {scroll_axis(state, clip, event.position, axis, units, captured = true)}
 					}
 					input.touch_scroll_position = event.position
+					event.kind = .Pointer_Cancel
 				}
 			}
-			if event.kind == .Pointer_Up {input.touch_scroll = {}}
+			if released {
+				input.touch_scroll = {}
+				input.touch_scrolling = false
+			}
 		case .Pointer_Cancel:
 			input.touch_scroll = {}
+			input.touch_scrolling = false
 		}
 	}
 }
@@ -187,8 +190,9 @@ wheel_route_scroll :: proc(state: ^State) {
 	for event in input.events {
 		if event.kind != .Wheel {continue}
 		CLAY.SetPointerState(event.position, pointer.down)
+		clip := scroll_target_clip(state, event.position)
 		for ticks, axis in event.wheel_delta {
-			if ticks != 0 {wheel_scroll_axis(state, event.position, axis, wheel_delta_units(ticks, axis))}
+			if ticks != 0 {scroll_axis(state, clip, event.position, axis, wheel_delta_units(ticks, axis))}
 		}
 	}
 }
@@ -204,29 +208,45 @@ wheel_delta_units :: proc(ticks: f32, axis: int) -> f32 {
 }
 
 @(private)
-wheel_scroll_axis :: proc(state: ^State, position: [2]f32, axis: int, delta: f32) {
-	offset, limit := wheel_target(state, position, axis, delta)
-	if offset != nil {offset[axis] = clamp(offset[axis] + delta, -limit, 0)}
-}
-
-@(private)
-wheel_target :: proc(state: ^State, position: [2]f32, axis: int, delta: f32) -> (^CLAY.Vector2, f32) {
+scroll_target_clip :: proc(state: ^State, position: [2]f32) -> u32 {
 	over := CLAY.GetPointerOverIds()
 	layout := &state.layout
 	clips := layout.hit_clips[:]
 	for i := int(over.length) - 1; i >= 0; i -= 1 {
 		clip := element_clip_index(layout, over.internalArray[i].id)
-		for clip != 0 && u64(clip) < u64(len(clips)) {
+		for clip != 0 && u64(clip) < u64(len(clips)) && u64(clip) < u64(len(layout.ui_clips)) {
 			entry := layout.ui_clips[clip]
 			if entry.scrollable && scroll_viewport_contains(clips, clip, position) {
 				offset, limit := scroll_geometry({id = entry.id})
-				if offset != nil && limit[axis] > 0 &&
-				   clamp(offset[axis] + delta, -limit[axis], 0) != offset[axis] {return offset, limit[axis]}
+				if offset != nil && limit != {} {return clip}
 			}
+			if entry.parent_index >= clip {break}
 			clip = entry.parent_index
 		}
 	}
-	return nil, 0
+	return 0
+}
+
+@(private)
+scroll_axis :: proc(state: ^State, clip: u32, position: [2]f32, axis: int, delta: f32, captured := false) {
+	layout := &state.layout
+	clips := layout.hit_clips[:]
+	current := clip
+	for current != 0 && u64(current) < u64(len(clips)) && u64(current) < u64(len(layout.ui_clips)) {
+		entry := layout.ui_clips[current]
+		if entry.scrollable && (captured || scroll_viewport_contains(clips, current, position)) {
+			offset, limit := scroll_geometry({id = entry.id})
+			if offset != nil && limit[axis] > 0 {
+				next := clamp(offset[axis] + delta, -limit[axis], 0)
+				if next != offset[axis] {
+					offset[axis] = next
+					return
+				}
+			}
+		}
+		if entry.parent_index >= current {return}
+		current = entry.parent_index
+	}
 }
 
 @(private)

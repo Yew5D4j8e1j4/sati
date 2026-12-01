@@ -421,13 +421,12 @@ Tabs_Config :: struct {
 	child_gap: Maybe(u16),
 	child_alignment: Child_Alignment,
 	item_width, item_height: Maybe(f32),
-	page_button_size: Maybe(f32),
+	page_button_size: f32,
 	page_button_labels: [2]string,
 	arrows: bool,
 	elide: string,
 	disabled: bool,
 	disabled_items: []bool, // Optional per-tab disabled flags.
-	hover_motion: Motion,
 	color_selected: Color,
 }
 
@@ -442,7 +441,6 @@ Tabs_Scope :: struct {
 	root: CLAY.ElementId,
 	disabled: bool,
 	disabled_items: []bool,
-	hover_motion: Motion,
 	color_selected: Color,
 	count, selected: int,
 	width, height, offset, limit: f32,
@@ -506,7 +504,6 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 		feedback = theme.color_border_hovered
 		feedback.a *= 0.1
 	}
-	if !disabled {feedback = animate(feedback, scope.hover_motion, id = element, ui = ui)}
 	style.color = color_over(feedback, base)
 	control_box_open(button_box_config(style, settings^), {pointer_only = true, disabled = disabled},
 		element, ui, focus_ring = false)
@@ -539,7 +536,7 @@ tabs_labels :: proc(labels: []string, selected: ^int, config: Tabs_Config = {},
 			if style.color == nil {
 				disabled := scope.disabled || item_disabled(scope.disabled_items, index)
 				hovered := !disabled && pointer_hovered(ui = ui)
-				foreground := animate(hovered ? theme.color_text : theme.color_text_muted, scope.hover_motion, ui = ui)
+				foreground := hovered ? theme.color_text : theme.color_text_muted
 				if index == scope.selected {foreground = theme.color_text}
 				if disabled {foreground = theme.color_text_disabled}
 				style.color = foreground
@@ -659,7 +656,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 		inset, item_gap = settings.segment_padding, settings.segment_gap
 	}
 	height = config.item_height.? or_else height
-	page_size := config.page_button_size.? or_else settings.tab_page_button_size
+	page_size := config.page_button_size == 0 ? settings.tab_page_button_size : config.page_button_size
 	stride := width + f32(item_gap)
 	content_width := f32(max(count - 1, 0)) * f32(item_gap) + f32(inset) * 2
 	widths: []f32
@@ -766,7 +763,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 		padding = int(inset)}, ui = ui)
 	scope^ = {kind = config.kind, ui = state.owner, root = root, disabled = config.disabled,
 		disabled_items = config.disabled_items, color_selected = config.color_selected,
-		hover_motion = config.hover_motion, item_padding = item_padding,
+		item_padding = item_padding,
 		count = count, selected = selected^, width = width, height = height, offset = info.offset.x,
 		limit = limit, widths = widths, content_width = content_width, indicator_x = indicator_x,
 		indicator_width = indicator_width, indicator_height = indicator_height,
@@ -1123,22 +1120,11 @@ scrollpane_end :: proc(config: Scrollpane_Config, _: ID, ui: ^Context) {
 	viewport_id := resolve_element_id(state, {})
 	info := scroll_get(viewport_id, ui)
 	box_close(ui) // viewport
-	bars := config.bars.? or_else true
-	allow_vertical := settings.scrollbar_width > 0 && (config.vertical.? or_else true) && (config.vertical_bar.? or_else bars)
-	allow_horizontal := settings.scrollbar_width > 0 && config.horizontal && (config.horizontal_bar.? or_else bars)
+	available, vertical_bar, horizontal_bar := scrollpane_bars(info, viewport_id, config, ui)
+	gap := f32(settings.scrollbar_gap)
+	reserve := settings.scrollbar_width + gap
 	vertical_id := id_child(viewport_id, "vertical-bar", ui = ui)
 	horizontal_id := id_child(viewport_id, "horizontal-bar", ui = ui)
-	// Recover the space reserved by last layout's bars before deciding which
-	// ones are needed. Otherwise two bars can keep each other visible.
-	available := info.viewport
-	gap := f32(settings.scrollbar_gap)
-	if bar, found := bounds_get(vertical_id, ui); found {available.x += bar.width + gap}
-	if bar, found := bounds_get(horizontal_id, ui); found {available.y += bar.height + gap}
-	reserve := settings.scrollbar_width + gap
-	vertical_bar := allow_vertical && info.found && info.content.y > available.y
-	horizontal_bar := allow_horizontal && info.found && info.content.x > available.x
-	if vertical_bar && allow_horizontal && info.content.x > available.x - reserve {horizontal_bar = true}
-	if horizontal_bar && allow_vertical && info.content.y > available.y - reserve {vertical_bar = true}
 	pointer_only := !(config.scrollbar_tab_stop.? or_else true)
 	offset := info.offset
 	if vertical_bar {
@@ -1155,6 +1141,28 @@ scrollpane_end :: proc(config: Scrollpane_Config, _: ID, ui: ^Context) {
 		}, horizontal_id, ui, route_input = false)
 	}
 	box_close(ui) // outer
+}
+
+@(private)
+scrollpane_bars :: proc(info: Scroll_Info, viewport_id: CLAY.ElementId, config: Scrollpane_Config, ui: ^Context) -> (available: [2]f32, vertical_bar, horizontal_bar: bool) {
+	settings := widgets_get(ui)
+	bars := config.bars.? or_else true
+	allow_vertical := settings.scrollbar_width > 0 && (config.vertical.? or_else true) && (config.vertical_bar.? or_else bars)
+	allow_horizontal := settings.scrollbar_width > 0 && config.horizontal && (config.horizontal_bar.? or_else bars)
+	vertical_id := id_child(viewport_id, "vertical-bar", ui = ui)
+	horizontal_id := id_child(viewport_id, "horizontal-bar", ui = ui)
+	// Recover the space reserved by last layout's bars before deciding which
+	// ones are needed. Otherwise two bars can keep each other visible.
+	available = info.viewport
+	gap := f32(settings.scrollbar_gap)
+	if bar, found := bounds_get(vertical_id, ui); found {available.x += bar.width + gap}
+	if bar, found := bounds_get(horizontal_id, ui); found {available.y += bar.height + gap}
+	reserve := settings.scrollbar_width + gap
+	vertical_bar = allow_vertical && info.found && info.content.y > available.y
+	horizontal_bar = allow_horizontal && info.found && info.content.x > available.x
+	if vertical_bar && allow_horizontal && info.content.x > available.x - reserve {horizontal_bar = true}
+	if horizontal_bar && allow_vertical && info.content.y > available.y - reserve {vertical_bar = true}
+	return
 }
 
 @(private)
@@ -3227,47 +3235,53 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	first, last := widget_rows_range(info, viewport_id, view_height, row_height, row_count,
 		selected^ != before ? position : -1, ui)
 	header_focused := false
+	_, vertical_bar, _ := scrollpane_bars(info, viewport_id, {horizontal = true}, ui)
 	{
-		box({
-			width = grow(), height = header_height, layout_direction = .LeftToRight,
-			clip = {horizontal = true, childOffset = {-info.offset.x, 0}},
-			color = theme.color_header, corner_radius = 0,
-		}, id_child(root, "header", ui = ui), ui)
-		for column, index in config.columns {
-			column_id := id_child(root, "column", u32(index), ui)
-			width := column.width.? or_else auto_width
-			if width <= 0 {continue}
-			enabled := column.sortable && !headers_disabled
-			sorted_column := index == next_column
-			header_focused = header_focused || enabled && state.interaction.focus.id.id == column_id.id
-			header := Box_Config{width = width, height = header_height, child_gap = 4,
-				padding = Padding{left = 9, right = 9},
-				child_alignment = {x = column.numeric ? .Right : .Left, y = .Center}}
-			if index + 1 < len(config.columns) {
-				header.border = Border{width = Border_Width{right = settings.border_width}, color = theme.color_line}
+		box({width = grow(), height = header_height, layout_direction = .LeftToRight,
+			child_gap = settings.scrollbar_gap, color = theme.color_header}, ui = ui)
+		{
+			box({width = grow(), height = header_height, layout_direction = .LeftToRight,
+				clip = {horizontal = true, childOffset = {-info.offset.x, 0}}},
+				id_child(root, "header", ui = ui), ui)
+			for column, index in config.columns {
+				column_id := id_child(root, "column", u32(index), ui)
+				width := column.width.? or_else auto_width
+				if width <= 0 {continue}
+				enabled := column.sortable && !headers_disabled
+				sorted_column := index == next_column
+				header_focused = header_focused || enabled && state.interaction.focus.id.id == column_id.id
+				header := Box_Config{width = width, height = header_height, child_gap = 4,
+					padding = Padding{left = 9, right = 9},
+					child_alignment = {x = column.numeric ? .Right : .Left, y = .Center}}
+				if index + 1 < len(config.columns) {
+					header.border = Border{width = Border_Width{right = settings.border_width}, color = theme.color_line}
+				}
+				if sorted_column {header.color = theme.color_surface}
+				if enabled && pointer_hovered(column_id, ui) {header.color = theme.color_hovered}
+				if enabled && keyboard_focused(column_id, ui) {
+					header.border = widget_border_add(state, header.border, {width = settings.focus_width, color = theme.color_focus_border})
+				}
+				box_open(header, column_id, ui)
+				defer box_close(ui)
+				if column.sortable {control_register(state, column_id, {disabled = !enabled})}
+				label := config.header_style
+				if label.font_size == 0 {label.font_size = 12}
+				if label.color == nil {
+					label.color = headers_disabled ? theme.color_text_disabled : theme.color_text_secondary
+					if enabled && sorted_column {label.color = theme.color_text}
+				}
+				direction: Chevron_Direction = next_descending ? .Down : .Up
+				mark := enabled ? theme.color_accent : theme.color_text_disabled
+				if !column.numeric {text(column.title, label, ui)}
+				if column.sortable {
+					if sorted_column {widget_chevron(direction, settings.icon_size, mark, ui)}
+					else {{box({width = settings.icon_size, height = settings.icon_size}, ui = ui)}}
+				}
+				if column.numeric {text(column.title, label, ui)}
 			}
-			if sorted_column {header.color = theme.color_surface}
-			if enabled && pointer_hovered(column_id, ui) {header.color = theme.color_hovered}
-			if enabled && keyboard_focused(column_id, ui) {
-				header.border = widget_border_add(state, header.border, {width = settings.focus_width, color = theme.color_focus_border})
-			}
-			box_open(header, column_id, ui)
-			defer box_close(ui)
-			if column.sortable {control_register(state, column_id, {disabled = !enabled})}
-			label := config.header_style
-			if label.font_size == 0 {label.font_size = 12}
-			if label.color == nil {
-				label.color = headers_disabled ? theme.color_text_disabled : theme.color_text_secondary
-				if enabled && sorted_column {label.color = theme.color_text}
-			}
-			direction: Chevron_Direction = next_descending ? .Down : .Up
-			mark := enabled ? theme.color_accent : theme.color_text_disabled
-			if !column.numeric {text(column.title, label, ui)}
-			if column.sortable {
-				if sorted_column {widget_chevron(direction, settings.icon_size, mark, ui)}
-				else {{box({width = settings.icon_size, height = settings.icon_size}, ui = ui)}}
-			}
-			if column.numeric {text(column.title, label, ui)}
+		}
+		if vertical_bar {
+			box({width = settings.scrollbar_width, height = header_height}, ui = ui)
 		}
 	}
 	result := Table_Result{opened = true, activated = !disabled && activated(root, ui), sorted = sorted, first = first, last = last}
