@@ -138,7 +138,11 @@ Theme_Selection :: union {Theme_Name, Theme_Mode}
 
 // Set a theme name, a mode, or both. Unspecified values stay unchanged.
 theme_set :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui: ^Context = nil) {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {
+		log_error("Sati: cannot set theme", "the context is unavailable", "")
+		return
+	}
 	switch value in selection {
 	case Theme_Name:
 		state.theme_name = value
@@ -150,7 +154,11 @@ theme_set :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui:
 
 // Read the active palette for custom widgets and surfaces.
 theme_get :: proc(ui: ^Context = nil) -> Theme_Palette {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {
+		log_error("Sati: cannot get theme", "the context is unavailable", "")
+		return {}
+	}
 	switch state.theme_name {
 	case .Gruvbox:
 		return state.theme_mode == .Dark ? GRUVBOX.dark : GRUVBOX.light

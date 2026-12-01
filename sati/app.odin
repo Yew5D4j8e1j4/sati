@@ -696,15 +696,6 @@ frame_submit_state :: proc(ui: ^Context) -> ^State {
 	return state
 }
 
-@(private)
-get_state :: proc(ui: ^Context) -> ^State {
-	target := ui != nil ? ui : &default_ui
-	assert(target.internal != nil, "Sati: init must succeed first")
-	state := cast(^State)target.internal
-	assert(state.owner == target, "Sati: a live context was copied or moved")
-	return state
-}
-
 frame_begin :: proc(ui: ^Context = nil) -> bool {
 	return frame_begin_with_clock(ui, SDL.GetTicksNS)
 }

@@ -367,8 +367,8 @@ scroll_offset :: proc(id: ID = {}, ui: ^Context = nil) -> CLAY.Vector2 {
 
 // Bounds from the last completed layout, in logical window coordinates.
 bounds_get :: proc(id: ID = {}, ui: ^Context = nil) -> (Bounds, bool) {
-	state := get_state(ui)
-	if state.layout.restore_scroll || state.layout.layout_failed {return {}, false}
+	state := state_find(ui)
+	if state == nil || state.layout.restore_scroll || state.layout.layout_failed {return {}, false}
 	element := resolve_element_id(state, id)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
@@ -397,7 +397,8 @@ Scroll_Info :: struct {
 }
 
 scroll_get :: proc(id: ID = {}, ui: ^Context = nil) -> Scroll_Info {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return {}}
 	element := resolve_element_id(state, id)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
@@ -408,7 +409,11 @@ scroll_get :: proc(id: ID = {}, ui: ^Context = nil) -> Scroll_Info {
 }
 
 scroll_set :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {
+		log_error("Sati: cannot set scroll position", "the context is unavailable", "")
+		return
+	}
 	element := resolve_element_id(state, id)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
@@ -441,7 +446,8 @@ scroll_position_write :: proc(layout: ^Layout, element: CLAY.ElementId, offset: 
 }
 
 viewport_get :: proc(ui: ^Context = nil) -> [2]f32 {
-	return get_state(ui).layout.viewport
+	state := state_find(ui)
+	return state != nil ? state.layout.viewport : {}
 }
 
 @(private)

@@ -600,7 +600,8 @@ navigation_key :: proc(code: SDL.Scancode) -> bool {
 
 // Consume a navigation key targeted at this element. Pointer focus also works.
 key_pressed :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return false}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return false}
 	index := focus_index_of(&state.interaction, {element.id})
@@ -617,7 +618,11 @@ key_pressed :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
 }
 
 focus_set :: proc(id: ID, visible := true, ui: ^Context = nil) {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {
+		log_error("Sati: cannot set focus", "the context is unavailable", "")
+		return
+	}
 	element := resolve_element_id(state, id)
 	index := focus_index_of(&state.interaction, {element.id})
 	if index < 0 || state.interaction.focus.candidates[index].disabled ||
@@ -628,7 +633,8 @@ focus_set :: proc(id: ID, visible := true, ui: ^Context = nil) {
 }
 
 pointer_position :: proc(ui: ^Context = nil) -> [2]f32 {
-	return get_state(ui).interaction.input.pointer.position
+	state := state_find(ui)
+	return state != nil ? state.interaction.input.pointer.position : {}
 }
 
 Focus_Scope :: struct {
@@ -637,8 +643,14 @@ Focus_Scope :: struct {
 
 // Modal focus groups are generic: popup widgets only compose this API.
 focus_scope_begin :: proc(id: ID, ui: ^Context = nil) -> Focus_Scope {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {
+		log_error("Sati: cannot begin focus scope", "the context is unavailable", "")
+		return {}
+	}
+	if state.in_frame && state.layout.layout_failed {return {}}
 	element := resolve_element_id(state, id)
+	if element.id == 0 {return {}}
 	scope := Focus_Scope{previous = state.interaction.scope_current, id = {element.id}}
 	state.interaction.scope_current = scope.id
 	state.interaction.scope_active = scope.id
@@ -647,7 +659,7 @@ focus_scope_begin :: proc(id: ID, ui: ^Context = nil) -> Focus_Scope {
 
 focus_scope_end :: proc(scope: Focus_Scope, ui: ^Context = nil) {
 	state := state_find(ui)
-	if state == nil || !state.in_frame {return}
+	if state == nil || scope.id.id == 0 || state.interaction.scope_current != scope.id {return}
 	focus := &state.interaction.focus
 	index := focus_index_of(&state.interaction, focus.id)
 	if state.interaction.scope_active == scope.id &&
@@ -664,7 +676,9 @@ focus_scope_end :: proc(scope: Focus_Scope, ui: ^Context = nil) {
 }
 
 focus_get :: proc(ui: ^Context = nil) -> ID {
-	return CLAY.ElementId{id = get_state(ui).interaction.focus.id.id}
+	state := state_find(ui)
+	if state == nil {return {}}
+	return CLAY.ElementId{id = state.interaction.focus.id.id}
 }
 
 Activation_Trigger :: enum u8 {
@@ -1037,7 +1051,9 @@ record_activation :: proc(focus: ^Focus, target: Element_ID, modifiers: SDL.Keym
 
 @(private)
 activation_modifiers :: proc(id: CLAY.ElementId, ui: ^Context) -> SDL.Keymod {
-	focus := &get_state(ui).interaction.focus
+	state := state_find(ui)
+	if state == nil {return {}}
+	focus := &state.interaction.focus
 	for i := len(focus.activated) - 1; i >= 0; i -= 1 {
 		if focus.activated[i].target.id == id.id {return focus.activated[i].modifiers}
 	}
@@ -1136,7 +1152,8 @@ Interaction_State :: struct {
 
 // One snapshot of the current element, or an explicitly named element.
 interaction :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) -> Interaction_State {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
 	return {
@@ -1151,13 +1168,15 @@ interaction :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) -> Int
 
 // With no ID, element queries read the currently open element.
 pointer_pressed :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) -> bool {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return false}
 	element := resolve_element_id(state, id)
 	return element.id != 0 && interaction_pressed(&state.interaction, {element.id}, click_count)
 }
 
 pointer_clicked :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) -> bool {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return false}
 	element := resolve_element_id(state, id)
 	return element.id != 0 && interaction_clicked(&state.interaction, {element.id}, click_count)
 }
@@ -1165,7 +1184,8 @@ pointer_clicked :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) ->
 // True for a pointer or keyboard activation this frame. With no ID,
 // targets the currently open element, including a button with custom content.
 activated :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return false}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return false}
 	if index := focus_index_of(&state.interaction, {element.id}); index >= 0 &&
@@ -1178,7 +1198,8 @@ activated :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
 }
 
 pointer_held :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return false}
 	element := resolve_element_id(state, id)
 	return element.id != 0 && interaction_held(&state.interaction, {element.id})
 }
@@ -1186,7 +1207,8 @@ pointer_held :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
 // Drag capture survives moving outside the click slop or the element's bounds.
 // Unlike pointer_held, this is not a pending-click query.
 pointer_captured :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return false}
 	element := resolve_element_id(state, id)
 	return element.id != 0 && state.interaction.input.pointer.down &&
 		state.interaction.pointer_gesture.owner.id == element.id
@@ -1208,7 +1230,8 @@ control_pointer_positions :: proc(state: ^State, element: CLAY.ElementId) -> (pr
 
 // Motion in layout units this frame, attributed to the element where the press began.
 pointer_drag_delta :: proc(id: ID = {}, ui: ^Context = nil) -> [2]f32 {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
 	input := &state.interaction.input
@@ -1220,13 +1243,15 @@ pointer_drag_delta :: proc(id: ID = {}, ui: ^Context = nil) -> [2]f32 {
 }
 
 pointer_hovered :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return false}
 	element := resolve_element_id(state, id)
 	return element.id != 0 && state.interaction.focus.hovered.id == element.id
 }
 
 keyboard_focused :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return false}
 	element := resolve_element_id(state, id)
 	focus := &state.interaction.focus
 	if element.id == 0 || !focus.visible || focus.id.id != element.id {return false}

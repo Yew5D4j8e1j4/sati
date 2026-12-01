@@ -52,7 +52,8 @@ WIDGETS_DEFAULT :: Widget_Settings{
 
 // Mutable defaults for this context. The pointer is valid until deinit.
 widgets_get :: proc(ui: ^Context = nil) -> ^Widget_Settings {
-	return &get_state(ui).widgets
+	state := state_find(ui)
+	return state != nil ? &state.widgets : nil
 }
 
 @(private)
@@ -103,7 +104,7 @@ button_with_label :: proc(
 ) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
-	element, color := open_button(config, id, ui, animate_label = label_style.color == nil && (len(label) > 0 || config.icon != INVALID_IMAGE_HANDLE))
+	element, color := open_button(state, config, id, ui, animate_label = label_style.color == nil && (len(label) > 0 || config.icon != INVALID_IMAGE_HANDLE))
 	defer box_close(ui)
 	if state.layout.layout_failed {return false}
 	button_icon(config, label_style.color != nil ? label_style.color : Color(color), ui)
@@ -119,7 +120,7 @@ button_with_content :: proc(
 ) -> ^Context {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return nil}
-	_, color := open_button(config, id, ui, animate_label = config.icon != INVALID_IMAGE_HANDLE)
+	_, color := open_button(state, config, id, ui, animate_label = config.icon != INVALID_IMAGE_HANDLE)
 	button_icon(config, color, ui)
 	return state.owner
 }
@@ -180,8 +181,7 @@ button_colors :: proc(theme: Theme_Palette, variant: Button_Variant, selected, d
 }
 
 @(private)
-open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label := false, toggle_value: ^bool = nil) -> (CLAY.ElementId, RGBA) {
-	state := get_state(ui)
+open_button :: proc(state: ^State, config: Button_Config, id: ID, ui: ^Context, animate_label := false, toggle_value: ^bool = nil) -> (CLAY.ElementId, RGBA) {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -245,8 +245,8 @@ open_button :: proc(config: Button_Config, id: ID, ui: ^Context, animate_label :
 control_box_open :: proc(box: Box_Config, control: Control_Config, id: ID, ui: ^Context,
 	focus_ring := true,
 ) -> CLAY.ElementId {
-	state := get_state(ui)
-	if !state.in_frame {return {}}
+	state := frame_submit_state(ui)
+	if state == nil {return {}}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -512,7 +512,7 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 
 @(private)
 tab_item_end :: proc(scope: ^Tabs_Scope, _: int, opened: bool) {
-	if opened {box_close(scope.ui)}
+	if opened && scope != nil && scope.ui != nil {box_close(scope.ui)}
 }
 
 @(private)
@@ -1076,19 +1076,19 @@ Scrollpane_Config :: struct {
 scrollpane :: proc(config: Scrollpane_Config = {}, id: ID = {}, ui: ^Context = nil) -> ^Context {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return nil}
-	return scrollpane_open(config, id, ui)
+	return scrollpane_open(state, config, id)
 }
 
 @(private)
-scrollpane_open :: proc(config: Scrollpane_Config, id: ID, ui: ^Context, offset_prepared := false) -> ^Context {
-	settings := widgets_get(ui)
+scrollpane_open :: proc(state: ^State, config: Scrollpane_Config, id: ID, offset_prepared := false) -> ^Context {
+	ui := state.owner
+	settings := &state.widgets
 	style := config.box
 	if style.width == nil {style.width = grow()}
 	if style.height == nil {style.height = settings.viewport_height}
 	style.layout_direction = .TopToBottom
 	style.child_gap = settings.scrollbar_gap
 	box_open(style, id, ui)
-	state := get_state(ui)
 	root := resolve_element_id(state, {})
 	viewport_id := CLAY.ElementId{}
 	if root.id != 0 {viewport_id = id_child(root, "viewport", ui = ui)}
@@ -1115,7 +1115,7 @@ scrollpane_scope_end :: proc(config: Scrollpane_Config, id: ID, _: ^Context, ope
 scrollpane_end :: proc(config: Scrollpane_Config, _: ID, ui: ^Context) {
 	state := state_find(ui)
 	if state == nil || !state.in_frame {return}
-	settings := widgets_get(ui)
+	settings := &state.widgets
 	if state.layout.layout_failed {
 		for _ in 0 ..< 3 {box_close(ui)}
 		return
@@ -1170,9 +1170,10 @@ scrollpane_bars :: proc(info: Scroll_Info, viewport_id: CLAY.ElementId, config: 
 
 @(private)
 scrollpane_input :: proc(viewport: CLAY.ElementId, config: Scrollpane_Config, ui: ^Context) -> Scroll_Info {
+	state := frame_submit_state(ui)
+	if state == nil {return {}}
 	info := scroll_get(viewport, ui)
 	if !info.found {return info}
-	state := get_state(ui)
 	if state.layout.restore_scroll {return info}
 	bars := config.bars.? or_else true
 	if state.widgets.scrollbar_width <= 0 {return info}
@@ -1370,7 +1371,7 @@ widget_rows_page :: proc(view_height, height: f32, count: int) -> int {
 
 @(private)
 widget_rows_range :: proc(info: Scroll_Info, viewport: CLAY.ElementId, view_height, height: f32,
-	count, reveal: int, ui: ^Context,
+	count, reveal: int, layout: ^Layout,
 ) -> (first, last: int) {
 	offset := info.offset.y
 	if info.found && reveal >= 0 {
@@ -1378,7 +1379,7 @@ widget_rows_range :: proc(info: Scroll_Info, viewport: CLAY.ElementId, view_heig
 		offset = clamp(offset, top + min(height, view_height) - view_height, top)
 	}
 	offset = clamp(offset, 0, max(f32(count) * height - view_height, 0))
-	if info.found && offset != info.offset.y {scroll_position_write(&get_state(ui).layout, viewport, {info.offset.x, offset})}
+	if info.found && offset != info.offset.y {scroll_position_write(layout, viewport, {info.offset.x, offset})}
 	first = int(clamp(math.floor(f64(offset) / f64(height)) - 1, 0, f64(count)))
 	last = int(clamp(math.ceil((f64(offset) + f64(view_height)) / f64(height)) + 1, f64(first), f64(count)))
 	return
@@ -1400,29 +1401,30 @@ widget_row_select :: proc(selected, position: ^int, multi: ^Multi_Selection, ord
 
 @(private)
 widget_rows_open :: proc(
-	ui: ^Context, scroll_id: ID, first, last, count: int, height: f32, table_width: Maybe(f32) = nil,
+	state: ^State, scroll_id: ID, first, last, count: int, height: f32, table_width: Maybe(f32) = nil,
 ) -> Widget_Rows {
 	config := Scrollpane_Config{
 		width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0,
 		horizontal = table_width != nil, scrollbar_tab_stop = false,
 	}
-	scrollpane_open(config, scroll_id, ui, offset_prepared = true)
-	depth := layout_box_depth(&get_state(ui).layout)
-	return {ui = ui, config = config, depth = depth, first = first, last = last, count = count, height = height,
+	scrollpane_open(state, config, scroll_id, offset_prepared = true)
+	depth := layout_box_depth(&state.layout)
+	return {ui = state.owner, config = config, depth = depth, first = first, last = last, count = count, height = height,
 		width = table_width != nil ? Sizing_Axis(table_width.?) : grow()}
 }
 
 @(private)
-widget_rows_advance :: proc(rows: ^Widget_Rows, position: int) -> bool {
-	if !widget_scope_at_depth(rows.ui, rows.depth) {return false}
+widget_rows_advance :: proc(rows: ^Widget_Rows, position: int) -> ^State {
+	state := widget_scope_at_depth(rows.ui, rows.depth)
+	if state == nil || state.layout.layout_failed {return nil}
 	if position < max(rows.first, rows.next) || position >= rows.last {
-		get_state(rows.ui).layout.layout_failed = true
+		state.layout.layout_failed = true
 		log_error("Rows: invalid position", "frame rejected", "submit visible rows in ascending order")
-		return false
+		return nil
 	}
 	widget_rows_gap(rows, position)
 	rows.next = position + 1
-	return true
+	return state
 }
 
 @(private)
@@ -1435,17 +1437,17 @@ widget_rows_gap :: proc(rows: ^Widget_Rows, end: int) {
 @(private)
 widget_rows_close :: proc(rows: ^Widget_Rows) {
 	if rows.ui == nil {return}
-	if !widget_scope_at_depth(rows.ui, rows.depth) {return}
+	defer rows^ = {}
+	if widget_scope_at_depth(rows.ui, rows.depth) == nil {return}
 	widget_rows_gap(rows, rows.count)
 	scrollpane_end(rows.config, {}, rows.ui)
 	box_close(rows.ui)
-	rows^ = {}
 }
 
 @(private)
-widget_selection_row :: proc(ui: ^Context, root, row: CLAY.ElementId, box: Box_Config,
+widget_selection_row :: proc(state: ^State, root, row: CLAY.ElementId, box: Box_Config,
 	selected, cursor, disabled: bool, color_selected: Color, header_focused := false) -> RGBA {
-	state := get_state(ui)
+	ui := state.owner
 	settings, theme := &state.widgets, theme_get(ui)
 	focused := !disabled && (state.interaction.focus.id.id == root.id || header_focused)
 	hovered := !disabled && pointer_hovered(row, ui)
@@ -1542,10 +1544,12 @@ list_inline_end :: proc(scope: ^List_Scope, _: int, _: ^int, _: List_Config, _: 
 
 @(deferred_out = widget_box_close)
 list_row :: proc(scope: ^List_Scope, index: int, foreground: ^RGBA = nil) -> ^Context {
-	if scope == nil || !widget_rows_advance(&scope.body, index) {return nil}
+	if scope == nil {return nil}
+	state := widget_rows_advance(&scope.body, index)
+	if state == nil {return nil}
 	ui := scope.body.ui
 	selected := scope.multi != nil ? scope.multi.items[index] : index == scope.selected
-	color := widget_selection_row(ui, scope.root, id_child(scope.root, "row", u32(index), ui),
+	color := widget_selection_row(state, scope.root, id_child(scope.root, "row", u32(index), ui),
 		{width = grow(), height = scope.body.height, padding = Padding{left = 9, right = 9}, child_gap = 9},
 		selected, index == scope.selected, scope.disabled || item_disabled(scope.disabled_items, index), scope.color_selected)
 	if foreground != nil {foreground^ = color}
@@ -1631,7 +1635,7 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 	if !disabled {
 		navigated, multi_changed = row_selection_input(selected, config.multi, nil, config.disabled_items, count, page, root, state)
 	}
-	first, last := widget_rows_range(info, viewport_id, view_height, row_height, count, navigated ? selected^ : -1, ui)
+	first, last := widget_rows_range(info, viewport_id, view_height, row_height, count, navigated ? selected^ : -1, &state.layout)
 	if !virtual {first, last = 0, count}
 	result := List_Result{opened = true, activated = !disabled && activated(root, ui), first = first, last = last}
 	if !disabled && len(state.interaction.focus.activated) > 0 {
@@ -1642,7 +1646,7 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 				index, row_id, root, &multi_changed, &result.activated, ui)
 		}
 	}
-	scope^ = {body = widget_rows_open(state.owner, scroll_id, result.first, result.last, count, row_height),
+	scope^ = {body = widget_rows_open(state, scroll_id, result.first, result.last, count, row_height),
 		root = root, selected = selected^, disabled = disabled, disabled_items = config.disabled_items,
 		multi = config.multi, color_selected = config.color_selected}
 	result.changed = selected^ != before || multi_changed
@@ -1680,8 +1684,9 @@ radio_end :: proc(scope: ^Radio_Scope, _: int, _: ^int, _: Radio_Config, _: ID, 
 
 @(private)
 radio_close :: proc(scope: ^Radio_Scope) {
-	box_close(scope.ui)
-	scope^ = {}
+	if scope == nil || scope.ui == nil {return}
+	defer scope^ = {}
+	if state := state_find(scope.ui); state != nil && state.in_frame {box_close(scope.ui)}
 }
 
 @(private)
@@ -1733,12 +1738,14 @@ radio_open :: proc(scope: ^Radio_Scope, count: int, selected: ^int,
 @(deferred_out = widget_box_close)
 radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 	if scope == nil || scope.ui == nil {return nil}
+	state := frame_submit_state(scope.ui)
+	if state == nil || state.layout.layout_failed {return nil}
 	if index < 0 || index >= scope.count {
-		layout_submit_failed(get_state(scope.ui), "invalid radio item index")
+		layout_submit_failed(state, "invalid radio item index")
 		return nil
 	}
 	ui := scope.ui
-	settings, theme := widgets_get(ui), theme_get(ui)
+	settings, theme := &state.widgets, theme_get(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
 	element := control_box_open({
 		width = fit(), height = max(settings.choice_height, settings.radio_size),
@@ -1790,7 +1797,7 @@ progress :: proc(value: f32, config: Progress_Config = {}, id: ID = {}, ui: ^Con
 	if style.color == nil {style.color = theme.color_recessed}
 	style.clip = {horizontal = true, vertical = true}
 	box(style, id, ui)
-	root := resolve_element_id(get_state(ui), {})
+	root := resolve_element_id(state, {})
 	level := clamp(animate(clamp(value, 0, 1), config.motion, id = root, ui = ui), 0, 1)
 	if level > 0 {
 		color := config.color_fill != nil ? config.color_fill : Color(theme.color_accent_border)
@@ -1806,20 +1813,19 @@ disclosure :: proc(label: string, expanded: ^bool, config: Button_Config = {},
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
 	if expanded == nil {return false}
-	disclosure_draw(label, expanded^, config, id, ui, expanded)
+	disclosure_draw(state, label, expanded^, config, id, ui, expanded)
 	return expanded^
 }
 
 @(private)
-disclosure_draw :: proc(label: string, expanded: bool, config: Button_Config, id: ID, ui: ^Context,
+disclosure_draw :: proc(state: ^State, label: string, expanded: bool, config: Button_Config, id: ID, ui: ^Context,
 	toggle_value: ^bool = nil,
 ) {
-	state := get_state(ui)
 	style := config
 	if style.width == nil {style.width = grow()}
 	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
 	style.selected = expanded
-	_, color := open_button(style, id, ui, toggle_value = toggle_value)
+	_, color := open_button(state, style, id, ui, toggle_value = toggle_value)
 	defer box_close(ui)
 	if state.layout.layout_failed {return}
 	button_icon(style, color, ui)
@@ -1892,24 +1898,27 @@ accordion_inline_end :: proc(scope: ^Accordion_Scope, _: int, _: ^int, _: Accord
 
 @(private)
 accordion_close :: proc(scope: ^Accordion_Scope) {
-	box_close(scope.ui)
-	scope^ = {}
+	if scope == nil || scope.ui == nil {return}
+	defer scope^ = {}
+	if state := state_find(scope.ui); state != nil && state.in_frame {box_close(scope.ui)}
 }
 
 
 // Submit the section header and return whether to submit its contents.
 accordion_section :: proc(scope: ^Accordion_Scope, index: int, title: string) -> bool {
 	if scope == nil || scope.ui == nil {return false}
+	state := frame_submit_state(scope.ui)
+	if state == nil || state.layout.layout_failed {return false}
 	if index < 0 || index >= scope.count {
-		layout_submit_failed(get_state(scope.ui), "invalid accordion section")
+		layout_submit_failed(state, "invalid accordion section")
 		return false
 	}
 	ui := scope.ui
 	expanded := scope.selected == index
-	disclosure_draw(title, expanded, {
+	disclosure_draw(state, title, expanded, {
 		disabled = scope.disabled || item_disabled(scope.disabled_items, index),
 	}, id_child(scope.root, "section", u32(index), ui), ui)
-	return !get_state(ui).layout.layout_failed && expanded
+	return !state.layout.layout_failed && expanded
 }
 
 Popup_State :: struct {
@@ -1937,7 +1946,10 @@ Popup_Config :: struct {
 popup_open :: proc(popup: ^Popup_State, anchor: ID, ui: ^Context = nil) {
 	if popup == nil || popup.open || popup.built {return}
 	state := state_find(ui)
-	if state == nil {return}
+	if state == nil {
+		log_error("Sati: cannot open popup", "the context is unavailable", "")
+		return
+	}
 	element := resolve_element_id(state, anchor)
 	if element.id == 0 {return}
 	popup.anchor = element
@@ -1953,9 +1965,12 @@ popup_open :: proc(popup: ^Popup_State, anchor: ID, ui: ^Context = nil) {
 
 popup_close :: proc(popup: ^Popup_State, ui: ^Context = nil) {
 	if popup == nil || !popup.open {return}
-	popup.open = false
 	state := state_find(ui)
-	if state == nil {return}
+	if state == nil {
+		log_error("Sati: cannot close popup", "the context is unavailable", "")
+		return
+	}
+	popup.open = false
 	if popup.scope.id.id != 0 && state.interaction.scope_active == popup.scope.id {
 		state.interaction.scope_active = popup.scope.previous
 	}
@@ -1974,7 +1989,7 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, pre
 	if popup == nil || popup.built || !popup.open {return false}
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
-	if config.anchor != nil {popup.anchor = resolve_element_id(get_state(ui), config.anchor)}
+	if config.anchor != nil {popup.anchor = resolve_element_id(state, config.anchor)}
 	if popup.anchor.id == 0 {popup_close(popup, ui); return false}
 	if popup.root.id == 0 {popup.root = id_child(popup.anchor, "popup", ui = ui)}
 	anchor, found := bounds_get(popup.anchor, ui)
@@ -2101,7 +2116,7 @@ Tooltip_Config :: struct {
 tooltip :: proc(message: string, anchor: ID, config: Tooltip_Config = {}, ui: ^Context = nil) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return}
-	target := resolve_element_id(get_state(ui), anchor)
+	target := resolve_element_id(state, anchor)
 	focused := keyboard_focused(target, ui)
 	hovered := pointer_hovered(target, ui)
 	if !focused && !hovered {return}
@@ -2177,7 +2192,7 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 		style.border = Border{width = state.widgets.border_width, color = theme_get(ui).color_menu_border}
 	}
 	if style.selected == nil {style.selected = false}
-	trigger, color := open_button(style, id, ui)
+	trigger, color := open_button(state, style, id, ui)
 	defer box_close(ui)
 	clicked := !style.disabled && activated(trigger, ui)
 	if state.layout.layout_failed {return false}
@@ -2209,7 +2224,7 @@ menu :: proc(title: string, labels: []string, popup: ^Popup_State,
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return -1}
 	if popup == nil {return -1}
-	trigger, color := open_button(config.button, id, ui, animate_label = true)
+	trigger, color := open_button(state, config.button, id, ui, animate_label = true)
 	button_icon(config.button, color, ui)
 	button_text(title, color, {}, ui)
 	clicked := !config.disabled && activated(trigger, ui)
@@ -2271,9 +2286,9 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	viewport := id_child(scroll_id, "viewport", ui = ui)
 	info := scrollpane_input(viewport, {}, ui)
 	view_height := widget_rows_height(info, {height = panel.height, padding = padding}, height)
-	first, last := widget_rows_range(info, viewport, view_height, row_height, count, popup.reveal_pending ? highlighted : -1, ui)
+	first, last := widget_rows_range(info, viewport, view_height, row_height, count, popup.reveal_pending ? highlighted : -1, &state.layout)
 	if info.found {popup.reveal_pending = false}
-	rows := widget_rows_open(ui, scroll_id, first, last, count, row_height)
+	rows := widget_rows_open(state, scroll_id, first, last, count, row_height)
 	defer widget_rows_close(&rows)
 	result := -1
 	if highlighted >= 0 && activated(root, ui) {result = highlighted}
@@ -2286,7 +2301,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	popup.item_first, popup.item_last = first, last
 	display_selection := selected >= 0 && result >= 0 ? result : selected
 	for index in first ..< last {
-		if !widget_rows_advance(&rows, index) {return -1}
+		if widget_rows_advance(&rows, index) == nil {return -1}
 		disabled := item_disabled(config.disabled_items, index)
 		row_id := id_child(root, "item", u32(index), ui)
 		row := Box_Config{width = grow(), height = row_height, child_gap = 9,
@@ -2379,8 +2394,8 @@ image :: proc(handle: Image_Handle, config: Image_Config = {}, id: ID = {}, ui: 
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return .Failed}
 	settings := widgets_get(ui)
-	entry := image_entry(&get_state(ui).images, handle)
-	iw, ih := image_size(handle, ui)
+	entry := image_entry(&state.images, handle)
+	iw, ih := image_dimensions(entry)
 	style := Box_Config{
 		sizing = config.sizing, color = config.color, overlay_color = config.overlay_color, border = config.border,
 		shadow = config.shadow, corner_radius = config.corner_radius, padding = config.padding,
@@ -2407,7 +2422,7 @@ image :: proc(handle: Image_Handle, config: Image_Config = {}, id: ID = {}, ui: 
 	if status != .Failed && style.color == nil {style.color = theme_get(ui).color_surface}
 	box(style, id, ui)
 	if state.layout.layout_failed {return .Failed}
-	root := resolve_element_id(get_state(ui), {})
+	root := resolve_element_id(state, {})
 	if handle != INVALID_IMAGE_HANDLE && entry != nil {
 		bounds, found := bounds_get(root, ui)
 		edges := resolve_edges(style.padding)
@@ -2432,8 +2447,10 @@ Icon_Config :: struct {
 }
 
 icon :: proc(handle: Image_Handle, config: Icon_Config = {}, id: ID = {}, ui: ^Context = nil) -> Image_Status {
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed {return .Failed}
 	style := config.image
-	size := config.size.? or_else widgets_get(ui).icon_size
+	size := config.size.? or_else state.widgets.icon_size
 	if size < 0 {return .Failed}
 	if style.width == nil {style.width = size}
 	if style.height == nil {style.height = size}
@@ -2491,7 +2508,7 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 	style.child_gap = 0
 	box_open(style, id, ui)
 	if state.layout.layout_failed {box_close(ui); return false, false}
-	root := resolve_element_id(get_state(ui), {})
+	root := resolve_element_id(state, {})
 	bounds, found := bounds_get(root, ui)
 	padding := resolve_edges(style.padding)
 	_, previous_length := bounds_axis(bounds, vertical)
@@ -2566,8 +2583,10 @@ split_close :: proc(scope: ^Split_Scope) {
 @(deferred_out = widget_box_close)
 split_section :: proc(scope: ^Split_Scope) -> ^Context {
 	if scope == nil || scope.ui == nil {return nil}
+	state := frame_submit_state(scope.ui)
+	if state == nil || state.layout.layout_failed {return nil}
 	if scope.next >= len(scope.pane_sizes) {
-		get_state(scope.ui).layout.layout_failed = true
+		layout_submit_failed(state, "split pane already has two sections")
 		return nil
 	}
 	ui, vertical, pane := scope.ui, scope.vertical, scope.next
@@ -2747,19 +2766,23 @@ tree_inline_end :: proc(scope: ^Tree_Scope, _: []Tree_Node, _: ^int, _: []bool, 
 // Convert a row from the returned visible range to its index in nodes.
 tree_node_index :: proc(scope: ^Tree_Scope, row: int) -> int {
 	if scope == nil || scope.body.ui == nil || row < scope.body.first || row >= scope.body.last {return -1}
+	state := state_find(scope.body.ui)
+	if state == nil || !state.in_frame {return -1}
 	return scope.rows[row]
 }
 
 @(deferred_out = widget_box_close)
 tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true, foreground: ^RGBA = nil) -> ^Context {
-	if scope == nil || !widget_rows_advance(&scope.body, row) {return nil}
+	if scope == nil {return nil}
+	state := widget_rows_advance(&scope.body, row)
+	if state == nil {return nil}
 	ui := scope.body.ui
-	node := tree_node_index(scope, row)
-	settings, theme := widgets_get(ui), theme_get(ui)
+	node := scope.rows[row]
+	settings, theme := &state.widgets, theme_get(ui)
 	disabled := scope.disabled || scope.disabled_nodes[node]
 	selected := scope.multi != nil ? scope.multi.items[node] : node == scope.selected
 	row_id := id_child(scope.root, "node", u32(node), ui)
-	color := widget_selection_row(ui, scope.root, row_id,
+	color := widget_selection_row(state, scope.root, row_id,
 		{width = grow(), height = scope.body.height, padding = Padding{left = 3, right = 4}},
 		selected, node == scope.selected, disabled, scope.color_selected)
 	if foreground != nil {foreground^ = color}
@@ -2900,7 +2923,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 			selection_apply(config.multi, visible, source_disabled, len(visible), previous, position, {}) {multi_changed = true}
 	}
 	first, last := widget_rows_range(info, viewport_id, view_height, row_height, len(visible),
-		selected^ != before ? position : -1, ui)
+		selected^ != before ? position : -1, &state.layout)
 	result := Tree_Result{
 		opened = true,
 		activated = !disabled && activated(root, ui),
@@ -2930,9 +2953,9 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		position = tree_model_position(model, selected^)
 		result.visible = len(visible)
 		result.first, result.last = widget_rows_range(info, viewport_id, view_height, row_height, len(visible),
-			selected^ != before ? position : -1, ui)
+			selected^ != before ? position : -1, &state.layout)
 	}
-	scope^ = {body = widget_rows_open(state.owner, scroll_id, result.first, result.last, len(visible), row_height),
+	scope^ = {body = widget_rows_open(state, scroll_id, result.first, result.last, len(visible), row_height),
 		root = root, rows = visible, entries = model.entries[:], disabled_nodes = source_disabled, expanded = expanded, selected = selected^, disabled = disabled, indent = indent,
 		multi = config.multi, color_selected = config.color_selected}
 	result.changed = selected^ != before || multi_changed
@@ -3241,7 +3264,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		if source := selection_source(order, position); selected^ != source {selected^ = source}
 	}
 	first, last := widget_rows_range(info, viewport_id, view_height, row_height, row_count,
-		selected^ != before ? position : -1, ui)
+		selected^ != before ? position : -1, &state.layout)
 	header_focused := false
 	_, vertical_bar, _ := scrollpane_bars(info, viewport_id, {horizontal = true}, ui)
 	{
@@ -3303,7 +3326,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		}
 	}
 	scope^ = {
-		body = widget_rows_open(state.owner, scroll_id, result.first, result.last, row_count, row_height, table_width = content_width),
+		body = widget_rows_open(state, scroll_id, result.first, result.last, row_count, row_height, table_width = content_width),
 		root = root, columns = config.columns, multi = config.multi, color_selected = config.color_selected,
 		order = order, source_disabled = source_disabled,
 		selected = selected^, disabled = disabled, auto_width = auto_width, header_focused = header_focused,
@@ -3323,17 +3346,21 @@ table_inline_end :: proc(scope: ^Table_Scope, _: int, _: ^int, _: ^int, _: ^bool
 
 table_row_index :: proc(scope: ^Table_Scope, row: int) -> int {
 	if scope == nil || scope.body.ui == nil || row < scope.body.first || row >= scope.body.last {return -1}
+	state := state_find(scope.body.ui)
+	if state == nil || !state.in_frame {return -1}
 	return selection_source(scope.order, row)
 }
 
 @(deferred_out = widget_box_close)
 table_row :: proc(scope: ^Table_Scope, row: int, foreground: ^RGBA = nil) -> ^Context {
-	if scope == nil || !widget_rows_advance(&scope.body, row) {return nil}
+	if scope == nil {return nil}
+	state := widget_rows_advance(&scope.body, row)
+	if state == nil {return nil}
 	ui := scope.body.ui
-	index := table_row_index(scope, row)
+	index := selection_source(scope.order, row)
 	scope.row_id = id_child(scope.root, "row", u32(index), ui)
 	selected := scope.multi != nil ? scope.multi.items[index] : index == scope.selected
-	color := widget_selection_row(ui, scope.root, scope.row_id, {width = scope.body.width, height = scope.body.height},
+	color := widget_selection_row(state, scope.root, scope.row_id, {width = scope.body.width, height = scope.body.height},
 		selected, index == scope.selected, scope.disabled || item_disabled(scope.source_disabled, index),
 		scope.color_selected, header_focused = scope.header_focused)
 	if foreground != nil {foreground^ = color}
@@ -3350,10 +3377,12 @@ Table_Cell_Config :: struct {
 // Advance one column in the current row. A zero-width column is skipped.
 @(deferred_in_out = table_column_end)
 table_column :: proc(scope: ^Table_Scope, config: Table_Cell_Config = {}, id: ID = {}) -> bool {
-	if scope == nil || !widget_scope_at_depth(scope.body.ui, scope.body.depth + 1) {return false}
+	if scope == nil {return false}
+	state := widget_scope_at_depth(scope.body.ui, scope.body.depth + 1)
+	if state == nil || state.layout.layout_failed {return false}
 	ui := scope.body.ui
 	if scope.next_column >= len(scope.columns) {
-		get_state(ui).layout.layout_failed = true
+		layout_submit_failed(state, "table row has no remaining columns")
 		return false
 	}
 	index := scope.next_column
@@ -3373,7 +3402,7 @@ table_column :: proc(scope: ^Table_Scope, config: Table_Cell_Config = {}, id: ID
 
 @(private)
 table_column_end :: proc(scope: ^Table_Scope, _: Table_Cell_Config, _: ID, opened: bool) {
-	if opened {box_close(scope.body.ui)}
+	if opened && scope != nil && scope.body.ui != nil {box_close(scope.body.ui)}
 }
 
 
@@ -3493,7 +3522,7 @@ grid_track_offsets :: proc(offsets, tracks: []f32, gap: f32) -> bool {
 grid_end :: proc(scope: ^Grid_Scope, _: Grid_Config, _: ID, _: ^Context, opened: bool) {
 	if !opened || scope == nil {return}
 	defer scope^ = {}
-	if !widget_scope_at_depth(scope.ui, scope.depth) {return}
+	if widget_scope_at_depth(scope.ui, scope.depth) == nil {return}
 	box_close(scope.ui)
 	box_close(scope.ui)
 }
@@ -3511,12 +3540,14 @@ Grid_Cell_Config :: struct {
 grid_cell :: proc(scope: ^Grid_Scope, row, column: int,
 	config: Grid_Cell_Config = {}, id: ID = {},
 ) -> bool {
-	if scope == nil || !widget_scope_at_depth(scope.ui, scope.depth) {return false}
+	if scope == nil {return false}
+	state := widget_scope_at_depth(scope.ui, scope.depth)
+	if state == nil || state.layout.layout_failed {return false}
 	rows, columns := len(scope.y) - 1, len(scope.x) - 1
 	row_span, column_span := config.row_span.? or_else 1, config.column_span.? or_else 1
 	if row < 0 || row >= rows || row_span <= 0 || row_span > rows - row ||
 	   column < 0 || column >= columns || column_span <= 0 || column_span > columns - column {
-		get_state(scope.ui).layout.layout_failed = true
+		state.layout.layout_failed = true
 		log_error("Grid: invalid cell", "the position or span is outside the tracks", "check the cell coordinates and spans")
 		return false
 	}
@@ -3541,7 +3572,7 @@ grid_cell :: proc(scope: ^Grid_Scope, row, column: int,
 
 @(private)
 grid_cell_end :: proc(scope: ^Grid_Scope, _, _: int, _: Grid_Cell_Config, _: ID, opened: bool) {
-	if opened && widget_scope_at_depth(scope.ui, scope.depth + 1) {box_close(scope.ui)}
+	if opened && scope != nil && widget_scope_at_depth(scope.ui, scope.depth + 1) != nil {box_close(scope.ui)}
 }
 
 Tilepane_Config :: struct {
@@ -3625,9 +3656,11 @@ Tile_Config :: struct {
 
 @(deferred_in_out = tile_end)
 tile :: proc(scope: ^Tilepane_Scope, config: Tile_Config = {}, id: ID = {}) -> bool {
-	if scope == nil || !widget_scope_at_depth(scope.ui, scope.depth + int(scope.count > 0)) {return false}
+	if scope == nil {return false}
+	state := widget_scope_at_depth(scope.ui, scope.depth + int(scope.count > 0))
+	if state == nil || state.layout.layout_failed {return false}
 	if scope.count == max(int) || u64(scope.count) >= u64(max(u32)) {
-		get_state(scope.ui).layout.layout_failed = true
+		state.layout.layout_failed = true
 		log_error("Tilepane: cannot add tile", "the tile count limit was reached", "reduce the number of tiles")
 		return false
 	}
@@ -3650,29 +3683,30 @@ tile :: proc(scope: ^Tilepane_Scope, config: Tile_Config = {}, id: ID = {}) -> b
 
 @(private)
 tile_end :: proc(scope: ^Tilepane_Scope, _: Tile_Config, _: ID, opened: bool) {
-	if opened && widget_scope_at_depth(scope.ui, scope.depth + 2) {box_close(scope.ui)}
+	if opened && scope != nil && widget_scope_at_depth(scope.ui, scope.depth + 2) != nil {box_close(scope.ui)}
 }
 
 @(private)
 tilepane_end :: proc(scope: ^Tilepane_Scope, _: Tilepane_Config, _: ID, _: ^Context, opened: bool) {
 	if !opened || scope == nil {return}
 	defer scope^ = {}
-	if !widget_scope_at_depth(scope.ui, scope.depth + int(scope.count > 0)) {return}
+	if widget_scope_at_depth(scope.ui, scope.depth + int(scope.count > 0)) == nil {return}
 	if scope.count > 0 {box_close(scope.ui)}
 	box_close(scope.ui)
 }
 
 @(private)
-widget_scope_at_depth :: proc(ui: ^Context, depth: int) -> bool {
+widget_scope_at_depth :: proc(ui: ^Context, depth: int) -> ^State {
 	if ui != nil {
 		state := state_find(ui)
-		if state == nil {return false}
-		if state.in_frame && layout_box_depth(&state.layout) == depth {return true}
-		if state.in_frame {state.layout.layout_failed = true}
+		if state != nil && state.in_frame {
+			if layout_box_depth(&state.layout) == depth {return state}
+			state.layout.layout_failed = true
+		}
 	}
 	log_error("Layout widget: invalid scope", "the scope is closed or at an unexpected box depth",
 		"keep widget and child scopes nested in the same frame")
-	return false
+	return nil
 }
 
 @(private)

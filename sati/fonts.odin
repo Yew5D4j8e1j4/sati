@@ -875,7 +875,12 @@ set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 }
 
 default_font :: proc(ui: ^Context = nil) -> Font {
-	return get_state(ui).fonts.font_default
+	state := state_find(ui)
+	if state == nil {
+		log_error("Sati: cannot read the default font", "the context is unavailable", "")
+		return FONT_DEFAULT
+	}
+	return state.fonts.font_default
 }
 
 @(private)

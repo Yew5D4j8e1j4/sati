@@ -140,7 +140,8 @@ load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_
 
 // Completed loads become Ready or Failed during frame_begin.
 image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil {return .Invalid}
 	entry := image_entry(&state.images, handle)
 	if entry == nil {return .Invalid}
 	if entry.status == .Ready &&
@@ -165,8 +166,14 @@ destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
 
 // Returns zero dimensions until the first successful upload.
 image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32) {
-	entry := image_entry(&get_state(ui).images, handle)
-	if entry == nil { return 0, 0 }
+	state := state_find(ui)
+	if state == nil {return 0, 0}
+	return image_dimensions(image_entry(&state.images, handle))
+}
+
+@(private)
+image_dimensions :: proc(entry: ^Image_Resource) -> (f32, f32) {
+	if entry == nil {return 0, 0}
 	return f32(entry.width), f32(entry.height)
 }
 
@@ -174,12 +181,17 @@ image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32) {
 // makes the bounds incompatible. Without image dimensions, reserve a 100 x 100 box.
 image_sizing :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 = 200.0,
 	width_min: f32 = 0.0, height_min: f32 = 0.0, ui: ^Context = nil) -> Sizing {
+	state := state_find(ui)
+	if state == nil {
+		log_error("Image: cannot size image", "the context is unavailable", "")
+		return {}
+	}
 	if !(0 <= width_min && width_min <= width_max && 0 <= height_min && height_min <= height_max) {
 		log_error("Image: invalid sizing bounds", "minimum dimensions must be nonnegative and no greater than the maxima", "")
 		return {}
 	}
 
-	width, height := image_size(image, ui)
+	width, height := image_dimensions(image_entry(&state.images, image))
 	if width <= 0 || height <= 0 {
 		return {fixed(100), fixed(100)}
 	}
