@@ -530,52 +530,17 @@ gpu_mip_level_count :: proc(width: u32, height: u32) -> u32 {
 }
 
 @(private)
-Image_Mip :: struct {
-	w, h: u32,
-	offset: u64,
-}
-
-@(private)
-image_mip_end :: proc(mip: Image_Mip) -> u64 {
-	return mip.offset + u64(mip.w) * u64(mip.h) * IMAGE_BYTES_PER_PIXEL
-}
-
-@(private)
-image_mip_next :: proc(mip: Image_Mip) -> Image_Mip {
-	return {max(mip.w / 2, 1), max(mip.h / 2, 1), (image_mip_end(mip) + 511) &~ u64(511)}
-}
-
-@(private)
-image_mip_filter :: proc(pixels: [^]u8, src, dst: Image_Mip, linear_rgb: ^[256]f32) {
-	source := pixels[int(src.offset):]
-	destination := pixels[int(dst.offset):]
-	x_scale := f32(src.w) / f32(dst.w)
-	y_scale := f32(src.h) / f32(dst.h)
-	for y in 0 ..< int(dst.h) {
-		sy := (f32(y) + 0.5) * y_scale - 0.5
-		y0 := int(sy)
-		y1 := min(y0 + 1, int(src.h) - 1)
-		fy := sy - f32(y0)
-		for x in 0 ..< int(dst.w) {
-			sx := (f32(x) + 0.5) * x_scale - 0.5
-			x0 := int(sx)
-			x1 := min(x0 + 1, int(src.w) - 1)
-			fx := sx - f32(x0)
-			a := (y0 * int(src.w) + x0) * IMAGE_BYTES_PER_PIXEL
-			b := (y0 * int(src.w) + x1) * IMAGE_BYTES_PER_PIXEL
-			c := (y1 * int(src.w) + x0) * IMAGE_BYTES_PER_PIXEL
-			d := (y1 * int(src.w) + x1) * IMAGE_BYTES_PER_PIXEL
-			out := (y * int(dst.w) + x) * IMAGE_BYTES_PER_PIXEL
-			for channel in 0 ..< 3 {
-				top := math.lerp(linear_rgb[source[a + channel]], linear_rgb[source[b + channel]], fx)
-				bottom := math.lerp(linear_rgb[source[c + channel]], linear_rgb[source[d + channel]], fx)
-				value := linear_to_srgb_f32(math.lerp(top, bottom, fy))
-				destination[out + channel] = u8(math.round(clamp(value, 0, 1) * 255))
-			}
-			top := math.lerp(f32(source[a + 3]), f32(source[b + 3]), fx)
-			bottom := math.lerp(f32(source[c + 3]), f32(source[d + 3]), fx)
-			destination[out + 3] = u8(math.round(math.lerp(top, bottom, fy)))
-		}
+gpu_generate_image_mipmaps :: proc(command: ^SDL.GPUCommandBuffer, texture: ^SDL.GPUTexture, width, height, levels: u32) {
+	w, h := width, height
+	for level in 1 ..< levels {
+		next_w, next_h := max(w / 2, 1), max(h / 2, 1)
+		SDL.BlitGPUTexture(command, {
+			source = {texture = texture, mip_level = level - 1, w = w, h = h},
+			destination = {texture = texture, mip_level = level, w = next_w, h = next_h},
+			load_op = .DONT_CARE,
+			filter = .LINEAR,
+		})
+		w, h = next_w, next_h
 	}
 }
 
@@ -817,15 +782,7 @@ gpu_store_images :: proc(images: ^Images, renderer: ^Renderer, results: []Image_
 			continue
 		}
 		upload.offset = u32(start)
-		mip := Image_Mip{upload.w, upload.h, start}
-		for _ in 1 ..< upload.levels {mip = image_mip_next(mip)}
-		end := image_mip_end(mip)
-		if end > min(u64(max(u32)), u64(max(int))) {
-			log_error("Image: mip chain too large for an upload buffer", "byte size exceeds addressable buffer range", string(resource.path))
-			gpu_release_image(renderer, upload.image)
-			continue
-		}
-		total = end
+		total = start + u64(upload.w) * u64(upload.h) * IMAGE_BYTES_PER_PIXEL
 		uploads[count] = upload
 		count += 1
 	}
@@ -857,7 +814,6 @@ gpu_submit_images :: proc(renderer: ^Renderer, uploads: []Image_Upload, size: u3
 		return false
 	}
 	copied := 0
-	linear_rgb := image_srgb_table()
 	for &upload in uploads {
 		surface := upload.surface
 		ok := false
@@ -874,12 +830,6 @@ gpu_submit_images :: proc(renderer: ^Renderer, uploads: []Image_Upload, size: u3
 			gpu_release_image(renderer, upload.image)
 			upload.image = {}
 			continue
-		}
-		mip := Image_Mip{upload.w, upload.h, u64(upload.offset)}
-		for _ in 1 ..< upload.levels {
-			next := image_mip_next(mip)
-			image_mip_filter(mapped, mip, next, &linear_rgb)
-			mip = next
 		}
 		copied += 1
 	}
@@ -900,16 +850,21 @@ gpu_submit_images :: proc(renderer: ^Renderer, uploads: []Image_Upload, size: u3
 	}
 	for upload in uploads {
 		if upload.image.texture == nil {continue}
-		mip := Image_Mip{upload.w, upload.h, u64(upload.offset)}
-		for level in 0 ..< upload.levels {
-			SDL.UploadToGPUTexture(pass,
-				{transfer_buffer = transfer, offset = u32(mip.offset), pixels_per_row = mip.w, rows_per_layer = mip.h},
-				{texture = upload.image.texture, mip_level = level, x = upload.x, y = upload.y, w = mip.w, h = mip.h, d = 1},
-				false)
-			mip = image_mip_next(mip)
-		}
+		SDL.UploadToGPUTexture(pass,
+			{transfer_buffer = transfer, offset = upload.offset, pixels_per_row = upload.w, rows_per_layer = upload.h},
+			{texture = upload.image.texture, x = upload.x, y = upload.y, w = upload.w, h = upload.h, d = 1},
+			false) // Preserve other tiles on the same page.
 	}
 	SDL.EndGPUCopyPass(pass)
+	vulkan := SDL.GetGPUDeviceDriver(device) == "vulkan"
+	for upload in uploads {
+		if upload.image.texture == nil || upload.levels <= 1 {continue}
+		if vulkan {
+			gpu_generate_image_mipmaps(command, upload.image.texture, upload.w, upload.h, upload.levels)
+		} else {
+			SDL.GenerateMipmapsForGPUTexture(command, upload.image.texture)
+		}
+	}
 	if !SDL.SubmitGPUCommandBuffer(command) {
 		log_error("Image: failed to submit the upload batch", sdl_error(), "the batch is not drawn")
 		return false
