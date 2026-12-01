@@ -28,6 +28,8 @@ Image_Resource :: struct {
 	handle: Image_Handle, // Retained on release so the next occupant gets a new handle.
 	path: cstring,
 	width, height: u32,
+	raster_size: [2]c.int,
+	revision: u64,
 	mipmaps: bool,
 	status: Image_Status,
 }
@@ -86,7 +88,7 @@ image_entry :: proc(images: ^Images, handle: Image_Handle) -> ^Image_Resource {
 }
 
 // Resource identity and CPU metadata survive device loss. Only this layer opens files.
-images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_Handle {
+images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool, raster_size: [2]c.int, revision: u64) -> Image_Handle {
 	source := string(path)
 	if len(source) == 0 || len(source) == max(int) {return INVALID_IMAGE_HANDLE}
 	free_index := -1
@@ -95,7 +97,8 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 		if entry.path == nil && entry.handle <= max(int) - IMAGE_INDEX_STRIDE && free_index < 0 {
 			free_index = image_index
 		}
-		if entry.path != nil && entry.mipmaps == mipmaps && string(entry.path) == source {
+		if entry.path != nil && entry.mipmaps == mipmaps && entry.raster_size == raster_size &&
+		   entry.revision == revision && string(entry.path) == source {
 			return entry.handle
 		}
 	}
@@ -118,6 +121,7 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 	entry.handle = entry.handle == INVALID_IMAGE_HANDLE ? free_index + 1 : entry.handle + IMAGE_INDEX_STRIDE
 	entry.path = owned_path
 	entry.mipmaps = mipmaps
+	entry.raster_size, entry.revision = raster_size, revision
 	return entry.handle
 }
 
@@ -126,15 +130,45 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 // Pass mipmaps = false to use a single texture level. Small single-level
 // images may share an atlas page; mipmapped images own their textures.
 load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_Handle {
+	return image_load(state_find(ui), path, mipmaps, {}, 0)
+}
+
+SVG_Config :: struct {
+	width, height: f32,
+	revision: u64,
+	mipmaps: bool,
+}
+
+load_svg :: proc(path: cstring, config: SVG_Config, ui: ^Context = nil) -> Image_Handle {
 	state := state_find(ui)
+	if state == nil || state.headless {return INVALID_IMAGE_HANDLE}
+	density := state.layout.pixel_density
+	if !state.in_frame {
+		current := SDL.GetWindowPixelDensity(state.platform_window)
+		if current > 0 && !math.is_inf(current) {density = current}
+	}
+	size := [2]f32{config.width, config.height}
+	raster: [2]c.int
+	for axis in 0 ..< 2 {
+		value := f64(size[axis])
+		pixels := math.round(value * f64(density))
+		if !(value >= 0 && pixels <= f64(max(c.int))) {return INVALID_IMAGE_HANDLE}
+		if value > 0 {raster[axis] = c.int(max(pixels, 1))}
+	}
+	if raster == {} {return INVALID_IMAGE_HANDLE}
+	return image_load(state, path, config.mipmaps, raster, config.revision)
+}
+
+@(private)
+image_load :: proc(state: ^State, path: cstring, mipmaps: bool, raster_size: [2]c.int, revision: u64) -> Image_Handle {
 	if state == nil || state.headless || path == nil || (cast(^u8)path)^ == 0 {
 		log_error("Image: cannot load the image", "a windowed context and a nonempty path are required", "")
 		return INVALID_IMAGE_HANDLE
 	}
-	handle := images_acquire(&state.images, path, mipmaps)
+	handle := images_acquire(&state.images, path, mipmaps, raster_size, revision)
 	if entry := image_entry(&state.images, handle); entry != nil && entry.status == .Invalid {
 		image_enqueue(&state.images.loader, entry, handle, state.images.allocator)
-		frame_request(ui)
+		frame_request(state.owner)
 	}
 	return handle
 }
@@ -211,6 +245,7 @@ image_sizing :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f3
 Image_Decode_Job :: struct {
 	handle: Image_Handle,
 	path: [^]u8,
+	raster_size: [2]c.int,
 }
 
 @(private)
@@ -269,7 +304,7 @@ image_decode_worker :: proc "c" (data: rawptr) -> c.int {
 		loader.decoding = true
 		sync.mutex_unlock(&loader.mutex)
 
-		surface := image_decode(cstring(job.path))
+		surface := image_decode(cstring(job.path), job.raster_size)
 		SDL.free(job.path)
 		bytes: u64
 		if surface != nil {bytes = u64(surface.pitch) * u64(surface.h)}
@@ -301,8 +336,14 @@ image_decode_worker :: proc "c" (data: rawptr) -> c.int {
 }
 
 @(private)
-image_decode :: proc(path: cstring) -> ^SDL.Surface {
-	source := SDL_IMG.Load(path)
+image_decode :: proc(path: cstring, raster_size: [2]c.int) -> ^SDL.Surface {
+	source: ^SDL.Surface
+	if raster_size == {} {
+		source = SDL_IMG.Load(path)
+	} else if stream := SDL.IOFromFile(path, "rb"); stream != nil {
+		source = SDL_IMG.LoadSizedSVG_IO(stream, raster_size.x, raster_size.y)
+		_ = SDL.CloseIO(stream)
+	}
 	if source != nil {
 		defer SDL.DestroySurface(source)
 		if surface := SDL.ConvertSurfaceAndColorspace(source, .RGBA32, nil, .SRGB, 0); surface != nil {
@@ -375,7 +416,7 @@ image_enqueue :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle: Ima
 		return
 	}
 	tail := (loader.head + loader.count) % len(loader.jobs)
-	loader.jobs[tail] = {handle, path}
+	loader.jobs[tail] = {handle, path, entry.raster_size}
 	loader.count += 1
 	entry.status = .Loading
 	sync.cond_signal(&loader.changed)
