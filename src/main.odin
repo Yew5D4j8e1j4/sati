@@ -19,7 +19,7 @@ main :: proc() {
 		"assets/NotoSansCJKjp-Regular.otf",
 	}) {
 		fallback, font_error := sati.load_font({path = path})
-		if font_error != .None || !sati.font_fallback_add(primary, fallback) {return}
+		if font_error == .None {_ = sati.font_fallback_add(primary, fallback)}
 	}
 	mono_font, _ = sati.load_font({path = "assets/JetBrainsMonoNerdFont-Regular.ttf"})
 
