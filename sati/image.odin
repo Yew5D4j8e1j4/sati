@@ -420,7 +420,10 @@ images_sync :: proc(images: ^Images, renderer: ^Renderer) {
 	results: [IMAGE_UPLOAD_COUNT]Image_Decode_Result
 	count := image_take_results(&images.loader, results[:])
 	gpu_store_images(images, renderer, results[:count])
+}
 
+@(private)
+images_recover :: proc(images: ^Images, renderer: ^Renderer) {
 	for &entry in images.entries[:images.entry_count] {
 		if entry.status == .Ready && !gpu_image_ready(renderer, entry.handle) {
 			// Device rebuild released the texture; reload without blocking layout.

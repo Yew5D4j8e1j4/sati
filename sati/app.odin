@@ -885,7 +885,10 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 			return false
 		}
 		state.renderer.warnings -= {.Frame_Skipped}
-		if was_lost {images_sync(&state.images, &state.renderer)}
+		if was_lost {
+			images_sync(&state.images, &state.renderer)
+			images_recover(&state.images, &state.renderer)
+		}
 		window_width_units, window_height_units: c.int
 		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) {
 			log_error("SDL: could not get the window size", sdl_error(), "")
