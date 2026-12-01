@@ -19,6 +19,7 @@ Input_Event_Kind :: enum u8 {
 	Window_Focus,
 	Text_Commit,
 	Text_Composition,
+	External_Drop,
 }
 
 @(private)
@@ -48,6 +49,9 @@ Input_Event :: struct {
 	editing, composing, cancel_composition: bool,
 
 	wheel_delta: [2]f32,
+	drop_kind: External_Drop_Kind,
+	drop_source, drop_target: Element_ID,
+	drop_type: u64,
 }
 
 @(private)
@@ -253,6 +257,7 @@ scroll_axis :: proc(state: ^State, clip: u32, position: [2]f32, axis: int, delta
 Input :: struct {
 	events:      [dynamic]Input_Event,
 	text_bytes: [dynamic]u8,
+	external_drop_cursor: int,
 	text_owner: Element_ID,
 	text_session_ns: u64,
 	text_handoff, text_composing, text_awaiting_commit: bool,
@@ -283,6 +288,7 @@ Interaction :: struct {
 	input: Input,
 	focus: Focus,
 	pointer_gesture: Pointer_Gesture,
+	drag: Drag_State,
 	scope_current, scope_active: Element_ID,
 }
 
@@ -314,6 +320,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		case .KEY_DOWN, .KEY_UP: window_id = event.key.windowID
 		case .TEXT_INPUT: window_id = event.text.windowID
 		case .TEXT_EDITING: window_id = event.edit.windowID
+		case .DROP_BEGIN, .DROP_POSITION, .DROP_FILE, .DROP_TEXT, .DROP_COMPLETE: window_id = event.drop.windowID
 		case .MOUSE_MOTION: window_id = event.motion.windowID
 		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP: window_id = event.button.windowID
 		case .MOUSE_WHEEL: window_id = event.wheel.windowID
@@ -353,6 +360,30 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		if activation_key(event.key.scancode) != .None {
 			input_push(&state.interaction, {kind = .Key_Up, scancode = event.key.scancode})
 		}
+
+	case .DROP_BEGIN, .DROP_POSITION, .DROP_FILE, .DROP_TEXT, .DROP_COMPLETE:
+		input := &state.interaction.input
+		if input.cancel_pending {return}
+		kind: External_Drop_Kind
+		#partial switch event.type {
+		case .DROP_BEGIN: kind = .Begin
+		case .DROP_POSITION: kind = .Position
+		case .DROP_FILE: kind = .File
+		case .DROP_TEXT: kind = .Text
+		case .DROP_COMPLETE: kind = .Complete
+		}
+		value := string(event.drop.data)
+		offset := len(input.text_bytes)
+		if offset > max(int) - len(value) {
+			input_cancel_batch(input)
+			return
+		}
+		if _, err := append(&input.text_bytes, ..transmute([]u8)value); err != nil {
+			input_cancel_batch(input)
+			return
+		}
+		input_push(&state.interaction, {kind = .External_Drop, drop_kind = kind,
+			position = {event.drop.x, event.drop.y}, text_offset = offset, text_length = len(value)})
 
 	case .TEXT_INPUT:
 		input_text_push(&state.interaction, .Text_Commit, event.text.text, event.text.timestamp)
@@ -411,7 +442,8 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 }
 
 @(private)
-input_route :: proc(ui: ^Interaction) -> bool {
+input_route :: proc(state: ^State) -> bool {
+	ui := &state.interaction
 
 	gesture := &ui.pointer_gesture
 	clear(&gesture.pressed)
@@ -437,6 +469,7 @@ input_route :: proc(ui: ^Interaction) -> bool {
 		ui.input.touch_scroll = {}
 		ui.input.touch_scrolling = false
 		ui.input.text_handoff = true
+		drag_cancel(&ui.drag)
 		ui.input.cancel_pending = false
 	}
 	if keyboard_activation_held(&ui.focus, ui.focus.id) && focus_index_of(ui, ui.focus.id) < 0 {
@@ -450,6 +483,11 @@ input_route :: proc(ui: ^Interaction) -> bool {
 
 		switch event.kind {
 		case .Key_Down:
+			if event.scancode == .ESCAPE && ui.drag.source.id != 0 && gesture.cancelled && !ui.input.text_composing {
+				drag_cancel(&ui.drag)
+				event.consumed = true
+				continue
+			}
 			input := &ui.input
 			if !event.gamepad && input_keyboard_get(ui, ui.focus.id) != .Default && event.scancode != .TAB {
 				pending := input.text_awaiting_commit
@@ -485,23 +523,60 @@ input_route :: proc(ui: ^Interaction) -> bool {
 			if ui.input.text_composing || ui.input.text_awaiting_commit {
 				ui.input.text_handoff = true
 			}
+
 			input_route_pointer_down(ui, event)
+			drag_cancel(&ui.drag)
+			if i := focus_index_of(ui, gesture.owner); i >= 0 {
+				entry := ui.focus.candidates[i]
+				if entry.drag_type != 0 {
+					if _, err := append(&ui.drag.payload, ..ui.drag.offers[entry.drag_offset:][:entry.drag_length]); err != nil {
+						input_cancel_batch(&ui.input)
+						return false
+					}
+					ui.drag.source, ui.drag.kind = entry.id, entry.drag_type
+				}
+			}
 
 		case .Pointer_Up:
 			input_route_drag(ui, event)
+
 			input_route_pointer_up(ui, event)
+			drag := &ui.drag
+			if gesture.cancelled && drag.source.id != 0 {
+				target := focus_candidate_under_pointer(state, event.position, drag.kind)
+				if target.id != 0 && target.id != drag.source.id {
+					offset := len(ui.input.text_bytes)
+					if offset > max(int) - len(drag.payload) {
+						input_cancel_batch(&ui.input)
+						return false
+					}
+					if _, err := append(&ui.input.text_bytes, ..drag.payload[:]); err != nil {
+						input_cancel_batch(&ui.input)
+						return false
+					}
+					event.drop_target, event.drop_source, event.drop_type = {target.id}, drag.source, drag.kind
+					event.text_offset, event.text_length = offset, len(drag.payload)
+				}
+			}
+			drag_cancel(drag)
 
 		case .Pointer_Cancel:
+			drag_cancel(&ui.drag)
 			ui.pointer_gesture.owner = {}
 			ui.pointer_gesture.cancelled = true
 			ui.pointer_gesture.last_clicked = {}
 
 		case .Pointer_Move:
 			input_route_drag(ui, event)
+
 			pointer_check_slop(ui, event.position)
+			if gesture.cancelled && ui.drag.source.id != 0 {
+				ui.drag.target = {focus_candidate_under_pointer(state, event.position, ui.drag.kind).id}
+			}
 
 		case .Window_Focus:
 			if !event.focused {
+				drag_cancel(&ui.drag)
 				ui.input.text_handoff = true
 				ui.focus.release_owners = {}
 				ui.input.pointer.down = false
@@ -509,6 +584,7 @@ input_route :: proc(ui: ^Interaction) -> bool {
 				ui.pointer_gesture.last_clicked = {}
 			}
 
+		case .External_Drop:
 		case .Wheel: // Routed after Clay updates its scroll containers.
 		case .Text_Commit, .Text_Composition:
 			if !ui.input.text_handoff && ui.focus.id == ui.input.text_owner &&
@@ -725,6 +801,7 @@ activation_key :: proc(scancode: SDL.Scancode) -> Activation_Key {
 input_reset_batch :: proc(input: ^Input) {
 	clear(&input.events)
 	clear(&input.text_bytes)
+	input.external_drop_cursor = 0
 }
 
 @(private)
@@ -895,6 +972,8 @@ Hit_Entry :: struct {
 	id: Element_ID,
 	clip_index: u32,
 	activation: Activation_Policy,
+	drag_type, drop_type: u64,
+	drag_offset, drag_length: int,
 	pointer_only: bool,
 	disabled: bool,
 	selection_keys, touch_drag, gamepad_arrows: bool,
@@ -922,7 +1001,7 @@ Focus :: struct {
 	registration_failed: bool,
 }
 
-focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLAY.ElementId {
+focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2, drop_type: u64 = 0) -> CLAY.ElementId {
 	if ui.layout.restore_scroll {return {}}
 	// Only the Clay integration knows its floating/capture and pointer-over semantics.
 	// Interaction receives the resulting ID, not this query or the layout tables.
@@ -934,6 +1013,12 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLA
 		if index := focus_index_of(&ui.interaction, {id.id}); index >= 0 {
 			entry := &ui.interaction.focus.candidates[index]
 			if !clip_chain_contains(ui.layout.hit_clips[:], entry.clip_index, position) {continue}
+
+			if drop_type != 0 {
+				if entry.disabled {return {}}
+				if entry.drop_type != drop_type || entry.id == ui.interaction.drag.source ||
+				   ui.interaction.scope_active.id != 0 && entry.scope != ui.interaction.scope_active {continue}
+			}
 			// A disabled control blocks hits behind it without receiving them.
 			return entry.disabled ? CLAY.ElementId{} : id
 		}
@@ -1031,6 +1116,13 @@ input_targets_reconcile :: proc(interaction: ^Interaction) {
 	if gesture.owner.id != 0 && focus_index_of(interaction, gesture.owner) < 0 {
 		gesture.owner = {}
 		gesture.cancelled = true
+	}
+	if drag := &interaction.drag; drag.source.id != 0 {
+		index := focus_index_of(interaction, drag.source)
+		if drag.source != gesture.owner || index < 0 || focus.candidates[index].drag_type != drag.kind ||
+		   interaction.scope_active.id != 0 && focus.candidates[index].scope != interaction.scope_active {
+			drag_cancel(drag)
+		}
 	}
 }
 
@@ -1323,7 +1415,7 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 		}
 		event.click_count = gesture.click_count
 		if (index < 0 || ui.focus.candidates[index].keyboard == .Default) && gesture.click_count % max(policy.click_count, 1) == 0 {
-			if policy.trigger == .Press {
+			if policy.trigger == .Press && (index < 0 || ui.focus.candidates[index].drag_type == 0) {
 				record_activation(&ui.focus, candidate, event.modifiers)
 			} else {
 				gesture.activate_on_release = true
@@ -1393,4 +1485,96 @@ interaction_clicked :: proc(ui: ^Interaction, id: Element_ID, click_count: u8 = 
 @(private)
 interaction_held :: proc(ui: ^Interaction, id: Element_ID) -> bool {
 	return id.id != 0 && ui.input.pointer.down && !ui.pointer_gesture.cancelled && ui.pointer_gesture.owner == id
+}
+
+@(private)
+Drag_State :: struct {
+	source, target: Element_ID,
+	kind: u64,
+	payload, offers: [dynamic]u8,
+}
+
+@(private)
+drag_cancel :: proc(drag: ^Drag_State) {
+	drag.source, drag.target, drag.kind = {}, {}, 0
+	clear(&drag.payload)
+}
+
+drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui: ^Context = nil) -> bool {
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed || kind == 0 {return false}
+	element := resolve_element_id(state, id)
+	if element.id == 0 {return false}
+	interaction := &state.interaction
+	if focus_index_of(interaction, {element.id}) < 0 {
+		focus_register(interaction, {element.id}, state.layout.ui_clip_current_index, pointer_only = true, touch_drag = true)
+	}
+	index := focus_index_of(interaction, {element.id})
+	if index < 0 {return false}
+	entry := &interaction.focus.candidates[index]
+	if entry.disabled {return false}
+	offers := &interaction.drag.offers
+	offset := len(offers)
+	if offset > max(int) - len(payload) {
+		layout_submit_failed(state, "drag payload size overflow")
+		return false
+	}
+	if _, err := append(offers, ..payload); err != nil {
+		layout_submit_failed(state, "could not store a drag payload")
+		return false
+	}
+	entry.drag_type, entry.drag_offset, entry.drag_length = kind, offset, len(payload)
+	entry.touch_drag = true
+	return true
+}
+
+Drop_Result :: struct {
+	hovered, dropped: bool,
+	source: CLAY.ElementId,
+	payload: []u8,
+	position: [2]f32,
+}
+
+drop_target :: proc(kind: u64, id: ID = {}, ui: ^Context = nil) -> Drop_Result {
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed || kind == 0 {return {}}
+	element := resolve_element_id(state, id)
+	if element.id == 0 {return {}}
+	interaction := &state.interaction
+	if focus_index_of(interaction, {element.id}) < 0 {
+		focus_register(interaction, {element.id}, state.layout.ui_clip_current_index, pointer_only = true, keep_focus = true)
+	}
+	index := focus_index_of(interaction, {element.id})
+	if index < 0 || interaction.focus.candidates[index].disabled {return {}}
+	interaction.focus.candidates[index].drop_type = kind
+	result := Drop_Result{hovered = interaction.drag.target.id == element.id && interaction.drag.kind == kind}
+	for &event in interaction.input.events {
+		if event.drop_target.id != element.id || event.drop_type != kind || event.consumed {continue}
+		event.consumed = true
+		return {dropped = true, source = {id = event.drop_source.id},
+			payload = interaction.input.text_bytes[event.text_offset:][:event.text_length], position = event.position}
+	}
+	return result
+}
+
+External_Drop_Kind :: enum { Begin, Position, File, Text, Complete }
+
+External_Drop :: struct {
+	kind: External_Drop_Kind,
+	position: [2]f32,
+	text: string,
+}
+
+external_drop_next :: proc(ui: ^Context = nil) -> (External_Drop, bool) {
+	state := frame_submit_state(ui)
+	if state == nil {return {}, false}
+	input := &state.interaction.input
+	for input.external_drop_cursor < len(input.events) {
+		event := &input.events[input.external_drop_cursor]
+		input.external_drop_cursor += 1
+		if event.kind != .External_Drop || event.consumed {continue}
+		event.consumed = true
+		return {event.drop_kind, event.position, string(input.text_bytes[event.text_offset:][:event.text_length])}, true
+	}
+	return {}, false
 }
