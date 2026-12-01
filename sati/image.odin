@@ -134,6 +134,7 @@ load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_
 	handle := images_acquire(&state.images, path, mipmaps)
 	if entry := image_entry(&state.images, handle); entry != nil && entry.status == .Invalid {
 		image_enqueue(&state.images.loader, entry, handle, state.images.allocator)
+		frame_request(ui)
 	}
 	return handle
 }
@@ -162,6 +163,7 @@ destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
 	mem.free(rawptr(entry.path), state.images.allocator)
 	entry^ = {handle = handle}
 	image_cancel(&state.images.loader, handle)
+	frame_request(ui)
 }
 
 // Returns zero dimensions until the first successful upload.
@@ -238,6 +240,9 @@ Image_Loader :: struct {
 	results: [IMAGE_DECODE_RESULT_COUNT]Image_Decode_Result,
 	result_count: int,
 	result_bytes: u64,
+	decoding: bool,
+	window_id: SDL.WindowID,
+	wake_event: u32,
 }
 
 @(private)
@@ -261,6 +266,7 @@ image_decode_worker :: proc "c" (data: rawptr) -> c.int {
 		job := loader.jobs[loader.head]
 		loader.head = (loader.head + 1) % len(loader.jobs)
 		loader.count -= 1
+		loader.decoding = true
 		sync.mutex_unlock(&loader.mutex)
 
 		surface := image_decode(cstring(job.path))
@@ -276,10 +282,19 @@ image_decode_worker :: proc "c" (data: rawptr) -> c.int {
 			if surface != nil {SDL.DestroySurface(surface)}
 			break
 		}
+		loader.decoding = false
+		wake := loader.result_count == 0 && loader.wake_event != 0
 		loader.results[loader.result_count] = {handle = job.handle, surface = surface, bytes = bytes}
 		loader.result_count += 1
 		loader.result_bytes += bytes
 		sync.cond_signal(&loader.changed)
+		if wake {
+			event: SDL.Event
+			event.user = {type = SDL.EventType(loader.wake_event), windowID = loader.window_id, data1 = &image_wake_event}
+			sync.mutex_unlock(&loader.mutex)
+			_ = SDL.PushEvent(&event)
+			sync.mutex_lock(&loader.mutex)
+		}
 	}
 	sync.mutex_unlock(&loader.mutex)
 	return 0
@@ -427,11 +442,22 @@ image_take_results :: proc(loader: ^Image_Loader, out: []Image_Decode_Result) ->
 
 // Consume a bounded batch before layout without waiting for the decoder.
 @(private)
-images_sync :: proc(images: ^Images, renderer: ^Renderer) {
-	if images.loader.thread == nil || !gpu_available(renderer) {return}
+images_sync :: proc(images: ^Images, renderer: ^Renderer) -> bool {
+	if images.loader.thread == nil || !gpu_available(renderer) {return false}
 	results: [IMAGE_UPLOAD_COUNT]Image_Decode_Result
 	count := image_take_results(&images.loader, results[:])
 	gpu_store_images(images, renderer, results[:count])
+	return count != 0
+}
+
+@(private)
+image_loader_pending :: proc(loader: ^Image_Loader) -> (ready, decoding: bool) {
+	if loader.thread == nil {return}
+	sync.mutex_lock(&loader.mutex)
+	ready = loader.result_count != 0
+	decoding = loader.decoding || loader.count != 0
+	sync.mutex_unlock(&loader.mutex)
+	return
 }
 
 @(private)

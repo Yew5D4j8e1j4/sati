@@ -118,6 +118,9 @@ State :: struct {
 	platform_window:     ^SDL.Window,
 	window_id:           SDL.WindowID,
 	close_requested:     bool,
+	redraw_frames:       u8,
+	frame_timer_ns:      u64,
+	frame_retry_ns:      u64,
 	gamepad:             ^SDL.Gamepad,
 	gamepad_navigation:  bool,
 	gamepad_acquired:    bool,
@@ -145,6 +148,12 @@ State :: struct {
 
 @(private)
 default_ui: Context
+
+@(private)
+image_wake_event: u32
+
+@(private)
+native_context_count: int
 
 // Which physical GPU Sati should use when a system has more than one.
 GPU_Preference :: enum {
@@ -274,6 +283,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.images.allocator = allocator
 	target.internal = state
 	state.widgets = WIDGETS_DEFAULT
+	state.redraw_frames = 2
 	succeeded := false
 	defer if !succeeded {
 		deinit(target)
@@ -379,6 +389,10 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 		return .SDL_Init
 	}
 	state.sdl_acquired = true
+	if native_context_count == 0 {
+		image_wake_event = SDL.RegisterEvents(1)
+	}
+	native_context_count += 1
 	if options.gamepad_navigation {
 		if !SDL.InitSubSystem({.GAMEPAD}) {
 			log_error("SDL: failed to initialize gamepad input", sdl_error(), "disable Options.gamepad_navigation to continue without a controller")
@@ -408,6 +422,8 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 		return .Window_Create
 	}
 	state.window_id = SDL.GetWindowID(state.platform_window)
+	state.images.loader.window_id = state.window_id
+	state.images.loader.wake_event = image_wake_event
 	if state.window_id == 0 {return .Window_Create}
 	state.interaction.input.gamepad_focused = SDL.GetKeyboardFocus() == state.platform_window
 	return .None
@@ -427,6 +443,7 @@ deinit_platform :: proc(state: ^State) {
 	}
 	if state.sdl_acquired {
 		state.sdl_acquired = false
+		native_context_count -= 1
 		SDL.QuitSubSystem({.VIDEO})
 	}
 }
@@ -717,6 +734,53 @@ window_restore :: proc(ui: ^Context = nil) -> bool {
 	return state != nil && SDL.RestoreWindow(state.platform_window)
 }
 
+@(private)
+IMAGE_WAKE_FALLBACK_NS :: 250_000_000
+
+@(private)
+frame_timer_set :: proc(state: ^State, deadline_ns: u64) {
+	if state.frame_timer_ns == 0 || deadline_ns < state.frame_timer_ns {state.frame_timer_ns = deadline_ns}
+}
+
+frame_request :: proc(ui: ^Context = nil) {
+	if state := state_find(ui); state != nil {state.redraw_frames = 2}
+}
+
+frame_deadline_get :: proc(ui: ^Context = nil) -> (deadline_ns: u64, scheduled: bool) {
+	state := state_find(ui)
+	if state == nil || state.in_frame {return}
+	now := SDL.GetTicksNS()
+	input := &state.interaction.input
+	if state.close_requested || input.quit_requested {return now, true}
+	if !state.headless && !state.show_on_first_frame {
+		if SDL.GetWindowFlags(state.platform_window) & {.HIDDEN, .MINIMIZED} != {} {return}
+	}
+	if len(input.events) != 0 || input.cancel_pending {return now, true}
+	if state.frame_retry_ns > now {return state.frame_retry_ns, true}
+	if state.renderer.gpu.device_lost {
+		retry := state.renderer.gpu_recovery_not_before_ms * 1_000_000
+		return max(now, retry), true
+	}
+	if state.redraw_frames != 0 || state.frame_retry_ns != 0 || state.fonts.measure_cache_dirty {return now, true}
+	deadline_ns = state.frame_timer_ns
+	if state.anims.active {
+		delay_ns := u64(min(state.anims.delay_remaining * 1e9, f64(max(i64))))
+		animation_ns := state.last_frame_ticks_ns + delay_ns
+		if deadline_ns == 0 || animation_ns < deadline_ns {deadline_ns = animation_ns}
+	}
+	results, decoding := image_loader_pending(&state.images.loader)
+	if results {return now, true}
+	if decoding && (deadline_ns == 0 || deadline_ns > now + IMAGE_WAKE_FALLBACK_NS) {
+		deadline_ns = now + IMAGE_WAKE_FALLBACK_NS
+	}
+	return deadline_ns, deadline_ns != 0
+}
+
+frame_needed :: proc(ui: ^Context = nil) -> bool {
+	deadline, scheduled := frame_deadline_get(ui)
+	return scheduled && deadline <= SDL.GetTicksNS()
+}
+
 frame_begin :: proc(ui: ^Context = nil) -> bool {
 	return frame_begin_with_clock(ui, SDL.GetTicksNS)
 }
@@ -728,7 +792,12 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		log_error("Sati: cannot begin frame", "the context is unavailable or already in a frame", "initialize the context and end any open frame")
 		return false
 	}
+	if state.redraw_frames > 0 {state.redraw_frames -= 1}
+	state.frame_timer_ns = 0
+	state.frame_retry_ns = 0
+	if len(state.interaction.input.events) != 0 {state.redraw_frames = max(state.redraw_frames, 1)}
 	if !clay_grow(state) {
+		state.frame_retry_ns = ticks_ns() + 100_000_000
 		input_reset_batch(&state.interaction.input)
 		input_text_session(state, false)
 		return false
@@ -784,8 +853,8 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		return false
 	}
 	// Don't make the first visible frame wait for an image upload.
-	if !state.show_on_first_frame {
-		images_sync(&state.images, &state.renderer)
+	if !state.show_on_first_frame && images_sync(&state.images, &state.renderer) {
+		state.redraw_frames = max(state.redraw_frames, 1)
 	}
 	frame_ticks_ns := ticks_ns()
 	elapsed_ms := f64(0)
@@ -850,6 +919,7 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	if state == nil {return false}
 	layout_published := false
 	defer if !layout_published {
+		state.frame_retry_ns = SDL.GetTicksNS() + (state.layout.grow_elements || state.layout.grow_words ? 0 : 100_000_000)
 		state.layout.restore_scroll = true
 		focus := &state.interaction.focus
 		gesture := &state.interaction.pointer_gesture
@@ -932,7 +1002,11 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 			}
 			state.show_on_first_frame = false
 		}
-		return gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
+		rendered := gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
+		if !rendered && !state.renderer.gpu.device_lost {
+			state.frame_retry_ns = SDL.GetTicksNS() + 32_000_000
+		}
+		return rendered
 	}
 	return true
 }

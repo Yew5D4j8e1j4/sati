@@ -4415,6 +4415,9 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 		if outside != 0 {
 			speed := clamp(outside * 10, -800, 800)
 			field.scroll_x = clamp(field.scroll_x + speed * state.dt_ms / 1000, 0, limit)
+			if (outside < 0 && field.scroll_x > 0) || (outside > 0 && field.scroll_x < limit) {
+				frame_timer_set(state, now)
+			}
 			field.selection[0] = text_caret_hit(run, field.boundaries[:], clamp(x, 0, width) + field.scroll_x)
 		}
 	}
@@ -4496,7 +4499,12 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 		if field.focused && !style.read_only {
 			input.text_area_owner, input.text_area_view, input.text_area_caret_x = element_key, view_id, caret - field.scroll_x
 		}
-		if field.focused && (composing || dragging || (now - field.blink_ns) / 500_000_000 % 2 == 0) {
+		blink_period :: 500_000_000
+		blink_elapsed := now - field.blink_ns
+		if field.focused && !composing && !dragging {
+			frame_timer_set(state, now + blink_period - blink_elapsed % blink_period)
+		}
+		if field.focused && (composing || dragging || blink_elapsed / blink_period % 2 == 0) {
 			text_field_band(state, caret, 1, run.height, floating, theme.color_text)
 		}
 	}

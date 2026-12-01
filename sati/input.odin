@@ -292,6 +292,17 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		log_error("Sati: cannot feed event", "missing event or context, or a frame is open", "feed events between frames")
 		return
 	}
+	if !state.headless && image_wake_event != 0 && u32(event.type) == image_wake_event &&
+	   event.user.data1 == &image_wake_event {
+		return
+	}
+	if !state.headless && event.type >= .WINDOW_FIRST && event.type <= .WINDOW_LAST &&
+	   event.window.windowID == state.window_id {
+		frame_request(ui)
+		if event.type == .WINDOW_MOUSE_LEAVE && !state.interaction.input.pointer.down {
+			state.interaction.input.pointer.position = {-1, -1}
+		}
+	}
 	#partial switch event.type {
 	case .GAMEPAD_ADDED, .GAMEPAD_REMOVED, .GAMEPAD_BUTTON_DOWN, .GAMEPAD_BUTTON_UP:
 		gamepad_event(state, event)

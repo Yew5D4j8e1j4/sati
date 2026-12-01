@@ -57,16 +57,29 @@ main :: proc() {
 	}
 	mono_font, _ = sati.load_font({path = MONO_FONT_PATH})
 
-	for {
+	quit := false
+	for !quit && !sati.window_close_requested() {
 		event: SDL.Event
+		if !sati.frame_needed() {
+			timeout: i32 = -1
+			if deadline, scheduled := sati.frame_deadline_get(); scheduled {
+				now := SDL.GetTicksNS()
+				remaining := deadline - min(deadline, now)
+				timeout = i32(min(remaining / 1_000_000 + u64(remaining % 1_000_000 != 0), u64(max(i32))))
+			}
+			if SDL.WaitEventTimeout(&event, timeout) {
+				quit = event.type == .QUIT
+				sati.feed_event(&event)
+			}
+		}
 		for SDL.PollEvent(&event) {
+			quit = quit || event.type == .QUIT
 			sati.feed_event(&event)
 		}
-
-		if !sati.frame_begin() {break}
-		render_frame()
-		sati.frame_end()
-
+		if !quit && !sati.window_close_requested() && sati.frame_needed() && sati.frame_begin() {
+			render_frame()
+			sati.frame_end()
+		}
 		free_all(context.temp_allocator)
 	}
 }

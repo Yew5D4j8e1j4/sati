@@ -97,6 +97,7 @@ Anim_Table :: struct {
 	dt:      f64,
 	active:  bool, // something is still moving this frame
 	overflowed: bool,
+	delay_remaining: f64,
 }
 
 @(private)
@@ -109,6 +110,7 @@ anim_begin_frame :: proc(table: ^Anim_Table, dt: f64) {
 		log_error("Sati: invalid animation frame time", "expected finite nonnegative elapsed seconds", "")
 	}
 	table.active = false
+	table.delay_remaining = math.F64_MAX
 	table.overflowed = false
 	anim_prune(&table.compact, table.frame)
 	anim_prune(&table.colors, table.frame)
@@ -150,7 +152,10 @@ anim_slot_begin :: proc(table: ^Anim_Table, slots: ^map[Anim_Key]$T,
 
 @(private)
 anim_slot_sample :: proc(table: ^Anim_Table, slot: ^Anim_Slot_Of($N)) -> [N]f32 {
-	table.active = table.active || slot.running
+	if slot.running {
+		table.active = true
+		table.delay_remaining = min(table.delay_remaining, max(f64(slot.motion.delay) - slot.elapsed, 0))
+	}
 	return anim_f32(slot.value)
 }
 
