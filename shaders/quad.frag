@@ -349,9 +349,7 @@ float dither_threshold(vec2 position) {
 // picture from showing square corners. Clay's per-image background colour is not
 // painted; the box decides whether a picture has one behind it.
 vec4 image_layer(float coverage) {
-    vec4 texel = sample_image();
-    float alpha = texel.a * coverage;
-    return vec4(texel.rgb * alpha, alpha);
+    return sample_image() * coverage;
 }
 
 vec4 gradient_color(uint index) {

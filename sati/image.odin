@@ -278,10 +278,44 @@ image_decode :: proc(path: cstring) -> ^SDL.Surface {
 	source := SDL_IMG.Load(path)
 	if source != nil {
 		defer SDL.DestroySurface(source)
-		if surface := SDL.ConvertSurface(source, .RGBA32); surface != nil {return surface}
+		if surface := SDL.ConvertSurfaceAndColorspace(source, .RGBA32, nil, .SRGB, 0); surface != nil {
+			if image_premultiply(surface) {return surface}
+			SDL.DestroySurface(surface)
+		}
 	}
 	log_error("Image: failed to decode file", sdl_error(), string(path))
 	return nil
+}
+
+@(private)
+image_srgb_table :: proc() -> (linear_rgb: [256]f32) {
+	for &value, encoded in linear_rgb {value = srgb_to_linear_f32(f32(encoded) / 255)}
+	return
+}
+
+@(private)
+image_premultiply :: proc(surface: ^SDL.Surface) -> bool {
+	if !SDL.LockSurface(surface) {return false}
+	defer SDL.UnlockSurface(surface)
+	pixels := cast([^]u8)surface.pixels
+	linear_rgb := image_srgb_table()
+	for y in 0 ..< int(surface.h) {
+		row := pixels[y * int(surface.pitch):]
+		for x in 0 ..< int(surface.w) {
+			pixel := row[x * IMAGE_BYTES_PER_PIXEL:][:IMAGE_BYTES_PER_PIXEL]
+			alpha := pixel[3]
+			if alpha == 255 {continue}
+			if alpha == 0 {
+				pixel[0], pixel[1], pixel[2] = 0, 0, 0
+				continue
+			}
+			coverage := f32(alpha) / 255
+			for &channel in pixel[:3] {
+				channel = u8(math.round(linear_to_srgb_f32(linear_rgb[channel] * coverage) * 255))
+			}
+		}
+	}
+	return true
 }
 
 @(private)
@@ -823,8 +857,7 @@ gpu_submit_images :: proc(renderer: ^Renderer, uploads: []Image_Upload, size: u3
 		return false
 	}
 	copied := 0
-	linear_rgb: [256]f32
-	for &value, encoded in linear_rgb {value = srgb_to_linear_f32(f32(encoded) / 255)}
+	linear_rgb := image_srgb_table()
 	for &upload in uploads {
 		surface := upload.surface
 		ok := false
