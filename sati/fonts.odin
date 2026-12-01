@@ -210,11 +210,12 @@ font_graphemes_resolve :: proc(fonts: ^Fonts, entry: ^Font_Entry, line: string,
 	for value, grapheme in utf8.decode_grapheme_iterate(&iterator) {
 		first, size := utf8.decode_rune(value)
 		if len(value) <= size {continue}
+		unqualified_keycap := (first >= '0' && first <= '9' || first == '#' || first == '*') &&
+			value[size:] == COMBINING_ENCLOSING_KEYCAP
 		presentation: Text_Presentation
 		if strings.contains(value, TEXT_PRESENTATION_SELECTOR) {
 			presentation = .Text
-		} else if strings.contains(value, EMOJI_PRESENTATION_SELECTOR) ||
-			((first >= '0' && first <= '9' || first == '#' || first == '*') && value[size:] == COMBINING_ENCLOSING_KEYCAP) {
+		} else if unqualified_keycap || strings.contains(value, EMOJI_PRESENTATION_SELECTOR) {
 			presentation = .Emoji
 		}
 		index := font_cluster_index(source, grapheme.byte_index)
@@ -241,7 +242,15 @@ font_graphemes_resolve :: proc(fonts: ^Fonts, entry: ^Font_Entry, line: string,
 			if source_font == nil || source_font == font_instance_find(entry, pixel_size) ||
 			   (!utf8.is_emoji_extended_pictographic(first) && !utf8.is_regional_indicator(first)) {continue}
 		}
-		shaped, handle, width := font_grapheme_shape(fonts, entry, value, run.clusters[index].rtl, presentation, pixel_size, density)
+		shaping_value := value
+		qualified: [1 + len(EMOJI_PRESENTATION_SELECTOR) + len(COMBINING_ENCLOSING_KEYCAP)]u8
+		if unqualified_keycap {
+			qualified[0] = value[0]
+			offset := 1 + copy(qualified[1:], EMOJI_PRESENTATION_SELECTOR)
+			copy(qualified[offset:], COMBINING_ENCLOSING_KEYCAP)
+			shaping_value = string(qualified[:])
+		}
+		shaped, handle, width := font_grapheme_shape(fonts, entry, shaping_value, run.clusters[index].rtl, presentation, pixel_size, density)
 		if shaped == nil {continue}
 		ops := int(shaped.internal.num_ops)
 		original := &replacements[index]
