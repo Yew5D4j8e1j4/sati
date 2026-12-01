@@ -264,7 +264,7 @@ Input :: struct {
 	text_handoff, text_composing, text_awaiting_commit: bool,
 	text_area_owner: Element_ID,
 	text_area_view: CLAY.ElementId,
-	text_area_caret_x: f32,
+	text_area_caret_x, text_area_caret_y, text_area_caret_height: f32,
 	text_area_last: SDL.Rect,
 	text_area_last_cursor: i32,
 	text_area_known: bool,
@@ -718,7 +718,10 @@ input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 		return
 	}
 	if input_keyboard_get(ui, ui.focus.id) != .Default {
-		if !event.gamepad && editing_key(event.scancode, event.keycode, event.modifiers) {
+		edit_target := focus_index_of(ui, ui.focus.id)
+		vertical := edit_target >= 0 && ui.focus.candidates[edit_target].vertical_editing &&
+			(event.scancode == .UP || event.scancode == .DOWN || event.scancode == .PAGEUP || event.scancode == .PAGEDOWN)
+		if !event.gamepad && (vertical || editing_key(event.scancode, event.keycode, event.modifiers)) {
 			event.target = ui.focus.id
 			event.editing = true
 			return
@@ -1010,6 +1013,12 @@ input_text_session :: proc(state: ^State, accepted: bool) {
 			area.w = i32(math.ceil(clipped.x + clipped.width)) - area.x
 			area.h = i32(math.ceil(clipped.y + clipped.height)) - area.y
 			caret = clamp(i32(math.round(view.x + input.text_area_caret_x)) - area.x, 0, area.w)
+			if input.text_area_caret_height > 0 {
+				top := view.y + input.text_area_caret_y
+				bottom := min(i32(math.ceil(top + input.text_area_caret_height)), area.y + area.h)
+				area.y = clamp(i32(math.floor(top)), area.y, area.y + area.h)
+				area.h = max(bottom - area.y, 0)
+			}
 		}
 		if !input.text_area_known || area != input.text_area_last || caret != input.text_area_last_cursor {
 			rectangle: Maybe(^SDL.Rect)
@@ -1076,7 +1085,7 @@ Hit_Entry :: struct {
 	drag_offset, drag_length: int,
 	pointer_only: bool,
 	disabled: bool,
-	selection_keys, touch_drag, gamepad_arrows: bool,
+	selection_keys, touch_drag, gamepad_arrows, vertical_editing: bool,
 	keep_focus: bool,
 	keyboard: Keyboard_Policy,
 	cursor: Cursor_Style,
@@ -1127,6 +1136,7 @@ focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2, drop_t
 }
 
 Control_Config :: struct {
+	vertical_editing: bool,
 	activate_on:       Activation_Trigger,
 	keep_focus: bool,
 	keyboard: Keyboard_Policy,
@@ -1143,13 +1153,13 @@ control_register :: proc(state: ^State, element: CLAY.ElementId, config: Control
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index,
 		Activation_Policy{trigger = config.activate_on, click_count = config.click_count},
 		pointer_only = config.pointer_only, disabled = config.disabled,
-		cursor = config.cursor.? or_else .Pointer, touch_drag = config.touch_drag, gamepad_arrows = config.gamepad_arrows, keyboard = config.keyboard, keep_focus = config.keep_focus)
+		cursor = config.cursor.? or_else .Pointer, touch_drag = config.touch_drag, gamepad_arrows = config.gamepad_arrows, keyboard = config.keyboard, keep_focus = config.keep_focus, vertical_editing = config.vertical_editing)
 }
 
 @(private)
 focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 	activation: Maybe(Activation_Policy) = nil, pointer_only := false, disabled := false, cursor: Cursor_Style = .Default,
-	selection_keys := false, touch_drag := false, gamepad_arrows := false, keyboard := Keyboard_Policy.Default, keep_focus := false,
+	selection_keys := false, touch_drag := false, gamepad_arrows := false, keyboard := Keyboard_Policy.Default, keep_focus := false, vertical_editing := false,
 ) {
 	focus := &ui.focus
 	if id.id == 0 || focus.registration_failed {return}
@@ -1173,6 +1183,7 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 		entry.selection_keys = entry.selection_keys || selection_keys
 		entry.touch_drag = entry.touch_drag || touch_drag
 		entry.gamepad_arrows = entry.gamepad_arrows || gamepad_arrows
+		entry.vertical_editing = entry.vertical_editing || vertical_editing
 		if policy, ok := activation.?; ok {entry.activation = policy}
 		if keyboard != .Default {entry.keyboard = keyboard}
 		entry.keep_focus = entry.keep_focus || keep_focus
@@ -1181,7 +1192,7 @@ focus_register :: proc(ui: ^Interaction, id: Element_ID, clip_index: u32,
 	}
 	entry := Hit_Entry{id = id, clip_index = clip_index, pointer_only = pointer_only,
 		disabled = disabled, scope = ui.scope_current, cursor = cursor,
-		selection_keys = selection_keys, touch_drag = touch_drag, gamepad_arrows = gamepad_arrows, keyboard = keyboard, keep_focus = keep_focus}
+		selection_keys = selection_keys, touch_drag = touch_drag, gamepad_arrows = gamepad_arrows, keyboard = keyboard, keep_focus = keep_focus, vertical_editing = vertical_editing}
 	if policy, ok := activation.?; ok {entry.activation = policy}
 	if _, error := append(&focus.candidates, entry); error != nil {
 		focus.registration_failed = true

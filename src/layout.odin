@@ -468,6 +468,7 @@ draw_rows_gallery :: proc() {
 }
 
 input_query, input_search, input_proportional, input_long, input_unicode, input_rtl, input_readonly, input_disabled: [dynamic]u8
+input_notes: [dynamic]u8
 input_font_size := f64(13)
 input_scale := f64(1.25)
 input_size_edit, input_scale_edit: sati.Number_Input_State
@@ -483,6 +484,8 @@ input_gallery_init :: proc() {
 	input_rtl = make([dynamic]u8, context.allocator)
 	input_readonly = make([dynamic]u8, context.allocator)
 	input_disabled = make([dynamic]u8, context.allocator)
+	input_notes = make([dynamic]u8, context.allocator)
+	append(&input_notes, "Project notes\n\nA paragraph can wrap to fit the available width.\n")
 	append(&input_proportional, "AV office")
 	append(&input_long, "Projects / Sati / Source / widgets.odin — a long line with trailing spaces   ")
 	append(&input_unicode, "Café · é · 日本語 · 👍🏽 · 👨‍👩‍👧 · 🇯🇲")
@@ -502,6 +505,7 @@ input_gallery_deinit :: proc() {
 	delete(input_rtl)
 	delete(input_readonly)
 	delete(input_disabled)
+	delete(input_notes)
 }
 
 draw_input_gallery :: proc() {
@@ -545,6 +549,8 @@ draw_input_gallery :: proc() {
 					border = sati.Border{width = 1, color = theme.color_line}})
 				sati.label("AV office", {font_size = u16(input_font_size * input_scale), wrap_mode = .None})
 			}
+			sati.label("Notes", {font = sati.widgets_get().button_font})
+			sati.text_input(&input_notes, {width = sati.grow(), height = 112, multiline = true, wrap = true}, "inputs.notes")
 		}
 	}
 }

@@ -3725,6 +3725,7 @@ Text_Input_Config :: struct {
 	font_size: u16,
 	letter_spacing: u16,
 	disabled, read_only, invalid, right_to_left: bool,
+	multiline, wrap: bool,
 	max_bytes: int,
 	revision: u64,
 }
@@ -3769,6 +3770,8 @@ Text_Field :: struct {
 	shape_density: f32,
 	shape_valid, observed, valid, focused: bool,
 	scroll_x: f32,
+	multiline: bool,
+	document: Text_Document,
 	preedit: [dynamic]u8,
 	preedit_stops: [dynamic]int,
 	preedit_range: [2]int,
@@ -3793,22 +3796,30 @@ text_fields_prune :: proc(state: ^State, release_all := false) {
 		delete(field.preedit_stops)
 		delete(field.edits)
 		delete(field.undo_bytes)
+		for line in field.document.visible {
+			delete(line.buffer.glyphs)
+			delete(line.buffer.clusters)
+			delete(line.buffer.visual_order)
+		}
+		delete(field.document.visible)
+		delete(field.document.rows)
 		delete_key(&state.text_fields, key)
 	}
 }
 
 @(private)
-text_line_valid :: proc(value: string) -> bool {
+text_line_valid :: proc(value: string, multiline := false) -> bool {
 	if !utf8.valid_string(value) {return false}
 	for ch in value {
+		if multiline && ch == '\n' {continue}
 		if unicode.is_control(ch) || ch == '\u2028' || ch == '\u2029' {return false}
 	}
 	return true
 }
 
 @(private)
-text_line_insert :: proc(state: ^State, value: string) -> (string, Text_Input_Status) {
-	if text_line_valid(value) {return value, .OK}
+text_line_insert :: proc(state: ^State, value: string, multiline := false) -> (string, Text_Input_Status) {
+	if text_line_valid(value, multiline) {return value, .OK}
 	if !utf8.valid_string(value) {return "", .Invalid_Text}
 	bytes, err := make([]u8, len(value), scratch_allocator(&state.scratch))
 	if err != nil {return "", .Out_Of_Memory}
@@ -3816,7 +3827,7 @@ text_line_insert :: proc(state: ^State, value: string) -> (string, Text_Input_St
 	for pos < len(value) {
 		ch, length := utf8.decode_rune(value[pos:])
 		if ch == '\r' || ch == '\n' || ch == '\t' {
-			bytes[n] = ' '
+			bytes[n] = multiline && ch != '\t' ? '\n' : ' '
 			n += 1
 			if ch == '\r' && pos + 1 < len(value) && value[pos + 1] == '\n' {length += 1}
 		} else {
@@ -3883,6 +3894,7 @@ text_replace :: proc(field: ^Text_Field, buffer: ^[dynamic]u8, lo, hi: int, valu
 	if !text_reserve(buffer, length, TEXT_SHAPE_BYTE_LIMIT) ||
 	   !text_reserve(&field.boundaries, length + 1, TEXT_SHAPE_BYTE_LIMIT + 1) {return false, .Out_Of_Memory}
 	if removed > TEXT_UNDO_BYTES || len(value) > TEXT_UNDO_BYTES - removed {
+		if field.multiline {text_document_changed(field, lo, hi, len(value))}
 		text_splice(buffer, lo, hi, value)
 		text_boundaries_update(&field.boundaries, string(buffer^[:]))
 		caret := field.boundaries[text_boundary_index(field.boundaries[:], lo + len(value))]
@@ -3929,6 +3941,7 @@ text_replace :: proc(field: ^Text_Field, buffer: ^[dynamic]u8, lo, hi: int, valu
 	non_zero_resize(&field.undo_bytes, offset + payload)
 	copy(field.undo_bytes[offset:offset + removed], buffer^[lo:hi])
 	copy(field.undo_bytes[offset + removed:], value)
+	if field.multiline {text_document_changed(field, lo, hi, len(value))}
 	text_splice(buffer, lo, hi, value)
 	text_boundaries_update(&field.boundaries, string(buffer^[:]))
 	caret := field.boundaries[text_boundary_index(field.boundaries[:], lo + len(value))]
@@ -3968,6 +3981,10 @@ text_undo :: proc(field: ^Text_Field, buffer: ^[dynamic]u8, redo: bool, limit: i
 	for i in first ..< last {
 		edit := field.edits[redo ? i : last - 1 - (i - first)]
 		at := edit.offset
+		if field.multiline {
+			removed, inserted := redo ? edit.removed : edit.inserted, redo ? edit.inserted : edit.removed
+			text_document_changed(field, edit.at, edit.at + removed, inserted)
+		}
 		if redo {
 			text_splice(buffer, edit.at, edit.at + edit.removed, string(field.undo_bytes[at + edit.removed:at + edit.removed + edit.inserted]))
 		} else {
@@ -4170,7 +4187,7 @@ text_field_key :: proc(state: ^State, field: ^Text_Field, buffer: ^[dynamic]u8, 
 			if !ok {status = .Clipboard; return}
 			defer SDL.free(data)
 			text: string
-			text, status = text_line_insert(state, string(cast(cstring)data))
+			text, status = text_line_insert(state, string(cast(cstring)data), field.multiline)
 			if status == .OK && len(text) != 0 {
 				changed, status = text_replace(field, buffer, lo, hi, text, config.max_bytes, .Separate, now)
 			}
@@ -4274,12 +4291,27 @@ search_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: I
 }
 
 @(private)
+text_input_box :: proc(state: ^State, element: CLAY.ElementId, style: Text_Input_Config, focused: bool) -> Box_Config {
+	ui := state.owner
+	theme := theme_get(ui)
+	border := theme.color_border
+	if pointer_hovered(element, ui) && !style.disabled {border = theme.color_border_hovered}
+	if style.invalid {border = theme.color_danger_border}
+	if style.disabled {border = theme.color_line}
+	fill := style.read_only || style.disabled ? theme.color_sidebar : theme.color_input
+	decoration: Borders = Border{width = 1, color = animate(border, state.widgets.motion == INSTANT ? INSTANT : tween(0.110), id = element, ui = ui)}
+	if focused {decoration = widget_border_add(state, decoration, {inset = 1, width = 1, color = theme.color_focus_border})}
+	return {sizing = style.sizing, color = fill, border = decoration, padding = Padding{left = 9, right = 9}, child_alignment = {y = .Center}}
+}
+
+@(private)
 text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID, ui: ^Context,
 	search := false, hint := "") -> (result: Text_Input_Result) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return {status = .Invalid_Arguments}}
 	element := explicit_element_id(id)
 	style := config
+	if search && style.multiline {return {status = .Invalid_Arguments}}
 	if style.font_size == 0 {style.font_size = state.widgets.font_size}
 	if buffer == nil || buffer.allocator.procedure == nil || element.id == 0 ||
 	   style.max_bytes < 0 {return {status = .Invalid_Arguments}}
@@ -4288,7 +4320,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	if error != nil {return {status = .Out_Of_Memory}}
 	if field.frame == state.anims.frame {return {status = .Invalid_Arguments}}
 	field.frame = state.anims.frame
-	revised := field.observed && field.revision != style.revision
+	revised := field.observed && (field.revision != style.revision || field.multiline != style.multiline)
 	if revised && state.interaction.input.text_owner.id == element.id {state.interaction.input.text_handoff = true}
 	if fresh || !field.observed || revised {
 		text_preedit_clear(field)
@@ -4298,6 +4330,11 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 		field.observed = false
 		field.valid = false
 		field.shape_valid = false
+		field.multiline = style.multiline
+		clear(&field.document.rows)
+		field.document.rows.allocator, field.document.visible.allocator = state.allocator, state.allocator
+		field.document.dirty = false
+		field.document.reveal = true
 		clear(&field.edits)
 		clear(&field.undo_bytes)
 		field.applied, field.edit_kind = 0, .Separate
@@ -4305,7 +4342,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 		value := string(buffer^[:])
 		if !text_reserve(&field.boundaries, len(value) + 1, TEXT_SHAPE_BYTE_LIMIT + 1) {return {status = .Out_Of_Memory}}
 		field.revision, field.observed = style.revision, true
-		field.valid = text_line_valid(value)
+		field.valid = text_line_valid(value, style.multiline)
 		if field.valid {
 			text_boundaries_update(&field.boundaries, value)
 			for &offset in field.selection {offset = field.boundaries[text_boundary_index(field.boundaries[:], offset)]}
@@ -4320,11 +4357,21 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	clear_pressed := search && !style.disabled && !style.read_only && activated(clear_id, ui)
 	clear_focus := false
 	view, measured := bounds_get(view_id, ui)
+	document_view := [2]f32{max(widget_axis_length(style.width, 220) - 18, 1), widget_axis_length(style.height, 144)}
+	if measured {document_view = {view.width, view.height}}
+	if style.multiline && !style.disabled {
+		if scroll := scroll_get(view_id, ui); scroll.found {
+			field.scroll_x, field.document.scroll_y = scroll.offset.x, scroll.offset.y
+		}
+	}
 	now := state.last_frame_ticks_ns
 	input := &state.interaction.input
 	result.focused = !style.disabled && state.interaction.focus.id == element_key
 	window_focused := state.headless || input.window_focused
-	if result.focused && !field.focused {field.blink_ns = now}
+	if result.focused && !field.focused {
+		field.blink_ns = now
+		if style.multiline {field.document.reveal = true}
+	}
 	field.focused = result.focused && window_focused
 	if style.disabled || style.read_only {text_preedit_clear(field)}
 	if !style.disabled && !revised {
@@ -4339,7 +4386,10 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 					continue
 				}
 				if len(field.preedit) == 0 {text_preedit_clear(field)}
-				text_field_key(state, field, buffer, event, style, &result, now)
+				if !style.multiline ||
+				   !text_document_key(state, field, buffer, event, style, document_view.x, document_view.y, &result, now) {
+					text_field_key(state, field, buffer, event, style, &result, now)
+				}
 				event.consumed = true
 			case .Text_Composition:
 				if event.target != element_key || style.read_only {continue}
@@ -4352,7 +4402,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 				}
 			case .Text_Commit:
 				if event.target != element_key || style.read_only {continue}
-				value, status := text_line_insert(state, string(input.text_bytes[event.text_offset:event.text_offset + event.text_length]))
+				value, status := text_line_insert(state, string(input.text_bytes[event.text_offset:event.text_offset + event.text_length]), style.multiline)
 				if status == .OK && len(value) != 0 {
 					kind := Text_Edit_Kind.Separate
 					ch, _ := utf8.decode_rune(value)
@@ -4385,12 +4435,22 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 					(event.kind == .Pointer_Move || event.drag_delta != {})
 				if measured && (start || tap || drag) {
 					text_preedit_clear(field)
-					if !text_field_shape(state, field, string(buffer^[:]), style) {result.status = .Shape; continue}
-					text_field_pointer(field, string(buffer^[:]), event, view, drag)
+					if style.multiline {
+						if !text_document_pointer(state, field, string(buffer^[:]), style, event, view, drag) {
+							result.status = .Shape
+							continue
+						}
+					} else {
+						if !text_field_shape(state, field, string(buffer^[:]), style) {result.status = .Shape; continue}
+						text_field_pointer(field, string(buffer^[:]), event, view, drag)
+					}
 					field.blink_ns = now
 				}
 			}
-			if before != field.selection {field.blink_ns = now}
+			if before != field.selection {
+				field.blink_ns = now
+				if style.multiline {field.document.reveal = true}
+			}
 			if event.focus_before == element_key && event.focus_after != element_key ||
 			   event.kind == .Window_Focus && !event.focused {
 				field.edit_kind = .Separate
@@ -4401,6 +4461,21 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	if clear_focus {field.focused, result.focused = window_focused, true}
 	if !field.focused || input.text_handoff && input.text_owner == element_key {text_preedit_clear(field)}
 	if result.changed {field.blink_ns = now}
+	if style.multiline {
+		theme := theme_get(ui)
+		outer := text_input_box(state, element, style, field.focused)
+		if outer.width == nil {outer.width = f32(220)}
+		if outer.height == nil {outer.height = f32(144)}
+		box(outer, element, ui)
+		if state.layout.layout_failed {return}
+		control_register(state, element, {disabled = style.disabled, cursor = .Text, vertical_editing = true,
+			keyboard = style.read_only ? .Read_Only : .Editable})
+		color := style.disabled ? theme.color_text_disabled : theme.color_text
+		if !text_document_draw(state, field, string(buffer^[:]), style, element_key, view_id, document_view, color) {
+			result.status = .Shape
+		}
+		return
+	}
 	if !text_field_shape(state, field, string(buffer^[:]), style) {result.status = .Shape; return}
 	run := field.run
 	dragging := field.focused && state.interaction.pointer_gesture.owner == element_key && input.pointer.down && !input.touch_active
@@ -4436,16 +4511,8 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	}
 
 	theme := theme_get(ui)
-	border := theme.color_border
-	if pointer_hovered(element, ui) && !style.disabled {border = theme.color_border_hovered}
-	if style.invalid {border = theme.color_danger_border}
-	if style.disabled {border = theme.color_line}
-	fill := style.read_only || style.disabled ? theme.color_sidebar : theme.color_input
 	label := style.disabled ? theme.color_text_disabled : theme.color_text
-	decoration: Borders = Border{width = 1, color = animate(border, state.widgets.motion == INSTANT ? INSTANT : tween(0.110), id = element, ui = ui)}
-	if field.focused {decoration = widget_border_add(state, decoration, {inset = 1, width = 1, color = theme.color_focus_border})}
-	outer := Box_Config{sizing = style.sizing, color = fill, border = decoration,
-		padding = Padding{left = 9, right = 9}, child_alignment = {y = .Center}}
+	outer := text_input_box(state, element, style, field.focused)
 	if outer.width == nil {outer.width = f32(220)}
 	if outer.height == nil {outer.height = f32(32)}
 	if axis, ok := outer.width.(CLAY.SizingAxis); ok && axis.type == .Fit {

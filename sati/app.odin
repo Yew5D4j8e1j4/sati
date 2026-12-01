@@ -897,6 +897,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	clear(&focus.candidates)
 	clear(&focus.candidate_indices)
 	state.interaction.input.text_area_owner = {}
+	state.interaction.input.text_area_caret_y, state.interaction.input.text_area_caret_height = 0, 0
 	focus.registration_failed = false
 	scratch_reset(&state.scratch)
 	clear(&state.text_paints)
