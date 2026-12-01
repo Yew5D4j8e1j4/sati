@@ -54,6 +54,7 @@ Font_Run_Key :: struct {
 Font_Run_Entry :: struct {
 	run: Text_Run,
 	last_frame: u64,
+	positioned: bool,
 }
 
 Fonts :: struct {
@@ -347,31 +348,36 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		text = value, font = handle, pixel_size = pixel_size,
 		density = transmute(u32)density, spacing = transmute(u32)spacing, right_to_left = right_to_left,
 	}
-	if cached := &fonts.runs[key]; cached != nil {
+	cached := &fonts.runs[key]
+	if cached != nil {
 		cached.last_frame = fonts.frame
-		return cached.run, true
+		if !positions || cached.positioned {return cached.run, true}
 	}
 	run, ok := font_shape_uncached(fonts, entry, pixel_size, density, spacing, value, allocator,
-		true, nil, right_to_left)
+		positions, nil, right_to_left)
 	if !ok {return run, false}
 	persistent := fonts.fonts.allocator
-	text, text_error := strings.clone(value, persistent)
-	if text_error != nil {return run, true}
-	glyphs, glyph_error := non_zero_make([]Text_Glyph, len(run.glyphs), persistent)
-	if glyph_error != nil {
-		delete(text, persistent)
-		return run, true
+	glyphs: []Text_Glyph
+	if len(run.glyphs) != 0 {
+		var_error: mem.Allocator_Error
+		glyphs, var_error = non_zero_make([]Text_Glyph, len(run.glyphs), persistent)
+		if var_error != nil {return run, true}
+		copy(glyphs, run.glyphs)
 	}
-	key.text = text
-	_, slot, _, entry_error := map_entry(&fonts.runs, key)
-	if entry_error != nil {
-		delete(glyphs, persistent)
-		delete(text, persistent)
-		return run, true
+	if cached == nil {
+		text, text_error := strings.clone(value, persistent)
+		if text_error != nil {delete(glyphs, persistent); return run, true}
+		key.text = text
+		_, slot, _, entry_error := map_entry(&fonts.runs, key)
+		if entry_error != nil {
+			delete(glyphs, persistent)
+			delete(text, persistent)
+			return run, true
+		}
+		cached = slot
 	}
-	copy(glyphs, run.glyphs)
 	run.glyphs = glyphs
-	slot^ = {run = run, last_frame = fonts.frame}
+	cached^ = {run = run, last_frame = fonts.frame, positioned = positions}
 	return run, true
 }
 
@@ -711,7 +717,7 @@ font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key, pixels: ^[dynamic]u8) -> (
 
 load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 	owner := state_find(ui)
-	if owner == nil || owner.in_frame {return FONT_DEFAULT, .Invalid_Options}
+	if owner == nil || owner.in_frame || owner.frame_prepared || !owner.headless && !SDL.IsMainThread() {return FONT_DEFAULT, .Invalid_Options}
 	state := &owner.fonts
 	has_path := options.path != nil
 	has_data := len(options.data) > 0
@@ -789,12 +795,13 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 
 	state.measure_cache_dirty = true
 	state.revision += 1
+	frame_request(ui)
 	return handle, .None
 }
 
 destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	owner := state_find(ui)
-	if owner == nil || owner.in_frame {return .Invalid_Options}
+	if owner == nil || owner.in_frame || owner.frame_prepared || !owner.headless && !SDL.IsMainThread() {return .Invalid_Options}
 	state := &owner.fonts
 	if font == FONT_DEFAULT {
 		log_error(
@@ -834,6 +841,7 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	}
 	state.measure_cache_dirty = true
 	state.revision += 1
+	frame_request(ui)
 	return .None
 }
 
@@ -841,7 +849,7 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 // order, between frames. FONT_DEFAULT may name the currently loaded primary.
 font_fallback_add :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
 	owner := state_find(ui)
-	if owner == nil || owner.in_frame {return false}
+	if owner == nil || owner.in_frame || owner.frame_prepared || !owner.headless && !SDL.IsMainThread() {return false}
 	entry, _ := font_resolve(&owner.fonts, u16(primary))
 	other := font_entry(&owner.fonts, fallback)
 	if entry == nil || other == nil || entry == other {return false}
@@ -854,12 +862,13 @@ font_fallback_add :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
 	font_instances_prune(&owner.fonts, release_all = true)
 	owner.fonts.measure_cache_dirty = true
 	owner.fonts.revision += 1
+	frame_request(ui)
 	return true
 }
 
 set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	owner := state_find(ui)
-	if owner == nil || owner.in_frame {return .Invalid_Options}
+	if owner == nil || owner.in_frame || owner.frame_prepared || !owner.headless && !SDL.IsMainThread() {return .Invalid_Options}
 	state := &owner.fonts
 	if font != FONT_DEFAULT && font_entry(state, font) == nil {
 		log_error(
@@ -876,6 +885,7 @@ set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 
 	state.measure_cache_dirty = true
 	state.revision += 1
+	frame_request(ui)
 	return .None
 }
 

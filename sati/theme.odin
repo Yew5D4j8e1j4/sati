@@ -143,6 +143,7 @@ theme_set :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui:
 		log_error("Sati: cannot set theme", "the context is unavailable", "")
 		return
 	}
+	previous_name, previous_mode := state.theme_name, state.theme_mode
 	switch value in selection {
 	case Theme_Name:
 		state.theme_name = value
@@ -150,6 +151,7 @@ theme_set :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui:
 		state.theme_mode = value
 	}
 	if value, ok := mode.?; ok {state.theme_mode = value}
+	if state.theme_name != previous_name || state.theme_mode != previous_mode {frame_request(ui)}
 }
 
 // Read the active palette for custom widgets and surfaces.

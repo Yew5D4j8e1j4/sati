@@ -171,7 +171,7 @@ touch_route_scroll :: proc(state: ^State) {
 					input.touch_scrolling = true
 					clip := ui_clip_index(&state.layout, input.touch_scroll.id)
 					for units, axis in delta {
-						if units != 0 {scroll_axis(state, clip, event.position, axis, units, captured = true)}
+						if units != 0 {scroll_axis(&state.layout, clip, event.position, axis, units, captured = true)}
 					}
 					input.touch_scroll_position = event.position
 					event.kind = .Pointer_Cancel
@@ -201,7 +201,7 @@ wheel_route_scroll :: proc(state: ^State) {
 		CLAY.SetPointerState(event.position, pointer.down)
 		clip := scroll_target_clip(state, event.position)
 		for ticks, axis in event.wheel_delta {
-			if ticks != 0 {scroll_axis(state, clip, event.position, axis, wheel_delta_units(ticks, axis))}
+			if ticks != 0 {scroll_axis(&state.layout, clip, event.position, axis, wheel_delta_units(ticks, axis))}
 		}
 	}
 }
@@ -237,28 +237,6 @@ scroll_target_clip :: proc(state: ^State, position: [2]f32) -> u32 {
 }
 
 @(private)
-scroll_axis :: proc(state: ^State, clip: u32, position: [2]f32, axis: int, delta: f32, captured := false) {
-	layout := &state.layout
-	clips := layout.hit_clips[:]
-	current := clip
-	for current != 0 && u64(current) < u64(len(clips)) && u64(current) < u64(len(layout.ui_clips)) {
-		entry := layout.ui_clips[current]
-		if entry.scrollable && (captured || scroll_viewport_contains(clips, current, position)) {
-			offset, limit := scroll_geometry({id = entry.id})
-			if offset != nil && limit[axis] > 0 {
-				next := clamp(offset[axis] + delta, -limit[axis], 0)
-				if next != offset[axis] {
-					offset[axis] = next
-					return
-				}
-			}
-		}
-		if entry.parent_index >= current {return}
-		current = entry.parent_index
-	}
-}
-
-@(private)
 Input :: struct {
 	events:      [dynamic]Input_Event,
 	text_bytes: [dynamic]u8,
@@ -274,7 +252,6 @@ Input :: struct {
 	text_area_known: bool,
 	window_focused: bool,
 	gamepad_focused: bool,
-	quit_requested: bool,
 	cancel_pending: bool,
 	pointer:     Pointer_State,
 	touch_active: bool,
@@ -300,12 +277,13 @@ Interaction :: struct {
 
 feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 	state := state_find(ui)
-	if state == nil || state.in_frame || event == nil {
-		log_error("Sati: cannot feed event", "missing event or context, or a frame is open", "feed events between frames")
+	if state == nil || state.in_frame || state.frame_prepared || event == nil || !state.headless && !SDL.IsMainThread() {
+		log_error("Sati: cannot feed event", "missing event or context, or a frame is prepared or open", "feed events between frames")
 		return
 	}
-	if !state.headless && image_wake_event != 0 && u32(event.type) == image_wake_event &&
-	   event.user.data1 == &image_wake_event {
+	if !state.headless && frame_wake_event != 0 && u32(event.type) == frame_wake_event &&
+	   event.user.data1 == &frame_wake_event {
+		if event.user.windowID == state.window_id {state.redraw_frames = max(state.redraw_frames, 1)}
 		return
 	}
 	if !state.headless && event.type >= .WINDOW_FIRST && event.type <= .WINDOW_LAST &&
@@ -344,9 +322,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		}
 	}
 	#partial switch event.type {
-	case .QUIT:
-		state.interaction.input.quit_requested = true
-	case .WINDOW_CLOSE_REQUESTED:
+	case .QUIT, .WINDOW_CLOSE_REQUESTED:
 		state.close_requested = true
 
 	case .KEY_DOWN:
@@ -444,28 +420,67 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 }
 
 @(private)
+input_targets_clear :: proc(ui: ^Interaction) {
+	focus := &ui.focus
+	clear(&focus.candidates)
+	clear(&focus.candidate_indices)
+	clear(&focus.activated)
+	focus^ = {candidates = focus.candidates, activated = focus.activated, candidate_indices = focus.candidate_indices}
+	gesture := &ui.pointer_gesture
+	clear(&gesture.actions)
+	gesture^ = {actions = gesture.actions}
+	drag_cancel(&ui.drag)
+	clear(&ui.shortcuts)
+	ui.scope_active, ui.scope_current = {}, {}
+	ui.input.touch_scroll, ui.input.touch_scroll_position = {}, {}
+	ui.input.touch_scrolling = false
+	ui.input.text_area_owner, ui.input.text_area_view, ui.input.text_area_caret_x = {}, {}, 0
+	ui.input.text_handoff = true
+}
+
+@(private)
+input_discard_pointer :: proc(ui: ^Interaction) {
+	input := &ui.input
+	write := 0
+	for event in input.events {
+		#partial switch event.kind {
+		case .Pointer_Down, .Pointer_Up, .Pointer_Move, .Pointer_Cancel, .Wheel, .Drag_Transfer:
+			continue
+		}
+		input.events[write] = event
+		write += 1
+	}
+	resize(&input.events, write)
+	gesture := &ui.pointer_gesture
+	clear(&gesture.actions)
+	gesture^ = {actions = gesture.actions}
+	input.pointer.down, input.touch_active, input.touch_scrolling = false, false, false
+	input.touch_scroll = {}
+	drag_cancel(&ui.drag)
+}
+
+@(private)
 input_route :: proc(state: ^State) -> bool {
 	ui := &state.interaction
 
 	gesture := &ui.pointer_gesture
-	clear(&gesture.pressed)
-	clear(&gesture.clicked)
+	clear(&gesture.actions)
 	clear(&ui.focus.activated)
-	presses, releases := 0, 0
+	actions := 0
 	for event in ui.input.events {
-		#partial switch event.kind {
-		case .Pointer_Down: presses += 1
-		case .Pointer_Up: releases += 1
-		}
+		if event.kind == .Pointer_Down || event.kind == .Pointer_Up {actions += 1}
 	}
-	if reserve(&ui.focus.activated, len(ui.input.events)) != nil ||
-	   reserve(&gesture.pressed, presses) != nil || reserve(&gesture.clicked, releases) != nil {
+	if reserve(&ui.focus.activated, len(ui.input.events)) != nil || reserve(&gesture.actions, actions) != nil {
 		input_cancel_batch(&ui.input)
 		return false
 	}
+	if !state.presentation_stale && !state.layout.restore_scroll {
+		ui_resolve_pointer_targets(state)
+		touch_route_scroll(state)
+	}
 	if ui.input.cancel_pending {
 		ui.focus.release_owners = {}
-		gesture^ = {pressed = gesture.pressed, clicked = gesture.clicked}
+		gesture^ = {actions = gesture.actions}
 		ui.input.pointer.down = false
 		ui.input.touch_active = false
 		ui.input.touch_scroll = {}
@@ -722,7 +737,7 @@ shortcut_pressed :: proc(shortcut: Shortcut, config: Shortcut_Config = {}, ui: ^
 	}
 	if slot == len(interaction.shortcuts) {
 		if _, err := append(&interaction.shortcuts, registration); err != nil {
-			layout_submit_failed(state, "could not register a keyboard shortcut")
+			log_error("Sati: could not register a keyboard shortcut", "interaction skipped", "")
 			return false
 		}
 	}
@@ -1139,6 +1154,7 @@ Focus :: struct {
 }
 
 focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2, drop_type: u64 = 0) -> CLAY.ElementId {
+	if ui.presentation_stale {return {}}
 	if ui.layout.restore_scroll {return {}}
 	// Only the Clay integration knows its floating/capture and pointer-over semantics.
 	// Interaction receives the resulting ID, not this query or the layout tables.
@@ -1386,13 +1402,13 @@ cursor_update :: proc(state: ^State) {
 Pointer_Action :: struct {
 	target: Element_ID,
 	count: u8,
+	clicked: bool,
 }
 
 @(private)
 Pointer_Gesture :: struct {
 	owner:         Element_ID,
-	pressed:       [dynamic]Pointer_Action,
-	clicked:       [dynamic]Pointer_Action,
+	actions:       [dynamic]Pointer_Action,
 	origin:        [2]f32,
 	last_position: [2]f32,
 	cancelled:     bool,
@@ -1422,13 +1438,21 @@ interaction :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) -> Int
 	if state == nil {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
+	key := Element_ID{element.id}
+	input := &state.interaction
+	focus := &input.focus
+	focused := focus.visible && focus.id == key
+	if focused {
+		index := focus_index_of(input, key)
+		focused = index < 0 || !focus.candidates[index].disabled
+	}
 	return {
-		hovered = pointer_hovered(element, ui),
-		pressed = pointer_pressed(element, click_count, ui),
-		clicked = pointer_clicked(element, click_count, ui),
-		held = pointer_held(element, ui),
-		focused = keyboard_focused(element, ui),
-		drag_delta = pointer_drag_delta(element, ui),
+		hovered = focus.hovered == key,
+		pressed = interaction_action(input, key, click_count, false),
+		clicked = interaction_action(input, key, click_count, true),
+		held = interaction_held(input, key),
+		focused = focused,
+		drag_delta = interaction_drag_delta(input, key),
 	}
 }
 
@@ -1437,14 +1461,14 @@ pointer_pressed :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) ->
 	state := state_find(ui)
 	if state == nil {return false}
 	element := resolve_element_id(state, id)
-	return element.id != 0 && interaction_pressed(&state.interaction, {element.id}, click_count)
+	return element.id != 0 && interaction_action(&state.interaction, {element.id}, click_count, false)
 }
 
 pointer_clicked :: proc(id: ID = {}, click_count: u8 = 1, ui: ^Context = nil) -> bool {
 	state := state_find(ui)
 	if state == nil {return false}
 	element := resolve_element_id(state, id)
-	return element.id != 0 && interaction_clicked(&state.interaction, {element.id}, click_count)
+	return element.id != 0 && interaction_action(&state.interaction, {element.id}, click_count, true)
 }
 
 // True for a pointer or keyboard activation this frame. With no ID,
@@ -1500,10 +1524,14 @@ pointer_drag_delta :: proc(id: ID = {}, ui: ^Context = nil) -> [2]f32 {
 	if state == nil {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
-	input := &state.interaction.input
+	return interaction_drag_delta(&state.interaction, {element.id})
+}
+
+@(private)
+interaction_drag_delta :: proc(ui: ^Interaction, key: Element_ID) -> [2]f32 {
 	delta: [2]f32
-	for event in input.events {
-		if event.drag_owner.id == element.id { delta += event.drag_delta }
+	for event in ui.input.events {
+		if event.drag_owner == key {delta += event.drag_delta}
 	}
 	return delta
 }
@@ -1564,7 +1592,7 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	ui.pointer_gesture.origin = event.position
 	ui.pointer_gesture.last_position = event.position
 	ui.pointer_gesture.cancelled = false
-	if candidate.id != 0 {append(&gesture.pressed, Pointer_Action{candidate, gesture.click_count})}
+	if candidate.id != 0 {append(&gesture.actions, Pointer_Action{candidate, gesture.click_count, false})}
 }
 
 @(private)
@@ -1585,7 +1613,7 @@ input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
 	if ui.pointer_gesture.owner.id != 0 {
 		if !ui.pointer_gesture.cancelled &&
 		   ui.pointer_gesture.owner.id == event.target.id {
-			append(&ui.pointer_gesture.clicked, Pointer_Action{ui.pointer_gesture.owner, ui.pointer_gesture.click_count})
+			append(&ui.pointer_gesture.actions, Pointer_Action{ui.pointer_gesture.owner, ui.pointer_gesture.click_count, true})
 			event.click_count = ui.pointer_gesture.click_count
 			ui.pointer_gesture.last_clicked = ui.pointer_gesture.owner
 			ui.pointer_gesture.last_click_count = ui.pointer_gesture.click_count
@@ -1604,19 +1632,10 @@ pointer_check_slop :: proc(ui: ^Interaction, position: [2]f32) {
 }
 
 @(private)
-interaction_pressed :: proc(ui: ^Interaction, id: Element_ID, click_count: u8 = 1) -> bool {
+interaction_action :: proc(ui: ^Interaction, id: Element_ID, click_count: u8, clicked: bool) -> bool {
 	if id.id == 0 || click_count == 0 {return false}
-	for press in ui.pointer_gesture.pressed {
-		if press.target == id && press.count >= click_count {return true}
-	}
-	return false
-}
-
-@(private)
-interaction_clicked :: proc(ui: ^Interaction, id: Element_ID, click_count: u8 = 1) -> bool {
-	if id.id == 0 || click_count == 0 {return false}
-	for click in ui.pointer_gesture.clicked {
-		if click.target == id && click.count >= click_count {return true}
+	for action in ui.pointer_gesture.actions {
+		if action.clicked == clicked && action.target == id && action.count >= click_count {return true}
 	}
 	return false
 }
@@ -1655,11 +1674,11 @@ drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui: ^Context = nil) -
 	offers := &interaction.drag.offers
 	offset := len(offers)
 	if offset > max(int) - len(payload) {
-		layout_submit_failed(state, "drag payload size overflow")
+		log_error("Sati: drag payload size overflow", "interaction skipped", "")
 		return false
 	}
 	if _, err := append(offers, ..payload); err != nil {
-		layout_submit_failed(state, "could not store a drag payload")
+		log_error("Sati: could not store a drag payload", "interaction skipped", "")
 		return false
 	}
 	entry.drag_type, entry.drag_offset, entry.drag_length = kind, offset, len(payload)
@@ -1678,7 +1697,7 @@ drag_active :: proc(ui: ^Context = nil) -> bool {
 
 drag_transfer :: proc(source, destination: ^Context, position: [2]f32) -> bool {
 	from, to := state_find(source), state_find(destination)
-	if from == nil || to == nil || from == to || from.in_frame || to.in_frame ||
+	if from == nil || to == nil || from == to || from.in_frame || to.in_frame || from.frame_prepared || to.frame_prepared ||
 	   from.close_requested || to.close_requested || to.layout.restore_scroll || !drag_active(source) ||
 	   math.is_nan(position.x) || math.is_nan(position.y) || math.is_inf(position.x) || math.is_inf(position.y) {return false}
 	if (!from.headless || !to.headless) && !SDL.IsMainThread() {return false}

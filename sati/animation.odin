@@ -93,7 +93,6 @@ Anim_Color_Slot :: struct {
 Anim_Table :: struct {
 	compact: map[Anim_Key]Anim_Slot,
 	colors:  map[Anim_Key]Anim_Color_Slot,
-	frame:   u64,
 	dt:      f64,
 	active:  bool, // something is still moving this frame
 	overflowed: bool,
@@ -101,8 +100,7 @@ Anim_Table :: struct {
 }
 
 @(private)
-anim_begin_frame :: proc(table: ^Anim_Table, dt: f64) {
-	table.frame += 1
+anim_begin_frame :: proc(table: ^Anim_Table, frame: u64, dt: f64) {
 	if dt >= 0 && dt <= math.F64_MAX {
 		table.dt = dt
 	} else {
@@ -112,8 +110,8 @@ anim_begin_frame :: proc(table: ^Anim_Table, dt: f64) {
 	table.active = false
 	table.delay_remaining = math.F64_MAX
 	table.overflowed = false
-	anim_prune(&table.compact, table.frame)
-	anim_prune(&table.colors, table.frame)
+	anim_prune(&table.compact, frame)
+	anim_prune(&table.colors, frame)
 }
 
 // A slot untouched for more than one frame is dead: its element left the tree.
@@ -126,7 +124,7 @@ anim_prune :: proc(slots: ^map[Anim_Key]$T, frame: u64) {
 }
 
 @(private)
-anim_slot_begin :: proc(table: ^Anim_Table, slots: ^map[Anim_Key]$T,
+anim_slot_begin :: proc(table: ^Anim_Table, slots: ^map[Anim_Key]$T, frame: u64,
 	key: Anim_Key, count: int, valid: bool) -> (slot: ^T, sample: bool, fresh: bool) {
 	if !valid && key not_in slots^ {return nil, false, false}
 	_, entry, inserted, err := map_entry(slots, key)
@@ -137,8 +135,8 @@ anim_slot_begin :: proc(table: ^Anim_Table, slots: ^map[Anim_Key]$T,
 		}
 		return nil, false, false
 	}
-	if entry.touched == table.frame {return entry, false, false}
-	entry.touched = table.frame
+	if entry.touched == frame {return entry, false, false}
+	entry.touched = frame
 	if !valid {return entry, false, false}
 	if !inserted {
 		components := count
@@ -383,7 +381,7 @@ anim_sample :: proc(
 	if state := frame_submit_state(ui); state != nil {
 		element := resolve_element_id(state, id)
 		key := Anim_Key{id = element.id, salt = salt, site = loc, domain = domain, count = N}
-		slot, sample, fresh := anim_slot_begin(&state.anims, &state.anims.compact, key, N, valid)
+		slot, sample, fresh := anim_slot_begin(&state.anims, &state.anims.compact, state.frame, key, N, valid)
 		if slot != nil {
 			if sample {
 				if fresh {slot.value = anim_f64(initial)}
@@ -430,14 +428,20 @@ animate_rgba :: proc(
 	if state == nil {return fallback}
 	element := resolve_element_id(state, id)
 	key := Anim_Key{id = element.id, site = loc, salt = salt, domain = .RGBA, count = 4}
-	slot, sample, fresh := anim_slot_begin(&state.anims, &state.anims.compact, key, 4, valid)
+	return anim_rgba_update(&state.anims, state.frame, key, target, motion, start, valid, fallback)
+}
+
+@(private)
+anim_rgba_update :: proc(table: ^Anim_Table, frame: u64, key: Anim_Key, target: RGBA, motion: Motion, start: RGBA,
+	valid: bool, fallback: RGBA) -> RGBA {
+	slot, sample, fresh := anim_slot_begin(table, &table.compact, frame, key, 4, valid)
 	if slot == nil {return fallback}
 	if sample && (fresh || slot.rgba_target != target || slot.motion != motion) {
 		if fresh {slot.value = anim_f64(color_premultiply(start))}
 		slot.rgba_target = target
 		anim_retarget(&slot.track, color_premultiply(target), motion)
 	}
-	values := anim_slot_sample(&state.anims, &slot.track)
+	values := anim_slot_sample(table, &slot.track)
 	return slot.running ? color_unpremultiply(values) : slot.rgba_target
 }
 
@@ -463,7 +467,37 @@ animate_color :: proc(
 	if state == nil {return fallback}
 	element := resolve_element_id(state, id)
 	key := Anim_Key{id = element.id, site = loc, salt = salt, domain = .Color}
-	return anim_color_update(&state.anims, key, target, motion, start, valid, fallback)
+	table := &state.anims
+	if key not_in table.colors {
+		solid, solid_target := target.(RGBA)
+		initial, solid_start := start.(RGBA)
+		compact := &table.compact[key]
+		if compact != nil && (compact.touched == state.frame || !valid) {
+			return anim_rgba_update(table, state.frame, key, solid, motion, initial, false, {})
+		}
+		if solid_target && (solid_start || compact != nil) {
+			return anim_rgba_update(table, state.frame, key, solid, motion, initial, valid, target_valid ? solid : RGBA{})
+		}
+		if compact != nil {
+			_, slot, _, err := map_entry(&table.colors, key)
+			if err != nil {
+				if !table.overflowed {
+					table.overflowed = true
+					log_error("Sati: failed to allocate gradient animation track", "animation storage could not grow", "")
+				}
+				return anim_rgba_update(table, state.frame, key, compact.rgba_target, compact.motion, {}, true, compact.rgba_target)
+			}
+			slot.touched, slot.motion, slot.elapsed, slot.running = compact.touched, compact.motion, compact.elapsed, compact.running
+			copy(slot.value[:4], compact.value[:])
+			copy(slot.velocity[:4], compact.velocity[:])
+			copy(slot.tolerance[:4], compact.tolerance[:])
+			copy(slot.from[:4], compact.from[:])
+			copy(slot.goal[:4], compact.goal[:])
+			slot.target = compact.rgba_target
+			delete_key(&table.compact, key)
+		}
+	}
+	return anim_color_update(table, state.frame, key, target, motion, start, valid, fallback)
 }
 
 // False targets 0, true targets 1. Overshooting motion can go outside that range.
@@ -565,9 +599,9 @@ anim_unpack_color :: proc(values: Anim_Color_Values, gradient_mode: bool) -> Col
 }
 
 @(private)
-anim_color_update :: proc(table: ^Anim_Table, key: Anim_Key, target: Color, motion: Motion, initial: Color,
+anim_color_update :: proc(table: ^Anim_Table, frame: u64, key: Anim_Key, target: Color, motion: Motion, initial: Color,
 	valid: bool, fallback: Color) -> Color {
-	slot, sample, fresh := anim_slot_begin(table, &table.colors, key, 4, valid)
+	slot, sample, fresh := anim_slot_begin(table, &table.colors, frame, key, 4, valid)
 	if slot == nil {return fallback}
 	if sample && (fresh || slot.target != target || slot.motion != motion) {
 		start := initial

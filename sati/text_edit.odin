@@ -20,16 +20,30 @@ Text_Edit_Row_Run :: struct {
 }
 
 @(private)
+Text_Shape_Key :: struct {
+	font: Font,
+	revision: u64,
+	size, spacing: u16,
+	density: f32,
+	rtl: bool,
+}
+
+@(private)
+text_shape_key :: proc(state: ^State, style: Text_Input_Config) -> Text_Shape_Key {
+	return {font = style.font, revision = state.fonts.revision, size = style.font_size,
+		spacing = style.letter_spacing, density = state.layout.pixel_density, rtl = style.right_to_left}
+}
+
+@(private)
 Text_Document :: struct {
 	rows: [dynamic]Text_Edit_Row,
 	visible: [dynamic]Text_Edit_Row_Run,
-	generation, font_revision: u64,
+	generation: u64,
+	shape_key: Text_Shape_Key,
 	dirty: bool,
 	edit_first, edit_last, edit_delta: int,
-	width, density, line_height, widest, scroll_y: f32,
-	font: Font,
-	size, spacing: u16,
-	rtl, wrap, reveal: bool,
+	width, line_height, widest, scroll_y: f32,
+	wrap, reveal: bool,
 	preferred_x: Maybe(f32),
 	row_hint: Maybe(int),
 }
@@ -71,9 +85,11 @@ text_document_run :: proc(state: ^State, buffer: ^Text_Run_Buffer, value: string
 		f32(style.letter_spacing), value[row.first:row.last], state.allocator,
 		positions = positions, editable = buffer, right_to_left = style.right_to_left)
 	if !ok {return {}, false}
-	for &cluster in run.clusters {
-		cluster.first += row.first
-		cluster.last += row.first
+	if row.first != 0 {
+		for &cluster in run.clusters {
+			cluster.first += row.first
+			cluster.last += row.first
+		}
 	}
 	return run, true
 }
@@ -82,12 +98,10 @@ text_document_run :: proc(state: ^State, buffer: ^Text_Run_Buffer, value: string
 text_document_reflow :: proc(state: ^State, field: ^Text_Field, doc: ^Text_Document, value: string,
 	style: Text_Input_Config, width: f32, display_stops: []int = nil) -> bool {
 	stops := display_stops != nil ? display_stops : field.boundaries[:]
-	density := state.layout.pixel_density
+	key := text_shape_key(state, style)
+	density := key.density
 	wrap_width := style.wrap ? max(width - 1, 1) : 0
-	reset := len(doc.rows) == 0 || doc.width != wrap_width || doc.density != density ||
-		doc.font_revision != state.fonts.revision || doc.font != style.font ||
-		doc.size != style.font_size || doc.spacing != style.letter_spacing ||
-		doc.rtl != style.right_to_left || doc.wrap != style.wrap
+	reset := len(doc.rows) == 0 || doc.width != wrap_width || doc.shape_key != key || doc.wrap != style.wrap
 	if !reset && !doc.dirty {return true}
 	first, last := 0, len(doc.rows) - 1
 	start, end := 0, len(value)
@@ -182,9 +196,7 @@ text_document_reflow :: proc(state: ^State, field: ^Text_Field, doc: ^Text_Docum
 	}
 	doc.dirty = false
 	doc.generation += 1
-	doc.width, doc.density, doc.font_revision = wrap_width, density, state.fonts.revision
-	doc.font, doc.size, doc.spacing = style.font, style.font_size, style.letter_spacing
-	doc.rtl, doc.wrap = style.right_to_left, style.wrap
+	doc.width, doc.shape_key, doc.wrap = wrap_width, key, style.wrap
 	return true
 }
 
@@ -223,14 +235,14 @@ text_document_key :: proc(state: ^State, field: ^Text_Field, buffer: ^[dynamic]u
 		direction := event.scancode == .UP || event.scancode == .PAGEUP ? -1 : 1
 		preferred, known := doc.preferred_x.?
 		if !known {
-			run, ok := text_document_run(state, &field.run_buffer, value, doc.rows[row], style, doc.density)
+			run, ok := text_document_run(state, &field.run_buffer, value, doc.rows[row], style, doc.shape_key.density)
 			if !ok {result.status = .Shape; return true}
 			preferred = text_caret_x(run, field.boundaries[:], head)
 			doc.preferred_x = preferred
 		}
 		row = clamp(row + direction * distance, 0, len(doc.rows) - 1)
 		target := doc.rows[row]
-		run, ok := text_document_run(state, &field.run_buffer, value, target, style, doc.density)
+		run, ok := text_document_run(state, &field.run_buffer, value, target, style, doc.shape_key.density)
 		if !ok {result.status = .Shape; return true}
 		head = clamp(text_caret_hit(run, field.boundaries[:], preferred), target.first, target.last)
 	case:
@@ -249,26 +261,21 @@ text_document_pointer :: proc(state: ^State, field: ^Text_Field, value: string, 
 	if !text_document_reflow(state, field, doc, value, style, view.width) {return false}
 	row := clamp(int(math.floor((event.position.y - view.y + doc.scroll_y) / doc.line_height)), 0, len(doc.rows) - 1)
 	target := doc.rows[row]
-	run, ok := text_document_run(state, &field.run_buffer, value, target, style, doc.density)
+	run, ok := text_document_run(state, &field.run_buffer, value, target, style, doc.shape_key.density)
 	if !ok {return false}
 	stops := field.boundaries[:]
 	head := clamp(text_caret_hit(run, stops, event.position.x - view.x + field.scroll_x,
 		word_hit = !dragging && event.click_count == 2), target.first, target.last)
-	anchor := field.selection[1]
-	if !dragging && event.modifiers & SDL.KMOD_SHIFT == {} {anchor = head}
 	if !dragging && event.click_count >= 3 {
 		row_start, row_end := row, row
 		for row_start > 0 && !doc.rows[row_start - 1].hard_end {row_start -= 1}
 		for !doc.rows[row_end].hard_end {row_end += 1}
-		head, anchor = doc.rows[row_end].last, doc.rows[row_start].first
+		field.selection = {doc.rows[row_end].last, doc.rows[row_start].first}
+		field.edit_kind = .Separate
 		row = row_end
-	} else if !dragging && event.click_count == 2 && target.first != target.last {
-		index := text_boundary_index(stops, min(head, target.last - 1))
-		anchor = stops[text_word_move(value, stops, index + 1, -1, skip_space = false)]
-		head = stops[text_word_move(value, stops, index, 1, skip_space = false)]
+	} else {
+		text_pointer_selection(field, value, event, head, target.first != target.last ? target.last : 0, dragging)
 	}
-	field.selection = {head, anchor}
-	field.edit_kind = .Separate
 	doc.row_hint, doc.preferred_x, doc.reveal = row, nil, true
 	return true
 }
@@ -281,22 +288,16 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 	if !text_document_reflow(state, field, doc, value, style, viewport.x) {return false}
 	rows := doc.rows[:]
 	stops := field.boundaries[:]
-	head, anchor := field.selection[0], field.selection[1]
-	caret := head
+	caret := field.selection[0]
 	input := &state.interaction.input
 	composing := len(field.preedit) != 0 && !state.headless
 	display_doc: Text_Document
 	if composing {
 		lo, hi := field.preedit_range[0], field.preedit_range[1]
-		length := len(value) - (hi - lo) + len(field.preedit)
 		allocator := scratch_allocator(&state.scratch)
-		display, err := make([]u8, length, allocator)
-		if err != nil || !text_reserve(&field.preedit_stops, length + 1, TEXT_SHAPE_BYTE_LIMIT + 1) {return false}
-		copy(display, value[:lo])
-		copy(display[lo:], field.preedit[:])
-		copy(display[lo + len(field.preedit):], value[hi:])
-		value = string(display)
-		text_boundaries_update(&field.preedit_stops, value)
+		ok: bool
+		value, ok = text_preedit_display(field, value, allocator)
+		if !ok {return false}
 		stops = field.preedit_stops[:]
 		display_doc = doc^
 		display_doc.rows = {}
@@ -330,8 +331,7 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 				if old_scroll != ([2]f32{field.scroll_x, doc.scroll_y}) {
 					frame_timer_set(state, now)
 					if !text_document_pointer(state, field, value, style, {position = input.pointer.position}, view, true) {return false}
-					head, anchor = field.selection[0], field.selection[1]
-					caret = head
+					caret = field.selection[0]
 					caret_row = text_document_row(rows, caret, doc.row_hint)
 				}
 			}
@@ -353,7 +353,7 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 		if cached.generation != doc.generation || cached.row != row || composing {
 			cached.buffer.glyphs.allocator, cached.buffer.clusters.allocator, cached.buffer.visual_order.allocator =
 				state.allocator, state.allocator, state.allocator
-			run, ok := text_document_run(state, &cached.buffer, value, rows[row], style, doc.density)
+			run, ok := text_document_run(state, &cached.buffer, value, rows[row], style, doc.shape_key.density)
 			if !ok {cached.generation = 0; return false}
 			cached.run, cached.row = run, row
 			cached.generation = composing ? 0 : doc.generation
@@ -368,7 +368,6 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 	field.scroll_x = clamp(field.scroll_x, 0, max(width + 1 - viewport.x, 0))
 	doc.reveal = false
 	offset := [2]f32{field.scroll_x, doc.scroll_y}
-	if saved := scroll_snapshot_find(&state.layout, view_id.id); saved != nil {saved.offset = offset}
 	scroll_position_write(&state.layout, view_id, offset)
 	ui := state.owner
 	box({width = grow(), height = grow(), clip = {horizontal = true, vertical = true, childOffset = -offset},
@@ -383,11 +382,7 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 				wrap_mode = .None, color = style.disabled ? theme.color_text_disabled : theme.color_text_muted}, ui)
 		}
 	}
-	blink_period :: 500_000_000
-	blink_elapsed := now - field.blink_ns
-	if field.focused && !composing && !dragging {
-		frame_timer_set(state, now + blink_period - blink_elapsed % blink_period)
-	}
+	caret_visible := text_caret_visible(state, field, now, composing, dragging)
 	for row in first ..< last {
 		run := doc.visible[row % visible_count].run
 		line := rows[row]
@@ -395,33 +390,16 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 		floating := CLAY.FloatingElementConfig{attachTo = .Parent, clipTo = .AttachedParent,
 			zIndex = state.layout.ui_boxes[len(state.layout.ui_boxes) - 1].z_index,
 			offset = {-field.scroll_x, y}, pointerCaptureMode = .Passthrough}
-		if composing {
-			lo := field.preedit_range[0]
-			text_selection_draw(state, run, stops, lo + field.preedit_cursor, lo + field.preedit_end,
-				floating, theme.color_text_selection, viewport.x)
-		} else if head != anchor && !style.disabled {
-			color := field.focused ? theme.color_text_selection : theme.color_selection_inactive
-			lo, hi := min(head, anchor), max(head, anchor)
-			text_selection_draw(state, run, stops, lo, hi, floating, color, viewport.x)
-			if line.hard_end && line.last < hi && line.last >= lo {
-				text_field_band(state, run.width, 5, line_height, floating, color)
-			}
-		}
-		text_prepared(state, run, text_color, floating)
-		if composing {
-			underline := floating
-			underline.offset.y += line_height - 1
-			lo := field.preedit_range[0]
-			text_selection_draw(state, run, stops, lo, lo + len(field.preedit), underline,
-				theme.color_focus_border, viewport.x, 1)
-		}
+		hard_end: Maybe(int)
+		if line.hard_end {hard_end = line.last}
+		text_run_draw(state, field, run, stops, style.disabled, floating, text_color, &theme, viewport.x, line_height - 1, composing, hard_end, line_height)
 		if row == caret_row && field.focused {
 			x := text_caret_x(run, stops, caret)
 			if !style.read_only {
 				input.text_area_owner, input.text_area_view = element, view_id
 				input.text_area_caret_x, input.text_area_caret_y, input.text_area_caret_height = x - field.scroll_x, y, line_height
 			}
-			if composing || dragging || blink_elapsed / blink_period % 2 == 0 {
+			if caret_visible {
 				text_field_band(state, x, 1, line_height, floating, theme.color_text)
 			}
 		}

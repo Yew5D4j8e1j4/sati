@@ -475,7 +475,7 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
 	if index < 0 || index >= scope.count {
-		layout_submit_failed(state, "invalid tab index")
+		log_error("Sati: invalid widget submission", "invalid tab index", "widget skipped")
 		return false
 	}
 	settings, theme := widgets_get(ui), theme_get(ui)
@@ -642,7 +642,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false, false}
 	if scope == nil || scope.ui != nil || selected == nil || count < 0 || u64(count) > u64(max(u32)) {
-		layout_submit_failed(state, "invalid tabs scope or value")
+		log_error("Sati: invalid widget submission", "invalid tabs scope or value", "widget skipped")
 		return false, false
 	}
 	settings := widgets_get(ui)
@@ -671,7 +671,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 		error: mem.Allocator_Error
 		widths, error = make([]f32, count, scratch_allocator(&state.scratch))
 		if error != nil {
-			layout_submit_failed(state, "could not allocate tab widths")
+			log_error("Tabs: could not allocate tab widths", "allocation failed", "widget skipped")
 			return false, false
 		}
 		measurement := clay_text_config(label_style)
@@ -679,7 +679,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 		min_width := config.item_width.? or_else 0
 		for label, index in labels {
 			if len(label) > TEXT_SHAPE_BYTE_LIMIT {
-				layout_submit_failed(state, "tab label exceeds the text length representation")
+				log_error("Tabs: label exceeds the text length limit", "widget skipped", "")
 				return false, false
 			}
 			measured := measure_text({length = i32(len(label)), chars = raw_data(label)}, &measurement, state).width
@@ -1111,7 +1111,7 @@ scrollpane_open :: proc(state: ^State, config: Scrollpane_Config, id: ID, offset
 		clip = {
 			horizontal = config.horizontal,
 			vertical = config.vertical.? or_else true,
-			childOffset = scroll_offset(viewport_id, ui),
+			childOffset = -scroll_get(viewport_id, ui).offset,
 		},
 	}, viewport_id, ui)
 	return state.owner
@@ -1429,8 +1429,7 @@ widget_rows_advance :: proc(rows: ^Widget_Rows, position: int) -> ^State {
 	state := widget_scope_at_depth(rows.ui, rows.depth)
 	if state == nil || state.layout.layout_failed {return nil}
 	if position < max(rows.first, rows.next) || position >= rows.last {
-		state.layout.layout_failed = true
-		log_error("Rows: invalid position", "frame rejected", "submit visible rows in ascending order")
+		log_error("Rows: invalid position", "row skipped", "submit visible rows in ascending order")
 		return nil
 	}
 	widget_rows_gap(rows, position)
@@ -1493,10 +1492,13 @@ widget_selection_row :: proc(state: ^State, root, row: CLAY.ElementId, box: Box_
 MODEL_RETENTION_FRAMES :: 120
 
 @(private)
+TEXT_FIELD_RETENTION_NS :: 2_000_000_000
+
+@(private)
 widget_models_prune :: proc(state: ^State, release_all := false) {
 	for i := len(state.tree_models) - 1; i >= 0; i -= 1 {
 		model := &state.tree_models[i]
-		if !release_all && state.anims.frame - model.touched <= MODEL_RETENTION_FRAMES {continue}
+		if !release_all && state.frame - model.touched <= MODEL_RETENTION_FRAMES {continue}
 		delete(model.entries)
 		delete(model.rows)
 		delete(model.disabled)
@@ -1504,8 +1506,8 @@ widget_models_prune :: proc(state: ^State, release_all := false) {
 	}
 	for i := len(state.table_models) - 1; i >= 0; i -= 1 {
 		model := &state.table_models[i]
-		if !release_all && state.anims.frame - model.touched <= MODEL_RETENTION_FRAMES {continue}
-		table_model_release(model)
+		if !release_all && state.frame - model.touched <= MODEL_RETENTION_FRAMES {continue}
+		delete(model.mappings)
 		unordered_remove(&state.table_models, i)
 	}
 }
@@ -1616,7 +1618,7 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 	if state == nil || state.layout.layout_failed {return {}}
 	if scope == nil || scope.body.ui != nil || count < 0 || u64(count) > u64(max(u32)) ||
 	   selected == nil || (config.multi != nil && len(config.multi.items) != count) {
-		layout_submit_failed(state, "invalid list scope, count or selection")
+		log_error("Sati: invalid widget submission", "invalid list scope, count or selection", "widget skipped")
 		return {}
 	}
 	settings := widgets_get(ui)
@@ -1624,7 +1626,7 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 		row_height := config.row_height == 0 ? settings.row_height : config.row_height
 	if row_height == 0 {return {}}
 	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(count) * row_height) {
-		layout_submit_failed(state, "invalid row height or content extent")
+		log_error("Sati: invalid widget submission", "invalid row height or content extent", "widget skipped")
 		return {}
 	}
 	theme := theme_get(ui)
@@ -1735,7 +1737,7 @@ radio_open :: proc(scope: ^Radio_Scope, count: int, selected: ^int,
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false, false}
 	if scope == nil || scope.ui != nil || selected == nil || count < 0 || u64(count) > u64(max(u32)) {
-		layout_submit_failed(state, "invalid radio group scope or selection")
+		log_error("Sati: invalid widget submission", "invalid radio group scope or selection", "widget skipped")
 		return false, false
 	}
 	before := item_find(config.disabled_items, selected^, count, 1)
@@ -1762,7 +1764,7 @@ radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 	state := frame_submit_state(scope.ui)
 	if state == nil || state.layout.layout_failed {return nil}
 	if index < 0 || index >= scope.count {
-		layout_submit_failed(state, "invalid radio item index")
+		log_error("Sati: invalid widget submission", "invalid radio item index", "widget skipped")
 		return nil
 	}
 	ui := scope.ui
@@ -1886,7 +1888,7 @@ accordion :: proc(scope: ^Accordion_Scope, count: int, selected: ^int,
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
 	if scope == nil || scope.ui != nil || count < 0 || u64(count) > u64(max(u32)) || selected == nil {
-		layout_submit_failed(state, "invalid accordion scope or selection")
+		log_error("Sati: invalid widget submission", "invalid accordion scope or selection", "widget skipped")
 		return false
 	}
 	next := clamp(selected^, -1, count - 1)
@@ -1935,7 +1937,7 @@ accordion_section :: proc(scope: ^Accordion_Scope, index: int, title: string) ->
 	state := frame_submit_state(scope.ui)
 	if state == nil || state.layout.layout_failed {return false}
 	if index < 0 || index >= scope.count {
-		layout_submit_failed(state, "invalid accordion section")
+		log_error("Sati: invalid widget submission", "invalid accordion section", "widget skipped")
 		return false
 	}
 	ui := scope.ui
@@ -2302,7 +2304,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	row_height := settings.row_height
 	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(count) * row_height) {
 		box_close(ui)
-		layout_submit_failed(state, "invalid menu row height or extent")
+		log_error("Sati: invalid widget submission", "invalid menu row height or extent", "widget skipped")
 		return -1
 	}
 	highlighted := item_find(config.disabled_items, popup.highlighted, count, 1)
@@ -2518,7 +2520,7 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false, false}
 	if scope == nil || scope.ui != nil || ratio == nil {
-		layout_submit_failed(state, "invalid split scope or value")
+		log_error("Sati: invalid widget submission", "invalid split scope or value", "widget skipped")
 		return false, false
 	}
 	settings := widgets_get(ui)
@@ -2604,7 +2606,6 @@ split_close :: proc(scope: ^Split_Scope) {
 	state := state_find(scope.ui)
 	if state == nil || !state.in_frame {return}
 	if scope.next != len(scope.pane_sizes) && !state.layout.layout_failed {
-		state.layout.layout_failed = true
 		log_error("Split pane: missing sections", "the split pane needs two sections", "submit both sections before closing the pane")
 	}
 	box_close(scope.ui)
@@ -2618,7 +2619,7 @@ split_section :: proc(scope: ^Split_Scope) -> ^Context {
 	state := frame_submit_state(scope.ui)
 	if state == nil || state.layout.layout_failed {return nil}
 	if scope.next >= len(scope.pane_sizes) {
-		layout_submit_failed(state, "split pane already has two sections")
+		log_error("Sati: invalid widget submission", "split pane already has two sections", "widget skipped")
 		return nil
 	}
 	ui, vertical, pane := scope.ui, scope.vertical, scope.next
@@ -2686,16 +2687,17 @@ Tree_Entry :: struct {
 Tree_Model :: struct {
 	id: u32,
 	revision, touched: u64,
-	valid, has_enabled: bool,
+	node_source, expansion_source: rawptr,
+	has_enabled: bool,
 	rows: [dynamic]int,
 	entries: [dynamic]Tree_Entry,
 	disabled: [dynamic]bool,
-	count: int,
 }
 
 @(private)
 tree_model_build :: proc(model: ^Tree_Model, expanded: []bool) {
-	model.count, model.has_enabled = 0, false
+	clear(&model.rows)
+	model.has_enabled = false
 	for &entry, index in model.entries {
 		entry.row, entry.depth, entry.first_child = -1, 0, -1
 		entry.has_children = false
@@ -2704,12 +2706,11 @@ tree_model_build :: proc(model: ^Tree_Model, expanded: []bool) {
 			parent.has_children = true
 			if parent.row < 0 || !expanded[entry.parent] {continue}
 			entry.depth = parent.depth + 1
-			if !model.disabled[index] && parent.first_child < 0 {parent.first_child = model.count}
+			if !model.disabled[index] && parent.first_child < 0 {parent.first_child = len(model.rows)}
 		}
-		entry.row = model.count
-		model.rows[model.count] = index
+		entry.row = len(model.rows)
+		append(&model.rows, index)
 		if !model.disabled[index] {model.has_enabled = true}
-		model.count += 1
 	}
 }
 
@@ -2719,20 +2720,21 @@ tree_model_get :: proc(state: ^State, id: u32, revision: u64, nodes: []Tree_Node
 	model: ^Tree_Model
 	for &entry in state.tree_models {
 		if entry.id != id {continue}
-		if entry.touched == state.anims.frame {
-			log_error("Tree: duplicate ID", "frame rejected", "use a distinct ID for each tree")
+		if entry.touched == state.frame {
+			log_error("Tree: duplicate ID", "widget skipped", "use a distinct ID for each tree")
 			return nil
 		}
 		model = &entry
 		break
 	}
-	if model != nil && model.valid && model.revision == revision && len(model.entries) == count {
-		model.touched = state.anims.frame
+	if model != nil && model.touched != 0 && model.revision == revision && len(model.entries) == count &&
+	   model.node_source == rawptr(raw_data(nodes)) && model.expansion_source == rawptr(raw_data(expanded)) {
+		model.touched = state.frame
 		return model
 	}
 	for node, index in nodes {
 		if node.parent < -1 || node.parent >= index {
-			log_error("Tree: invalid parent", "frame rejected", "use -1 for a root or the index of an earlier node")
+			log_error("Tree: invalid parent", "widget skipped", "use -1 for a root or the index of an earlier node")
 			return nil
 		}
 	}
@@ -2747,14 +2749,14 @@ tree_model_get :: proc(state: ^State, id: u32, revision: u64, nodes: []Tree_Node
 	   non_zero_reserve(&model.rows, count) != nil ||
 	   non_zero_reserve(&model.disabled, count) != nil {return nil}
 	non_zero_resize(&model.entries, count)
-	non_zero_resize(&model.rows, count)
 	non_zero_resize(&model.disabled, count)
 	for node, index in nodes {
 		model.entries[index].parent = node.parent
 		model.disabled[index] = node.disabled
 	}
 	tree_model_build(model, expanded)
-	model.valid, model.revision, model.touched = true, revision, state.anims.frame
+	model.revision, model.touched = revision, state.frame
+	model.node_source, model.expansion_source = rawptr(raw_data(nodes)), rawptr(raw_data(expanded))
 	return model
 }
 
@@ -2874,8 +2876,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	if scope == nil || scope.body.ui != nil || selected == nil || len(expanded) < len(nodes) ||
 	   len(nodes) > max(int) / size_of(Tree_Entry) || u64(len(nodes)) > u64(max(u32)) ||
 	   (config.multi != nil && len(config.multi.items) != len(nodes)) {
-		state.layout.layout_failed = true
-		log_error("Tree: invalid submission", "frame rejected", "check the scope, selection and node array lengths")
+		log_error("Tree: invalid submission", "widget skipped", "check the scope, selection and node array lengths")
 		return {}
 	}
 	settings := widgets_get(ui)
@@ -2884,12 +2885,12 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	indent := config.indent.? or_else settings.tree_indent
 	if row_height == 0 {return {}}
 	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(len(nodes)) * row_height) {
-		layout_submit_failed(state, "invalid row height or content extent")
+		log_error("Sati: invalid widget submission", "invalid row height or content extent", "widget skipped")
 		return {}
 	}
 	if !(indent >= 0 && settings.tree_disclosure_width >= 0) ||
 	   math.is_inf(f32(len(nodes)) * indent) || math.is_inf(settings.tree_disclosure_width) {
-		layout_submit_failed(state, "invalid tree indentation or disclosure width")
+		log_error("Sati: invalid widget submission", "invalid tree indentation or disclosure width", "widget skipped")
 		return {}
 	}
 	theme := theme_get(ui)
@@ -2906,12 +2907,11 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	accessibility_add(state, root, {role = .Tree, actions = {.Focus}})
 	model := tree_model_get(state, root.id, config.revision, nodes, expanded)
 	if model == nil {
-		log_error("Tree: visible rows unavailable", "frame rejected", "check the tree input and available memory")
-		state.layout.layout_failed = true
+		log_error("Tree: visible rows unavailable", "widget skipped", "check the tree input and available memory")
 		box_close(ui)
 		return {}
 	}
-	visible, source_disabled := model.rows[:model.count], model.disabled[:]
+	visible, source_disabled := model.rows[:], model.disabled[:]
 	disabled := config.disabled || !model.has_enabled
 	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
 		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
@@ -2989,7 +2989,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	}
 	if expansion_changed {
 		tree_model_build(model, expanded)
-		visible = model.rows[:model.count]
+		visible = model.rows[:]
 		position = tree_model_position(model, selected^)
 		result.visible = len(visible)
 		result.first, result.last = widget_rows_range(info, viewport_id, view_height, row_height, len(visible),
@@ -3063,6 +3063,7 @@ Table_Model_Key :: struct {
 	count, column, disabled_count: int,
 	descending, supplied: bool,
 	compare: Table_Compare,
+	data, order_source, disabled_source: rawptr,
 }
 
 @(private)
@@ -3070,14 +3071,8 @@ Table_Model :: struct {
 	id: u32,
 	touched: u64,
 	key: Table_Model_Key,
-	order, positions: [dynamic]int,
+	mappings: [dynamic]int,
 	has_enabled: bool,
-}
-
-@(private)
-table_model_release :: proc(model: ^Table_Model) {
-	delete(model.order)
-	delete(model.positions)
 }
 
 @(private)
@@ -3089,39 +3084,34 @@ table_model_get :: proc(state: ^State, id: u32, key: Table_Model_Key, config: Ta
 	}
 	if slot == len(state.table_models) {
 		model := Table_Model{id = id, key = {count = -1}}
-		model.order.allocator = state.allocator
-		model.positions.allocator = state.allocator
+		model.mappings.allocator = state.allocator
 		if _, err := append(&state.table_models, model); err != nil {
 			return nil, nil, false, "could not allocate a table entry"
 		}
 	}
 	model := &state.table_models[slot]
-	if model.touched == state.anims.frame {
+	if model.touched == state.frame {
 		return nil, nil, false, "two table submissions used the same element ID"
 	}
-	model.touched = state.anims.frame
+	model.touched = state.frame
 	mapped := key.supplied || key.compare != nil
 	if key == model.key {
 		if mapped {
-			order, positions = model.order[:key.count], model.positions[:key.count]
+			order, positions = model.mappings[:key.count], model.mappings[key.count:key.count * 2]
 		}
 		return order, positions, model.has_enabled, ""
 	}
+	model.key = {count = -1}
 	if mapped {
-		if key.count > len(model.order) && non_zero_resize(&model.order, key.count) != nil ||
-		   key.count > len(model.positions) && non_zero_resize(&model.positions, key.count) != nil {
+		if key.count > max(int) / size_of(int) / 2 ||
+		   key.count * 2 > len(model.mappings) && non_zero_resize(&model.mappings, key.count * 2) != nil {
 			return nil, nil, false, "could not allocate table row mappings"
 		}
-		order, positions = model.order[:key.count], model.positions[:key.count]
+		order, positions = model.mappings[:key.count], model.mappings[key.count:key.count * 2]
 		if key.supplied {
 			for &position in positions {position = -1}
 			for source, row in config.order {
 				if source < 0 || source >= key.count || positions[source] >= 0 {
-					if model.key.supplied || model.key.compare != nil {
-						for old_source, old_row in model.order[:model.key.count] {
-							model.positions[old_source] = old_row
-						}
-					}
 					return nil, nil, false, "the supplied order is not a permutation of source row indices"
 				}
 				positions[source] = row
@@ -3180,7 +3170,6 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	   len(config.columns) == 0 || u64(len(config.columns)) > u64(max(u32)) ||
 	   config.multi != nil && len(config.multi.items) != row_count ||
 	   config.order != nil && len(config.order) != row_count {
-		state.layout.layout_failed = true
 		log_error("Table: invalid submission", "invalid scope, row count, configuration or value pointers", "check the table arguments")
 		return {}
 	}
@@ -3191,17 +3180,17 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	row_height := config.row_height.? or_else settings.row_height
 	if row_height == 0 {return {}}
 	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(row_count) * row_height) {
-		layout_submit_failed(state, "invalid row height or content extent")
+		log_error("Sati: invalid widget submission", "invalid row height or content extent", "widget skipped")
 		return {}
 	}
 	header_height := config.header_height.? or_else settings.table_header_height
 	if !(header_height >= 0) || math.is_inf(header_height) {
-		layout_submit_failed(state, "invalid table header height")
+		log_error("Sati: invalid widget submission", "invalid table header height", "widget skipped")
 		return {}
 	}
 	for column in config.columns {
 		if width, specified := column.width.?; specified && (!(width >= 0) || math.is_inf(width)) {
-			layout_submit_failed(state, "invalid table column width")
+			log_error("Sati: invalid widget submission", "invalid table column width", "widget skipped")
 			return {}
 		}
 	}
@@ -3252,7 +3241,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		content_width += width
 	}
 	if math.is_inf(content_width) {
-		layout_submit_failed(state, "invalid table content width")
+		log_error("Sati: invalid widget submission", "invalid table content width", "widget skipped")
 		box_close(ui)
 		return {}
 	}
@@ -3274,12 +3263,12 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	key := Table_Model_Key{
 		revision = config.revision, count = row_count, column = next_column, descending = next_descending,
 		disabled_count = min(len(config.disabled_items), row_count), supplied = config.order != nil,
+		data = config.data, order_source = rawptr(raw_data(config.order)), disabled_source = rawptr(raw_data(config.disabled_items)),
 	}
 	if next_column >= 0 && config.columns[next_column].sortable {key.compare = config.compare}
 	order, positions, has_enabled, failure := table_model_get(state, root.id, key, config)
 	if failure != "" {
-		state.layout.layout_failed = true
-		log_error("Table: could not build row mappings", failure, "frame rejected")
+		log_error("Table: could not build row mappings", failure, "widget skipped")
 		box_close(ui)
 		return {}
 	}
@@ -3426,7 +3415,7 @@ table_column :: proc(scope: ^Table_Scope, config: Table_Cell_Config = {}, id: ID
 	if state == nil || state.layout.layout_failed {return false}
 	ui := scope.body.ui
 	if scope.next_column >= len(scope.columns) {
-		layout_submit_failed(state, "table row has no remaining columns")
+		log_error("Sati: invalid widget submission", "table row has no remaining columns", "widget skipped")
 		return false
 	}
 	index := scope.next_column
@@ -3487,7 +3476,6 @@ Grid_Config :: struct {
 	child_alignment: Child_Alignment,
 	aspect_ratio: CLAY.AspectRatioElementConfig,
 	floating: CLAY.FloatingElementConfig,
-	custom: CLAY.CustomElementConfig,
 	clip: CLAY.ClipElementConfig,
 	user_data: rawptr,
 	columns, rows: []f32, // Track sizes in layout units.
@@ -3509,26 +3497,23 @@ grid :: proc(scope: ^Grid_Scope, config: Grid_Config, id: ID = {}, ui: ^Context 
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
 	if scope == nil || scope.ui != nil {
-		layout_submit_failed(state, "invalid grid scope")
+		log_error("Sati: invalid widget submission", "invalid grid scope", "widget skipped")
 		return false
 	}
 	track_limit := max(int) / size_of(f32) - 2
 	if len(config.columns) > track_limit || len(config.rows) > track_limit - len(config.columns) {
-		state.layout.layout_failed = true
 		log_error("Grid: cannot store tracks", "the track count is too large", "reduce the grid track count")
 		return false
 	}
 	row_start := len(config.columns) + 1
 	offsets, err := make([]f32, row_start + len(config.rows) + 1, scratch_allocator(&state.scratch))
 	if err != nil {
-		state.layout.layout_failed = true
-		log_error("Grid: could not allocate row layout", "frame scratch allocation failed", "frame rejected")
+		log_error("Grid: could not allocate row layout", "frame scratch allocation failed", "widget skipped")
 		return false
 	}
 	x, y := offsets[:row_start], offsets[row_start:]
 	gap_x, gap_y := f32(config.column_gap), f32(config.row_gap)
 	if !grid_track_offsets(x, config.columns, gap_x) || !grid_track_offsets(y, config.rows, gap_y) {
-		state.layout.layout_failed = true
 		log_error("Grid: invalid track sizes", "a track or its accumulated extent is invalid",
 			"use finite nonnegative track sizes with a finite total extent")
 		return false
@@ -3537,7 +3522,7 @@ grid :: proc(scope: ^Grid_Scope, config: Grid_Config, id: ID = {}, ui: ^Context 
 	style := Box_Config{
 		sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_alignment = config.child_alignment, layout_direction = .TopToBottom,
-		aspect_ratio = config.aspect_ratio, floating = config.floating, custom = config.custom,
+		aspect_ratio = config.aspect_ratio, floating = config.floating,
 		clip = config.clip, user_data = config.user_data,
 	}
 	if style.width == nil {style.width = grow(min = width)}
@@ -3574,7 +3559,6 @@ grid_end :: proc(scope: ^Grid_Scope, _: Grid_Config, _: ID, _: ^Context, opened:
 Grid_Cell_Config :: struct {
 	using layout: Box_Layout,
 	using paint: Box_Paint,
-	custom: CLAY.CustomElementConfig,
 	clip: CLAY.ClipElementConfig,
 	user_data: rawptr,
 	row_span, column_span: Maybe(int), // Default: one track each.
@@ -3591,12 +3575,11 @@ grid_cell :: proc(scope: ^Grid_Scope, row, column: int,
 	row_span, column_span := config.row_span.? or_else 1, config.column_span.? or_else 1
 	if row < 0 || row >= rows || row_span <= 0 || row_span > rows - row ||
 	   column < 0 || column >= columns || column_span <= 0 || column_span > columns - column {
-		state.layout.layout_failed = true
 		log_error("Grid: invalid cell", "the position or span is outside the tracks", "check the cell coordinates and spans")
 		return false
 	}
 	style := Box_Config{
-		layout = config.layout, paint = config.paint, custom = config.custom,
+		layout = config.layout, paint = config.paint,
 		clip = config.clip, user_data = config.user_data,
 		width = max(scope.x[column + column_span] - scope.x[column] - scope.column_gap, 0),
 		height = max(scope.y[row + row_span] - scope.y[row] - scope.row_gap, 0),
@@ -3626,7 +3609,6 @@ Tilepane_Config :: struct {
 	child_alignment: Child_Alignment,
 	aspect_ratio: CLAY.AspectRatioElementConfig,
 	floating: CLAY.FloatingElementConfig,
-	custom: CLAY.CustomElementConfig,
 	clip: CLAY.ClipElementConfig,
 	user_data: rawptr,
 	tile_width, tile_height: f32,
@@ -3649,12 +3631,11 @@ tilepane :: proc(scope: ^Tilepane_Scope, config: Tilepane_Config, id: ID = {}, u
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
 	if scope == nil || scope.ui != nil {
-		layout_submit_failed(state, "invalid tilepane scope")
+		log_error("Sati: invalid widget submission", "invalid tilepane scope", "widget skipped")
 		return false
 	}
 	if !(config.tile_width > 0 && config.tile_height > 0) ||
 	   math.is_inf(config.tile_width) || math.is_inf(config.tile_height) {
-		state.layout.layout_failed = true
 		log_error("Tilepane: invalid tile size", "a tile dimension is invalid", "use finite positive tile dimensions")
 		return false
 	}
@@ -3662,7 +3643,7 @@ tilepane :: proc(scope: ^Tilepane_Scope, config: Tilepane_Config, id: ID = {}, u
 		sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_alignment = config.child_alignment,
 		child_gap = config.gap, layout_direction = .TopToBottom,
-		aspect_ratio = config.aspect_ratio, floating = config.floating, custom = config.custom,
+		aspect_ratio = config.aspect_ratio, floating = config.floating,
 		clip = config.clip, user_data = config.user_data,
 	}
 	if style.width == nil {style.width = grow()}
@@ -3693,7 +3674,6 @@ tilepane :: proc(scope: ^Tilepane_Scope, config: Tilepane_Config, id: ID = {}, u
 Tile_Config :: struct {
 	using layout: Box_Layout,
 	using paint: Box_Paint,
-	custom: CLAY.CustomElementConfig,
 	clip: CLAY.ClipElementConfig,
 	user_data: rawptr,
 }
@@ -3704,7 +3684,6 @@ tile :: proc(scope: ^Tilepane_Scope, config: Tile_Config = {}, id: ID = {}) -> b
 	state := widget_scope_at_depth(scope.ui, scope.depth + int(scope.count > 0))
 	if state == nil || state.layout.layout_failed {return false}
 	if scope.count == max(int) || u64(scope.count) >= u64(max(u32)) {
-		state.layout.layout_failed = true
 		log_error("Tilepane: cannot add tile", "the tile count limit was reached", "reduce the number of tiles")
 		return false
 	}
@@ -3715,7 +3694,7 @@ tile :: proc(scope: ^Tilepane_Scope, config: Tile_Config = {}, id: ID = {}) -> b
 	}
 	style := Box_Config{
 		width = scope.tile_width, height = scope.tile_height,
-		layout = config.layout, paint = config.paint, custom = config.custom,
+		layout = config.layout, paint = config.paint,
 		clip = config.clip, user_data = config.user_data,
 	}
 	element := id
@@ -3802,16 +3781,11 @@ Text_Edit :: struct {
 
 @(private)
 Text_Field :: struct {
-	frame, revision, blink_ns, last_edit_ns: u64,
+	frame, revision, blink_ns, last_edit_ns, seen_ns: u64,
 	selection: [2]int,
 	boundaries: [dynamic]int,
 	run: Text_Run,
 	run_buffer: Text_Run_Buffer,
-	shape_rtl: bool,
-	shape_font: Font,
-	shape_revision: u64,
-	shape_size, shape_spacing: u16,
-	shape_density: f32,
 	shape_valid, observed, valid, focused: bool,
 	scroll_x: f32,
 	multiline: bool,
@@ -3831,7 +3805,8 @@ Text_Field :: struct {
 @(private)
 text_fields_prune :: proc(state: ^State, release_all := false) {
 	for key, &field in state.text_fields {
-		if !release_all && state.anims.frame - field.frame <= 120 {continue}
+		if !release_all && (state.frame - field.frame <= 1 ||
+		   state.last_frame_ticks_ns - min(field.seen_ns, state.last_frame_ticks_ns) <= TEXT_FIELD_RETENTION_NS) {continue}
 		delete(field.run_buffer.glyphs)
 		delete(field.run_buffer.clusters)
 		delete(field.run_buffer.visual_order)
@@ -4163,32 +4138,35 @@ text_preedit_update :: proc(field: ^Text_Field, value: string, buffer_length: in
 }
 
 @(private)
+text_preedit_display :: proc(field: ^Text_Field, value: string, allocator: mem.Allocator) -> (string, bool) {
+	lo, hi := field.preedit_range[0], field.preedit_range[1]
+	length := len(value) - (hi - lo) + len(field.preedit)
+	bytes, err := make([]u8, length, allocator)
+	if err != nil || !text_reserve(&field.preedit_stops, length + 1, TEXT_SHAPE_BYTE_LIMIT + 1) {return "", false}
+	copy(bytes, value[:lo])
+	copy(bytes[lo:], field.preedit[:])
+	copy(bytes[lo + len(field.preedit):], value[hi:])
+	display := string(bytes)
+	text_boundaries_update(&field.preedit_stops, display)
+	return display, true
+}
+
+@(private)
 text_field_shape :: proc(state: ^State, field: ^Text_Field, value: string, config: Text_Input_Config) -> bool {
-	density := state.layout.pixel_density
-	if field.shape_valid && field.shape_font == config.font && field.shape_size == config.font_size &&
-	   field.shape_spacing == config.letter_spacing && field.shape_revision == state.fonts.revision &&
-	   field.shape_density == density && field.shape_rtl == config.right_to_left {return true}
+	key := text_shape_key(state, config)
+	if field.shape_valid && field.document.shape_key == key {return true}
 	if state.headless && state.fonts.font_default == FONT_DEFAULT && config.font == FONT_DEFAULT {return true}
 	scratch_reset(&state.text_scratch)
 	display := value
 	if len(field.preedit) != 0 {
-		lo, hi := field.preedit_range[0], field.preedit_range[1]
-		length := len(value) - (hi - lo) + len(field.preedit)
-		bytes, err := make([]u8, length, scratch_allocator(&state.text_scratch))
-		if err != nil || !text_reserve(&field.preedit_stops, length + 1, TEXT_SHAPE_BYTE_LIMIT + 1) {return false}
-		copy(bytes, value[:lo])
-		copy(bytes[lo:], field.preedit[:])
-		copy(bytes[lo + len(field.preedit):], value[hi:])
-		display = string(bytes)
-		text_boundaries_update(&field.preedit_stops, display)
+		ok: bool
+		display, ok = text_preedit_display(field, value, scratch_allocator(&state.text_scratch))
+		if !ok {return false}
 	}
 	field.shape_valid = false
-	run, ok := font_shape(&state.fonts, u16(config.font), config.font_size, density, f32(config.letter_spacing),
-		display, state.allocator, editable = &field.run_buffer, right_to_left = config.right_to_left)
+	run, ok := text_document_run(state, &field.run_buffer, display, {last = len(display)}, config, key.density)
 	if !ok {field.run = {}; return false}
-	field.run, field.shape_valid, field.shape_rtl = run, true, config.right_to_left
-	field.shape_font, field.shape_size, field.shape_spacing = config.font, config.font_size, config.letter_spacing
-	field.shape_density, field.shape_revision = density, state.fonts.revision
+	field.run, field.shape_valid, field.document.shape_key = run, true, key
 	return true
 }
 
@@ -4273,22 +4251,40 @@ text_field_key :: proc(state: ^State, field: ^Text_Field, buffer: ^[dynamic]u8, 
 }
 
 @(private)
-text_field_pointer :: proc(field: ^Text_Field, value: string, event: Input_Event, view: Bounds, dragging: bool) {
-	head := text_caret_hit(field.run, field.boundaries[:], event.position.x - view.x + field.scroll_x,
-		word_hit = !dragging && event.click_count == 2)
+text_pointer_selection :: proc(field: ^Text_Field, value: string, event: Input_Event, head, word_last: int, dragging: bool) {
+	head := head
 	anchor := field.selection[1]
 	if !dragging && event.modifiers & SDL.KMOD_SHIFT == {} {anchor = head}
-	if !dragging && event.click_count >= 3 {
-		head, anchor = len(value), 0
-	} else if !dragging && event.click_count == 2 && len(value) != 0 {
+	if !dragging && event.click_count == 2 && word_last > 0 {
 		stops := field.boundaries[:]
-		index := text_boundary_index(stops, head)
-		index = min(index, len(stops) - 2)
+		index := min(text_boundary_index(stops, min(head, word_last - 1)), len(stops) - 2)
 		anchor = stops[text_word_move(value, stops, index + 1, -1, skip_space = false)]
 		head = stops[text_word_move(value, stops, index, 1, skip_space = false)]
 	}
 	field.selection = {head, anchor}
 	field.edit_kind = .Separate
+}
+
+@(private)
+text_field_pointer :: proc(field: ^Text_Field, value: string, event: Input_Event, view: Bounds, dragging: bool) {
+	if !dragging && event.click_count >= 3 {
+		field.selection = {len(value), 0}
+		field.edit_kind = .Separate
+		return
+	}
+	head := text_caret_hit(field.run, field.boundaries[:], event.position.x - view.x + field.scroll_x,
+		word_hit = !dragging && event.click_count == 2)
+	text_pointer_selection(field, value, event, head, len(value), dragging)
+}
+
+@(private)
+text_caret_visible :: proc(state: ^State, field: ^Text_Field, now: u64, composing, dragging: bool) -> bool {
+	if !field.focused {return false}
+	if composing || dragging {return true}
+	period :: 500_000_000
+	elapsed := now - field.blink_ns
+	frame_timer_set(state, now + period - elapsed % period)
+	return elapsed / period % 2 == 0
 }
 
 @(private)
@@ -4323,6 +4319,32 @@ text_selection_draw :: proc(state: ^State, run: Text_Run, stops: []int, lo, hi: 
 		}
 	}
 	text_field_band(state, left, right - left, height, floating, color)
+}
+
+@(private)
+text_run_draw :: proc(state: ^State, field: ^Text_Field, run: Text_Run, stops: []int, disabled: bool,
+	floating: CLAY.FloatingElementConfig, text_color: RGBA, theme: ^Theme_Palette, width, underline_y: f32,
+	composing: bool, hard_end: Maybe(int) = nil, line_height: f32 = 0) {
+	head, anchor := field.selection[0], field.selection[1]
+	if composing {
+		lo := field.preedit_range[0]
+		text_selection_draw(state, run, stops, lo + field.preedit_cursor, lo + field.preedit_end,
+			floating, theme.color_text_selection, width)
+	} else if head != anchor && !disabled {
+		color := field.focused ? theme.color_text_selection : theme.color_selection_inactive
+		lo, hi := min(head, anchor), max(head, anchor)
+		text_selection_draw(state, run, stops, lo, hi, floating, color, width)
+		if last, ok := hard_end.?; ok && last < hi && last >= lo {
+			text_field_band(state, run.width, 5, line_height, floating, color)
+		}
+	}
+	text_prepared(state, run, text_color, floating)
+	if composing {
+		underline := floating
+		underline.offset.y += underline_y
+		lo := field.preedit_range[0]
+		text_selection_draw(state, run, stops, lo, lo + len(field.preedit), underline, theme.color_focus_border, width, 1)
+	}
 }
 
 text_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: ID = {}, ui: ^Context = nil) -> Text_Input_Result {
@@ -4374,8 +4396,9 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	if len(buffer) > TEXT_SHAPE_BYTE_LIMIT {return {status = .Limit}}
 	_, field, fresh, error := map_entry(&state.text_fields, element.id)
 	if error != nil {return {status = .Out_Of_Memory}}
-	if field.frame == state.anims.frame {return {status = .Invalid_Arguments}}
-	field.frame = state.anims.frame
+	if field.frame == state.frame {return {status = .Invalid_Arguments}}
+	field.frame = state.frame
+	field.seen_ns = state.last_frame_ticks_ns
 	revised := field.observed && (field.revision != style.revision || field.multiline != style.multiline)
 	if revised && state.interaction.input.text_owner.id == element.id {state.interaction.input.text_handoff = true}
 	if fresh || !field.observed || revised {
@@ -4517,71 +4540,65 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	if clear_focus {field.focused, result.focused = window_focused, true}
 	if !field.focused || input.text_handoff && input.text_owner == element_key {text_preedit_clear(field)}
 	if result.changed {field.blink_ns = now}
-	if style.multiline {
-		theme := theme_get(ui)
-		outer := text_input_box(state, element, style, field.focused)
-		if outer.width == nil {outer.width = f32(220)}
-		if outer.height == nil {outer.height = f32(144)}
-		box(outer, element, ui)
-		if state.layout.layout_failed {return}
-		control_register(state, element, {disabled = style.disabled, cursor = .Text, vertical_editing = true,
-			keyboard = style.read_only ? .Read_Only : .Editable})
-		text_input_accessibility(state, element, field, style, string(buffer^[:]))
-		color := style.disabled ? theme.color_text_disabled : theme.color_text
-		if !text_document_draw(state, field, string(buffer^[:]), style, element_key, view_id, document_view, color) {
-			result.status = .Shape
-		}
-		return
-	}
-	if !text_field_shape(state, field, string(buffer^[:]), style) {result.status = .Shape; return}
-	run := field.run
-	dragging := field.focused && state.interaction.pointer_gesture.owner == element_key && input.pointer.down && !input.touch_active
-	adornment_width := f32(0)
-	if search {adornment_width = hint == "" ? 48 : 102}
-	inset := 18 + adornment_width
-	width := measured ? view.width : max(widget_axis_length(style.width, 220) - inset, 1)
-	limit := max(run.width + 1 - width, 0)
-	if dragging && measured {
-		x := input.pointer.position.x - view.x
-		outside := x < 0 ? x : max(x - width, 0)
-		if outside != 0 {
-			speed := clamp(outside * 10, -800, 800)
-			field.scroll_x = clamp(field.scroll_x + speed * state.dt_ms / 1000, 0, limit)
-			if (outside < 0 && field.scroll_x > 0) || (outside > 0 && field.scroll_x < limit) {
-				frame_timer_set(state, now)
-			}
-			field.selection[0] = text_caret_hit(run, field.boundaries[:], clamp(x, 0, width) + field.scroll_x)
-		}
-	}
-	display_stops := field.boundaries[:]
-	display_caret := field.selection[0]
-	composing := len(field.preedit) != 0 && !state.headless
-	if composing {
-		display_stops = field.preedit_stops[:]
-		display_caret = field.preedit_range[0] + field.preedit_cursor
-	}
-	caret := text_caret_x(run, display_stops, display_caret)
-	field.scroll_x = clamp(field.scroll_x, 0, limit)
-	if field.focused && !dragging {
-		margin := min(3, max((width - 1) / 2, 0))
-		field.scroll_x = clamp(clamp(field.scroll_x, caret + 1 + margin - width, caret - margin), 0, limit)
-	}
 
+	run: Text_Run
+	dragging, composing: bool
+	inset, width, caret: f32
+	display_stops: []int
+	if !style.multiline {
+		if !text_field_shape(state, field, string(buffer^[:]), style) {result.status = .Shape; return}
+		run = field.run
+		dragging = field.focused && state.interaction.pointer_gesture.owner == element_key && input.pointer.down && !input.touch_active
+		adornment_width := f32(0)
+		if search {adornment_width = hint == "" ? 48 : 102}
+		inset = 18 + adornment_width
+		width = measured ? view.width : max(widget_axis_length(style.width, 220) - inset, 1)
+		limit := max(run.width + 1 - width, 0)
+		if dragging && measured {
+			x := input.pointer.position.x - view.x
+			outside := x < 0 ? x : max(x - width, 0)
+			if outside != 0 {
+				speed := clamp(outside * 10, -800, 800)
+				field.scroll_x = clamp(field.scroll_x + speed * state.dt_ms / 1000, 0, limit)
+				if (outside < 0 && field.scroll_x > 0) || (outside > 0 && field.scroll_x < limit) {
+					frame_timer_set(state, now)
+				}
+				field.selection[0] = text_caret_hit(run, field.boundaries[:], clamp(x, 0, width) + field.scroll_x)
+			}
+		}
+		display_stops = field.boundaries[:]
+		display_caret := field.selection[0]
+		composing = len(field.preedit) != 0 && !state.headless
+		if composing {
+			display_stops = field.preedit_stops[:]
+			display_caret = field.preedit_range[0] + field.preedit_cursor
+		}
+		caret = text_caret_x(run, display_stops, display_caret)
+		field.scroll_x = clamp(field.scroll_x, 0, limit)
+		if field.focused && !dragging {
+			margin := min(3, max((width - 1) / 2, 0))
+			field.scroll_x = clamp(clamp(field.scroll_x, caret + 1 + margin - width, caret - margin), 0, limit)
+		}
+	}
 	theme := theme_get(ui)
 	label := style.disabled ? theme.color_text_disabled : theme.color_text
 	outer := text_input_box(state, element, style, field.focused)
 	if outer.width == nil {outer.width = f32(220)}
-	if outer.height == nil {outer.height = f32(32)}
-	if axis, ok := outer.width.(CLAY.SizingAxis); ok && axis.type == .Fit {
+	if outer.height == nil {outer.height = style.multiline ? f32(144) : f32(32)}
+	if axis, ok := outer.width.(CLAY.SizingAxis); !style.multiline && ok && axis.type == .Fit {
 		minimum := max(axis.constraints.sizeMinMax.min, inset + 1)
 		maximum := axis.constraints.sizeMinMax.max > 0 ? axis.constraints.sizeMinMax.max : max(f32(600), minimum)
 		outer.width = clamp(run.width + inset + 1, min(minimum, maximum), maximum)
 	}
 	box(outer, element, ui)
 	if state.layout.layout_failed {return}
-	control_register(state, element, {disabled = style.disabled, cursor = .Text,
+	control_register(state, element, {disabled = style.disabled, cursor = .Text, vertical_editing = style.multiline,
 		keyboard = style.read_only ? .Read_Only : .Editable})
 	text_input_accessibility(state, element, field, style, string(buffer^[:]))
+	if style.multiline {
+		if !text_document_draw(state, field, string(buffer^[:]), style, element_key, view_id, document_view, label) {result.status = .Shape}
+		return
+	}
 	if clear_focus {focus_set(element, ui = ui)}
 	if search {
 		{
@@ -4603,33 +4620,11 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 			text(style.placeholder, {font = style.font, font_size = style.font_size, letter_spacing = style.letter_spacing,
 				wrap_mode = .None, color = style.disabled ? theme.color_text_disabled : theme.color_text_muted}, ui)
 		}
-		head, anchor := field.selection[0], field.selection[1]
-		if composing {
-			start := field.preedit_range[0]
-			clause_lo, clause_hi := start + field.preedit_cursor, start + field.preedit_end
-			if clause_lo < clause_hi {
-				text_selection_draw(state, run, display_stops, clause_lo, clause_hi, floating, theme.color_text_selection, width)
-			}
-		} else if head != anchor && !style.disabled {
-			color := field.focused ? theme.color_text_selection : theme.color_selection_inactive
-			text_selection_draw(state, run, display_stops, min(head, anchor), max(head, anchor), floating, color, width)
-		}
-		text_prepared(state, run, label, floating)
-		if composing {
-			underline := floating
-			underline.offset.y += (run.height - 1) / 2
-			first := field.preedit_range[0]
-			text_selection_draw(state, run, display_stops, first, first + len(field.preedit), underline, theme.color_focus_border, width, 1)
-		}
+		text_run_draw(state, field, run, display_stops, style.disabled, floating, label, &theme, width, (run.height - 1) / 2, composing)
 		if field.focused && !style.read_only {
 			input.text_area_owner, input.text_area_view, input.text_area_caret_x = element_key, view_id, caret - field.scroll_x
 		}
-		blink_period :: 500_000_000
-		blink_elapsed := now - field.blink_ns
-		if field.focused && !composing && !dragging {
-			frame_timer_set(state, now + blink_period - blink_elapsed % blink_period)
-		}
-		if field.focused && (composing || dragging || blink_elapsed / blink_period % 2 == 0) {
+		if text_caret_visible(state, field, now, composing, dragging) {
 			text_field_band(state, caret, 1, run.height, floating, theme.color_text)
 		}
 	}
@@ -4715,7 +4710,7 @@ number_input :: proc(value: ^f64, edit: ^Number_Input_State, config: Number_Inpu
 		return {status = .Invalid_Arguments}
 	}
 	editor_id := id_child(element, "value", ui = ui)
-	if previous, found := state.text_fields[editor_id.id]; found && previous.frame == state.anims.frame {
+	if previous, found := state.text_fields[editor_id.id]; found && previous.frame == state.frame {
 		return {status = .Invalid_Arguments}
 	}
 	if !edit.initialized || edit.revision != config.revision || edit.committed != value^ {

@@ -187,7 +187,7 @@ image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status {
 // Release the slot between frames. The released handle stays invalid.
 destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
 	state := state_find(ui)
-	if state == nil || state.in_frame {
+	if state == nil || state.in_frame || state.frame_prepared || !state.headless && !SDL.IsMainThread() {
 		log_error("Image: cannot release the image", "release images between frames on a live context", "")
 		return
 	}
@@ -325,7 +325,7 @@ image_decode_worker :: proc "c" (data: rawptr) -> c.int {
 		sync.cond_signal(&loader.changed)
 		if wake {
 			event: SDL.Event
-			event.user = {type = SDL.EventType(loader.wake_event), windowID = loader.window_id, data1 = &image_wake_event}
+			event.user = {type = SDL.EventType(loader.wake_event), windowID = loader.window_id, data1 = &frame_wake_event}
 			sync.mutex_unlock(&loader.mutex)
 			_ = SDL.PushEvent(&event)
 			sync.mutex_lock(&loader.mutex)

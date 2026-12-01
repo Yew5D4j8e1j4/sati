@@ -39,6 +39,8 @@ Renderer :: struct {
 	allocator: mem.Allocator,
 	vulkan_environment: [2]Maybe(string),
 	gpu: GPU_Renderer,
+	present_mode: SDL.GPUPresentMode,
+	acquire_failures: u8,
 	atlas: Glyph_Atlas,
 	image_pool: []GPU_Image,
 	image_pages: [IMAGE_ATLAS_CLASS_COUNT]^Image_Atlas_Page,
@@ -121,6 +123,22 @@ gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 		renderer.gpu.device = nil
 		return false
 	}
+	if renderer.present_mode != .VSYNC &&
+	   !SDL.SetGPUSwapchainParameters(renderer.gpu.device, window, .SDR, renderer.present_mode) {
+		log_warning("Sati: could not restore presentation mode", sdl_error(), "using VSYNC")
+		renderer.present_mode = .VSYNC
+	}
+	return true
+}
+
+gpu_present_mode_set :: proc(renderer: ^Renderer, mode: SDL.GPUPresentMode) -> bool {
+	if !gpu_available(renderer) {return false}
+	if renderer.present_mode == mode {return true}
+	if !SDL.SetGPUSwapchainParameters(renderer.gpu.device, renderer.gpu.window, .SDR, mode) {
+		log_warning("Sati: could not set presentation mode", sdl_error(), "keeping the current mode")
+		return false
+	}
+	renderer.present_mode = mode
 	return true
 }
 
@@ -178,6 +196,7 @@ gpu_recover_device :: proc(renderer: ^Renderer) -> bool {
 	}
 
 	renderer.gpu.device_lost = false
+	renderer.acquire_failures = 0
 	renderer.warnings -= {.Device_Lost}
 	log_note("SDL_GPU: device rebuilt")
 	return true
@@ -274,6 +293,9 @@ gpu_shutdown :: proc(renderer: ^Renderer) {
 	renderer.image_pool = nil
 }
 
+@(private)
+GPU_ACQUIRE_FAILURE_LIMIT :: 3
+
 gpu_mark_device_lost :: proc(renderer: ^Renderer, operation: string, help: string) {
 	renderer.gpu.device_lost = true
 	cause := sdl_error()
@@ -326,10 +348,13 @@ gpu_render :: proc(
 
 	command_buffer := SDL.AcquireGPUCommandBuffer(renderer.gpu.device)
 	if command_buffer == nil {
-		gpu_mark_device_lost(renderer,
-			"SDL_GPU: failed to acquire a command buffer",
-			"the device is lost; it is rebuilt before the next frame",
-		)
+		renderer.acquire_failures += 1
+		if renderer.acquire_failures < GPU_ACQUIRE_FAILURE_LIMIT {
+			log_warning("SDL_GPU: failed to acquire a command buffer", sdl_error(), "the frame is skipped and acquisition is retried")
+			return false
+		}
+		renderer.acquire_failures = 0
+		gpu_mark_device_lost(renderer, "SDL_GPU: repeated command buffer acquisition failures", "the device is rebuilt before the next frame")
 		return false
 	}
 	submitted := false
@@ -346,16 +371,23 @@ gpu_render :: proc(
 	if !gpu_draw_scene(renderer, command_buffer, clear_color) {return false}
 
 	swapchain_texture: ^SDL.GPUTexture
-	if !SDL.AcquireGPUSwapchainTexture(command_buffer, renderer.gpu.window, &swapchain_texture, nil, nil) {
+	if !SDL.WaitAndAcquireGPUSwapchainTexture(command_buffer, renderer.gpu.window, &swapchain_texture, nil, nil) {
 		if .MINIMIZED in SDL.GetWindowFlags(renderer.gpu.window) {
 			return false
 		}
+		renderer.acquire_failures += 1
+		if renderer.acquire_failures < GPU_ACQUIRE_FAILURE_LIMIT {
+			log_warning("SDL_GPU: failed to acquire the swapchain texture", sdl_error(), "the frame is skipped and acquisition is retried")
+			return false
+		}
+		renderer.acquire_failures = 0
 		gpu_mark_device_lost(renderer,
 			"SDL_GPU: failed to acquire the swapchain texture",
 			"the window or the device is unusable; the device is rebuilt next frame",
 		)
 		return false
 	}
+	renderer.acquire_failures = 0
 	if swapchain_texture == nil {return false}
 
 	presented := gpu_present_scene(renderer, command_buffer, swapchain_texture)

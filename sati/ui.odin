@@ -129,7 +129,7 @@ focusable :: proc(id: ID = {}, ui: ^Context = nil, gamepad_arrows := false) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return}
 	element := resolve_element_id(state, id)
-	if element.id == 0 {layout_submit_failed(state, "an input target needs an element ID"); return}
+	if element.id == 0 {log_error("Sati: invalid input target", "an element ID is required", "target skipped"); return}
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, gamepad_arrows = gamepad_arrows)
 }
 
@@ -138,7 +138,7 @@ pointer_target :: proc(id: ID = {}, ui: ^Context = nil) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return}
 	element := resolve_element_id(state, id)
-	if element.id == 0 {layout_submit_failed(state, "an input target needs an element ID"); return}
+	if element.id == 0 {log_error("Sati: invalid input target", "an element ID is required", "target skipped"); return}
 	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, pointer_only = true)
 }
 
@@ -167,7 +167,6 @@ Box_Config :: struct {
 	using paint:  Box_Paint,
 	aspect_ratio: CLAY.AspectRatioElementConfig,
 	floating:     CLAY.FloatingElementConfig,
-	custom:       CLAY.CustomElementConfig,
 	clip:         CLAY.ClipElementConfig,
 	scrollable:   bool,
 	user_data:    rawptr,
@@ -192,7 +191,6 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 		aspectRatio = config.aspect_ratio,
 		image = {imageData = image_to_rawptr(config.image)},
 		floating = config.floating,
-		custom = config.custom,
 		clip = config.clip,
 		userData = config.user_data,
 	}
@@ -215,12 +213,17 @@ box_end :: proc(_: Box_Config, _: ID, ui: ^Context, opened: bool) {
 }
 
 box_open :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> ^Context {
+	return box_open_internal(config, id, ui)
+}
+
+@(private)
+box_open_internal :: proc(config: Box_Config, id: ID, ui: ^Context, custom: rawptr = nil) -> ^Context {
 	state := frame_submit_state(ui)
 	if state == nil {return nil}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	if open_element(state, id).id != 0 {configure_box(state, config)}
+	if open_element(state, id).id != 0 {configure_box(state, config, custom)}
 	return state.owner
 }
 
@@ -266,7 +269,7 @@ open_element :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 
 // The element is already open, with this state's Clay context selected.
 @(private)
-configure_box :: proc(state: ^State, config: Box_Config) {
+configure_box :: proc(state: ^State, config: Box_Config, custom: rawptr = nil) {
 	layout := &state.layout
 	if config.floating.attachTo != .None {layout.ui_boxes[len(layout.ui_boxes) - 1].z_index = config.floating.zIndex}
 	if !sizing_axis_valid(config.width) || !sizing_axis_valid(config.height) || !padding_valid(config.padding) {
@@ -274,6 +277,7 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		return
 	}
 	element := clay_element(config)
+	element.custom.customData = custom
 	if config.scrollable {
 		if saved := scroll_snapshot_find(layout, CLAY.GetOpenElementId()); saved != nil {
 			element.clip.childOffset = -saved.offset
@@ -689,7 +693,7 @@ canvas :: proc(primitives: []Draw_Primitive, sizing: Sizing, id: ID = {}, ui: ^C
 	}
 	drawing^ = {CANVAS_MAGIC, shapes[:]}
 
-	{box({sizing = sizing, custom = {customData = drawing}}, id, state.owner)}
+	if box_open_internal({sizing = sizing}, id, state.owner, drawing) != nil {box_close(state.owner)}
 	return !state.layout.layout_failed
 }
 
@@ -712,7 +716,7 @@ text_prepared :: proc(state: ^State, run: Text_Run, color: Color, floating: CLAY
 		return
 	}
 	paint^ = {magic = PREPARED_TEXT_MAGIC, run = run, color = color}
-	{box({width = run.width, height = run.height, floating = floating, custom = {customData = paint}}, ui = state.owner)}
+	if box_open_internal({width = run.width, height = run.height, floating = floating}, {}, state.owner, paint) != nil {box_close(state.owner)}
 }
 
 BOX_STYLE_MAGIC :: 0x424f_5853
@@ -995,6 +999,6 @@ rich_text :: proc(value: string, spans: []Text_Span, config: Rich_Text_Config = 
 	placed := new(Rich_Text, allocator)
 	if placed == nil {return false}
 	placed^ = {RICH_TEXT_MAGIC, ranges[:], runs[:]}
-	{box({width = max(width, config.wrap_width), height = height, custom = {customData = placed}}, id, ui)}
+	if box_open_internal({width = max(width, config.wrap_width), height = height}, id, ui, placed) != nil {box_close(ui)}
 	return !state.layout.layout_failed
 }

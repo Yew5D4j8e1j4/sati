@@ -268,9 +268,9 @@ ui_hits_resolve :: proc(layout: ^Layout, focus: ^Focus) -> bool {
 			continue
 		}
 		if write != index {
-			_, slot, _, error := map_entry(&focus.candidate_indices, candidate.id)
-			if error != nil {
-				log_error("Sati: cannot publish input targets", "index update failed", "frame rejected")
+			slot := &focus.candidate_indices[candidate.id]
+			if slot == nil {
+				log_error("Sati: cannot publish input targets", "index missing", "frame rejected")
 				return false
 			}
 			slot^ = write
@@ -300,6 +300,27 @@ scroll_geometry :: proc(element: CLAY.ElementId) -> (position: ^CLAY.Vector2, li
 }
 
 @(private)
+scroll_axis :: proc(layout: ^Layout, clip: u32, position: [2]f32, axis: int, delta: f32, captured := false) {
+	clips := layout.hit_clips[:]
+	current := clip
+	for current != 0 && u64(current) < u64(len(clips)) && u64(current) < u64(len(layout.ui_clips)) {
+		entry := layout.ui_clips[current]
+		if entry.scrollable && (captured || scroll_viewport_contains(clips, current, position)) {
+			offset, limit := scroll_geometry({id = entry.id})
+			if offset != nil && limit[axis] > 0 {
+				next := -clamp(-offset[axis] - delta, 0, limit[axis])
+				if next != offset[axis] {
+					offset[axis] = next
+					return
+				}
+			}
+		}
+		if entry.parent_index >= current {return}
+		current = entry.parent_index
+	}
+}
+
+@(private)
 Scroll_Snapshot :: struct {
 	id: u32,
 	info: Scroll_Info,
@@ -320,26 +341,19 @@ scroll_info_read :: proc(element: CLAY.ElementId) -> Scroll_Info {
 @(private)
 scroll_snapshot_save :: proc(layout: ^Layout) -> bool {
 	if layout.restore_scroll || layout.layout_failed {return true}
-	if len(layout.ui_clips) <= 1 {
-		clear(&layout.scroll_snapshot)
-		return true
-	}
-	if reserve(&layout.scroll_snapshot, len(layout.ui_clips) - 1) != nil {
+	if reserve(&layout.scroll_snapshot, max(len(layout.ui_clips) - 1, 0)) != nil {
 		log_error("Sati: failed to save scroll positions", "allocation failed", "the frame was not started")
 		return false
 	}
 	clear(&layout.scroll_snapshot)
+	if len(layout.ui_clips) <= 1 {return true}
 	for clip_index in 1 ..< len(layout.ui_clips) {
 		entry := layout.ui_clips[clip_index]
 		if !entry.scrollable {continue}
 		id := entry.id
 		info := scroll_info_read({id = id})
 		if !info.found {continue}
-		if _, error := append(&layout.scroll_snapshot, Scroll_Snapshot{id = id, info = info}); error != nil {
-			clear(&layout.scroll_snapshot)
-			log_error("Sati: failed to save scroll positions", "allocation failed", "the frame was not started")
-			return false
-		}
+		append(&layout.scroll_snapshot, Scroll_Snapshot{id = id, info = info})
 	}
 	return true
 }
@@ -351,19 +365,6 @@ scroll_snapshot_find :: proc(layout: ^Layout, id: u32) -> ^Scroll_Info {
 		if entry.id == id {return &entry.info}
 	}
 	return nil
-}
-
-scroll_offset :: proc(id: ID = {}, ui: ^Context = nil) -> CLAY.Vector2 {
-	state := frame_submit_state(ui)
-	if state == nil {return {}}
-	element := resolve_element_id(state, id)
-	if element.id == 0 {return {}}
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
-	if saved := scroll_snapshot_find(&state.layout, element.id); saved != nil {return -saved.offset}
-	if state.layout.restore_scroll {return {}}
-	return -scroll_info_read(element).offset
 }
 
 // Bounds from the last completed layout, in logical window coordinates.
@@ -419,26 +420,34 @@ scroll_set :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	data := CLAY.GetScrollContainerData(element)
-	saved := scroll_snapshot_find(&state.layout, element.id)
-	if saved != nil {
-		limit := [2]f32{max(saved.content.x - saved.viewport.x, 0), max(saved.content.y - saved.viewport.y, 0)}
-		saved.offset = {clamp(offset.x, 0, limit.x), clamp(offset.y, 0, limit.y)}
-		if data.found && data.scrollPosition != nil {data.scrollPosition^ = -saved.offset}
-		return
+	if math.is_nan(offset.x) || math.is_nan(offset.y) || math.is_inf(offset.x) || math.is_inf(offset.y) {return}
+	if saved := scroll_snapshot_find(&state.layout, element.id); saved != nil {
+		next := scroll_clamp(offset, saved.content - saved.viewport)
+		if saved.offset == next {return}
+		saved.offset = next
+	} else {
+		if state.layout.restore_scroll || !CLAY.GetElementData(element).found {return}
+		position, limit := scroll_geometry(element)
+		if position == nil {return}
+		next := -scroll_clamp(offset, limit)
+		if position^ == next {return}
+		position^ = next
 	}
-	if state.layout.restore_scroll || !CLAY.GetElementData(element).found {return}
-	if !data.found || data.scrollPosition == nil {return}
-	limit := [2]f32{
-		max(data.contentDimensions.width - data.scrollContainerDimensions.width, 0),
-		max(data.contentDimensions.height - data.scrollContainerDimensions.height, 0),
-	}
-	data.scrollPosition^ = {-clamp(offset.x, 0, limit.x), -clamp(offset.y, 0, limit.y)}
+	frame_request(ui)
+}
+
+@(private)
+scroll_clamp :: proc(offset, limit: [2]f32) -> [2]f32 {
+	return {clamp(offset.x, 0, max(limit.x, 0)), clamp(offset.y, 0, max(limit.y, 0))}
 }
 
 @(private)
 scroll_position_write :: proc(layout: ^Layout, element: CLAY.ElementId, offset: [2]f32) {
-	if layout.restore_scroll {return}
+	if !(offset.x >= 0 && offset.y >= 0) || math.is_inf(offset.x) || math.is_inf(offset.y) {return}
+	if layout.restore_scroll {
+		if saved := scroll_snapshot_find(layout, element.id); saved != nil {saved.offset = offset}
+		return
+	}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(layout.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -476,10 +485,9 @@ focus_bounds_reveal :: proc(layout: ^Layout, target: Element_ID, clip_index: u32
 				}
 			}
 			before := scroll.scrollPosition^
-			scroll.scrollPosition^ = {
-				clamp(before.x + move.x, min(scroll.scrollContainerDimensions.width - scroll.contentDimensions.width, 0), 0),
-				clamp(before.y + move.y, min(scroll.scrollContainerDimensions.height - scroll.contentDimensions.height, 0), 0),
-			}
+			limit := [2]f32{scroll.contentDimensions.width - scroll.scrollContainerDimensions.width,
+				scroll.contentDimensions.height - scroll.scrollContainerDimensions.height}
+			scroll.scrollPosition^ = -scroll_clamp(-before - move, limit)
 			bounds.x += scroll.scrollPosition.x - before.x
 			bounds.y += scroll.scrollPosition.y - before.y
 		}

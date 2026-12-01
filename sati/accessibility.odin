@@ -48,7 +48,7 @@ Accessibility_Buffer :: struct {
 
 @(private)
 Accessibility :: struct {
-	enabled: bool,
+	enabled, failed: bool,
 	generation: u64,
 	current, next: Accessibility_Buffer,
 	strings: [dynamic]Accessibility_Strings,
@@ -58,7 +58,7 @@ Accessibility :: struct {
 accessibility_submit :: proc(info: Accessibility_Info, id: ID = {}, ui: ^Context = nil) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
-	if !state.accessibility.enabled {return false}
+	if !state.accessibility.enabled || state.accessibility.failed {return false}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return false}
 	resolved := info
@@ -74,11 +74,12 @@ accessibility_submit :: proc(info: Accessibility_Info, id: ID = {}, ui: ^Context
 @(private)
 accessibility_add :: proc(state: ^State, element: CLAY.ElementId, info: Accessibility_Info) -> bool {
 	a := &state.accessibility
-	if !a.enabled || state.layout.layout_failed || element.id == 0 {return false}
+	if !a.enabled || a.failed || state.layout.layout_failed || element.id == 0 {return false}
 	start := len(a.next.bytes)
 	if len(info.name) > max(int) - start || len(info.value) > max(int) - start - len(info.name) ||
 	   reserve(&a.next.bytes, start + len(info.name) + len(info.value)) != nil {
-		layout_submit_failed(state, "could not store accessibility text")
+		a.failed = true
+		log_error("Sati: accessibility snapshot discarded", "could not store accessibility text", "")
 		return false
 	}
 	index, exists := a.indices[element.id]
@@ -94,7 +95,8 @@ accessibility_add :: proc(state: ^State, element: CLAY.ElementId, info: Accessib
 		index = len(a.next.nodes)
 		_, slot, _, err := map_entry(&a.indices, element.id)
 		if err != nil || reserve(&a.next.nodes, index + 1) != nil || reserve(&a.strings, index + 1) != nil {
-			layout_submit_failed(state, "could not store an accessibility node")
+			a.failed = true
+			log_error("Sati: accessibility snapshot discarded", "could not store an accessibility node", "")
 			return false
 		}
 		slot^ = index
@@ -115,16 +117,18 @@ accessibility_add :: proc(state: ^State, element: CLAY.ElementId, info: Accessib
 @(private)
 accessibility_name :: proc(state: ^State, element: CLAY.ElementId, name: string) {
 	a := &state.accessibility
-	if !a.enabled || state.layout.layout_failed || name == "" {return}
+	if !a.enabled || a.failed || state.layout.layout_failed || name == "" {return}
 	index, exists := a.indices[element.id]
 	if !exists {return}
 	start := len(a.next.bytes)
 	if len(name) > max(int) - start {
-		layout_submit_failed(state, "accessibility name length overflow")
+		a.failed = true
+		log_error("Sati: accessibility snapshot discarded", "accessibility name length overflow", "")
 		return
 	}
 	if _, err := append(&a.next.bytes, ..transmute([]u8)name); err != nil {
-		layout_submit_failed(state, "could not store the accessibility name")
+		a.failed = true
+		log_error("Sati: accessibility snapshot discarded", "could not store the accessibility name", "")
 		return
 	}
 	a.strings[index].name = {start, len(name)}
@@ -134,6 +138,10 @@ accessibility_name :: proc(state: ^State, element: CLAY.ElementId, name: string)
 accessibility_publish :: proc(state: ^State) {
 	a := &state.accessibility
 	if !a.enabled {return}
+	if a.failed {
+		clear(&a.next.nodes)
+		clear(&a.next.bytes)
+	}
 	focus := &state.interaction.focus
 	for &node, index in a.next.nodes {
 		offsets := a.strings[index]
@@ -161,14 +169,14 @@ accessibility_publish :: proc(state: ^State) {
 
 accessibility_get :: proc(ui: ^Context = nil) -> Accessibility_Snapshot {
 	state := state_find(ui)
-	if state == nil || !state.accessibility.enabled {return {}}
+	if state == nil || state.layout.restore_scroll || !state.accessibility.enabled {return {}}
 	a := &state.accessibility
 	return {a.generation, a.current.nodes[:]}
 }
 
 accessibility_action_submit :: proc(target: CLAY.ElementId, action: Accessibility_Action, ui: ^Context = nil) -> bool {
 	state := state_find(ui)
-	if state == nil || state.in_frame || state.layout.restore_scroll || !state.accessibility.enabled {return false}
+	if state == nil || state.in_frame || state.frame_prepared || state.layout.restore_scroll || !state.accessibility.enabled {return false}
 	interaction := &state.interaction
 	for node in state.accessibility.current.nodes {
 		if node.id.id != target.id {continue}
