@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:math"
 import "core:mem"
 import "core:slice"
+import "core:strings"
 import "core:unicode/utf8"
 import SDL "vendor:sdl3"
 import SDL_TTF "vendor:sdl3/ttf"
@@ -110,45 +111,187 @@ font_cluster_index :: proc(clusters: []SDL_TTF.SubString, offset: int) -> int {
 }
 
 @(private)
+TEXT_PRESENTATION_SELECTOR :: "\uFE0E"
+
+@(private)
+EMOJI_PRESENTATION_SELECTOR :: "\uFE0F"
+
+@(private)
+COMBINING_ENCLOSING_KEYCAP :: "\u20E3"
+
+@(private)
+Text_Presentation :: enum {Default, Text, Emoji}
+
+@(private)
 Text_Cluster_Fallback :: struct {
-	glyph: Maybe(Text_Glyph),
+	text: ^SDL_TTF.Text,
+	source_font: ^SDL_TTF.Font,
+	font: Font,
+	owner, count: int,
+	source_index: u32,
+	source_count: int,
 	width, shift: f32,
-	emitted: bool,
+	incomplete, emitted: bool,
 }
 
 @(private)
-font_cluster_fallback :: proc(fonts: ^Fonts, entry: ^Font_Entry, value: string, rtl: bool,
-	pixel_size: u16, density: f32,
-) -> (Text_Glyph, f32, bool) {
-	if len(value) < 2 || value[0] < 0x80 {return {}, 0, false}
-	first, size := utf8.decode_rune(value)
-	if len(value) <= size {return {}, 0, false}
-	iterator := utf8.decode_grapheme_iterator_make(value)
-	grapheme, _, ok := utf8.decode_grapheme_iterate(&iterator)
-	if !ok || len(grapheme) != len(value) {return {}, 0, false}
-	for handle in entry.fallbacks {
-		fallback := font_entry(fonts, handle)
-		if !SDL_TTF.FontHasGlyph(fallback.font, u32(first)) {continue}
-		shaped := SDL_TTF.CreateText(&fonts.engine, fallback.font, raw_data(value), c.size_t(len(value)))
+font_grapheme_shape :: proc(fonts: ^Fonts, entry: ^Font_Entry, value: string, rtl: bool,
+	presentation: Text_Presentation, density: f32,
+) -> (^SDL_TTF.Text, Font, f32) {
+	first, _ := utf8.decode_rune(value)
+	for index in -1 ..< len(entry.fallbacks) {
+		if index < 0 && presentation == .Default {continue}
+		face := index < 0 ? entry : font_entry(fonts, entry.fallbacks[index])
+		if !SDL_TTF.FontHasGlyph(face.font, u32(first)) {continue}
+		shaped := SDL_TTF.CreateText(&fonts.engine, face.font, raw_data(value), c.size_t(len(value)))
 		if shaped == nil {continue}
-		defer SDL_TTF.DestroyText(shaped)
+		keep := false
+		defer if !keep {SDL_TTF.DestroyText(shaped)}
 		if rtl && !SDL_TTF.SetTextDirection(shaped, .RTL) {continue}
-		if !SDL_TTF.UpdateText(shaped) || shaped.internal.num_ops != 1 {continue}
-		operation := shaped.internal.ops[0]
-		if operation.cmd != .COPY {continue}
-		copy := operation.copy
-		if copy.glyph_font != fallback.font || copy.glyph_index == 0 {continue}
 		width: c.int
-		if !SDL_TTF.GetTextSize(shaped, &width, nil) {continue}
-		glyph := Text_Glyph{
-			key = {handle, copy.glyph_index, pixel_size},
-			source = {f32(copy.src.x), f32(copy.src.y), f32(copy.src.w), f32(copy.src.h)},
-			bounds = {f32(copy.dst.x) / density, f32(copy.dst.y) / density,
-				f32(copy.dst.w) / density, f32(copy.dst.h) / density},
+		if !SDL_TTF.GetTextSize(shaped, &width, nil) || shaped.num_lines != 1 {continue}
+		valid, visible, color := true, false, false
+		for operation in shaped.internal.ops[:int(shaped.internal.num_ops)] {
+			if operation.cmd != .COPY {continue}
+			copy := operation.copy
+			if copy.glyph_font != face.font || copy.glyph_index == 0 {
+				valid = false
+				break
+			}
+			visible = true
+			if presentation != .Default {
+				image_type: SDL_TTF.ImageType
+				image := SDL_TTF.GetGlyphImageForIndex(face.font, copy.glyph_index, &image_type)
+				if image == nil {valid = false; break}
+				SDL.DestroySurface(image)
+				color = color || image_type == .COLOR
+			}
 		}
-		return glyph, f32(width) / density, true
+		if !valid || !visible ||
+		   (presentation == .Text && color) || (presentation == .Emoji && !color) {continue}
+		keep = true
+		return shaped, face.handle, f32(width) / density
 	}
-	return {}, 0, false
+	return nil, FONT_DEFAULT, 0
+}
+
+@(private)
+font_graphemes_resolve :: proc(fonts: ^Fonts, entry: ^Font_Entry, line: string,
+	source: []SDL_TTF.SubString, run: ^Text_Run, replacements: []Text_Cluster_Fallback, density: f32,
+) -> (merged, added_ops: int, ok: bool) {
+	iterator := utf8.decode_grapheme_iterator_make(line)
+	for value, grapheme in utf8.decode_grapheme_iterate(&iterator) {
+		first, size := utf8.decode_rune(value)
+		if len(value) <= size {continue}
+		presentation: Text_Presentation
+		if strings.contains(value, TEXT_PRESENTATION_SELECTOR) {
+			presentation = .Text
+		} else if strings.contains(value, EMOJI_PRESENTATION_SELECTOR) ||
+			((first >= '0' && first <= '9' || first == '#' || first == '*') && value[size:] == COMBINING_ENCLOSING_KEYCAP) {
+			presentation = .Emoji
+		}
+		index := font_cluster_index(source, grapheme.byte_index)
+		if index < 0 {continue}
+		last := grapheme.byte_index + len(value)
+		end, min_visual, max_visual := index, len(run.visual_order), -1
+		incomplete := false
+		source_font: ^SDL_TTF.Font
+		for end < len(source) && run.clusters[end].first < last {
+			cluster := run.clusters[end]
+			min_visual = min(min_visual, cluster.visual_index)
+			max_visual = max(max_visual, cluster.visual_index)
+			replacement := &replacements[end]
+			incomplete = incomplete || replacement.incomplete
+			if replacement.source_font != nil {
+				if source_font == nil {source_font = replacement.source_font}
+				else if source_font != replacement.source_font {incomplete = true}
+			}
+			end += 1
+		}
+		if end == index || run.clusters[end - 1].last != last ||
+		   max_visual - min_visual + 1 != end - index {continue}
+		if presentation == .Default && !incomplete {
+			if source_font == nil || source_font == entry.font ||
+			   (!utf8.is_emoji_extended_pictographic(first) && !utf8.is_regional_indicator(first)) {continue}
+		}
+		shaped, handle, width := font_grapheme_shape(fonts, entry, value, run.clusters[index].rtl, presentation, density)
+		if shaped == nil {continue}
+		ops := int(shaped.internal.num_ops)
+		original := &replacements[index]
+		if end == index + 1 && !original.incomplete && original.source_count == 1 &&
+		   ops == 1 && shaped.internal.ops[0].cmd == .COPY {
+			copy := shaped.internal.ops[0].copy
+			if copy.glyph_font == original.source_font && copy.glyph_index == original.source_index {
+				SDL_TTF.DestroyText(shaped)
+				continue
+			}
+		}
+		if ops > max(int) - added_ops {
+			SDL_TTF.DestroyText(shaped)
+			return merged, added_ops, false
+		}
+		replacements[index] = {text = shaped, font = handle, count = end - index, width = width}
+		for &replacement in replacements[index:end] {replacement.owner = index + 1}
+		merged += end - index - 1
+		added_ops += ops
+	}
+	return merged, added_ops, true
+}
+
+@(private)
+font_graphemes_place :: proc(run: ^Text_Run, replacements: []Text_Cluster_Fallback, count: int, spacing: f32) {
+	delta: f32
+	read := 0
+	for visual in 0 ..< count {
+		index := run.visual_order[read]
+		owner := replacements[index].owner
+		left := run.clusters[index].left
+		shift := delta + f32(visual) * spacing
+		gap := visual + 1 < count ? spacing : 0
+		if owner != 0 {
+			index = owner - 1
+			replacement := &replacements[index]
+			read += replacement.count
+			right := run.clusters[run.visual_order[read - 1]].right
+			replacement.shift = left + shift
+			delta += replacement.width - (right - left)
+			run.clusters[index].left = replacement.shift
+			run.clusters[index].right = replacement.shift + replacement.width + gap
+			run.clusters[index].last = run.clusters[index + replacement.count - 1].last
+		} else {
+			read += 1
+			replacements[index].shift = shift
+			run.clusters[index].left += shift
+			run.clusters[index].right += shift + gap
+		}
+		run.clusters[index].visual_index = visual
+		run.visual_order[visual] = index
+	}
+	run.visual_order = run.visual_order[:count]
+	run.width += delta + f32(max(count - 1, 0)) * spacing
+}
+
+@(private)
+font_copy_glyph :: proc(copy: SDL_TTF.CopyOperation, handle: Font, pixel_size: u16, density, shift: f32) -> Text_Glyph {
+	return {
+		key = {handle, copy.glyph_index, pixel_size},
+		source = {f32(copy.src.x), f32(copy.src.y), f32(copy.src.w), f32(copy.src.h)},
+		bounds = {f32(copy.dst.x) / density + shift, f32(copy.dst.y) / density,
+			f32(copy.dst.w) / density, f32(copy.dst.h) / density},
+	}
+}
+
+@(private)
+font_grapheme_glyphs :: proc(replacement: ^Text_Cluster_Fallback, glyphs: []Text_Glyph, pixel_size: u16, density: f32) -> int {
+	if replacement.emitted {return 0}
+	replacement.emitted = true
+	count := 0
+	for operation in replacement.text.internal.ops[:int(replacement.text.internal.num_ops)] {
+		if operation.cmd != .COPY {continue}
+		glyphs[count] = font_copy_glyph(operation.copy, replacement.font, pixel_size, density, replacement.shift)
+		count += 1
+	}
+	return count
 }
 
 font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
@@ -215,38 +358,47 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	data := text.internal
 	clusters: []SDL_TTF.SubString
 	replacements: []Text_Cluster_Fallback
-	defer delete(replacements, allocator)
+	defer {
+		for replacement in replacements {
+			if replacement.text != nil {SDL_TTF.DestroyText(replacement.text)}
+		}
+		delete(replacements, allocator)
+	}
+	requests_presentation := strings.contains(line, TEXT_PRESENTATION_SELECTOR) || strings.contains(line, EMOJI_PRESENTATION_SELECTOR) ||
+		strings.contains(line, COMBINING_ENCLOSING_KEYCAP)
 	// Clay passes one laid-out line at a time; glyph offsets are line-relative.
-	if (geometry || spacing != 0 || len(entry.fallbacks) != 0) && text.num_lines == 1 {
+	if (geometry || spacing != 0 || len(entry.fallbacks) != 0 || requests_presentation) && text.num_lines == 1 {
 		clusters = data.clusters[:int(data.num_clusters)]
 		// SDL_ttf keeps spaces in the shaped clusters even when there is no
 		// glyph to draw. The zero-length caret entries at the end are not gaps.
 		for len(clusters) > 0 && clusters[len(clusters) - 1].length == 0 {
 			clusters = clusters[:len(clusters) - 1]
 		}
-		run.width += f32(max(len(clusters) - 1, 0)) * spacing
 	}
-	if len(entry.fallbacks) > 0 && len(clusters) != 0 {
-		previous_offset := c.int(-1)
+	inspect_graphemes := requests_presentation
+	if !inspect_graphemes && len(entry.fallbacks) != 0 {
+		for operation in data.ops[:int(data.num_ops)] {
+			if operation.cmd == .COPY && (operation.copy.glyph_font != entry.font || operation.copy.glyph_index == 0) {
+				inspect_graphemes = true
+				break
+			}
+		}
+	}
+	if inspect_graphemes && len(clusters) != 0 {
+		error: mem.Allocator_Error
+		replacements, error = make([]Text_Cluster_Fallback, len(clusters), allocator)
+		if error != nil {return {}, false}
 		for operation in data.ops[:int(data.num_ops)] {
 			if operation.cmd != .COPY {continue}
 			copy := operation.copy
-			if copy.text_offset == previous_offset || (copy.glyph_font == entry.font && copy.glyph_index != 0) {continue}
-			previous_offset = copy.text_offset
 			index := font_cluster_index(clusters, int(copy.text_offset))
 			if index < 0 {continue}
-			cluster := clusters[index]
-			first, length := int(cluster.offset), int(cluster.length)
-			if first < 0 || first > len(line) || length < 2 || length > len(line) - first {continue}
-			rtl := cluster.flags.direction == u8(SDL_TTF.Direction.RTL)
-			glyph, width, found := font_cluster_fallback(fonts, entry, line[first:][:length], rtl, pixel_size, density)
-			if !found {continue}
-			if replacements == nil {
-				error: mem.Allocator_Error
-				replacements, error = make([]Text_Cluster_Fallback, len(clusters), allocator)
-				if error != nil {return {}, false}
-			}
-			replacements[index] = {glyph = glyph, width = width}
+			replacement := &replacements[index]
+			replacement.incomplete = replacement.incomplete || copy.glyph_index == 0 ||
+				(replacement.source_font != nil && replacement.source_font != copy.glyph_font)
+			replacement.source_font = copy.glyph_font
+			replacement.source_index = copy.glyph_index
+			replacement.source_count += 1
 		}
 	}
 	temporary: Text_Run_Buffer
@@ -254,36 +406,34 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		delete(temporary.clusters)
 		delete(temporary.visual_order)
 	}
-	if geometry || replacements != nil {
-		if len(clusters) == 0 {return {}, false}
-		buffer := editable
-		if !geometry {
-			temporary.clusters.allocator = allocator
-			temporary.visual_order.allocator = allocator
-			buffer = &temporary
-		}
-		if !font_cluster_advances(&run, buffer, clusters, len(line), density, spacing) {return {}, false}
+	buffer := editable
+	if !geometry {
+		temporary.clusters.allocator = allocator
+		temporary.visual_order.allocator = allocator
+		buffer = &temporary
 	}
+	added_ops := 0
 	if replacements != nil {
-		delta: f32
-		for index, visual_index in run.visual_order {
-			cluster := &run.clusters[index]
-			replacement := &replacements[index]
-			replacement.shift = delta
-			cluster.left += delta
-			if glyph, found := replacement.glyph.?; found {
-				band := replacement.width + (visual_index + 1 < len(run.visual_order) ? spacing : 0)
-				delta = cluster.left + band - cluster.right
-				glyph.bounds.x += cluster.left
-				replacement.glyph = glyph
-			}
-			cluster.right += delta
-		}
-		run.width += delta
+		if !font_cluster_advances(&run, buffer, clusters, len(line), density, 0) {return {}, false}
+		merged, extra, ok := font_graphemes_resolve(fonts, entry, line, clusters, &run, replacements, density)
+		if !ok {return {}, false}
+		added_ops = extra
+		if added_ops != 0 {font_graphemes_place(&run, replacements, len(run.visual_order) - merged, spacing)}
 	}
-	if !geometry {run.clusters, run.visual_order = nil, nil}
-	if !positions {return run, true}
-	op_count := int(data.num_ops)
+	if added_ops == 0 {
+		run.width += f32(max(len(clusters) - 1, 0)) * spacing
+		if geometry {
+			if len(clusters) == 0 {return {}, false}
+			if (replacements == nil || spacing != 0) &&
+			   !font_cluster_advances(&run, buffer, clusters, len(line), density, spacing) {return {}, false}
+		}
+	}
+	if !positions {
+		if !geometry {run.clusters, run.visual_order = nil, nil}
+		return run, true
+	}
+	if added_ops > max(int) / size_of(Text_Glyph) - int(data.num_ops) {return {}, false}
+	op_count := int(data.num_ops) + added_ops
 	glyphs: []Text_Glyph
 	if geometry {
 		if non_zero_resize(&editable.glyphs, op_count) != nil {return {}, false}
@@ -301,30 +451,28 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		operation := data.ops[operation_index]
 		if operation.cmd != .COPY { continue }
 		copy := operation.copy
-		if (spacing != 0 || replacements != nil) && len(clusters) != 0 && copy.text_offset != text_offset_previous {
+		if (spacing != 0 || added_ops != 0) && len(clusters) != 0 && copy.text_offset != text_offset_previous {
 			text_offset_previous = copy.text_offset
 			cluster_index = font_cluster_index(clusters, int(copy.text_offset))
 			cluster_shift = 0
 			if cluster_index >= 0 {
-				visual_index := cluster_index
-				if geometry || replacements != nil {
-					buffer := geometry ? editable : &temporary
-					visual_index = buffer.clusters[cluster_index].visual_index
-				} else if clusters[cluster_index].flags.direction == u8(SDL_TTF.Direction.RTL) {
-					visual_index = len(clusters) - 1 - cluster_index
+				if added_ops != 0 {
+					cluster_shift = replacements[cluster_index].shift
+				} else {
+					visual_index := cluster_index
+					if geometry {
+						visual_index = buffer.clusters[cluster_index].visual_index
+					} else if clusters[cluster_index].flags.direction == u8(SDL_TTF.Direction.RTL) {
+						visual_index = len(clusters) - 1 - cluster_index
+					}
+					cluster_shift = f32(visual_index) * spacing
 				}
-				cluster_shift = f32(visual_index) * spacing
-				if replacements != nil {cluster_shift += replacements[cluster_index].shift}
 			}
 		}
-		if replacements != nil && cluster_index >= 0 {
-			replacement := &replacements[cluster_index]
-			if glyph, found := replacement.glyph.?; found {
-				if !replacement.emitted {
-					glyphs[glyph_count] = glyph
-					glyph_count += 1
-					replacement.emitted = true
-				}
+		if added_ops != 0 && cluster_index >= 0 {
+			owner := replacements[cluster_index].owner
+			if owner != 0 {
+				glyph_count += font_grapheme_glyphs(&replacements[owner - 1], glyphs[glyph_count:], pixel_size, density)
 				continue
 			}
 		}
@@ -344,17 +492,27 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 				return {}, false
 			}
 		}
-		glyphs[glyph_count] = {
-			key = {glyph_handle, copy.glyph_index, pixel_size},
-			source = {f32(copy.src.x), f32(copy.src.y), f32(copy.src.w), f32(copy.src.h)},
-			bounds = {
-				f32(copy.dst.x) / density + cluster_shift,
-				f32(copy.dst.y) / density,
-				f32(copy.dst.w) / density, f32(copy.dst.h) / density,
-			},
-		}
+		glyphs[glyph_count] = font_copy_glyph(copy, glyph_handle, pixel_size, density, cluster_shift)
 		glyph_count += 1
 	}
+	if added_ops != 0 {
+		for index in run.visual_order {
+			if replacements[index].text == nil {continue}
+			glyph_count += font_grapheme_glyphs(&replacements[index], glyphs[glyph_count:], pixel_size, density)
+		}
+		if geometry {
+			write := 0
+			for cluster, index in run.clusters {
+				owner := replacements[index].owner
+				if owner != 0 && owner != index + 1 {continue}
+				run.clusters[write] = cluster
+				run.visual_order[cluster.visual_index] = write
+				write += 1
+			}
+			run.clusters = run.clusters[:write]
+		}
+	}
+	if !geometry {run.clusters, run.visual_order = nil, nil}
 	run.glyphs = glyphs[:glyph_count]
 	return run, true
 }
