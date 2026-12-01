@@ -243,6 +243,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.interaction.input.events.allocator = allocator
 	state.interaction.drag.payload.allocator = allocator
 	state.interaction.drag.offers.allocator = allocator
+	state.interaction.shortcuts.allocator = allocator
 	state.interaction.input.text_bytes.allocator = allocator
 	state.interaction.focus.candidates.allocator = allocator
 	state.interaction.focus.activated.allocator = allocator
@@ -595,6 +596,7 @@ deinit :: proc(ui: ^Context = nil) {
 	delete(state.interaction.input.events)
 	delete(state.interaction.drag.payload)
 	delete(state.interaction.drag.offers)
+	delete(state.interaction.shortcuts)
 	delete(state.interaction.input.text_bytes)
 	delete(state.interaction.focus.candidates)
 	delete(state.interaction.focus.activated)
@@ -891,6 +893,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id,
 	}
 	clear(&state.interaction.drag.offers)
+	clear(&state.interaction.shortcuts)
 	clear(&focus.candidates)
 	clear(&focus.candidate_indices)
 	state.interaction.input.text_area_owner = {}
@@ -937,6 +940,7 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 		focus^ = {candidates = focus.candidates, activated = focus.activated, candidate_indices = focus.candidate_indices}
 		gesture^ = {pressed = gesture.pressed, clicked = gesture.clicked}
 		drag_cancel(&state.interaction.drag)
+		clear(&state.interaction.shortcuts)
 		state.interaction.scope_active = {}
 		state.interaction.scope_current = {}
 		input.touch_scroll = {}

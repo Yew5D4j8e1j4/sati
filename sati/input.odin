@@ -47,6 +47,7 @@ Input_Event :: struct {
 	text_offset, text_length: int,
 	composition_start, composition_length: i32,
 	editing, composing, cancel_composition: bool,
+	shortcut: Maybe(Shortcut_Registration),
 
 	wheel_delta: [2]f32,
 	drop_kind: External_Drop_Kind,
@@ -289,6 +290,7 @@ Interaction :: struct {
 	focus: Focus,
 	pointer_gesture: Pointer_Gesture,
 	drag: Drag_State,
+	shortcuts: [dynamic]Shortcut_Registration,
 	scope_current, scope_active: Element_ID,
 }
 
@@ -344,10 +346,6 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		state.close_requested = true
 
 	case .KEY_DOWN:
-		if event.key.scancode != .TAB && activation_key(event.key.scancode) == .None &&
-		   !navigation_key(event.key.scancode) && !selection_chord(event.key.scancode, event.key.mod) &&
-		   !editing_key(event.key.scancode, event.key.key, event.key.mod) &&
-		   state.interaction.input.text_owner.id == 0 {return}
 		input_push(&state.interaction, {
 			kind = .Key_Down,
 			scancode = event.key.scancode,
@@ -613,10 +611,106 @@ input_route :: proc(state: ^State) -> bool {
 	return true
 }
 
+Shortcut_Key :: SDL.Keycode
+Shortcut_Modifier :: enum { Primary, Shift, Control, Alt, Super }
+Shortcut_Modifiers :: bit_set[Shortcut_Modifier]
+
+Shortcut :: struct {
+	key: Shortcut_Key,
+	modifiers: Shortcut_Modifiers,
+}
+
+Shortcut_Config :: struct {
+	scope: ID,
+	repeat: bool,
+	allow_modal: bool,
+}
+
+@(private)
+Shortcut_Registration :: struct {
+	chord: Shortcut,
+	scope: Element_ID,
+	repeat: bool,
+	allow_modal: bool,
+}
+
+@(private)
+shortcut_modifiers :: proc(modifiers: SDL.Keymod) -> Shortcut_Modifiers {
+	result: Shortcut_Modifiers
+	if modifiers & SDL.KMOD_SHIFT != {} {result += {.Shift}}
+	if modifiers & SDL.KMOD_ALT != {} {result += {.Alt}}
+	if modifiers & SDL.KMOD_CTRL != {} {result += {.Control}}
+	if modifiers & SDL.KMOD_GUI != {} {result += {.Super}}
+	return result
+}
+
+@(private)
+shortcut_modifiers_normalize :: proc(modifiers: Shortcut_Modifiers) -> Shortcut_Modifiers {
+	result := modifiers
+	if .Primary in result {
+		result -= {.Primary}
+		when ODIN_OS == .Darwin {result += {.Super}} else {result += {.Control}}
+	}
+	return result
+}
+
+@(private)
+shortcut_resolve :: proc(ui: ^Interaction, event: ^Input_Event) -> int {
+	if event.gamepad || event.keycode == 0 || event.modifiers & SDL.KMOD_MODE != {} {return 0}
+	modifiers := shortcut_modifiers(event.modifiers)
+	if input_keyboard_get(ui, ui.focus.id) != .Default &&
+	   (modifiers & {.Control, .Super} == {} || {.Control, .Alt} <= modifiers) {return 0}
+	fallback: int
+	for entry, index in ui.shortcuts {
+		if entry.chord.key != event.keycode || entry.chord.modifiers != modifiers ||
+		   event.repeat && !entry.repeat {continue}
+		if entry.scope.id != 0 {
+			if entry.scope == ui.focus.id {
+				candidate := focus_index_of(ui, ui.focus.id)
+				if candidate >= 0 && !ui.focus.candidates[candidate].disabled &&
+				   (ui.scope_active.id == 0 || ui.focus.candidates[candidate].scope == ui.scope_active) {
+					return index + 1
+				}
+			}
+			if entry.scope == ui.scope_active {fallback = index + 1}
+		} else if (ui.scope_active.id == 0 || entry.allow_modal) && fallback == 0 {
+			fallback = index + 1
+		}
+	}
+	return fallback
+}
+
+shortcut_pressed :: proc(shortcut: Shortcut, config: Shortcut_Config = {}, ui: ^Context = nil) -> bool {
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed || shortcut.key == 0 {return false}
+	scope := explicit_element_id(config.scope)
+	if config.scope != nil && scope.id == 0 {return false}
+	chord := Shortcut{shortcut.key, shortcut_modifiers_normalize(shortcut.modifiers)}
+	registration := Shortcut_Registration{chord, {scope.id}, config.repeat, config.allow_modal}
+	interaction := &state.interaction
+	slot := len(interaction.shortcuts)
+	for entry, index in interaction.shortcuts {
+		if entry == registration {slot = index; break}
+	}
+	if slot == len(interaction.shortcuts) {
+		if _, err := append(&interaction.shortcuts, registration); err != nil {
+			layout_submit_failed(state, "could not register a keyboard shortcut")
+			return false
+		}
+	}
+	for &event in interaction.input.events {
+		if event.kind == .Key_Down && !event.consumed && event.shortcut == registration {
+			event.consumed = true
+			return true
+		}
+	}
+	return false
+}
+
 @(private)
 input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
-	if event.scancode == .TAB {
-		if !event.repeat && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {focus_step(ui, event.modifiers)}
+	if event.scancode == .TAB && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
+		if !event.repeat {focus_step(ui, event.modifiers)}
 		return
 	}
 	if event.scancode == .ESCAPE && ui.scope_active.id != 0 && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
@@ -629,8 +723,14 @@ input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 			event.editing = true
 			return
 		}
-		if activation_key(event.scancode) != .None {return}
+		if activation_key(event.scancode) != .None && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {return}
 	}
+	if slot := shortcut_resolve(ui, event); slot != 0 {
+		event.shortcut = ui.shortcuts[slot - 1]
+		return
+	}
+	if !event.gamepad && activation_key(event.scancode) == .None &&
+	   !navigation_key(event.scancode) && !selection_chord(event.scancode, event.modifiers) {return}
 	focus := &ui.focus
 	index := focus_index_of(ui, focus.id)
 	if event.gamepad && (index < 0 || focus.candidates[index].pointer_only ||
