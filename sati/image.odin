@@ -564,8 +564,11 @@ image_cell_count :: proc(side: int) -> int {
 
 @(private)
 gpu_image_texture :: proc(renderer: ^Renderer, w, h, levels: u32) -> ^SDL.GPUTexture {
+	usage: SDL.GPUTextureUsageFlags = {.SAMPLER}
+	if levels > 1 {usage += {.COLOR_TARGET}}
+
 	return SDL.CreateGPUTexture(renderer.gpu.device, {
-		type = .D2, format = IMAGE_TEXTURE_FORMAT, usage = {.SAMPLER},
+		type = .D2, format = IMAGE_TEXTURE_FORMAT, usage = usage,
 		width = w, height = h, layer_count_or_depth = 1,
 		num_levels = levels, sample_count = ._1,
 	})
