@@ -245,7 +245,11 @@ open_element :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 		return {}
 	}
 	scope := Box_Scope{clip_index = layout.ui_clip_current_index}
-	if len(layout.ui_boxes) > 0 {scope.z_index = layout.ui_boxes[len(layout.ui_boxes) - 1].z_index}
+	if len(layout.ui_boxes) > 0 {
+		parent := layout.ui_boxes[len(layout.ui_boxes) - 1]
+		scope.z_index = parent.z_index
+		scope.accessibility_parent = parent.accessibility_parent
+	}
 	if _, error := append(&layout.ui_boxes, scope); error != nil {
 		layout_submit_failed(state, "could not allocate box scope")
 		layout.ui_skipped_boxes += 1
