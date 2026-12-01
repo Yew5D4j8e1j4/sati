@@ -1,10 +1,12 @@
 package main
 
 import "core:fmt"
+import "core:math"
+import SDL "vendor:sdl3"
 import sati "../sati"
 
 gallery_page: int
-GALLERY_PAGES := [7]string{"Original", "Buttons", "Controls", "Navigation", "Overlays", "Rows", "Inputs"}
+GALLERY_PAGES := [8]string{"Original", "Buttons", "Controls", "Navigation", "Overlays", "Rows", "Inputs", "Images"}
 
 render_frame :: proc(/*I swear if u add a parameter to this again imma crash out*/) {
 	sati.box({width = sati.grow(), height = sati.grow(), layout_direction = .TopToBottom,
@@ -15,7 +17,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 		sati.tabs(GALLERY_PAGES[:], &gallery_page, {width = sati.grow(), item_width = 104, arrows = true}, "showcase.navigation")
 	}
 	{
-		sati.scrollpane({width = sati.grow(), height = sati.grow(), horizontal = gallery_page == 0,
+		sati.scrollpane({width = sati.grow(), height = sati.grow(), horizontal = gallery_page == 0 || gallery_page == 7,
 			layout_direction = .TopToBottom}, sati.id_child("showcase", "page", u32(gallery_page)))
 		
 			sati.box({width = sati.grow(), padding = 24, layout_direction = .TopToBottom, child_gap = 20})
@@ -30,6 +32,7 @@ render_frame :: proc(/*I swear if u add a parameter to this again imma crash out
 			case 4: draw_overlay_gallery()
 			case 5: draw_rows_gallery()
 			case 6: draw_input_gallery()
+			case 7: draw_image_gallery()
 			}
 	}
 }
@@ -543,5 +546,131 @@ draw_input_gallery :: proc() {
 				sati.label("AV office", {font_size = u16(input_font_size * input_scale), wrap_mode = .None})
 			}
 		}
+	}
+}
+
+IMAGE_GALLERY_WIDTH :: 480
+IMAGE_GALLERY_HEIGHT :: 320
+IMAGE_GALLERY_ZOOMS := [4]f32{100, 50, 25, 10}
+IMAGE_GALLERY_SCALES := [5]string{"100%", "50%", "25%", "10%", "Live zoom"}
+
+Image_Gallery_Sample :: struct {
+	name, description: string,
+	path: cstring,
+	references: [3]cstring,
+	background: sati.RGBA,
+}
+
+IMAGE_GALLERY_SAMPLES := [?]Image_Gallery_Sample{
+	{"Fine detail and moire", "Single-pixel patterns, diagonal lines, varying frequencies and saturated colors.",
+		"assets/image-gallery/patterns.png",
+		{"assets/image-gallery/patterns-50.png", "assets/image-gallery/patterns-25.png", "assets/image-gallery/patterns-10.png"},
+		{38, 38, 38, 255}},
+	{"Text-heavy screenshot", "Small rasterized glyphs, dark and light text, single-pixel UI separators.",
+		"assets/image-gallery/text.png",
+		{"assets/image-gallery/text-50.png", "assets/image-gallery/text-25.png", "assets/image-gallery/text-10.png"},
+		{38, 38, 38, 255}},
+	{"Painted illustration", "Fine foliage, hair, cloth and bright highlights. Compare texture and softness.",
+		"assets/image-gallery/painting.png",
+		{"assets/image-gallery/painting-50.png", "assets/image-gallery/painting-25.png", "assets/image-gallery/painting-10.png"},
+		{38, 38, 38, 255}},
+	{"Transparent PNG / dark", "Thin spokes, soft alpha, white and dark shapes; look for pale fringes.",
+		"assets/image-gallery/alpha.png",
+		{"assets/image-gallery/alpha-50.png", "assets/image-gallery/alpha-25.png", "assets/image-gallery/alpha-10.png"},
+		{24, 24, 24, 255}},
+	{"Transparent PNG / light", "Exactly the same RGBA pixels over a light background; look for dark fringes.",
+		"assets/image-gallery/alpha.png",
+		{"assets/image-gallery/alpha-50.png", "assets/image-gallery/alpha-25.png", "assets/image-gallery/alpha-10.png"},
+		{238, 238, 238, 255}},
+}
+
+gallery_image_scale := 1
+gallery_image_zoom := f32(50)
+gallery_image_density := f32(1)
+
+draw_image_gallery :: proc() {
+	theme := sati.theme_get()
+	heading := sati.widgets_get().button_font
+	window := SDL.GetKeyboardFocus()
+	if window == nil {window = SDL.GetMouseFocus()}
+	if window != nil {
+		density := SDL.GetWindowPixelDensity(window)
+		if density > 0 && !math.is_inf(density) {gallery_image_density = density}
+	}
+
+	sati.box({layout_direction = .TopToBottom, child_gap = 18}, "images-gallery")
+	{
+		sati.box({width = 640, layout_direction = .TopToBottom, child_gap = 8})
+		sati.label("Image sampling", {font = heading, font_size = 30})
+		sati.label("Compare the same source pixels at the same physical display size. Scroll sideways for larger zooms.",
+			{color = theme.color_text_muted, wrap_mode = .Words})
+		sati.tabs(IMAGE_GALLERY_SCALES[:], &gallery_image_scale, {
+			kind = .Segmented, width = 440, item_width = 80, arrows = true,
+		}, "images-gallery.scale")
+		if gallery_image_scale == len(IMAGE_GALLERY_ZOOMS) {
+			sati.label(fmt.tprintf("Live zoom: %.1f%%", gallery_image_zoom), {font = mono_font})
+			sati.slider(&gallery_image_zoom, {width = 440, min = 10, max = 200, step = 0.25}, "images-gallery.zoom")
+			sati.label("Drag the slider slowly to reveal temporal aliasing. Reference images are shown at the fixed scales only.",
+				{color = theme.color_text_muted, wrap_mode = .Words})
+		}
+	}
+	live := gallery_image_scale == len(IMAGE_GALLERY_ZOOMS)
+	zoom := gallery_image_zoom
+	if !live {zoom = IMAGE_GALLERY_ZOOMS[gallery_image_scale]}
+	width_px := math.round(f32(IMAGE_GALLERY_WIDTH) * zoom / 100)
+	height_px := math.round(f32(IMAGE_GALLERY_HEIGHT) * zoom / 100)
+	width := width_px / gallery_image_density
+	height := height_px / gallery_image_density
+	column_width := max(width, 150)
+	{
+		sati.box({width = 640, layout_direction = .TopToBottom, child_gap = 4})
+		sati.label(fmt.tprintf("480 x 320 source  /  %.0f x %.0f display pixels", width_px, height_px), {font = mono_font})
+		if !live {
+			sati.label("Area reference: CPU box average in linear light with premultiplied alpha, displayed at 1:1.",
+				{font_size = 12, color = theme.color_text_muted, wrap_mode = .Words})
+		}
+	}
+
+	for sample, index in IMAGE_GALLERY_SAMPLES {
+		{
+			sati.box({layout_direction = .TopToBottom, child_gap = 8}, sati.id_child("images-gallery", "sample", u32(index)))
+			{
+				sati.box({width = 640, layout_direction = .TopToBottom, child_gap = 4})
+				{sati.box({width = sati.grow(), height = 1, color = theme.color_line})}
+				sati.label(sample.name, {font = heading, font_size = 16})
+				sati.label(sample.description, {font_size = 12, color = theme.color_text_muted, wrap_mode = .Words})
+			}
+			{
+				sati.box({layout_direction = .LeftToRight, child_gap = 12})
+				mipmapped := sati.load_image(sample.path, mipmaps = true)
+				single_level := sati.load_image(sample.path, mipmaps = false)
+				draw_image_gallery_column("Mipmaps on", mipmapped, sample.background, width, height, column_width)
+				draw_image_gallery_column("Mipmaps off", single_level, sample.background, width, height, column_width)
+				if !live {
+					reference := single_level
+					if gallery_image_scale > 0 {
+						reference = sati.load_image(sample.references[gallery_image_scale - 1], mipmaps = false)
+					}
+					draw_image_gallery_column("Area reference", reference, sample.background, width, height, column_width)
+				}
+			}
+		}
+	}
+}
+
+draw_image_gallery_column :: proc(title: string, image: sati.Image_Handle, background: sati.RGBA,
+	width, height, column_width: f32,
+) {
+	theme := sati.theme_get()
+	status := sati.image_status(image)
+	sati.box({width = column_width, layout_direction = .TopToBottom, child_gap = 4})
+	sati.label(title, {font = sati.widgets_get().button_font, font_size = 12})
+	{
+		sati.box({width = width, height = height, color = background, image = status == .Ready ? image : sati.INVALID_IMAGE_HANDLE})
+	}
+	switch status {
+	case .Ready:
+	case .Loading: sati.label("Loading...", {font_size = 11, color = theme.color_text_muted})
+	case .Failed, .Invalid: sati.label("Image unavailable", {font_size = 11, color = theme.color_danger})
 	}
 }
