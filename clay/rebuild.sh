@@ -18,6 +18,7 @@ cp "$1" "$tmp/clay.h"
 patch -s "$tmp/clay.h" "$here/text-measurement.patch"
 patch -s "$tmp/clay.h" "$here/floating-clips.patch"
 patch -s "$tmp/clay.h" "$here/capacity.patch"
+patch -s "$tmp/clay.h" "$here/root-sort.patch"
 
 compile() {
 	clang --target="$1" -x c -std=c99 -ffreestanding -DCLAY_IMPLEMENTATION -O2 -c "$tmp/clay.h" -o "$tmp/$2"
