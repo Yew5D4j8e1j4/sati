@@ -3,6 +3,8 @@ package sati
 
 import "core:fmt"
 import "core:mem"
+import "core:os"
+import "core:strings"
 import SDL "vendor:sdl3"
 import "core:math"
 
@@ -35,6 +37,7 @@ GPU_Renderer :: struct {
 // Only renderer-owned storage is reachable by backend functions.
 Renderer :: struct {
 	allocator: mem.Allocator,
+	vulkan_environment: [2]Maybe(string),
 	gpu: GPU_Renderer,
 	atlas: Glyph_Atlas,
 	image_pool: []GPU_Image,
@@ -51,6 +54,35 @@ Render_Warning :: enum { Device_Lost, Frame_Skipped }
 
 GPU_RECOVERY_RETRY_MS :: 1000
 GPU_STORAGE_BUFFER_BYTES_MAX :: 128 * 1024 * 1024
+
+gpu_create_selected_device :: proc(renderer: ^Renderer, properties: SDL.PropertiesID) -> ^SDL.GPUDevice {
+	names := [2]cstring{"VK_DRIVER_FILES", "VK_LOADER_DRIVERS_SELECT"}
+	previous: [2]Maybe(string)
+	modified: [2]bool
+	defer for name, index in names {
+		if value, existed := previous[index].?; existed {
+			if modified[index] && os.set_env(string(name), value) != nil {
+				log_error("Sati: could not restore Vulkan environment", string(name), "")
+			}
+			delete(value, renderer.allocator)
+		} else if modified[index] && !os.unset_env(string(name)) {
+			log_error("Sati: could not restore Vulkan environment", string(name), "")
+		}
+	}
+	for requested, index in renderer.vulkan_environment {
+		value, set := requested.?
+		if !set {continue}
+		name := names[index]
+		if value_before := SDL.getenv_unsafe(name); value_before != nil {
+			saved, err := strings.clone(string(value_before), renderer.allocator)
+			if err != nil {return nil}
+			previous[index] = saved
+		}
+		if os.set_env(string(name), value) != nil {return nil}
+		modified[index] = true
+	}
+	return SDL.CreateGPUDeviceWithProperties(properties)
+}
 
 gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 	device_properties := SDL.CreateProperties()
@@ -69,7 +101,7 @@ gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 		log_error("SDL_GPU: failed to set device properties", sdl_error(), "")
 		return false
 	}
-	renderer.gpu.device = SDL.CreateGPUDeviceWithProperties(device_properties)
+	renderer.gpu.device = gpu_create_selected_device(renderer, device_properties)
 	if renderer.gpu.device == nil {
 		log_error(
 			"SDL_GPU: failed to create the GPU device",
@@ -222,6 +254,10 @@ gpu_release_device :: proc(renderer: ^Renderer, wait_for_idle: bool) {
 
 gpu_shutdown :: proc(renderer: ^Renderer) {
 	gpu_release_device(renderer, true)
+	for &value in renderer.vulkan_environment {
+		if owned, ok := value.?; ok {delete(owned, renderer.allocator)}
+		value = nil
+	}
 	for page in renderer.atlas.pages {
 		delete(page.pixels, renderer.allocator)
 	}

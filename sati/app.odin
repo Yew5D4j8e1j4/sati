@@ -6,7 +6,7 @@ import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:mem"
-import "core:os"
+import "core:strings"
 import SDL "vendor:sdl3"
 
 @(private)
@@ -116,6 +116,8 @@ State :: struct {
 	in_frame:            bool,
 	headless:            bool,
 	platform_window:     ^SDL.Window,
+	window_id:           SDL.WindowID,
+	close_requested:     bool,
 	gamepad:             ^SDL.Gamepad,
 	gamepad_navigation:  bool,
 	gamepad_acquired:    bool,
@@ -143,9 +145,6 @@ State :: struct {
 
 @(private)
 default_ui: Context
-
-@(private)
-sdl_context_count: u32
 
 // Which physical GPU Sati should use when a system has more than one.
 GPU_Preference :: enum {
@@ -279,12 +278,6 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	defer if !succeeded {
 		deinit(target)
 	}
-	filter: cstring
-	filter_is_explicit: bool
-	if !options.headless {
-		filter, filter_is_explicit = effective_vulkan_filter(options)
-		apply_vulkan_driver(options.vulkan_driver, filter)
-	}
 	if error := init_platform(state, options); error != .None {
 		return error
 	}
@@ -305,46 +298,28 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 		return error
 	}
 	if !options.headless {
+		filter := options.vulkan_driver_filter
+		if filter == nil && options.vulkan_driver == nil {filter = gpu_preference_filter(options.gpu)}
+		requested := [2]cstring{options.vulkan_driver, filter}
+		for value, index in requested {
+			if value == nil {continue}
+			owned, err := strings.clone(string(value), state.allocator)
+			if err != nil {return .Out_Of_Memory}
+			state.renderer.vulkan_environment[index] = owned
+		}
 		prefer_low_power := options.gpu != .Discrete
 		if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {
-			if options.vulkan_driver == nil && filter == nil {
-				return .Renderer_Init
+			if options.vulkan_driver == nil && filter == nil {return .Renderer_Init}
+			log_warning("Sati: GPU initialization failed with the requested Vulkan selection", "retrying with the application environment", "")
+			for &value in state.renderer.vulkan_environment {
+				if owned, ok := value.?; ok {delete(owned, state.allocator)}
+				value = nil
 			}
-			// A filter that matches no installed driver leaves the loader with
-			// nothing to use. Fall back to normal discovery instead of failing.
-			if filter_is_explicit {
-				log_warning(
-					"Sati: GPU initialization failed with the requested Vulkan driver",
-					"retrying with the loader defaults",
-					"check Options.vulkan_driver and Options.vulkan_driver_filter",
-				)
-			} else {
-				log_note(
-					"Sati: the preferred GPU's driver was not found",
-					"retrying with the loader defaults",
-				)
-			}
-			clear_vulkan_driver(options.vulkan_driver, filter)
-			if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {
-				return .Renderer_Init
-			}
+			if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {return .Renderer_Init}
 		}
 	}
 	succeeded = true
 	return .None
-}
-
-@(private)
-effective_vulkan_filter :: proc(options: Options) -> (filter: cstring, explicit: bool) {
-	if options.vulkan_driver_filter != nil {
-		return options.vulkan_driver_filter, true
-	}
-	if options.vulkan_driver != nil {
-		// VK_DRIVER_FILES already selects one manifest; a preference filter on
-		// top could exclude it.
-		return nil, true
-	}
-	return gpu_preference_filter(options.gpu), false
 }
 
 @(private)
@@ -376,37 +351,9 @@ gpu_preference_filter :: proc(preference: GPU_Preference) -> cstring {
 }
 
 @(private)
-clear_vulkan_driver :: proc(manifest, filter: cstring) {
-	if manifest != nil {_ = os.unset_env("VK_DRIVER_FILES")}
-	if filter != nil {_ = os.unset_env("VK_LOADER_DRIVERS_SELECT")}
-}
-
-@(private)
 start_hidden :: proc(options: Options, flags: SDL.WindowFlags) -> bool {
 	if .HIDDEN in flags || .MINIMIZED in flags {return false}
 	return !options.show_before_first_frame
-}
-
-@(private)
-apply_vulkan_driver :: proc(manifest, filter: cstring) {
-	if manifest != nil {
-		if error := os.set_env("VK_DRIVER_FILES", string(manifest)); error != nil {
-			log_warning(
-				"Sati: could not select the Vulkan driver",
-				"VK_DRIVER_FILES was not set",
-				"check Options.vulkan_driver and the process environment",
-			)
-		}
-	}
-	if filter != nil {
-		if error := os.set_env("VK_LOADER_DRIVERS_SELECT", string(filter)); error != nil {
-			log_warning(
-				"Sati: could not filter Vulkan drivers",
-				"VK_LOADER_DRIVERS_SELECT was not set",
-				"check Options.vulkan_driver_filter and the process environment",
-			)
-		}
-	}
 }
 
 @(private)
@@ -424,22 +371,13 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 		)
 		return .Invalid_Options
 	}
-	if sdl_context_count == max(u32) {return .SDL_Init}
-	if sdl_context_count == 0 {
-		if .VIDEO not_in SDL.WasInit({.VIDEO}) && SDL.GetHint(SDL.HINT_IME_IMPLEMENTED_UI) == nil {
-			if !SDL.SetHint(SDL.HINT_IME_IMPLEMENTED_UI, "composition") {log_warning("SDL: could not request inline composition", sdl_error(), "")}
-		}
-		if !SDL.Init({.VIDEO}) {
-			log_error(
-				"SDL: failed to initialize video",
-				sdl_error(),
-				"check the display server and SDL video driver",
-			)
-			SDL.Quit()
-			return .SDL_Init
-		}
+	if .VIDEO not_in SDL.WasInit({.VIDEO}) && SDL.GetHint(SDL.HINT_IME_IMPLEMENTED_UI) == nil {
+		if !SDL.SetHint(SDL.HINT_IME_IMPLEMENTED_UI, "composition") {log_warning("SDL: could not request inline composition", sdl_error(), "")}
 	}
-	sdl_context_count += 1
+	if !SDL.InitSubSystem({.VIDEO}) {
+		log_error("SDL: failed to initialize video", sdl_error(), "check the display server and SDL video driver")
+		return .SDL_Init
+	}
 	state.sdl_acquired = true
 	if options.gamepad_navigation {
 		if !SDL.InitSubSystem({.GAMEPAD}) {
@@ -469,6 +407,9 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 		)
 		return .Window_Create
 	}
+	state.window_id = SDL.GetWindowID(state.platform_window)
+	if state.window_id == 0 {return .Window_Create}
+	state.interaction.input.gamepad_focused = SDL.GetKeyboardFocus() == state.platform_window
 	return .None
 }
 
@@ -486,11 +427,7 @@ deinit_platform :: proc(state: ^State) {
 	}
 	if state.sdl_acquired {
 		state.sdl_acquired = false
-		if sdl_context_count == 0 {return}
-		sdl_context_count -= 1
-		if sdl_context_count == 0 {
-			SDL.Quit()
-		}
+		SDL.QuitSubSystem({.VIDEO})
 	}
 }
 
@@ -696,6 +633,90 @@ frame_submit_state :: proc(ui: ^Context) -> ^State {
 	return state
 }
 
+@(private)
+window_state :: proc(ui: ^Context) -> ^State {
+	state := state_find(ui)
+	return state != nil && state.platform_window != nil && SDL.IsMainThread() ? state : nil
+}
+
+window_id_get :: proc(ui: ^Context = nil) -> SDL.WindowID {
+	state := window_state(ui)
+	return state != nil ? state.window_id : 0
+}
+
+window_close_requested :: proc(ui: ^Context = nil) -> bool {
+	state := state_find(ui)
+	return state != nil && state.close_requested
+}
+
+window_close_request :: proc(ui: ^Context = nil) {
+	if state := window_state(ui); state != nil {state.close_requested = true}
+}
+
+window_title_set :: proc(title: cstring, ui: ^Context = nil) -> bool {
+	state := window_state(ui)
+	return state != nil && title != nil && SDL.SetWindowTitle(state.platform_window, title)
+}
+
+window_size_get :: proc(ui: ^Context = nil) -> (size: [2]i32, ok: bool) {
+	if state := window_state(ui); state != nil {
+		ok = SDL.GetWindowSize(state.platform_window, &size.x, &size.y)
+	}
+	return
+}
+
+window_size_set :: proc(size: [2]i32, ui: ^Context = nil) -> bool {
+	state := window_state(ui)
+	return state != nil && size.x > 0 && size.y > 0 && SDL.SetWindowSize(state.platform_window, size.x, size.y)
+}
+
+window_position_get :: proc(ui: ^Context = nil) -> (position: [2]i32, ok: bool) {
+	if state := window_state(ui); state != nil && string(SDL.GetCurrentVideoDriver()) != "wayland" {
+		ok = SDL.GetWindowPosition(state.platform_window, &position.x, &position.y)
+	}
+	return
+}
+
+window_position_set :: proc(position: [2]i32, ui: ^Context = nil) -> bool {
+	state := window_state(ui)
+	return state != nil && string(SDL.GetCurrentVideoDriver()) != "wayland" &&
+		SDL.SetWindowPosition(state.platform_window, position.x, position.y)
+}
+
+window_show :: proc(ui: ^Context = nil) -> bool {
+	state := window_state(ui)
+	if state == nil || !SDL.ShowWindow(state.platform_window) {return false}
+	state.show_on_first_frame = false
+	return true
+}
+
+window_hide :: proc(ui: ^Context = nil) -> bool {
+	state := window_state(ui)
+	if state == nil || !SDL.HideWindow(state.platform_window) {return false}
+	state.show_on_first_frame = false
+	return true
+}
+
+window_raise :: proc(ui: ^Context = nil) -> bool {
+	state := window_state(ui)
+	return state != nil && SDL.RaiseWindow(state.platform_window)
+}
+
+window_maximize :: proc(ui: ^Context = nil) -> bool {
+	state := window_state(ui)
+	return state != nil && SDL.MaximizeWindow(state.platform_window)
+}
+
+window_minimize :: proc(ui: ^Context = nil) -> bool {
+	state := window_state(ui)
+	return state != nil && SDL.MinimizeWindow(state.platform_window)
+}
+
+window_restore :: proc(ui: ^Context = nil) -> bool {
+	state := window_state(ui)
+	return state != nil && SDL.RestoreWindow(state.platform_window)
+}
+
 frame_begin :: proc(ui: ^Context = nil) -> bool {
 	return frame_begin_with_clock(ui, SDL.GetTicksNS)
 }
@@ -756,7 +777,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	}
 	state.interaction.scope_current = {}
 	state.interaction.scope_active = {}
-	if state.interaction.input.quit_requested {
+	if state.close_requested || state.interaction.input.quit_requested {
 		state.interaction.input.quit_requested = false
 		input_reset_batch(&state.interaction.input)
 		input_text_session(state, false)

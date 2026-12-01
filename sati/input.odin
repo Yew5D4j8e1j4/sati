@@ -78,7 +78,7 @@ gamepad_event :: proc(state: ^State, event: ^SDL.Event) {
 	case .GAMEPAD_BUTTON_DOWN, .GAMEPAD_BUTTON_UP:
 		if !state.headless &&
 			(state.gamepad == nil || SDL.GetGamepadID(state.gamepad) != event.gbutton.which ||
-			 SDL.GetKeyboardFocus() != state.platform_window) {return}
+			 !state.interaction.input.gamepad_focused) {return}
 		key: SDL.Scancode
 		mods: SDL.Keymod
 		#partial switch SDL.GamepadButton(event.gbutton.button) {
@@ -263,6 +263,7 @@ Input :: struct {
 	text_area_last_cursor: i32,
 	text_area_known: bool,
 	window_focused: bool,
+	gamepad_focused: bool,
 	quit_requested: bool,
 	cancel_pending: bool,
 	pointer:     Pointer_State,
@@ -314,13 +315,15 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 			window_id = event.window.windowID
 		case: return
 		}
-		if window_id != SDL.GetWindowID(state.platform_window) {
+		if window_id != state.window_id {
 			return
 		}
 	}
 	#partial switch event.type {
-	case .QUIT, .WINDOW_CLOSE_REQUESTED:
+	case .QUIT:
 		state.interaction.input.quit_requested = true
+	case .WINDOW_CLOSE_REQUESTED:
+		state.close_requested = true
 
 	case .KEY_DOWN:
 		if event.key.scancode != .TAB && activation_key(event.key.scancode) == .None &&
@@ -381,6 +384,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		touch_event(state, event)
 
 	case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST:
+		state.interaction.input.gamepad_focused = event.type == .WINDOW_FOCUS_GAINED
 		if event.type == .WINDOW_FOCUS_LOST {
 			state.interaction.input.touch_active = false
 			state.interaction.input.pointer.down = false
@@ -1078,7 +1082,23 @@ Pointer_State :: struct {
 	down:     bool,
 }
 
-Cursor_Style :: enum { Default, Pointer, Resize_Horizontal, Resize_Vertical, Text }
+Cursor_Style :: enum { Default, Pointer, Resize_Horizontal, Resize_Vertical, Text, Crosshair, Move, Not_Allowed }
+
+cursor_image_set :: proc(surface: ^SDL.Surface, hotspot: [2]i32 = {}, ui: ^Context = nil) -> bool {
+	state := window_state(ui)
+	if state == nil {return false}
+	cursor: ^SDL.Cursor
+	if surface != nil {
+		if hotspot.x < 0 || hotspot.y < 0 || hotspot.x >= surface.w || hotspot.y >= surface.h {return false}
+		cursor = SDL.CreateColorCursor(surface, hotspot.x, hotspot.y)
+		if cursor == nil {return false}
+	}
+	previous := state.cursors[.Default]
+	state.cursors[.Default] = cursor
+	if previous != nil {SDL.DestroyCursor(previous)}
+	cursor_update(state)
+	return true
+}
 
 @(private)
 cursor_style_get :: proc(state: ^State) -> Cursor_Style {
@@ -1097,7 +1117,8 @@ cursor_style_get :: proc(state: ^State) -> Cursor_Style {
 cursor_update :: proc(state: ^State) {
 	if SDL.GetMouseFocus() != state.platform_window {return}
 	style := cursor_style_get(state)
-	cursor := SDL.GetDefaultCursor()
+	cursor := state.cursors[.Default]
+	if cursor == nil {cursor = SDL.GetDefaultCursor()}
 	if style != .Default {
 		slot := &state.cursors[style]
 		if slot^ == nil {
@@ -1108,6 +1129,9 @@ cursor_update :: proc(state: ^State) {
 			case .Resize_Horizontal: system = .EW_RESIZE
 			case .Resize_Vertical: system = .NS_RESIZE
 			case .Text: system = .TEXT
+			case .Crosshair: system = .CROSSHAIR
+			case .Move: system = .MOVE
+			case .Not_Allowed: system = .NOT_ALLOWED
 			}
 			slot^ = SDL.CreateSystemCursor(system)
 		}
