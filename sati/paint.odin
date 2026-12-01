@@ -39,6 +39,12 @@ Paint_Line :: struct {
     color: Paint_Color,
 }
 
+Paint_Triangles :: struct {
+    triangles: [][3][2]f32,
+    origin: [2]f32,
+    color: Paint_Color,
+}
+
 Paint_Text :: struct {
     run: Text_Run,
     color: Paint_Color,
@@ -58,6 +64,7 @@ Paint_Border :: struct {
 Paint_Data :: union {
     Paint_Rect,
     Paint_Line,
+    Paint_Triangles,
     Paint_Text,
     Paint_Image,
     Paint_Shadow,
@@ -377,6 +384,24 @@ canvas_paint :: proc(build: ^Paint_Build, drawing: ^Canvas, bounds: Bounds) -> b
     shapes: for primitive in drawing.primitives {
         rect: Draw_Rect
         switch shape in primitive {
+        case Draw_Path:
+            return false
+        case Draw_Triangles:
+            if len(shape.triangles) == 0 {continue}
+            low := [2]f32{max(f32), max(f32)}
+            high := -low
+            for triangle in shape.triangles {
+                for vertex in triangle {
+                    if !path_coordinate_valid(vertex.x) || !path_coordinate_valid(vertex.y) {continue shapes}
+                    low = {min(low.x, vertex.x), min(low.y, vertex.y)}
+                    high = {max(high.x, vertex.x), max(high.y, vertex.y)}
+                }
+            }
+            box := Bounds{origin.x + low.x, origin.y + low.y, high.x - low.x, high.y - low.y}
+            fill := paint_color(build, shape.color, box)
+            if paint_color_visible(fill) &&
+               !paint_append(build, {bounds = box, data = Paint_Triangles{shape.triangles, origin, fill}}) {return false}
+            continue
         case Draw_Rect:
             rect = shape
         case Draw_Circle:

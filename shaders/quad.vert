@@ -45,6 +45,8 @@ layout(location = 13) flat out uint out_rounded_clip;
 layout(location = 14) out vec2 out_screen_position;
 layout(location = 15) flat out uint out_overlay_index;
 
+const uint KIND_TRIANGLE = 7u;
+
 void main() {
     // A triangle strip visits the corners of the unit quad in this order:
     //
@@ -53,6 +55,10 @@ void main() {
     //   2 --- 3
     vec2 corner = vec2(float(gl_VertexIndex & 1), float(gl_VertexIndex >> 1));
     vec2 position = in_bounds.xy + corner * in_bounds.zw;
+    if (in_kind == KIND_TRIANGLE) {
+        position = gl_VertexIndex == 0 ? in_effect.xy :
+                   gl_VertexIndex == 1 ? in_effect.zw : in_radii.xy;
+    }
 
     // Viewport coordinates run from the top-left with +y down. NDC runs from
     // (-1, -1) at the lower-left to (1, 1) at the upper-right, so y is the
@@ -60,7 +66,7 @@ void main() {
     vec2 normalized = position / viewport.size;
     gl_Position = vec4(normalized.x * 2.0 - 1.0, 1.0 - normalized.y * 2.0, 0.0, 1.0);
 
-    out_position = corner * in_bounds.zw;
+    out_position = in_kind == KIND_TRIANGLE ? position - in_bounds.xy : corner * in_bounds.zw;
     out_radii = in_radii;
     out_color0 = in_color0;
     out_gradient = in_gradient;

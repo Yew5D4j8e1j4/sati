@@ -636,7 +636,7 @@ Draw_Line :: struct {
 	color: Color,
 }
 
-Draw_Primitive :: union { Draw_Rect, Draw_Circle, Draw_Line }
+Draw_Primitive :: union { Draw_Rect, Draw_Circle, Draw_Line, Draw_Path, Draw_Triangles }
 
 @(private)
 CANVAS_MAGIC :: 0x4341_4e56
@@ -652,13 +652,38 @@ canvas :: proc(primitives: []Draw_Primitive, sizing: Sizing, id: ID = {}, ui: ^C
 	if state == nil || state.layout.layout_failed {return false}
 	allocator := scratch_allocator(&state.scratch)
 	drawing := new(Canvas, allocator)
-	shapes, err := make([]Draw_Primitive, len(primitives), allocator)
-	if drawing == nil || err != nil {
+	shapes: [dynamic]Draw_Primitive
+	shapes.allocator = allocator
+	if drawing == nil || reserve(&shapes, len(primitives)) != nil {
 		layout_submit_failed(state, "could not allocate canvas geometry")
 		return false
 	}
-	copy(shapes, primitives)
-	drawing^ = {CANVAS_MAGIC, shapes}
+	for submitted in primitives {
+		primitive := submitted
+		switch shape in primitive {
+		case Draw_Path:
+			if !path_prepare(&shapes, shape, state.layout.pixel_density, allocator) {
+				layout_submit_failed(state, "could not prepare canvas path")
+				return false
+			}
+			continue
+		case Draw_Triangles:
+			triangles, err := make([][3][2]f32, len(shape.triangles), allocator)
+			if err != nil {
+				layout_submit_failed(state, "could not allocate canvas triangles")
+				return false
+			}
+			copy(triangles, shape.triangles)
+			primitive = Draw_Triangles{triangles, shape.color}
+		case Draw_Rect, Draw_Circle, Draw_Line:
+		}
+		if _, err := append(&shapes, primitive); err != nil {
+			layout_submit_failed(state, "could not store canvas primitive")
+			return false
+		}
+	}
+	drawing^ = {CANVAS_MAGIC, shapes[:]}
+
 	{box({sizing = sizing, custom = {customData = drawing}}, id, state.owner)}
 	return !state.layout.layout_failed
 }

@@ -815,6 +815,7 @@ KIND_SHADOW   :: 3
 KIND_RING     :: 4
 KIND_COLOR_GLYPH :: 5
 KIND_LINE     :: 6
+KIND_TRIANGLE :: 7
 
 SAMPLER_SLOT_CAPACITY :: 16
 
@@ -917,6 +918,24 @@ gpu_collect_primitive :: proc(
             gradient_index = data.fill.gradient,
             clip = clip, kind = KIND_RECT, overlay = command.overlay,
         }
+    case Paint_Triangles:
+        origin := data.origin * scale
+        color := color_to_fcolor(data.color.solid)
+        for triangle in data.triangles {
+            a, b, c := origin + triangle[0] * scale, origin + triangle[1] * scale, origin + triangle[2] * scale
+            left, top := min(a.x, b.x, c.x), min(a.y, b.y, c.y)
+            right, bottom := max(a.x, b.x, c.x), max(a.y, b.y, c.y)
+            if right <= clip.left || left >= clip.right || bottom <= clip.top || top >= clip.bottom {continue}
+            instance = {
+                bounds = {left, top, right - left, bottom - top},
+                effect = {a.x, a.y, b.x, b.y}, radii = {c.x, c.y, 0, 0},
+                kind = KIND_TRIANGLE, clip = clip, color0 = color, overlay = command.overlay,
+                gradient_index = data.color.gradient, rounded_clip_index = command.rounded_clip_index,
+                overlay_index = command.overlay_index,
+            }
+            if !gpu_append_instance(renderer, instance) {return false}
+        }
+        return true
     case Paint_Line:
         radius := data.width * scale * 0.5
         width := (max(data.start.x, data.end.x) - min(data.start.x, data.end.x)) * scale
