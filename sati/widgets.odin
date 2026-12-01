@@ -4367,7 +4367,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	if state == nil || state.layout.layout_failed {return {status = .Invalid_Arguments}}
 	element := explicit_element_id(id)
 	style := config
-	if search && style.multiline {return {status = .Invalid_Arguments}}
+	if search && style.multiline || style.wrap && !style.multiline {return {status = .Invalid_Arguments}}
 	if style.font_size == 0 {style.font_size = state.widgets.font_size}
 	if buffer == nil || buffer.allocator.procedure == nil || element.id == 0 ||
 	   style.max_bytes < 0 {return {status = .Invalid_Arguments}}

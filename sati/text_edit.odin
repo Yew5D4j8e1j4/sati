@@ -143,9 +143,9 @@ text_document_reflow :: proc(state: ^State, field: ^Text_Field, doc: ^Text_Docum
 			return false
 		}
 		doc.line_height = max(metrics.height, 1)
-		doc.widest = 0
 		doc.row_hint = nil
 	}
+	doc.widest = 0
 	doc.dirty = false
 	doc.generation += 1
 	doc.width, doc.density, doc.font_revision = wrap_width, density, state.fonts.revision
@@ -326,7 +326,7 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 		}
 		width = max(width, cached.run.width)
 	}
-	doc.widest = width
+	if !composing {doc.widest = width}
 	if style.wrap {field.scroll_x = 0}
 	if reveal && !style.wrap && caret_row >= first && caret_row < last {
 		run := doc.visible[caret_row % visible_count].run
