@@ -812,6 +812,8 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	clear(&state.overlay_paints)
 	state.layout.layout_failed = false
 	anim_begin_frame(&state.anims, elapsed_ms / 1000)
+	state.fonts.frame += 1
+	font_instances_prune(&state.fonts)
 	widget_models_prune(state)
 	text_fields_prune(state)
 	state.in_frame = true

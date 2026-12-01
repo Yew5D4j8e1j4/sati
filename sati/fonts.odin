@@ -30,11 +30,19 @@ Font_Entry :: struct {
 
 	stream: ^SDL.IOStream,
 
-	pixel_size: u16,
+	instances: [dynamic]Font_Instance,
 	fallbacks: [dynamic]Font,
 }
 
+@(private)
+Font_Instance :: struct {
+	font: ^SDL_TTF.Font,
+	pixel_size: u16,
+	last_frame: u64,
+}
+
 Fonts :: struct {
+	frame: u64,
 	fonts: [dynamic]Font_Entry,
 	font_default: Font,
 	ttf_initialized: bool,
@@ -136,14 +144,15 @@ Text_Cluster_Fallback :: struct {
 
 @(private)
 font_grapheme_shape :: proc(fonts: ^Fonts, entry: ^Font_Entry, value: string, rtl: bool,
-	presentation: Text_Presentation, density: f32,
+	presentation: Text_Presentation, pixel_size: u16, density: f32,
 ) -> (^SDL_TTF.Text, Font, f32) {
 	first, _ := utf8.decode_rune(value)
 	for index in -1 ..< len(entry.fallbacks) {
 		if index < 0 && presentation == .Default {continue}
 		face := index < 0 ? entry : font_entry(fonts, entry.fallbacks[index])
-		if !SDL_TTF.FontHasGlyph(face.font, u32(first)) {continue}
-		shaped := SDL_TTF.CreateText(&fonts.engine, face.font, raw_data(value), c.size_t(len(value)))
+		instance := font_instance_find(face, pixel_size)
+		if !SDL_TTF.FontHasGlyph(instance, u32(first)) {continue}
+		shaped := SDL_TTF.CreateText(&fonts.engine, instance, raw_data(value), c.size_t(len(value)))
 		if shaped == nil {continue}
 		keep := false
 		defer if !keep {SDL_TTF.DestroyText(shaped)}
@@ -154,14 +163,14 @@ font_grapheme_shape :: proc(fonts: ^Fonts, entry: ^Font_Entry, value: string, rt
 		for operation in shaped.internal.ops[:int(shaped.internal.num_ops)] {
 			if operation.cmd != .COPY {continue}
 			copy := operation.copy
-			if copy.glyph_font != face.font || copy.glyph_index == 0 {
+			if copy.glyph_font != instance || copy.glyph_index == 0 {
 				valid = false
 				break
 			}
 			visible = true
 			if presentation != .Default {
 				image_type: SDL_TTF.ImageType
-				image := SDL_TTF.GetGlyphImageForIndex(face.font, copy.glyph_index, &image_type)
+				image := SDL_TTF.GetGlyphImageForIndex(instance, copy.glyph_index, &image_type)
 				if image == nil {valid = false; break}
 				SDL.DestroySurface(image)
 				color = color || image_type == .COLOR
@@ -177,7 +186,7 @@ font_grapheme_shape :: proc(fonts: ^Fonts, entry: ^Font_Entry, value: string, rt
 
 @(private)
 font_graphemes_resolve :: proc(fonts: ^Fonts, entry: ^Font_Entry, line: string,
-	source: []SDL_TTF.SubString, run: ^Text_Run, replacements: []Text_Cluster_Fallback, density: f32,
+	source: []SDL_TTF.SubString, run: ^Text_Run, replacements: []Text_Cluster_Fallback, pixel_size: u16, density: f32,
 ) -> (merged, added_ops: int, ok: bool) {
 	iterator := utf8.decode_grapheme_iterator_make(line)
 	for value, grapheme in utf8.decode_grapheme_iterate(&iterator) {
@@ -211,10 +220,10 @@ font_graphemes_resolve :: proc(fonts: ^Fonts, entry: ^Font_Entry, line: string,
 		if end == index || run.clusters[end - 1].last != last ||
 		   max_visual - min_visual + 1 != end - index {continue}
 		if presentation == .Default && !incomplete {
-			if source_font == nil || source_font == entry.font ||
+			if source_font == nil || source_font == font_instance_find(entry, pixel_size) ||
 			   (!utf8.is_emoji_extended_pictographic(first) && !utf8.is_regional_indicator(first)) {continue}
 		}
-		shaped, handle, width := font_grapheme_shape(fonts, entry, value, run.clusters[index].rtl, presentation, density)
+		shaped, handle, width := font_grapheme_shape(fonts, entry, value, run.clusters[index].rtl, presentation, pixel_size, density)
 		if shaped == nil {continue}
 		ops := int(shaped.internal.num_ops)
 		original := &replacements[index]
@@ -300,10 +309,8 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	requested_size := math.round(f32(size) * density)
 	if entry == nil || size == 0 || !(density > 0 && requested_size <= f32(max(u16))) {return {}, false}
 	pixel_size := u16(max(requested_size, 1))
-	if !font_ensure_pixel_size(entry, pixel_size) { return {}, false }
-	for fallback in entry.fallbacks {
-		if !font_ensure_pixel_size(font_entry(fonts, fallback), pixel_size) {return {}, false}
-	}
+	instance := font_instance_get(fonts, entry, pixel_size)
+	if instance == nil {return {}, false}
 	if fonts.engine.version == 0 {
 		fonts.engine = {
 			version = u32(size_of(SDL_TTF.TextEngine)), userdata = fonts,
@@ -311,7 +318,7 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		}
 	}
 	geometry := editable != nil
-	if geometry && len(value) == 0 {return {height = f32(SDL_TTF.GetFontHeight(entry.font)) / density}, true}
+	if geometry && len(value) == 0 {return {height = f32(SDL_TTF.GetFontHeight(instance)) / density}, true}
 	if geometry && len(value) > int(max(i32)) {return {}, false}
 	line := value
 	flattened: []u8
@@ -339,7 +346,7 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		line = string(flattened[:at])
 		break
 	}
-	text := SDL_TTF.CreateText(&fonts.engine, entry.font, raw_data(line), c.size_t(len(line)))
+	text := SDL_TTF.CreateText(&fonts.engine, instance, raw_data(line), c.size_t(len(line)))
 	if text == nil { return {}, false }
 	defer SDL_TTF.DestroyText(text)
 	if right_to_left && !SDL_TTF.SetTextDirection(text, .RTL) {return {}, false}
@@ -378,7 +385,7 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	inspect_graphemes := requests_presentation
 	if !inspect_graphemes && len(entry.fallbacks) != 0 {
 		for operation in data.ops[:int(data.num_ops)] {
-			if operation.cmd == .COPY && (operation.copy.glyph_font != entry.font || operation.copy.glyph_index == 0) {
+			if operation.cmd == .COPY && (operation.copy.glyph_font != instance || operation.copy.glyph_index == 0) {
 				inspect_graphemes = true
 				break
 			}
@@ -415,7 +422,7 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	added_ops := 0
 	if replacements != nil {
 		if !font_cluster_advances(&run, buffer, clusters, len(line), density, 0) {return {}, false}
-		merged, extra, ok := font_graphemes_resolve(fonts, entry, line, clusters, &run, replacements, density)
+		merged, extra, ok := font_graphemes_resolve(fonts, entry, line, clusters, &run, replacements, pixel_size, density)
 		if !ok {return {}, false}
 		added_ops = extra
 		if added_ops != 0 {font_graphemes_place(&run, replacements, len(run.visual_order) - merged, spacing)}
@@ -478,10 +485,10 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		}
 		// All fonts available through Sati are registered here; no backend font pointers escape.
 		glyph_handle := handle
-		if copy.glyph_font != entry.font {
+		if copy.glyph_font != instance {
 			found := false
-			for candidate in fonts.fonts {
-				if candidate.font == copy.glyph_font {
+			for &candidate in fonts.fonts {
+				if font_instance_find(&candidate, pixel_size) == copy.glyph_font {
 					glyph_handle = candidate.handle
 					found = true
 					break
@@ -561,9 +568,11 @@ font_cluster_advances :: proc(run: ^Text_Run, editable: ^Text_Run_Buffer, cluste
 
 font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key, pixels: ^[dynamic]u8) -> (Glyph_Bitmap, bool) {
 	entry := font_entry(fonts, key.font)
-	if entry == nil || !font_ensure_pixel_size(entry, key.pixel_size) {return {}, false}
+	if entry == nil {return {}, false}
+	instance := font_instance_get(fonts, entry, key.pixel_size)
+	if instance == nil {return {}, false}
 	image_type: SDL_TTF.ImageType
-	image := SDL_TTF.GetGlyphImageForIndex(entry.font, key.index, &image_type)
+	image := SDL_TTF.GetGlyphImageForIndex(instance, key.index, &image_type)
 	if image == nil {return {}, false}
 	defer SDL.DestroySurface(image)
 	surface := image
@@ -711,21 +720,21 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 		)
 		return .Font_Not_Loaded
 	}
+	font_instances_prune(state, release_all = true)
 	for &primary in state.fonts {
 		for fallback, index in primary.fallbacks {
 			if fallback == font {
-				SDL_TTF.RemoveFallbackFont(primary.font, entry.font)
 				ordered_remove(&primary.fallbacks, index)
 				break
 			}
 		}
 	}
-	SDL_TTF.ClearFallbackFonts(entry.font)
 	SDL_TTF.CloseFont(entry.font)
 	if entry.stream != nil {
 		SDL.CloseIO(entry.stream)
 	}
 	delete(entry.fallbacks)
+	delete(entry.instances)
 	entry^ = {}
 	if state.font_default == font {
 		state.font_default = FONT_DEFAULT
@@ -744,15 +753,12 @@ font_fallback_add :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
 	other := font_entry(&owner.fonts, fallback)
 	if entry == nil || other == nil || entry == other {return false}
 	for current in entry.fallbacks {if current == fallback {return true}}
+	if font_fallback_reaches(&owner.fonts, fallback, entry.handle) {return false}
 	if _, error := append(&entry.fallbacks, fallback); error != nil {
 		log_error("Sati: could not register a fallback font", "allocation failed", "")
 		return false
 	}
-	if !SDL_TTF.AddFallbackFont(entry.font, other.font) {
-		pop(&entry.fallbacks)
-		log_error("SDL_ttf: could not add a fallback font", sdl_error(), "")
-		return false
-	}
+	font_instances_prune(&owner.fonts, release_all = true)
 	owner.fonts.measure_cache_dirty = true
 	owner.fonts.revision += 1
 	return true
@@ -792,6 +798,7 @@ font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
 	handle := Font(len(state.fonts) + 1)
 	entry := Font_Entry{handle = handle, font = font, stream = stream}
 	entry.fallbacks.allocator = state.fonts.allocator
+	entry.instances.allocator = state.fonts.allocator
 	if _, error := append(&state.fonts, entry); error != nil {return FONT_DEFAULT, .Out_Of_Memory}
 	return handle, .None
 }
@@ -816,26 +823,83 @@ font_resolve :: proc(state: ^Fonts, id: u16) -> (^Font_Entry, Font) {
 }
 
 @(private)
-font_ensure_pixel_size :: proc(entry: ^Font_Entry, pixel_size: u16) -> bool {
-	if entry == nil || pixel_size == 0 {return false}
-	if entry.pixel_size == pixel_size {
-		return true
+font_fallback_reaches :: proc(fonts: ^Fonts, start, target: Font) -> bool {
+	allocator := fonts.fonts.allocator
+	visited, error := make([]bool, len(fonts.fonts) + 1, allocator)
+	if error != nil {return true}
+	defer delete(visited, allocator)
+	pending: [dynamic]Font
+	pending.allocator = allocator
+	defer delete(pending)
+	if _, err := append(&pending, start); err != nil {return true}
+	visited[start] = true
+	for len(pending) > 0 {
+		handle := pop(&pending)
+		if handle == target {return true}
+		for fallback in font_entry(fonts, handle).fallbacks {
+			if visited[fallback] {continue}
+			visited[fallback] = true
+			if _, err := append(&pending, fallback); err != nil {return true}
+		}
 	}
-	if !SDL_TTF.SetFontSize(entry.font, f32(pixel_size)) {
+	return false
+}
 
-		entry.pixel_size = 0
-		return false
+@(private)
+font_instance_find :: proc(entry: ^Font_Entry, pixel_size: u16) -> ^SDL_TTF.Font {
+	for instance in entry.instances {
+		if instance.pixel_size == pixel_size {return instance.font}
 	}
-	entry.pixel_size = pixel_size
-	return true
+	return nil
+}
+
+@(private)
+font_instance_get :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16) -> ^SDL_TTF.Font {
+	for &instance in entry.instances {
+		if instance.pixel_size != pixel_size {continue}
+		if instance.last_frame != fonts.frame {
+			for fallback in entry.fallbacks {
+				if font_instance_get(fonts, font_entry(fonts, fallback), pixel_size) == nil {return nil}
+			}
+			instance.last_frame = fonts.frame
+		}
+		return instance.font
+	}
+	font := SDL_TTF.CopyFont(entry.font)
+	if font == nil {return nil}
+	keep := false
+	defer if !keep {SDL_TTF.CloseFont(font)}
+	if !SDL_TTF.SetFontSize(font, f32(pixel_size)) {return nil}
+	for fallback in entry.fallbacks {
+		other := font_instance_get(fonts, font_entry(fonts, fallback), pixel_size)
+		if other == nil || !SDL_TTF.AddFallbackFont(font, other) {return nil}
+	}
+	if _, error := append(&entry.instances, Font_Instance{
+		font = font, pixel_size = pixel_size, last_frame = fonts.frame,
+	}); error != nil {return nil}
+	keep = true
+	return font
+}
+
+@(private)
+FONT_INSTANCE_IDLE_FRAMES :: 120
+
+@(private)
+font_instances_prune :: proc(fonts: ^Fonts, release_all := false) {
+	for &entry in fonts.fonts {
+		for i := len(entry.instances) - 1; i >= 0; i -= 1 {
+			instance := entry.instances[i]
+			if !release_all && fonts.frame - instance.last_frame <= FONT_INSTANCE_IDLE_FRAMES {continue}
+			SDL_TTF.CloseFont(instance.font)
+			unordered_remove(&entry.instances, i)
+		}
+	}
 }
 
 @(private)
 font_shutdown :: proc(state: ^Fonts) {
 	if state == nil {return}
-	for entry in state.fonts {
-		if entry.font != nil {SDL_TTF.ClearFallbackFonts(entry.font)}
-	}
+	font_instances_prune(state, release_all = true)
 	for &entry in state.fonts {
 		if entry.handle == FONT_DEFAULT {
 			continue
@@ -845,6 +909,7 @@ font_shutdown :: proc(state: ^Fonts) {
 			SDL.CloseIO(entry.stream)
 		}
 		delete(entry.fallbacks)
+		delete(entry.instances)
 	}
 	delete(state.fonts)
 	state.fonts = {}
