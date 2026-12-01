@@ -5,6 +5,7 @@ import "core:mem"
 import "core:slice"
 import "base:runtime"
 import "core:math"
+import "core:unicode/utf8"
 
 RGBA :: CLAY.Color
 Color :: union {RGBA, Gradient}
@@ -757,4 +758,214 @@ clay_paint_marker_index :: proc(color: RGBA, count: int) -> int {
 	index := low | (high << 16)
 	if color.r != f32(low) || color.g != f32(high) || index == 0 || u64(index) > u64(count) {return -1}
 	return int(index) - 1
+}
+
+Text_Span :: struct {
+	first, last: int,
+	font: Maybe(Font),
+	font_size: u16,
+	letter_spacing: Maybe(u16),
+	color: Color,
+}
+
+Rich_Text_Config :: struct {
+	font: Font,
+	font_size, letter_spacing: u16,
+	color: Color,
+	wrap_width, line_height: f32,
+	alignment: Text_Alignment,
+}
+
+@(private)
+Rich_Text_Style :: struct {
+	font: Font,
+	font_size, letter_spacing: u16,
+}
+
+@(private)
+Rich_Text_Range :: struct {
+	first, last: int,
+	style: Rich_Text_Style,
+	color: Color,
+}
+
+@(private)
+Rich_Text_Run :: struct {
+	run: Text_Run,
+	first: int,
+	x, y: f32,
+}
+
+@(private)
+RICH_TEXT_MAGIC :: 0x5249_4348
+
+@(private)
+Rich_Text :: struct {
+	magic: u32,
+	ranges: []Rich_Text_Range,
+	runs: []Rich_Text_Run,
+}
+
+@(private)
+rich_text_range :: proc(ranges: []Rich_Text_Range, offset: int) -> int {
+	lo, hi := 0, len(ranges)
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		if ranges[mid].last <= offset {lo = mid + 1} else {hi = mid}
+	}
+	return min(lo, len(ranges) - 1)
+}
+
+@(private)
+rich_text_shape :: proc(state: ^State, value: string, ranges: []Rich_Text_Range, first, last: int,
+	runs: ^[dynamic]Rich_Text_Run = nil) -> (width, ascent, descent: f32, ok: bool) {
+	allocator := scratch_allocator(&state.scratch)
+	density := state.layout.pixel_density
+	if first == last {
+		style := ranges[rich_text_range(ranges, first)].style
+		if state.headless && style.font == FONT_DEFAULT && state.fonts.font_default == FONT_DEFAULT {
+			return 0, f32(style.font_size), 0, true
+		}
+		run, shaped := font_shape(&state.fonts, u16(style.font), style.font_size, density,
+			f32(style.letter_spacing), "", allocator)
+		return 0, run.ascent, max(run.height - run.ascent, 0), shaped
+	}
+	at := first
+	index := rich_text_range(ranges, first)
+	for at < last {
+		style := ranges[index].style
+		end := min(ranges[index].last, last)
+		for end < last && ranges[index + 1].style == style {
+			index += 1
+			end = min(ranges[index].last, last)
+		}
+		if state.headless && style.font == FONT_DEFAULT && state.fonts.font_default == FONT_DEFAULT {
+			ascent = max(ascent, f32(style.font_size))
+		} else {
+			run, shaped := font_shape(&state.fonts, u16(style.font), style.font_size, density,
+				f32(style.letter_spacing), value[at:end], allocator)
+			if !shaped {return width, ascent, descent, false}
+			if runs != nil {
+				if _, err := append(runs, Rich_Text_Run{run = run, first = at, x = width}); err != nil {
+					return width, ascent, descent, false
+				}
+			}
+			width += run.width
+			ascent = max(ascent, run.ascent)
+			descent = max(descent, run.height - run.ascent)
+		}
+		if end < last {width += f32(style.letter_spacing)}
+		at = end
+		index += 1
+	}
+	return width, ascent, descent, true
+}
+
+rich_text :: proc(value: string, spans: []Text_Span, config: Rich_Text_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed || len(value) > int(max(i32)) || !utf8.valid_string(value) ||
+	   math.is_nan(config.wrap_width) || math.is_inf(config.wrap_width) || config.wrap_width < 0 ||
+	   math.is_nan(config.line_height) || math.is_inf(config.line_height) || config.line_height < 0 {return false}
+	if value == "" {return len(spans) == 0}
+	base := Rich_Text_Style{config.font, config.font_size == 0 ? 18 : config.font_size, config.letter_spacing}
+	color := config.color
+	if color == nil {color = theme_get(ui).color_text}
+	allocator := scratch_allocator(&state.scratch)
+	ranges: [dynamic]Rich_Text_Range
+	ranges.allocator = allocator
+	at := 0
+	for span in spans {
+		if span.first < at || span.last <= span.first || span.last > len(value) ||
+		   (u8(value[span.first]) & 0xc0) == 0x80 ||
+		   (span.last < len(value) && (u8(value[span.last]) & 0xc0) == 0x80) {return false}
+		if at < span.first {
+			if _, err := append(&ranges, Rich_Text_Range{at, span.first, base, color}); err != nil {return false}
+		}
+		style := Rich_Text_Style{span.font.? or_else base.font,
+			span.font_size == 0 ? base.font_size : span.font_size, span.letter_spacing.? or_else base.letter_spacing}
+		fill := span.color
+		if fill == nil {fill = color}
+		if _, err := append(&ranges, Rich_Text_Range{span.first, span.last, style, fill}); err != nil {return false}
+		at = span.last
+	}
+	if at < len(value) {
+		if _, err := append(&ranges, Rich_Text_Range{at, len(value), base, color}); err != nil {return false}
+	}
+	runs: [dynamic]Rich_Text_Run
+	runs.allocator = allocator
+	width, height: f32
+	breaks: [dynamic]int
+	breaks.allocator = allocator
+	start := 0
+	for start <= len(value) {
+		end := start
+		for end < len(value) && value[end] != '\n' && value[end] != '\r' {end += 1}
+		if start == end || config.wrap_width == 0 {
+			if _, err := append(&breaks, end); err != nil {return false}
+		} else {
+			for offset in start + 1 ..< end {
+				if value[offset - 1] == ' ' && value[offset] != ' ' {
+					if _, err := append(&breaks, offset); err != nil {return false}
+				}
+			}
+			if _, err := append(&breaks, end); err != nil {return false}
+		}
+		next := 0
+		for next < len(breaks) {
+			chosen := next
+			if config.wrap_width > 0 {
+				remaining := len(breaks) - next - 1
+				for stride := min(1, remaining); stride > 0; stride = min(stride * 2, remaining) {
+					index := next + stride
+					w, _, _, ok := rich_text_shape(state, value, ranges[:], start, breaks[index])
+					if !ok {return false}
+					if w <= config.wrap_width {
+						chosen = index
+						if stride == remaining {break}
+						continue
+					}
+					lo, hi := chosen, index
+					for hi - lo > 1 {
+						mid := lo + (hi - lo) / 2
+						w, _, _, ok = rich_text_shape(state, value, ranges[:], start, breaks[mid])
+						if !ok {return false}
+						if w <= config.wrap_width {lo = mid} else {hi = mid}
+					}
+					chosen = lo
+					break
+				}
+			}
+			end_line := breaks[chosen]
+			if chosen + 1 < len(breaks) {
+				for end_line > start && value[end_line - 1] == ' ' {end_line -= 1}
+			}
+			first_run := len(runs)
+			line_width, ascent, descent, ok := rich_text_shape(state, value, ranges[:], start, end_line, &runs)
+			if !ok {return false}
+			line_height := max(ascent + descent, config.line_height)
+			left: f32
+			if config.wrap_width > line_width {
+				switch config.alignment {
+				case .Left:
+				case .Center: left = (config.wrap_width - line_width) * 0.5
+				case .Right: left = config.wrap_width - line_width
+				}
+			}
+			baseline := height + ascent + (line_height - ascent - descent) * 0.5
+			for &placed in runs[first_run:] {placed.x += left; placed.y = baseline - placed.run.ascent}
+			width = max(width, line_width)
+			height += line_height
+			next = chosen + 1
+			start = breaks[chosen]
+		}
+		clear(&breaks)
+		if end == len(value) {break}
+		start = end + 1
+		if value[end] == '\r' && start < len(value) && value[start] == '\n' {start += 1}
+	}
+	placed := new(Rich_Text, allocator)
+	if placed == nil {return false}
+	placed^ = {RICH_TEXT_MAGIC, ranges[:], runs[:]}
+	{box({width = max(width, config.wrap_width), height = height, custom = {customData = placed}}, id, ui)}
+	return !state.layout.layout_failed
 }

@@ -76,6 +76,7 @@ Glyph_Key :: struct {
 
 Text_Glyph :: struct {
 	key: Glyph_Key,
+	text_offset: i32,
 	source: Bounds,
 	bounds: Bounds,
 }
@@ -99,7 +100,7 @@ Text_Run :: struct {
 	clusters: []Text_Cluster,
 	visual_order: []int,
 	glyphs: []Text_Glyph,
-	width, height: f32,
+	width, height, ascent: f32,
 }
 
 Glyph_Bitmap :: struct {
@@ -153,6 +154,7 @@ Text_Cluster_Fallback :: struct {
 	source_font: ^SDL_TTF.Font,
 	font: Font,
 	owner, count: int,
+	text_offset: i32,
 	source_index: u32,
 	source_count: int,
 	width, shift: f32,
@@ -265,7 +267,7 @@ font_graphemes_resolve :: proc(fonts: ^Fonts, entry: ^Font_Entry, line: string,
 			SDL_TTF.DestroyText(shaped)
 			return merged, added_ops, false
 		}
-		replacements[index] = {text = shaped, font = handle, count = end - index, width = width}
+		replacements[index] = {text = shaped, font = handle, count = end - index, width = width, text_offset = i32(grapheme.byte_index)}
 		for &replacement in replacements[index:end] {replacement.owner = index + 1}
 		merged += end - index - 1
 		added_ops += ops
@@ -310,6 +312,7 @@ font_graphemes_place :: proc(run: ^Text_Run, replacements: []Text_Cluster_Fallba
 font_copy_glyph :: proc(copy: SDL_TTF.CopyOperation, handle: Font, pixel_size: u16, density, shift: f32) -> Text_Glyph {
 	return {
 		key = {handle, copy.glyph_index, pixel_size},
+		text_offset = i32(copy.text_offset),
 		source = {f32(copy.src.x), f32(copy.src.y), f32(copy.src.w), f32(copy.src.h)},
 		bounds = {f32(copy.dst.x) / density + shift, f32(copy.dst.y) / density,
 			f32(copy.dst.w) / density, f32(copy.dst.h) / density},
@@ -324,6 +327,7 @@ font_grapheme_glyphs :: proc(replacement: ^Text_Cluster_Fallback, glyphs: []Text
 	for operation in replacement.text.internal.ops[:int(replacement.text.internal.num_ops)] {
 		if operation.cmd != .COPY {continue}
 		glyphs[count] = font_copy_glyph(operation.copy, replacement.font, pixel_size, density, replacement.shift)
+		glyphs[count].text_offset = replacement.text_offset
 		count += 1
 	}
 	return count
@@ -406,7 +410,8 @@ font_shape_uncached :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16, 
 		}
 	}
 	geometry := editable != nil
-	if geometry && len(value) == 0 {return {height = f32(SDL_TTF.GetFontHeight(instance)) / density}, true}
+	ascent := f32(SDL_TTF.GetFontAscent(instance)) / density
+	if len(value) == 0 {return {height = f32(SDL_TTF.GetFontHeight(instance)) / density, ascent = ascent}, true}
 	if geometry && len(value) > int(max(i32)) {return {}, false}
 	line := value
 	flattened: []u8
@@ -449,7 +454,7 @@ font_shape_uncached :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16, 
 	if !SDL_TTF.UpdateText(text) { return {}, false }
 	width, height: c.int
 	if !SDL_TTF.GetTextSize(text, &width, &height) { return {}, false }
-	run := Text_Run{width = f32(width) / density, height = f32(height) / density}
+	run := Text_Run{width = f32(width) / density, height = f32(height) / density, ascent = ascent}
 	data := text.internal
 	clusters: []SDL_TTF.SubString
 	replacements: []Text_Cluster_Fallback

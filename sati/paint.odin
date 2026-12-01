@@ -439,6 +439,30 @@ canvas_paint :: proc(build: ^Paint_Build, drawing: ^Canvas, bounds: Bounds) -> b
     return !build.failed
 }
 
+@(private)
+rich_text_paint :: proc(build: ^Paint_Build, rich: ^Rich_Text, bounds: Bounds, ui: ^State) -> bool {
+    colors, err := make([]Paint_Color, len(rich.ranges), scratch_allocator(&ui.scratch))
+    if err != nil {return false}
+    for range, index in rich.ranges {colors[index] = paint_color(build, range.color, bounds)}
+    if build.failed {return false}
+    for placed in rich.runs {
+        glyphs := placed.run.glyphs
+        start := 0
+        box := Bounds{bounds.x + placed.x, bounds.y + placed.y, placed.run.width, placed.run.height}
+        for start < len(glyphs) {
+            color := colors[rich_text_range(rich.ranges, placed.first + int(glyphs[start].text_offset))]
+            end := start + 1
+            for end < len(glyphs) &&
+                colors[rich_text_range(rich.ranges, placed.first + int(glyphs[end].text_offset))] == color {end += 1}
+            if paint_color_visible(color) &&
+               !paint_append(build, ui_paint_command(box, {},
+                    Paint_Text{run = {glyphs = glyphs[start:end]}, color = color})) {return false}
+            start = end
+        }
+    }
+    return true
+}
+
 ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
 	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> (built: bool) {
 	clear(&frame.commands)
@@ -504,6 +528,8 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 				bounds := command.boundingBox
 				ok = paint_append(&build, ui_paint_command(bounds, {},
 					Paint_Text{run = prepared.run, color = paint_color(&build, prepared.color, bounds)}))
+			} else if custom != nil && (cast(^u32)custom)^ == RICH_TEXT_MAGIC {
+				ok = rich_text_paint(&build, cast(^Rich_Text)custom, command.boundingBox, ui)
 			} else if custom != nil && (cast(^u32)custom)^ == CANVAS_MAGIC {
 				ok = canvas_paint(&build, cast(^Canvas)custom, command.boundingBox)
 			} else {
