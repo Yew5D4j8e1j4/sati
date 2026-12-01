@@ -1,6 +1,7 @@
 package main
 
 import sati "../sati"
+import "core:os"
 
 mono_font: sati.Font
 
@@ -18,6 +19,7 @@ main :: proc() {
 		"assets/NotoSansArabic-Regular.ttf",
 		"assets/NotoSansCJKjp-Regular.otf",
 	}) {
+		if !os.is_file(string(path)) {continue}
 		fallback, font_error := sati.load_font({path = path})
 		if font_error == .None {_ = sati.font_fallback_add(primary, fallback)}
 	}
