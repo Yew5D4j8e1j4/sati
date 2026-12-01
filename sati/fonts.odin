@@ -60,7 +60,6 @@ Fonts :: struct {
 	frame: u64,
 	runs: map[Font_Run_Key]Font_Run_Entry,
 	runs_revision: u64,
-	runs_bytes: int,
 	fonts: [dynamic]Font_Entry,
 	font_default: Font,
 	ttf_initialized: bool,
@@ -348,11 +347,9 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 		cached.last_frame = fonts.frame
 		return cached.run, true
 	}
-	available := FONT_RUN_BYTES - fonts.runs_bytes - size_of(Font_Run_Key) - size_of(Font_Run_Entry)
-	retain := available >= len(value)
 	run, ok := font_shape_uncached(fonts, entry, pixel_size, density, spacing, value, allocator,
-		positions || retain, nil, right_to_left)
-	if !ok || !retain || len(run.glyphs) > (available - len(value)) / size_of(Text_Glyph) {return run, ok}
+		true, nil, right_to_left)
+	if !ok {return run, false}
 	persistent := fonts.fonts.allocator
 	text, text_error := strings.clone(value, persistent)
 	if text_error != nil {return run, true}
@@ -371,15 +368,8 @@ font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	copy(glyphs, run.glyphs)
 	run.glyphs = glyphs
 	slot^ = {run = run, last_frame = fonts.frame}
-	fonts.runs_bytes += size_of(Font_Run_Key) + size_of(Font_Run_Entry) + len(text) + len(glyphs) * size_of(Text_Glyph)
 	return run, true
 }
-
-@(private)
-FONT_RUN_BYTES :: 4 * 1024 * 1024
-
-@(private)
-FONT_RUN_IDLE_FRAMES :: 8
 
 @(private)
 font_runs_prune :: proc(fonts: ^Fonts, release_all := false) {
@@ -390,16 +380,12 @@ font_runs_prune :: proc(fonts: ^Fonts, release_all := false) {
 			delete(entry.run.glyphs, allocator)
 		}
 		clear(&fonts.runs)
-		fonts.runs_bytes = 0
 		fonts.runs_revision = fonts.revision
 		return
 	}
-	if fonts.frame % FONT_RUN_IDLE_FRAMES != 0 {return}
 	for key, entry in fonts.runs {
-		if fonts.frame - entry.last_frame <= FONT_RUN_IDLE_FRAMES {continue}
+		if fonts.frame - entry.last_frame <= 1 {continue}
 		delete_key(&fonts.runs, key)
-		fonts.runs_bytes -= size_of(Font_Run_Key) + size_of(Font_Run_Entry) + len(key.text) +
-			len(entry.run.glyphs) * size_of(Text_Glyph)
 		delete(key.text, allocator)
 		delete(entry.run.glyphs, allocator)
 	}
