@@ -361,12 +361,14 @@ scroll_offset :: proc(id: ID = {}, ui: ^Context = nil) -> CLAY.Vector2 {
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	if saved := scroll_snapshot_find(&state.layout, element.id); saved != nil {return -saved.offset}
+	if state.layout.restore_scroll {return {}}
 	return -scroll_info_read(element).offset
 }
 
 // Bounds from the last completed layout, in logical window coordinates.
 bounds_get :: proc(id: ID = {}, ui: ^Context = nil) -> (Bounds, bool) {
 	state := get_state(ui)
+	if state.layout.restore_scroll || state.layout.layout_failed {return {}, false}
 	element := resolve_element_id(state, id)
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
@@ -401,6 +403,7 @@ scroll_get :: proc(id: ID = {}, ui: ^Context = nil) -> Scroll_Info {
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	if saved := scroll_snapshot_find(&state.layout, element.id); saved != nil {return saved^}
+	if state.layout.restore_scroll || !CLAY.GetElementData(element).found {return {}}
 	return scroll_info_read(element)
 }
 
@@ -418,6 +421,7 @@ scroll_set :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
 		if data.found && data.scrollPosition != nil {data.scrollPosition^ = -saved.offset}
 		return
 	}
+	if state.layout.restore_scroll || !CLAY.GetElementData(element).found {return}
 	if !data.found || data.scrollPosition == nil {return}
 	limit := [2]f32{
 		max(data.contentDimensions.width - data.scrollContainerDimensions.width, 0),
@@ -428,10 +432,10 @@ scroll_set :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
 
 @(private)
 scroll_position_write :: proc(layout: ^Layout, element: CLAY.ElementId, offset: [2]f32) {
+	if layout.restore_scroll {return}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	if saved := scroll_snapshot_find(layout, element.id); saved != nil {saved.offset = offset}
 	data := CLAY.GetScrollContainerData(element)
 	if data.found && data.scrollPosition != nil {data.scrollPosition^ = -offset}
 }

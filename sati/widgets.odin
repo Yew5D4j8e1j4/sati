@@ -776,6 +776,9 @@ tabs_close :: proc(scope: ^Tabs_Scope) {
 	if scope == nil {return}
 	ui := scope.ui
 	if ui == nil {return}
+	defer scope^ = {}
+	state := state_find(ui)
+	if state == nil || !state.in_frame {return}
 	box_close(ui) // items
 	if scope.selected >= 0 && scope.indicator_height > 0 {
 		theme := theme_get(ui)
@@ -805,7 +808,6 @@ tabs_close :: proc(scope: ^Tabs_Scope) {
 		}
 	}
 	box_close(ui) // root
-	scope^ = {}
 }
 
 Axis :: enum { Horizontal, Vertical }
@@ -1111,8 +1113,9 @@ scrollpane_scope_end :: proc(config: Scrollpane_Config, id: ID, _: ^Context, ope
 
 @(private)
 scrollpane_end :: proc(config: Scrollpane_Config, _: ID, ui: ^Context) {
+	state := state_find(ui)
+	if state == nil || !state.in_frame {return}
 	settings := widgets_get(ui)
-	state := get_state(ui)
 	if state.layout.layout_failed {
 		for _ in 0 ..< 3 {box_close(ui)}
 		return
@@ -1170,6 +1173,7 @@ scrollpane_input :: proc(viewport: CLAY.ElementId, config: Scrollpane_Config, ui
 	info := scroll_get(viewport, ui)
 	if !info.found {return info}
 	state := get_state(ui)
+	if state.layout.restore_scroll {return info}
 	bars := config.bars.? or_else true
 	if state.widgets.scrollbar_width <= 0 {return info}
 	for axis in 0 ..< 2 {
@@ -2027,10 +2031,12 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, pre
 
 @(private)
 popup_end :: proc(popup: ^Popup_State, _: Popup_Config, ui: ^Context, built: bool) {
-	if !built {return}
+	if !built || popup == nil {return}
+	popup.built = false
+	state := state_find(ui)
+	if state == nil || !state.in_frame {return}
 	box_close(ui)
 	focus_scope_end(popup.scope, ui)
-	popup.built = false
 }
 
 @(private)
@@ -2545,12 +2551,14 @@ split_inline_end :: proc(scope: ^Split_Scope, _: ^f32, _: Split_Config, _: ID, _
 @(private)
 split_close :: proc(scope: ^Split_Scope) {
 	if scope == nil || scope.ui == nil {return}
-	if scope.next != len(scope.pane_sizes) && !get_state(scope.ui).layout.layout_failed {
-		get_state(scope.ui).layout.layout_failed = true
+	defer scope^ = {}
+	state := state_find(scope.ui)
+	if state == nil || !state.in_frame {return}
+	if scope.next != len(scope.pane_sizes) && !state.layout.layout_failed {
+		state.layout.layout_failed = true
 		log_error("Split pane: missing sections", "the split pane needs two sections", "submit both sections before closing the pane")
 	}
 	box_close(scope.ui)
-	scope^ = {}
 }
 
 
@@ -3483,10 +3491,11 @@ grid_track_offsets :: proc(offsets, tracks: []f32, gap: f32) -> bool {
 
 @(private)
 grid_end :: proc(scope: ^Grid_Scope, _: Grid_Config, _: ID, _: ^Context, opened: bool) {
-	if !opened || !widget_scope_at_depth(scope.ui, scope.depth) {return}
+	if !opened || scope == nil {return}
+	defer scope^ = {}
+	if !widget_scope_at_depth(scope.ui, scope.depth) {return}
 	box_close(scope.ui)
 	box_close(scope.ui)
-	scope^ = {}
 }
 
 Grid_Cell_Config :: struct {
@@ -3646,10 +3655,11 @@ tile_end :: proc(scope: ^Tilepane_Scope, _: Tile_Config, _: ID, opened: bool) {
 
 @(private)
 tilepane_end :: proc(scope: ^Tilepane_Scope, _: Tilepane_Config, _: ID, _: ^Context, opened: bool) {
-	if !opened || !widget_scope_at_depth(scope.ui, scope.depth + int(scope.count > 0)) {return}
+	if !opened || scope == nil {return}
+	defer scope^ = {}
+	if !widget_scope_at_depth(scope.ui, scope.depth + int(scope.count > 0)) {return}
 	if scope.count > 0 {box_close(scope.ui)}
 	box_close(scope.ui)
-	scope^ = {}
 }
 
 @(private)

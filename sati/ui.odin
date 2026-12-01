@@ -269,6 +269,11 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		return
 	}
 	element := clay_element(config)
+	if config.scrollable {
+		if saved := scroll_snapshot_find(layout, CLAY.GetOpenElementId()); saved != nil {
+			element.clip.childOffset = -saved.offset
+		}
+	}
 	if gradient, is_gradient := config.overlay_color.(Gradient); is_gradient {
 		if gradient.kind != .None {
 			// Clay only emits overlay start/end ranges for a positive alpha, so
@@ -332,12 +337,10 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 
 	_ = CLAY.ConfigureOpenElement(element)
 	if state.layout.layout_failed {return}
-	if element.clip.horizontal || element.clip.vertical {
+	if config.scrollable && layout.restore_scroll && (element.clip.horizontal || element.clip.vertical) {
 		id := CLAY.GetOpenElementId()
-		if saved := scroll_snapshot_find(&state.layout, id); config.scrollable && saved != nil {
-			data := CLAY.GetScrollContainerData({id = id})
-			if data.found && data.scrollPosition != nil {data.scrollPosition^ = -saved.offset}
-		}
+		data := CLAY.GetScrollContainerData({id = id})
+		if data.found && data.scrollPosition != nil {data.scrollPosition^ = element.clip.childOffset}
 	}
 	if element.floating.attachTo != .None {
 		// Floating roots inherit their attachment's clip (or none), not their
@@ -397,6 +400,11 @@ box_close :: proc(ui: ^Context = nil) {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
+	box_close_current(layout)
+}
+
+@(private)
+box_close_current :: proc(layout: ^Layout) {
 	layout.ui_clip_current_index = pop(&layout.ui_boxes).clip_index
 	CLAY.CloseElement()
 }

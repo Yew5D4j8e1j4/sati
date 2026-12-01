@@ -748,8 +748,10 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		}
 	}
 	state.interaction.input.window_focused = state.headless || SDL.GetKeyboardFocus() == state.platform_window
-	ui_resolve_pointer_targets(state)
-	touch_route_scroll(state)
+	if !state.layout.restore_scroll {
+		ui_resolve_pointer_targets(state)
+		touch_route_scroll(state)
+	}
 	previous_focus := state.interaction.focus.id
 	if !input_route(&state.interaction) {
 		input_text_session(state, false)
@@ -780,14 +782,13 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	}
 	state.dt_ms = f32(min(elapsed_ms, FRAME_DELTA_MAX_MS))
 	state.last_frame_ticks_ns = frame_ticks_ns
-	CLAY.SetPointerState(
-		state.interaction.input.pointer.position,
-		state.interaction.input.pointer.down,
-	)
+	if !state.layout.restore_scroll {
+		CLAY.SetPointerState(state.interaction.input.pointer.position, state.interaction.input.pointer.down)
+	}
+	CLAY.UpdateScrollContainers(false, {}, state.dt_ms / 1000)
 	// Clay keeps the scroll containers alive and clamps their extents. Sati
 	// routes the wheel so a clip on the wrong axis cannot swallow a delta.
 	if !state.layout.restore_scroll {
-		CLAY.UpdateScrollContainers(false, {}, state.dt_ms / 1000)
 		wheel_route_scroll(state)
 	}
 	if !scroll_snapshot_save(&state.layout) {
@@ -835,17 +836,12 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 frame_end :: proc(ui: ^Context = nil) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil {return false}
-	if layout_box_depth(&state.layout) != 0 {
-		state.layout.layout_failed = true
-		log_error("Sati: cannot end frame", "a box scope is still open", "close the box scopes before ending the frame")
-		input_reset_batch(&state.interaction.input)
-		input_text_session(state, false)
-		return false
-	}
 	layout_published := false
 	defer if !layout_published {
+		state.layout.restore_scroll = true
 		focus := &state.interaction.focus
 		gesture := &state.interaction.pointer_gesture
+		input := &state.interaction.input
 		clear(&focus.candidates)
 		clear(&focus.candidate_indices)
 		clear(&focus.activated)
@@ -854,23 +850,33 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 		focus^ = {candidates = focus.candidates, activated = focus.activated, candidate_indices = focus.candidate_indices}
 		gesture^ = {pressed = gesture.pressed, clicked = gesture.clicked}
 		state.interaction.scope_active = {}
+		state.interaction.scope_current = {}
+		input.touch_scroll = {}
+		input.touch_scroll_position = {}
+		input.touch_scrolling = false
+		input.text_area_owner = {}
+		input.text_area_view = {}
+		input.text_area_caret_x = 0
+		if field := &state.text_fields[input.text_owner.id]; field != nil {text_preedit_clear(field)}
+		input.text_handoff = true
+		input_text_session(state, false)
 		clear(&state.layout.hit_clips)
 	}
 	// Consumers may inspect this frame's events until layout/composition finishes.
 	defer input_reset_batch(&state.interaction.input)
-	defer if !layout_published {input_text_session(state, false)}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
+	if layout_box_depth(&state.layout) != 0 {
+		layout_submit_failed(state, "a box scope is still open")
+		state.layout.ui_skipped_boxes = 0
+		for len(state.layout.ui_boxes) != 0 {box_close_current(&state.layout)}
+	}
 	commands := CLAY.EndLayout(state.dt_ms / 1000)
 	state.in_frame = false
 	focus := &state.interaction.focus
-	if state.layout.layout_failed {
-		state.layout.restore_scroll = true
-		return false
-	}
+	if state.layout.layout_failed || focus.registration_failed || !ui_hits_resolve(&state.layout, focus) {return false}
 	state.layout.restore_scroll = false
-	if focus.registration_failed || !ui_hits_resolve(&state.layout, focus) {return false}
 	input_targets_reconcile(&state.interaction)
 	layout_published = true
 	defer input_text_session(state, true)

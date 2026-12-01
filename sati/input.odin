@@ -646,7 +646,8 @@ focus_scope_begin :: proc(id: ID, ui: ^Context = nil) -> Focus_Scope {
 }
 
 focus_scope_end :: proc(scope: Focus_Scope, ui: ^Context = nil) {
-	state := get_state(ui)
+	state := state_find(ui)
+	if state == nil || !state.in_frame {return}
 	focus := &state.interaction.focus
 	index := focus_index_of(&state.interaction, focus.id)
 	if state.interaction.scope_active == scope.id &&
@@ -893,6 +894,7 @@ Focus :: struct {
 }
 
 focus_candidate_under_pointer :: proc(ui: ^State, position: CLAY.Vector2) -> CLAY.ElementId {
+	if ui.layout.restore_scroll {return {}}
 	// Only the Clay integration knows its floating/capture and pointer-over semantics.
 	// Interaction receives the resulting ID, not this query or the layout tables.
 	CLAY.SetPointerState(position, ui.interaction.input.pointer.down)
