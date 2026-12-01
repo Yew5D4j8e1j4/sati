@@ -15,13 +15,23 @@
 // Declaring this in set 0 compiles, links and validates, but SDL then writes
 // the sampler into a slot this shader never reads, so every sample returns
 // zero coverage and glyphs silently vanish.
-const uint SAMPLER_SLOT_CAPACITY = 16u;
 
-// One descriptor array instead of one pipeline per texture. The instance
-// carries the index, so photographs, glyphs and shapes still share one draw.
-// This size must match SAMPLER_SLOT_CAPACITY in sati/renderer_quad.odin;
-// the pipeline creates the shader with exactly that many samplers.
-layout(set = 2, binding = 0) uniform sampler2D textures[SAMPLER_SLOT_CAPACITY];
+layout(set = 2, binding = 0) uniform sampler2D texture_0;
+layout(set = 2, binding = 1) uniform sampler2D texture_1;
+layout(set = 2, binding = 2) uniform sampler2D texture_2;
+layout(set = 2, binding = 3) uniform sampler2D texture_3;
+layout(set = 2, binding = 4) uniform sampler2D texture_4;
+layout(set = 2, binding = 5) uniform sampler2D texture_5;
+layout(set = 2, binding = 6) uniform sampler2D texture_6;
+layout(set = 2, binding = 7) uniform sampler2D texture_7;
+layout(set = 2, binding = 8) uniform sampler2D texture_8;
+layout(set = 2, binding = 9) uniform sampler2D texture_9;
+layout(set = 2, binding = 10) uniform sampler2D texture_10;
+layout(set = 2, binding = 11) uniform sampler2D texture_11;
+layout(set = 2, binding = 12) uniform sampler2D texture_12;
+layout(set = 2, binding = 13) uniform sampler2D texture_13;
+layout(set = 2, binding = 14) uniform sampler2D texture_14;
+layout(set = 2, binding = 15) uniform sampler2D texture_15;
 
 layout(location = 0) in vec2 in_position;  // pixels, local to the rectangle
 layout(location = 1) in vec4 in_radii;
@@ -117,28 +127,29 @@ float pick_border_width(vec2 centre_to_point, vec2 half_size, vec4 widths) {
     return widths.w;          // bottom
 }
 
-// GLSL only allows a sampler array to be indexed by an expression that is
-// dynamically uniform across the whole draw, and a flat varying differs per
-// instance. Sampling with constant indexes and selecting between the results
-// stays inside that rule without asking for the descriptor-indexing feature.
-vec4 sample_image(uint slot, vec2 uv) {
-    if (slot == 0u)  return texture(textures[0],  uv);
-    if (slot == 1u)  return texture(textures[1],  uv);
-    if (slot == 2u)  return texture(textures[2],  uv);
-    if (slot == 3u)  return texture(textures[3],  uv);
-    if (slot == 4u)  return texture(textures[4],  uv);
-    if (slot == 5u)  return texture(textures[5],  uv);
-    if (slot == 6u)  return texture(textures[6],  uv);
-    if (slot == 7u)  return texture(textures[7],  uv);
-    if (slot == 8u)  return texture(textures[8],  uv);
-    if (slot == 9u)  return texture(textures[9],  uv);
-    if (slot == 10u) return texture(textures[10], uv);
-    if (slot == 11u) return texture(textures[11], uv);
-    if (slot == 12u) return texture(textures[12], uv);
-    if (slot == 13u) return texture(textures[13], uv);
-    if (slot == 14u) return texture(textures[14], uv);
-    if (slot == 15u) return texture(textures[15], uv);
-    return vec4(0.0);
+vec4 sample_image() {
+    vec2 uv_per_pixel = (in_raw_uv.zw - in_raw_uv.xy) / in_size;
+    vec2 dx = vec2(uv_per_pixel.x, 0.0);
+    vec2 dy = vec2(0.0, uv_per_pixel.y);
+    switch (in_texture_slot) {
+        case 0u:  return textureGrad(texture_0,  in_uv, dx, dy);
+        case 1u:  return textureGrad(texture_1,  in_uv, dx, dy);
+        case 2u:  return textureGrad(texture_2,  in_uv, dx, dy);
+        case 3u:  return textureGrad(texture_3,  in_uv, dx, dy);
+        case 4u:  return textureGrad(texture_4,  in_uv, dx, dy);
+        case 5u:  return textureGrad(texture_5,  in_uv, dx, dy);
+        case 6u:  return textureGrad(texture_6,  in_uv, dx, dy);
+        case 7u:  return textureGrad(texture_7,  in_uv, dx, dy);
+        case 8u:  return textureGrad(texture_8,  in_uv, dx, dy);
+        case 9u:  return textureGrad(texture_9,  in_uv, dx, dy);
+        case 10u: return textureGrad(texture_10, in_uv, dx, dy);
+        case 11u: return textureGrad(texture_11, in_uv, dx, dy);
+        case 12u: return textureGrad(texture_12, in_uv, dx, dy);
+        case 13u: return textureGrad(texture_13, in_uv, dx, dy);
+        case 14u: return textureGrad(texture_14, in_uv, dx, dy);
+        case 15u: return textureGrad(texture_15, in_uv, dx, dy);
+        default:  return vec4(0.0);
+    }
 }
 
 // Signed distance to a rounded box: negative inside, zero on the edge,
@@ -338,7 +349,7 @@ float dither_threshold(vec2 position) {
 // picture from showing square corners. Clay's per-image background colour is not
 // painted; the box decides whether a picture has one behind it.
 vec4 image_layer(float coverage) {
-    vec4 texel = sample_image(in_texture_slot, in_uv);
+    vec4 texel = sample_image();
     float alpha = texel.a * coverage;
     return vec4(texel.rgb * alpha, alpha);
 }
@@ -423,7 +434,7 @@ void main() {
     }
 
     if (in_kind == KIND_COLOR_GLYPH) {
-        vec4 glyph = sample_image(in_texture_slot, in_uv) * sample_paint().a;
+        vec4 glyph = sample_image() * sample_paint().a;
         out_color = apply_overlays(glyph) * clip_coverage();
         return;
     }
@@ -435,7 +446,7 @@ void main() {
         // The atlas stores coverage only, so colour is free: one glyph serves
         // every foreground colour, and no re-rasterisation is needed when it
         // changes. The page is whichever slot this instance names.
-        coverage = sample_image(in_texture_slot, in_uv).r;
+        coverage = sample_image().r;
     } else {
         vec2 half_size = in_size * 0.5;
         vec2 centre_to_point = in_position - half_size;
