@@ -20,6 +20,7 @@ Input_Event_Kind :: enum u8 {
 	Text_Commit,
 	Text_Composition,
 	External_Drop,
+	Drag_Transfer,
 	Accessibility,
 }
 
@@ -54,6 +55,7 @@ Input_Event :: struct {
 	drop_kind: External_Drop_Kind,
 	access_action: Accessibility_Action,
 	drop_source, drop_target: Element_ID,
+	drop_source_window: SDL.WindowID,
 	drop_type: u64,
 }
 
@@ -555,6 +557,7 @@ input_route :: proc(state: ^State) -> bool {
 						return false
 					}
 					event.drop_target, event.drop_source, event.drop_type = {target.id}, drag.source, drag.kind
+					event.drop_source_window = state.window_id
 					event.text_offset, event.text_length = offset, len(drag.payload)
 				}
 			}
@@ -602,6 +605,10 @@ input_route :: proc(state: ^State) -> bool {
 						event.scancode = event.access_action == .Increment ? .RIGHT : .LEFT
 					}
 				}
+			}
+		case .Drag_Transfer:
+			if ui.drag.source.id == 0 {
+				event.drop_target = {focus_candidate_under_pointer(state, event.position, event.drop_type).id}
 			}
 		case .External_Drop:
 		case .Wheel: // Routed after Clay updates its scroll containers.
@@ -1660,9 +1667,51 @@ drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui: ^Context = nil) -
 	return true
 }
 
+drag_active :: proc(ui: ^Context = nil) -> bool {
+	state := state_find(ui)
+	if state == nil || state.in_frame || state.close_requested || state.layout.restore_scroll {return false}
+	interaction := &state.interaction
+	if interaction.input.cancel_pending {return false}
+	return interaction.drag.source.id != 0 && interaction.drag.source == interaction.pointer_gesture.owner &&
+		interaction.pointer_gesture.cancelled
+}
+
+drag_transfer :: proc(source, destination: ^Context, position: [2]f32) -> bool {
+	from, to := state_find(source), state_find(destination)
+	if from == nil || to == nil || from == to || from.in_frame || to.in_frame ||
+	   from.close_requested || to.close_requested || to.layout.restore_scroll || !drag_active(source) ||
+	   math.is_nan(position.x) || math.is_nan(position.y) || math.is_inf(position.x) || math.is_inf(position.y) {return false}
+	if (!from.headless || !to.headless) && !SDL.IsMainThread() {return false}
+	input := &to.interaction.input
+	if input.cancel_pending || to.interaction.drag.source.id != 0 {return false}
+	drag := &from.interaction.drag
+	offset := len(input.text_bytes)
+	if offset > max(int) - len(drag.payload) || len(input.events) == max(int) {return false}
+	if reserve(&input.events, len(input.events) + 1) != nil {return false}
+	if _, err := append(&input.text_bytes, ..drag.payload[:]); err != nil {return false}
+	if _, err := append(&input.events, Input_Event{kind = .Drag_Transfer, position = position,
+		drop_source = drag.source, drop_source_window = from.window_id, drop_type = drag.kind,
+		text_offset = offset, text_length = len(drag.payload)}); err != nil {
+		resize(&input.text_bytes, offset)
+		return false
+	}
+	drag_cancel(drag)
+	from.interaction.pointer_gesture.owner = {}
+	from.interaction.pointer_gesture.cancelled = true
+	from.interaction.pointer_gesture.last_clicked = {}
+	from.interaction.input.pointer.down = false
+	from.interaction.input.touch_active = false
+	from.interaction.input.touch_scroll = {}
+	from.interaction.input.touch_scrolling = false
+	frame_request(source)
+	frame_request(destination)
+	return true
+}
+
 Drop_Result :: struct {
 	hovered, dropped: bool,
 	source: CLAY.ElementId,
+	source_window: SDL.WindowID,
 	payload: []u8,
 	position: [2]f32,
 }
@@ -1683,7 +1732,7 @@ drop_target :: proc(kind: u64, id: ID = {}, ui: ^Context = nil) -> Drop_Result {
 	for &event in interaction.input.events {
 		if event.drop_target.id != element.id || event.drop_type != kind || event.consumed {continue}
 		event.consumed = true
-		return {dropped = true, source = {id = event.drop_source.id},
+		return {dropped = true, source = {id = event.drop_source.id}, source_window = event.drop_source_window,
 			payload = interaction.input.text_bytes[event.text_offset:][:event.text_length], position = event.position}
 	}
 	return result

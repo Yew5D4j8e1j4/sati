@@ -895,6 +895,29 @@ rich_text :: proc(value: string, spans: []Text_Span, config: Rich_Text_Config = 
 	if at < len(value) {
 		if _, err := append(&ranges, Rich_Text_Range{at, len(value), base, color}); err != nil {return false}
 	}
+	if len(ranges) > 1 {
+		aligned: [dynamic]Rich_Text_Range
+		aligned.allocator = allocator
+		index, previous := 0, -1
+		iterator := utf8.decode_grapheme_iterator_make(value)
+		for grapheme, position in utf8.decode_grapheme_iterate(&iterator) {
+			first, last := position.byte_index, position.byte_index + len(grapheme)
+			for ranges[index].last <= first {index += 1}
+			owner_index := index
+			owner := ranges[index]
+			for index + 1 < len(ranges) && ranges[index].last < last {
+				index += 1
+				if ranges[index].style != owner.style {return false}
+			}
+			if owner_index == previous {
+				aligned[len(aligned) - 1].last = last
+			} else {
+				if _, err := append(&aligned, Rich_Text_Range{first, last, owner.style, owner.color}); err != nil {return false}
+				previous = owner_index
+			}
+		}
+		ranges = aligned
+	}
 	runs: [dynamic]Rich_Text_Run
 	runs.allocator = allocator
 	width, height: f32
@@ -907,8 +930,10 @@ rich_text :: proc(value: string, spans: []Text_Span, config: Rich_Text_Config = 
 		if start == end || config.wrap_width == 0 {
 			if _, err := append(&breaks, end); err != nil {return false}
 		} else {
-			for offset in start + 1 ..< end {
-				if value[offset - 1] == ' ' && value[offset] != ' ' {
+			iterator := utf8.decode_grapheme_iterator_make(value[start:end])
+			for _, grapheme in utf8.decode_grapheme_iterate(&iterator) {
+				offset := start + grapheme.byte_index
+				if offset > start && value[offset - 1] == ' ' && value[offset] != ' ' {
 					if _, err := append(&breaks, offset); err != nil {return false}
 				}
 			}

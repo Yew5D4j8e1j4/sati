@@ -8,6 +8,7 @@ import SDL "vendor:sdl3"
 Text_Edit_Row :: struct {
 	first, last: int,
 	hard_end: bool,
+	width: f32,
 }
 
 @(private)
@@ -62,13 +63,13 @@ text_document_row :: proc(rows: []Text_Edit_Row, offset: int, hint: Maybe(int) =
 
 @(private)
 text_document_run :: proc(state: ^State, buffer: ^Text_Run_Buffer, value: string,
-	row: Text_Edit_Row, style: Text_Input_Config, density: f32) -> (Text_Run, bool) {
+	row: Text_Edit_Row, style: Text_Input_Config, density: f32, positions := true) -> (Text_Run, bool) {
 	if state.headless && state.fonts.font_default == FONT_DEFAULT && style.font == FONT_DEFAULT {
 		return {height = f32(style.font_size)}, true
 	}
 	run, ok := font_shape(&state.fonts, u16(style.font), style.font_size, density,
 		f32(style.letter_spacing), value[row.first:row.last], state.allocator,
-		editable = buffer, right_to_left = style.right_to_left)
+		positions = positions, editable = buffer, right_to_left = style.right_to_left)
 	if !ok {return {}, false}
 	for &cluster in run.clusters {
 		cluster.first += row.first
@@ -103,25 +104,62 @@ text_document_reflow :: proc(state: ^State, field: ^Text_Field, doc: ^Text_Docum
 	for line in start ..= end {
 		if line != end && value[line] != '\n' {continue}
 		if style.wrap && line > start {
-			run, ok := text_document_run(state, &field.run_buffer, value, {start, line, true}, style, density)
-			if !ok {return false}
-			if run.width > wrap_width {
-				row_start := start
-				width_used: f32
-				for cluster in run.clusters {
-					advance := max(cluster.right - cluster.left, 0)
-					if width_used + advance > wrap_width && cluster.first > row_start &&
-					   stops[text_boundary_index(stops, cluster.first)] == cluster.first {
-						if _, err := append(&lines, Text_Edit_Row{row_start, cluster.first, false}); err != nil {return false}
-						row_start, width_used = cluster.first, 0
+			end_stop := text_boundary_index(stops, line)
+			if stops[end_stop] != line {return false}
+			for start < line {
+				begin_stop := text_boundary_index(stops, start)
+				if stops[begin_stop] != start || begin_stop >= end_stop {return false}
+				chosen := begin_stop + 1
+				run, ok := text_document_run(state, &field.run_buffer, value,
+					{first = start, last = stops[chosen]}, style, density, positions = false)
+				if !ok {return false}
+				row_width := run.width
+				if row_width <= wrap_width {
+					remaining := end_stop - begin_stop
+					stride := min(2, remaining)
+					for chosen < end_stop {
+						candidate := begin_stop + stride
+						run, ok = text_document_run(state, &field.run_buffer, value,
+							{first = start, last = stops[candidate]}, style, density, positions = false)
+						if !ok {return false}
+						if run.width <= wrap_width {
+							chosen, row_width = candidate, run.width
+							if chosen == end_stop {break}
+							stride += min(stride, remaining - stride)
+							continue
+						}
+						hi := candidate
+						for hi - chosen > 1 {
+							mid := chosen + (hi - chosen) / 2
+							run, ok = text_document_run(state, &field.run_buffer, value,
+								{first = start, last = stops[mid]}, style, density, positions = false)
+							if !ok {return false}
+							if run.width <= wrap_width {chosen, row_width = mid, run.width} else {hi = mid}
+						}
+						break
 					}
-					width_used += advance
 				}
-				start = row_start
+				row := Text_Edit_Row{first = start, last = stops[chosen], hard_end = chosen == end_stop, width = row_width}
+				if _, err := append(&lines, row); err != nil {return false}
+				start = row.last
 			}
+			start = line + 1
+			continue
 		}
-		if _, err := append(&lines, Text_Edit_Row{start, line, true}); err != nil {return false}
+		row := Text_Edit_Row{first = start, last = line, hard_end = true}
+		if !style.wrap && start != line {
+			run, ok := text_document_run(state, &field.run_buffer, value, row, style, density, positions = false)
+			if !ok {return false}
+			row.width = run.width
+		}
+		if _, err := append(&lines, row); err != nil {return false}
 		start = line + 1
+	}
+	line_height := doc.line_height
+	if reset {
+		metrics, ok := text_document_run(state, &field.run_buffer, "", {}, style, density)
+		if !ok {return false}
+		line_height = max(metrics.height, 1)
 	}
 	suffix := len(doc.rows) - last - 1
 	count := first + len(lines) + suffix
@@ -136,16 +174,12 @@ text_document_reflow :: proc(state: ^State, field: ^Text_Field, doc: ^Text_Docum
 			row.last += doc.edit_delta
 		}
 	}
-	if reset {
-		metrics, ok := text_document_run(state, &field.run_buffer, "", {}, style, density)
-		if !ok {
-			clear(&doc.rows)
-			return false
-		}
-		doc.line_height = max(metrics.height, 1)
-		doc.row_hint = nil
-	}
+	doc.line_height = line_height
+	if reset {doc.row_hint = nil}
 	doc.widest = 0
+	if !style.wrap {
+		for row in doc.rows {doc.widest = max(doc.widest, row.width)}
+	}
 	doc.dirty = false
 	doc.generation += 1
 	doc.width, doc.density, doc.font_revision = wrap_width, density, state.fonts.revision
@@ -276,12 +310,13 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 		caret = lo + field.preedit_cursor
 	}
 
+	width := composing ? display_doc.widest : doc.widest
 	line_height := doc.line_height
 	content_height := f32(len(rows)) * line_height
 	limit_y := max(content_height - viewport.y, 0)
 	caret_row := text_document_row(rows, caret, composing ? nil : doc.row_hint)
 	now := state.last_frame_ticks_ns
-	dragging := field.focused && state.interaction.pointer_gesture.owner == element && input.pointer.down && !input.touch_active
+	dragging := field.focused && !composing && state.interaction.pointer_gesture.owner == element && input.pointer.down && !input.touch_active
 	if dragging {
 		if view, known := bounds_get(view_id, state.owner); known {
 			local := input.pointer.position - [2]f32{view.x, view.y}
@@ -290,7 +325,7 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 			if overflow != {} {
 				old_scroll := [2]f32{field.scroll_x, doc.scroll_y}
 				delta := [2]f32{clamp(overflow.x * 10, -800, 800), clamp(overflow.y * 10, -800, 800)} * (state.dt_ms / 1000)
-				field.scroll_x = clamp(field.scroll_x + delta.x, 0, max(doc.widest + 1 - viewport.x, 0))
+				field.scroll_x = clamp(field.scroll_x + delta.x, 0, max(width + 1 - viewport.x, 0))
 				doc.scroll_y = clamp(doc.scroll_y + delta.y, 0, limit_y)
 				if old_scroll != ([2]f32{field.scroll_x, doc.scroll_y}) {
 					frame_timer_set(state, now)
@@ -313,7 +348,6 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 	visible_count := max(last - first, 0)
 	if reserve(&doc.visible, visible_count) != nil {return false}
 	if visible_count > len(doc.visible) {resize(&doc.visible, visible_count)}
-	width := doc.widest
 	for row in first ..< last {
 		cached := &doc.visible[row % visible_count]
 		if cached.generation != doc.generation || cached.row != row || composing {
@@ -324,9 +358,7 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 			cached.run, cached.row = run, row
 			cached.generation = composing ? 0 : doc.generation
 		}
-		width = max(width, cached.run.width)
 	}
-	if !composing {doc.widest = width}
 	if style.wrap {field.scroll_x = 0}
 	if reveal && !style.wrap && caret_row >= first && caret_row < last {
 		run := doc.visible[caret_row % visible_count].run

@@ -832,8 +832,9 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 			log_error(
 				"SDL: failed to get the window size for a frame",
 				sdl_error(),
-				"the frame was not started; stop rendering and release the context",
+				"the frame was not started; the window size will be queried again",
 			)
+			state.frame_retry_ns = ticks_ns() + 100_000_000
 			input_reset_batch(&state.interaction.input)
 			input_text_session(state, false)
 			return false
@@ -856,6 +857,7 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 	}
 	previous_focus := state.interaction.focus.id
 	if !input_route(state) {
+		state.frame_retry_ns = ticks_ns() + 100_000_000
 		input_text_session(state, false)
 		return false
 	}
@@ -894,11 +896,13 @@ frame_begin_with_clock :: proc(ui: ^Context, $ticks_ns: proc "c" () -> u64) -> b
 		wheel_route_scroll(state)
 	}
 	if !scroll_snapshot_save(&state.layout) {
+		state.frame_retry_ns = ticks_ns() + 100_000_000
 		input_reset_batch(&state.interaction.input)
 		input_text_session(state, false)
 		return false
 	}
 	if reserve(&state.layout.ui_clips, 1) != nil {
+		state.frame_retry_ns = ticks_ns() + 100_000_000
 		log_error("Sati: cannot begin frame", "could not allocate the clip registry", "")
 		input_reset_batch(&state.interaction.input)
 		input_text_session(state, false)
@@ -994,6 +998,10 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	layout_published = true
 	defer input_text_session(state, true)
 	if !state.headless {
+		rendered := false
+		defer if !rendered && !state.renderer.gpu.device_lost {
+			state.frame_retry_ns = SDL.GetTicksNS() + 32_000_000
+		}
 		cursor_update(state)
 		was_lost := state.renderer.gpu.device_lost
 		if !gpu_prepare(&state.renderer) {
@@ -1033,10 +1041,7 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 			}
 			state.show_on_first_frame = false
 		}
-		rendered := gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
-		if !rendered && !state.renderer.gpu.device_lost {
-			state.frame_retry_ns = SDL.GetTicksNS() + 32_000_000
-		}
+		rendered = gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
 		return rendered
 	}
 	return true

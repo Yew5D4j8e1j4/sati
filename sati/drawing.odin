@@ -215,6 +215,7 @@ path_stroke_edges :: proc(edges: ^[dynamic]Path_Edge, contour: Path_Contour, str
 
 @(private)
 path_tessellate :: proc(edges: []Path_Edge, rule: Path_Fill_Rule, allocator: mem.Allocator) -> ([][3][2]f32, bool) {
+	if len(edges) == 0 {return nil, true}
 	levels: [dynamic]f64
 	levels.allocator = allocator
 	crossings: [dynamic]Path_Crossing
@@ -223,20 +224,46 @@ path_tessellate :: proc(edges: []Path_Edge, rule: Path_Fill_Rule, allocator: mem
 	active.allocator = allocator
 	triangles: [dynamic][3][2]f32
 	triangles.allocator = allocator
-	slice.sort_by(edges, proc(a, b: Path_Edge) -> bool {return a.low.y < b.low.y})
-	for edge, index in edges {
+	minimum, maximum := edges[0].low, edges[0].high
+	span: [2]f64
+	for edge in edges {
 		if _, err := append(&levels, edge.low.y, edge.high.y); err != nil {return nil, false}
+		left, right := min(edge.low.x, edge.high.x), max(edge.low.x, edge.high.x)
+		minimum = {min(minimum.x, left), min(minimum.y, edge.low.y)}
+		maximum = {max(maximum.x, right), max(maximum.y, edge.high.y)}
+		span += [2]f64{right - left, edge.high.y - edge.low.y}
+	}
+	extent := maximum - minimum
+	sweep_x := extent.x > 0 && span.x * extent.y < span.y * extent.x
+	if sweep_x {
+		slice.sort_by(edges, proc(a, b: Path_Edge) -> bool {
+			return min(a.low.x, a.high.x) < min(b.low.x, b.high.x)
+		})
+	} else {
+		slice.sort_by(edges, proc(a, b: Path_Edge) -> bool {return a.low.y < b.low.y})
+	}
+	for edge, index in edges {
+		left, right := min(edge.low.x, edge.high.x), max(edge.low.x, edge.high.x)
 		for other in edges[index + 1:] {
-			if other.low.y >= edge.high.y {break}
+			other_left, other_right := min(other.low.x, other.high.x), max(other.low.x, other.high.x)
+			if sweep_x {
+				if other_left > right {break}
+			} else if other.low.y >= edge.high.y {break}
+			if other_left > right || other_right < left {continue}
+			start, end := max(edge.low.y, other.low.y), min(edge.high.y, other.high.y)
+			if end <= start {continue}
 			slope := edge.slope - other.slope
 			if slope == 0 {continue}
-			start := other.low.y
-			start_difference := other.low.x - (edge.low.x + (start - edge.low.y) * edge.slope)
-			y := start + start_difference / slope
-			if y > start && y < min(edge.high.y, other.high.y) {
+			a := edge.low.x + (start - edge.low.y) * edge.slope
+			b := other.low.x + (start - other.low.y) * other.slope
+			y := start + (b - a) / slope
+			if y > start && y < end {
 				if _, err := append(&levels, y); err != nil {return nil, false}
 			}
 		}
+	}
+	if sweep_x {
+		slice.sort_by(edges, proc(a, b: Path_Edge) -> bool {return a.low.y < b.low.y})
 	}
 	slice.sort(levels[:])
 	next_edge := 0
