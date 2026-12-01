@@ -814,6 +814,7 @@ KIND_IMAGE    :: 2
 KIND_SHADOW   :: 3
 KIND_RING     :: 4
 KIND_COLOR_GLYPH :: 5
+KIND_LINE     :: 6
 
 SAMPLER_SLOT_CAPACITY :: 16
 
@@ -915,6 +916,20 @@ gpu_collect_primitive :: proc(
             color0 = color_to_fcolor(data.fill.solid),
             gradient_index = data.fill.gradient,
             clip = clip, kind = KIND_RECT, overlay = command.overlay,
+        }
+    case Paint_Line:
+        radius := data.width * scale * 0.5
+        width := (max(data.start.x, data.end.x) - min(data.start.x, data.end.x)) * scale
+        height := (max(data.start.y, data.end.y) - min(data.start.y, data.end.y)) * scale
+        origin := [2]f32{min(data.start.x, data.end.x), min(data.start.y, data.end.y)}
+        start := (data.start - origin) * scale + (radius + 1)
+        end := (data.end - origin) * scale + (radius + 1)
+        instance = {
+            bounds = {origin.x * scale - radius - 1, origin.y * scale - radius - 1,
+                width + 2 * radius + 2, height + 2 * radius + 2},
+            color0 = color_to_fcolor(data.color.solid), gradient_index = data.color.gradient,
+            effect = {start.x, start.y, end.x, end.y}, radii = {radius, 0, 0, 0},
+            clip = clip, kind = KIND_LINE, overlay = command.overlay,
         }
     case Paint_Text:
         return gpu_append_text(renderer, command, data, clip, scale, fonts)

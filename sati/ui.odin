@@ -618,6 +618,51 @@ Image_Reference :: struct {
 	zoom:  f32,
 }
 
+Draw_Rect :: struct {
+	bounds: Bounds,
+	radius: f32,
+	color: Color,
+}
+
+Draw_Circle :: struct {
+	center: [2]f32,
+	radius: f32,
+	color: Color,
+}
+
+Draw_Line :: struct {
+	start, end: [2]f32,
+	width: f32,
+	color: Color,
+}
+
+Draw_Primitive :: union { Draw_Rect, Draw_Circle, Draw_Line }
+
+@(private)
+CANVAS_MAGIC :: 0x4341_4e56
+
+@(private)
+Canvas :: struct {
+	magic: u32,
+	primitives: []Draw_Primitive,
+}
+
+canvas :: proc(primitives: []Draw_Primitive, sizing: Sizing, id: ID = {}, ui: ^Context = nil) -> bool {
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed {return false}
+	allocator := scratch_allocator(&state.scratch)
+	drawing := new(Canvas, allocator)
+	shapes, err := make([]Draw_Primitive, len(primitives), allocator)
+	if drawing == nil || err != nil {
+		layout_submit_failed(state, "could not allocate canvas geometry")
+		return false
+	}
+	copy(shapes, primitives)
+	drawing^ = {CANVAS_MAGIC, shapes}
+	{box({sizing = sizing, custom = {customData = drawing}}, id, state.owner)}
+	return !state.layout.layout_failed
+}
+
 @(private)
 PREPARED_TEXT_MAGIC :: 0x5458_5452
 
