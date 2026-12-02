@@ -60,7 +60,6 @@ render_frame :: proc() {
 				item_height = 34, arrows = true,
 			}, "studio.tabs")
 		}
-	}
 	page := Page(page_index)
 	if page == .Zed {
 		zed_page()
@@ -85,6 +84,7 @@ render_frame :: proc() {
 		case .Motion: motion_page()
 		case .Zed:
 		}
+	}
 	}
 }
 
