@@ -1411,6 +1411,8 @@ Pointer_Gesture :: struct {
 	actions:       [dynamic]Pointer_Action,
 	origin:        [2]f32,
 	last_position: [2]f32,
+	drag_anchor:   f32,
+	drag_anchor_set: bool,
 	cancelled:     bool,
 	activate_on_release: bool,
 	click_count:   u8,
@@ -1591,6 +1593,7 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event) {
 	}
 	ui.pointer_gesture.origin = event.position
 	ui.pointer_gesture.last_position = event.position
+	ui.pointer_gesture.drag_anchor_set = false
 	ui.pointer_gesture.cancelled = false
 	if candidate.id != 0 {append(&gesture.actions, Pointer_Action{candidate, gesture.click_count, false})}
 }

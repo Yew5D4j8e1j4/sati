@@ -1045,21 +1045,38 @@ scrollbar_offset :: proc(state: ^State, root: CLAY.ElementId, offset, viewport, 
 	next := offset
 	settings := &state.widgets
 	bounds, found := bounds_get(root, ui)
-	_, previous_length := bounds_axis(bounds, vertical)
+	track_origin, previous_length := bounds_axis(bounds, vertical)
 	thumb_id := id_child(root, "thumb", ui = ui)
 	if found {
 		thumb_bounds, thumb_found := bounds_get(thumb_id, ui)
 		origin, thumb_length := bounds_axis(thumb_bounds, vertical)
 		travel := previous_length - thumb_length
 		if thumb_found && travel > 0 {
-			press, _ := control_pointer_positions(state, root)
+			press, last := control_pointer_positions(state, root)
+			gesture := &state.interaction.pointer_gesture
+			pressed_this_frame := false
 			if position, pressed := press.?; pressed {
+				pressed_this_frame = true
 				cursor := vertical ? position.y : position.x
 				if cursor < origin {next -= viewport}
 				if cursor > origin + thumb_length {next += viewport}
+				if !gesture.drag_anchor_set {
+					gesture.drag_anchor = clamp(cursor - origin, 0, thumb_length)
+					gesture.drag_anchor_set = true
+				}
 			}
-			delta := pointer_drag_delta(root, ui)
-			next += f32(f64(vertical ? delta.y : delta.x) * f64(limit) / f64(travel))
+			axis := vertical ? 1 : 0
+			if !pressed_this_frame && interaction_drag_delta(&state.interaction, {root.id})[axis] != 0 {
+				if position, moving := last.?; moving {
+					if !gesture.drag_anchor_set {
+						gesture.drag_anchor = thumb_length * 0.5
+						gesture.drag_anchor_set = true
+					}
+					cursor := vertical ? position.y : position.x
+					thumb_start := clamp(cursor - track_origin - gesture.drag_anchor, 0, travel)
+					next = thumb_start / travel * limit
+				}
+			}
 		}
 	}
 	if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {next -= settings.scrollbar_step}
@@ -2567,16 +2584,24 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 	next := before
 	handle := id_child(root, "divider", ui = ui)
 	if !config.disabled && available > 0 {
-		delta := pointer_drag_delta(handle, ui)
-		movement := vertical ? delta.y : delta.x
-		if movement != 0 {
-			first, first_found := bounds_get(id_child(root, "pane", 0, ui), ui)
-			second, second_found := bounds_get(id_child(root, "pane", 1, ui), ui)
-			_, first_length := bounds_axis(first, vertical)
-			_, second_length := bounds_axis(second, vertical)
-			previous_available := f64(first_length) + f64(second_length)
-			if first_found && second_found && previous_available > 0 {
-				next += f32(f64(movement) / previous_available)
+		press, last := control_pointer_positions(state, handle)
+		gesture := &state.interaction.pointer_gesture
+		if position, pressed := press.?; pressed {
+			handle_bounds, handle_found := bounds_get(handle, ui)
+			if handle_found {
+				handle_origin, _ := bounds_axis(handle_bounds, vertical)
+				cursor := vertical ? position.y : position.x
+				gesture.drag_anchor = cursor - handle_origin
+				gesture.drag_anchor_set = true
+			}
+		} else if found && gesture.drag_anchor_set &&
+			interaction_drag_delta(&state.interaction, {handle.id})[vertical ? 1 : 0] != 0 {
+			if moving_position, moving := last.?; moving {
+				root_origin, _ := bounds_axis(bounds, vertical)
+				start := root_origin + f32(vertical ? padding.top : padding.left)
+				cursor := vertical ? moving_position.y : moving_position.x
+				divider_start := clamp(cursor - gesture.drag_anchor, start, start + available)
+				next = (divider_start - start) / available
 			}
 		}
 		if key_pressed(.Left, handle, ui) || key_pressed(.Up, handle, ui) {next -= settings.splitter_step}
