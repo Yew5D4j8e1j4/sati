@@ -1739,6 +1739,7 @@ widget_models_prune :: proc(state: ^State, release_all := false) {
 		if !release_all && state.frame - model.touched <= MODEL_RETENTION_FRAMES {continue}
 		delete(model.entries)
 		delete(model.rows)
+		delete(model.pending_children)
 		delete(model.disabled)
 		unordered_remove(&state.tree_models, i)
 	}
@@ -3282,6 +3283,7 @@ Tree_Config :: struct {
 	row_height: Maybe(f32),
 	disabled: bool,
 	multi: ^Multi_Selection,
+	children_pending: []bool,
 	revision: u64,
 	color_selected: Color,
 }
@@ -3291,22 +3293,23 @@ Tree_Result :: struct {
 	changed: bool,
 	activated: bool,
 	visible: int,
+	pending_children: []int,
 	first, last: int, // Built row range, in visible order.
 }
 
 @(private)
 Tree_Entry :: struct {
 	parent, row, depth, first_child: int,
-	has_children: bool,
+	has_children, children_pending: bool,
 }
 
 @(private)
 Tree_Model :: struct {
 	id: u32,
 	revision, touched: u64,
-	node_source, expansion_source: rawptr,
+	node_source, expansion_source, pending_source: rawptr,
 	has_enabled: bool,
-	rows: [dynamic]int,
+	rows, pending_children: [dynamic]int,
 	entries: [dynamic]Tree_Entry,
 	disabled: [dynamic]bool,
 }
@@ -3314,10 +3317,11 @@ Tree_Model :: struct {
 @(private)
 tree_model_build :: proc(model: ^Tree_Model, expanded: []bool) {
 	clear(&model.rows)
+	clear(&model.pending_children)
 	model.has_enabled = false
 	for &entry, index in model.entries {
 		entry.row, entry.depth, entry.first_child = -1, 0, -1
-		entry.has_children = false
+		entry.has_children = entry.children_pending
 		if entry.parent >= 0 {
 			parent := &model.entries[entry.parent]
 			parent.has_children = true
@@ -3327,12 +3331,13 @@ tree_model_build :: proc(model: ^Tree_Model, expanded: []bool) {
 		}
 		entry.row = len(model.rows)
 		append(&model.rows, index)
+		if entry.children_pending && expanded[index] && !model.disabled[index] {append(&model.pending_children, index)}
 		if !model.disabled[index] {model.has_enabled = true}
 	}
 }
 
 @(private)
-tree_model_get :: proc(state: ^State, id: u32, revision: u64, nodes: []Tree_Node, expanded: []bool) -> ^Tree_Model {
+tree_model_get :: proc(state: ^State, id: u32, revision: u64, nodes: []Tree_Node, expanded, pending: []bool) -> ^Tree_Model {
 	count := len(nodes)
 	model: ^Tree_Model
 	for &entry in state.tree_models {
@@ -3345,10 +3350,13 @@ tree_model_get :: proc(state: ^State, id: u32, revision: u64, nodes: []Tree_Node
 		break
 	}
 	if model != nil && model.touched != 0 && model.revision == revision && len(model.entries) == count &&
-	   model.node_source == rawptr(raw_data(nodes)) && model.expansion_source == rawptr(raw_data(expanded)) {
+	   model.node_source == rawptr(raw_data(nodes)) && model.expansion_source == rawptr(raw_data(expanded)) &&
+	   model.pending_source == rawptr(raw_data(pending)) {
 		model.touched = state.frame
 		return model
 	}
+	pending_count := 0
+	for value in pending {if value {pending_count += 1}}
 	for node, index in nodes {
 		if node.parent < -1 || node.parent >= index {
 			log_error("Tree: invalid parent", "widget skipped", "use -1 for a root or the index of an earlier node")
@@ -3359,21 +3367,22 @@ tree_model_get :: proc(state: ^State, id: u32, revision: u64, nodes: []Tree_Node
 		if n, err := append(&state.tree_models, Tree_Model{id = id}); n != 1 || err != nil {return nil}
 		model = &state.tree_models[len(state.tree_models) - 1]
 		model.entries.allocator = state.allocator
-		model.rows.allocator = state.allocator
+		model.rows.allocator, model.pending_children.allocator = state.allocator, state.allocator
 		model.disabled.allocator = state.allocator
 	}
 	if non_zero_reserve(&model.entries, count) != nil ||
 	   non_zero_reserve(&model.rows, count) != nil ||
+	   non_zero_reserve(&model.pending_children, pending_count) != nil ||
 	   non_zero_reserve(&model.disabled, count) != nil {return nil}
 	non_zero_resize(&model.entries, count)
 	non_zero_resize(&model.disabled, count)
 	for node, index in nodes {
-		model.entries[index].parent = node.parent
+		model.entries[index].parent, model.entries[index].children_pending = node.parent, index < len(pending) && pending[index]
 		model.disabled[index] = node.disabled
 	}
 	tree_model_build(model, expanded)
 	model.revision, model.touched = revision, state.frame
-	model.node_source, model.expansion_source = rawptr(raw_data(nodes)), rawptr(raw_data(expanded))
+	model.node_source, model.expansion_source, model.pending_source = rawptr(raw_data(nodes)), rawptr(raw_data(expanded)), rawptr(raw_data(pending))
 	return model
 }
 
@@ -3489,6 +3498,10 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		log_error("Tree: invalid submission", "widget skipped", "check the scope, selection and node array lengths")
 		return {}
 	}
+	if config.children_pending != nil && len(config.children_pending) != len(nodes) {
+		log_error("Tree: invalid pending child flags", "provide one flag per source node", "")
+		return {}
+	}
 	settings := widgets_get(ui)
 	repaired := len(nodes) == 0 ? -1 : clamp(selected^, 0, len(nodes) - 1)
 	row_height := config.row_height.? or_else settings.tree_row_height
@@ -3514,7 +3527,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	box_open(style, id, ui)
 	if state.layout.layout_failed {box_close(ui); return {}}
 	root := resolve_element_id(state, {})
-	model := tree_model_get(state, root.id, config.revision, nodes, expanded)
+	model := tree_model_get(state, root.id, config.revision, nodes, expanded, config.children_pending)
 	if model == nil {
 		log_error("Tree: visible rows unavailable", "widget skipped", "check the tree input and available memory")
 		box_close(ui)
@@ -3621,6 +3634,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	scope^ = {body = widget_rows_open(state, scroll_id, result.first, result.last, len(visible), row_height),
 		root = root, rows = visible, entries = model.entries[:], disabled_nodes = source_disabled, expanded = expanded, selected = selected^, disabled = disabled, indent = indent,
 		multi = config.multi, color_selected = config.color_selected}
+	if !config.disabled {result.pending_children = model.pending_children[:]}
 	result.changed = selected^ != before || multi_changed
 	return result
 }
