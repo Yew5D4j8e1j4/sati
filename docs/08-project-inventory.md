@@ -90,7 +90,7 @@ draw_inventory :: proc(inventory: ^Inventory) {
 main :: proc() {
     if sati.init({title = "Field inventory", width = 540, height = 440, fps = -1}) != .None {return}
     defer sati.deinit()
-    if _, error := sati.load_font({path = "assets/Inter-Regular.ttf"}); error != .None {return}
+    if _, error := sati.load_font("assets/Inter-Regular.ttf"); error != .None {return}
 
     inventory: Inventory
     inventory.query.allocator = context.allocator

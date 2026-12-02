@@ -30,7 +30,7 @@ main :: proc() {
     }
     defer sati.deinit()
 
-    if _, error := sati.load_font({path = "assets/Inter-Regular.ttf"}); error != .None {
+    if _, error := sati.load_font("assets/Inter-Regular.ttf"); error != .None {
         fmt.println(error)
         return
     }

@@ -18,7 +18,8 @@
 
 | API | Contract |
 | --- | --- |
-| `load_font(options, ui) -> (Font, Error)` | Supply exactly one of `path` or `data`. Call between frames, before preparing a new frame. If you supply bytes, keep them available until the font is destroyed. |
+| `load_font(path, point_size, ui) -> (Font, Error)` | Loads a font from a path. The point size defaults to `FONT_POINT_SIZE_DEFAULT`. Call between frames, before preparing a new frame. |
+| `load_font_data(data, point_size, ui) -> (Font, Error)` | Loads a font from bytes. The point size defaults to `FONT_POINT_SIZE_DEFAULT`. Keep the byte slice available until the font is destroyed. |
 | `add_font_fallback(primary, fallback, ui)` | Adds a loaded fallback face in priority order. Both handles belong to the same context. |
 | `set_default_font(font, ui)`, `get_default_font(ui)` | Set or query the context's default face. The first successful load becomes the default when none is set. |
 | `destroy_font(font, ui)` | Destroys a face between frames. Remove invalid handles from application styles. |

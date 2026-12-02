@@ -940,8 +940,8 @@ get_palette :: proc(ui: ^Context = nil) -> Theme_Palette
 Font :: distinct u16
 FONT_DEFAULT :: Font(0)
 FONT_POINT_SIZE_DEFAULT :: f32(20)
-Font_Options :: struct {path: cstring, data: []u8, point_size: f32}
-load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error)
+load_font :: proc(path: cstring, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui: ^Context = nil) -> (Font, Error)
+load_font_data :: proc(data: []u8, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui: ^Context = nil) -> (Font, Error)
 destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error
 add_font_fallback :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool
 set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error
