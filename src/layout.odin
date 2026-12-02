@@ -245,8 +245,8 @@ BUFFER_SEEDS := [Buffer]string{
 	.Title = "North ridge study",
 	.Secret = "field-notes",
 	.Notes = "Survey notes\nThe north ridge is best observed in the early morning. Add more notes to see this field grow.",
-	.Multilingual = "Café · Café · Αθήνα · 🏔️",
-	.RTL = "Field notes · 06",
+	.Multilingual = "Café · Café · Αθήνα · 日本語 · 🏔️",
+	.RTL = "ملاحظات الحقل",
 	.Read_Only = "FR-0206",
 	.Disabled = "Catalog service offline",
 	.Search = "",
@@ -262,12 +262,10 @@ secret_visible: bool
 record_status := "Draft"
 form_search_result := ""
 
-demo_init :: proc(arabic, cjk: bool) -> bool {
+demo_init :: proc() -> bool {
 	for &buffer, field in field_buffers {
 		buffer.allocator = context.allocator
 		seed := BUFFER_SEEDS[field]
-		if field == .RTL && arabic {seed = "ملاحظات الحقل"}
-		if field == .Multilingual && cjk {seed = "Café · Café · 日本語 · 🏔️"}
 		if _, err := append(&buffer, seed); err != nil {return false}
 	}
 	for &edit in number_edit {edit.draft.allocator = context.allocator}
