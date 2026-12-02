@@ -6,6 +6,7 @@ import "core:math"
 import "core:mem"
 import "core:strconv"
 import "core:slice"
+import "core:strings"
 import SDL "vendor:sdl3"
 import "core:unicode"
 import "core:unicode/utf8"
@@ -148,6 +149,27 @@ label :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return}
 	widget_text(value, config, ui)
+}
+
+link :: proc(label: string, url: cstring = nil, id: ID = {}, ui: ^Context = nil,
+	disabled := false) -> bool {
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed {return false}
+	element := box_open({width = fit(), height = fit(), layout_direction = .TopToBottom}, id, ui)
+	defer box_close(ui)
+	if element == nil || state.layout.layout_failed {return false}
+	response := interact(config = {cursor = .Pointer, disabled = disabled}, ui = ui)
+	theme := theme_get(ui)
+	color := theme.color_accent
+	if disabled {color = theme.color_text_disabled}
+	widget_text(label, {color = color}, ui)
+	{box({width = grow(), height = f32(1), color = response.hovered || response.focused ? Color(color) : nil}, ui = ui)}
+	if !response.clicked || state.layout.layout_failed {return false}
+	if url != nil && !state.headless && !SDL.OpenURL(url) {
+		log_error("SDL: could not open the link", sdl_error(), "")
+		return false
+	}
+	return true
 }
 
 @(private)
@@ -1946,7 +1968,13 @@ Popup_State :: struct {
 	scope: Focus_Scope,
 	built: bool,
 	item_first, item_last: int,
+	position: Maybe([2]f32),
+	dismissed: bool,
+	search_focus: bool,
 }
+
+Popup_Side :: enum { Auto, Below, Above, Right, Left }
+Popup_Alignment :: enum { Start, Center, End }
 
 Popup_Config :: struct {
 	using sizing: Sizing,
@@ -1956,6 +1984,8 @@ Popup_Config :: struct {
 	child_alignment: Child_Alignment,
 	anchor: ID,
 	gap: Maybe(f32),
+	side: Popup_Side,
+	alignment: Popup_Alignment,
 }
 
 popup_open :: proc(popup: ^Popup_State, anchor: ID, ui: ^Context = nil) {
@@ -1967,15 +1997,11 @@ popup_open :: proc(popup: ^Popup_State, anchor: ID, ui: ^Context = nil) {
 	}
 	element := resolve_element_id(state, anchor)
 	if element.id == 0 {return}
-	popup.anchor = element
-	popup.root = id_child(element, "popup", ui = ui)
-	popup.restore = state.interaction.focus.id
-	if popup.restore.id == 0 {popup.restore = {element.id}}
-	popup.scope = {}
-	popup.item_first, popup.item_last = 0, 0
-	popup.label_width = 0
-	popup.reveal_pending = true
-	popup.open = true
+	if popup.open || popup.built {return}
+	restore := state.interaction.focus.id
+	if restore.id == 0 {restore = {element.id}}
+	popup^ = {open = true, anchor = element, root = id_child(element, "popup", ui = ui),
+		restore = restore, reveal_pending = true, highlighted = -1}
 }
 
 popup_close :: proc(popup: ^Popup_State, ui: ^Context = nil) {
@@ -1989,7 +2015,14 @@ popup_close :: proc(popup: ^Popup_State, ui: ^Context = nil) {
 	if popup.scope.id.id != 0 && state.interaction.scope_active == popup.scope.id {
 		state.interaction.scope_active = popup.scope.previous
 	}
-	if popup.restore.id != 0 {focus_set(CLAY.ElementId{id = popup.restore.id}, ui = ui)}
+	if popup.restore.id != 0 {
+		interaction := &state.interaction
+		if state.in_frame && target_index_of(interaction, popup.restore) < 0 {
+			interaction.focus_restore = popup.restore
+		} else {
+			focus_set(CLAY.ElementId{id = popup.restore.id}, ui = ui)
+		}
+	}
 }
 
 // Place, capture, dismiss, and restore focus for a custom popup.
@@ -2000,19 +2033,31 @@ popup :: proc(state: ^Popup_State, config: Popup_Config = {}, ui: ^Context = nil
 }
 
 @(private)
-popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, preferred_size: [2]f32 = {}) -> bool {
+popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, preferred_size: [2]f32 = {},
+	centered := false, dismiss_outside := true, dismiss_escape := true) -> bool {
 	if popup == nil || popup.built || !popup.open {return false}
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
-	if config.anchor != nil {popup.anchor = resolve_element_id(state, config.anchor)}
-	if popup.anchor.id == 0 {popup_close(popup, ui); return false}
-	if popup.root.id == 0 {popup.root = id_child(popup.anchor, "popup", ui = ui)}
-	anchor, found := bounds_get(popup.anchor, ui)
-	if !found {popup_close(popup, ui); return false}
+	anchor: Bounds
+	if !centered {
+		if config.anchor != nil {popup.anchor = resolve_element_id(state, config.anchor)}
+		if popup.anchor.id == 0 {popup_close(popup, ui); return false}
+		if popup.root.id == 0 {popup.root = id_child(popup.anchor, "popup", ui = ui)}
+		if position, at_pointer := popup.position.?; at_pointer {
+			anchor = {x = position.x, y = position.y}
+		} else {
+			found: bool
+			anchor, found = bounds_get(popup.anchor, ui)
+			if !found {popup_close(popup, ui); return false}
+		}
+	}
 	backdrop := id_child(popup.root, "backdrop", ui = ui)
 	focused := state.interaction.focus.id
-	if key_pressed(.Escape, popup.root, ui) ||
-	   (focused.id != 0 && key_pressed(.Escape, CLAY.ElementId{id = focused.id}, ui)) || state.interaction.results[Element_ID{backdrop.id}].press_count != 0 {
+	escape := key_pressed(.Escape, popup.root, ui) ||
+		(focused.id != 0 && key_pressed(.Escape, CLAY.ElementId{id = focused.id}, ui))
+	outside := state.interaction.results[Element_ID{backdrop.id}].press_count != 0
+	if dismiss_escape && escape || dismiss_outside && outside {
+		popup.dismissed = true
 		popup_close(popup, ui)
 		return false
 	}
@@ -2029,11 +2074,16 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, pre
 	style.width = overlay_fixed_axis(style.width, screen.x)
 	style.height = overlay_fixed_axis(style.height, screen.y)
 	size := overlay_size(style.sizing, screen, old, old_found, {width, preferred_size.y})
-	offset := overlay_position(anchor, screen, size, config.gap.? or_else 4)
+	offset := overlay_position(anchor, screen, size, config.gap.? or_else 4, config.side, config.alignment)
+	backdrop_color: Color
+	if centered {
+		offset = {max(screen.x - size.x, 0) * 0.5, max(screen.y - size.y, 0) * 0.5}
+		backdrop_color = RGBA{0, 0, 0, 105}
+	}
 	popup.scope = focus_scope_begin(popup.root, ui)
 	{
 		box({
-			width = screen.x, height = screen.y,
+			width = screen.x, height = screen.y, color = backdrop_color,
 			floating = {attachTo = .Root, zIndex = 100, clipTo = .None},
 		}, backdrop, ui)
 		interact(backdrop, {pointer_only = true}, ui)
@@ -2069,6 +2119,40 @@ popup_end :: proc(popup: ^Popup_State, _: Popup_Config, ui: ^Context, built: boo
 	focus_scope_end(popup.scope, ui)
 }
 
+Dialog_Config :: struct {
+	using sizing: Sizing,
+	using paint: Box_Paint,
+	padding: Edge_Value(Padding),
+	child_gap: Maybe(u16),
+	child_alignment: Child_Alignment,
+	dismiss_outside: bool,
+	lock_escape: bool,
+}
+
+dialog_open :: proc(popup: ^Popup_State, id: ID, ui: ^Context = nil) {
+	state := state_find(ui)
+	if state == nil || popup == nil || popup.open || popup.built {return}
+	element := resolve_element_id(state, id)
+	if element.id == 0 {return}
+	popup^ = {open = true, root = element, restore = state.interaction.focus.id}
+}
+
+@(deferred_in_out = dialog_end)
+dialog :: proc(popup: ^Popup_State, config: Dialog_Config = {}, ui: ^Context = nil) -> bool {
+	style := Popup_Config{sizing = config.sizing, paint = config.paint, padding = config.padding,
+		child_gap = config.child_gap, child_alignment = config.child_alignment}
+	if style.width == nil {style.width = f32(360)}
+	if style.padding == nil {style.padding = 16}
+	if style.child_gap == nil {style.child_gap = 12}
+	return popup_begin(popup, style, ui, centered = true,
+		dismiss_outside = config.dismiss_outside, dismiss_escape = !config.lock_escape)
+}
+
+@(private)
+dialog_end :: proc(popup: ^Popup_State, _: Dialog_Config, ui: ^Context, opened: bool) {
+	popup_end(popup, {}, ui, opened)
+}
+
 @(private)
 overlay_fixed_axis :: proc(axis: Sizing_Axis, limit: f32) -> Sizing_Axis {
 	if length := widget_axis_length(axis, -1); length >= 0 && !math.is_inf(length) {
@@ -2101,13 +2185,26 @@ overlay_size :: proc(sizing: Sizing, screen: [2]f32, old: Bounds, found: bool, f
 }
 
 @(private)
-overlay_position :: proc(anchor: Bounds, screen, size: [2]f32, gap: f32 = 0) -> [2]f32 {
-	x := clamp(anchor.x, 0, max(screen.x - size.x, 0))
+overlay_position :: proc(anchor: Bounds, screen, size: [2]f32, gap: f32 = 0,
+	side := Popup_Side.Auto, alignment := Popup_Alignment.Start) -> [2]f32 {
+	side := side
+	factor := f32(0)
+	switch alignment {
+	case .Start: factor = 0
+	case .Center: factor = 0.5
+	case .End: factor = 1
+	}
 	below := anchor.y + anchor.height + gap
 	above := anchor.y - gap
-	y := below
-	if below + size.y > screen.y && above > screen.y - below {y = above - size.y}
-	return {x, clamp(y, 0, max(screen.y - size.y, 0))}
+	if side == .Auto {side = below + size.y > screen.y && above > screen.y - below ? .Above : .Below}
+	offset: [2]f32
+	if side == .Left || side == .Right {
+		offset = {side == .Left ? anchor.x - gap - size.x : anchor.x + anchor.width + gap,
+			anchor.y + (anchor.height - size.y) * factor}
+	} else {
+		offset = {anchor.x + (anchor.width - size.x) * factor, side == .Above ? above - size.y : below}
+	}
+	return {clamp(offset.x, 0, max(screen.x - size.x, 0)), clamp(offset.y, 0, max(screen.y - size.y, 0))}
 }
 
 @(private)
@@ -2194,10 +2291,25 @@ Dropdown_Config :: struct {
 	using button: Button_Config,
 	popup: Popup_Config,
 	disabled_items: []bool, // Optional per-option disabled flags.
+	allow_empty: bool,
+	placeholder: string,
 }
 
 dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil,
+) -> bool {
+	return dropdown_draw(labels, selected, popup, config, id, ui)
+}
+
+combobox :: proc(labels: []string, selected: ^int, query: ^[dynamic]u8, popup: ^Popup_State,
+	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
+	if query == nil {return false}
+	return dropdown_draw(labels, selected, popup, config, id, ui, query)
+}
+
+@(private)
+dropdown_draw :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
+	config: Dropdown_Config, id: ID, ui: ^Context, query: ^[dynamic]u8 = nil,
 ) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
@@ -2205,7 +2317,8 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	before := item_find(config.disabled_items, selected^, len(labels), 1)
 	next := before
 	style := config.button
-	style.disabled = style.disabled || before < 0
+	if config.allow_empty && selected^ < 0 {before, next = -1, -1}
+	style.disabled = style.disabled || item_find(config.disabled_items, 0, len(labels), 1) < 0
 	if style.padding == nil {style.padding = Padding{left = 10, right = 10, top = 1, bottom = 1}}
 	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
 	if popup.open && !style.disabled && style.border == nil {
@@ -2222,14 +2335,17 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 		if popup.open {popup_close(popup, ui)} else {
 			popup_open(popup, trigger, ui)
 			popup.highlighted = before
+			popup.search_focus = query != nil
 		}
 	}
-	if picked := popup_menu_items(state, popup, labels, config, before); picked >= 0 {next = picked}
+	if picked := popup_menu_items(state, popup, labels, config, before, query); picked >= 0 {next = picked}
 	if state.layout.layout_failed {return false}
 	button_icon(style, color, ui)
 	{
 		box({width = grow(), child_alignment = {y = .Center}}, ui = ui)
-		button_text(next >= 0 ? labels[next] : "No options", color, {}, ui)
+		placeholder := config.placeholder
+		if placeholder == "" {placeholder = len(labels) == 0 ? "No options" : "Select…"}
+		button_text(next >= 0 ? labels[next] : placeholder, color, {}, ui)
 	}
 	widget_chevron(popup.open ? .Up : .Down, state.widgets.icon_size, color, ui)
 	if state.layout.layout_failed {return false}
@@ -2237,94 +2353,206 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	return next != before
 }
 
-// Returns the activated item index, or -1. Disabled commands are skipped.
-menu :: proc(title: string, labels: []string, popup: ^Popup_State,
-	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil,
-) -> int {
+Menu_Item :: struct {
+	label, hint: string,
+	icon: Image_Handle,
+	disabled, checked, separator, hidden: bool,
+}
+
+menu :: proc{menu_labels, menu_items}
+
+@(private)
+menu_labels :: proc(title: string, labels: []string, popup: ^Popup_State,
+	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil) -> int {
+	return menu_draw(title, labels, nil, popup, config, id, ui)
+}
+
+@(private)
+menu_items :: proc(title: string, entries: []Menu_Item, popup: ^Popup_State,
+	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil) -> int {
+	return menu_draw(title, nil, entries, popup, config, id, ui)
+}
+
+@(private)
+menu_draw :: proc(title: string, labels: []string, entries: []Menu_Item, popup: ^Popup_State,
+	config: Dropdown_Config, id: ID, ui: ^Context) -> int {
 	state := frame_submit_state(ui)
-	if state == nil || state.layout.layout_failed {return -1}
-	if popup == nil {return -1}
+	if state == nil || state.layout.layout_failed || popup == nil {return -1}
 	trigger, color, response := open_button(state, config.button, id, ui, animate_label = true)
 	button_icon(config.button, color, ui)
 	button_text(title, color, {}, ui)
-	clicked := response.clicked
 	box_close(ui)
 	if state.layout.layout_failed {return -1}
-	if config.disabled {
+	if config.disabled {popup_close(popup, ui); return -1}
+	if response.clicked {
+		if popup.open {popup_close(popup, ui)} else {popup_open(popup, trigger, ui)}
+	}
+	return popup_menu_items(state, popup, labels, config, entries = entries)
+}
+
+context_menu :: proc(anchor: ID, entries: []Menu_Item, popup: ^Popup_State,
+	config: Popup_Config = {}, ui: ^Context = nil) -> int {
+	state := frame_submit_state(ui)
+	if state == nil || state.layout.layout_failed || popup == nil {return -1}
+	element := resolve_element_id(state, anchor)
+	if element.id == 0 {return -1}
+	key := Element_ID{element.id}
+	entry, inserted := target_enter(&state.interaction, key)
+	if entry == nil || entry.disabled {return -1}
+	entry.context_menu = true
+	if inserted {entry.pointer_only = false}
+	for &event in state.interaction.input.events {
+		if event.kind != .Context_Menu || event.target != key || event.consumed {continue}
+		event.consumed = true
 		if popup.open {popup_close(popup, ui)}
-		return -1
+		popup_open(popup, element, ui)
+		if event.scancode != .F10 {popup.position = event.position}
 	}
-	if clicked {
-		if popup.open {popup_close(popup, ui)} else {
-			popup_open(popup, trigger, ui)
-			popup.highlighted = -1
+	style := config
+	if popup.position != nil && style.gap == nil {style.gap = 0}
+	return popup_menu_items(state, popup, nil, {popup = style}, entries = entries)
+}
+
+@(private)
+menu_label_matches :: proc(label, query: string) -> bool {
+	if len(query) == 0 || strings.contains(label, query) {return true}
+	for _, offset in label {
+		remaining := label[offset:]
+		matched := true
+		for rune in query {
+			if remaining == "" {matched = false; break}
+			actual, bytes := utf8.decode_rune_in_string(remaining)
+			if unicode.to_lower(actual) != unicode.to_lower(rune) {matched = false; break}
+			remaining = remaining[bytes:]
 		}
+		if matched {return true}
 	}
-	return popup_menu_items(state, popup, labels, config)
+	return false
 }
 
 @(private)
 popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, config: Dropdown_Config,
-	selected := -1) -> int {
-	if !popup.open {return -1}
+	selected := -1, query: ^[dynamic]u8 = nil, entries: []Menu_Item = nil,
+) -> int {
+	if popup == nil || !popup.open {return -1}
 	ui := state.owner
 	settings, theme := &state.widgets, theme_get(ui)
 	panel := config.popup
 	padding := resolve_edges(panel.padding)
 	if panel.padding == nil {padding = {4, 4, 4, 4}}
 	row_padding := f32(padding.left) + f32(padding.right)
-	icon_width := selected >= 0 ? settings.icon_size + 9 : 0
-	if popup.item_last == 0 {
-		for label in labels {
-			popup.label_width = max(popup.label_width, overlay_text_size(state, label, 12).width)
+	icon_width := selected >= 0 || entries != nil ? settings.icon_size + 9 : 0
+	count := entries != nil ? len(entries) : len(labels)
+	if popup.label_width == 0 {
+		for index in 0 ..< count {
+			if entries == nil {
+				popup.label_width = max(popup.label_width, overlay_text_size(state, labels[index], 12).width)
+			} else {
+				item := entries[index]
+				popup.label_width = max(popup.label_width, overlay_text_size(state, item.label, 12).width +
+					overlay_text_size(state, item.hint, 12).width + 9)
+			}
 			if state.layout.layout_failed {return -1}
 		}
 	}
-	height := min(f32(max(len(labels), 1)) * settings.row_height + f32(padding.top) + f32(padding.bottom), settings.viewport_height)
+	search_height := query != nil ? settings.control_height : 0
+	height := min(f32(max(count, 1)) * settings.row_height + f32(padding.top) + f32(padding.bottom) + search_height, settings.viewport_height)
 	width := popup.label_width + row_padding + 16 + icon_width
-	if height < f32(len(labels)) * settings.row_height {width += settings.scrollbar_width + f32(settings.scrollbar_gap)}
+	if height - search_height < f32(count) * settings.row_height {width += settings.scrollbar_width + f32(settings.scrollbar_gap)}
 	if !popup_begin(popup, panel, ui, {width, height}) {return -1}
 	defer popup_end(popup, panel, ui, true)
 	root := id_child(popup.root, "items", ui = ui)
 	box_open({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0}, root, ui)
 	root_response := interact(root, {direction_keys = {.Gamepad}}, ui)
-	count := len(labels)
+	key_target := root
+	search_submitted := false
+	matches: []int
+	disabled_items := config.disabled_items
+	if query != nil || entries != nil {
+		allocator := scratch_allocator(&state.scratch)
+		indices, index_error := make([]int, count, allocator)
+		disabled, disabled_error := make([]bool, count, allocator)
+		if index_error != nil || disabled_error != nil {
+			layout_submit_failed(state, "could not allocate popup item mappings")
+			box_close(ui)
+			return -1
+		}
+		if query != nil {
+			key_target = id_child(root, "search", ui = ui)
+			result := search_input(query, {placeholder = "Search…", width = grow(), height = search_height}, key_target, ui)
+			search_submitted = result.submitted
+			if popup.search_focus {
+				focus_set(key_target, ui = ui)
+				popup.search_focus = false
+			}
+			if result.changed {popup.highlighted, popup.reveal_pending = -1, true}
+		}
+		for index in 0 ..< count {
+			if query != nil && !menu_label_matches(labels[index], string(query^[:])) {continue}
+			if entries != nil && entries[index].hidden {continue}
+			disabled[len(matches)] = item_disabled(config.disabled_items, index) ||
+				entries != nil && (entries[index].disabled || entries[index].separator)
+			indices[len(matches)] = index
+			matches = indices[:len(matches) + 1]
+		}
+		if matches == nil {matches = indices[:0]}
+		count = len(matches)
+		disabled_items = disabled[:count]
+	}
 	row_height := settings.row_height
 	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(count) * row_height) {
 		box_close(ui)
 		log_error("Sati: invalid widget submission", "invalid menu row height or extent", "widget skipped")
 		return -1
 	}
-	highlighted := item_find(config.disabled_items, popup.highlighted, count, 1)
-	if key_pressed(.Down, root, ui) {highlighted = item_find(config.disabled_items, highlighted + 1, count, 1, wrap = true)}
-	if key_pressed(.Up, root, ui) {highlighted = item_find(config.disabled_items, highlighted - 1, count, -1, wrap = true)}
-	if key_pressed(.Home, root, ui) {highlighted = item_find(config.disabled_items, 0, count, 1)}
-	if key_pressed(.End, root, ui) {highlighted = item_find(config.disabled_items, count - 1, count, -1)}
+	highlighted := item_find(disabled_items, popup.highlighted, count, 1)
+	for &event in state.interaction.input.events {
+		if event.kind != .Key_Down || event.target.id != key_target.id || event.consumed ||
+		   event.editing || event.modifiers & KEY_SHORTCUT_MODIFIERS != {} {continue}
+		#partial switch event.scancode {
+		case .DOWN: highlighted = item_find(disabled_items, highlighted + 1, count, 1, wrap = true)
+		case .UP: highlighted = item_find(disabled_items, highlighted - 1, count, -1, wrap = true)
+		case .HOME: highlighted = item_find(disabled_items, 0, count, 1)
+		case .END: highlighted = item_find(disabled_items, count - 1, count, -1)
+		case: continue
+		}
+		event.consumed = true
+	}
 	popup.reveal_pending = popup.reveal_pending || highlighted != popup.highlighted
 	popup.highlighted = highlighted
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport := id_child(scroll_id, "viewport", ui = ui)
 	info := scrollpane_input(viewport, {}, ui)
-	view_height := widget_rows_height(info, {height = panel.height, padding = padding}, height)
+	view_height := widget_rows_height(info, {height = panel.height, padding = padding}, height, search_height)
 	first, last := widget_rows_range(info, viewport, view_height, row_height, count, popup.reveal_pending ? highlighted : -1, &state.layout)
 	if info.found {popup.reveal_pending = false}
 	rows := widget_rows_open(state, scroll_id, first, last, count, row_height)
 	defer widget_rows_close(&rows)
 	result := -1
-	if highlighted >= 0 && root_response.clicked {result = highlighted}
+	if highlighted >= 0 && (root_response.clicked || search_submitted) {result = selection_source(matches, highlighted)}
 	if len(state.interaction.activations) > 0 {
-		for index in min(popup.item_first, count) ..< min(popup.item_last, count) {
-				if item_disabled(config.disabled_items, index) {continue}
+		for position in min(popup.item_first, count) ..< min(popup.item_last, count) {
+			if item_disabled(disabled_items, position) {continue}
+			index := selection_source(matches, position)
 			row_id := id_child(root, "item", u32(index), ui)
 			if state.interaction.results[Element_ID{row_id.id}].activation_index != 0 {result = index}
 		}
 	}
 	popup.item_first, popup.item_last = first, last
 	display_selection := selected >= 0 && result >= 0 ? result : selected
-	for index in first ..< last {
-		if widget_rows_advance(&rows, index) == nil {return -1}
-		disabled := item_disabled(config.disabled_items, index)
+	if count == 0 && query != nil {widget_text("No matches", {color = theme.color_text_muted}, ui)}
+	for position in first ..< last {
+		if widget_rows_advance(&rows, position) == nil {return -1}
+		index := selection_source(matches, position)
+		disabled := item_disabled(disabled_items, position)
 		row_id := id_child(root, "item", u32(index), ui)
+		item: Menu_Item
+		if entries != nil {item = entries[index]} else {item.label = labels[index]}
+		if item.separator {
+			box({width = grow(), height = row_height, child_alignment = {y = .Center}}, row_id, ui)
+			separator(ui = ui)
+			continue
+		}
 		row := Box_Config{width = grow(), height = row_height, child_gap = 9,
 			padding = Padding{left = 8, right = 8}, child_alignment = {y = .Center}}
 		response := interact(row_id, {pointer_only = true, disabled = disabled}, ui)
@@ -2338,7 +2566,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 		} else if response.hovered {
 			row.color, foreground = theme.color_hovered, theme.color_text_bright
 		}
-		if index == highlighted && root_response.focused {
+		if position == highlighted && (root_response.focused || query != nil) {
 			row.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 		}
 		box_open(row, row_id, ui)

@@ -12,6 +12,7 @@ Input_Event_Kind :: enum u8 {
 	Pointer_Down,
 	Pointer_Up,
 	Pointer_Cancel,
+	Context_Menu,
 	Key_Down,
 	Key_Up,
 	Wheel,
@@ -235,6 +236,7 @@ Element_ID :: struct { id: u32 }
 Interaction :: struct {
 	input: Input,
 	focus: Focus,
+	focus_restore: Element_ID,
 	targets: [dynamic]Interaction_Target,
 	target_indices: map[Element_ID]int,
 	registration_failed: bool,
@@ -355,9 +357,11 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		if event.button.which == SDL.TOUCH_MOUSEID || state.interaction.input.touch_active {return}
 		if event.button.button == 0 {return}
 		state.interaction.input.pointer.position = {event.button.x, event.button.y}
-		if event.button.button != SDL.BUTTON_LEFT {
+		if event.button.button == SDL.BUTTON_RIGHT && event.type == .MOUSE_BUTTON_DOWN {
+			input_push(&state.interaction, {kind = .Context_Menu, position = state.interaction.input.pointer.position})
 			return
 		}
+		if event.button.button != SDL.BUTTON_LEFT {return}
 		kind: Input_Event_Kind = event.type == .MOUSE_BUTTON_DOWN ? .Pointer_Down : .Pointer_Up
 		state.interaction.input.pointer.down = kind == .Pointer_Down
 		input_push(&state.interaction, {
@@ -420,7 +424,7 @@ input_discard_pointer :: proc(ui: ^Interaction) {
 	write := 0
 	for event in input.events {
 		#partial switch event.kind {
-		case .Pointer_Down, .Pointer_Up, .Pointer_Move, .Pointer_Cancel, .Wheel, .Drag_Transfer:
+		case .Pointer_Down, .Pointer_Up, .Pointer_Move, .Pointer_Cancel, .Context_Menu, .Wheel, .Drag_Transfer:
 			continue
 		}
 		input.events[write] = event
@@ -473,6 +477,13 @@ input_route :: proc(state: ^State) -> bool {
 
 		switch event.kind {
 		case .Key_Down:
+			if event.scancode == .F10 && event.modifiers & (KEY_SHORTCUT_MODIFIERS | SDL.KMOD_SHIFT) == SDL.KMOD_SHIFT && !event.repeat {
+				if target := focused_target(ui); target != nil && target.context_menu {
+					event.kind = .Context_Menu
+					event.target = target.id
+					continue
+				}
+			}
 			if event.scancode == .ESCAPE && ui.drag.source.id != 0 && gesture.cancelled && !ui.input.text_composing {
 				drag_cancel(&ui.drag)
 				event.consumed = true
@@ -509,6 +520,9 @@ input_route :: proc(state: ^State) -> bool {
 					record_activation(ui, owner, result_enter(ui, owner))
 				}
 			}
+
+		case .Context_Menu:
+			event.target, _ = target_under_pointer(state, event.position, context_menu = true)
 
 		case .Pointer_Down:
 			if ui.input.text_composing || ui.input.text_awaiting_commit {
@@ -1095,6 +1109,7 @@ Interaction_Target :: struct {
 	id: Element_ID,
 	clip_index: u32,
 	drag_type, drop_type: u64,
+	context_menu: bool,
 	drag_offset, drag_length: int,
 	scope: Element_ID,
 }
@@ -1113,7 +1128,7 @@ Focus :: struct {
 }
 
 @(private)
-target_under_pointer :: proc(ui: ^State, position: CLAY.Vector2, drop_type: u64 = 0) -> (Element_ID, ^Interaction_Target) {
+target_under_pointer :: proc(ui: ^State, position: CLAY.Vector2, drop_type: u64 = 0, context_menu := false) -> (Element_ID, ^Interaction_Target) {
 	if ui.presentation_stale || ui.layout.restore_scroll {return {}, nil}
 	CLAY.SetPointerState(position, ui.interaction.input.pointer.down)
 	over := CLAY.GetPointerOverIds()
@@ -1123,7 +1138,7 @@ target_under_pointer :: proc(ui: ^State, position: CLAY.Vector2, drop_type: u64 
 			entry := &ui.interaction.targets[index]
 			if !clip_chain_contains(ui.layout.hit_clips[:], entry.clip_index, position) {continue}
 
-			if !target_in_scope(&ui.interaction, entry) {continue}
+			if !target_in_scope(&ui.interaction, entry) || context_menu && !entry.context_menu {continue}
 			if entry.disabled {return {}, nil}
 			if drop_type != 0 {
 				if entry.drop_type != drop_type || entry.id == ui.interaction.drag.source {continue}

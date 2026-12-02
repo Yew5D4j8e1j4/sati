@@ -1011,6 +1011,7 @@ frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if !scroll_snapshot_save(&state.layout) {input_reset_batch(&state.interaction.input); input_text_session(state, false); return false}
 	state.interaction.hovered, _ = target_under_pointer(state, state.interaction.input.pointer.position)
 	state.interaction.scope_current, state.interaction.scope_active = {}, {}
+	state.interaction.focus_restore = {}
 	clear(&state.interaction.drag.offers)
 	clear(&state.interaction.shortcuts)
 	clear(&state.interaction.targets)
@@ -1063,6 +1064,10 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	interaction := &state.interaction
 	if state.layout.layout_failed || interaction.registration_failed || !ui_hits_resolve(&state.layout, interaction) {return false}
 	state.layout.restore_scroll = false
+	if interaction.focus_restore.id != 0 {
+		focus_set(CLAY.ElementId{id = interaction.focus_restore.id}, ui = state.owner)
+		interaction.focus_restore = {}
+	}
 	input_targets_reconcile(interaction)
 	layout_published = true
 	defer input_text_session(state, true)
