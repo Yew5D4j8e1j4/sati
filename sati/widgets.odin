@@ -2901,7 +2901,6 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	defer popup_end(popup, panel, ui, true)
 	root := id_child(popup.root, "items", ui = ui)
 	box_open({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0}, root, ui)
-	defer box_close(ui)
 	root_response := interact(root, {direction_keys = {.Gamepad}}, ui)
 	key_target := root
 	search_submitted := false
@@ -2913,6 +2912,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 		disabled, disabled_error := make([]bool, count, allocator)
 		if index_error != nil || disabled_error != nil {
 			layout_submit_failed(state, "could not allocate popup item mappings")
+			box_close(ui)
 			return -1
 		}
 		if query != nil {
@@ -2942,6 +2942,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	}
 	row_height := settings.row_height
 	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(count) * row_height) {
+		box_close(ui)
 		log_error("Sati: invalid widget submission", "invalid menu row height or extent", "widget skipped")
 		return -1
 	}

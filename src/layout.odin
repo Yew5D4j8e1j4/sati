@@ -515,15 +515,17 @@ collections_page :: proc() {
 			}, "archive.table")
 			for row in result.first ..< result.last {
 				ink: sati.RGBA
-				if sati.table_row(&table, row, &ink) == nil {continue}
-				record := RECORDS[sati.table_row_index(&table, row)]
-				for display_column in 0 ..< len(RECORD_COLUMNS) {
-					column := sati.table_column_index(&table, display_column)
-					if !sati.table_column(&table) {continue}
-					switch column {
-					case 0: sati.label(record.title, {color = ink})
-					case 1: sati.label(record.collection, {color = ink})
-					case 2: sati.label(fmt.tprintf("%d", record.frames), {font = mono_font, color = ink})
+				if sati.table_row(&table, row, &ink) != nil {
+					record := RECORDS[sati.table_row_index(&table, row)]
+					for display_column in 0 ..< len(RECORD_COLUMNS) {
+						column := sati.table_column_index(&table, display_column)
+						if sati.table_column(&table) {
+							switch column {
+							case 0: sati.label(record.title, {color = ink})
+							case 1: sati.label(record.collection, {color = ink})
+							case 2: sati.label(fmt.tprintf("%d", record.frames), {font = mono_font, color = ink})
+							}
+						}
 					}
 				}
 			}
