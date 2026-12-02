@@ -16,13 +16,6 @@ FONT_DEFAULT :: Font(0)
 
 FONT_POINT_SIZE_DEFAULT :: f32(20)
 
-Font_Options :: struct {
-
-	path:       cstring,
-	data:       []u8,
-	point_size: f32,
-}
-
 @(private)
 Font_Entry :: struct {
 	handle: Font,
@@ -715,22 +708,28 @@ font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key, pixels: ^[dynamic]u8) -> (
 	return {pixels = pixels^[:], width = width, height = height, color = color}, true
 }
 
-load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
+load_font :: proc(path: cstring, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui: ^Context = nil) -> (Font, Error) {
+	if path == nil || (cast(^u8)path)^ == 0 {
+		log_error("Sati: load_font needs a path", "the font path is empty", "pass a path to a TrueType or OpenType font")
+		return FONT_DEFAULT, .Invalid_Options
+	}
+	return load_font_source(path, nil, point_size, ui)
+}
+
+load_font_data :: proc(data: []u8, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui: ^Context = nil) -> (Font, Error) {
+	if len(data) == 0 {
+		log_error("Sati: load_font_data needs font bytes", "the font data is empty", "pass a complete TrueType or OpenType font file")
+		return FONT_DEFAULT, .Invalid_Options
+	}
+	return load_font_source(nil, data, point_size, ui)
+}
+
+@(private)
+load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ui: ^Context) -> (Font, Error) {
 	context_state := get_context_state(ui)
 	if context_state == nil || context_state.in_frame || context_state.frame_prepared || !context_state.headless && !SDL.IsMainThread() {return FONT_DEFAULT, .Invalid_Options}
 	state := &context_state.fonts
-	has_path := options.path != nil
-	has_data := len(options.data) > 0
-	if has_path == has_data {
-		log_error(
-			"Sati: load_font needs exactly one source",
-			"set Font_Options.path or Font_Options.data, not both and not neither",
-			"use path for a file beside the executable, data for embedded bytes",
-		)
-		return FONT_DEFAULT, .Invalid_Options
-	}
 	if !state.ttf_initialized {
-
 		if !SDL_TTF.Init() {
 			log_error(
 				"SDL_ttf: failed to initialize",
@@ -742,13 +741,13 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 		state.ttf_initialized = true
 	}
 
-	point_size := options.point_size > 0 ? options.point_size : FONT_POINT_SIZE_DEFAULT
+	size := point_size > 0 ? point_size : FONT_POINT_SIZE_DEFAULT
 	font: ^SDL_TTF.Font
 	stream: ^SDL.IOStream
-	if has_path {
-		font = SDL_TTF.OpenFont(options.path, point_size)
+	if path != nil {
+		font = SDL_TTF.OpenFont(path, size)
 	} else {
-		stream = SDL.IOFromConstMem(raw_data(options.data), uint(len(options.data)))
+		stream = SDL.IOFromConstMem(raw_data(data), uint(len(data)))
 		if stream == nil {
 			log_error(
 				"SDL: failed to open the embedded font bytes",
@@ -758,16 +757,14 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 			return FONT_DEFAULT, .Out_Of_Memory
 		}
 
-		font = SDL_TTF.OpenFontIO(stream, false, point_size)
+		font = SDL_TTF.OpenFontIO(stream, false, size)
 		if font == nil {
 			SDL.CloseIO(stream)
 		}
 	}
 	if font == nil {
-		help := "check that Font_Options.data is a complete font file"
-		if has_path {
-			help = "check Font_Options.path relative to the working directory"
-		}
+		help := "check that the font bytes are a complete font file"
+		if path != nil {help = "check the font path relative to the working directory"}
 		log_error(
 			"SDL_ttf: failed to open a font face",
 			sdl_error(),

@@ -9,12 +9,12 @@ main :: proc() {
 	defer sati.deinit()
 	defer demo_deinit()
 
-	primary, error := sati.load_font({path = "assets/DwellerNerd-Regular.ttf"})
+	primary, error := sati.load_font("assets/DwellerNerd-Regular.ttf")
 	if error != .None {return}
-	emoji, emoji_error := sati.load_font({path = "assets/OpenMoji-Color.ttf"})
+	emoji, emoji_error := sati.load_font("assets/OpenMoji-Color.ttf")
 	if emoji_error == .None {_ = sati.add_font_fallback(primary, emoji)}
-	mono_font, _   = sati.load_font({path = "assets/JetBrainsMonoNerdFont-Regular.ttf"})
-	medium_font, _ = sati.load_font({path = "assets/Inter-Medium.ttf"})
+	mono_font, _   = sati.load_font("assets/JetBrainsMonoNerdFont-Regular.ttf")
+	medium_font, _ = sati.load_font("assets/Inter-Medium.ttf")
 	if !demo_init() {return}
 
 	for sati.next_frame() {
