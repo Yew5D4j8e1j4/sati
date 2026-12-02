@@ -140,6 +140,9 @@ State :: struct {
 	theme_name:          Theme_Name,
 	theme_mode:          Theme_Mode,
 	widgets:             Widget_Settings,
+	tab_focus_root:      Element_ID,
+	tab_focus_index:     int,
+	slider_drag, slider_drag_next: Slider_Drag,
 	tree_models:         [dynamic]Tree_Model,
 	table_models:        [dynamic]Table_Model,
 	dt_ms:              f32,
@@ -923,6 +926,7 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if state.close_requested {return false}
 	state.cursor_override = nil
+	state.slider_drag_next = {}
 	defer if !state.frame_prepared {
 		if !state.close_requested {frame_retry_set(state, 100_000_000, ticks_ns())}
 		if state.platform_window != nil && SDL.GetMouseFocus() == state.platform_window {
@@ -1069,6 +1073,9 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 		interaction.focus_restore = {}
 	}
 	input_targets_reconcile(interaction)
+	if interaction.focus.id != state.tab_focus_root {state.tab_focus_root = {}}
+	if state.slider_drag_next.id.id != 0 {state.slider_drag = state.slider_drag_next}
+	if interaction.pointer_gesture.owner != state.slider_drag.id {state.slider_drag = {}}
 	layout_published = true
 	defer input_text_session(state, true)
 	if !state.headless {

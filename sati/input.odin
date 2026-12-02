@@ -44,7 +44,7 @@ Input_Event :: struct {
 	target: Element_ID,
 	drag_owner: Element_ID,
 	drag_delta: [2]f32,
-	consumed: bool,
+	consumed, activated: bool,
 	focus_before, focus_after: Element_ID,
 	text_offset, text_length: int,
 	composition_start, composition_length: i32,
@@ -517,7 +517,7 @@ input_route :: proc(state: ^State) -> bool {
 				owner := ui.focus.release_owners[key]
 				ui.focus.release_owners[key] = {}
 				if owner.id != 0 && owner == ui.focus.id {
-					record_activation(ui, owner, result_enter(ui, owner))
+					record_activation(ui, owner, result_enter(ui, owner), event)
 				}
 			}
 
@@ -777,7 +777,7 @@ input_route_key_down :: proc(ui: ^Interaction, event: ^Input_Event, target: ^Int
 	if trigger == .Release || (trigger == .Default && key == .Space) {
 		focus.release_owners[key] = focus.id
 	} else {
-		record_activation(ui, focus.id, result_enter(ui, focus.id))
+		record_activation(ui, focus.id, result_enter(ui, focus.id), event)
 	}
 }
 
@@ -1253,8 +1253,10 @@ focus_step :: proc(ui: ^Interaction, modifiers: SDL.Keymod) {
 }
 
 @(private)
-record_activation :: proc(ui: ^Interaction, target: Element_ID, result: ^Interaction_Result, modifiers: SDL.Keymod = {}) {
+record_activation :: proc(ui: ^Interaction, target: Element_ID, result: ^Interaction_Result, event: ^Input_Event,
+	modifiers: SDL.Keymod = {}) {
 	if result == nil {return}
+	event.target, event.activated = target, true
 	append(&ui.activations, Activation{target, modifiers})
 	result.activation_index = len(ui.activations)
 }
@@ -1445,7 +1447,7 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event, target: 
 		result.motion.last = event.position
 		if target.keyboard == .Default && gesture.click_count % max(target.click_count, 1) == 0 {
 			if target.activate_on == .Press && target.drag_type == 0 {
-				record_activation(ui, target.id, result, event.modifiers)
+				record_activation(ui, target.id, result, event, event.modifiers)
 			} else {
 				gesture.activate_on_release = true
 			}
@@ -1460,7 +1462,7 @@ input_route_drag :: proc(ui: ^Interaction, event: ^Input_Event) {
 	event.drag_owner = gesture.owner
 	event.drag_delta = event.position - gesture.last_position
 	gesture.last_position = event.position
-	if event.drag_delta != {} {
+	if event.drag_delta != {} || event.kind == .Pointer_Up {
 		if result := result_enter(ui, gesture.owner); result != nil {
 			result.motion.delta += event.drag_delta
 			result.motion.last = event.position
@@ -1478,7 +1480,7 @@ input_route_pointer_up :: proc(ui: ^Interaction, event: ^Input_Event) {
 			if result := result_enter(ui, ui.pointer_gesture.owner); result != nil {
 				result.click_count = max(result.click_count, ui.pointer_gesture.click_count)
 				if ui.pointer_gesture.activate_on_release {
-					record_activation(ui, ui.pointer_gesture.owner, result, event.modifiers)
+					record_activation(ui, ui.pointer_gesture.owner, result, event, event.modifiers)
 				}
 			}
 			event.click_count = ui.pointer_gesture.click_count
