@@ -143,6 +143,7 @@ State :: struct {
 	tab_focus_root:      Element_ID,
 	tab_focus_index:     int,
 	slider_drag, slider_drag_next: Slider_Drag,
+	list_metrics:        [dynamic]List_Metrics,
 	tree_models:         [dynamic]Tree_Model,
 	table_models:        [dynamic]Table_Model,
 	dt_ms:              f32,
@@ -276,6 +277,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.text_fields = make(map[u32]Text_Field, allocator)
 	state.anims.compact = make(map[Anim_Key]Anim_Slot, allocator)
 	state.anims.colors = make(map[Anim_Key]Anim_Color_Slot, allocator)
+	state.list_metrics.allocator = allocator
 	state.tree_models.allocator = allocator
 	state.table_models.allocator = allocator
 	state.memory = memory
@@ -631,6 +633,7 @@ deinit :: proc(ui: ^Context = nil) {
 	text_fields_prune(state, release_all = true)
 	delete(state.text_fields)
 	widget_models_prune(state, release_all = true)
+	delete(state.list_metrics)
 	delete(state.tree_models)
 	delete(state.table_models)
 	delete(state.anims.compact)
