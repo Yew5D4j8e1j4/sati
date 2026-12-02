@@ -134,7 +134,6 @@ State :: struct {
 	cursors:             [Cursor_Style]^SDL.Cursor,
 	cursor_retired:      ^SDL.Cursor,
 	cursor_override:     Maybe(Cursor_Style),
-	widget_drag, widget_drag_next: Widget_Drag,
 	show_on_first_frame: bool,
 	sdl_acquired:        bool,
 	fonts:               Fonts,
@@ -939,7 +938,6 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if state.close_requested {return false}
 	state.cursor_override = nil
-	state.widget_drag_next = {}
 	defer if !state.frame_prepared {
 		if !state.close_requested {frame_retry_set(state, 100_000_000, ticks_ns())}
 		if state.platform_window != nil && SDL.GetMouseFocus() == state.platform_window {
@@ -1086,8 +1084,6 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	if state.layout.layout_failed || interaction.registration_failed || !ui_hits_resolve(&state.layout, interaction) {return false}
 	state.layout.restore_scroll = false
 	input_targets_reconcile(interaction)
-	if interaction.pointer_gesture.owner.id == 0 {state.widget_drag = {}}
-	else if state.widget_drag_next.sequence != 0 {state.widget_drag = state.widget_drag_next}
 	accessibility_publish(state)
 	layout_published = true
 	defer input_text_session(state, true)

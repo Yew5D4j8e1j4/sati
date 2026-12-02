@@ -1032,9 +1032,10 @@ scrollbar_draw :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_C
 }
 
 @(private)
-Widget_Drag :: struct {
-	sequence: u64,
-	offset: f32,
+widget_drag_step :: proc(position: f64, pointer, delta: f32, track: [2]f32, limits: [2]f64) -> f64 {
+	from := clamp(pointer - delta, track.x, track.y)
+	to := clamp(pointer, track.x, track.y)
+	return clamp(position + (f64(to) - f64(from)), limits.x, limits.y)
 }
 
 @(private)
@@ -1050,24 +1051,26 @@ scrollbar_offset :: proc(state: ^State, root: CLAY.ElementId, offset, viewport, 
 		thumb_bounds, thumb_found := bounds_get(thumb_id, ui)
 		origin, thumb_length := bounds_axis(thumb_bounds, vertical)
 		travel := previous_length - thumb_length
-		if thumb_found && travel > 0 {
-			motion := state.interaction.results[Element_ID{root.id}].motion
+		key := Element_ID{root.id}
+		if thumb_found && travel > 0 && state.interaction.results[key].motion.last != nil {
 			axis := vertical ? 1 : 0
-			if position, pressed := motion.press.?; pressed {
-				cursor := position[axis]
-				if cursor < origin {next -= viewport}
-				if cursor > origin + thumb_length {next += viewport}
-				if motion.sequence == state.interaction.pointer_gesture.sequence {
-					state.widget_drag_next = {sequence = motion.sequence, offset = clamp(cursor - origin, 0, thumb_length)}
+			track := [2]f32{track_origin, track_origin + previous_length}
+			limits := [2]f64{0, f64(travel)}
+			scale := f64(travel) / f64(limit)
+			before := f64(offset) * scale
+			thumb_start := before
+			for event in state.interaction.input.events {
+				pointer := event.position[axis]
+				if event.kind == .Pointer_Down && event.target == key {
+					thumb_origin := f64(origin) + thumb_start - before
+					if f64(pointer) < thumb_origin {thumb_start -= f64(viewport) * scale}
+					if f64(pointer) > thumb_origin + f64(thumb_length) {thumb_start += f64(viewport) * scale}
+					thumb_start = clamp(thumb_start, limits.x, limits.y)
+				} else if event.drag_owner == key {
+					thumb_start = widget_drag_step(thumb_start, pointer, event.drag_delta[axis], track, limits)
 				}
-			} else if last_position, moving := motion.last.?; moving && motion.delta[axis] != 0 {
-				grab_offset := state.widget_drag.sequence == motion.sequence ? state.widget_drag.offset : thumb_length * 0.5
-				if motion.sequence == state.interaction.pointer_gesture.sequence {
-					state.widget_drag_next = {sequence = motion.sequence, offset = grab_offset}
-				}
-				thumb_start := clamp(last_position[axis] - track_origin - grab_offset, 0, travel)
-				next = thumb_start / travel * limit
 			}
+			if thumb_start != before {next = f32(thumb_start / scale)}
 		}
 	}
 	if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {next -= settings.scrollbar_step}
@@ -2583,20 +2586,22 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 	next := before
 	handle := id_child(root, "divider", ui = ui)
 	if !config.disabled && available > 0 {
-		motion := state.interaction.results[Element_ID{handle.id}].motion
-		axis := vertical ? 1 : 0
-		if position, pressed := motion.press.?; pressed {
-			handle_bounds, handle_found := bounds_get(handle, ui)
-			if handle_found && motion.sequence == state.interaction.pointer_gesture.sequence {
-				handle_origin, _ := bounds_axis(handle_bounds, vertical)
-				state.widget_drag_next = {sequence = motion.sequence, offset = position[axis] - handle_origin}
-			}
-		} else if last_position, moving := motion.last.?; moving && found &&
-			state.widget_drag.sequence == motion.sequence && motion.delta[axis] != 0 {
+		key := Element_ID{handle.id}
+		if found && state.interaction.results[key].motion.last != nil {
+			axis := vertical ? 1 : 0
 			root_origin, _ := bounds_axis(bounds, vertical)
 			start := root_origin + f32(vertical ? padding.top : padding.left)
-			divider_start := clamp(last_position[axis] - state.widget_drag.offset, start, start + available)
-			next = (divider_start - start) / available
+			track := [2]f32{start, start + inner_length}
+			travel := f64(available)
+			limits := [2]f64{f64(low) * travel, f64(high) * travel}
+			initial := f64(before) * travel
+			divider_start := initial
+			for event in state.interaction.input.events {
+				if event.drag_owner == key {
+					divider_start = widget_drag_step(divider_start, event.position[axis], event.drag_delta[axis], track, limits)
+				}
+			}
+			if divider_start != initial {next = f32(divider_start / travel)}
 		}
 		if key_pressed(.Left, handle, ui) || key_pressed(.Up, handle, ui) {next -= settings.splitter_step}
 		if key_pressed(.Right, handle, ui) || key_pressed(.Down, handle, ui) {next += settings.splitter_step}

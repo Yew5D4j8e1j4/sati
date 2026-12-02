@@ -406,8 +406,7 @@ input_targets_clear :: proc(ui: ^Interaction) {
 	clear(&ui.results)
 	ui.focus = {}
 	ui.hovered = {}
-	gesture := &ui.pointer_gesture
-	gesture^ = {sequence = gesture.sequence}
+	ui.pointer_gesture = {}
 	drag_cancel(&ui.drag)
 	clear(&ui.shortcuts)
 	ui.scope_active, ui.scope_current = {}, {}
@@ -430,8 +429,7 @@ input_discard_pointer :: proc(ui: ^Interaction) {
 		write += 1
 	}
 	resize(&input.events, write)
-	gesture := &ui.pointer_gesture
-	gesture^ = {sequence = gesture.sequence}
+	ui.pointer_gesture = {}
 	input.pointer.down, input.touch_active, input.touch_scrolling = false, false, false
 	input.touch_scroll = {}
 	drag_cancel(&ui.drag)
@@ -451,7 +449,7 @@ input_route :: proc(state: ^State) -> bool {
 	}
 	if ui.input.cancel_pending {
 		ui.focus.release_owners = {}
-		gesture^ = {sequence = gesture.sequence}
+		gesture^ = {}
 		ui.input.pointer.down = false
 		ui.input.touch_active = false
 		ui.input.touch_scroll = {}
@@ -1362,7 +1360,6 @@ cursor_update :: proc(state: ^State) {
 Pointer_Gesture :: struct {
 	owner: Element_ID,
 	origin, last_position: [2]f32,
-	sequence: u64,
 	cancelled, activate_on_release: bool,
 	click_count: u8,
 	last_clicked: Element_ID,
@@ -1371,9 +1368,8 @@ Pointer_Gesture :: struct {
 
 @(private)
 Pointer_Motion :: struct {
-	press, last: Maybe([2]f32),
+	last: Maybe([2]f32),
 	delta: [2]f32,
-	sequence: u64,
 }
 
 @(private)
@@ -1442,7 +1438,6 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event, target: 
 	gesture := &ui.pointer_gesture
 	gesture.owner = event.target
 	gesture.origin, gesture.last_position = event.position, event.position
-	gesture.sequence += 1
 	gesture.cancelled = false
 	gesture.activate_on_release = false
 	gesture.click_count = 1
@@ -1453,7 +1448,7 @@ input_route_pointer_down :: proc(ui: ^Interaction, event: ^Input_Event, target: 
 	event.click_count = gesture.click_count
 	if result := result_enter(ui, target.id); result != nil {
 		result.press_count = max(result.press_count, gesture.click_count)
-		result.motion.press, result.motion.last, result.motion.sequence = event.position, event.position, gesture.sequence
+		result.motion.last = event.position
 		if target.keyboard == .Default && gesture.click_count % max(target.click_count, 1) == 0 {
 			if target.activate_on == .Press && target.drag_type == 0 {
 				record_activation(ui, target.id, result, event.modifiers)
@@ -1474,7 +1469,7 @@ input_route_drag :: proc(ui: ^Interaction, event: ^Input_Event) {
 	if event.drag_delta != {} {
 		if result := result_enter(ui, gesture.owner); result != nil {
 			result.motion.delta += event.drag_delta
-			result.motion.last, result.motion.sequence = event.position, gesture.sequence
+			result.motion.last = event.position
 		}
 	}
 }
