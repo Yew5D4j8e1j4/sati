@@ -2,6 +2,7 @@ package sati
 
 import CLAY "../clay"
 import "core:fmt"
+import "core:hash"
 import "core:math"
 import "core:mem"
 import "core:strconv"
@@ -1237,6 +1238,30 @@ widget_drag_step :: proc(position: f64, pointer, delta: f32, track: [2]f32, limi
 }
 
 @(private)
+widget_axis_keys :: proc(state: ^State, id: Element_ID, value, step, page, low, high: f32) -> f32 {
+	next := clamp(value, low, high)
+	interaction := &state.interaction
+	index := target_index_of(interaction, id)
+	if index >= 0 && interaction.targets[index].disabled {return next}
+	for &event in interaction.input.events {
+		if event.kind != .Key_Down || event.target != id || event.consumed ||
+		   event.editing || event.modifiers & KEY_SHORTCUT_MODIFIERS != {} {continue}
+		#partial switch event.scancode {
+		case .LEFT, .UP: next -= step
+		case .RIGHT, .DOWN: next += step
+		case .PAGEUP: next -= page
+		case .PAGEDOWN: next += page
+		case .HOME: next = low
+		case .END: next = high
+		case: continue
+		}
+		next = clamp(next, low, high)
+		event.consumed = true
+	}
+	return next
+}
+
+@(private)
 scrollbar_offset :: proc(state: ^State, root: CLAY.ElementId, offset, viewport, limit: f32,
 	vertical: bool, ui: ^Context,
 ) -> f32 {
@@ -1271,13 +1296,7 @@ scrollbar_offset :: proc(state: ^State, root: CLAY.ElementId, offset, viewport, 
 			if thumb_start != before {next = f32(thumb_start / scale)}
 		}
 	}
-	if key_pressed(.Left, root, ui) || key_pressed(.Up, root, ui) {next -= settings.scrollbar_step}
-	if key_pressed(.Right, root, ui) || key_pressed(.Down, root, ui) {next += settings.scrollbar_step}
-	if key_pressed(.Page_Up, root, ui) {next -= viewport}
-	if key_pressed(.Page_Down, root, ui) {next += viewport}
-	if key_pressed(.Home, root, ui) {next = 0}
-	if key_pressed(.End, root, ui) {next = limit}
-	return clamp(next, 0, limit)
+	return widget_axis_keys(state, {root.id}, next, settings.scrollbar_step, viewport, 0, limit)
 }
 
 Scrollpane_Config :: struct {
@@ -2321,6 +2340,10 @@ accordion_section :: proc(scope: ^Accordion_Scope, index: int, title: string) ->
 Popup_State :: struct {
 	open: bool,
 	label_width: f32,
+	label_measurement: struct {
+		content_hash, font_revision: u64,
+		pixel_density: f32,
+	},
 	reveal_pending: bool,
 	highlighted: int,
 	anchor, root: CLAY.ElementId,
@@ -2826,6 +2849,12 @@ menu_label_match :: proc(label, query: string) -> (int, int) {
 }
 
 @(private)
+popup_label_hash :: proc(value: string, seed: u64) -> u64 {
+	length := len(value)
+	return hash.fnv64a(transmute([]u8)value, hash.fnv64a(mem.ptr_to_bytes(&length), seed))
+}
+
+@(private)
 popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, config: Dropdown_Config,
 	selected := -1, query: ^[dynamic]u8 = nil, entries: []Menu_Item = nil,
 ) -> int {
@@ -2838,17 +2867,31 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	row_padding := f32(padding.left) + f32(padding.right)
 	icon_width := selected >= 0 || entries != nil ? settings.icon_size + 9 : 0
 	count := entries != nil ? len(entries) : len(labels)
-	if popup.label_width == 0 {
+	label_hash := u64(count) * 2 + u64(entries != nil)
+	if entries == nil {
+		for label in labels {label_hash = popup_label_hash(label, label_hash)}
+	} else {
+		for item in entries {
+			label_hash = popup_label_hash(item.label, label_hash)
+			label_hash = popup_label_hash(item.hint, label_hash)
+		}
+	}
+	measurement := &popup.label_measurement
+	if measurement.content_hash != label_hash || measurement.font_revision != state.fonts.revision ||
+	   measurement.pixel_density != state.layout.pixel_density {
+		width: f32
 		for index in 0 ..< count {
 			if entries == nil {
-				popup.label_width = max(popup.label_width, overlay_text_size(state, labels[index], 12).width)
+				width = max(width, overlay_text_size(state, labels[index], 12).width)
 			} else {
 				item := entries[index]
-				popup.label_width = max(popup.label_width, overlay_text_size(state, item.label, 12).width +
+				width = max(width, overlay_text_size(state, item.label, 12).width +
 					overlay_text_size(state, item.hint, 12).width + 9)
 			}
 			if state.layout.layout_failed {return -1}
 		}
+		measurement.content_hash, measurement.font_revision = label_hash, state.fonts.revision
+		measurement.pixel_density, popup.label_width = state.layout.pixel_density, width
 	}
 	search_height := query != nil ? settings.control_height : 0
 	height := min(f32(max(count, 1)) * settings.row_height + f32(padding.top) + f32(padding.bottom) + search_height, settings.viewport_height)
@@ -3197,13 +3240,7 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 			}
 			if divider_start != initial {next = f32(divider_start / travel)}
 		}
-		if key_pressed(.Left, handle, ui) || key_pressed(.Up, handle, ui) {next -= settings.splitter_step}
-		if key_pressed(.Right, handle, ui) || key_pressed(.Down, handle, ui) {next += settings.splitter_step}
-		if key_pressed(.Page_Up, handle, ui) {next -= settings.splitter_page_step}
-		if key_pressed(.Page_Down, handle, ui) {next += settings.splitter_page_step}
-		if key_pressed(.Home, handle, ui) {next = 0}
-		if key_pressed(.End, handle, ui) {next = 1}
-		next = clamp(next, low, high)
+		next = widget_axis_keys(state, key, next, settings.splitter_step, settings.splitter_page_step, low, high)
 	}
 	scope^ = {ui = state.owner, root = root, handle = handle, pane_sizes = {available * next, available * (1 - next)},
 		divider = divider, vertical = vertical, disabled = config.disabled || available <= 0}
@@ -5200,7 +5237,6 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	search := false, hint := "", password := false) -> (result: Text_Input_Result) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return {status = .Invalid_Arguments}}
-	element := explicit_element_id(id)
 	style := config
 	if search && style.multiline || style.wrap && !style.multiline || style.masked && style.multiline {
 		return {status = .Invalid_Arguments}
@@ -5211,9 +5247,16 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 		}
 	}
 	if style.font_size == 0 {style.font_size = state.widgets.font_size}
-	if buffer == nil || buffer.allocator.procedure == nil || element.id == 0 ||
-	   style.max_bytes < 0 {return {status = .Invalid_Arguments}}
+	if buffer == nil || buffer.allocator.procedure == nil || style.max_bytes < 0 {return {status = .Invalid_Arguments}}
 	if len(buffer) > TEXT_SHAPE_BYTE_LIMIT {return {status = .Limit}}
+	previous_context := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous_context)
+	opened := id == nil
+	defer if opened {box_close(ui)}
+	element := explicit_element_id(id)
+	if opened {element = open_element(state, {})}
+	if element.id == 0 {return {status = .Invalid_Arguments}}
 	_, field, fresh, error := map_entry(&state.text_fields, element.id)
 	if error != nil {return {status = .Out_Of_Memory}}
 	if field.frame == state.frame {return {status = .Invalid_Arguments}}
@@ -5433,7 +5476,12 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 		maximum := axis.constraints.sizeMinMax.max > 0 ? axis.constraints.sizeMinMax.max : max(f32(600), minimum)
 		outer.width = clamp(run.width + inset + 1, min(minimum, maximum), maximum)
 	}
-	box(outer, element, ui)
+	if !opened {
+		element = open_element(state, element)
+		opened = true
+	}
+	if element.id == 0 {return}
+	configure_box(state, outer)
 	if state.layout.layout_failed {return}
 	if style.multiline {
 		if !text_document_draw(state, field, string(buffer^[:]), style, element_key, view_id, document_view, label) {result.status = .Shape}
@@ -5539,16 +5587,23 @@ number_input :: proc(value: ^f64, edit: ^Number_Input_State, config: Number_Inpu
 	if state == nil || state.layout.layout_failed || value == nil || edit == nil || edit.draft.allocator.procedure == nil {
 		return {status = .Invalid_Arguments}
 	}
-	element := explicit_element_id(id)
 	limit := config.integer ? f64(9007199254740991) : math.F64_MAX
 	low := config.minimum.? or_else -limit
 	high := config.maximum.? or_else limit
 	step := config.step.? or_else 1
-	if element.id == 0 || !(low >= -limit && high <= limit && high >= low && step > 0 && step <= limit) ||
+	if !(low >= -limit && high <= limit && high >= low && step > 0 && step <= limit) ||
 	   !(abs(value^) <= limit) || config.integer &&
 	   (math.trunc(value^) != value^ || math.trunc(low) != low || math.trunc(high) != high || math.trunc(step) != step) {
 		return {status = .Invalid_Arguments}
 	}
+	previous_context := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(state.layout.clay)
+	defer CLAY.SetCurrentContext(previous_context)
+	opened := id == nil
+	defer if opened {box_close(ui)}
+	element := explicit_element_id(id)
+	if opened {element = open_element(state, {})}
+	if element.id == 0 {return {status = .Invalid_Arguments}}
 	editor_id := id_child(element, "value", ui = ui)
 	if previous, found := state.text_fields[editor_id.id]; found && previous.frame == state.frame {
 		return {status = .Invalid_Arguments}
@@ -5582,7 +5637,12 @@ number_input :: proc(value: ^f64, edit: ^Number_Input_State, config: Number_Inpu
 	sizing := config.sizing
 	if sizing.width == nil {sizing.width = f32(220)}
 	if sizing.height == nil {sizing.height = f32(32)}
-	box({sizing = sizing, child_alignment = {y = .Center}}, element, ui)
+	if !opened {
+		element = open_element(state, element)
+		opened = true
+	}
+	if element.id == 0 {return}
+	configure_box(state, {sizing = sizing, child_alignment = {y = .Center}})
 	edit_result := text_input(&edit.draft, {width = grow(min = 45), height = grow(), font = config.font, max_bytes = 64,
 		revision = edit.editor_revision, disabled = config.disabled, read_only = config.read_only,
 		invalid = edit.invalid || value^ < low || value^ > high}, editor_id, ui)
