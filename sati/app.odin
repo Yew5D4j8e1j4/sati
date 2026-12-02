@@ -169,13 +169,9 @@ frame_wake_event: u32
 @(private)
 native_context_count: int
 
-// Which physical GPU Sati should use when a system has more than one.
 GPU_Preference :: enum {
-	// Leave the choice to SDL and the Vulkan loader.
 	Default,
-	// Prefer the integrated, power-saving GPU.
 	Integrated,
-	// Prefer the discrete, high-performance GPU.
 	Discrete,
 }
 
@@ -193,24 +189,9 @@ Options :: struct {
 	theme:         Theme_Name, // Defaults to Gruvbox.
 	theme_mode:    Theme_Mode, // Defaults to Dark.
 
-	// Preferred physical GPU. Integrated and Discrete also skip loading
-	// drivers that only serve the other kind, which avoids their startup cost.
-	// Availability varies by platform, so a preference that cannot be served
-	// falls back to normal driver discovery.
 	gpu: GPU_Preference,
-	// Vulkan ICD manifest to use, for example an absolute path to an
-	// `*_icd.json` file. Sets the process-wide VK_DRIVER_FILES before the GPU
-	// device is created; nil leaves the loader's defaults alone. Overrides gpu.
 	vulkan_driver: cstring,
-	// Comma-separated glob patterns for VK_LOADER_DRIVERS_SELECT, such as
-	// `"*radeon*"` or `"*nvidia*"`. Overrides the filter chosen by gpu, and is
-	// useful when the platform's default patterns do not fit; nil keeps the
-	// gpu preference (or every installed driver for Default). Only matching
-	// ICDs are loaded, and a filter that matches nothing falls back to the
-	// loader defaults.
 	vulkan_driver_filter: cstring,
-	// Show the window as soon as it is created instead of waiting for the first
-	// frame. The window may be blank while the renderer initializes.
 	show_before_first_frame: bool,
 }
 
@@ -255,34 +236,34 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	mem.zero(raw_data(memory), len(memory))
 	state := cast(^State)raw_data(memory)
 	state.ui_context = target
-	state.allocator = allocator
+	state.allocator  = allocator
 	state.interaction.input.events.allocator = allocator
 	state.interaction.drag.payload.allocator = allocator
-	state.interaction.drag.offers.allocator = allocator
-	state.interaction.shortcuts.allocator = allocator
+	state.interaction.drag.offers.allocator  = allocator
+	state.interaction.shortcuts.allocator    = allocator
 	state.interaction.input.text_bytes.allocator = allocator
-	state.interaction.targets.allocator = allocator
+	state.interaction.targets.allocator     = allocator
 	state.interaction.activations.allocator = allocator
 	state.interaction.results = make(map[Element_ID]Interaction_Result, allocator)
 	state.interaction.target_index_by_id = make(map[Element_ID]int, allocator)
 	state.layout.hit_clip_geometry.allocator = allocator
 	state.layout.box_stack.allocator = allocator
-	state.layout.ui_clips.allocator = allocator
+	state.layout.ui_clips.allocator  = allocator
 	state.layout.clip_index_by_element_id = make(map[u32]u32, allocator)
-	state.text_paints.allocator = allocator
-	state.overlay_paints.allocator = allocator
-	state.paint.commands.allocator = allocator
-	state.paint.gradients.allocator = allocator
+	state.text_paints.allocator         = allocator
+	state.overlay_paints.allocator      = allocator
+	state.paint.commands.allocator      = allocator
+	state.paint.gradients.allocator     = allocator
 	state.paint.overlay_nodes.allocator = allocator
-	state.paint.clip_stack.allocator = allocator
+	state.paint.clip_stack.allocator    = allocator
 	state.paint.overlay_stack.allocator = allocator
-	state.text_fields = make(map[u32]Text_Field, allocator)
+	state.text_fields   = make(map[u32]Text_Field, allocator)
 	state.anims.compact = make(map[Anim_Key]Anim_Slot, allocator)
-	state.anims.colors = make(map[Anim_Key]Anim_Color_Slot, allocator)
+	state.anims.colors  = make(map[Anim_Key]Anim_Color_Slot, allocator)
 	state.list_metrics.allocator = allocator
-	state.tree_models.allocator = allocator
+	state.tree_models.allocator  = allocator
 	state.table_models.allocator = allocator
-	state.memory = memory
+	state.memory   = memory
 	state.headless = options.headless
 	state.fps = -1
 	state.theme_name = options.theme
@@ -292,17 +273,17 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 
 	state.fonts.fonts.allocator = allocator
 	state.fonts.runs = make(map[Font_Run_Key]Font_Run_Entry, allocator)
-	state.renderer.allocator = allocator
-	state.renderer.instances.allocator = allocator
-	state.renderer.batches.allocator = allocator
-	state.renderer.clips.allocator = allocator
-	state.renderer.gradients.allocator = allocator
+	state.renderer.allocator             = allocator
+	state.renderer.instances.allocator   = allocator
+	state.renderer.batches.allocator     = allocator
+	state.renderer.clips.allocator       = allocator
+	state.renderer.gradients.allocator   = allocator
 	state.renderer.atlas.pages.allocator = allocator
 	state.renderer.atlas.raster_pixels.allocator = allocator
 	state.renderer.atlas.glyphs = make(map[Glyph_Key]Glyph, allocator)
 	state.images.allocator = allocator
 	target.internal = state
-	state.widgets = WIDGETS_DEFAULT
+	state.widgets   = WIDGETS_DEFAULT
 	state.redraw_frames_remaining = 2
 	succeeded := false
 	defer if !succeeded {

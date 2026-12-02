@@ -5,7 +5,7 @@ import sati "../sati"
 mono_font, medium_font: sati.Font
 
 main :: proc() {
-	if sati.init({title = "Sati Studio", width = 1080, height = 760, fps = -1, gamepad_navigation = true}) != .None {return}
+	if sati.init({title = "Sati Studio", width = 1080, height = 760, fps = -1, gamepad_navigation = true, show_before_first_frame = true, gpu = .Integrated}) != .None {return}
 	defer sati.deinit()
 	defer demo_deinit()
 
@@ -13,7 +13,7 @@ main :: proc() {
 	if error != .None {return}
 	emoji, emoji_error := sati.load_font({path = "assets/OpenMoji-Color.ttf"})
 	if emoji_error == .None {_ = sati.add_font_fallback(primary, emoji)}
-	mono_font, _ = sati.load_font({path = "assets/JetBrainsMonoNerdFont-Regular.ttf"})
+	mono_font, _   = sati.load_font({path = "assets/JetBrainsMonoNerdFont-Regular.ttf"})
 	medium_font, _ = sati.load_font({path = "assets/Inter-Medium.ttf"})
 	if !demo_init() {return}
 
