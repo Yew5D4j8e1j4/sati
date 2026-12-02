@@ -44,7 +44,7 @@ Input_Event :: struct {
 	target: Element_ID,
 	drag_owner: Element_ID,
 	drag_delta: [2]f32,
-	consumed, activated: bool,
+	consumed, activated, dragged: bool,
 	focus_before, focus_after: Element_ID,
 	text_offset, text_length: int,
 	composition_start, composition_length: i32,
@@ -552,6 +552,7 @@ input_route :: proc(state: ^State) -> bool {
 
 		case .Pointer_Up:
 			pointer_check_slop(ui, event.position)
+			event.dragged = gesture.owner.id != 0 && gesture.cancelled
 			if gesture.owner.id != 0 && !gesture.cancelled {
 				event.target, _ = target_under_pointer(state, event.position)
 			}

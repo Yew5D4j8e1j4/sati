@@ -3635,7 +3635,7 @@ Table_Column_Resize :: struct {
 Table_Column :: struct {
 	title: string,
 	width: Maybe(f32), // Omitted columns share the remaining width.
-	sortable: bool,
+	sortable, movable: bool,
 	numeric: bool,
 	resize: Maybe(Table_Column_Resize),
 }
@@ -3647,6 +3647,8 @@ Table_Config :: struct {
 	child_gap: Maybe(u16),
 	child_alignment: Child_Alignment,
 	columns: []Table_Column,
+	column_order: []int,
+	visible_rows: Maybe([]int),
 	load_more_threshold: int,
 	order: []int, // Optional display-to-source permutation. Update between submissions.
 	row_height: Maybe(f32),
@@ -3666,7 +3668,7 @@ Table_Result :: struct {
 	opened: bool,
 	changed: bool,
 	activated: bool,
-	sorted, resized, load_more: bool,
+	sorted, resized, reordered, load_more: bool,
 	first, last: int,
 }
 
@@ -3689,7 +3691,7 @@ table_less :: proc(a, b: int, user_data: rawptr) -> bool {
 @(private)
 Table_Model_Key :: struct {
 	revision: u64,
-	count, column, disabled_count: int,
+	count, visible, column, disabled_count: int,
 	descending, supplied: bool,
 	compare: Table_Compare,
 	data, order_source, disabled_source: rawptr,
@@ -3705,7 +3707,7 @@ Table_Model :: struct {
 }
 
 @(private)
-table_model_get :: proc(state: ^State, id: u32, key: Table_Model_Key, config: Table_Config,
+table_model_get :: proc(state: ^State, id: u32, key: Table_Model_Key, config: Table_Config, supplied_order: []int,
 ) -> (order, positions: []int, has_enabled: bool, failure: string) {
 	slot := len(state.table_models)
 	for model, index in state.table_models {
@@ -3726,26 +3728,26 @@ table_model_get :: proc(state: ^State, id: u32, key: Table_Model_Key, config: Ta
 	mapped := key.supplied || key.compare != nil
 	if key == model.key {
 		if mapped {
-			order, positions = model.mappings[:key.count], model.mappings[key.count:key.count * 2]
+			order, positions = model.mappings[:key.visible], model.mappings[key.visible:key.visible + key.count]
 		}
 		return order, positions, model.has_enabled, ""
 	}
 	model.key = {count = -1}
 	if mapped {
-		if key.count > max(int) / size_of(int) / 2 ||
-		   key.count * 2 > len(model.mappings) && non_zero_resize(&model.mappings, key.count * 2) != nil {
+		if key.count > max(int) / size_of(int) - key.visible ||
+		   key.count + key.visible > len(model.mappings) && non_zero_resize(&model.mappings, key.count + key.visible) != nil {
 			return nil, nil, false, "could not allocate table row mappings"
 		}
-		order, positions = model.mappings[:key.count], model.mappings[key.count:key.count * 2]
+		order, positions = model.mappings[:key.visible], model.mappings[key.visible:key.visible + key.count]
 		if key.supplied {
 			for &position in positions {position = -1}
-			for source, row in config.order {
+			for source, row in supplied_order {
 				if source < 0 || source >= key.count || positions[source] >= 0 {
-					return nil, nil, false, "the supplied order is not a permutation of source row indices"
+					return nil, nil, false, "the supplied source row indices must be in range and unique"
 				}
 				positions[source] = row
 			}
-			copy(order, config.order)
+			copy(order, supplied_order)
 		} else {
 			for &source, row in order {source = row}
 		}
@@ -3755,10 +3757,16 @@ table_model_get :: proc(state: ^State, id: u32, key: Table_Model_Key, config: Ta
 			for source, row in order {positions[source] = row}
 		}
 	}
-	has_enabled = key.disabled_count < key.count
-	if !has_enabled {
-		for disabled in config.disabled_items[:key.count] {
-			if !disabled {has_enabled = true; break}
+	if order == nil {
+		has_enabled = key.disabled_count < key.count
+		if !has_enabled {
+			for disabled in config.disabled_items[:key.count] {
+				if !disabled {has_enabled = true; break}
+			}
+		}
+	} else {
+		for source in order {
+			if !item_disabled(config.disabled_items, source) {has_enabled = true; break}
 		}
 	}
 	state.table_models[slot].key = key
@@ -3774,6 +3782,7 @@ Table_Scope :: struct {
 	body: Widget_Rows,
 	root, row_id: CLAY.ElementId,
 	columns: []Table_Column,
+	column_order: []int,
 	multi: ^Multi_Selection,
 	color_selected: Color,
 	order: []int,
@@ -3794,21 +3803,38 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 ) -> Table_Result {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return {}}
+	visible_rows, filtered := config.visible_rows.?
 	if scope == nil || scope.body.ui != nil || row_count < 0 || u64(row_count) > u64(max(u32)) ||
 	   row_count > max(int) / size_of(int) || selected == nil || sort_column == nil || sort_descending == nil ||
 	   len(config.columns) == 0 || u64(len(config.columns)) > u64(max(u32)) ||
 	   config.multi != nil && len(config.multi.items) != row_count ||
-	   config.order != nil && len(config.order) != row_count {
+	   config.order != nil && (len(config.order) != row_count || filtered) ||
+	   len(visible_rows) > row_count ||
+	   config.column_order != nil && len(config.column_order) != len(config.columns) {
 		log_error("Table: invalid submission", "invalid scope, row count, configuration or value pointers", "check the table arguments")
 		return {}
 	}
+	if config.column_order != nil {
+		seen, err := make([]bool, len(config.columns), scratch_allocator(&state.scratch))
+		if err != nil {layout_submit_failed(state, "could not validate table column order"); return {}}
+		for column in config.column_order {
+			if column < 0 || column >= len(config.columns) || seen[column] {
+				log_error("Table: invalid column order", "column indices must form a permutation", "")
+				return {}
+			}
+			seen[column] = true
+		}
+	}
+	supplied := filtered || config.order != nil
+	source_order := filtered ? visible_rows : config.order
+	visible := filtered ? len(visible_rows) : row_count
 	settings, theme := widgets_get(ui), theme_get(ui)
 	repaired := row_count == 0 ? -1 : clamp(selected^, 0, row_count - 1)
 	sort_before, descending_before := sort_column^, sort_descending^
 	sort_baseline := clamp(sort_before, -1, len(config.columns) - 1)
 	row_height := config.row_height.? or_else settings.row_height
 	if row_height == 0 {return {}}
-	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(row_count) * row_height) {
+	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(visible) * row_height) {
 		log_error("Sati: invalid widget submission", "invalid row height or content extent", "widget skipped")
 		return {}
 	}
@@ -3852,7 +3878,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	auto_width := widget_axis_length(style.width, bounds.width > 0 ? bounds.width : settings.content_width)
 	padding := resolve_edges(style.padding)
 	auto_width -= f32(padding.left) + f32(padding.right)
-	if settings.scrollbar_width > 0 && f32(row_count) * row_height > view_height {
+	if settings.scrollbar_width > 0 && f32(visible) * row_height > view_height {
 		auto_width -= settings.scrollbar_width + f32(settings.scrollbar_gap)
 	}
 	available_width := max(auto_width, 0)
@@ -3906,8 +3932,34 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		}
 		auto_width = max(available_width - fixed_width, 0) / f32(max(flex, 1))
 	}
+	reordered := false
+	if !config.disabled && config.column_order != nil && header_height > 0 {
+		header_bounds, found := bounds_get(id_child(root, "header", ui = ui), ui)
+		for event in state.interaction.input.events {
+			if event.kind != .Pointer_Up || !event.dragged || !found ||
+			   event.position.x < header_bounds.x || event.position.x >= header_bounds.x + header_bounds.width ||
+			   event.position.y < header_bounds.y || event.position.y >= header_bounds.y + header_bounds.height {continue}
+			from := -1
+			to := -1
+			for index, display in config.column_order {
+				column := config.columns[index]
+				if (column.width.? or_else auto_width) <= 0 {continue}
+				header := id_child(root, "column", u32(index), ui)
+				if column.movable && header.id == event.drag_owner.id {from = display}
+				if geometry, valid := bounds_get(header, ui); valid && event.position.x >= geometry.x && event.position.x < geometry.x + geometry.width {
+					to = display
+				}
+			}
+			if from < 0 || to < 0 || from == to {continue}
+			source := config.column_order[from]
+			if from < to {copy(config.column_order[from:to], config.column_order[from + 1:to + 1])}
+			else {copy(config.column_order[to + 1:from + 1], config.column_order[to:from])}
+			config.column_order[to] = source
+			reordered = true
+		}
+	}
 	content_width: f32
-	headers_disabled := config.disabled || row_count == 0 || header_height == 0
+	headers_disabled := config.disabled || visible == 0 || header_height == 0
 	focus_reveal := false
 	if state.interaction.focus.visible && !headers_disabled {
 		for event in state.interaction.input.events {
@@ -3917,7 +3969,9 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			}
 		}
 	}
-	for column, index in config.columns {
+	for display in 0 ..< len(config.columns) {
+		index := selection_source(config.column_order, display)
+		column := config.columns[index]
 		width := column.width.? or_else auto_width
 		if focus_reveal && column.sortable && width > 0 && info.viewport.x > 0 &&
 		   state.interaction.focus.id.id == id_child(root, "column", u32(index), ui).id {
@@ -3946,12 +4000,12 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		}
 	}
 	key := Table_Model_Key{
-		revision = config.revision, count = row_count, column = next_column, descending = next_descending,
-		disabled_count = min(len(config.disabled_items), row_count), supplied = config.order != nil,
-		data = config.data, order_source = rawptr(raw_data(config.order)), disabled_source = rawptr(raw_data(config.disabled_items)),
+		revision = config.revision, count = row_count, visible = visible, column = next_column, descending = next_descending,
+		disabled_count = min(len(config.disabled_items), row_count), supplied = supplied,
+		data = config.data, order_source = rawptr(raw_data(source_order)), disabled_source = rawptr(raw_data(config.disabled_items)),
 	}
 	if next_column >= 0 && config.columns[next_column].sortable {key.compare = config.compare}
-	order, positions, has_enabled, failure := table_model_get(state, root.id, key, config)
+	order, positions, has_enabled, failure := table_model_get(state, root.id, key, config, source_order)
 	if failure != "" {
 		log_error("Table: could not build row mappings", failure, "widget skipped")
 		box_close(ui)
@@ -3962,7 +4016,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	position := -1
 	if has_enabled {
 		position = positions != nil ? positions[repaired] : repaired
-		position = item_find(source_disabled, position, row_count, 1, order)
+		position = item_find(source_disabled, position, visible, 1, order)
 	}
 	sorted := next_column != sort_baseline || next_descending != descending_before
 	if sort_column^ != next_column {sort_column^ = next_column}
@@ -3973,11 +4027,11 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	root_response := interact(root, {disabled = disabled, selection_keys = config.multi != nil, direction_keys = {.Gamepad}}, ui)
 	multi_changed := false
 	if !disabled {
-		page := widget_rows_page(view_height, row_height, row_count)
-		_, multi_changed = row_selection_input(&position, config.multi, order, source_disabled, row_count, page, root, state)
+		page := widget_rows_page(view_height, row_height, visible)
+		_, multi_changed = row_selection_input(&position, config.multi, order, source_disabled, visible, page, root, state)
 		if source := selection_source(order, position); selected^ != source {selected^ = source}
 	}
-	first, last := widget_rows_range(info, viewport_id, view_height, row_height, row_count,
+	first, last := widget_rows_range(info, viewport_id, view_height, row_height, visible,
 		selected^ != before ? position : -1, &state.layout)
 	header_focused := false
 	_, vertical_bar, _ := scrollpane_bars(info, viewport_id, {horizontal = true}, ui)
@@ -3988,7 +4042,9 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			box({width = grow(), height = header_height, layout_direction = .LeftToRight,
 				clip = {horizontal = true, childOffset = {-info.offset.x, 0}}},
 				id_child(root, "header", ui = ui), ui)
-			for column, index in config.columns {
+			for display in 0 ..< len(config.columns) {
+				index := selection_source(config.column_order, display)
+				column := config.columns[index]
 				column_id := id_child(root, "column", u32(index), ui)
 				width := column.width.? or_else auto_width
 				if width <= 0 {continue}
@@ -3998,13 +4054,17 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 				header := Box_Config{width = width, height = header_height, child_gap = 4,
 					padding = Padding{left = 9, right = 9},
 					child_alignment = {x = column.numeric ? .Right : .Left, y = .Center}}
-				if index + 1 < len(config.columns) {
+				if display + 1 < len(config.columns) {
 					header.border = Border{width = Border_Width{right = settings.border_width}, color = theme.color_line}
 				}
 				if sorted_column {header.color = theme.color_surface}
 				response: Response
-				if column.sortable {response = interact(column_id, {disabled = !enabled}, ui)}
-				if response.hovered {header.color = theme.color_hovered}
+				movable := column.movable && config.column_order != nil
+				if column.sortable || movable {
+					response = interact(column_id, {disabled = config.disabled || !enabled && !movable, touch_drag = movable,
+						pointer_only = movable && !enabled, cursor = movable ? Cursor_Style.Move : .Default}, ui)
+				}
+				if response.hovered || movable && response.captured {header.color = theme.color_hovered}
 				if response.focused {
 					header.border = widget_border_add(state, header.border, {width = settings.focus_width, color = theme.color_focus_border})
 				}
@@ -4043,25 +4103,25 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			box({width = settings.scrollbar_width, height = header_height}, ui = ui)
 		}
 	}
-	result := Table_Result{opened = true, activated = root_response.clicked, sorted = sorted, resized = resized, first = first, last = last,
-		load_more = config.load_more_threshold > 0 && row_count - last < config.load_more_threshold}
+	result := Table_Result{opened = true, activated = root_response.clicked, sorted = sorted, resized = resized, reordered = reordered, first = first, last = last,
+		load_more = config.load_more_threshold > 0 && visible - last < config.load_more_threshold}
 	if !disabled && len(state.interaction.activations) > 0 {
 		for row in result.first ..< result.last {
 			index := selection_source(order, row)
 			row_id := id_child(root, "row", u32(index), ui)
 			hit := state.interaction.results[Element_ID{row_id.id}]
 			if item_disabled(source_disabled, index) || hit.activation_index == 0 {continue}
-			widget_row_select(selected, &position, config.multi, order, source_disabled, row_count,
+			widget_row_select(selected, &position, config.multi, order, source_disabled, visible,
 				row, hit, root, &multi_changed, &result.activated, state)
 		}
 	}
 	scope^ = {
-		body = widget_rows_open(state, scroll_id, result.first, result.last, row_count, row_height, table_width = content_width),
-		root = root, columns = config.columns, multi = config.multi, color_selected = config.color_selected,
+		body = widget_rows_open(state, scroll_id, result.first, result.last, visible, row_height, table_width = content_width),
+		root = root, columns = config.columns, column_order = config.column_order, multi = config.multi, color_selected = config.color_selected,
 		order = order, source_disabled = source_disabled,
 		selected = selected^, disabled = disabled, auto_width = auto_width, header_focused = header_focused,
 	}
-	result.changed = selected^ != before || multi_changed || sorted || resized
+	result.changed = selected^ != before || multi_changed || sorted || resized || reordered
 	return result
 }
 
@@ -4098,6 +4158,11 @@ table_row :: proc(scope: ^Table_Scope, row: int, foreground: ^RGBA = nil) -> ^Co
 	return ui
 }
 
+table_column_index :: proc(scope: ^Table_Scope, display_column: int) -> int {
+	if scope == nil || scope.body.ui == nil || display_column < 0 || display_column >= len(scope.columns) {return -1}
+	return selection_source(scope.column_order, display_column)
+}
+
 Table_Cell_Config :: struct {
 	using layout: Box_Layout,
 	using paint: Box_Paint,
@@ -4115,7 +4180,7 @@ table_column :: proc(scope: ^Table_Scope, config: Table_Cell_Config = {}, id: ID
 		log_error("Sati: invalid widget submission", "table row has no remaining columns", "widget skipped")
 		return false
 	}
-	index := scope.next_column
+	index := table_column_index(scope, scope.next_column)
 	column := scope.columns[index]
 	scope.next_column += 1
 	width := column.width.? or_else scope.auto_width
