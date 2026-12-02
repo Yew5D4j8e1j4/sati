@@ -109,7 +109,7 @@ Context :: struct {
 
 @(private)
 State :: struct {
-	owner:               ^Context,
+	ui_context:          ^Context,
 	allocator:           mem.Allocator,
 	memory:              []u8,
 	scratch, text_scratch: Frame_Scratch,
@@ -120,12 +120,12 @@ State :: struct {
 	platform_window:     ^SDL.Window,
 	window_id:           SDL.WindowID,
 	close_requested:     bool,
-	redraw_frames:       u8,
-	frame:               u64,
+	redraw_frames_remaining: u8,
+	frame_number:        u64,
 	fps:                 i32,
 	fps_deadline_ns:     u64,
-	frame_timer_ns:      u64,
-	frame_retry_ns:      u64,
+	frame_wake_at_ns:    u64,
+	frame_retry_at_ns:   u64,
 	frame_failures:      u32,
 	gamepad:             ^SDL.Gamepad,
 	gamepad_navigation:  bool,
@@ -148,8 +148,8 @@ State :: struct {
 	list_metrics:        [dynamic]List_Metrics,
 	tree_models:         [dynamic]Tree_Model,
 	table_models:        [dynamic]Table_Model,
-	dt_ms:              f32,
-	last_frame_ticks_ns: u64,
+	frame_delta_ms:      f32,
+	last_frame_at_ns:    u64,
 	interaction:         Interaction,
 	anims:               Anim_Table,
 	text_fields: map[u32]Text_Field,
@@ -254,7 +254,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 
 	mem.zero(raw_data(memory), len(memory))
 	state := cast(^State)raw_data(memory)
-	state.owner = target
+	state.ui_context = target
 	state.allocator = allocator
 	state.interaction.input.events.allocator = allocator
 	state.interaction.drag.payload.allocator = allocator
@@ -264,11 +264,11 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.interaction.targets.allocator = allocator
 	state.interaction.activations.allocator = allocator
 	state.interaction.results = make(map[Element_ID]Interaction_Result, allocator)
-	state.interaction.target_indices = make(map[Element_ID]int, allocator)
-	state.layout.hit_clips.allocator = allocator
-	state.layout.ui_boxes.allocator = allocator
+	state.interaction.target_index_by_id = make(map[Element_ID]int, allocator)
+	state.layout.hit_clip_geometry.allocator = allocator
+	state.layout.box_stack.allocator = allocator
 	state.layout.ui_clips.allocator = allocator
-	state.layout.ui_clip_indices = make(map[u32]u32, allocator)
+	state.layout.clip_index_by_element_id = make(map[u32]u32, allocator)
 	state.text_paints.allocator = allocator
 	state.overlay_paints.allocator = allocator
 	state.paint.commands.allocator = allocator
@@ -303,7 +303,7 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.images.allocator = allocator
 	target.internal = state
 	state.widgets = WIDGETS_DEFAULT
-	state.redraw_frames = 2
+	state.redraw_frames_remaining = 2
 	succeeded := false
 	defer if !succeeded {
 		deinit(target)
@@ -591,11 +591,11 @@ clay_grow :: proc(state: ^State) -> bool {
 	layout.grow_elements, layout.grow_words = false, false
 	layout.restore_scroll = true
 	clear(&layout.ui_clips)
-	clear(&layout.ui_clip_indices)
-	layout.ui_clip_current_index = 0
+	clear(&layout.clip_index_by_element_id)
+	layout.clip_current_index = 0
 	clear(&state.interaction.targets)
-	clear(&state.interaction.target_indices)
-	clear(&layout.hit_clips)
+	clear(&state.interaction.target_index_by_id)
+	clear(&layout.hit_clip_geometry)
 	log_note(fmt.tprintf("Sati: Clay arena grew: elements %v -> %v, text cache words %v -> %v, bytes %v -> %v",
 		elements, next_elements, words, next_words, old_bytes, bytes))
 	return true
@@ -606,7 +606,7 @@ deinit :: proc(ui: ^Context = nil) {
 	if target.internal == nil {
 		return
 	}
-	state := state_find(target)
+	state := get_context_state(target)
 	if state == nil || state.in_frame {
 		log_error("Sati: cannot deinitialize context", "the context was copied or has an open frame", "end the frame on the original context")
 		return
@@ -620,11 +620,11 @@ deinit :: proc(ui: ^Context = nil) {
 	delete(state.interaction.targets)
 	delete(state.interaction.activations)
 	delete(state.interaction.results)
-	delete(state.interaction.target_indices)
-	delete(state.layout.hit_clips)
-	delete(state.layout.ui_boxes)
+	delete(state.interaction.target_index_by_id)
+	delete(state.layout.hit_clip_geometry)
+	delete(state.layout.box_stack)
 	delete(state.layout.ui_clips)
-	delete(state.layout.ui_clip_indices)
+	delete(state.layout.clip_index_by_element_id)
 	delete(state.text_paints)
 	delete(state.overlay_paints)
 	delete(state.paint.commands)
@@ -659,15 +659,15 @@ deinit :: proc(ui: ^Context = nil) {
 }
 
 @(private)
-state_find :: proc(ui: ^Context) -> ^State {
+get_context_state :: proc(ui: ^Context) -> ^State {
 	target := ui != nil ? ui : &default_ui
 	state := cast(^State)target.internal
-	return state != nil && state.owner == target ? state : nil
+	return state != nil && state.ui_context == target ? state : nil
 }
 
 @(private)
-frame_submit_state :: proc(ui: ^Context) -> ^State {
-	state := state_find(ui)
+require_frame_state :: proc(ui: ^Context) -> ^State {
+	state := get_context_state(ui)
 	if state == nil || !state.in_frame {
 		log_error("Sati: cannot submit layout", "no frame is open on this context", "submit between begin_frame and end_frame")
 		return nil
@@ -677,7 +677,7 @@ frame_submit_state :: proc(ui: ^Context) -> ^State {
 
 @(private)
 window_state :: proc(ui: ^Context) -> ^State {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	return state != nil && state.platform_window != nil && SDL.IsMainThread() ? state : nil
 }
 
@@ -687,7 +687,7 @@ get_window_id :: proc(ui: ^Context = nil) -> SDL.WindowID {
 }
 
 next_frame :: proc(ui: ^Context = nil) -> bool {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil || state.close_requested {return false}
 	if state.headless || state.in_frame {
 		log_error("Sati: invalid automatic window loop", "the context is headless or a frame is already open", "use explicit begin_frame and end_frame for headless contexts")
@@ -706,10 +706,10 @@ next_frame :: proc(ui: ^Context = nil) -> bool {
 		event: SDL.Event
 		for SDL.PollEvent(&event) {handle_event(&event, ui)}
 		if state.close_requested {return false}
-		deadline, scheduled := frame_deadline_get(state)
+		deadline, scheduled := get_frame_deadline(state)
 		now := SDL.GetTicksNS()
 		if scheduled && deadline <= now {
-			if frame_prepare(state, SDL.GetTicksNS) {return true}
+			if prepare_frame(state, SDL.GetTicksNS) {return true}
 			if state.close_requested {return false}
 			continue
 		}
@@ -801,16 +801,16 @@ restore_window :: proc(ui: ^Context = nil) -> bool {
 IMAGE_WAKE_FALLBACK_NS :: 250_000_000
 
 @(private)
-frame_timer_set :: proc(state: ^State, deadline_ns: u64) {
-	if state.frame_timer_ns == 0 || deadline_ns < state.frame_timer_ns {state.frame_timer_ns = deadline_ns}
+request_frame_at :: proc(state: ^State, deadline_ns: u64) {
+	if state.frame_wake_at_ns == 0 || deadline_ns < state.frame_wake_at_ns {state.frame_wake_at_ns = deadline_ns}
 }
 
 @(private)
 FRAME_FAILURE_LIMIT :: 50
 
 @(private)
-frame_retry_set :: proc(state: ^State, delay_ns, now_ns: u64) {
-	state.frame_retry_ns = now_ns + delay_ns
+schedule_frame_retry :: proc(state: ^State, delay_ns, now_ns: u64) {
+	state.frame_retry_at_ns = now_ns + delay_ns
 	state.frame_failures += 1
 	if state.frame_failures >= FRAME_FAILURE_LIMIT && !state.close_requested {
 		log_error("Sati: frames keep failing", "the retry limit was reached without a valid frame", "closing the window")
@@ -819,7 +819,7 @@ frame_retry_set :: proc(state: ^State, delay_ns, now_ns: u64) {
 }
 
 request_frame :: proc(ui: ^Context = nil) {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil {return}
 	if !state.headless && !SDL.IsMainThread() {
 		if frame_wake_event == 0 {
@@ -831,11 +831,11 @@ request_frame :: proc(ui: ^Context = nil) {
 		if !SDL.PushEvent(&event) {log_warning("Sati: could not request a frame", sdl_error(), "")}
 		return
 	}
-	state.redraw_frames = 2
+	state.redraw_frames_remaining = 2
 }
 
 set_fps :: proc(fps: i32, ui: ^Context = nil) -> bool {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil || fps < -3 {return false}
 	if !state.headless {
 		if !SDL.IsMainThread() {return false}
@@ -861,13 +861,13 @@ set_fps :: proc(fps: i32, ui: ^Context = nil) -> bool {
 	if state.fps != fps {
 		state.fps = fps
 		state.fps_deadline_ns = 0
-		state.redraw_frames = max(state.redraw_frames, 1)
+		state.redraw_frames_remaining = max(state.redraw_frames_remaining, 1)
 	}
 	return true
 }
 
 @(private)
-frame_deadline_get :: proc(state: ^State) -> (deadline_ns: u64, scheduled: bool) {
+get_frame_deadline :: proc(state: ^State) -> (deadline_ns: u64, scheduled: bool) {
 	now := SDL.GetTicksNS()
 	input := &state.interaction.input
 	if state.close_requested {return now, true}
@@ -879,19 +879,19 @@ frame_deadline_get :: proc(state: ^State) -> (deadline_ns: u64, scheduled: bool)
 		if state.renderer.gpu.device_lost {
 			deadline = max(deadline, state.renderer.gpu_recovery_not_before_ms * 1_000_000)
 		}
-		return max(deadline, state.frame_retry_ns), true
+		return max(deadline, state.frame_retry_at_ns), true
 	}
 	if state.renderer.gpu.device_lost {
 		retry := state.renderer.gpu_recovery_not_before_ms * 1_000_000
-		return max(now, max(retry, state.frame_retry_ns)), true
+		return max(now, max(retry, state.frame_retry_at_ns)), true
 	}
-	if state.frame_retry_ns > now {return state.frame_retry_ns, true}
+	if state.frame_retry_at_ns > now {return state.frame_retry_at_ns, true}
 	if len(input.events) != 0 || input.cancel_pending {return now, true}
-	if state.redraw_frames != 0 || state.frame_retry_ns != 0 || state.fonts.measure_cache_dirty {return now, true}
-	deadline_ns = state.frame_timer_ns
+	if state.redraw_frames_remaining != 0 || state.frame_retry_at_ns != 0 || state.fonts.measure_cache_dirty {return now, true}
+	deadline_ns = state.frame_wake_at_ns
 	if state.anims.active {
-		delay_ns := u64(min(state.anims.delay_remaining * 1e9, f64(max(i64))))
-		animation_ns := state.last_frame_ticks_ns + delay_ns
+		delay_ns := u64(min(state.anims.delay_remaining_s * 1e9, f64(max(i64))))
+		animation_ns := state.last_frame_at_ns + delay_ns
 		if deadline_ns == 0 || animation_ns < deadline_ns {deadline_ns = animation_ns}
 	}
 	results, decoding := image_loader_pending(&state.images.loader)
@@ -903,12 +903,12 @@ frame_deadline_get :: proc(state: ^State) -> (deadline_ns: u64, scheduled: bool)
 }
 
 begin_frame :: proc(ui: ^Context = nil) -> bool {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil || state.in_frame || !state.headless && !SDL.IsMainThread() {
 		log_error("Sati: cannot begin frame", "the context is unavailable or already in a frame", "initialize the context and end any open frame")
 		return false
 	}
-	if !state.frame_prepared && !frame_prepare(state, SDL.GetTicksNS) {return false}
+	if !state.frame_prepared && !prepare_frame(state, SDL.GetTicksNS) {return false}
 	state.frame_prepared = false
 	state.in_frame = true
 	previous := CLAY.GetCurrentContext()
@@ -919,33 +919,33 @@ begin_frame :: proc(ui: ^Context = nil) -> bool {
 		state.fonts.measure_cache_dirty = false
 	}
 	CLAY.BeginLayout()
-	state.layout.ui_element_count = 1
-	state.layout.ui_element_limit = CLAY.GetMaxElementCount() - 1
-	clear(&state.layout.ui_clip_indices)
+	state.layout.element_count = 1
+	state.layout.element_limit = CLAY.GetMaxElementCount() - 1
+	clear(&state.layout.clip_index_by_element_id)
 	clear(&state.layout.ui_clips)
 	append(&state.layout.ui_clips, UI_Clip{})
 	return true
 }
 
 @(private)
-frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
+prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if state.close_requested {return false}
 	state.cursor_override = nil
 	state.slider_drag_next = {}
 	defer if !state.frame_prepared {
-		if !state.close_requested {frame_retry_set(state, 100_000_000, ticks_ns())}
+		if !state.close_requested {schedule_frame_retry(state, 100_000_000, ticks_ns())}
 		if state.platform_window != nil && SDL.GetMouseFocus() == state.platform_window {
 			previous := CLAY.GetCurrentContext()
 			CLAY.SetCurrentContext(state.layout.clay)
-			state.interaction.hovered, _ = target_under_pointer(state, state.interaction.input.pointer.position)
+			state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position)
 			CLAY.SetCurrentContext(previous)
 		}
-		cursor_update(state)
+		apply_cursor(state)
 	}
-	if state.redraw_frames > 0 {state.redraw_frames -= 1}
-	state.frame_timer_ns = 0
-	state.frame_retry_ns = 0
-	if len(state.interaction.input.events) != 0 {state.redraw_frames = max(state.redraw_frames, 1)}
+	if state.redraw_frames_remaining > 0 {state.redraw_frames_remaining -= 1}
+	state.frame_wake_at_ns = 0
+	state.frame_retry_at_ns = 0
+	if len(state.interaction.input.events) != 0 {state.redraw_frames_remaining = max(state.redraw_frames_remaining, 1)}
 	if !clay_grow(state) {return false}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
@@ -980,25 +980,25 @@ frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 		input_discard_pointer(&state.interaction)
 	}
 	previous_focus := state.interaction.focus.id
-	if !input_route(state) {input_text_session(state, false); return false}
+	if !route_input_events(state) {input_text_session(state, false); return false}
 	focus := &state.interaction.focus
 	if focus.id != previous_focus && focus.visible {
-		if index := target_index_of(&state.interaction, focus.id); index >= 0 {
+		if index := get_target_index(&state.interaction, focus.id); index >= 0 {
 			focus_bounds_reveal(&state.layout, focus.id, state.interaction.targets[index].clip_index)
 		}
 	}
 	if state.close_requested {input_reset_batch(&state.interaction.input); input_text_session(state, false); return false}
 	// Don't make the first visible frame wait for an image upload.
 	if !state.show_on_first_frame && images_sync(&state.images, &state.renderer) {
-		state.redraw_frames = max(state.redraw_frames, 1)
+		state.redraw_frames_remaining = max(state.redraw_frames_remaining, 1)
 	}
 	frame_ticks_ns := ticks_ns()
 	elapsed_ms := f64(0)
-	if state.last_frame_ticks_ns != 0 && frame_ticks_ns >= state.last_frame_ticks_ns {
-		elapsed_ms = f64(frame_ticks_ns - state.last_frame_ticks_ns) / 1e6
+	if state.last_frame_at_ns != 0 && frame_ticks_ns >= state.last_frame_at_ns {
+		elapsed_ms = f64(frame_ticks_ns - state.last_frame_at_ns) / 1e6
 	}
-	state.dt_ms = f32(min(elapsed_ms, FRAME_DELTA_MAX_MS))
-	state.last_frame_ticks_ns = frame_ticks_ns
+	state.frame_delta_ms = f32(min(elapsed_ms, FRAME_DELTA_MAX_MS))
+	state.last_frame_at_ns = frame_ticks_ns
 	if state.fps > 0 {
 		interval_ns := 1 + (u64(1_000_000_000) - 1) / u64(state.fps)
 		deadline := state.fps_deadline_ns
@@ -1011,28 +1011,28 @@ frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if !state.layout.restore_scroll {
 		CLAY.SetPointerState(state.interaction.input.pointer.position, state.interaction.input.pointer.down)
 	}
-	CLAY.UpdateScrollContainers(false, {}, state.dt_ms / 1000)
+	CLAY.UpdateScrollContainers(false, {}, state.frame_delta_ms / 1000)
 	// Clay keeps the scroll containers alive and clamps their extents. Sati
 	// routes the wheel so a clip on the wrong axis cannot swallow a delta.
 	if !state.layout.restore_scroll {
 		wheel_route_scroll(state)
 	}
 	if !scroll_snapshot_save(&state.layout) {input_reset_batch(&state.interaction.input); input_text_session(state, false); return false}
-	previous_tooltip := state.interaction.tooltip_hovered
-	state.interaction.hovered, _ = target_under_pointer(state, state.interaction.input.pointer.position,
-		tooltip_hover = &state.interaction.tooltip_hovered)
-	if state.interaction.tooltip_hovered != previous_tooltip {
+	previous_tooltip := state.interaction.tooltip_target_id
+	state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position,
+		tooltip_hover = &state.interaction.tooltip_target_id)
+	if state.interaction.tooltip_target_id != previous_tooltip {
 		state.tooltip_hover_since_ns = frame_ticks_ns
 		if previous_tooltip.id != 0 && previous_tooltip == state.tooltip_shown {
 			state.tooltip_grace_until_ns = frame_ticks_ns + TOOLTIP_GRACE_NS
 		}
 	}
-	state.interaction.scope_current, state.interaction.scope_active = {}, {}
+	state.interaction.registration_scope_id, state.interaction.active_scope_id = {}, {}
 	state.interaction.focus_restore = {}
 	clear(&state.interaction.drag.offers)
 	clear(&state.interaction.shortcuts)
 	clear(&state.interaction.targets)
-	clear(&state.interaction.target_indices)
+	clear(&state.interaction.target_index_by_id)
 	state.interaction.input.text_area_owner = {}
 	state.interaction.input.text_area_caret_y, state.interaction.input.text_area_caret_height = 0, 0
 	state.interaction.registration_failed = false
@@ -1040,9 +1040,9 @@ frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	clear(&state.text_paints)
 	clear(&state.overlay_paints)
 	state.layout.layout_failed = false
-	state.frame += 1
-	anim_begin_frame(&state.anims, state.frame, elapsed_ms / 1000)
-	state.fonts.frame = state.frame
+	state.frame_number += 1
+	anim_begin_frame(&state.anims, state.frame_number, elapsed_ms / 1000)
+	state.fonts.frame = state.frame_number
 	font_instances_prune(&state.fonts)
 	font_runs_prune(&state.fonts)
 	widget_models_prune(state)
@@ -1052,12 +1052,12 @@ frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 }
 
 end_frame :: proc(ui: ^Context = nil) -> bool {
-	state := frame_submit_state(ui)
+	state := require_frame_state(ui)
 	if state == nil || !state.headless && !SDL.IsMainThread() {return false}
 	layout_published := false
-	defer cursor_update(state)
+	defer apply_cursor(state)
 	defer if !layout_published {
-		frame_retry_set(state, state.layout.grow_elements || state.layout.grow_words ? 0 : 100_000_000, SDL.GetTicksNS())
+		schedule_frame_retry(state, state.layout.grow_elements || state.layout.grow_words ? 0 : 100_000_000, SDL.GetTicksNS())
 		state.layout.restore_scroll = true
 		state.presentation_stale = !state.headless
 		state.cursor_override = nil
@@ -1065,7 +1065,7 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 		input_targets_clear(&state.interaction)
 		if field := &state.text_fields[state.interaction.input.text_owner.id]; field != nil {text_preedit_clear(field)}
 		input_text_session(state, false)
-		clear(&state.layout.hit_clips)
+		clear(&state.layout.hit_clip_geometry)
 	}
 	// Consumers may inspect this frame's events until layout/composition finishes.
 	defer input_reset_batch(&state.interaction.input)
@@ -1074,22 +1074,22 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 	defer CLAY.SetCurrentContext(previous)
 	if layout_box_depth(&state.layout) != 0 {
 		layout_submit_failed(state, "a box scope is still open")
-		state.layout.ui_skipped_boxes = 0
-		for len(state.layout.ui_boxes) != 0 {box_close_current(&state.layout)}
+		state.layout.box_count_skipped = 0
+		for len(state.layout.box_stack) != 0 {box_close_current(&state.layout)}
 	}
-	commands := CLAY.EndLayout(state.dt_ms / 1000)
+	commands := CLAY.EndLayout(state.frame_delta_ms / 1000)
 	state.in_frame = false
 	interaction := &state.interaction
-	if state.layout.layout_failed || interaction.registration_failed || !ui_hits_resolve(&state.layout, interaction) {return false}
+	if state.layout.layout_failed || interaction.registration_failed || !publish_hit_geometry(&state.layout, interaction) {return false}
 	state.layout.restore_scroll = false
 	if interaction.focus_restore.id != 0 {
-		set_focus(CLAY.ElementId{id = interaction.focus_restore.id}, ui = state.owner)
+		set_focus(CLAY.ElementId{id = interaction.focus_restore.id}, ui = state.ui_context)
 		interaction.focus_restore = {}
 	}
 	input_targets_reconcile(interaction)
 	if interaction.focus.id != state.tab_focus_root {state.tab_focus_root = {}}
 	if state.slider_drag_next.id.id != 0 {state.slider_drag = state.slider_drag_next}
-	if interaction.pointer_gesture.owner != state.slider_drag.id {state.slider_drag = {}}
+	if interaction.pointer_gesture.captured_target_id != state.slider_drag.id {state.slider_drag = {}}
 	layout_published = true
 	defer input_text_session(state, true)
 	if !state.headless {
@@ -1098,16 +1098,16 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 			state.cursor_override = nil
 			state.presentation_stale = true
 			if state.show_on_first_frame || SDL.GetWindowFlags(state.platform_window) & {.HIDDEN, .MINIMIZED} == {} {
-				frame_retry_set(state, 32_000_000, SDL.GetTicksNS())
+				schedule_frame_retry(state, 32_000_000, SDL.GetTicksNS())
 			}
 		} else {
-			if state.presentation_stale {state.redraw_frames = max(state.redraw_frames, 1)}
+			if state.presentation_stale {state.redraw_frames_remaining = max(state.redraw_frames_remaining, 1)}
 			state.presentation_stale = false
 			state.frame_failures = 0
-			interaction.hovered, _ = target_under_pointer(state, interaction.input.pointer.position)
+			interaction.hovered_target_id, _ = get_target_at_pointer(state, interaction.input.pointer.position)
 		}
 		was_lost := state.renderer.gpu.device_lost
-		if !gpu_prepare(&state.renderer) {
+		if !ensure_gpu_device(&state.renderer) {
 			if .Frame_Skipped not_in state.renderer.warnings {
 				state.renderer.warnings += {.Frame_Skipped}
 				log_warning("Sati: frame skipped", "the renderer was not ready", "layout and input advanced")
@@ -1129,7 +1129,7 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 		defer clear(&frame.commands)
 		defer frame.clips = nil
 		viewport := Clip_Rect{0, 0, f32(window_width_units), f32(window_height_units)}
-		if !ui_paint_build(state, &commands, frame, viewport, state.layout.hit_clips[:]) {
+		if !build_paint_frame(state, &commands, frame, viewport, state.layout.hit_clip_geometry[:]) {
 			return false
 		}
 		// Some backends cannot acquire a swapchain texture until the window is visible.

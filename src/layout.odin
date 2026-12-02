@@ -254,7 +254,7 @@ BUFFER_SEEDS := [Buffer]string{
 	.Destination = "",
 	.External = "",
 }
-buffers: [Buffer][dynamic]u8
+field_buffers: [Buffer][dynamic]u8
 number_edit: [2]sati.Number_Input_State
 edition := f64(12)
 scale := f64(1.25)
@@ -263,7 +263,7 @@ record_status := "Draft"
 form_search_result := ""
 
 demo_init :: proc(arabic, cjk: bool) -> bool {
-	for &buffer, field in buffers {
+	for &buffer, field in field_buffers {
 		buffer.allocator = context.allocator
 		seed := BUFFER_SEEDS[field]
 		if field == .RTL && arabic {seed = "ملاحظات الحقل"}
@@ -275,7 +275,7 @@ demo_init :: proc(arabic, cjk: bool) -> bool {
 }
 
 demo_deinit :: proc() {
-	for &buffer in buffers {
+	for &buffer in field_buffers {
 		if buffer.allocator.procedure != nil {delete(buffer)}
 	}
 	for &edit in number_edit {
@@ -293,11 +293,11 @@ forms_page :: proc() {
 			{
 				sati.box(stack(5))
 				field_label("Title")
-				title := sati.text_input(&buffers[.Title], {width = sati.grow(), placeholder = "Enter a title",
-					invalid = len(buffers[.Title]) == 0, max_bytes = 100}, "form.title")
+				title := sati.text_input(&field_buffers[.Title], {width = sati.grow(), placeholder = "Enter a title",
+					invalid = len(field_buffers[.Title]) == 0, max_bytes = 100}, "form.title")
 				if title.changed {record_status = "Draft"}
-				if title.submitted && len(buffers[.Title]) > 0 {record_status = "Record saved"}
-				if len(buffers[.Title]) == 0 {sati.label("A title is required.", {font_size = 12, color = theme.color_danger})}
+				if title.submitted && len(field_buffers[.Title]) > 0 {record_status = "Record saved"}
+				if len(field_buffers[.Title]) == 0 {sati.label("A title is required.", {font_size = 12, color = theme.color_danger})}
 			}
 			{
 				sati.box(stack(5))
@@ -309,12 +309,12 @@ forms_page :: proc() {
 			{
 				sati.box(stack(5))
 				field_label("Notes")
-				sati.text_input(&buffers[.Notes], {width = sati.grow(), multiline = true, wrap = true,
+				sati.text_input(&field_buffers[.Notes], {width = sati.grow(), multiline = true, wrap = true,
 					auto_grow_rows = {3, 6}}, "form.notes")
 			}
 			{
 				sati.box({width = sati.grow(), child_gap = 10, child_alignment = {y = .Center}})
-				if sati.button("Save record", {variant = .Primary, disabled = len(buffers[.Title]) == 0}, "form.save") {
+				if sati.button("Save record", {variant = .Primary, disabled = len(field_buffers[.Title]) == 0}, "form.save") {
 					record_status = "Record saved"
 				}
 				readout(record_status)
@@ -326,16 +326,16 @@ forms_page :: proc() {
 			{
 				sati.box(stack(5))
 				field_label("Find a record")
-				search := sati.search_input(&buffers[.Search], {width = sati.grow(), placeholder = "Search records…"}, "form.search")
+				search := sati.search_input(&field_buffers[.Search], {width = sati.grow(), placeholder = "Search records…"}, "form.search")
 				if search.submitted {
-					form_search_result = strings.contains(string(buffers[.Title][:]), string(buffers[.Search][:])) ? "Title matches" : "No title match"
+					form_search_result = strings.contains(string(field_buffers[.Title][:]), string(field_buffers[.Search][:])) ? "Title matches" : "No title match"
 				} else if search.changed {form_search_result = ""}
 				if form_search_result != "" {readout(form_search_result)}
 			}
 			{
 				sati.box(stack(5))
 				field_label("Review key")
-				sati.password_input(&buffers[.Secret], &secret_visible, {width = sati.grow()}, "form.password")
+				sati.password_input(&field_buffers[.Secret], &secret_visible, {width = sati.grow()}, "form.password")
 			}
 			{
 				sati.box(stack(5))
@@ -346,7 +346,7 @@ forms_page :: proc() {
 			}
 			{
 				sati.box(inset_panel())
-				sati.label(string(buffers[.Title][:]), {font = medium_font, font_size = u16(14 * scale), wrap_mode = .Words})
+				sati.label(string(field_buffers[.Title][:]), {font = medium_font, font_size = u16(14 * scale), wrap_mode = .Words})
 			}
 		}
 	}
@@ -355,14 +355,14 @@ forms_page :: proc() {
 		{
 			sati.box(panel())
 			heading("Language and direction")
-			sati.text_input(&buffers[.Multilingual], {width = sati.grow()}, "form.multilingual")
-			sati.text_input(&buffers[.RTL], {width = sati.grow(), right_to_left = true}, "form.rtl")
+			sati.text_input(&field_buffers[.Multilingual], {width = sati.grow()}, "form.multilingual")
+			sati.text_input(&field_buffers[.RTL], {width = sati.grow(), right_to_left = true}, "form.rtl")
 		}
 		{
 			sati.box(panel())
 			heading("Field availability")
-			sati.text_input(&buffers[.Read_Only], {width = sati.grow(), read_only = true}, "form.read-only")
-			sati.text_input(&buffers[.Disabled], {width = sati.grow(), disabled = true}, "form.disabled")
+			sati.text_input(&field_buffers[.Read_Only], {width = sati.grow(), read_only = true}, "form.read-only")
+			sati.text_input(&field_buffers[.Disabled], {width = sati.grow(), disabled = true}, "form.disabled")
 		}
 	}
 }
@@ -450,12 +450,12 @@ archive_expanded := [len(ARCHIVE_NODES)]bool{0 = true, 1 = true}
 archive_pending := [len(ARCHIVE_NODES)]bool{6 = true}
 sort_column := -1
 sort_descending, archive_multi_enabled: bool
-archive_flags: [len(RECORDS)]bool
+record_selected: [len(RECORDS)]bool
 archive_multi: sati.Multi_Selection
 column_order := [len(RECORD_COLUMNS)]int{0, 1, 2}
-record_filter: [len(RECORDS)]int
-record_filter_count: int
-record_filter_revision: u64
+record_indices_filtered: [len(RECORDS)]int
+record_indices_filtered_count: int
+record_indices_filtered_revision: u64
 collection_filter: int
 COLLECTIONS := [?]string{"All", "Survey", "Details", "Maps"}
 
@@ -474,17 +474,17 @@ compare_records :: proc(a, b, column: int, _: rawptr) -> int {
 	return 0
 }
 
-update_record_filter :: proc() {
-	record_filter_count = 0
-	record_filter_revision += 1
-	filter := strings.to_lower(string(buffers[.Filter][:]), context.temp_allocator)
+update_record_indices_filtered :: proc() {
+	record_indices_filtered_count = 0
+	record_indices_filtered_revision += 1
+	filter := strings.to_lower(string(field_buffers[.Filter][:]), context.temp_allocator)
 	for record, index in RECORDS {
 		if collection_filter != 0 && record.collection != COLLECTIONS[collection_filter] {continue}
 		if filter != "" &&
 		   !strings.contains(strings.to_lower(record.title, context.temp_allocator), filter) &&
 		   !strings.contains(strings.to_lower(record.collection, context.temp_allocator), filter) {continue}
-		record_filter[record_filter_count] = index
-		record_filter_count += 1
+		record_indices_filtered[record_indices_filtered_count] = index
+		record_indices_filtered_count += 1
 	}
 }
 
@@ -493,23 +493,23 @@ collections_page :: proc() {
 	{
 		sati.box(panel())
 		heading("Archive index", "Click a header to sort. Drag headers to reorder, or drag their edges to resize.")
-		filter_edit := sati.search_input(&buffers[.Filter], {
+		filter_edit := sati.search_input(&field_buffers[.Filter], {
 			width = sati.grow(), placeholder = "Filter by title or collection…",
 		}, "archive.filter")
 		folder_changed := sati.list(COLLECTIONS[:], &collection_filter,
 			{width = sati.grow(), height = 33, row_height = 82, horizontal = true}, "archive.folders").changed
-		if filter_edit.changed || folder_changed || record_filter_revision == 0 {
-			update_record_filter()
+		if filter_edit.changed || folder_changed || record_indices_filtered_revision == 0 {
+			update_record_indices_filtered()
 		}
 		if sati.checkbox("Select multiple records", &archive_multi_enabled, id = "archive.multi") && archive_multi_enabled {
-			for &selected, index in archive_flags {selected = index == table_selection}
-			archive_multi = {items = archive_flags[:], anchor = table_selection}
+			for &selected, index in record_selected {selected = index == table_selection}
+			archive_multi = {items = record_selected[:], anchor = table_selection}
 		}
 		{
 			table: sati.Table_Scope
 			result := sati.table(&table, len(RECORDS), &table_selection, &sort_column, &sort_descending, {
 				width = sati.grow(), height = 224, columns = RECORD_COLUMNS[:], column_order = column_order[:],
-				visible_rows = record_filter[:record_filter_count], revision = record_filter_revision,
+				visible_rows = record_indices_filtered[:record_indices_filtered_count], revision = record_indices_filtered_revision,
 				compare = compare_records, row_height = 30,
 				multi = archive_multi_enabled ? &archive_multi : nil, color = theme.color_input,
 			}, "archive.table")
@@ -530,7 +530,7 @@ collections_page :: proc() {
 				}
 			}
 		}
-		readout(record_filter_count == 0 ? "No matching records" : fmt.tprintf("%d of %d records", record_filter_count, len(RECORDS)))
+		readout(record_indices_filtered_count == 0 ? "No matching records" : fmt.tprintf("%d of %d records", record_indices_filtered_count, len(RECORDS)))
 	}
 	{
 		sati.box(columns())
@@ -688,7 +688,7 @@ overlays_page :: proc() {
 			{
 				sati.box(stack(5))
 				field_label("Destination")
-				sati.combobox(DESTINATIONS[:], &destination_choice, &buffers[.Destination], &export_destination, {
+				sati.combobox(DESTINATIONS[:], &destination_choice, &field_buffers[.Destination], &export_destination, {
 					width = sati.grow(), allow_empty = true, clearable = true, highlight_matches = true,
 					placeholder = "Find a destination…",
 				}, "export.destination")
@@ -725,7 +725,7 @@ overlays_page :: proc() {
 			reset := sati.shortcut({key = SDL.K_F8})
 			if action == 0 || reset {
 				format_choice, destination_choice, export_metadata = 0, -1, true
-				clear(&buffers[.Destination])
+				clear(&field_buffers[.Destination])
 				export_status = "Export setup reset"
 			}
 			if action == 1 {export_metadata = !export_metadata}
@@ -871,7 +871,7 @@ graphics_page :: proc() {
 				{first = len("North ridge · "), last = len(title), font = mono_font, color = theme.color_text_muted, font_size = 15},
 			}
 			sati.rich_text(title, spans[:], {font_size = 17, color = theme.color_text, wrap_width = 260}, "graphics.rich")
-			sati.text(string(buffers[.Multilingual][:]), {font_size = 16, color = theme.color_text, wrap_mode = .Words})
+			sati.text(string(field_buffers[.Multilingual][:]), {font_size = 16, color = theme.color_text, wrap_mode = .Words})
 		}
 	}
 }
@@ -956,15 +956,15 @@ motion_page :: proc() {
 			event, found := sati.poll_external_drop()
 			if !found {break}
 			if event.kind != .File && event.kind != .Text {continue}
-			clear(&buffers[.External])
-			if _, err := append(&buffers[.External], event.text); err == nil {
+			clear(&field_buffers[.External])
+			if _, err := append(&field_buffers[.External], event.text); err == nil {
 				external_status = event.kind == .File ? "File received" : "Text received"
 			}
 		}
 		sati.box(panel())
 		heading("External drops")
 		note(external_status)
-		if len(buffers[.External]) > 0 {readout(string(buffers[.External][:]))}
+		if len(field_buffers[.External]) > 0 {readout(string(field_buffers[.External][:]))}
 	}
 	{
 		sati.box(panel())

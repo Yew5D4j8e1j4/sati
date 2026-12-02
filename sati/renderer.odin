@@ -310,7 +310,7 @@ gpu_available :: proc(renderer: ^Renderer) -> bool {
 	return renderer.gpu.device != nil && !renderer.gpu.device_lost
 }
 
-gpu_prepare :: proc(renderer: ^Renderer) -> bool {
+ensure_gpu_device :: proc(renderer: ^Renderer) -> bool {
 	if !renderer.gpu.device_lost { return renderer.gpu.device != nil }
 	if SDL.GetTicks() < renderer.gpu_recovery_not_before_ms { return false }
 	if !gpu_recover_device(renderer) {
@@ -362,7 +362,7 @@ gpu_render :: proc(
 		gpu_mark_device_lost(renderer, "SDL_GPU: failed to cancel a command buffer", "the device is rebuilt before the next frame")
 	}
 
-	if !gpu_upload_frame(renderer, command_buffer, paint_frame.overlay_nodes[:]) {return false}
+	if !upload_frame_buffers(renderer, command_buffer, paint_frame.overlay_nodes[:]) {return false}
 	if len(renderer.instances) > 0 {
 		viewport_size_px := [2]f32{f32(width), f32(height)}
 		SDL.PushGPUVertexUniformData(command_buffer, GPU_VIEWPORT_UNIFORM_SLOT,
@@ -403,7 +403,7 @@ gpu_render :: proc(
 	return presented
 }
 
-gpu_upload_frame :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUCommandBuffer,
+upload_frame_buffers :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUCommandBuffer,
 	overlays: []Paint_Overlay_Node) -> bool {
 	if len(renderer.instances) == 0 && !atlas_has_pending_upload(renderer) {
 		return true

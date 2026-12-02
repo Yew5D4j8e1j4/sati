@@ -117,7 +117,7 @@ explicit_element_id :: proc(arg: ID) -> CLAY.ElementId {
 resolve_element_id :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 	element_id := explicit_element_id(arg)
 	if element_id.id != 0 {return element_id}
-	if !state.in_frame || len(state.layout.ui_boxes) == 0 || state.layout.ui_skipped_boxes != 0 {return {}}
+	if !state.in_frame || len(state.layout.box_stack) == 0 || state.layout.box_count_skipped != 0 {return {}}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -201,25 +201,25 @@ box_open :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> ^Contex
 
 @(private)
 box_open_internal :: proc(config: Box_Config, id: ID, ui: ^Context, custom: rawptr = nil) -> ^Context {
-	state := frame_submit_state(ui)
+	state := require_frame_state(ui)
 	if state == nil {return nil}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	if open_element(state, id).id != 0 {configure_box(state, config, custom)}
-	return state.owner
+	return state.ui_context
 }
 
 @(private)
 layout_element_reserve :: proc(state: ^State) -> bool {
 	if state.layout.layout_failed {return false}
-	if state.layout.ui_element_count >= state.layout.ui_element_limit {
+	if state.layout.element_count >= state.layout.element_limit {
 		state.layout.layout_failed = true
 		state.layout.grow_elements = true
 		log_warning("Sati: Clay element capacity reached", "frame rejected", "the arena will grow before the next frame")
 		return false
 	}
-	state.layout.ui_element_count += 1
+	state.layout.element_count += 1
 	return true
 }
 
@@ -227,17 +227,17 @@ layout_element_reserve :: proc(state: ^State) -> bool {
 open_element :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 	layout := &state.layout
 	if !layout_element_reserve(state) {
-		layout.ui_skipped_boxes += 1
+		layout.box_count_skipped += 1
 		return {}
 	}
-	scope := Box_Scope{clip_index = layout.ui_clip_current_index}
-	if len(layout.ui_boxes) > 0 {
-		parent := layout.ui_boxes[len(layout.ui_boxes) - 1]
+	scope := Box_Scope{clip_index = layout.clip_current_index}
+	if len(layout.box_stack) > 0 {
+		parent := layout.box_stack[len(layout.box_stack) - 1]
 		scope.z_index = parent.z_index
 	}
-	if _, error := append(&layout.ui_boxes, scope); error != nil {
+	if _, error := append(&layout.box_stack, scope); error != nil {
 		layout_submit_failed(state, "could not allocate box scope")
-		layout.ui_skipped_boxes += 1
+		layout.box_count_skipped += 1
 		return {}
 	}
 	element_id := explicit_element_id(arg)
@@ -253,7 +253,7 @@ open_element :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 @(private)
 configure_box :: proc(state: ^State, config: Box_Config, custom: rawptr = nil) {
 	layout := &state.layout
-	if config.floating.attachTo != .None {layout.ui_boxes[len(layout.ui_boxes) - 1].z_index = config.floating.zIndex}
+	if config.floating.attachTo != .None {layout.box_stack[len(layout.box_stack) - 1].z_index = config.floating.zIndex}
 	if !sizing_axis_valid(config.width) || !sizing_axis_valid(config.height) || !padding_valid(config.padding) {
 		box_config_failed(state, "invalid sizing or padding")
 		return
@@ -337,7 +337,7 @@ configure_box :: proc(state: ^State, config: Box_Config, custom: rawptr = nil) {
 		// Floating roots inherit their attachment's clip (or none), not their
 		// lexical parent's. Drawing and focus use the same inherited chain.
 		clip_id := CLAY.GetElementClipId(CLAY.GetOpenElementId())
-		layout.ui_clip_current_index = ui_clip_index(layout, clip_id)
+		layout.clip_current_index = ui_clip_index(layout, clip_id)
 	}
 	if element.clip.horizontal || element.clip.vertical {
 		if u64(len(layout.ui_clips)) > u64(max(u32)) {
@@ -346,7 +346,7 @@ configure_box :: proc(state: ^State, config: Box_Config, custom: rawptr = nil) {
 		}
 		clip := UI_Clip{
 			id           = CLAY.GetOpenElementId(),
-			parent_index = layout.ui_clip_current_index,
+			parent_index = layout.clip_current_index,
 			scrollable   = config.scrollable,
 			axes         = {element.clip.horizontal, element.clip.vertical},
 			radius       = element.clip.horizontal && element.clip.vertical ? element.cornerRadius : {},
@@ -356,13 +356,13 @@ configure_box :: proc(state: ^State, config: Box_Config, custom: rawptr = nil) {
 			layout_submit_failed(state, "could not allocate a clip")
 			return
 		}
-		_, slot, _, error := map_entry(&layout.ui_clip_indices, clip.id)
+		_, slot, _, error := map_entry(&layout.clip_index_by_element_id, clip.id)
 		if error != nil {
 			layout_submit_failed(state, "could not index a clip")
 			return
 		}
 		slot^ = index
-		layout.ui_clip_current_index = index
+		layout.clip_current_index = index
 	}
 }
 
@@ -380,14 +380,14 @@ box_config_failed :: proc(state: ^State, cause: string) {
 
 @(private)
 box_close :: proc(ui: ^Context = nil) {
-	state := frame_submit_state(ui)
+	state := require_frame_state(ui)
 	if state == nil {return}
 	layout := &state.layout
-	if layout.ui_skipped_boxes > 0 {
-		layout.ui_skipped_boxes -= 1
+	if layout.box_count_skipped > 0 {
+		layout.box_count_skipped -= 1
 		return
 	}
-	if len(layout.ui_boxes) == 0 {layout_submit_failed(state, "no box is open"); return}
+	if len(layout.box_stack) == 0 {layout_submit_failed(state, "no box is open"); return}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
@@ -396,7 +396,7 @@ box_close :: proc(ui: ^Context = nil) {
 
 @(private)
 box_close_current :: proc(layout: ^Layout) {
-	layout.ui_clip_current_index = pop(&layout.ui_boxes).clip_index
+	layout.clip_current_index = pop(&layout.box_stack).clip_index
 	CLAY.CloseElement()
 }
 
@@ -411,7 +411,7 @@ measure_text :: proc "c" (
 	if ui == nil || config == nil || text.length <= 0 || text.chars == nil {return {}}
 	if ui.headless && config.fontId == 0 && ui.fonts.font_default == FONT_DEFAULT {return {}}
 	scratch_reset(&ui.text_scratch)
-	run, ok := font_shape(
+	run, ok := shape_text(
 		&ui.fonts,
 		config.fontId,
 		config.fontSize,
@@ -449,7 +449,7 @@ clay_text_config :: proc(config: Text_Config, default_color := GRUVBOX.dark.colo
 
 // Omitted color uses the theme; omitted font size is 18. Explicit transparent colors stay transparent.
 text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
-	state := frame_submit_state(ui)
+	state := require_frame_state(ui)
 	if state == nil || !layout_element_reserve(state) {return}
 	if len(value) > int(max(i32)) {
 		layout_submit_failed(state, "text exceeds Clay's signed 32-bit length")
@@ -636,7 +636,7 @@ Canvas :: struct {
 }
 
 canvas :: proc(primitives: []Draw_Primitive, sizing: Sizing, id: ID = {}, ui: ^Context = nil) -> bool {
-	state := frame_submit_state(ui)
+	state := require_frame_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
 	allocator := scratch_allocator(&state.scratch)
 	drawing := new(Canvas, allocator)
@@ -672,7 +672,7 @@ canvas :: proc(primitives: []Draw_Primitive, sizing: Sizing, id: ID = {}, ui: ^C
 	}
 	drawing^ = {CANVAS_MAGIC, shapes[:]}
 
-	if box_open_internal({sizing = sizing}, id, state.owner, drawing) != nil {box_close(state.owner)}
+	if box_open_internal({sizing = sizing}, id, state.ui_context, drawing) != nil {box_close(state.ui_context)}
 	return !state.layout.layout_failed
 }
 
@@ -695,7 +695,7 @@ text_prepared :: proc(state: ^State, run: Text_Run, color: Color, floating: CLAY
 		return
 	}
 	paint^ = {magic = PREPARED_TEXT_MAGIC, run = run, color = color}
-	if box_open_internal({width = run.width, height = run.height, floating = floating}, {}, state.owner, paint) != nil {box_close(state.owner)}
+	if box_open_internal({width = run.width, height = run.height, floating = floating}, {}, state.ui_context, paint) != nil {box_close(state.ui_context)}
 }
 
 BOX_STYLE_MAGIC :: 0x424f_5853
@@ -813,7 +813,7 @@ rich_text_shape :: proc(state: ^State, value: string, ranges: []Rich_Text_Range,
 		if state.headless && style.font == FONT_DEFAULT && state.fonts.font_default == FONT_DEFAULT {
 			return 0, f32(style.font_size), 0, true
 		}
-		run, shaped := font_shape(&state.fonts, u16(style.font), style.font_size, density,
+		run, shaped := shape_text(&state.fonts, u16(style.font), style.font_size, density,
 			f32(style.letter_spacing), "", allocator)
 		return 0, run.ascent, max(run.height - run.ascent, 0), shaped
 	}
@@ -829,7 +829,7 @@ rich_text_shape :: proc(state: ^State, value: string, ranges: []Rich_Text_Range,
 		if state.headless && style.font == FONT_DEFAULT && state.fonts.font_default == FONT_DEFAULT {
 			ascent = max(ascent, f32(style.font_size))
 		} else {
-			run, shaped := font_shape(&state.fonts, u16(style.font), style.font_size, density,
+			run, shaped := shape_text(&state.fonts, u16(style.font), style.font_size, density,
 				f32(style.letter_spacing), value[at:end], allocator)
 			if !shaped {return width, ascent, descent, false}
 			if runs != nil {
@@ -849,7 +849,7 @@ rich_text_shape :: proc(state: ^State, value: string, ranges: []Rich_Text_Range,
 }
 
 rich_text :: proc(value: string, spans: []Text_Span, config: Rich_Text_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
-	state := frame_submit_state(ui)
+	state := require_frame_state(ui)
 	if state == nil || state.layout.layout_failed || len(value) > int(max(i32)) || !utf8.valid_string(value) ||
 	   math.is_nan(config.wrap_width) || math.is_inf(config.wrap_width) || config.wrap_width < 0 ||
 	   math.is_nan(config.line_height) || math.is_inf(config.line_height) || config.line_height < 0 {return false}

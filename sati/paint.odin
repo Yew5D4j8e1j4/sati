@@ -440,8 +440,8 @@ canvas_paint :: proc(build: ^Paint_Build, drawing: ^Canvas, bounds: Bounds) -> b
 }
 
 @(private)
-rich_text_paint :: proc(build: ^Paint_Build, rich: ^Rich_Text, bounds: Bounds, ui: ^State) -> bool {
-    colors, err := make([]Paint_Color, len(rich.ranges), scratch_allocator(&ui.scratch))
+rich_text_paint :: proc(build: ^Paint_Build, rich: ^Rich_Text, bounds: Bounds, state: ^State) -> bool {
+    colors, err := make([]Paint_Color, len(rich.ranges), scratch_allocator(&state.scratch))
     if err != nil {return false}
     for range, index in rich.ranges {colors[index] = paint_color(build, range.color, bounds)}
     if build.failed {return false}
@@ -463,7 +463,7 @@ rich_text_paint :: proc(build: ^Paint_Build, rich: ^Rich_Text, bounds: Bounds, u
     return true
 }
 
-ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
+build_paint_frame :: proc(state: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
 	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> (built: bool) {
 	clear(&frame.commands)
 	clear(&frame.gradients)
@@ -495,15 +495,15 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 		case .Text:
 			data := command.renderData.text
 			value := string(data.stringContents.chars[:int(data.stringContents.length)])
-			run, shaped := font_shape(&ui.fonts, data.fontId, data.fontSize, ui.layout.pixel_density,
-				f32(data.letterSpacing), value, scratch_allocator(&ui.scratch))
+			run, shaped := shape_text(&state.fonts, data.fontId, data.fontSize, state.layout.pixel_density,
+				f32(data.letterSpacing), value, scratch_allocator(&state.scratch))
 			if !shaped {
 				log_error("Paint: text shaping failed", "frame rejected", "")
 				return false
 			}
 			color := Paint_Color{solid = data.textColor}
-			if index := clay_paint_marker_index(data.textColor, len(ui.text_paints)); index >= 0 {
-				style := &ui.text_paints[index]
+			if index := clay_paint_marker_index(data.textColor, len(state.text_paints)); index >= 0 {
+				style := &state.text_paints[index]
 				if style.paint.gradient == 0 {
 					// Each wrapped line shares the layout element's bounds, even
 					// when Clay culled the rest of the block.
@@ -520,7 +520,7 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 				Paint_Text{run = run, color = color}))
 		case .Image:
 			data := command.renderData.image
-			ok = ui_paint_image(&build, &ui.images, command.boundingBox, data.cornerRadius, cast(^Image_Reference)data.imageData)
+			ok = ui_paint_image(&build, &state.images, command.boundingBox, data.cornerRadius, cast(^Image_Reference)data.imageData)
 		case .Custom:
 			custom := command.renderData.custom.customData
 			if custom != nil && (cast(^u32)custom)^ == PREPARED_TEXT_MAGIC {
@@ -529,14 +529,14 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 				ok = paint_append(&build, ui_paint_command(bounds, {},
 					Paint_Text{run = prepared.run, color = paint_color(&build, prepared.color, bounds)}))
 			} else if custom != nil && (cast(^u32)custom)^ == RICH_TEXT_MAGIC {
-				ok = rich_text_paint(&build, cast(^Rich_Text)custom, command.boundingBox, ui)
+				ok = rich_text_paint(&build, cast(^Rich_Text)custom, command.boundingBox, state)
 			} else if custom != nil && (cast(^u32)custom)^ == CANVAS_MAGIC {
 				ok = canvas_paint(&build, cast(^Canvas)custom, command.boundingBox)
 			} else {
-				ok = ui_paint_box(&build, &ui.images, command)
+				ok = ui_paint_box(&build, &state.images, command)
 			}
 		case .ScissorStart:
-			clip_index := ui_clip_index(&ui.layout, command.id)
+			clip_index := ui_clip_index(&state.layout, command.id)
 			axes := Clip_Axes{command.renderData.clip.horizontal, command.renderData.clip.vertical}
 			if !axes.horizontal && !axes.vertical { axes = {true, true} }
 			ok = paint_clip_start(&build, command.boundingBox, axes, clip_index)
@@ -544,7 +544,7 @@ ui_paint_build :: proc(ui: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand)
 			ok = paint_clip_end(&build)
 		case .OverlayColorStart:
 			tint := command.renderData.overlayColor.color
-			if gradient := ui_overlay_paint(ui, tint, command.id); gradient != nil {
+			if gradient := ui_overlay_paint(state, tint, command.id); gradient != nil {
 				// Clay's overlay start command has no bounding box of its own.
 				data := CLAY.GetElementData({id = command.id})
 				if !data.found {

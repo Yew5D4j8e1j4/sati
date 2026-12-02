@@ -334,9 +334,9 @@ font_grapheme_glyphs :: proc(replacement: ^Text_Cluster_Fallback, glyphs: []Text
 	return count
 }
 
-font_shape :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
+shape_text :: proc(fonts: ^Fonts, id: u16, size: u16, density, spacing: f32,
 	value: string, allocator: mem.Allocator, positions: bool = true, editable: ^Text_Run_Buffer = nil, right_to_left := false) -> (Text_Run, bool) {
-	entry, handle := font_resolve(fonts, id)
+	entry, handle := resolve_font(fonts, id)
 	requested_size := math.round(f32(size) * density)
 	if entry == nil || size == 0 || !(density > 0 && requested_size <= f32(max(u16))) {return {}, false}
 	pixel_size := u16(max(requested_size, 1))
@@ -716,9 +716,9 @@ font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key, pixels: ^[dynamic]u8) -> (
 }
 
 load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
-	owner := state_find(ui)
-	if owner == nil || owner.in_frame || owner.frame_prepared || !owner.headless && !SDL.IsMainThread() {return FONT_DEFAULT, .Invalid_Options}
-	state := &owner.fonts
+	context_state := get_context_state(ui)
+	if context_state == nil || context_state.in_frame || context_state.frame_prepared || !context_state.headless && !SDL.IsMainThread() {return FONT_DEFAULT, .Invalid_Options}
+	state := &context_state.fonts
 	has_path := options.path != nil
 	has_data := len(options.data) > 0
 	if has_path == has_data {
@@ -800,9 +800,9 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 }
 
 destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
-	owner := state_find(ui)
-	if owner == nil || owner.in_frame || owner.frame_prepared || !owner.headless && !SDL.IsMainThread() {return .Invalid_Options}
-	state := &owner.fonts
+	context_state := get_context_state(ui)
+	if context_state == nil || context_state.in_frame || context_state.frame_prepared || !context_state.headless && !SDL.IsMainThread() {return .Invalid_Options}
+	state := &context_state.fonts
 	if font == FONT_DEFAULT {
 		log_error(
 			"Sati: destroy_font received the default sentinel",
@@ -848,28 +848,28 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 // Try the fallback when the primary face lacks a glyph. Add faces in priority
 // order, between frames. FONT_DEFAULT may name the currently loaded primary.
 add_font_fallback :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
-	owner := state_find(ui)
-	if owner == nil || owner.in_frame || owner.frame_prepared || !owner.headless && !SDL.IsMainThread() {return false}
-	entry, _ := font_resolve(&owner.fonts, u16(primary))
-	other := font_entry(&owner.fonts, fallback)
+	context_state := get_context_state(ui)
+	if context_state == nil || context_state.in_frame || context_state.frame_prepared || !context_state.headless && !SDL.IsMainThread() {return false}
+	entry, _ := resolve_font(&context_state.fonts, u16(primary))
+	other := font_entry(&context_state.fonts, fallback)
 	if entry == nil || other == nil || entry == other {return false}
 	for current in entry.fallbacks {if current == fallback {return true}}
-	if font_fallback_reaches(&owner.fonts, fallback, entry.handle) {return false}
+	if font_fallback_reaches(&context_state.fonts, fallback, entry.handle) {return false}
 	if _, error := append(&entry.fallbacks, fallback); error != nil {
 		log_error("Sati: could not register a fallback font", "allocation failed", "")
 		return false
 	}
-	font_instances_prune(&owner.fonts, release_all = true)
-	owner.fonts.measure_cache_dirty = true
-	owner.fonts.revision += 1
+	font_instances_prune(&context_state.fonts, release_all = true)
+	context_state.fonts.measure_cache_dirty = true
+	context_state.fonts.revision += 1
 	request_frame(ui)
 	return true
 }
 
 set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
-	owner := state_find(ui)
-	if owner == nil || owner.in_frame || owner.frame_prepared || !owner.headless && !SDL.IsMainThread() {return .Invalid_Options}
-	state := &owner.fonts
+	context_state := get_context_state(ui)
+	if context_state == nil || context_state.in_frame || context_state.frame_prepared || !context_state.headless && !SDL.IsMainThread() {return .Invalid_Options}
+	state := &context_state.fonts
 	if font != FONT_DEFAULT && font_entry(state, font) == nil {
 		log_error(
 			fmt.tprintf("Sati: font %d is not loaded", u32(font)),
@@ -890,7 +890,7 @@ set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 }
 
 get_default_font :: proc(ui: ^Context = nil) -> Font {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil {
 		log_error("Sati: cannot read the default font", "the context is unavailable", "")
 		return FONT_DEFAULT
@@ -919,7 +919,7 @@ font_entry :: proc(state: ^Fonts, handle: Font) -> ^Font_Entry {
 }
 
 @(private)
-font_resolve :: proc(state: ^Fonts, id: u16) -> (^Font_Entry, Font) {
+resolve_font :: proc(state: ^Fonts, id: u16) -> (^Font_Entry, Font) {
 	handle := Font(id)
 	if handle == FONT_DEFAULT {
 		handle = state.font_default

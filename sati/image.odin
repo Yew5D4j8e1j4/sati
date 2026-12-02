@@ -130,7 +130,7 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool, raster_siz
 // Pass mipmaps = false to use a single texture level. Small single-level
 // images may share an atlas page; mipmapped images own their textures.
 load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_Handle {
-	return image_load(state_find(ui), path, mipmaps, {}, 0)
+	return image_load(get_context_state(ui), path, mipmaps, {}, 0)
 }
 
 SVG_Config :: struct {
@@ -140,7 +140,7 @@ SVG_Config :: struct {
 }
 
 load_svg :: proc(path: cstring, config: SVG_Config, ui: ^Context = nil) -> Image_Handle {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil || state.headless {return INVALID_IMAGE_HANDLE}
 	density := state.layout.pixel_density
 	if !state.in_frame {
@@ -167,15 +167,15 @@ image_load :: proc(state: ^State, path: cstring, mipmaps: bool, raster_size: [2]
 	}
 	handle := images_acquire(&state.images, path, mipmaps, raster_size, revision)
 	if entry := image_entry(&state.images, handle); entry != nil && entry.status == .Invalid {
-		image_enqueue(&state.images.loader, entry, handle, state.images.allocator)
-		request_frame(state.owner)
+		queue_image_decode(&state.images.loader, entry, handle, state.images.allocator)
+		request_frame(state.ui_context)
 	}
 	return handle
 }
 
 // Completed loads become Ready or Failed during begin_frame.
 get_image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil {return .Invalid}
 	entry := image_entry(&state.images, handle)
 	if entry == nil {return .Invalid}
@@ -186,7 +186,7 @@ get_image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Stat
 
 // Release the slot between frames. The released handle stays invalid.
 destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil || state.in_frame || state.frame_prepared || !state.headless && !SDL.IsMainThread() {
 		log_error("Image: cannot release the image", "release images between frames on a live context", "")
 		return
@@ -202,7 +202,7 @@ destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
 
 // Returns zero dimensions until the first successful upload.
 get_image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32) {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil {return 0, 0}
 	return image_dimensions(image_entry(&state.images, handle))
 }
@@ -217,7 +217,7 @@ image_dimensions :: proc(entry: ^Image_Resource) -> (f32, f32) {
 // makes the bounds incompatible. Without image dimensions, reserve a 100 x 100 box.
 fit_image_size :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 = 200.0,
 	width_min: f32 = 0.0, height_min: f32 = 0.0, ui: ^Context = nil) -> Sizing {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil {
 		log_error("Image: cannot size image", "the context is unavailable", "")
 		return {}
@@ -387,7 +387,7 @@ image_premultiply :: proc(surface: ^SDL.Surface) -> bool {
 }
 
 @(private)
-image_enqueue :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle: Image_Handle, allocator: mem.Allocator) {
+queue_image_decode :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle: Image_Handle, allocator: mem.Allocator) {
 	if loader.thread == nil {
 		loader.thread = SDL.CreateThread(image_decode_worker, "Sati image decoder", loader)
 		if loader.thread == nil {
@@ -454,7 +454,7 @@ image_cancel :: proc(loader: ^Image_Loader, handle: Image_Handle) {
 }
 
 @(private)
-image_take_results :: proc(loader: ^Image_Loader, out: []Image_Decode_Result) -> int {
+take_decoded_images :: proc(loader: ^Image_Loader, out: []Image_Decode_Result) -> int {
 	sync.mutex_lock(&loader.mutex)
 	defer sync.mutex_unlock(&loader.mutex)
 	count := 0
@@ -486,7 +486,7 @@ image_take_results :: proc(loader: ^Image_Loader, out: []Image_Decode_Result) ->
 images_sync :: proc(images: ^Images, renderer: ^Renderer) -> bool {
 	if images.loader.thread == nil || !gpu_available(renderer) {return false}
 	results: [IMAGE_UPLOAD_COUNT]Image_Decode_Result
-	count := image_take_results(&images.loader, results[:])
+	count := take_decoded_images(&images.loader, results[:])
 	gpu_store_images(images, renderer, results[:count])
 	return count != 0
 }
@@ -506,7 +506,7 @@ images_recover :: proc(images: ^Images, renderer: ^Renderer) {
 	for &entry in images.entries[:images.entry_count] {
 		if entry.status == .Ready && !gpu_image_ready(renderer, entry.handle) {
 			// Device rebuild released the texture; reload without blocking layout.
-			image_enqueue(&images.loader, &entry, entry.handle, images.allocator)
+			queue_image_decode(&images.loader, &entry, entry.handle, images.allocator)
 		}
 	}
 }

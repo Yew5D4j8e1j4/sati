@@ -138,7 +138,7 @@ Theme_Selection :: union {Theme_Name, Theme_Mode}
 
 // Set a theme name, a mode, or both. Unspecified values stay unchanged.
 set_theme :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui: ^Context = nil) {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil {
 		log_error("Sati: cannot set theme", "the context is unavailable", "")
 		return
@@ -156,7 +156,7 @@ set_theme :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui:
 
 // Read the active palette for custom widgets and surfaces.
 get_palette :: proc(ui: ^Context = nil) -> Theme_Palette {
-	state := state_find(ui)
+	state := get_context_state(ui)
 	if state == nil {
 		log_error("Sati: cannot get theme", "the context is unavailable", "")
 		return {}
