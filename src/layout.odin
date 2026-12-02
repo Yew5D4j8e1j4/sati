@@ -5,9 +5,9 @@ import "core:fmt"
 import "core:strings"
 import SDL "vendor:sdl3"
 
-Page :: enum { Controls, Forms, Navigation, Collections, Layout, Overlays, Graphics, Motion, Zed }
+Page :: enum { Controls, Forms, Navigation, Collections, Layout, Overlays, Graphics, Motion }
 
-PAGE_NAMES := [?]string{"Controls", "Forms", "Navigation", "Collections", "Layout", "Overlays", "Graphics", "Motion", "Zed"}
+PAGE_NAMES := [?]string{"Controls", "Forms", "Navigation", "Collections", "Layout", "Overlays", "Graphics", "Motion"}
 PAGE_DETAILS := [Page]string{
 	.Controls = "Set up a contact sheet with buttons, choices, and adjustment controls.",
 	.Forms = "Edit a catalog record with validation, numeric fields, and multilingual text.",
@@ -17,7 +17,6 @@ PAGE_DETAILS := [Page]string{
 	.Overlays = "Choose an export destination, open menus, and confirm an action.",
 	.Graphics = "Inspect image rendering, typography, and drawing primitives.",
 	.Motion = "Compare transitions and move items between drop targets.",
-	.Zed = "Recreate Zed's agentic workspace with nested resizable docks and panels.",
 }
 
 CONTENT_WIDTH :: 1120
@@ -56,34 +55,29 @@ render_frame :: proc() {
 				sati.button(light_theme ? "Dark theme" : "Light theme", {variant = .Ghost, height = 30}, "studio.theme")
 			}
 			sati.tabs(PAGE_NAMES[:], &page_index, {
-				width = sati.grow(), item_width = clamp((viewport.x - f32(inset) * 2) / 9 - 6, 94, 116),
+				width = sati.grow(), item_width = clamp((viewport.x - f32(inset) * 2) / 8 - 6, 94, 116),
 				item_height = 34, arrows = true,
 			}, "studio.tabs")
 		}
 	page := Page(page_index)
-	if page == .Zed {
-		zed_page()
-	} else {
-		sati.scroll_pane({width = sati.grow(max = CONTENT_WIDTH), height = sati.grow(),
-			layout_direction = .TopToBottom}, sati.child_id("studio", "page", u32(page)))
-		sati.box({width = sati.grow(), padding = {left = inset, right = inset, top = 24, bottom = 28},
-			layout_direction = .TopToBottom, child_gap = SECTION_GAP})
-		{
-			sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 3})
-			sati.label(PAGE_NAMES[page_index], {font = medium_font, font_size = 28})
-			note(PAGE_DETAILS[page])
-		}
-		switch page {
-		case .Controls: controls_page()
-		case .Forms: forms_page()
-		case .Navigation: navigation_page()
-		case .Collections: collections_page()
-		case .Layout: layout_page()
-		case .Overlays: overlays_page()
-		case .Graphics: graphics_page()
-		case .Motion: motion_page()
-		case .Zed:
-		}
+	sati.scroll_pane({width = sati.grow(max = CONTENT_WIDTH), height = sati.grow(),
+		layout_direction = .TopToBottom}, sati.child_id("studio", "page", u32(page)))
+	sati.box({width = sati.grow(), padding = {left = inset, right = inset, top = 24, bottom = 28},
+		layout_direction = .TopToBottom, child_gap = SECTION_GAP})
+	{
+		sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 3})
+		sati.label(PAGE_NAMES[page_index], {font = medium_font, font_size = 28})
+		note(PAGE_DETAILS[page])
+	}
+	switch page {
+	case .Controls: controls_page()
+	case .Forms: forms_page()
+	case .Navigation: navigation_page()
+	case .Collections: collections_page()
+	case .Layout: layout_page()
+	case .Overlays: overlays_page()
+	case .Graphics: graphics_page()
+	case .Motion: motion_page()
 	}
 	}
 }
