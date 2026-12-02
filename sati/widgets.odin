@@ -2582,40 +2582,75 @@ Tooltip_Config :: struct {
 	padding: Edge_Value(Padding),
 	child_alignment: Child_Alignment,
 	delay: Maybe(f32), // Hover delay; keyboard focus is immediate.
+	side: Popup_Side,
+	alignment: Popup_Alignment,
 }
 
+@(private)
+TOOLTIP_GRACE_NS :: 300_000_000
+
 tooltip :: proc(message: string, anchor: ID, config: Tooltip_Config = {}, ui: ^Context = nil) {
+	if !tooltip_begin(anchor, config, ui, message) {return}
+	defer box_close(ui)
+	text(message, {font_size = 11, color = theme_get(ui).color_text_secondary, wrap_mode = .Words}, ui)
+}
+
+@(deferred_in_out = tooltip_content_end)
+tooltip_content :: proc(anchor: ID, config: Tooltip_Config = {}, ui: ^Context = nil) -> bool {
+	return tooltip_begin(anchor, config, ui)
+}
+
+@(private)
+tooltip_content_end :: proc(_: ID, _: Tooltip_Config, ui: ^Context, opened: bool) {
+	if opened {box_close(ui)}
+}
+
+@(private)
+tooltip_begin :: proc(anchor: ID, config: Tooltip_Config, ui: ^Context, message := "") -> bool {
 	state := frame_submit_state(ui)
-	if state == nil || state.layout.layout_failed {return}
+	if state == nil || state.layout.layout_failed {return false}
 	target := resolve_element_id(state, anchor)
-	if target.id == 0 {return}
-	response := response_get(&state.interaction, {target.id})
-	focused, hovered := response.focused, response.hovered
-	if index := target_index_of(&state.interaction, {target.id}); index >= 0 {
-		entry := &state.interaction.targets[index]
-		if entry.disabled || !target_in_scope(&state.interaction, entry) {return}
-	}
-	if !focused && !hovered {return}
-	root := id_child(target, "tooltip", ui = ui)
-	if hovered {
-		motion := focused ? INSTANT : Motion{delay = config.delay.? or_else 0.45}
-		ready := animate(f32(1), motion, from = 0, id = root, ui = ui)
-		if !focused && ready < 1 {return}
+	if target.id == 0 {return false}
+	interaction := &state.interaction
+	key := Element_ID{target.id}
+	entry, inserted := target_enter(interaction, key)
+	if entry == nil {return false}
+	entry.tooltip = true
+	if inserted {entry.hover_only = true}
+	if !target_in_scope(interaction, entry) {return false}
+	focused := !entry.disabled && interaction.focus.visible && interaction.focus.id == key
+	hovered := interaction.tooltip_hovered == key
+	now := state.last_frame_ticks_ns
+	grace := now < state.tooltip_grace_until_ns
+	if !focused {
+		if hovered {
+			delay := config.delay.? or_else 0.45
+			if !(delay >= 0) || math.is_inf(delay) {return false}
+			wait_ns := u64(min(f64(delay) * 1e9, f64(max(u64) / 2)))
+			elapsed := now - min(now, state.tooltip_hover_since_ns)
+			if !grace && elapsed < wait_ns {
+				frame_timer_set(state, now + min(wait_ns - elapsed, max(u64) - now))
+				return false
+			}
+		} else if interaction.tooltip_hovered.id == 0 && grace && state.tooltip_shown == key {
+			frame_timer_set(state, state.tooltip_grace_until_ns)
+		} else {return false}
 	}
 	bounds, found := bounds_get(target, ui)
-	if !found {return}
+	if !found {return false}
 	settings, theme := widgets_get(ui), theme_get(ui)
 	screen := viewport_get(ui)
+	root := id_child(target, "tooltip", ui = ui)
 	old, old_found := bounds_get(root, ui)
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_alignment = config.child_alignment}
 	if style.width == nil {style.width = fit(max = screen.x)}
 	if style.padding == nil {style.padding = Padding{left = 9, right = 9, top = 7, bottom = 7}}
 	padding := resolve_edges(style.padding)
-	fallback: [2]f32
-	if !old_found {
+	fallback := [2]f32{120, 32}
+	if !old_found && message != "" {
 		text_size := overlay_text_size(state, message, 11)
-		if state.layout.layout_failed {return}
+		if state.layout.layout_failed {return false}
 		horizontal := f32(padding.left) + f32(padding.right)
 		vertical := f32(padding.top) + f32(padding.bottom)
 		width := min(widget_axis_length(style.width, screen.x), screen.x)
@@ -2623,34 +2658,24 @@ tooltip :: proc(message: string, anchor: ID, config: Tooltip_Config = {}, ui: ^C
 		fallback = {text_size.width + horizontal, text_size.height * lines + vertical}
 	}
 	size := overlay_size(style.sizing, screen, old, old_found, fallback)
-	offset := overlay_position(bounds, screen, size, 6)
-	foreground := theme.color_text_secondary
-	if style.color == nil && style.overlay_color == nil && style.corner_radius == nil &&
-	   style.border == nil && style.shadow == nil && style.image == INVALID_IMAGE_HANDLE &&
-	   style.image_fit == .Stretch && style.image_focus == {} && style.image_zoom == 0 {
-		opacity := animate(f32(1), settings.motion == INSTANT ? INSTANT : tween(0.100), id = root, from = 0, ui = ui)
-		fill, border := theme.color_recessed, theme.color_scroll_thumb
-		fill.a *= opacity
-		border.a *= opacity
-		foreground.a *= opacity
-		style.color = fill
-		style.border = Border{width = settings.border_width, color = border}
-		style.shadow = Shadow{color = RGBA{0, 0, 0, 51 * opacity}, offset = {0, 3}, blur = 8}
-	} else {
-		if style.color == nil {style.color = theme.color_recessed}
-		if style.border == nil {style.border = Border{width = settings.border_width, color = theme.color_scroll_thumb}}
-	}
+	offset := overlay_position(bounds, screen, size, 6, config.side, config.alignment)
+	if style.color == nil {style.color = theme.color_recessed}
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
+	if style.border == nil {style.border = Border{width = settings.border_width, color = theme.color_scroll_thumb}}
+	if style.shadow == nil {style.shadow = Shadow{color = RGBA{0, 0, 0, 51}, offset = {0, 3}, blur = 8}}
 	style.floating = {attachTo = .Root, offset = offset, zIndex = 200, clipTo = .None, pointerCaptureMode = .Passthrough}
-	box(style, root, ui)
-	text(message, {font_size = 11, color = foreground, wrap_mode = .Words}, ui)
+	box_open(style, root, ui)
+	if state.layout.layout_failed {box_close(ui); return false}
+	if !old_found {state.redraw_frames = max(state.redraw_frames, 1)}
+	if hovered {state.tooltip_shown = key}
+	return true
 }
 
 Dropdown_Config :: struct {
 	using button: Button_Config,
 	popup: Popup_Config,
 	disabled_items: []bool, // Optional per-option disabled flags.
-	allow_empty: bool,
+	allow_empty, clearable, highlight_matches: bool,
 	placeholder: string,
 }
 
@@ -2676,7 +2701,7 @@ dropdown_draw :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	before := item_find(config.disabled_items, selected^, len(labels), 1)
 	next := before
 	style := config.button
-	if config.allow_empty && selected^ < 0 {before, next = -1, -1}
+	if (config.allow_empty || config.clearable) && selected^ < 0 {before, next = -1, -1}
 	style.disabled = style.disabled || item_find(config.disabled_items, 0, len(labels), 1) < 0
 	if style.padding == nil {style.padding = Padding{left = 10, right = 10, top = 1, bottom = 1}}
 	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
@@ -2705,6 +2730,14 @@ dropdown_draw :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 		placeholder := config.placeholder
 		if placeholder == "" {placeholder = len(labels) == 0 ? "No options" : "Select…"}
 		button_text(next >= 0 ? labels[next] : placeholder, color, {}, ui)
+	}
+	if config.clearable && next >= 0 {
+		clear_id := id_child(trigger, "clear-selection", ui = ui)
+		if button("×", {width = 18, height = 18, padding = 0, variant = .Ghost,
+			disabled = style.disabled, keep_focus = true}, clear_id, ui) {
+			next = -1
+			popup_close(popup, ui)
+		}
 	}
 	widget_chevron(popup.open ? .Up : .Down, state.widgets.icon_size, color, ui)
 	if state.layout.layout_failed {return false}
@@ -2759,7 +2792,8 @@ context_menu :: proc(anchor: ID, entries: []Menu_Item, popup: ^Popup_State,
 	entry, inserted := target_enter(&state.interaction, key)
 	if entry == nil || entry.disabled {return -1}
 	entry.context_menu = true
-	if inserted {entry.pointer_only = false}
+	if inserted || entry.hover_only {entry.pointer_only = false}
+	entry.hover_only = false
 	for &event in state.interaction.input.events {
 		if event.kind != .Context_Menu || event.target != key || event.consumed {continue}
 		event.consumed = true
@@ -2773,8 +2807,9 @@ context_menu :: proc(anchor: ID, entries: []Menu_Item, popup: ^Popup_State,
 }
 
 @(private)
-menu_label_matches :: proc(label, query: string) -> bool {
-	if len(query) == 0 || strings.contains(label, query) {return true}
+menu_label_match :: proc(label, query: string) -> (int, int) {
+	if query == "" {return 0, 0}
+	if offset := strings.index(label, query); offset >= 0 {return offset, offset + len(query)}
 	for _, offset in label {
 		remaining := label[offset:]
 		matched := true
@@ -2784,9 +2819,9 @@ menu_label_matches :: proc(label, query: string) -> bool {
 			if unicode.to_lower(actual) != unicode.to_lower(rune) {matched = false; break}
 			remaining = remaining[bytes:]
 		}
-		if matched {return true}
+		if matched {return offset, len(label) - len(remaining)}
 	}
-	return false
+	return -1, -1
 }
 
 @(private)
@@ -2847,7 +2882,10 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 			if result.changed {popup.highlighted, popup.reveal_pending = -1, true}
 		}
 		for index in 0 ..< count {
-			if query != nil && !menu_label_matches(labels[index], string(query^[:])) {continue}
+			if query != nil {
+				first, _ := menu_label_match(labels[index], string(query^[:]))
+				if first < 0 {continue}
+			}
 			if entries != nil && entries[index].hidden {continue}
 			disabled[len(matches)] = item_disabled(config.disabled_items, index) ||
 				entries != nil && (entries[index].disabled || entries[index].separator)
@@ -3609,6 +3647,7 @@ Table_Config :: struct {
 	child_gap: Maybe(u16),
 	child_alignment: Child_Alignment,
 	columns: []Table_Column,
+	load_more_threshold: int,
 	order: []int, // Optional display-to-source permutation. Update between submissions.
 	row_height: Maybe(f32),
 	header_height: Maybe(f32),
@@ -3627,7 +3666,7 @@ Table_Result :: struct {
 	opened: bool,
 	changed: bool,
 	activated: bool,
-	sorted, resized: bool,
+	sorted, resized, load_more: bool,
 	first, last: int,
 }
 
@@ -4004,7 +4043,8 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			box({width = settings.scrollbar_width, height = header_height}, ui = ui)
 		}
 	}
-	result := Table_Result{opened = true, activated = root_response.clicked, sorted = sorted, resized = resized, first = first, last = last}
+	result := Table_Result{opened = true, activated = root_response.clicked, sorted = sorted, resized = resized, first = first, last = last,
+		load_more = config.load_more_threshold > 0 && row_count - last < config.load_more_threshold}
 	if !disabled && len(state.interaction.activations) > 0 {
 		for row in result.first ..< result.last {
 			index := selection_source(order, row)
@@ -4405,7 +4445,8 @@ Text_Input_Config :: struct {
 	font_size: u16,
 	letter_spacing: u16,
 	disabled, read_only, invalid, right_to_left: bool,
-	multiline, wrap: bool,
+	multiline, wrap, masked: bool,
+	auto_grow_rows: Maybe([2]int),
 	max_bytes: int,
 	revision: u64,
 }
@@ -4445,7 +4486,7 @@ Text_Field :: struct {
 	run_buffer: Text_Run_Buffer,
 	shape_valid, observed, valid, focused: bool,
 	scroll_x: f32,
-	multiline: bool,
+	multiline, masked: bool,
 	document: Text_Document,
 	preedit: [dynamic]u8,
 	preedit_stops: [dynamic]int,
@@ -4815,14 +4856,33 @@ text_field_shape :: proc(state: ^State, field: ^Text_Field, value: string, confi
 	if state.headless && state.fonts.font_default == FONT_DEFAULT && config.font == FONT_DEFAULT {return true}
 	scratch_reset(&state.text_scratch)
 	display := value
+	stops := field.boundaries[:]
 	if len(field.preedit) != 0 {
 		ok: bool
 		display, ok = text_preedit_display(field, value, scratch_allocator(&state.text_scratch))
 		if !ok {return false}
+		stops = field.preedit_stops[:]
+	}
+	mask_bytes := 0
+	if config.masked && len(stops) > 1 {
+		mask := "•"
+		count := len(stops) - 1
+		if count > TEXT_SHAPE_BYTE_LIMIT / len(mask) {mask = "*"}
+		mask_bytes = len(mask)
+		bytes, err := make([]u8, count * mask_bytes, scratch_allocator(&state.text_scratch))
+		if err != nil {return false}
+		for index in 0 ..< count {copy(bytes[index * mask_bytes:][:mask_bytes], mask)}
+		display = string(bytes)
 	}
 	field.shape_valid = false
 	run, ok := text_document_run(state, &field.run_buffer, display, {last = len(display)}, config, key.density)
 	if !ok {field.run = {}; return false}
+	if mask_bytes != 0 {
+		for &cluster in run.clusters {
+			cluster.first = stops[clamp(cluster.first / mask_bytes, 0, len(stops) - 1)]
+			cluster.last = stops[clamp(cluster.last / mask_bytes, 0, len(stops) - 1)]
+		}
+	}
 	field.run, field.shape_valid, field.document.shape_key = run, true, key
 	return true
 }
@@ -4854,7 +4914,7 @@ text_field_key :: proc(state: ^State, field: ^Text_Field, buffer: ^[dynamic]u8, 
 		switch event.keycode {
 		case SDL.K_A: field.selection = {len(value), 0}; field.edit_kind = .Separate; return
 		case SDL.K_C, SDL.K_X:
-			if lo == hi {return}
+			if lo == hi || config.masked || field.masked {return}
 			if !input_clipboard_write(state, value[lo:hi]) {status = .Clipboard; return}
 			if event.keycode == SDL.K_X && !config.read_only {
 				changed, status = text_replace(field, buffer, lo, hi, "", config.max_bytes, .Separate, now)
@@ -4888,7 +4948,8 @@ text_field_key :: proc(state: ^State, field: ^Text_Field, buffer: ^[dynamic]u8, 
 		} else if lo != hi && !shift {
 			next = text_boundary_index(stops, left ? lo : hi)
 		} else {
-			next = word ? text_word_move(value, stops, index, dir) : clamp(index + dir, 0, len(stops) - 1)
+			if word && config.masked {next = left ? 0 : len(stops) - 1}
+			else {next = word ? text_word_move(value, stops, index, dir) : clamp(index + dir, 0, len(stops) - 1)}
 		}
 		head = stops[next]
 		field.selection = {head, shift ? anchor : head}
@@ -4899,7 +4960,10 @@ text_field_key :: proc(state: ^State, field: ^Text_Field, buffer: ^[dynamic]u8, 
 		kind: Text_Edit_Kind = .Separate
 		if lo == hi {
 			dir := back ? -1 : 1
-			next := word ? text_word_move(value, stops, index, dir) : clamp(index + dir, 0, len(stops) - 1)
+			next := clamp(index + dir, 0, len(stops) - 1)
+			if word {
+				next = config.masked ? (back ? 0 : len(stops) - 1) : text_word_move(value, stops, index, dir)
+			}
 			lo, hi = min(head, stops[next]), max(head, stops[next])
 			if !word {kind = back ? .Backspace : .Delete}
 		}
@@ -4923,8 +4987,8 @@ text_pointer_selection :: proc(field: ^Text_Field, value: string, event: Input_E
 }
 
 @(private)
-text_field_pointer :: proc(field: ^Text_Field, value: string, event: Input_Event, view: Bounds, dragging: bool) {
-	if !dragging && event.click_count >= 3 {
+text_field_pointer :: proc(field: ^Text_Field, value: string, event: Input_Event, view: Bounds, dragging, masked: bool) {
+	if !dragging && (event.click_count >= 3 || masked && event.click_count >= 2) {
 		field.selection = {len(value), 0}
 		field.edit_kind = .Separate
 		return
@@ -5013,6 +5077,31 @@ search_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: I
 	return text_input_field(buffer, config, id, ui, true, shortcut_hint)
 }
 
+password_input :: proc(buffer: ^[dynamic]u8, revealed: ^bool, config: Text_Input_Config = {}, id: ID,
+	ui: ^Context = nil) -> Text_Input_Result {
+	state := frame_submit_state(ui)
+	root := explicit_element_id(id)
+	if state == nil || state.layout.layout_failed || root.id == 0 || buffer == nil || revealed == nil ||
+	   config.multiline || config.wrap || config.auto_grow_rows != nil {
+		return {status = .Invalid_Arguments}
+	}
+	toggle_id := id_child(root, "reveal", ui = ui)
+	edit_id := id_child(root, "entry", ui = ui)
+	next := revealed^
+	if !config.disabled && activated(toggle_id, ui) {next = !next}
+	style := config
+	style.masked = !next
+	style.width, style.height = grow(), grow()
+	sizing := config.sizing
+	if sizing.width == nil {sizing.width = f32(260)}
+	if sizing.height == nil {sizing.height = f32(32)}
+	box({sizing = sizing, layout_direction = .LeftToRight, child_alignment = {y = .Center}}, root, ui)
+	result := text_input_field(buffer, style, edit_id, ui, password = true)
+	button(next ? "Hide" : "Show", {height = grow(), disabled = config.disabled, keep_focus = true}, toggle_id, ui)
+	if result.status == .OK && !state.layout.layout_failed {revealed^ = next}
+	return result
+}
+
 @(private)
 text_input_box :: proc(state: ^State, element: CLAY.ElementId, style: Text_Input_Config, focused, hovered: bool) -> Box_Config {
 	ui := state.owner
@@ -5029,12 +5118,19 @@ text_input_box :: proc(state: ^State, element: CLAY.ElementId, style: Text_Input
 
 @(private)
 text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID, ui: ^Context,
-	search := false, hint := "") -> (result: Text_Input_Result) {
+	search := false, hint := "", password := false) -> (result: Text_Input_Result) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return {status = .Invalid_Arguments}}
 	element := explicit_element_id(id)
 	style := config
-	if search && style.multiline || style.wrap && !style.multiline {return {status = .Invalid_Arguments}}
+	if search && style.multiline || style.wrap && !style.multiline || style.masked && style.multiline {
+		return {status = .Invalid_Arguments}
+	}
+	if rows, auto_grow := style.auto_grow_rows.?; auto_grow {
+		if !style.multiline || rows.x <= 0 || rows.y < rows.x || style.height != nil {
+			return {status = .Invalid_Arguments}
+		}
+	}
 	if style.font_size == 0 {style.font_size = state.widgets.font_size}
 	if buffer == nil || buffer.allocator.procedure == nil || element.id == 0 ||
 	   style.max_bytes < 0 {return {status = .Invalid_Arguments}}
@@ -5045,6 +5141,11 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	field.frame = state.frame
 	field.seen_ns = state.last_frame_ticks_ns
 	revised := field.observed && (field.revision != style.revision || field.multiline != style.multiline)
+	mask_changed := field.observed && field.masked != style.masked
+	if mask_changed {
+		text_preedit_clear(field)
+		if state.interaction.input.text_owner.id == element.id {state.interaction.input.text_handoff = true}
+	}
 	if revised && state.interaction.input.text_owner.id == element.id {state.interaction.input.text_handoff = true}
 	if fresh || !field.observed || revised {
 		text_preedit_clear(field)
@@ -5077,6 +5178,10 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	interaction_config := Interaction_Config{disabled = style.disabled, cursor = .Text,
 		keyboard = style.read_only ? .Read_Only : .Editable}
 	if style.multiline {interaction_config.direction_keys = {.Keyboard_Vertical}}
+	if !style.read_only {
+		if style.masked {interaction_config.keyboard = .Masked}
+		else if password {interaction_config.keyboard = .Password}
+	}
 	response := interact(element, interaction_config, ui)
 	element_key := Element_ID{element.id}
 	view_id := id_child(element, "line", ui = ui)
@@ -5120,7 +5225,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 				}
 				event.consumed = true
 			case .Text_Composition:
-				if event.target != element_key || style.read_only {continue}
+				if event.target != element_key || style.read_only || mask_changed {continue}
 				status := text_preedit_update(field, string(input.text_bytes[event.text_offset:event.text_offset + event.text_length]),
 					len(buffer), event.composition_start, event.composition_length)
 				if status != .OK {
@@ -5170,7 +5275,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 						}
 					} else {
 						if !text_field_shape(state, field, string(buffer^[:]), style) {result.status = .Shape; continue}
-						text_field_pointer(field, string(buffer^[:]), event, view, drag)
+						text_field_pointer(field, string(buffer^[:]), event, view, drag, style.masked)
 					}
 					field.blink_ns = now
 				}
@@ -5186,6 +5291,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 			}
 		}
 	}
+	field.masked = style.masked
 	if clear_focus {field.focused, result.focused = window_focused, true}
 	if !field.focused || input.text_handoff && input.text_owner == element_key {text_preedit_clear(field)}
 	if result.changed {field.blink_ns = now}
@@ -5233,6 +5339,15 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	label := style.disabled ? theme.color_text_disabled : theme.color_text
 	outer := text_input_box(state, element, style, field.focused, response.hovered)
 	if outer.width == nil {outer.width = f32(220)}
+	if rows, auto_grow := style.auto_grow_rows.?; auto_grow {
+		if !text_document_reflow(state, field, &field.document, string(buffer^[:]), style, document_view.x) {
+			result.status = .Shape
+			return
+		}
+		row_count := clamp(len(field.document.rows), rows.x, rows.y)
+		document_view.y = f32(row_count) * field.document.line_height
+		outer.height = document_view.y
+	}
 	if outer.height == nil {outer.height = style.multiline ? f32(144) : f32(32)}
 	if axis, ok := outer.width.(CLAY.SizingAxis); !style.multiline && ok && axis.type == .Fit {
 		minimum := max(axis.constraints.sizeMinMax.min, inset + 1)

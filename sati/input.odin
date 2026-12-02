@@ -210,6 +210,7 @@ Input :: struct {
 	external_drop_cursor: int,
 	text_owner: Element_ID,
 	text_session_ns: u64,
+	text_session_policy: Keyboard_Policy,
 	text_handoff, text_composing, text_awaiting_commit: bool,
 	text_area_owner: Element_ID,
 	text_area_view: CLAY.ElementId,
@@ -240,7 +241,7 @@ Interaction :: struct {
 	targets: [dynamic]Interaction_Target,
 	target_indices: map[Element_ID]int,
 	registration_failed: bool,
-	hovered: Element_ID,
+	hovered, tooltip_hovered: Element_ID,
 	activations: [dynamic]Activation,
 	results: map[Element_ID]Interaction_Result,
 	results_failed: bool,
@@ -407,7 +408,7 @@ input_targets_clear :: proc(ui: ^Interaction) {
 	clear(&ui.activations)
 	clear(&ui.results)
 	ui.focus = {}
-	ui.hovered = {}
+	ui.hovered, ui.tooltip_hovered = {}, {}
 	ui.pointer_gesture = {}
 	drag_cancel(&ui.drag)
 	clear(&ui.shortcuts)
@@ -609,7 +610,7 @@ input_route :: proc(state: ^State) -> bool {
 		case .Wheel: // Routed after Clay updates its scroll containers.
 		case .Text_Commit, .Text_Composition:
 			target := focused_target(ui)
-			if !ui.input.text_handoff && ui.focus.id == ui.input.text_owner && target != nil && !target.pointer_only && target.keyboard == .Editable {
+			if !ui.input.text_handoff && ui.focus.id == ui.input.text_owner && target != nil && !target.pointer_only && target.keyboard >= .Editable && target.keyboard <= .Masked {
 				event.target = ui.focus.id
 				if event.kind == .Text_Composition {
 					if event.text_length > 0 {
@@ -958,7 +959,7 @@ input_text_push :: proc(ui: ^Interaction, kind: Input_Event_Kind, payload: cstri
 		composition_start = start, composition_length = length})
 }
 
-Keyboard_Policy :: enum { Default, Read_Only, Editable }
+Keyboard_Policy :: enum { Default, Read_Only, Editable, Password, Masked }
 
 @(private)
 focused_target :: proc(ui: ^Interaction) -> ^Interaction_Target {
@@ -996,11 +997,12 @@ input_text_session :: proc(state: ^State, accepted: bool) {
 	input := &ui.input
 	window := state.platform_window
 	desired: Element_ID
+	policy: Keyboard_Policy
 	target := focused_target(ui)
-	if accepted && SDL.GetKeyboardFocus() == window && target != nil && !target.pointer_only && target.keyboard == .Editable {
-		desired = ui.focus.id
+	if accepted && SDL.GetKeyboardFocus() == window && target != nil && !target.pointer_only && target.keyboard >= .Editable && target.keyboard <= .Masked {
+		desired, policy = ui.focus.id, target.keyboard
 	}
-	if input.text_owner != desired || input.text_handoff {
+	if input.text_owner != desired || input.text_handoff || input.text_session_policy != policy {
 		if SDL.TextInputActive(window) {
 			if !SDL.ClearComposition(window) {log_warning("SDL: could not clear composition", sdl_error(), "")}
 			if !SDL.StopTextInput(window) {
@@ -1041,8 +1043,24 @@ input_text_session :: proc(state: ^State, accepted: bool) {
 	}
 	if desired.id != 0 && (input.text_owner != desired || !SDL.TextInputActive(window)) {
 		input.text_session_ns = SDL.GetTicksNS()
-		if SDL.StartTextInput(window) {input.text_owner = desired}
+		started := false
+		if policy == .Editable {
+			started = SDL.StartTextInput(window)
+		} else {
+			properties := SDL.CreateProperties()
+			if properties != 0 {
+				defer SDL.DestroyProperties(properties)
+				kind := policy == .Masked ? SDL.TextInputType.TEXT_PASSWORD_HIDDEN : SDL.TextInputType.TEXT_PASSWORD_VISIBLE
+				if SDL.SetNumberProperty(properties, SDL.PROP_TEXTINPUT_TYPE_NUMBER, i64(kind)) &&
+				   SDL.SetBooleanProperty(properties, SDL.PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false) {
+					started = SDL.StartTextInputWithProperties(window, properties)
+				}
+			}
+		}
+		if started {input.text_owner, input.text_session_policy = desired, policy}
 		else {log_error("SDL: could not start text input", sdl_error(), "")}
+	} else if desired.id == 0 {
+		input.text_session_policy = .Default
 	}
 }
 
@@ -1109,7 +1127,7 @@ Interaction_Target :: struct {
 	id: Element_ID,
 	clip_index: u32,
 	drag_type, drop_type: u64,
-	context_menu: bool,
+	context_menu, tooltip, hover_only: bool,
 	drag_offset, drag_length: int,
 	scope: Element_ID,
 }
@@ -1128,25 +1146,32 @@ Focus :: struct {
 }
 
 @(private)
-target_under_pointer :: proc(ui: ^State, position: CLAY.Vector2, drop_type: u64 = 0, context_menu := false) -> (Element_ID, ^Interaction_Target) {
+target_under_pointer :: proc(ui: ^State, position: CLAY.Vector2, drop_type: u64 = 0, context_menu := false,
+	tooltip_hover: ^Element_ID = nil) -> (Element_ID, ^Interaction_Target) {
+	if tooltip_hover != nil {tooltip_hover^ = {}}
 	if ui.presentation_stale || ui.layout.restore_scroll {return {}, nil}
 	CLAY.SetPointerState(position, ui.interaction.input.pointer.down)
 	over := CLAY.GetPointerOverIds()
+	target: ^Interaction_Target
+	pointer_resolved := false
 	for pointer_over_index := int(over.length) - 1; pointer_over_index >= 0; pointer_over_index -= 1 {
 		id := over.internalArray[pointer_over_index]
-		if index := target_index_of(&ui.interaction, {id.id}); index >= 0 {
-			entry := &ui.interaction.targets[index]
-			if !clip_chain_contains(ui.layout.hit_clips[:], entry.clip_index, position) {continue}
-
-			if !target_in_scope(&ui.interaction, entry) || context_menu && !entry.context_menu {continue}
-			if entry.disabled {return {}, nil}
-			if drop_type != 0 {
-				if entry.drop_type != drop_type || entry.id == ui.interaction.drag.source {continue}
+		index := target_index_of(&ui.interaction, {id.id})
+		if index < 0 {continue}
+		entry := &ui.interaction.targets[index]
+		if !target_in_scope(&ui.interaction, entry) ||
+		   !clip_chain_contains(ui.layout.hit_clips[:], entry.clip_index, position) {continue}
+		if tooltip_hover != nil && tooltip_hover.id == 0 && entry.tooltip {tooltip_hover^ = entry.id}
+		if !pointer_resolved && !entry.hover_only && (!context_menu || entry.context_menu) {
+			if entry.disabled {pointer_resolved = true}
+			else if drop_type == 0 || entry.drop_type == drop_type && entry.id != ui.interaction.drag.source {
+				target, pointer_resolved = entry, true
 			}
-			return entry.id, entry
 		}
+		if pointer_resolved && (tooltip_hover == nil || tooltip_hover.id != 0) {break}
 	}
-	return {}, nil
+	if target == nil {return {}, nil}
+	return target.id, target
 }
 
 interact :: proc(id: ID = {}, config: Interaction_Config = {}, ui: ^Context = nil) -> Response {
@@ -1166,6 +1191,7 @@ interact :: proc(id: ID = {}, config: Interaction_Config = {}, ui: ^Context = ni
 	if entry == nil {return {}}
 	keep_drop_focus := entry.drop_type != 0 && entry.keep_focus
 	entry.config = config
+	entry.hover_only = false
 	entry.keep_focus = config.keep_focus || keep_drop_focus
 	entry.scope = interaction.scope_current
 	if entry.disabled || !target_in_scope(interaction, entry) {return {}}
@@ -1531,6 +1557,7 @@ drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui: ^Context = nil) -
 		return false
 	}
 	entry.drag_type, entry.drag_offset, entry.drag_length = kind, offset, len(payload)
+	entry.hover_only = false
 	return true
 }
 
@@ -1593,6 +1620,7 @@ drop_target :: proc(kind: u64, id: ID = {}, ui: ^Context = nil) -> Drop_Result {
 	if entry == nil || entry.disabled {return {}}
 	if inserted {entry.keep_focus = true}
 	entry.drop_type = kind
+	entry.hover_only = false
 	if !target_in_scope(interaction, entry) {return {}}
 	result := Drop_Result{hovered = interaction.drag.target.id == element.id && interaction.drag.kind == kind}
 	for &event in interaction.input.events {

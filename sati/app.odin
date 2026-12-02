@@ -140,6 +140,8 @@ State :: struct {
 	theme_name:          Theme_Name,
 	theme_mode:          Theme_Mode,
 	widgets:             Widget_Settings,
+	tooltip_shown:       Element_ID,
+	tooltip_hover_since_ns, tooltip_grace_until_ns: u64,
 	tab_focus_root:      Element_ID,
 	tab_focus_index:     int,
 	slider_drag, slider_drag_next: Slider_Drag,
@@ -1016,7 +1018,15 @@ frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 		wheel_route_scroll(state)
 	}
 	if !scroll_snapshot_save(&state.layout) {input_reset_batch(&state.interaction.input); input_text_session(state, false); return false}
-	state.interaction.hovered, _ = target_under_pointer(state, state.interaction.input.pointer.position)
+	previous_tooltip := state.interaction.tooltip_hovered
+	state.interaction.hovered, _ = target_under_pointer(state, state.interaction.input.pointer.position,
+		tooltip_hover = &state.interaction.tooltip_hovered)
+	if state.interaction.tooltip_hovered != previous_tooltip {
+		state.tooltip_hover_since_ns = frame_ticks_ns
+		if previous_tooltip.id != 0 && previous_tooltip == state.tooltip_shown {
+			state.tooltip_grace_until_ns = frame_ticks_ns + TOOLTIP_GRACE_NS
+		}
+	}
 	state.interaction.scope_current, state.interaction.scope_active = {}, {}
 	state.interaction.focus_restore = {}
 	clear(&state.interaction.drag.offers)
@@ -1051,6 +1061,7 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 		state.layout.restore_scroll = true
 		state.presentation_stale = !state.headless
 		state.cursor_override = nil
+		state.tooltip_shown, state.tooltip_grace_until_ns = {}, 0
 		input_targets_clear(&state.interaction)
 		if field := &state.text_fields[state.interaction.input.text_owner.id]; field != nil {text_preedit_clear(field)}
 		input_text_session(state, false)

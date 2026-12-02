@@ -25,13 +25,13 @@ Text_Shape_Key :: struct {
 	revision: u64,
 	size, spacing: u16,
 	density: f32,
-	rtl: bool,
+	rtl, masked: bool,
 }
 
 @(private)
 text_shape_key :: proc(state: ^State, style: Text_Input_Config) -> Text_Shape_Key {
 	return {font = style.font, revision = state.fonts.revision, size = style.font_size,
-		spacing = style.letter_spacing, density = state.layout.pixel_density, rtl = style.right_to_left}
+		spacing = style.letter_spacing, density = state.layout.pixel_density, rtl = style.right_to_left, masked = style.masked}
 }
 
 @(private)
