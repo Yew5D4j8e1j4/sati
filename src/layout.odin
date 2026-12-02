@@ -27,12 +27,12 @@ page_index: int
 light_theme: bool
 
 render_frame :: proc() {
-	if sati.activated("studio.theme") {
+	if sati.get_response("studio.theme").activated {
 		light_theme = !light_theme
-		sati.theme_set(sati.Theme_Mode(light_theme ? .Light : .Dark))
+		sati.set_theme(sati.Theme_Mode(light_theme ? .Light : .Dark))
 	}
-	theme := sati.theme_get()
-	viewport := sati.viewport_get()
+	theme := sati.get_palette()
+	viewport := sati.get_viewport_size()
 	inset := viewport.x < 540 ? u16(12) : u16(PAGE_INSET)
 	sati.box({width = sati.grow(), height = sati.grow(), color = theme.color_background,
 		layout_direction = .TopToBottom, child_alignment = {x = .Center}}, "studio")
@@ -62,8 +62,8 @@ render_frame :: proc() {
 	}
 	page := Page(page_index)
 	{
-		sati.scrollpane({width = sati.grow(max = CONTENT_WIDTH), height = sati.grow(),
-			layout_direction = .TopToBottom}, sati.id_child("studio", "page", u32(page)))
+		sati.scroll_pane({width = sati.grow(max = CONTENT_WIDTH), height = sati.grow(),
+			layout_direction = .TopToBottom}, sati.child_id("studio", "page", u32(page)))
 		sati.box({width = sati.grow(), padding = {left = inset, right = inset, top = 24, bottom = 28},
 			layout_direction = .TopToBottom, child_gap = SECTION_GAP})
 		{
@@ -86,7 +86,7 @@ render_frame :: proc() {
 
 columns :: proc() -> sati.Box_Config {
 	return {width = sati.grow(), child_gap = SECTION_GAP,
-		layout_direction = sati.viewport_get().x < 760 ? .TopToBottom : .LeftToRight}
+		layout_direction = sati.get_viewport_size().x < 760 ? .TopToBottom : .LeftToRight}
 }
 
 stack :: proc(gap: u16 = 8) -> sati.Box_Config {
@@ -94,13 +94,13 @@ stack :: proc(gap: u16 = 8) -> sati.Box_Config {
 }
 
 panel :: proc() -> sati.Box_Config {
-	theme := sati.theme_get()
+	theme := sati.get_palette()
 	return {width = sati.grow(), padding = 16, child_gap = 14, layout_direction = .TopToBottom,
 		color = theme.color_sidebar, corner_radius = 8, border = sati.Border{width = 1, color = theme.color_line}}
 }
 
 inset_panel :: proc() -> sati.Box_Config {
-	theme := sati.theme_get()
+	theme := sati.get_palette()
 	return {width = sati.grow(), padding = 12, child_gap = 8, layout_direction = .TopToBottom,
 		color = theme.color_input, corner_radius = 5, border = sati.Border{width = 1, color = theme.color_line}}
 }
@@ -116,11 +116,11 @@ field_label :: proc(title: string) {
 }
 
 note :: proc(value: string) {
-	sati.label(value, {font_size = 13, color = sati.theme_get().color_text_secondary, wrap_mode = .Words})
+	sati.label(value, {font_size = 13, color = sati.get_palette().color_text_secondary, wrap_mode = .Words})
 }
 
 readout :: proc(value: string) {
-	sati.label(value, {font = mono_font, font_size = 12, color = sati.theme_get().color_text_muted, wrap_mode = .Words})
+	sati.label(value, {font = mono_font, font_size = 12, color = sati.get_palette().color_text_muted, wrap_mode = .Words})
 }
 
 contact_saved, contact_discarded: bool
@@ -208,7 +208,7 @@ controls_page :: proc() {
 }
 
 contact_sheet_preview :: proc() {
-	theme := sati.theme_get()
+	theme := sati.get_palette()
 	sati.box(inset_panel())
 	field_label(contact_discarded ? "Sheet discarded" : contact_saved ? "Preset saved" : "Sheet preview")
 	if !contact_preview {
@@ -284,7 +284,7 @@ demo_deinit :: proc() {
 }
 
 forms_page :: proc() {
-	theme := sati.theme_get()
+	theme := sati.get_palette()
 	{
 		sati.box(columns())
 		{
@@ -489,7 +489,7 @@ update_record_filter :: proc() {
 }
 
 collections_page :: proc() {
-	theme := sati.theme_get()
+	theme := sati.get_palette()
 	{
 		sati.box(panel())
 		heading("Archive index", "Click a header to sort. Drag headers to reorder, or drag their edges to resize.")
@@ -516,10 +516,10 @@ collections_page :: proc() {
 			for row in result.first ..< result.last {
 				ink: sati.RGBA
 				if sati.table_row(&table, row, &ink) != nil {
-					record := RECORDS[sati.table_row_index(&table, row)]
+					record := RECORDS[sati.get_table_source_row(&table, row)]
 					for display_column in 0 ..< len(RECORD_COLUMNS) {
-						column := sati.table_column_index(&table, display_column)
-						if sati.table_column(&table) {
+						column := sati.get_table_source_column(&table, display_column)
+						if sati.table_cell(&table) {
 							switch column {
 							case 0: sati.label(record.title, {color = ink})
 							case 1: sati.label(record.collection, {color = ink})
@@ -545,14 +545,14 @@ collections_page :: proc() {
 			}, "archive.tree")
 			if len(result.pending_children) > 0 {
 				archive_pending[6] = false
-				sati.frame_request()
+				sati.request_frame()
 			}
 		}
 		{
 			sati.box(panel())
 			heading("Review queue", "Use variable-height rows for tasks with different amounts of detail.")
 			list: sati.List_Scope
-			result := sati.vlist(&list, len(QUEUE), &queue_selection, {
+			result := sati.virtual_list(&list, len(QUEUE), &queue_selection, {
 				width = sati.grow(), height = 158, item_offsets = QUEUE_OFFSETS[:],
 				color = theme.color_input,
 			}, "archive.queue")
@@ -570,7 +570,7 @@ collections_page :: proc() {
 		heading("Frame inventory", "Scroll or press End to reach the last of 100,000 virtual rows.")
 		{
 			list: sati.List_Scope
-			result := sati.vlist(&list, 100_000, &virtual_selection,
+			result := sati.virtual_list(&list, 100_000, &virtual_selection,
 				{width = sati.grow(), height = 188, color = theme.color_input}, "archive.inventory")
 			for row in result.first ..< result.last {
 				ink: sati.RGBA
@@ -589,7 +589,7 @@ layout_tile: int
 WORKBENCH := [?]string{"Survey", "Contact sheets", "Annotations", "Maps", "Proofs", "Exports"}
 
 layout_page :: proc() {
-	theme := sati.theme_get()
+	theme := sati.get_palette()
 	{
 		sati.box(panel())
 		heading("Resizable workbench", "Drag the divider or focus it and use the arrow keys.")
@@ -599,7 +599,7 @@ layout_page :: proc() {
 			axis = layout_vertical ? .Vertical : .Horizontal, min_first = 66, min_second = 66}, "layout.split")
 		if opened {
 			for label, index in ([2]string{"Workspace", "Inspector"}) {
-				if sati.split_section(&split) != nil {
+				if sati.split_pane_section(&split) != nil {
 					sati.box({width = sati.grow(), height = sati.grow(), padding = 8, child_gap = 5,
 						layout_direction = .TopToBottom, color = theme.color_input, corner_radius = 5,
 						child_alignment = {x = .Center, y = .Center}, clip = {horizontal = true, vertical = true}})
@@ -613,7 +613,7 @@ layout_page :: proc() {
 	{
 		sati.box(panel())
 		heading("Contact sheet grid", "The cover spans two rows. Each detail occupies its own track.")
-		column_width := max(54, (min(sati.viewport_get().x, CONTENT_WIDTH) - 110) / 3)
+		column_width := max(54, (min(sati.get_viewport_size().x, CONTENT_WIDTH) - 110) / 3)
 		tracks := [3]f32{column_width, column_width, column_width}
 		rows := [2]f32{62, 62}
 		{
@@ -634,11 +634,11 @@ layout_page :: proc() {
 		sati.box(panel())
 		heading("Wrapping workspaces", "Resize the window to reflow the tiles.")
 		{
-			pane: sati.Tilepane_Scope
-			if sati.tilepane(&pane, {width = sati.grow(), tile_width = 130, tile_height = 44, gap = 8}, "layout.tiles") {
+			pane: sati.Tile_Pane_Scope
+			if sati.tile_pane(&pane, {width = sati.grow(), tile_width = 130, tile_height = 44, gap = 8}, "layout.tiles") {
 				for title, index in WORKBENCH {
 					if sati.tile(&pane) {
-						id := sati.id_child("layout.tiles", "workspace", u32(index))
+						id := sati.child_id("layout.tiles", "workspace", u32(index))
 						if sati.button(title, {width = sati.grow(), height = sati.grow(),
 							selected = index == layout_tile}, id) {layout_tile = index}
 					}
@@ -650,7 +650,7 @@ layout_page :: proc() {
 		sati.box(panel())
 		heading("Two-axis sheet", "Pan across the sheet using the scrollbars or a trackpad.")
 		{
-			sati.scrollpane({width = sati.grow(), height = 145, horizontal = true, layout_direction = .TopToBottom,
+			sati.scroll_pane({width = sati.grow(), height = 145, horizontal = true, layout_direction = .TopToBottom,
 				color = theme.color_input, padding = 8, child_gap = 4}, "layout.scroll")
 			for row in 0 ..< 6 {
 				sati.box({child_gap = 4})
@@ -669,12 +669,12 @@ DESTINATIONS := [?]string{"Archive / 2006 Survey", "Archive / Contact Sheets", "
 	"Editorial / Published", "Local / Downloads", "Local / Proofs", "Shared / Field Team"}
 format_choice: int
 destination_choice := -1
-export_format, export_destination, export_menu, export_context, export_options, export_dialog: sati.Popup_State
+export_format, export_destination, export_menu, export_context, export_options, export_dialog: sati.Overlay_State
 export_metadata := true
 export_status := "Ready to export"
 
 overlays_page :: proc() {
-	theme := sati.theme_get()
+	theme := sati.get_palette()
 	{
 		sati.box(columns())
 		{
@@ -694,15 +694,15 @@ overlays_page :: proc() {
 				}, "export.destination")
 			}
 			if sati.button("Export options", {width = sati.grow()}, "export.options") {
-				sati.popup_open(&export_options, "export.options")
+				sati.open_popup(&export_options, "export.options")
 			}
 			if sati.popup(&export_options, {width = 224, padding = 12, child_gap = 8}) {
 				sati.checkbox("Include metadata", &export_metadata, id = "export.metadata")
-				if sati.button("Done", {width = sati.grow()}, "export.done") {sati.popup_close(&export_options)}
+				if sati.button("Done", {width = sati.grow()}, "export.done") {sati.close_overlay(&export_options)}
 			}
 			if sati.button("Queue export", {width = sati.grow(), variant = .Primary,
 				disabled = destination_choice < 0}, "export.queue") {
-				sati.dialog_open(&export_dialog, "export.confirm")
+				sati.open_dialog(&export_dialog, "export.confirm")
 			}
 			readout(export_status)
 		}
@@ -722,7 +722,7 @@ overlays_page :: proc() {
 				{label = "Include metadata", checked = export_metadata},
 			}
 			action := sati.menu("Export actions", actions[:], &export_menu, {width = sati.grow()}, "export.actions")
-			reset := sati.shortcut_pressed({key = SDL.K_F8})
+			reset := sati.shortcut({key = SDL.K_F8})
 			if action == 0 || reset {
 				format_choice, destination_choice, export_metadata = 0, -1, true
 				clear(&buffers[.Destination])
@@ -736,7 +736,7 @@ overlays_page :: proc() {
 			}
 			if sati.link("Inspect image rendering", id = "export.guide") {
 				page_index = int(Page.Graphics)
-				sati.frame_request()
+				sati.request_frame()
 			}
 		}
 	}
@@ -745,10 +745,10 @@ overlays_page :: proc() {
 		if destination_choice >= 0 {note(DESTINATIONS[destination_choice]); note(FORMATS[format_choice])}
 		{
 			sati.box({width = sati.grow(), child_gap = 8, child_alignment = {x = .Right}})
-			if sati.button("Cancel", {variant = .Ghost}, "export.cancel") {sati.popup_close(&export_dialog)}
+			if sati.button("Cancel", {variant = .Ghost}, "export.cancel") {sati.close_overlay(&export_dialog)}
 			if sati.button("Queue export", {variant = .Primary}, "export.commit") {
 				export_status = "Export queued"
-				sati.popup_close(&export_dialog)
+				sati.close_overlay(&export_dialog)
 			}
 		}
 	}
@@ -764,7 +764,7 @@ image_mipmaps := true
 image_light_backdrop: bool
 
 graphics_page :: proc() {
-	theme := sati.theme_get()
+	theme := sati.get_palette()
 	{
 		sati.box(panel())
 		heading("Image viewer", "Compare fitting modes, zoom, and mipmaps with the same source image.")
@@ -776,7 +776,7 @@ graphics_page :: proc() {
 				clip = {horizontal = true, vertical = true}, layout_direction = .TopToBottom,
 				child_alignment = {x = .Center, y = .Center}})
 			handle := sati.load_image(IMAGE_PATHS[image_sample], mipmaps = image_mipmaps)
-			width := clamp(sati.viewport_get().x - 108, 180, 508)
+			width := clamp(sati.get_viewport_size().x - 108, 180, 508)
 			status := sati.image(handle, {width = width, height = 232, fit = sati.Image_Mode(image_fit),
 				image_zoom = image_zoom, corner_radius = 4, color = sati.RGBA{}}, "graphics.image")
 			if status != .Ready {
@@ -821,7 +821,7 @@ graphics_page :: proc() {
 					corner_radius = 6, clip = {horizontal = true, vertical = true}})
 				{
 					sati.box({width = sati.grow(), height = 96, corner_radius = 8,
-						color = sati.gradient_linear(105, {color = theme.color_primary, offset = 0},
+						color = sati.linear_gradient(105, {color = theme.color_primary, offset = 0},
 							{color = theme.color_selected, offset = 0.55}, {color = theme.color_recessed, offset = 1}),
 						border = []sati.Border{{width = 1, color = theme.color_accent_border},
 							{inset = 4, width = 1, color = theme.color_line}},
@@ -877,7 +877,7 @@ graphics_page :: proc() {
 }
 
 downsample_column :: proc(title: string, path: cstring, mipmaps: bool) {
-	viewport := sati.viewport_get()
+	viewport := sati.get_viewport_size()
 	width := clamp((min(viewport.x, CONTENT_WIDTH) - 124) / 3, 120, 240)
 	if viewport.x < 760 {width = min(viewport.x - 72, 240)}
 	if width <= 0 {return}
@@ -899,7 +899,7 @@ frame_mode: int
 frame_mode_failed: bool
 
 motion_page :: proc() {
-	theme := sati.theme_get()
+	theme := sati.get_palette()
 	{
 		sati.box(columns())
 		{
@@ -945,7 +945,7 @@ motion_page :: proc() {
 			if asset_folder[index] == review {continue}
 			asset_folder[index] = review
 			drop_asset = index
-			sati.frame_request()
+			sati.request_frame()
 		}
 		if drop_asset >= 0 {
 			readout(fmt.tprintf("%s moved to %s", ASSETS[drop_asset], asset_folder[drop_asset] ? "In review" : "Inbox"))
@@ -953,7 +953,7 @@ motion_page :: proc() {
 	}
 	{
 		for {
-			event, found := sati.external_drop_next()
+			event, found := sati.poll_external_drop()
 			if !found {break}
 			if event.kind != .File && event.kind != .Text {continue}
 			clear(&buffers[.External])
@@ -980,7 +980,7 @@ motion_page :: proc() {
 }
 
 motion_track :: proc(label: string, fraction: f32, ink: sati.RGBA) {
-	theme := sati.theme_get()
+	theme := sati.get_palette()
 	sati.box(stack(5))
 	field_label(label)
 	{
@@ -994,12 +994,12 @@ motion_track :: proc(label: string, fraction: f32, ink: sati.RGBA) {
 
 asset_lane :: proc(review: bool, next: ^[len(ASSETS)]bool) {
 	title := review ? "In review" : "Inbox"
-	lane := sati.id_child("motion.routing", "lane", u32(review))
+	lane := sati.child_id("motion.routing", "lane", u32(review))
 	drop := sati.drop_target(DEMO_ASSET_KIND, lane)
 	if drop.dropped && len(drop.payload) == 1 && int(drop.payload[0]) < len(ASSETS) {
 		next[drop.payload[0]] = review
 	}
-	theme := sati.theme_get()
+	theme := sati.get_palette()
 	style := inset_panel()
 	style.height = f32(158)
 	if drop.hovered {
@@ -1010,10 +1010,10 @@ asset_lane :: proc(review: bool, next: ^[len(ASSETS)]bool) {
 	field_label(title)
 	for asset, index in ASSETS {
 		if asset_folder[index] != review {continue}
-		id := sati.id_child("motion.routing", "proof", u32(index))
+		id := sati.child_id("motion.routing", "proof", u32(index))
 		response := sati.interact(id, {cursor = .Move, touch_drag = true})
 		if response.captured {sati.set_cursor(.Move)}
-		if response.clicked {next[index] = !review}
+		if response.activated {next[index] = !review}
 		payload := [1]u8{u8(index)}
 		sati.drag_source(DEMO_ASSET_KIND, payload[:], id)
 		sati.box({width = sati.grow(), height = 30, padding = {left = 8}, corner_radius = 4,

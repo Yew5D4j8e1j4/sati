@@ -2,33 +2,33 @@
 
 ## Open an overlay from an anchor
 
-Keep one `Popup_State` per overlay outside the frame. Declare the trigger with a stable ID. Then declare the popup in the same frame as the trigger's activation. Placement uses the anchor's published bounds.
+Keep one `Overlay_State` per overlay outside the frame. Declare the trigger with a stable ID. Then declare the popup in the same frame as the trigger's activation. Placement uses the anchor's published bounds.
 
 ```odin
 package main
 
 import sati "../sati"
 
-draw_preview_options :: proc(options: ^sati.Popup_State, guides: ^bool) {
+draw_preview_options :: proc(options: ^sati.Overlay_State, guides: ^bool) {
     if sati.button("Preview options", id = "preview.options") {
-        sati.popup_open(options, "preview.options")
+        sati.open_popup(options, "preview.options")
     }
     if sati.popup(options, {width = 220, padding = 12, child_gap = 8}) {
         sati.checkbox("Show guides", guides, id = "preview.guides")
         if sati.button("Done", id = "preview.options.done") {
-            sati.popup_close(options)
+            sati.close_overlay(options)
         }
     }
 }
 ```
 
-Use `dialog_open` and `dialog` for a centered confirmation. Escape dismisses it by default. To allow dismissal by clicking outside, set `dismiss_outside`. Use `popup_close` after confirming or canceling. For standard overlays, use `dropdown` for a fixed list, `combobox` for a searchable list, and `context_menu` for actions associated with a target. Use `tooltip` for a small explanation on hover or keyboard focus.
+Use `open_dialog` and `dialog` for a centered confirmation. Escape dismisses it by default. To allow dismissal by clicking outside, set `dismiss_outside`. Use `close_overlay` after confirming or canceling. For standard overlays, use `dropdown` for a fixed list, `combobox` for a searchable list, and `context_menu` for actions associated with a target. Use `tooltip` for a small explanation on hover or keyboard focus.
 
 ## Keep keyboard input with the intended target
 
 Interactive declarations register focus candidates. Normal Tab navigation skips disabled and pointer-only targets. A focus scope restricts candidates and routing while active. Built-in popups manage their own scopes and restore focus when they close.
 
-Register shortcuts on each frame where they are valid. `.Primary` maps to Command on macOS and Control elsewhere. Use a scope for commands tied to a target or modal. Global shortcuts respect active modals unless explicitly allowed. Shortcuts return true when they consume a matched event. `key_pressed` is for a specific navigation key already routed to the target.
+Register shortcuts on each frame where they are valid. `.Primary` maps to Command on macOS and Control elsewhere. Use a scope for commands tied to a target or modal. Global shortcuts respect active modals unless explicitly allowed. Shortcuts return true when they consume a matched event. `consume_key_press` is for a specific navigation key already routed to the target.
 
 ## Transfer an application value
 
@@ -59,6 +59,6 @@ draw_transfer :: proc(reviewed: ^bool) {
 }
 ```
 
-For files or text dropped by the operating system, use `external_drop_next` and handle `.File` and `.Text` as application input. That stream also reports the beginning, position updates, and end of the drop.
+For files or text dropped by the operating system, use `poll_external_drop` and handle `.File` and `.Text` as application input. That stream also reports the beginning, position updates, and end of the drop.
 
 Next chapter · [Painting, typography, and motion](06-paint-and-motion.md).

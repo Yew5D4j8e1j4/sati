@@ -126,7 +126,7 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool, raster_siz
 }
 
 // Queue an image without reading the file or uploading on the calling thread.
-// A valid handle can be Loading or Failed: check image_status for completion.
+// A valid handle can be Loading or Failed: check get_image_status for completion.
 // Pass mipmaps = false to use a single texture level. Small single-level
 // images may share an atlas page; mipmapped images own their textures.
 load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_Handle {
@@ -168,13 +168,13 @@ image_load :: proc(state: ^State, path: cstring, mipmaps: bool, raster_size: [2]
 	handle := images_acquire(&state.images, path, mipmaps, raster_size, revision)
 	if entry := image_entry(&state.images, handle); entry != nil && entry.status == .Invalid {
 		image_enqueue(&state.images.loader, entry, handle, state.images.allocator)
-		frame_request(state.owner)
+		request_frame(state.owner)
 	}
 	return handle
 }
 
-// Completed loads become Ready or Failed during frame_begin.
-image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status {
+// Completed loads become Ready or Failed during begin_frame.
+get_image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status {
 	state := state_find(ui)
 	if state == nil {return .Invalid}
 	entry := image_entry(&state.images, handle)
@@ -197,11 +197,11 @@ destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
 	mem.free(rawptr(entry.path), state.images.allocator)
 	entry^ = {handle = handle}
 	image_cancel(&state.images.loader, handle)
-	frame_request(ui)
+	request_frame(ui)
 }
 
 // Returns zero dimensions until the first successful upload.
-image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32) {
+get_image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32) {
 	state := state_find(ui)
 	if state == nil {return 0, 0}
 	return image_dimensions(image_entry(&state.images, handle))
@@ -215,7 +215,7 @@ image_dimensions :: proc(entry: ^Image_Resource) -> (f32, f32) {
 
 // Fit proportionally inside the maxima. A minimum takes precedence if the aspect ratio
 // makes the bounds incompatible. Without image dimensions, reserve a 100 x 100 box.
-image_sizing :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 = 200.0,
+fit_image_size :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 = 200.0,
 	width_min: f32 = 0.0, height_min: f32 = 0.0, ui: ^Context = nil) -> Sizing {
 	state := state_find(ui)
 	if state == nil {

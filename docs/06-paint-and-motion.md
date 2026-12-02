@@ -2,7 +2,7 @@
 
 ## Start with the palette
 
-Use `theme_get()` for the current context's Gruvbox palette. Choose colors according to their role so the same UI works in light and dark mode. Use a surface color for panel fills, a text color for labels, and the selected and focus colors for interaction states. Switch the mode with `theme_set(sati.Theme_Mode.Light)` or `theme_set(sati.Theme_Mode.Dark)`.
+Use `get_palette()` for the current context's Gruvbox palette. Choose colors according to their role so the same UI works in light and dark mode. Use a surface color for panel fills, a text color for labels, and the selected and focus colors for interaction states. Switch the mode with `set_theme(sati.Theme_Mode.Light)` or `set_theme(sati.Theme_Mode.Dark)`.
 
 ```odin
 package main
@@ -10,8 +10,8 @@ package main
 import sati "../sati"
 
 draw_panel :: proc() {
-    theme := sati.theme_get()
-    gradient := sati.gradient_linear(120,
+    theme := sati.get_palette()
+    gradient := sati.linear_gradient(120,
         {color = theme.color_surface, offset = 0},
         {color = theme.color_sidebar, offset = 1},
     )
@@ -44,7 +44,7 @@ package main
 import sati "../sati"
 
 draw_marker :: proc(selected: bool) {
-    theme := sati.theme_get()
+    theme := sati.get_palette()
     phase := sati.animate(selected, sati.spring(0.35, bounce = 0.2), id = "marker.width", from = 0)
     width := 20 + 60 * clamp(phase, 0, 1)
     {

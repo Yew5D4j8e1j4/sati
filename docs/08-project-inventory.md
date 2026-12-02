@@ -21,7 +21,7 @@ Inventory :: struct {
     matches: [len(RECORDS)]int,
     count: int,
     selected_row: int,
-    details: sati.Popup_State,
+    details: sati.Overlay_State,
 }
 
 filter_records :: proc(inventory: ^Inventory) {
@@ -43,7 +43,7 @@ filter_records :: proc(inventory: ^Inventory) {
 }
 
 draw_inventory :: proc(inventory: ^Inventory) {
-    theme := sati.theme_get()
+    theme := sati.get_palette()
     sati.box({
         width = sati.grow(), height = sati.grow(), padding = 20, child_gap = 12,
         layout_direction = .TopToBottom, color = theme.color_background,
@@ -59,7 +59,7 @@ draw_inventory :: proc(inventory: ^Inventory) {
     activated := false
     if inventory.count > 0 {
         list: sati.List_Scope
-        result := sati.vlist(&list, inventory.count, &inventory.selected_row, {
+        result := sati.virtual_list(&list, inventory.count, &inventory.selected_row, {
             width = sati.grow(), height = 160, row_height = 30,
         }, "inventory.results")
         for row in result.first ..< result.last {
@@ -73,7 +73,7 @@ draw_inventory :: proc(inventory: ^Inventory) {
 
     if sati.button("Show details", {variant = .Primary, disabled = inventory.count == 0},
         "inventory.open") || activated {
-        sati.dialog_open(&inventory.details, "inventory.details")
+        sati.open_dialog(&inventory.details, "inventory.details")
     }
     if sati.dialog(&inventory.details) {
         if inventory.count > 0 {
@@ -82,7 +82,7 @@ draw_inventory :: proc(inventory: ^Inventory) {
             sati.label(fmt.tprintf("Record %03d", source + 1))
         }
         if sati.button("Done", id = "inventory.done") {
-            sati.popup_close(&inventory.details)
+            sati.close_overlay(&inventory.details)
         }
     }
 }
@@ -97,10 +97,10 @@ main :: proc() {
     defer delete(inventory.query)
     filter_records(&inventory)
 
-    for !sati.window_should_close() {
-        if !sati.frame_begin() {continue}
+    for sati.next_frame() {
+        if !sati.begin_frame() {continue}
         draw_inventory(&inventory)
-        _ = sati.frame_end()
+        _ = sati.end_frame()
         free_all(context.temp_allocator)
     }
 }

@@ -11,7 +11,7 @@
 | A committed number with an editable draft | `number_input` |
 | A progress indicator | `progress`, `progress_circle` |
 
-A button's boolean reports activation. A checkbox's boolean return reports a change to its caller-owned value. A slider can expose capture and release separately from a change through `slider_response`.
+A button's boolean reports activation. A checkbox's boolean return reports a change to its caller-owned value. `slider` and `range_slider` return `Slider_Result`, which reports `changed`, `captured`, and `released`.
 
 ## Edit a form
 
@@ -64,10 +64,10 @@ package main
 import sati "../sati"
 
 draw_pin :: proc(pinned: ^bool) {
-    theme := sati.theme_get()
+    theme := sati.get_palette()
     pin := sati.id("preview.pin")
     response := sati.interact(pin, {})
-    if response.clicked {pinned^ = !pinned^}
+    if response.activated {pinned^ = !pinned^}
 
     fill := theme.color_surface
     if response.hovered {fill = theme.color_hovered}
@@ -83,6 +83,6 @@ draw_pin :: proc(pinned: ^bool) {
 }
 ```
 
-This pairs one registration with one element ID. Use `held` for a pressed visual, `captured` and `pointer_drag_delta` for a drag, and `clicked` for an action. Use the widget's own layout and constraints to interpret deltas. When disabled or restricted by a focus scope, registration produces no actionable response.
+This pairs one registration with one element ID. Use `held` for a pressed visual, `captured` and `get_drag_delta` for a drag, and `activated` for an action. Use the widget's own layout and constraints to interpret deltas. When disabled or restricted by a focus scope, registration produces no actionable response.
 
 Next chapter · [Navigation and collections](04-collections.md).

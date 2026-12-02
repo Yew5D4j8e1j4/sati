@@ -669,7 +669,7 @@ state_find :: proc(ui: ^Context) -> ^State {
 frame_submit_state :: proc(ui: ^Context) -> ^State {
 	state := state_find(ui)
 	if state == nil || !state.in_frame {
-		log_error("Sati: cannot submit layout", "no frame is open on this context", "submit between frame_begin and frame_end")
+		log_error("Sati: cannot submit layout", "no frame is open on this context", "submit between begin_frame and end_frame")
 		return nil
 	}
 	return state
@@ -681,36 +681,36 @@ window_state :: proc(ui: ^Context) -> ^State {
 	return state != nil && state.platform_window != nil && SDL.IsMainThread() ? state : nil
 }
 
-window_id_get :: proc(ui: ^Context = nil) -> SDL.WindowID {
+get_window_id :: proc(ui: ^Context = nil) -> SDL.WindowID {
 	state := window_state(ui)
 	return state != nil ? state.window_id : 0
 }
 
-window_should_close :: proc(ui: ^Context = nil) -> bool {
+next_frame :: proc(ui: ^Context = nil) -> bool {
 	state := state_find(ui)
-	if state == nil || state.close_requested {return true}
+	if state == nil || state.close_requested {return false}
 	if state.headless || state.in_frame {
-		log_error("Sati: invalid automatic window loop", "the context is headless or a frame is already open", "use explicit frame_begin and frame_end for headless contexts")
-		return true
+		log_error("Sati: invalid automatic window loop", "the context is headless or a frame is already open", "use explicit begin_frame and end_frame for headless contexts")
+		return false
 	}
 	if native_context_count != 1 {
-		log_error("Sati: window_should_close supports exactly one native context", "several native contexts are open", "distribute events manually and check frame_begin and frame_end")
-		return true
+		log_error("Sati: next_frame supports exactly one native context", "several native contexts are open", "distribute events manually and check begin_frame and end_frame")
+		return false
 	}
 	if !SDL.IsMainThread() {
-		log_error("Sati: window_should_close must run on the SDL main thread", "called from another thread", "")
-		return true
+		log_error("Sati: next_frame must run on the SDL main thread", "called from another thread", "")
+		return false
 	}
-	if state.frame_prepared {return false}
+	if state.frame_prepared {return true}
 	for {
 		event: SDL.Event
-		for SDL.PollEvent(&event) {feed_event(&event, ui)}
-		if state.close_requested {return true}
+		for SDL.PollEvent(&event) {handle_event(&event, ui)}
+		if state.close_requested {return false}
 		deadline, scheduled := frame_deadline_get(state)
 		now := SDL.GetTicksNS()
 		if scheduled && deadline <= now {
-			if frame_prepare(state, SDL.GetTicksNS) {return false}
-			if state.close_requested {return true}
+			if frame_prepare(state, SDL.GetTicksNS) {return true}
+			if state.close_requested {return false}
 			continue
 		}
 		timeout: i32 = -1
@@ -720,79 +720,79 @@ window_should_close :: proc(ui: ^Context = nil) -> bool {
 		}
 		_ = SDL.ClearError()
 		if SDL.WaitEventTimeout(&event, timeout) {
-			feed_event(&event, ui)
+			handle_event(&event, ui)
 		} else if message := sdl_error(); len(message) != 0 {
 			log_error("SDL: event wait failed", message, "")
 			state.close_requested = true
-			return true
+			return false
 		}
 	}
 }
 
-window_close_request :: proc(ui: ^Context = nil) {
+request_close :: proc(ui: ^Context = nil) {
 	if state := window_state(ui); state != nil {state.close_requested = true}
 }
 
-window_title_set :: proc(title: cstring, ui: ^Context = nil) -> bool {
+set_window_title :: proc(title: cstring, ui: ^Context = nil) -> bool {
 	state := window_state(ui)
 	return state != nil && title != nil && SDL.SetWindowTitle(state.platform_window, title)
 }
 
-window_size_get :: proc(ui: ^Context = nil) -> (size: [2]i32, ok: bool) {
+get_window_size :: proc(ui: ^Context = nil) -> (size: [2]i32, ok: bool) {
 	if state := window_state(ui); state != nil {
 		ok = SDL.GetWindowSize(state.platform_window, &size.x, &size.y)
 	}
 	return
 }
 
-window_size_set :: proc(size: [2]i32, ui: ^Context = nil) -> bool {
+set_window_size :: proc(size: [2]i32, ui: ^Context = nil) -> bool {
 	state := window_state(ui)
 	return state != nil && size.x > 0 && size.y > 0 && SDL.SetWindowSize(state.platform_window, size.x, size.y)
 }
 
-window_position_get :: proc(ui: ^Context = nil) -> (position: [2]i32, ok: bool) {
+get_window_position :: proc(ui: ^Context = nil) -> (position: [2]i32, ok: bool) {
 	if state := window_state(ui); state != nil && string(SDL.GetCurrentVideoDriver()) != "wayland" {
 		ok = SDL.GetWindowPosition(state.platform_window, &position.x, &position.y)
 	}
 	return
 }
 
-window_position_set :: proc(position: [2]i32, ui: ^Context = nil) -> bool {
+set_window_position :: proc(position: [2]i32, ui: ^Context = nil) -> bool {
 	state := window_state(ui)
 	return state != nil && string(SDL.GetCurrentVideoDriver()) != "wayland" &&
 		SDL.SetWindowPosition(state.platform_window, position.x, position.y)
 }
 
-window_show :: proc(ui: ^Context = nil) -> bool {
+show_window :: proc(ui: ^Context = nil) -> bool {
 	state := window_state(ui)
 	if state == nil || !SDL.ShowWindow(state.platform_window) {return false}
 	state.show_on_first_frame = false
 	return true
 }
 
-window_hide :: proc(ui: ^Context = nil) -> bool {
+hide_window :: proc(ui: ^Context = nil) -> bool {
 	state := window_state(ui)
 	if state == nil || !SDL.HideWindow(state.platform_window) {return false}
 	state.show_on_first_frame = false
 	return true
 }
 
-window_raise :: proc(ui: ^Context = nil) -> bool {
+raise_window :: proc(ui: ^Context = nil) -> bool {
 	state := window_state(ui)
 	return state != nil && SDL.RaiseWindow(state.platform_window)
 }
 
-window_maximize :: proc(ui: ^Context = nil) -> bool {
+maximize_window :: proc(ui: ^Context = nil) -> bool {
 	state := window_state(ui)
 	return state != nil && SDL.MaximizeWindow(state.platform_window)
 }
 
-window_minimize :: proc(ui: ^Context = nil) -> bool {
+minimize_window :: proc(ui: ^Context = nil) -> bool {
 	state := window_state(ui)
 	return state != nil && SDL.MinimizeWindow(state.platform_window)
 }
 
-window_restore :: proc(ui: ^Context = nil) -> bool {
+restore_window :: proc(ui: ^Context = nil) -> bool {
 	state := window_state(ui)
 	return state != nil && SDL.RestoreWindow(state.platform_window)
 }
@@ -818,7 +818,7 @@ frame_retry_set :: proc(state: ^State, delay_ns, now_ns: u64) {
 	}
 }
 
-frame_request :: proc(ui: ^Context = nil) {
+request_frame :: proc(ui: ^Context = nil) {
 	state := state_find(ui)
 	if state == nil {return}
 	if !state.headless && !SDL.IsMainThread() {
@@ -902,7 +902,7 @@ frame_deadline_get :: proc(state: ^State) -> (deadline_ns: u64, scheduled: bool)
 	return deadline_ns, deadline_ns != 0
 }
 
-frame_begin :: proc(ui: ^Context = nil) -> bool {
+begin_frame :: proc(ui: ^Context = nil) -> bool {
 	state := state_find(ui)
 	if state == nil || state.in_frame || !state.headless && !SDL.IsMainThread() {
 		log_error("Sati: cannot begin frame", "the context is unavailable or already in a frame", "initialize the context and end any open frame")
@@ -1051,7 +1051,7 @@ frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	return true
 }
 
-frame_end :: proc(ui: ^Context = nil) -> bool {
+end_frame :: proc(ui: ^Context = nil) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || !state.headless && !SDL.IsMainThread() {return false}
 	layout_published := false
@@ -1083,7 +1083,7 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	if state.layout.layout_failed || interaction.registration_failed || !ui_hits_resolve(&state.layout, interaction) {return false}
 	state.layout.restore_scroll = false
 	if interaction.focus_restore.id != 0 {
-		focus_set(CLAY.ElementId{id = interaction.focus_restore.id}, ui = state.owner)
+		set_focus(CLAY.ElementId{id = interaction.focus_restore.id}, ui = state.owner)
 		interaction.focus_restore = {}
 	}
 	input_targets_reconcile(interaction)

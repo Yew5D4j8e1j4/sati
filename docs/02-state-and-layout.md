@@ -20,13 +20,13 @@ Record :: struct {
 draw_records :: proc(records: []Record) {
     sati.box({width = sati.grow(), layout_direction = .TopToBottom}, "records")
     for &record in records {
-        row := sati.id_child("records", "pin", record.id)
+        row := sati.child_id("records", "pin", record.id)
         sati.checkbox(record.title, &record.pinned, id = row)
     }
 }
 ```
 
-Use automatic IDs for declarations with a stable position among siblings. An omitted ID has meaning at the call site. On `box` it creates an automatic ID, while on queries such as `interact()` and `bounds_get()` it refers to the open element. An explicit ID is useful whenever another procedure must refer to the element later. Use distinct IDs for distinct elements, even when their labels are identical.
+Use automatic IDs for declarations with a stable position among siblings. An omitted ID has meaning at the call site. On `box` it creates an automatic ID, while on queries such as `interact()` and `get_bounds()` it refers to the open element. An explicit ID is useful whenever another procedure must refer to the element later. Use distinct IDs for distinct elements, even when their labels are identical.
 
 ## Parent boxes decide how children share space
 
@@ -35,7 +35,7 @@ Use automatic IDs for declarations with a stable position among siblings. An omi
 - Use `percent(0.5)` for half the parent's available dimension.
 - Set `layout_direction = .TopToBottom` for a column. A box defaults to a horizontal row.
 - Use `padding` for the inside edge of a box and `child_gap` between its children.
-- Use a `scrollpane` with a constrained viewport for content that can exceed the visible area.
+- Use a `scroll_pane` with a constrained viewport for content that can exceed the visible area.
 
 ## Put a widget's children inside its scope
 
@@ -43,7 +43,7 @@ Use automatic IDs for declarations with a stable position among siblings. An omi
 
 ```odin
 if sati.table_row(&table, row, &ink) != nil {
-    if sati.table_column(&table) {
+    if sati.table_cell(&table) {
         sati.label(title, {color = ink})
     }
 }
@@ -53,7 +53,7 @@ A guard such as `if sati.table_row(...) == nil {continue}` ends the conditional'
 
 ## Read published geometry
 
-Clay computes layout after UI declaration. During a frame, `bounds_get` generally exposes geometry from the last completed layout. A new element may have no usable bounds yet. Always check the returned flag and handle the absence of geometry. Use `viewport_get` for the current logical viewport size.
+Clay computes layout after UI declaration. During a frame, `get_bounds` generally exposes geometry from the last completed layout. A new element may have no usable bounds yet. Always check the returned flag and handle the absence of geometry. Use `get_viewport_size` for the current logical viewport size.
 
 Input resolution uses the previously published hit geometry. Moving a target in your declaration therefore affects routing after that layout is published. This also explains why a popup first needs a published anchor and why a drag should use capture instead of retesting whether the pointer is inside the original box.
 

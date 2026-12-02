@@ -319,7 +319,7 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 	now := state.last_frame_ticks_ns
 	dragging := field.focused && !composing && state.interaction.pointer_gesture.owner == element && input.pointer.down && !input.touch_active
 	if dragging {
-		if view, known := bounds_get(view_id, state.owner); known {
+		if view, known := get_bounds(view_id, state.owner); known {
 			local := input.pointer.position - [2]f32{view.x, view.y}
 			overflow := local - [2]f32{clamp(local.x, 0, viewport.x), clamp(local.y, 0, viewport.y)}
 			if style.wrap {overflow.x = 0}
@@ -373,7 +373,7 @@ text_document_draw :: proc(state: ^State, field: ^Text_Field, committed: string,
 	box({width = grow(), height = grow(), clip = {horizontal = true, vertical = true, childOffset = -offset},
 		scrollable = !style.disabled}, view_id, ui)
 	{box({width = max(style.wrap ? viewport.x : width + 1, 1), height = content_height}, ui = ui)}
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	if value == "" {
 		floating := CLAY.FloatingElementConfig{attachTo = .Parent, clipTo = .AttachedParent,
 			zIndex = state.layout.ui_boxes[len(state.layout.ui_boxes) - 1].z_index, pointerCaptureMode = .Passthrough}

@@ -43,7 +43,7 @@ These rules apply to all work in this repository. They are requirements, not sug
 ## 3. Naming and code shape
 
 - Use `snake_case` for procedures, variables, and fields; `Pascal_Snake_Case` for types; `SCREAMING_SNAKE_CASE` for constants. Preserve foreign API identifiers.
-- Follow TigerStyle's most-significant-term-first naming: `frame_begin`, `frame_end`, `tree_model_build`, `table_cache_invalidate`. Group related operations naturally by their subject.
+- Follow TigerStyle's most-significant-term-first naming: `begin_frame`, `end_frame`, `tree_model_build`, `table_cache_invalidate`. Group related operations naturally by their subject.
 - Use precise names that describe the actual data or operation. Include units when ambiguity matters (`elapsed_ms`, `size_bytes`). Avoid vague names such as `manager`, `handler`, `helper`, `service`, and `data` when a more specific name exists.
 - Keep related data and procedures together. Keep the public API small; mark implementation details private. Avoid one-procedure files and layers of forwarding procedures.
 - Prefer straight-line control flow with early exits over deep nesting. Keep a coherent operation together; do not split procedures to satisfy arbitrary line-count limits.

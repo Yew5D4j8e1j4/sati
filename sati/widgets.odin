@@ -53,7 +53,7 @@ WIDGETS_DEFAULT :: Widget_Settings{
 }
 
 // Mutable defaults for this context. The pointer is valid until deinit.
-widgets_get :: proc(ui: ^Context = nil) -> ^Widget_Settings {
+get_widget_settings :: proc(ui: ^Context = nil) -> ^Widget_Settings {
 	state := state_find(ui)
 	return state != nil ? &state.widgets : nil
 }
@@ -66,7 +66,7 @@ widget_box_close :: proc(ui: ^Context) {
 @(private)
 widget_text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	style := config
-	if style.font_size == 0 {style.font_size = widgets_get(ui).font_size}
+	if style.font_size == 0 {style.font_size = get_widget_settings(ui).font_size}
 	text(value, style, ui)
 }
 
@@ -92,13 +92,7 @@ Button_Config :: struct {
 	motion:            Maybe(Motion),
 }
 
-button :: proc {
-	button_with_content,
-	button_with_label,
-}
-
-@(private)
-button_with_label :: proc(
+button :: proc(
 	label: string,
 	config: Button_Config = {},
 	id: ID = {},
@@ -112,25 +106,30 @@ button_with_label :: proc(
 	if state.layout.layout_failed {return false}
 	button_icon(config, label_style.color != nil ? label_style.color : Color(color), ui)
 	if len(label) > 0 {button_text(label, color, label_style, ui)}
-	return !state.layout.layout_failed && response.clicked
+	return !state.layout.layout_failed && response.activated
 }
 
-@(private, deferred_out = widget_box_close)
-button_with_content :: proc(
+@(private)
+button_content_end :: proc(ui: ^Context, _: Response) {
+	if ui != nil {box_close(ui)}
+}
+
+@(deferred_out = button_content_end)
+button_content :: proc(
 	config: Button_Config = {},
 	id: ID = {},
 	ui: ^Context = nil,
-) -> ^Context {
+) -> (^Context, Response) {
 	state := frame_submit_state(ui)
-	if state == nil || state.layout.layout_failed {return nil}
-	_, color, _ := open_button(state, config, id, ui, animate_label = config.icon != INVALID_IMAGE_HANDLE)
+	if state == nil || state.layout.layout_failed {return nil, {}}
+	_, color, response := open_button(state, config, id, ui, animate_label = config.icon != INVALID_IMAGE_HANDLE)
 	button_icon(config, color, ui)
-	return state.owner
+	return state.owner, response
 }
 
 @(private)
 button_text :: proc(value: string, color: RGBA, config: Text_Config, ui: ^Context) {
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	style := config
 	if style.color == nil {style.color = color}
 	if style.font == FONT_DEFAULT {style.font = settings.button_font}
@@ -141,7 +140,7 @@ button_text :: proc(value: string, color: RGBA, config: Text_Config, ui: ^Contex
 @(private)
 button_icon :: proc(config: Button_Config, color: Color, ui: ^Context) {
 	if !config.loading && config.icon == INVALID_IMAGE_HANDLE {return}
-	size := config.icon_size.? or_else widgets_get(ui).icon_size
+	size := config.icon_size.? or_else get_widget_settings(ui).icon_size
 	if size == 0 {return}
 	if config.loading {
 		progress_circle(0, {size = size, stroke_width = max(size / 8, 1), color_fill = color, indeterminate = true}, ui = ui)
@@ -165,12 +164,12 @@ link :: proc(label: string, url: cstring = nil, id: ID = {}, ui: ^Context = nil,
 	defer box_close(ui)
 	if element == nil || state.layout.layout_failed {return false}
 	response := interact(config = {cursor = .Pointer, disabled = disabled}, ui = ui)
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	color := theme.color_accent
 	if disabled {color = theme.color_text_disabled}
 	widget_text(label, {color = color}, ui)
 	{box({width = grow(), height = f32(1), color = response.hovered || response.focused ? Color(color) : nil}, ui = ui)}
-	if !response.clicked || state.layout.layout_failed {return false}
+	if !response.activated || state.layout.layout_failed {return false}
 	if url != nil && !state.headless && !SDL.OpenURL(url) {
 		log_error("SDL: could not open the link", sdl_error(), "")
 		return false
@@ -216,7 +215,7 @@ open_button :: proc(state: ^State, config: Button_Config, id: ID, ui: ^Context, 
 	element := open_element(state, id)
 	if element.id == 0 {return {}, {}, {}}
 
-	settings, theme := state.widgets, theme_get(ui)
+	settings, theme := state.widgets, get_palette(ui)
 	style := button_box_config(config.box, settings)
 	interaction_config := config.interaction
 	interaction_config.disabled = interaction_config.disabled || config.loading
@@ -225,7 +224,7 @@ open_button :: proc(state: ^State, config: Button_Config, id: ID, ui: ^Context, 
 	selected, selection := config.selected.?
 	if toggle_value != nil {
 		selection = true
-		selected = toggle_value^ != response.clicked
+		selected = toggle_value^ != response.activated
 	}
 	pressed := !selection && response.held
 	fill, stroke, label := button_colors(theme, config.variant, selected, config.disabled, hovered, pressed)
@@ -281,7 +280,7 @@ control_box_open :: proc(box: Box_Config, control: Interaction_Config, id: ID, u
 	element := open_element(state, id)
 	if element.id == 0 {return {}, {}}
 	style := box
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	if control.disabled {
 		tint := theme.color_background
 		tint.a = 160
@@ -360,12 +359,7 @@ Toggle_Config :: struct {
 // Returns true when changed. The whole row is one keyboard/pointer target.
 Check_State :: enum { Unchecked, Checked, Mixed }
 
-checkbox :: proc{checkbox_configured, checkbox_at, checkbox_state}
-
-@(private)
-checkbox_at :: proc(label: string, checked: ^bool, element: ID, ui: ^Context = nil) -> bool {
-	return checkbox_configured(label, checked, {}, element, ui)
-}
+checkbox :: proc{checkbox_configured, checkbox_state}
 
 @(private)
 checkbox_configured :: proc(label: string, checked: ^bool, config: Toggle_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
@@ -396,7 +390,7 @@ choice_bool :: proc(label: string, checked: ^bool, config: Toggle_Config, switch
 choice_widget :: proc(label: string, checked: Check_State, config: Toggle_Config, switch_style: bool, id: ID, ui: ^Context) -> (Check_State, bool) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return checked, false}
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	size := settings.checkbox_size
 	if switch_style {size = settings.switch_height}
 	_, response := control_box_open({
@@ -405,12 +399,12 @@ choice_widget :: proc(label: string, checked: Check_State, config: Toggle_Config
 	}, {disabled = config.disabled}, id, ui, focus_ring = false)
 	defer box_close(ui)
 	if state.layout.layout_failed {return checked, false}
-	changed := response.clicked
+	changed := response.activated
 	next := checked
 	if changed {next = checked == .Checked ? .Unchecked : .Checked}
 	marked := next != .Unchecked
 
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	hovered := response.hovered
 	fill: Color = theme.color_input
 	stroke := theme.color_border
@@ -470,7 +464,7 @@ toggle_group :: proc(labels: []string, selected: []bool, single := false, config
 	for label, index in labels {
 		style := config
 		style.selected = selected[index]
-		if button(label, style, id_child(root, "toggle", u32(index), ui), ui) {
+		if button(label, style, child_id(root, "toggle", u32(index), ui), ui) {
 			next := !selected[index]
 			if single {
 				for &checked in selected {checked = false}
@@ -541,7 +535,7 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 		log_error("Sati: invalid widget submission", "invalid tab index", "widget skipped")
 		return false
 	}
-	settings, theme := widgets_get(ui), theme_get(ui)
+	settings, theme := get_widget_settings(ui), get_palette(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
 	selected := index == scope.selected
 	width := scope.width
@@ -566,7 +560,7 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 		style.border = widget_border_add(state, style.border,
 			{inset = settings.border_width, width = settings.focus_width, color = theme.color_focus_border})
 	}
-	element := id_child(scope.root, "tab", u32(index), ui)
+	element := child_id(scope.root, "tab", u32(index), ui)
 	feedback: RGBA
 	if !disabled && state.interaction.hovered.id == element.id {
 		feedback = theme.color_border_hovered
@@ -595,7 +589,7 @@ tabs_labels :: proc(labels: []string, selected: ^int, config: Tabs_Config = {},
 	if !opened {return false}
 	defer tabs_close(&scope)
 	state := state_find(ui)
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	for title, index in labels {
 		if tab_item(&scope, index) {
 			if len(title) == 0 {continue}
@@ -650,13 +644,13 @@ single_choice_activation :: proc(state: ^State, selected: ^int, root: CLAY.Eleme
 	latest := -1
 	for index in 0 ..< count {
 		if item_disabled(disabled, index) {continue}
-		element := id_child(root, item_name, u32(index), state.owner)
+		element := child_id(root, item_name, u32(index), state.owner)
 		activation := state.interaction.results[Element_ID{element.id}].activation_index - 1
 		if activation > latest {selected^, latest = index, activation}
 		if latest == len(activations) - 1 {break}
 	}
 	if latest < 0 {return false}
-	focus_set(root, visible = false, ui = state.owner)
+	set_focus(root, visible = false, ui = state.owner)
 	return true
 }
 
@@ -744,7 +738,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 		log_error("Sati: invalid widget submission", "invalid tabs scope or value", "widget skipped")
 		return false, false
 	}
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	width := config.item_width.? or_else settings.tab_width
 	height := settings.control_height
 	item_padding := Padding{left = settings.button_padding, right = settings.button_padding, top = 1, bottom = 1}
@@ -815,10 +809,10 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	interact(root, {disabled = disabled, direction_keys = {.Gamepad}}, ui)
 	focused, touched := -1, false
 	if !disabled {focused, touched = tabs_input(state, selected, root, config, count)}
-	strip := id_child(root, "strip", ui = ui)
-	info := scroll_get(strip, ui)
+	strip := child_id(root, "strip", ui = ui)
+	info := get_scroll_info(strip, ui)
 	available := info.viewport.x
-	if bounds, found := bounds_get(root, ui); found && bounds.width > 0 {
+	if bounds, found := get_bounds(root, ui); found && bounds.width > 0 {
 		padding := resolve_edges(style.padding)
 		available = max(bounds.width - f32(padding.left) - f32(padding.right), 0)
 	}
@@ -850,20 +844,20 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 		else if item_end > info.offset.x + viewport_width {info.offset.x = item_end - viewport_width}
 	} else if page_size > 0 && !config.disabled {
 		page := widths != nil ? viewport_width : max(math.floor(viewport_width / stride) * stride, min(stride, viewport_width))
-		if info.offset.x > 0 && activated(id_child(root, "page-back", ui = ui), ui) {
+		if info.offset.x > 0 && get_response(child_id(root, "page-back", ui = ui), ui).activated {
 			info.offset.x -= page
-			focus_set(root, visible = false, ui = ui)
+			set_focus(root, visible = false, ui = ui)
 		}
-		if info.offset.x < limit && activated(id_child(root, "page-forward", ui = ui), ui) {
+		if info.offset.x < limit && get_response(child_id(root, "page-forward", ui = ui), ui).activated {
 			info.offset.x += page
-			focus_set(root, visible = false, ui = ui)
+			set_focus(root, visible = false, ui = ui)
 		}
 	}
 	info.offset.x = clamp(info.offset.x, 0, limit)
 	items_height := height + f32(inset) * 2
 	strip_style := Box_Config{width = grow(), height = items_height + indicator_height, layout_direction = .TopToBottom,
 		clip = {horizontal = true, childOffset = -info.offset}, scrollable = !config.disabled}
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	if config.kind == .Document {strip_style.color = theme.color_recessed}
 	if config.kind == .Segmented {
 		strip_style.color = theme.color_input
@@ -893,7 +887,7 @@ tabs_close :: proc(scope: ^Tabs_Scope) {
 	if state == nil || !state.in_frame {return}
 	box_close(ui) // items
 	if scope.selected >= 0 && scope.indicator_height > 0 {
-		theme := theme_get(ui)
+		theme := get_palette(ui)
 		box({width = scope.content_width, height = scope.indicator_height, layout_direction = .LeftToRight}, ui = ui)
 		{box({width = scope.indicator_x, height = scope.indicator_height}, ui = ui)}
 		color := scope.color_selected != nil ? scope.color_selected : Color(theme.color_accent)
@@ -906,15 +900,15 @@ tabs_close :: proc(scope: ^Tabs_Scope) {
 		for direction in 0 ..< 2 {
 			previous := direction == 0
 			disabled := scope.disabled || (previous ? scope.offset <= 0 : scope.offset >= scope.limit)
-			element := id_child(scope.root, previous ? "page-back" : "page-forward", ui = ui)
+			element := child_id(scope.root, previous ? "page-back" : "page-forward", ui = ui)
 			title := scope.page_button_labels[direction]
 			config := Button_Config{width = size, height = size, padding = 0, pointer_only = true, disabled = disabled}
 			if len(title) > 0 {
 				button(title, config, element, ui)
 			} else {
-				button(config, element, ui)
-				theme := theme_get(ui)
-				widget_chevron(previous ? .Left : .Right, min(size, widgets_get(ui).icon_size),
+				button_content(config, element, ui)
+				theme := get_palette(ui)
+				widget_chevron(previous ? .Left : .Right, min(size, get_widget_settings(ui).icon_size),
 					disabled ? theme.color_text_disabled : theme.color_text, ui)
 			}
 		}
@@ -961,11 +955,7 @@ slider_value :: proc(value, low, high, step: f64) -> f32 {
 	return f32(value)
 }
 
-slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
-	return slider_response(value, config, id, ui).changed
-}
-
-slider_response :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Context = nil) -> Slider_Result {
+slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Context = nil) -> Slider_Result {
 	if value == nil {return {}}
 	values := [2]f32{value^, value^}
 	result := slider_draw(&values, false, config, id, ui)
@@ -997,7 +987,7 @@ slider_at_fraction :: proc(fraction, low, high: f64, mapping: Slider_Mapping) ->
 slider_draw :: proc(values: ^[2]f32, is_range: bool, config: Slider_Config, id: ID, ui: ^Context) -> Slider_Result {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return {}}
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	thumb_size, thumb_width := settings.slider_thumb_length, settings.slider_thumb_width
 	track_width := settings.slider_track_width
 	low, high := f64(config.min.? or_else 0), f64(config.max.? or_else 1)
@@ -1033,7 +1023,7 @@ slider_draw :: proc(values: ^[2]f32, is_range: bool, config: Slider_Config, id: 
 		direction_keys = {.Gamepad}}, id, ui, focus_ring = false)
 	defer box_close(ui)
 	if state.layout.layout_failed {return {}}
-	track_id := id_child(root, "track", ui = ui)
+	track_id := child_id(root, "track", ui = ui)
 	key := Element_ID{root.id}
 	reversed := vertical || config.right_to_left
 	thumb_index := 0
@@ -1043,7 +1033,7 @@ slider_draw :: proc(values: ^[2]f32, is_range: bool, config: Slider_Config, id: 
 	}
 	released := false
 	if !config.disabled && state.interaction.results[key].motion.last != nil {
-		geometry, found := bounds_get(track_id, ui)
+		geometry, found := get_bounds(track_id, ui)
 		origin, length := bounds_axis(geometry, vertical)
 		if found && length > 0 {
 			axis := vertical ? 1 : 0
@@ -1091,7 +1081,7 @@ slider_draw :: proc(values: ^[2]f32, is_range: bool, config: Slider_Config, id: 
 			event.consumed, released = true, true
 		}
 	}
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	track := config.color_track != nil ? config.color_track : Color(theme.color_recessed)
 	fill := config.color_fill != nil ? config.color_fill : Color(theme.color_accent_border)
 	thumb := config.color_thumb != nil ? config.color_thumb : Color(theme.color_text_secondary)
@@ -1163,7 +1153,7 @@ scrollbar_draw :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_C
 ) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	min_thumb := config.min_thumb.? or_else settings.scrollbar_min_thumb
 	if offset == nil || !(viewport >= 0 && content >= 0 && min_thumb >= 0 && settings.scrollbar_step >= 0) ||
 	   math.is_inf(viewport) || math.is_inf(content) || math.is_inf(min_thumb) || math.is_inf(settings.scrollbar_step) {
@@ -1183,7 +1173,7 @@ scrollbar_draw :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_C
 	style.padding = 0
 	style.child_gap = 0
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	if style.color == nil {style.color = theme.color_recessed}
 	disabled := config.disabled || limit <= 0 || viewport <= 0
 	root, response := control_box_open(style, {disabled = disabled, pointer_only = config.pointer_only, activate_on = .Press,
@@ -1192,9 +1182,9 @@ scrollbar_draw :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_C
 	defer box_close(ui)
 	if state.layout.layout_failed {return false}
 	if route_input && !disabled {next = scrollbar_offset(state, root, before, viewport, limit, vertical, ui)}
-	bounds, found := bounds_get(root, ui)
+	bounds, found := get_bounds(root, ui)
 	_, previous_length := bounds_axis(bounds, vertical)
-	thumb_id := id_child(root, "thumb", ui = ui)
+	thumb_id := child_id(root, "thumb", ui = ui)
 	// Percentages follow the current track size, so resizing the bar does not
 	// leave the thumb at a pixel offset from the previous layout.
 	length := widget_axis_length(vertical ? style.height : style.width, found ? previous_length : settings.slider_length)
@@ -1267,11 +1257,11 @@ scrollbar_offset :: proc(state: ^State, root: CLAY.ElementId, offset, viewport, 
 ) -> f32 {
 	next := offset
 	settings := &state.widgets
-	bounds, found := bounds_get(root, ui)
+	bounds, found := get_bounds(root, ui)
 	track_origin, previous_length := bounds_axis(bounds, vertical)
-	thumb_id := id_child(root, "thumb", ui = ui)
+	thumb_id := child_id(root, "thumb", ui = ui)
 	if found {
-		thumb_bounds, thumb_found := bounds_get(thumb_id, ui)
+		thumb_bounds, thumb_found := get_bounds(thumb_id, ui)
 		origin, thumb_length := bounds_axis(thumb_bounds, vertical)
 		travel := previous_length - thumb_length
 		key := Element_ID{root.id}
@@ -1299,7 +1289,7 @@ scrollbar_offset :: proc(state: ^State, root: CLAY.ElementId, offset, viewport, 
 	return widget_axis_keys(state, {root.id}, next, settings.scrollbar_step, viewport, 0, limit)
 }
 
-Scrollpane_Config :: struct {
+Scroll_Pane_Config :: struct {
 	using box: Box_Config,
 	horizontal: bool,
 	vertical: Maybe(bool), // Defaults to true.
@@ -1311,15 +1301,15 @@ Scrollpane_Config :: struct {
 
 // Scope-based container: children are clipped and wheel-scrollable.
 // Matching scrollbars and their interaction are owned by the widget.
-@(deferred_in_out = scrollpane_scope_end)
-scrollpane :: proc(config: Scrollpane_Config = {}, id: ID = {}, ui: ^Context = nil) -> ^Context {
+@(deferred_in_out = scroll_pane_scope_end)
+scroll_pane :: proc(config: Scroll_Pane_Config = {}, id: ID = {}, ui: ^Context = nil) -> ^Context {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return nil}
-	return scrollpane_open(state, config, id)
+	return scroll_pane_open(state, config, id)
 }
 
 @(private)
-scrollpane_open :: proc(state: ^State, config: Scrollpane_Config, id: ID, offset_prepared := false) -> ^Context {
+scroll_pane_open :: proc(state: ^State, config: Scroll_Pane_Config, id: ID, offset_prepared := false) -> ^Context {
 	ui := state.owner
 	settings := &state.widgets
 	style := config.box
@@ -1330,8 +1320,8 @@ scrollpane_open :: proc(state: ^State, config: Scrollpane_Config, id: ID, offset
 	box_open(style, id, ui)
 	root := resolve_element_id(state, {})
 	viewport_id := CLAY.ElementId{}
-	if root.id != 0 {viewport_id = id_child(root, "viewport", ui = ui)}
-	if viewport_id.id != 0 && !offset_prepared {scrollpane_input(viewport_id, config, ui)}
+	if root.id != 0 {viewport_id = child_id(root, "viewport", ui = ui)}
+	if viewport_id.id != 0 && !offset_prepared {scroll_pane_input(viewport_id, config, ui)}
 	box_open({width = grow(), height = grow(), child_gap = settings.scrollbar_gap}, ui = ui)
 	box_open({
 		width = grow(), height = grow(), child_gap = config.child_gap, scrollable = true,
@@ -1339,19 +1329,19 @@ scrollpane_open :: proc(state: ^State, config: Scrollpane_Config, id: ID, offset
 		clip = {
 			horizontal = config.horizontal,
 			vertical = config.vertical.? or_else true,
-			childOffset = -scroll_get(viewport_id, ui).offset,
+			childOffset = -get_scroll_info(viewport_id, ui).offset,
 		},
 	}, viewport_id, ui)
 	return state.owner
 }
 
 @(private)
-scrollpane_scope_end :: proc(config: Scrollpane_Config, id: ID, _: ^Context, opened: ^Context) {
-	if opened != nil {scrollpane_end(config, id, opened)}
+scroll_pane_scope_end :: proc(config: Scroll_Pane_Config, id: ID, _: ^Context, opened: ^Context) {
+	if opened != nil {scroll_pane_end(config, id, opened)}
 }
 
 @(private)
-scrollpane_end :: proc(config: Scrollpane_Config, _: ID, ui: ^Context) {
+scroll_pane_end :: proc(config: Scroll_Pane_Config, _: ID, ui: ^Context) {
 	state := state_find(ui)
 	if state == nil || !state.in_frame {return}
 	settings := &state.widgets
@@ -1360,13 +1350,13 @@ scrollpane_end :: proc(config: Scrollpane_Config, _: ID, ui: ^Context) {
 		return
 	}
 	viewport_id := resolve_element_id(state, {})
-	info := scroll_get(viewport_id, ui)
+	info := get_scroll_info(viewport_id, ui)
 	box_close(ui) // viewport
-	available, vertical_bar, horizontal_bar := scrollpane_bars(info, viewport_id, config, ui)
+	available, vertical_bar, horizontal_bar := scroll_pane_bars(info, viewport_id, config, ui)
 	gap := f32(settings.scrollbar_gap)
 	reserve := settings.scrollbar_width + gap
-	vertical_id := id_child(viewport_id, "vertical-bar", ui = ui)
-	horizontal_id := id_child(viewport_id, "horizontal-bar", ui = ui)
+	vertical_id := child_id(viewport_id, "vertical-bar", ui = ui)
+	horizontal_id := child_id(viewport_id, "horizontal-bar", ui = ui)
 	pointer_only := !(config.scrollbar_tab_stop.? or_else true)
 	offset := info.offset
 	if vertical_bar {
@@ -1386,19 +1376,19 @@ scrollpane_end :: proc(config: Scrollpane_Config, _: ID, ui: ^Context) {
 }
 
 @(private)
-scrollpane_bars :: proc(info: Scroll_Info, viewport_id: CLAY.ElementId, config: Scrollpane_Config, ui: ^Context) -> (available: [2]f32, vertical_bar, horizontal_bar: bool) {
-	settings := widgets_get(ui)
+scroll_pane_bars :: proc(info: Scroll_Info, viewport_id: CLAY.ElementId, config: Scroll_Pane_Config, ui: ^Context) -> (available: [2]f32, vertical_bar, horizontal_bar: bool) {
+	settings := get_widget_settings(ui)
 	bars := config.bars.? or_else true
 	allow_vertical := settings.scrollbar_width > 0 && (config.vertical.? or_else true) && (config.vertical_bar.? or_else bars)
 	allow_horizontal := settings.scrollbar_width > 0 && config.horizontal && (config.horizontal_bar.? or_else bars)
-	vertical_id := id_child(viewport_id, "vertical-bar", ui = ui)
-	horizontal_id := id_child(viewport_id, "horizontal-bar", ui = ui)
+	vertical_id := child_id(viewport_id, "vertical-bar", ui = ui)
+	horizontal_id := child_id(viewport_id, "horizontal-bar", ui = ui)
 	// Recover the space reserved by last layout's bars before deciding which
 	// ones are needed. Otherwise two bars can keep each other visible.
 	available = info.viewport
 	gap := f32(settings.scrollbar_gap)
-	if bar, found := bounds_get(vertical_id, ui); found {available.x += bar.width + gap}
-	if bar, found := bounds_get(horizontal_id, ui); found {available.y += bar.height + gap}
+	if bar, found := get_bounds(vertical_id, ui); found {available.x += bar.width + gap}
+	if bar, found := get_bounds(horizontal_id, ui); found {available.y += bar.height + gap}
 	reserve := settings.scrollbar_width + gap
 	vertical_bar = allow_vertical && info.found && info.content.y > available.y
 	horizontal_bar = allow_horizontal && info.found && info.content.x > available.x
@@ -1408,10 +1398,10 @@ scrollpane_bars :: proc(info: Scroll_Info, viewport_id: CLAY.ElementId, config: 
 }
 
 @(private)
-scrollpane_input :: proc(viewport: CLAY.ElementId, config: Scrollpane_Config, ui: ^Context) -> Scroll_Info {
+scroll_pane_input :: proc(viewport: CLAY.ElementId, config: Scroll_Pane_Config, ui: ^Context) -> Scroll_Info {
 	state := frame_submit_state(ui)
 	if state == nil {return {}}
-	info := scroll_get(viewport, ui)
+	info := get_scroll_info(viewport, ui)
 	if !info.found {return info}
 	if state.layout.restore_scroll {return info}
 	bars := config.bars.? or_else true
@@ -1423,10 +1413,10 @@ scrollpane_input :: proc(viewport: CLAY.ElementId, config: Scrollpane_Config, ui
 		} else if !config.horizontal || !(config.horizontal_bar.? or_else bars) {continue}
 		limit := max(info.content[axis] - info.viewport[axis], 0)
 		if limit <= 0 || info.viewport[axis] <= 0 {continue}
-		bar := id_child(viewport, vertical ? "vertical-bar" : "horizontal-bar", ui = ui)
+		bar := child_id(viewport, vertical ? "vertical-bar" : "horizontal-bar", ui = ui)
 		info.offset[axis] = scrollbar_offset(state, bar, info.offset[axis], info.viewport[axis], limit, vertical, ui)
 	}
-	scroll_set(info.offset, viewport, ui)
+	set_scroll_offset(info.offset, viewport, ui)
 	return info
 }
 
@@ -1592,11 +1582,11 @@ row_selection_input :: proc(row: ^int, multi: ^Multi_Selection, order: []int, di
 }
 
 // Shared scroll geometry for list, tree and table submissions. The root box
-// is opened by the caller and closed here with the scrollpane.
+// is opened by the caller and closed here with the scroll_pane.
 @(private)
 Widget_Rows :: struct {
 	ui: ^Context,
-	config: Scrollpane_Config,
+	config: Scroll_Pane_Config,
 	depth: int,
 	first, last, next, count: int,
 	height: f32,
@@ -1655,7 +1645,7 @@ widget_row_select :: proc(selected, position: ^int, multi: ^Multi_Selection, ord
 	if position^ != row {position^ = row}
 	source := selection_source(order, row)
 	if selected^ != source {selected^ = source}
-	focus_set(root, visible = false, ui = state.owner)
+	set_focus(root, visible = false, ui = state.owner)
 	if result.click_count >= 2 {activated_row^ = true}
 }
 
@@ -1664,11 +1654,11 @@ widget_rows_open :: proc(
 	state: ^State, scroll_id: ID, first, last, count: int, height: f32, table_width: Maybe(f32) = nil,
 	offsets: []f32 = nil, horizontal := false,
 ) -> Widget_Rows {
-	config := Scrollpane_Config{
+	config := Scroll_Pane_Config{
 		width = grow(), height = grow(), layout_direction = horizontal ? CLAY.LayoutDirection.LeftToRight : .TopToBottom,
 		child_gap = 0, horizontal = horizontal || table_width != nil, vertical = !horizontal, scrollbar_tab_stop = false,
 	}
-	scrollpane_open(state, config, scroll_id, offset_prepared = true)
+	scroll_pane_open(state, config, scroll_id, offset_prepared = true)
 	depth := layout_box_depth(&state.layout)
 	return {ui = state.owner, config = config, depth = depth, first = first, last = last, count = count, height = height,
 		width = table_width != nil ? Sizing_Axis(table_width.?) : grow(), offsets = offsets, horizontal = horizontal}
@@ -1702,7 +1692,7 @@ widget_rows_close :: proc(rows: ^Widget_Rows) {
 	defer rows^ = {}
 	if widget_scope_at_depth(rows.ui, rows.depth) == nil {return}
 	widget_rows_gap(rows, rows.count)
-	scrollpane_end(rows.config, {}, rows.ui)
+	scroll_pane_end(rows.config, {}, rows.ui)
 	box_close(rows.ui)
 }
 
@@ -1710,7 +1700,7 @@ widget_rows_close :: proc(rows: ^Widget_Rows) {
 widget_selection_row :: proc(state: ^State, root, row: CLAY.ElementId, box: Box_Config,
 	selected, cursor, disabled: bool, color_selected: Color, header_focused := false) -> RGBA {
 	ui := state.owner
-	settings, theme := &state.widgets, theme_get(ui)
+	settings, theme := &state.widgets, get_palette(ui)
 	focused := !disabled && (state.interaction.focus.id.id == root.id || header_focused)
 	response := interact(row, {pointer_only = true, disabled = disabled}, ui)
 	hovered := response.hovered
@@ -1778,9 +1768,9 @@ List_Result :: struct {
 	first, last: int, // Built row range, [first, last).
 }
 
-// Ordinary list builds every row. Prefer vlist for large data sets.
+// Ordinary list builds every row. Prefer virtual_list for large data sets.
 list :: proc{list_strings, list_inline}
-vlist :: proc{vlist_strings, vlist_inline}
+virtual_list :: proc{virtual_list_strings, virtual_list_inline}
 
 List_Scope :: struct {
 	body: Widget_Rows,
@@ -1801,7 +1791,7 @@ list_inline :: proc(scope: ^List_Scope, count: int, selected: ^int, config: List
 
 // Submit list_row scopes for the returned [first, last) range.
 @(private, deferred_in_out = list_inline_end)
-vlist_inline :: proc(scope: ^List_Scope, count: int, selected: ^int, config: List_Config = {},
+virtual_list_inline :: proc(scope: ^List_Scope, count: int, selected: ^int, config: List_Config = {},
 	id: ID = {}, ui: ^Context = nil,
 ) -> List_Result {
 	return list_open(scope, count, selected, config, true, id, ui)
@@ -1825,7 +1815,7 @@ list_row :: proc(scope: ^List_Scope, index: int, foreground: ^RGBA = nil) -> ^Co
 	extent := offsets != nil ? offsets[index + 1] - offsets[index] : scope.body.height
 	shape := Sizing{width = grow(), height = extent}
 	if scope.body.horizontal {shape = {width = extent, height = grow()}}
-	color := widget_selection_row(state, scope.root, id_child(scope.root, "row", u32(index), ui),
+	color := widget_selection_row(state, scope.root, child_id(scope.root, "row", u32(index), ui),
 		{sizing = shape, padding = Padding{left = 9, right = 9}, child_gap = 9},
 		selected, index == scope.selected, scope.disabled || item_disabled(scope.disabled_items, index), scope.color_selected)
 	if foreground != nil {foreground^ = color}
@@ -1840,7 +1830,7 @@ list_strings :: proc(labels: []string, selected: ^int, config: List_Config = {},
 }
 
 @(private)
-vlist_strings :: proc(labels: []string, selected: ^int, config: List_Config = {},
+virtual_list_strings :: proc(labels: []string, selected: ^int, config: List_Config = {},
 	id: ID = {}, ui: ^Context = nil, label_style: Text_Config = {},
 ) -> List_Result {
 	return list_widget(labels, selected, label_style, config, true, id, ui)
@@ -1912,7 +1902,7 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 		log_error("Sati: invalid widget submission", "invalid list scope, count or selection", "widget skipped")
 		return {}
 	}
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	before := item_find(config.disabled_items, selected^, count, 1)
 	row_height := config.row_height == 0 ? settings.row_height : config.row_height
 	if row_height == 0 {return {}}
@@ -1920,7 +1910,7 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 		log_error("Sati: invalid widget submission", "invalid row height or content extent", "widget skipped")
 		return {}
 	}
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_alignment = config.child_alignment}
 	if style.width == nil {style.width = settings.content_width}
@@ -1939,9 +1929,9 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 	if selected^ != before {selected^ = before}
 	disabled := config.disabled || selected^ < 0
 	root_response := interact(root, {disabled = disabled, selection_keys = config.multi != nil, direction_keys = {.Gamepad}}, ui)
-	scroll_id := id_child(root, "scroll", ui = ui)
-	viewport_id := id_child(scroll_id, "viewport", ui = ui)
-	info := scrollpane_input(viewport_id, {horizontal = config.horizontal, vertical = !config.horizontal}, ui)
+	scroll_id := child_id(root, "scroll", ui = ui)
+	viewport_id := child_id(scroll_id, "viewport", ui = ui)
+	info := scroll_pane_input(viewport_id, {horizontal = config.horizontal, vertical = !config.horizontal}, ui)
 	extent := widget_rows_height(info, style, settings.viewport_height)
 	axis := config.horizontal ? 0 : 1
 	if config.horizontal {
@@ -1963,10 +1953,10 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 		&state.layout, offsets = config.item_offsets, horizontal = config.horizontal)
 	load_more := config.load_more_threshold > 0 && count - last < config.load_more_threshold
 	if !virtual {first, last = 0, count}
-	result := List_Result{opened = true, activated = root_response.clicked, load_more = load_more, first = first, last = last}
+	result := List_Result{opened = true, activated = root_response.activated, load_more = load_more, first = first, last = last}
 	if !disabled && len(state.interaction.activations) > 0 {
 		for index in result.first ..< result.last {
-			row_id := id_child(root, "row", u32(index), ui)
+			row_id := child_id(root, "row", u32(index), ui)
 			hit := state.interaction.results[Element_ID{row_id.id}]
 			if item_disabled(config.disabled_items, index) || hit.activation_index == 0 {continue}
 			widget_row_select(selected, selected, config.multi, nil, config.disabled_items, count,
@@ -2029,7 +2019,7 @@ radio_labels :: proc(labels: []string, selected: ^int, config: Radio_Config = {}
 		radio_item(&scope, index)
 		style := label_style
 		if style.color == nil && (scope.disabled || item_disabled(scope.disabled_items, index)) {
-			style.color = theme_get(ui).color_text_disabled
+			style.color = get_palette(ui).color_text_disabled
 		}
 		widget_text(title, style, ui)
 	}
@@ -2047,7 +2037,7 @@ radio_open :: proc(scope: ^Radio_Scope, count: int, selected: ^int,
 		return false, false
 	}
 	before := selected^ == -1 ? -1 : item_find(config.disabled_items, selected^, count, 1)
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	style := config.box
 	if style.layout_direction == nil {style.layout_direction = .TopToBottom}
 	if style.child_gap == nil {style.child_gap = settings.spacing}
@@ -2073,12 +2063,12 @@ radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 		return nil
 	}
 	ui := scope.ui
-	settings, theme := &state.widgets, theme_get(ui)
+	settings, theme := &state.widgets, get_palette(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
 	_, response := control_box_open({
 		width = fit(), height = max(settings.choice_height, settings.radio_size),
 		child_gap = settings.choice_gap, child_alignment = {y = .Center},
-	}, {pointer_only = true, disabled = disabled}, id_child(scope.root, "radio", u32(index), ui), ui, focus_ring = false)
+	}, {pointer_only = true, disabled = disabled}, child_id(scope.root, "radio", u32(index), ui), ui, focus_ring = false)
 	selected := index == scope.selected
 	fill, stroke := theme.color_input, theme.color_border
 	if response.hovered {fill, stroke = theme.color_surface, theme.color_border_hovered}
@@ -2117,7 +2107,7 @@ Progress_Config :: struct {
 progress :: proc(value: f32, config: Progress_Config = {}, id: ID = {}, ui: ^Context = nil) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return}
-	settings, theme := widgets_get(ui), theme_get(ui)
+	settings, theme := get_widget_settings(ui), get_palette(ui)
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_alignment = config.child_alignment}
 	if style.width == nil {style.width = settings.slider_length}
@@ -2161,7 +2151,7 @@ progress_circle :: proc(value: f32, config: Progress_Circle_Config = {}, id: ID 
 	size := config.size == 0 ? state.widgets.icon_size : config.size
 	stroke := config.stroke_width == 0 ? size / 8 : config.stroke_width
 	if !(size > 0 && stroke > 0 && stroke < size) || math.is_inf(size) || math.is_nan(value) {return}
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	fill := config.color_fill != nil ? config.color_fill : Color(theme.color_accent_border)
 	track := config.color_track != nil ? config.color_track : Color(theme.color_recessed)
 	phase, fraction := f32(0), clamp(value, 0, 1)
@@ -2255,7 +2245,7 @@ accordion_single :: proc(scope: ^Accordion_Scope, count: int, selected: ^int,
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_gap = config.child_gap, child_alignment = config.child_alignment}
 	style.layout_direction = .TopToBottom
-	if style.child_gap == nil {style.child_gap = widgets_get(ui).spacing}
+	if style.child_gap == nil {style.child_gap = get_widget_settings(ui).spacing}
 	box_open(style, id, ui)
 	if state.layout.layout_failed {box_close(ui); return false}
 	root := resolve_element_id(state, {})
@@ -2263,7 +2253,7 @@ accordion_single :: proc(scope: ^Accordion_Scope, count: int, selected: ^int,
 		for activation in state.interaction.activations {
 			for index in 0 ..< count {
 				if item_disabled(config.disabled_items, index) {continue}
-				if id_child(root, "section", u32(index), ui).id == activation.target.id {
+				if child_id(root, "section", u32(index), ui).id == activation.target.id {
 					next = next == index ? -1 : index
 					break
 				}
@@ -2292,8 +2282,8 @@ accordion_multiple :: proc(scope: ^Accordion_Scope, expanded: []bool,
 	if !config.disabled && len(state.interaction.activations) > 0 {
 		for &open, index in expanded {
 			if item_disabled(config.disabled_items, index) {continue}
-			child := id_child(root, "section", u32(index), ui)
-			if activated(child, ui) {open = !open}
+			child := child_id(root, "section", u32(index), ui)
+			if get_response(child, ui).activated {open = !open}
 		}
 	}
 	scope^ = {ui = state.owner, root = root, count = len(expanded), expanded = expanded,
@@ -2333,11 +2323,11 @@ accordion_section :: proc(scope: ^Accordion_Scope, index: int, title: string) ->
 	expanded := scope.expanded != nil ? scope.expanded[index] : scope.selected == index
 	disclosure_draw(state, title, expanded, {
 		disabled = scope.disabled || item_disabled(scope.disabled_items, index),
-	}, id_child(scope.root, "section", u32(index), ui), ui)
+	}, child_id(scope.root, "section", u32(index), ui), ui)
 	return !state.layout.layout_failed && expanded
 }
 
-Popup_State :: struct {
+Overlay_State :: struct {
 	open: bool,
 	label_width: f32,
 	label_measurement: struct {
@@ -2371,7 +2361,7 @@ Popup_Config :: struct {
 	alignment: Popup_Alignment,
 }
 
-popup_open :: proc(popup: ^Popup_State, anchor: ID, ui: ^Context = nil) {
+open_popup :: proc(popup: ^Overlay_State, anchor: ID, ui: ^Context = nil) {
 	if popup == nil || popup.open || popup.built {return}
 	state := state_find(ui)
 	if state == nil {
@@ -2383,11 +2373,11 @@ popup_open :: proc(popup: ^Popup_State, anchor: ID, ui: ^Context = nil) {
 	if popup.open || popup.built {return}
 	restore := state.interaction.focus.id
 	if restore.id == 0 {restore = {element.id}}
-	popup^ = {open = true, anchor = element, root = id_child(element, "popup", ui = ui),
+	popup^ = {open = true, anchor = element, root = child_id(element, "popup", ui = ui),
 		restore = restore, reveal_pending = true, highlighted = -1}
 }
 
-popup_close :: proc(popup: ^Popup_State, ui: ^Context = nil) {
+close_overlay :: proc(popup: ^Overlay_State, ui: ^Context = nil) {
 	if popup == nil || !popup.open {return}
 	state := state_find(ui)
 	if state == nil {
@@ -2403,7 +2393,7 @@ popup_close :: proc(popup: ^Popup_State, ui: ^Context = nil) {
 		if state.in_frame && target_index_of(interaction, popup.restore) < 0 {
 			interaction.focus_restore = popup.restore
 		} else {
-			focus_set(CLAY.ElementId{id = popup.restore.id}, ui = ui)
+			set_focus(CLAY.ElementId{id = popup.restore.id}, ui = ui)
 		}
 	}
 }
@@ -2411,12 +2401,12 @@ popup_close :: proc(popup: ^Popup_State, ui: ^Context = nil) {
 // Place, capture, dismiss, and restore focus for a custom popup.
 // Call inside a lexical scope; only draw children when the result is true.
 @(deferred_in_out = popup_end)
-popup :: proc(state: ^Popup_State, config: Popup_Config = {}, ui: ^Context = nil) -> bool {
+popup :: proc(state: ^Overlay_State, config: Popup_Config = {}, ui: ^Context = nil) -> bool {
 	return popup_begin(state, config, ui)
 }
 
 @(private)
-popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, preferred_size: [2]f32 = {},
+popup_begin :: proc(popup: ^Overlay_State, config: Popup_Config, ui: ^Context, preferred_size: [2]f32 = {},
 	centered := false, dismiss_outside := true, dismiss_escape := true) -> bool {
 	if popup == nil || popup.built || !popup.open {return false}
 	state := frame_submit_state(ui)
@@ -2424,29 +2414,29 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, pre
 	anchor: Bounds
 	if !centered {
 		if config.anchor != nil {popup.anchor = resolve_element_id(state, config.anchor)}
-		if popup.anchor.id == 0 {popup_close(popup, ui); return false}
-		if popup.root.id == 0 {popup.root = id_child(popup.anchor, "popup", ui = ui)}
+		if popup.anchor.id == 0 {close_overlay(popup, ui); return false}
+		if popup.root.id == 0 {popup.root = child_id(popup.anchor, "popup", ui = ui)}
 		if position, at_pointer := popup.position.?; at_pointer {
 			anchor = {x = position.x, y = position.y}
 		} else {
 			found: bool
-			anchor, found = bounds_get(popup.anchor, ui)
-			if !found {popup_close(popup, ui); return false}
+			anchor, found = get_bounds(popup.anchor, ui)
+			if !found {close_overlay(popup, ui); return false}
 		}
 	}
-	backdrop := id_child(popup.root, "backdrop", ui = ui)
+	backdrop := child_id(popup.root, "backdrop", ui = ui)
 	focused := state.interaction.focus.id
-	escape := key_pressed(.Escape, popup.root, ui) ||
-		(focused.id != 0 && key_pressed(.Escape, CLAY.ElementId{id = focused.id}, ui))
+	escape := consume_key_press(.Escape, popup.root, ui) ||
+		(focused.id != 0 && consume_key_press(.Escape, CLAY.ElementId{id = focused.id}, ui))
 	outside := state.interaction.results[Element_ID{backdrop.id}].press_count != 0
 	if dismiss_escape && escape || dismiss_outside && outside {
 		popup.dismissed = true
-		popup_close(popup, ui)
+		close_overlay(popup, ui)
 		return false
 	}
-	settings, theme := widgets_get(ui), theme_get(ui)
-	screen := viewport_get(ui)
-	old, old_found := bounds_get(popup.root, ui)
+	settings, theme := get_widget_settings(ui), get_palette(ui)
+	screen := get_viewport_size(ui)
+	old, old_found := get_bounds(popup.root, ui)
 	width := max(anchor.width, settings.popup_min_width, preferred_size.x)
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_gap = config.child_gap, child_alignment = config.child_alignment}
@@ -2463,7 +2453,7 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, pre
 		offset = {max(screen.x - size.x, 0) * 0.5, max(screen.y - size.y, 0) * 0.5}
 		backdrop_color = RGBA{0, 0, 0, 105}
 	}
-	popup.scope = focus_scope_begin(popup.root, ui)
+	popup.scope = begin_focus_scope(popup.root, ui)
 	{
 		box({
 			width = screen.x, height = screen.y, color = backdrop_color,
@@ -2483,8 +2473,8 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, pre
 	box_open(style, popup.root, ui)
 	if state.layout.layout_failed {
 		box_close(ui)
-		popup_close(popup, ui)
-		focus_scope_end(popup.scope, ui)
+		close_overlay(popup, ui)
+		end_focus_scope(popup.scope, ui)
 		return false
 	}
 	interact(popup.root, {pointer_only = true}, ui)
@@ -2493,13 +2483,13 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, pre
 }
 
 @(private)
-popup_end :: proc(popup: ^Popup_State, _: Popup_Config, ui: ^Context, built: bool) {
+popup_end :: proc(popup: ^Overlay_State, _: Popup_Config, ui: ^Context, built: bool) {
 	if !built || popup == nil {return}
 	popup.built = false
 	state := state_find(ui)
 	if state == nil || !state.in_frame {return}
 	box_close(ui)
-	focus_scope_end(popup.scope, ui)
+	end_focus_scope(popup.scope, ui)
 }
 
 Dialog_Config :: struct {
@@ -2512,7 +2502,7 @@ Dialog_Config :: struct {
 	lock_escape: bool,
 }
 
-dialog_open :: proc(popup: ^Popup_State, id: ID, ui: ^Context = nil) {
+open_dialog :: proc(popup: ^Overlay_State, id: ID, ui: ^Context = nil) {
 	state := state_find(ui)
 	if state == nil || popup == nil || popup.open || popup.built {return}
 	element := resolve_element_id(state, id)
@@ -2521,7 +2511,7 @@ dialog_open :: proc(popup: ^Popup_State, id: ID, ui: ^Context = nil) {
 }
 
 @(deferred_in_out = dialog_end)
-dialog :: proc(popup: ^Popup_State, config: Dialog_Config = {}, ui: ^Context = nil) -> bool {
+dialog :: proc(popup: ^Overlay_State, config: Dialog_Config = {}, ui: ^Context = nil) -> bool {
 	style := Popup_Config{sizing = config.sizing, paint = config.paint, padding = config.padding,
 		child_gap = config.child_gap, child_alignment = config.child_alignment}
 	if style.width == nil {style.width = f32(360)}
@@ -2532,7 +2522,7 @@ dialog :: proc(popup: ^Popup_State, config: Dialog_Config = {}, ui: ^Context = n
 }
 
 @(private)
-dialog_end :: proc(popup: ^Popup_State, _: Dialog_Config, ui: ^Context, opened: bool) {
+dialog_end :: proc(popup: ^Overlay_State, _: Dialog_Config, ui: ^Context, opened: bool) {
 	popup_end(popup, {}, ui, opened)
 }
 
@@ -2613,10 +2603,10 @@ Tooltip_Config :: struct {
 @(private)
 TOOLTIP_GRACE_NS :: 300_000_000
 
-tooltip :: proc(message: string, anchor: ID, config: Tooltip_Config = {}, ui: ^Context = nil) {
+tooltip :: proc(anchor: ID, message: string, config: Tooltip_Config = {}, ui: ^Context = nil) {
 	if !tooltip_begin(anchor, config, ui, message) {return}
 	defer box_close(ui)
-	text(message, {font_size = 11, color = theme_get(ui).color_text_secondary, wrap_mode = .Words}, ui)
+	text(message, {font_size = 11, color = get_palette(ui).color_text_secondary, wrap_mode = .Words}, ui)
 }
 
 @(deferred_in_out = tooltip_content_end)
@@ -2660,12 +2650,12 @@ tooltip_begin :: proc(anchor: ID, config: Tooltip_Config, ui: ^Context, message 
 			frame_timer_set(state, state.tooltip_grace_until_ns)
 		} else {return false}
 	}
-	bounds, found := bounds_get(target, ui)
+	bounds, found := get_bounds(target, ui)
 	if !found {return false}
-	settings, theme := widgets_get(ui), theme_get(ui)
-	screen := viewport_get(ui)
-	root := id_child(target, "tooltip", ui = ui)
-	old, old_found := bounds_get(root, ui)
+	settings, theme := get_widget_settings(ui), get_palette(ui)
+	screen := get_viewport_size(ui)
+	root := child_id(target, "tooltip", ui = ui)
+	old, old_found := get_bounds(root, ui)
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_alignment = config.child_alignment}
 	if style.width == nil {style.width = fit(max = screen.x)}
@@ -2703,20 +2693,20 @@ Dropdown_Config :: struct {
 	placeholder: string,
 }
 
-dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
+dropdown :: proc(labels: []string, selected: ^int, popup: ^Overlay_State,
 	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil,
 ) -> bool {
 	return dropdown_draw(labels, selected, popup, config, id, ui)
 }
 
-combobox :: proc(labels: []string, selected: ^int, query: ^[dynamic]u8, popup: ^Popup_State,
+combobox :: proc(labels: []string, selected: ^int, query: ^[dynamic]u8, popup: ^Overlay_State,
 	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
 	if query == nil {return false}
 	return dropdown_draw(labels, selected, popup, config, id, ui, query)
 }
 
 @(private)
-dropdown_draw :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
+dropdown_draw :: proc(labels: []string, selected: ^int, popup: ^Overlay_State,
 	config: Dropdown_Config, id: ID, ui: ^Context, query: ^[dynamic]u8 = nil,
 ) -> bool {
 	state := frame_submit_state(ui)
@@ -2730,18 +2720,18 @@ dropdown_draw :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 	if style.padding == nil {style.padding = Padding{left = 10, right = 10, top = 1, bottom = 1}}
 	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
 	if popup.open && !style.disabled && style.border == nil {
-		style.border = Border{width = state.widgets.border_width, color = theme_get(ui).color_menu_border}
+		style.border = Border{width = state.widgets.border_width, color = get_palette(ui).color_menu_border}
 	}
 	if style.selected == nil {style.selected = false}
 	trigger, color, response := open_button(state, style, id, ui)
 	defer box_close(ui)
-	clicked := response.clicked
+	activated := response.activated
 	if state.layout.layout_failed {return false}
 	if style.disabled {
-		if popup.open {popup_close(popup, ui)}
-	} else if clicked {
-		if popup.open {popup_close(popup, ui)} else {
-			popup_open(popup, trigger, ui)
+		if popup.open {close_overlay(popup, ui)}
+	} else if activated {
+		if popup.open {close_overlay(popup, ui)} else {
+			open_popup(popup, trigger, ui)
 			popup.highlighted = before
 			popup.search_focus = query != nil
 		}
@@ -2756,11 +2746,11 @@ dropdown_draw :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 		button_text(next >= 0 ? labels[next] : placeholder, color, {}, ui)
 	}
 	if config.clearable && next >= 0 {
-		clear_id := id_child(trigger, "clear-selection", ui = ui)
+		clear_id := child_id(trigger, "clear-selection", ui = ui)
 		if button("×", {width = 18, height = 18, padding = 0, variant = .Ghost,
 			disabled = style.disabled, keep_focus = true}, clear_id, ui) {
 			next = -1
-			popup_close(popup, ui)
+			close_overlay(popup, ui)
 		}
 	}
 	widget_chevron(popup.open ? .Up : .Down, state.widgets.icon_size, color, ui)
@@ -2778,19 +2768,19 @@ Menu_Item :: struct {
 menu :: proc{menu_labels, menu_items}
 
 @(private)
-menu_labels :: proc(title: string, labels: []string, popup: ^Popup_State,
+menu_labels :: proc(title: string, labels: []string, popup: ^Overlay_State,
 	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil) -> int {
 	return menu_draw(title, labels, nil, popup, config, id, ui)
 }
 
 @(private)
-menu_items :: proc(title: string, entries: []Menu_Item, popup: ^Popup_State,
+menu_items :: proc(title: string, entries: []Menu_Item, popup: ^Overlay_State,
 	config: Dropdown_Config = {}, id: ID = {}, ui: ^Context = nil) -> int {
 	return menu_draw(title, nil, entries, popup, config, id, ui)
 }
 
 @(private)
-menu_draw :: proc(title: string, labels: []string, entries: []Menu_Item, popup: ^Popup_State,
+menu_draw :: proc(title: string, labels: []string, entries: []Menu_Item, popup: ^Overlay_State,
 	config: Dropdown_Config, id: ID, ui: ^Context) -> int {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed || popup == nil {return -1}
@@ -2799,14 +2789,14 @@ menu_draw :: proc(title: string, labels: []string, entries: []Menu_Item, popup: 
 	button_text(title, color, {}, ui)
 	box_close(ui)
 	if state.layout.layout_failed {return -1}
-	if config.disabled {popup_close(popup, ui); return -1}
-	if response.clicked {
-		if popup.open {popup_close(popup, ui)} else {popup_open(popup, trigger, ui)}
+	if config.disabled {close_overlay(popup, ui); return -1}
+	if response.activated {
+		if popup.open {close_overlay(popup, ui)} else {open_popup(popup, trigger, ui)}
 	}
 	return popup_menu_items(state, popup, labels, config, entries = entries)
 }
 
-context_menu :: proc(anchor: ID, entries: []Menu_Item, popup: ^Popup_State,
+context_menu :: proc(anchor: ID, entries: []Menu_Item, popup: ^Overlay_State,
 	config: Popup_Config = {}, ui: ^Context = nil) -> int {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed || popup == nil {return -1}
@@ -2821,8 +2811,8 @@ context_menu :: proc(anchor: ID, entries: []Menu_Item, popup: ^Popup_State,
 	for &event in state.interaction.input.events {
 		if event.kind != .Context_Menu || event.target != key || event.consumed {continue}
 		event.consumed = true
-		if popup.open {popup_close(popup, ui)}
-		popup_open(popup, element, ui)
+		if popup.open {close_overlay(popup, ui)}
+		open_popup(popup, element, ui)
 		if event.scancode != .F10 {popup.position = event.position}
 	}
 	style := config
@@ -2855,12 +2845,12 @@ popup_label_hash :: proc(value: string, seed: u64) -> u64 {
 }
 
 @(private)
-popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, config: Dropdown_Config,
+popup_menu_items :: proc(state: ^State, popup: ^Overlay_State, labels: []string, config: Dropdown_Config,
 	selected := -1, query: ^[dynamic]u8 = nil, entries: []Menu_Item = nil,
 ) -> int {
 	if popup == nil || !popup.open {return -1}
 	ui := state.owner
-	settings, theme := &state.widgets, theme_get(ui)
+	settings, theme := &state.widgets, get_palette(ui)
 	panel := config.popup
 	padding := resolve_edges(panel.padding)
 	if panel.padding == nil {padding = {4, 4, 4, 4}}
@@ -2899,7 +2889,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	if height - search_height < f32(count) * settings.row_height {width += settings.scrollbar_width + f32(settings.scrollbar_gap)}
 	if !popup_begin(popup, panel, ui, {width, height}) {return -1}
 	defer popup_end(popup, panel, ui, true)
-	root := id_child(popup.root, "items", ui = ui)
+	root := child_id(popup.root, "items", ui = ui)
 	box_open({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0}, root, ui)
 	root_response := interact(root, {direction_keys = {.Gamepad}}, ui)
 	key_target := root
@@ -2916,11 +2906,11 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 			return -1
 		}
 		if query != nil {
-			key_target = id_child(root, "search", ui = ui)
+			key_target = child_id(root, "search", ui = ui)
 			result := search_input(query, {placeholder = "Search…", width = grow(), height = search_height}, key_target, ui)
 			search_submitted = result.submitted
 			if popup.search_focus {
-				focus_set(key_target, ui = ui)
+				set_focus(key_target, ui = ui)
 				popup.search_focus = false
 			}
 			if result.changed {popup.highlighted, popup.reveal_pending = -1, true}
@@ -2961,21 +2951,21 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	}
 	popup.reveal_pending = popup.reveal_pending || highlighted != popup.highlighted
 	popup.highlighted = highlighted
-	scroll_id := id_child(root, "scroll", ui = ui)
-	viewport := id_child(scroll_id, "viewport", ui = ui)
-	info := scrollpane_input(viewport, {}, ui)
+	scroll_id := child_id(root, "scroll", ui = ui)
+	viewport := child_id(scroll_id, "viewport", ui = ui)
+	info := scroll_pane_input(viewport, {}, ui)
 	view_height := widget_rows_height(info, {height = panel.height, padding = padding}, height, search_height)
 	first, last := widget_rows_range(info, viewport, view_height, row_height, count, popup.reveal_pending ? highlighted : -1, &state.layout)
 	if info.found {popup.reveal_pending = false}
 	rows := widget_rows_open(state, scroll_id, first, last, count, row_height)
 	defer widget_rows_close(&rows)
 	result := -1
-	if highlighted >= 0 && (root_response.clicked || search_submitted) {result = selection_source(matches, highlighted)}
+	if highlighted >= 0 && (root_response.activated || search_submitted) {result = selection_source(matches, highlighted)}
 	if len(state.interaction.activations) > 0 {
 		for position in min(popup.item_first, count) ..< min(popup.item_last, count) {
 			if item_disabled(disabled_items, position) {continue}
 			index := selection_source(matches, position)
-			row_id := id_child(root, "item", u32(index), ui)
+			row_id := child_id(root, "item", u32(index), ui)
 			if state.interaction.results[Element_ID{row_id.id}].activation_index != 0 {result = index}
 		}
 	}
@@ -2986,7 +2976,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 		if widget_rows_advance(&rows, position) == nil {return -1}
 		index := selection_source(matches, position)
 		disabled := item_disabled(disabled_items, position)
-		row_id := id_child(root, "item", u32(index), ui)
+		row_id := child_id(root, "item", u32(index), ui)
 		item: Menu_Item
 		if entries != nil {item = entries[index]} else {item.label = labels[index]}
 		if item.separator {
@@ -3033,7 +3023,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 		}
 	}
 	if state.layout.layout_failed {return -1}
-	if result >= 0 {popup_close(popup, ui)}
+	if result >= 0 {close_overlay(popup, ui)}
 	return result
 }
 
@@ -3041,7 +3031,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 spacer :: proc(width: Sizing_Axis = nil, height: Sizing_Axis = nil, ui: ^Context = nil) {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return}
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	{box({
 		width = width != nil ? width : Sizing_Axis(int(settings.spacing)),
 		height = height != nil ? height : Sizing_Axis(int(settings.spacing)),
@@ -3058,10 +3048,10 @@ separator :: proc(config: Separator_Config = {}, id: ID = {}, ui: ^Context = nil
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return}
 	style := Box_Config{sizing = config.sizing, paint = config.paint}
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	if style.width == nil {style.width = config.axis == .Horizontal ? Sizing_Axis(grow()) : Sizing_Axis(settings.border_width)}
 	if style.height == nil {style.height = config.axis == .Vertical ? Sizing_Axis(grow()) : Sizing_Axis(settings.border_width)}
-	if style.color == nil {style.color = theme_get(ui).color_border}
+	if style.color == nil {style.color = get_palette(ui).color_border}
 	{box(style, id, ui)}
 }
 
@@ -3097,7 +3087,7 @@ widget_axis_length :: proc(axis: Sizing_Axis, fallback: f32) -> f32 {
 image :: proc(handle: Image_Handle, config: Image_Config = {}, id: ID = {}, ui: ^Context = nil) -> Image_Status {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return .Failed}
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	entry := image_entry(&state.images, handle)
 	iw, ih := image_dimensions(entry)
 	style := Box_Config{
@@ -3105,7 +3095,7 @@ image :: proc(handle: Image_Handle, config: Image_Config = {}, id: ID = {}, ui: 
 		shadow = config.shadow, corner_radius = config.corner_radius, padding = config.padding,
 		child_alignment = config.child_alignment,
 	}
-	status := image_status(handle, ui)
+	status := get_image_status(handle, ui)
 	if style.width == nil && style.height == nil {
 		width := settings.content_width
 		height := iw > 0 && ih > 0 ? width * ih / iw : settings.viewport_height
@@ -3123,12 +3113,12 @@ image :: proc(handle: Image_Handle, config: Image_Config = {}, id: ID = {}, ui: 
 	if style.child_alignment.y == nil {style.child_alignment.y = .Center}
 	if style.corner_radius == nil {style.corner_radius = settings.corner_radius}
 	style.clip = {horizontal = true, vertical = true}
-	if status != .Failed && style.color == nil {style.color = theme_get(ui).color_surface}
+	if status != .Failed && style.color == nil {style.color = get_palette(ui).color_surface}
 	box(style, id, ui)
 	if state.layout.layout_failed {return .Failed}
 	root := resolve_element_id(state, {})
 	if handle != INVALID_IMAGE_HANDLE && entry != nil {
-		bounds, found := bounds_get(root, ui)
+		bounds, found := get_bounds(root, ui)
 		edges := resolve_edges(style.padding)
 		width := max((found ? bounds.width : widget_axis_length(style.width, settings.content_width)) - f32(edges.left) - f32(edges.right), 0)
 		height := max((found ? bounds.height : widget_axis_length(style.height, settings.viewport_height)) - f32(edges.top) - f32(edges.bottom), 0)
@@ -3140,7 +3130,7 @@ image :: proc(handle: Image_Handle, config: Image_Config = {}, id: ID = {}, ui: 
 			width = width, height = height, image = handle, corner_radius = style.corner_radius,
 			image_fit = config.fit == .Cover ? Image_Fit.Cover : Image_Fit.Stretch,
 			image_focus = config.focus.? or_else [2]f32{0.5, 0.5}, image_zoom = config.image_zoom,
-		}, id_child(root, "pixels", ui = ui), ui)}
+		}, child_id(root, "pixels", ui = ui), ui)}
 	}
 	return status
 }
@@ -3193,7 +3183,7 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 		log_error("Sati: invalid widget submission", "invalid split scope or value", "widget skipped")
 		return false, false
 	}
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	divider := config.divider_width.? or_else settings.splitter_width
 	first_min, second_min := config.min_first.? or_else settings.row_height, config.min_second.? or_else settings.row_height
 	if !(divider > 0 && first_min >= 0 && second_min >= 0 && settings.splitter_step >= 0 && settings.splitter_page_step >= 0) ||
@@ -3213,7 +3203,7 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 	box_open(style, id, ui)
 	if state.layout.layout_failed {box_close(ui); return false, false}
 	root := resolve_element_id(state, {})
-	bounds, found := bounds_get(root, ui)
+	bounds, found := get_bounds(root, ui)
 	padding := resolve_edges(style.padding)
 	_, previous_length := bounds_axis(bounds, vertical)
 	fallback_length := vertical ? settings.viewport_height : settings.content_width
@@ -3235,7 +3225,7 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 	}
 	before := clamp(math.is_nan(ratio^) ? 0.5 : ratio^, low, high)
 	next := before
-	handle := id_child(root, "divider", ui = ui)
+	handle := child_id(root, "divider", ui = ui)
 	if !config.disabled && available > 0 {
 		key := Element_ID{handle.id}
 		if found && state.interaction.results[key].motion.last != nil {
@@ -3283,7 +3273,7 @@ split_close :: proc(scope: ^Split_Scope) {
 
 // Submit two scopes in order. The divider is inserted before the second.
 @(deferred_out = widget_box_close)
-split_section :: proc(scope: ^Split_Scope) -> ^Context {
+split_pane_section :: proc(scope: ^Split_Scope) -> ^Context {
 	if scope == nil || scope.ui == nil {return nil}
 	state := frame_submit_state(scope.ui)
 	if state == nil || state.layout.layout_failed {return nil}
@@ -3293,7 +3283,7 @@ split_section :: proc(scope: ^Split_Scope) -> ^Context {
 	}
 	ui, vertical, pane := scope.ui, scope.vertical, scope.next
 	if pane == 1 {
-		theme := theme_get(ui)
+		theme := get_palette(ui)
 		_, response := control_box_open({
 			width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(scope.divider),
 			height = vertical ? Sizing_Axis(scope.divider) : Sizing_Axis(grow()),
@@ -3314,7 +3304,7 @@ split_section :: proc(scope: ^Split_Scope) -> ^Context {
 		width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(pane_size),
 		height = vertical ? Sizing_Axis(pane_size) : Sizing_Axis(grow()),
 		clip = {horizontal = true, vertical = true}, layout_direction = .TopToBottom,
-	}, id_child(scope.root, "pane", u32(pane), ui), ui)
+	}, child_id(scope.root, "pane", u32(pane), ui), ui)
 }
 
 // Flat tree node: parent = -1 is a root. Children may appear anywhere after
@@ -3475,7 +3465,7 @@ tree_inline_end :: proc(scope: ^Tree_Scope, _: []Tree_Node, _: ^int, _: []bool, 
 }
 
 // Convert a row from the returned visible range to its index in nodes.
-tree_node_index :: proc(scope: ^Tree_Scope, row: int) -> int {
+get_tree_source_node :: proc(scope: ^Tree_Scope, row: int) -> int {
 	if scope == nil || scope.body.ui == nil || row < scope.body.first || row >= scope.body.last {return -1}
 	state := state_find(scope.body.ui)
 	if state == nil || !state.in_frame {return -1}
@@ -3489,10 +3479,10 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true, foreground: 
 	if state == nil {return nil}
 	ui := scope.body.ui
 	node := scope.rows[row]
-	settings, theme := &state.widgets, theme_get(ui)
+	settings, theme := &state.widgets, get_palette(ui)
 	disabled := scope.disabled || scope.disabled_nodes[node]
 	selected := scope.multi != nil ? scope.multi.items[node] : node == scope.selected
-	row_id := id_child(scope.root, "node", u32(node), ui)
+	row_id := child_id(scope.root, "node", u32(node), ui)
 	color := widget_selection_row(state, scope.root, row_id,
 		{width = grow(), height = scope.body.height, padding = Padding{left = 3, right = 4}},
 		selected, node == scope.selected, disabled, scope.color_selected)
@@ -3504,7 +3494,7 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true, foreground: 
 		{box({width = scope.indent / 2, height = 1}, ui = ui)}
 	}
 	if show_marker && settings.tree_disclosure_width > 0 {
-		disclosure := id_child(row_id, "disclosure", ui = ui)
+		disclosure := child_id(row_id, "disclosure", ui = ui)
 		box({width = settings.tree_disclosure_width, height = grow(), child_alignment = {x = .Center, y = .Center}},
 			disclosure, ui)
 		if entry.has_children {
@@ -3527,7 +3517,7 @@ tree_labels :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 	for row in result.first ..< result.last {
 		foreground: RGBA
 		if tree_row(&scope, row, foreground = &foreground) != nil {
-			node := tree_node_index(&scope, row)
+			node := get_tree_source_node(&scope, row)
 			style := label_style
 			if style.color == nil {style.color = foreground}
 			if style.font_size == 0 {style.font_size = 12}
@@ -3553,7 +3543,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		log_error("Tree: invalid pending child flags", "provide one flag per source node", "")
 		return {}
 	}
-	settings := widgets_get(ui)
+	settings := get_widget_settings(ui)
 	repaired := len(nodes) == 0 ? -1 : clamp(selected^, 0, len(nodes) - 1)
 	row_height := config.row_height.? or_else settings.tree_row_height
 	indent := config.indent.? or_else settings.tree_indent
@@ -3567,7 +3557,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		log_error("Sati: invalid widget submission", "invalid tree indentation or disclosure width", "widget skipped")
 		return {}
 	}
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	style := Box_Config{sizing = config.sizing, paint = config.paint,
 		padding = config.padding, child_alignment = config.child_alignment}
 	if style.width == nil {style.width = settings.content_width}
@@ -3587,9 +3577,9 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	visible, source_disabled := model.rows[:], model.disabled[:]
 	disabled := config.disabled || !model.has_enabled
 	root_response := interact(root, {disabled = disabled, selection_keys = config.multi != nil, direction_keys = {.Gamepad}}, ui)
-	scroll_id := id_child(root, "scroll", ui = ui)
-	viewport_id := id_child(scroll_id, "viewport", ui = ui)
-	info := scrollpane_input(viewport_id, {}, ui)
+	scroll_id := child_id(root, "scroll", ui = ui)
+	viewport_id := child_id(scroll_id, "viewport", ui = ui)
+	info := scroll_pane_input(viewport_id, {}, ui)
 	view_height := widget_rows_height(info, style, settings.viewport_height)
 	position := tree_model_position(model, repaired)
 	if position >= 0 && source_disabled[visible[position]] {
@@ -3604,7 +3594,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		_, multi_changed = row_selection_input(&position, config.multi, visible, source_disabled, len(visible),
 			widget_rows_page(view_height, row_height, len(visible)), root, state)
 		previous := position
-		if key_pressed(.Right, root, ui) && position >= 0 && position < len(visible) && !source_disabled[visible[position]] {
+		if consume_key_press(.Right, root, ui) && position >= 0 && position < len(visible) && !source_disabled[visible[position]] {
 			index := visible[position]
 			entry := model.entries[index]
 			if !expanded[index] {
@@ -3613,7 +3603,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 				position = entry.first_child
 			}
 		}
-		if key_pressed(.Left, root, ui) && position >= 0 && position < len(visible) && !source_disabled[visible[position]] {
+		if consume_key_press(.Left, root, ui) && position >= 0 && position < len(visible) && !source_disabled[visible[position]] {
 			index := visible[position]
 			if model.entries[index].has_children && expanded[index] {
 				expanded[index] = false
@@ -3634,7 +3624,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		if position != previous &&
 			selection_apply(config.multi, visible, source_disabled, len(visible), previous, position, {}) {multi_changed = true}
 	}
-	activation := root_response.clicked
+	activation := root_response.activated
 	if activation && position >= 0 && position < len(visible) {
 		index := visible[position]
 		if model.entries[index].has_children {
@@ -3659,10 +3649,10 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	if !disabled && len(state.interaction.activations) > 0 {
 		for row in first ..< last {
 			node := visible[row]
-			row_id := id_child(root, "node", u32(node), ui)
+			row_id := child_id(root, "node", u32(node), ui)
 			if source_disabled[node] {continue}
-			if model.entries[node].has_children && activated(id_child(row_id, "disclosure", ui = ui), ui) {
-				focus_set(root, visible = false, ui = ui)
+			if model.entries[node].has_children && get_response(child_id(row_id, "disclosure", ui = ui), ui).activated {
+				set_focus(root, visible = false, ui = ui)
 				expanded[node] = !expanded[node]
 				expansion_changed = true
 				break
@@ -3841,7 +3831,7 @@ table_model_get :: proc(state: ^State, id: u32, key: Table_Model_Key, config: Ta
 
 // Application owns selection and sort state; the widget owns hit/scroll behavior.
 // Clicking a sortable header toggles direction. Rows are virtualized.
-// If sort workspace runs out, selection and sort state are preserved and frame_end returns false.
+// If sort workspace runs out, selection and sort state are preserved and end_frame returns false.
 
 Table_Scope :: struct {
 	body: Widget_Rows,
@@ -3893,7 +3883,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	supplied := filtered || config.order != nil
 	source_order := filtered ? visible_rows : config.order
 	visible := filtered ? len(visible_rows) : row_count
-	settings, theme := widgets_get(ui), theme_get(ui)
+	settings, theme := get_widget_settings(ui), get_palette(ui)
 	repaired := row_count == 0 ? -1 : clamp(selected^, 0, row_count - 1)
 	sort_before, descending_before := sort_column^, sort_descending^
 	sort_baseline := clamp(sort_before, -1, len(config.columns) - 1)
@@ -3935,10 +3925,10 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	box_open(style, id, ui)
 	if state.layout.layout_failed {box_close(ui); return {}}
 	root := resolve_element_id(state, {})
-	scroll_id := id_child(root, "scroll", ui = ui)
-	viewport_id := id_child(scroll_id, "viewport", ui = ui)
-	info := scrollpane_input(viewport_id, {horizontal = true}, ui)
-	bounds, _ := bounds_get(root, ui)
+	scroll_id := child_id(root, "scroll", ui = ui)
+	viewport_id := child_id(scroll_id, "viewport", ui = ui)
+	info := scroll_pane_input(viewport_id, {horizontal = true}, ui)
+	bounds, _ := get_bounds(root, ui)
 	view_height := widget_rows_height(info, style, settings.viewport_height, header_height + f32(style.child_gap.? or_else 0))
 	auto_width := widget_axis_length(style.width, bounds.width > 0 ? bounds.width : settings.content_width)
 	padding := resolve_edges(style.padding)
@@ -3958,7 +3948,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		for &column, index in config.columns {
 			limits, resizable := column.resize.?
 			if !resizable {continue}
-			handle := id_child(root, "column-resize", u32(index), ui)
+			handle := child_id(root, "column-resize", u32(index), ui)
 			key := Element_ID{handle.id}
 			if &state.interaction.results[key] == nil && state.interaction.focus.id != key {continue}
 			low := limits.minimum.? or_else 24
@@ -3999,7 +3989,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	}
 	reordered := false
 	if !config.disabled && config.column_order != nil && header_height > 0 {
-		header_bounds, found := bounds_get(id_child(root, "header", ui = ui), ui)
+		header_bounds, found := get_bounds(child_id(root, "header", ui = ui), ui)
 		for event in state.interaction.input.events {
 			if event.kind != .Pointer_Up || !event.dragged || !found ||
 			   event.position.x < header_bounds.x || event.position.x >= header_bounds.x + header_bounds.width ||
@@ -4009,9 +3999,9 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			for index, display in config.column_order {
 				column := config.columns[index]
 				if (column.width.? or_else auto_width) <= 0 {continue}
-				header := id_child(root, "column", u32(index), ui)
+				header := child_id(root, "column", u32(index), ui)
 				if column.movable && header.id == event.drag_owner.id {from = display}
-				if geometry, valid := bounds_get(header, ui); valid && event.position.x >= geometry.x && event.position.x < geometry.x + geometry.width {
+				if geometry, valid := get_bounds(header, ui); valid && event.position.x >= geometry.x && event.position.x < geometry.x + geometry.width {
 					to = display
 				}
 			}
@@ -4039,7 +4029,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		column := config.columns[index]
 		width := column.width.? or_else auto_width
 		if focus_reveal && column.sortable && width > 0 && info.viewport.x > 0 &&
-		   state.interaction.focus.id.id == id_child(root, "column", u32(index), ui).id {
+		   state.interaction.focus.id.id == child_id(root, "column", u32(index), ui).id {
 			info.offset.x = clamp(info.offset.x, content_width + min(width, info.viewport.x) - info.viewport.x, content_width)
 		}
 		content_width += width
@@ -4056,7 +4046,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 		for activation in state.interaction.activations {
 			for column, index in config.columns {
 				if !column.sortable || (column.width.? or_else auto_width) <= 0 {continue}
-				if id_child(root, "column", u32(index), ui).id == activation.target.id {
+				if child_id(root, "column", u32(index), ui).id == activation.target.id {
 					next_descending = next_column == index && !next_descending
 					next_column = index
 					break
@@ -4099,18 +4089,18 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	first, last := widget_rows_range(info, viewport_id, view_height, row_height, visible,
 		selected^ != before ? position : -1, &state.layout)
 	header_focused := false
-	_, vertical_bar, _ := scrollpane_bars(info, viewport_id, {horizontal = true}, ui)
+	_, vertical_bar, _ := scroll_pane_bars(info, viewport_id, {horizontal = true}, ui)
 	{
 		box({width = grow(), height = header_height, layout_direction = .LeftToRight,
 			child_gap = settings.scrollbar_gap, color = theme.color_header}, ui = ui)
 		{
 			box({width = grow(), height = header_height, layout_direction = .LeftToRight,
 				clip = {horizontal = true, childOffset = {-info.offset.x, 0}}},
-				id_child(root, "header", ui = ui), ui)
+				child_id(root, "header", ui = ui), ui)
 			for display in 0 ..< len(config.columns) {
 				index := selection_source(config.column_order, display)
 				column := config.columns[index]
-				column_id := id_child(root, "column", u32(index), ui)
+				column_id := child_id(root, "column", u32(index), ui)
 				width := column.width.? or_else auto_width
 				if width <= 0 {continue}
 				enabled := column.sortable && !headers_disabled
@@ -4150,7 +4140,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 				}
 				if column.numeric {text(column.title, label, ui)}
 				if column.resize != nil {
-					handle := id_child(root, "column-resize", u32(index), ui)
+					handle := child_id(root, "column-resize", u32(index), ui)
 					{
 						box({width = min(8, width), height = header_height, child_alignment = {x = .Right, y = .Center},
 							floating = {attachTo = .Parent, clipTo = .AttachedParent,
@@ -4168,12 +4158,12 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			box({width = settings.scrollbar_width, height = header_height}, ui = ui)
 		}
 	}
-	result := Table_Result{opened = true, activated = root_response.clicked, sorted = sorted, resized = resized, reordered = reordered, first = first, last = last,
+	result := Table_Result{opened = true, activated = root_response.activated, sorted = sorted, resized = resized, reordered = reordered, first = first, last = last,
 		load_more = config.load_more_threshold > 0 && visible - last < config.load_more_threshold}
 	if !disabled && len(state.interaction.activations) > 0 {
 		for row in result.first ..< result.last {
 			index := selection_source(order, row)
-			row_id := id_child(root, "row", u32(index), ui)
+			row_id := child_id(root, "row", u32(index), ui)
 			hit := state.interaction.results[Element_ID{row_id.id}]
 			if item_disabled(source_disabled, index) || hit.activation_index == 0 {continue}
 			widget_row_select(selected, &position, config.multi, order, source_disabled, visible,
@@ -4199,7 +4189,7 @@ table_inline_end :: proc(scope: ^Table_Scope, _: int, _: ^int, _: ^int, _: ^bool
 	scope^ = {}
 }
 
-table_row_index :: proc(scope: ^Table_Scope, row: int) -> int {
+get_table_source_row :: proc(scope: ^Table_Scope, row: int) -> int {
 	if scope == nil || scope.body.ui == nil || row < scope.body.first || row >= scope.body.last {return -1}
 	state := state_find(scope.body.ui)
 	if state == nil || !state.in_frame {return -1}
@@ -4213,7 +4203,7 @@ table_row :: proc(scope: ^Table_Scope, row: int, foreground: ^RGBA = nil) -> ^Co
 	if state == nil {return nil}
 	ui := scope.body.ui
 	index := selection_source(scope.order, row)
-	scope.row_id = id_child(scope.root, "row", u32(index), ui)
+	scope.row_id = child_id(scope.root, "row", u32(index), ui)
 	selected := scope.multi != nil ? scope.multi.items[index] : index == scope.selected
 	color := widget_selection_row(state, scope.root, scope.row_id, {width = scope.body.width, height = scope.body.height},
 		selected, index == scope.selected, scope.disabled || item_disabled(scope.source_disabled, index),
@@ -4223,7 +4213,7 @@ table_row :: proc(scope: ^Table_Scope, row: int, foreground: ^RGBA = nil) -> ^Co
 	return ui
 }
 
-table_column_index :: proc(scope: ^Table_Scope, display_column: int) -> int {
+get_table_source_column :: proc(scope: ^Table_Scope, display_column: int) -> int {
 	if scope == nil || scope.body.ui == nil || display_column < 0 || display_column >= len(scope.columns) {return -1}
 	return selection_source(scope.column_order, display_column)
 }
@@ -4235,8 +4225,8 @@ Table_Cell_Config :: struct {
 }
 
 // Advance one column in the current row. A zero-width column is skipped.
-@(deferred_in_out = table_column_end)
-table_column :: proc(scope: ^Table_Scope, config: Table_Cell_Config = {}, id: ID = {}) -> bool {
+@(deferred_in_out = table_cell_end)
+table_cell :: proc(scope: ^Table_Scope, config: Table_Cell_Config = {}, id: ID = {}) -> bool {
 	if scope == nil {return false}
 	state := widget_scope_at_depth(scope.body.ui, scope.body.depth + 1)
 	if state == nil || state.layout.layout_failed {return false}
@@ -4245,7 +4235,7 @@ table_column :: proc(scope: ^Table_Scope, config: Table_Cell_Config = {}, id: ID
 		log_error("Sati: invalid widget submission", "table row has no remaining columns", "widget skipped")
 		return false
 	}
-	index := table_column_index(scope, scope.next_column)
+	index := get_table_source_column(scope, scope.next_column)
 	column := scope.columns[index]
 	scope.next_column += 1
 	width := column.width.? or_else scope.auto_width
@@ -4255,13 +4245,13 @@ table_column :: proc(scope: ^Table_Scope, config: Table_Cell_Config = {}, id: ID
 	if style.child_alignment.x == nil {style.child_alignment.x = column.numeric ? .Right : .Left}
 	if style.child_alignment.y == nil {style.child_alignment.y = .Center}
 	element := id
-	if element == nil {element = id_child(scope.row_id, "cell", u32(index), ui)}
+	if element == nil {element = child_id(scope.row_id, "cell", u32(index), ui)}
 	box_open(style, element, ui)
 	return true
 }
 
 @(private)
-table_column_end :: proc(scope: ^Table_Scope, _: Table_Cell_Config, _: ID, opened: bool) {
+table_cell_end :: proc(scope: ^Table_Scope, _: Table_Cell_Config, _: ID, opened: bool) {
 	if opened && scope != nil && scope.body.ui != nil {box_close(scope.body.ui)}
 }
 
@@ -4417,8 +4407,8 @@ grid_cell :: proc(scope: ^Grid_Scope, row, column: int,
 	}
 	element := id
 	if element == nil {
-		row_id := id_child(scope.root, "row", u32(row), scope.ui)
-		element = id_child(row_id, "cell", u32(column), scope.ui)
+		row_id := child_id(scope.root, "row", u32(row), scope.ui)
+		element = child_id(row_id, "cell", u32(column), scope.ui)
 	}
 	box_open(style, element, scope.ui)
 	return true
@@ -4429,7 +4419,7 @@ grid_cell_end :: proc(scope: ^Grid_Scope, _, _: int, _: Grid_Cell_Config, _: ID,
 	if opened && scope != nil && widget_scope_at_depth(scope.ui, scope.depth + 1) != nil {box_close(scope.ui)}
 }
 
-Tilepane_Config :: struct {
+Tile_Pane_Config :: struct {
 	using sizing: Sizing,
 	using paint: Box_Paint,
 	padding: Edge_Value(Padding),
@@ -4442,7 +4432,7 @@ Tilepane_Config :: struct {
 	gap: u16,
 }
 
-Tilepane_Scope :: struct {
+Tile_Pane_Scope :: struct {
 	ui: ^Context,
 	root: CLAY.ElementId,
 	depth: int,
@@ -4453,12 +4443,12 @@ Tilepane_Scope :: struct {
 
 // Equal-size children wrap in submission order. A grow/fit width uses the
 // previous layout's bounds when available.
-@(deferred_in_out = tilepane_end)
-tilepane :: proc(scope: ^Tilepane_Scope, config: Tilepane_Config, id: ID = {}, ui: ^Context = nil) -> bool {
+@(deferred_in_out = tile_pane_end)
+tile_pane :: proc(scope: ^Tile_Pane_Scope, config: Tile_Pane_Config, id: ID = {}, ui: ^Context = nil) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
 	if scope == nil || scope.ui != nil {
-		log_error("Sati: invalid widget submission", "invalid tilepane scope", "widget skipped")
+		log_error("Sati: invalid widget submission", "invalid tile_pane scope", "widget skipped")
 		return false
 	}
 	if !(config.tile_width > 0 && config.tile_height > 0) ||
@@ -4477,7 +4467,7 @@ tilepane :: proc(scope: ^Tilepane_Scope, config: Tilepane_Config, id: ID = {}, u
 	parent := resolve_element_id(state, {})
 	width := state.layout.viewport.x
 	if parent.id != 0 {
-		if bounds, found := bounds_get(parent, ui); found {width = bounds.width}
+		if bounds, found := get_bounds(parent, ui); found {width = bounds.width}
 	}
 	box_open(style, id, ui)
 	if state.layout.layout_failed {box_close(ui); return false}
@@ -4485,7 +4475,7 @@ tilepane :: proc(scope: ^Tilepane_Scope, config: Tilepane_Config, id: ID = {}, u
 	// Fit width depends on how many tiles we put in each row. Using its old
 	// width as the limit would prevent a fit pane from growing again.
 	if clay_sizing_axis(style.width).type != .Fit {
-		if bounds, found := bounds_get(root, ui); found {width = bounds.width}
+		if bounds, found := get_bounds(root, ui); found {width = bounds.width}
 	}
 	padding := resolve_edges(style.padding)
 	width = max(widget_axis_length(style.width, width) - f32(padding.left) - f32(padding.right), 0)
@@ -4506,7 +4496,7 @@ Tile_Config :: struct {
 }
 
 @(deferred_in_out = tile_end)
-tile :: proc(scope: ^Tilepane_Scope, config: Tile_Config = {}, id: ID = {}) -> bool {
+tile :: proc(scope: ^Tile_Pane_Scope, config: Tile_Config = {}, id: ID = {}) -> bool {
 	if scope == nil {return false}
 	state := widget_scope_at_depth(scope.ui, scope.depth + int(scope.count > 0))
 	if state == nil || state.layout.layout_failed {return false}
@@ -4525,19 +4515,19 @@ tile :: proc(scope: ^Tilepane_Scope, config: Tile_Config = {}, id: ID = {}) -> b
 		clip = config.clip, user_data = config.user_data,
 	}
 	element := id
-	if element == nil {element = id_child(scope.root, "tile", u32(scope.count), scope.ui)}
+	if element == nil {element = child_id(scope.root, "tile", u32(scope.count), scope.ui)}
 	box_open(style, element, scope.ui)
 	scope.count += 1
 	return true
 }
 
 @(private)
-tile_end :: proc(scope: ^Tilepane_Scope, _: Tile_Config, _: ID, opened: bool) {
+tile_end :: proc(scope: ^Tile_Pane_Scope, _: Tile_Config, _: ID, opened: bool) {
 	if opened && scope != nil && widget_scope_at_depth(scope.ui, scope.depth + 2) != nil {box_close(scope.ui)}
 }
 
 @(private)
-tilepane_end :: proc(scope: ^Tilepane_Scope, _: Tilepane_Config, _: ID, _: ^Context, opened: bool) {
+tile_pane_end :: proc(scope: ^Tile_Pane_Scope, _: Tile_Pane_Config, _: ID, _: ^Context, opened: bool) {
 	if !opened || scope == nil {return}
 	defer scope^ = {}
 	if widget_scope_at_depth(scope.ui, scope.depth + int(scope.count > 0)) == nil {return}
@@ -5215,10 +5205,10 @@ password_input :: proc(buffer: ^[dynamic]u8, revealed: ^bool, config: Text_Input
 	   config.multiline || config.wrap || config.auto_grow_rows != nil {
 		return {status = .Invalid_Arguments}
 	}
-	toggle_id := id_child(root, "reveal", ui = ui)
-	edit_id := id_child(root, "entry", ui = ui)
+	toggle_id := child_id(root, "reveal", ui = ui)
+	edit_id := child_id(root, "entry", ui = ui)
 	next := revealed^
-	if !config.disabled && activated(toggle_id, ui) {next = !next}
+	if !config.disabled && get_response(toggle_id, ui).activated {next = !next}
 	style := config
 	style.masked = !next
 	style.width, style.height = grow(), grow()
@@ -5235,7 +5225,7 @@ password_input :: proc(buffer: ^[dynamic]u8, revealed: ^bool, config: Text_Input
 @(private)
 text_input_box :: proc(state: ^State, element: CLAY.ElementId, style: Text_Input_Config, focused, hovered: bool) -> Box_Config {
 	ui := state.owner
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	border := theme.color_border
 	if hovered {border = theme.color_border_hovered}
 	if style.invalid {border = theme.color_danger_border}
@@ -5320,16 +5310,16 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	}
 	response := interact(element, interaction_config, ui)
 	element_key := Element_ID{element.id}
-	view_id := id_child(element, "line", ui = ui)
+	view_id := child_id(element, "line", ui = ui)
 	clear_id: CLAY.ElementId
-	if search {clear_id = id_child(element, "clear", ui = ui)}
-	clear_pressed := search && !style.disabled && !style.read_only && activated(clear_id, ui)
+	if search {clear_id = child_id(element, "clear", ui = ui)}
+	clear_pressed := search && !style.disabled && !style.read_only && get_response(clear_id, ui).activated
 	clear_focus := false
-	view, measured := bounds_get(view_id, ui)
+	view, measured := get_bounds(view_id, ui)
 	document_view := [2]f32{max(widget_axis_length(style.width, 220) - 18, 1), widget_axis_length(style.height, 144)}
 	if measured {document_view = {view.width, view.height}}
 	if style.multiline && !style.disabled {
-		if scroll := scroll_get(view_id, ui); scroll.found {
+		if scroll := get_scroll_info(view_id, ui); scroll.found {
 			field.scroll_x, field.document.scroll_y = scroll.offset.x, scroll.offset.y
 		}
 	}
@@ -5471,7 +5461,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 			field.scroll_x = clamp(clamp(field.scroll_x, caret + 1 + margin - width, caret - margin), 0, limit)
 		}
 	}
-	theme := theme_get(ui)
+	theme := get_palette(ui)
 	label := style.disabled ? theme.color_text_disabled : theme.color_text
 	outer := text_input_box(state, element, style, field.focused, response.hovered)
 	if outer.width == nil {outer.width = f32(220)}
@@ -5501,7 +5491,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 		if !text_document_draw(state, field, string(buffer^[:]), style, element_key, view_id, document_view, label) {result.status = .Shape}
 		return
 	}
-	if clear_focus {focus_set(element, ui = ui)}
+	if clear_focus {set_focus(element, ui = ui)}
 	if search {
 		{
 			box({width = 22, height = 14, child_alignment = {y = .Center}}, ui = ui)
@@ -5618,7 +5608,7 @@ number_input :: proc(value: ^f64, edit: ^Number_Input_State, config: Number_Inpu
 	element := explicit_element_id(id)
 	if opened {element = open_element(state, {})}
 	if element.id == 0 {return {status = .Invalid_Arguments}}
-	editor_id := id_child(element, "value", ui = ui)
+	editor_id := child_id(element, "value", ui = ui)
 	if previous, found := state.text_fields[editor_id.id]; found && previous.frame == state.frame {
 		return {status = .Invalid_Arguments}
 	}
@@ -5626,8 +5616,8 @@ number_input :: proc(value: ^f64, edit: ^Number_Input_State, config: Number_Inpu
 		if !number_draft_reset(edit, value^, config.integer) {return {status = .Out_Of_Memory}}
 		edit.revision, edit.initialized = config.revision, true
 	}
-	minus := id_child(element, "minus", ui = ui)
-	plus := id_child(element, "plus", ui = ui)
+	minus := child_id(element, "minus", ui = ui)
+	plus := child_id(element, "plus", ui = ui)
 	if !config.disabled && !config.read_only {
 		next := value^
 		for &event in state.interaction.input.events {
@@ -5640,8 +5630,8 @@ number_input :: proc(value: ^f64, edit: ^Number_Input_State, config: Number_Inpu
 			}
 			event.consumed = true
 		}
-		if activated(plus, ui) {next = next >= high - step ? high : clamp(next + step, low, high)}
-		else if activated(minus, ui) {next = next <= low + step ? low : clamp(next - step, low, high)}
+		if get_response(plus, ui).activated {next = next >= high - step ? high : clamp(next + step, low, high)}
+		else if get_response(minus, ui).activated {next = next <= low + step ? low : clamp(next - step, low, high)}
 		if next != value^ {
 			if !number_draft_reset(edit, next, config.integer) {return {status = .Out_Of_Memory}}
 			value^ = next
@@ -5686,7 +5676,7 @@ number_input :: proc(value: ^f64, edit: ^Number_Input_State, config: Number_Inpu
 		disabled = config.disabled || config.read_only}
 	if config.unit != "" {
 		box({width = 37, height = grow(), child_alignment = {x = .Center, y = .Center}}, ui = ui)
-		text(config.unit, {font_size = 11, color = theme_get(ui).color_text_muted}, ui)
+		text(config.unit, {font_size = 11, color = get_palette(ui).color_text_muted}, ui)
 	}
 	button("−", stepper, minus, ui)
 	button("+", stepper, plus, ui)

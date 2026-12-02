@@ -6,10 +6,10 @@
 
 | API | Contract |
 | --- | --- |
-| `theme_get(ui) -> Theme_Palette` | Returns the current palette by value. Common roles include background, sidebar, surface, secondary text, selected state, and focus border. |
-| `theme_set(selection, mode, ui)` | Sets a theme name, mode, or both. The built-in theme is Gruvbox. |
+| `get_palette(ui) -> Theme_Palette` | Returns the resolved palette by value. Common roles include background, sidebar, surface, secondary text, selected state, and focus border. |
+| `set_theme(selection, mode, ui)` | Selects a theme name, mode, or both. The built-in theme is Gruvbox. Read the resulting colors with `get_palette`. |
 | `RGBA`, `Color` | A solid sRGB color uses 0–255 channels. `Color` also accepts a gradient. |
-| `gradient_linear` | Creates a gradient from two colors or explicit stops. Use 2–4 stops with offsets in 0–1. Supply degrees for the angle. |
+| `linear_gradient` | Creates a gradient from two colors or explicit stops. Use 2–4 stops with offsets in 0–1. Supply degrees for the angle. |
 | `Box_Paint`, `Border`, `Shadow` | Configure fills, overlay colors, radii, images, and single or multiple border and shadow layers. |
 | `canvas(primitives, sizing, id, ui) -> bool` | Places drawing data in an ordinary layout box. Supply geometry in local logical coordinates. |
 | `Draw_Rect`, `Draw_Circle`, `Draw_Line`, `Draw_Path`, `Draw_Triangles` | Primitive alternatives accepted by the canvas. Paths have move, line, quadratic, cubic, and close operations. Fill rules, joins, and caps are configurable. |
@@ -19,8 +19,8 @@
 | API | Contract |
 | --- | --- |
 | `load_font(options, ui) -> (Font, Error)` | Supply exactly one of `path` or `data`. Call between frames, before preparing a new frame. If you supply bytes, keep them available until the font is destroyed. |
-| `font_fallback_add(primary, fallback, ui)` | Adds a loaded fallback face in priority order. Both handles belong to the same context. |
-| `set_default_font(font, ui)`, `default_font(ui)` | Set or query the context's default face. The first successful load becomes the default when none is set. |
+| `add_font_fallback(primary, fallback, ui)` | Adds a loaded fallback face in priority order. Both handles belong to the same context. |
+| `set_default_font(font, ui)`, `get_default_font(ui)` | Set or query the context's default face. The first successful load becomes the default when none is set. |
 | `destroy_font(font, ui)` | Destroys a face between frames. Remove invalid handles from application styles. |
 | `text(value, config, ui)`, `label(value, config, ui)` | Submit UTF-8 text. `text` uses primitive defaults and `label` uses widget defaults. `Text_Config` controls font, size, color, spacing, wrapping, and alignment. |
 | `rich_text(value, spans, config, id, ui) -> bool` | Styles UTF-8 byte ranges. Submit ordered, non-overlapping spans that end at valid text boundaries. Use `wrap_width` to enable wrapping. |
@@ -31,9 +31,9 @@
 | --- | --- |
 | `load_image(path, mipmaps, ui) -> Image_Handle` | Requests an asynchronous load on a native context. Repeated requests with the same key reuse the cached resource. Mipmaps default to enabled. |
 | `load_svg(path, config, ui) -> Image_Handle` | Requests a raster size based on the logical dimensions and pixel density. Supply at least one positive dimension. Use `revision` when reloading changed content. |
-| `image_status(handle, ui)` | Reports `.Invalid`, `.Loading`, `.Ready`, or `.Failed`. |
-| `image_size(handle, ui)` | Reads the image's pixel dimensions. Returns zero dimensions before a successful upload. |
-| `image_sizing(handle, width_max, height_max, width_min, height_min, ui)` | Returns proportional fixed layout axes within the bounds where possible. Reserves 100 by 100 logical units before dimensions are known. |
+| `get_image_status(handle, ui)` | Reports `.Invalid`, `.Loading`, `.Ready`, or `.Failed`. |
+| `get_image_size(handle, ui)` | Reads the image's pixel dimensions. Returns zero dimensions before a successful upload. |
+| `fit_image_size(handle, width_max, height_max, width_min, height_min, ui)` | Returns proportional fixed layout axes within the bounds where possible. Reserves 100 by 100 logical units before dimensions are known. |
 | `image(handle, config, id, ui)`, `icon(handle, config, id, ui)` | Submit an image and return its status. `image` supports contain, cover, and stretch. Use `icon` for an icon-sized box. |
 | `destroy_image(handle, ui)` | Releases a resource between frames and invalidates the handle. |
 
@@ -46,6 +46,6 @@ Cover preserves aspect ratio and clips to the destination. The normalized `focus
 | `spring(duration, bounce, delay) -> Motion` | Duration is an approximate settling time in seconds. Positive bounce can overshoot. |
 | `tween(duration, ease, delay) -> Motion` | Duration is the exact tween time in seconds. Delay applies when retargeting. |
 | `animate` and its typed variants | Sample a boolean, scalar, vector, RGBA color, or gradient-capable color track. A boolean track returns an `f32` between the nominal targets 0 and 1, with possible overshoot. |
-| `animating(ui)` | Reports whether sampled tracks are moving or waiting for a delay. |
+| `is_animating(ui)` | Reports whether sampled tracks are moving or waiting for a delay. |
 
 Use `INSTANT`, `SNAPPY`, `SMOOTH`, `SLOW`, or `BOUNCY` as presets. The first call to a track in a frame sets its target and motion. `from` applies on first use. Track identity combines the context, element, call site, salt, and value type. Use separate IDs or salts for repeated controls. The application can clamp overshoot before passing a value to an API that requires bounded geometry.

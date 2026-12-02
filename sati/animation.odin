@@ -538,7 +538,7 @@ animate_vector :: proc(
 }
 
 // True if a track sampled this frame is moving or waiting for its delay.
-animating :: proc(ui: ^Context = nil) -> bool {
+is_animating :: proc(ui: ^Context = nil) -> bool {
 	state := state_find(ui)
 	return state != nil && state.anims.active
 }

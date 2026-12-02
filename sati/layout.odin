@@ -1,46 +1,14 @@
 package sati
 
 import CLAY "../clay"
-import "base:intrinsics"
 import "core:math"
 
 Padding :: CLAY.Padding
 Corner_Radius :: CLAY.CornerRadius
 Clay_Border_Width :: CLAY.BorderWidth
 
-padding_all :: CLAY.PaddingAll
-corner_radius_all :: CLAY.CornerRadiusAll
-clay_border_width_all :: CLAY.BorderAll
-
 Uniform_Value :: distinct f64
 Edge_Value :: union($T: typeid) {T, int, f32, Uniform_Value}
-
-// Scalars in edge fields apply to every side. all() also remains available.
-all :: proc{all_uniform, all_u16, all_f32}
-
-@(private)
-all_uniform :: proc "contextless" (value: $N) -> Uniform_Value
-	where intrinsics.type_is_integer(N) || intrinsics.type_is_float(N) {
-	return Uniform_Value(value)
-}
-
-@(private)
-all_u16 :: proc($T: typeid, value: u16) -> T where T == Padding || T == Clay_Border_Width {
-	when T == Padding {
-		return padding_all(value)
-	} else {
-		return clay_border_width_all(value)
-	}
-}
-
-@(private)
-all_f32 :: proc($T: typeid, value: f32) -> T where T == Corner_Radius || T == Border_Width {
-	when T == Corner_Radius {
-		return corner_radius_all(value)
-	} else {
-		return border_width_all(value)
-	}
-}
 
 @(private)
 resolve_edges :: proc(edges: Edge_Value($T)) -> T {
@@ -51,11 +19,17 @@ resolve_edges :: proc(edges: Edge_Value($T)) -> T {
 	case f32: value = Uniform_Value(scalar)
 	case Uniform_Value: value = scalar
 	}
-	when T == Padding || T == Clay_Border_Width {
+	when T == Padding {
 		if !(0 <= value && value <= 65535) || Uniform_Value(u16(value)) != value {return {}}
-		return all(T, u16(value))
+		return CLAY.PaddingAll(u16(value))
+	} else when T == Clay_Border_Width {
+		if !(0 <= value && value <= 65535) || Uniform_Value(u16(value)) != value {return {}}
+		return CLAY.BorderAll(u16(value))
+	} else when T == Corner_Radius {
+		return CLAY.CornerRadiusAll(f32(value))
 	} else {
-		return all(T, f32(value))
+		width := f32(value)
+		return Border_Width{left = width, top = width, right = width, bottom = width}
 	}
 }
 
@@ -367,7 +341,7 @@ scroll_snapshot_find :: proc(layout: ^Layout, id: u32) -> ^Scroll_Info {
 }
 
 // Bounds from the last completed layout, in logical window coordinates.
-bounds_get :: proc(id: ID = {}, ui: ^Context = nil) -> (Bounds, bool) {
+get_bounds :: proc(id: ID = {}, ui: ^Context = nil) -> (Bounds, bool) {
 	state := state_find(ui)
 	if state == nil || state.layout.restore_scroll || state.layout.layout_failed {return {}, false}
 	element := resolve_element_id(state, id)
@@ -379,7 +353,7 @@ bounds_get :: proc(id: ID = {}, ui: ^Context = nil) -> (Bounds, bool) {
 }
 
 // Stable child IDs scoped to an element, independent of visible row order.
-id_child :: proc(parent: ID, name: string, index: u32 = 0, ui: ^Context = nil) -> CLAY.ElementId {
+child_id :: proc(parent: ID, name: string, index: u32 = 0, ui: ^Context = nil) -> CLAY.ElementId {
 	state := state_find(ui)
 	if state == nil {return {}}
 	element := resolve_element_id(state, parent)
@@ -397,7 +371,7 @@ Scroll_Info :: struct {
 	found:    bool,
 }
 
-scroll_get :: proc(id: ID = {}, ui: ^Context = nil) -> Scroll_Info {
+get_scroll_info :: proc(id: ID = {}, ui: ^Context = nil) -> Scroll_Info {
 	state := state_find(ui)
 	if state == nil {return {}}
 	element := resolve_element_id(state, id)
@@ -409,7 +383,7 @@ scroll_get :: proc(id: ID = {}, ui: ^Context = nil) -> Scroll_Info {
 	return scroll_info_read(element)
 }
 
-scroll_set :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
+set_scroll_offset :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
 	state := state_find(ui)
 	if state == nil {
 		log_error("Sati: cannot set scroll position", "the context is unavailable", "")
@@ -432,7 +406,7 @@ scroll_set :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
 		if position^ == next {return}
 		position^ = next
 	}
-	frame_request(ui)
+	request_frame(ui)
 }
 
 @(private)
@@ -454,7 +428,7 @@ scroll_position_write :: proc(layout: ^Layout, element: CLAY.ElementId, offset: 
 	if data.found && data.scrollPosition != nil {data.scrollPosition^ = -offset}
 }
 
-viewport_get :: proc(ui: ^Context = nil) -> [2]f32 {
+get_viewport_size :: proc(ui: ^Context = nil) -> [2]f32 {
 	state := state_find(ui)
 	return state != nil ? state.layout.viewport : {}
 }

@@ -795,7 +795,7 @@ load_font :: proc(options: Font_Options, ui: ^Context = nil) -> (Font, Error) {
 
 	state.measure_cache_dirty = true
 	state.revision += 1
-	frame_request(ui)
+	request_frame(ui)
 	return handle, .None
 }
 
@@ -841,13 +841,13 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	}
 	state.measure_cache_dirty = true
 	state.revision += 1
-	frame_request(ui)
+	request_frame(ui)
 	return .None
 }
 
 // Try the fallback when the primary face lacks a glyph. Add faces in priority
 // order, between frames. FONT_DEFAULT may name the currently loaded primary.
-font_fallback_add :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
+add_font_fallback :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
 	owner := state_find(ui)
 	if owner == nil || owner.in_frame || owner.frame_prepared || !owner.headless && !SDL.IsMainThread() {return false}
 	entry, _ := font_resolve(&owner.fonts, u16(primary))
@@ -862,7 +862,7 @@ font_fallback_add :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
 	font_instances_prune(&owner.fonts, release_all = true)
 	owner.fonts.measure_cache_dirty = true
 	owner.fonts.revision += 1
-	frame_request(ui)
+	request_frame(ui)
 	return true
 }
 
@@ -885,11 +885,11 @@ set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 
 	state.measure_cache_dirty = true
 	state.revision += 1
-	frame_request(ui)
+	request_frame(ui)
 	return .None
 }
 
-default_font :: proc(ui: ^Context = nil) -> Font {
+get_default_font :: proc(ui: ^Context = nil) -> Font {
 	state := state_find(ui)
 	if state == nil {
 		log_error("Sati: cannot read the default font", "the context is unavailable", "")

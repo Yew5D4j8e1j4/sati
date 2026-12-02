@@ -251,7 +251,7 @@ Interaction :: struct {
 	scope_current, scope_active: Element_ID,
 }
 
-feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
+handle_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 	state := state_find(ui)
 	if state == nil || state.in_frame || state.frame_prepared || event == nil || !state.headless && !SDL.IsMainThread() {
 		log_error("Sati: cannot feed event", "missing event or context, or a frame is prepared or open", "feed events between frames")
@@ -264,7 +264,7 @@ feed_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 	}
 	if !state.headless && event.type >= .WINDOW_FIRST && event.type <= .WINDOW_LAST &&
 	   event.window.windowID == state.window_id {
-		frame_request(ui)
+		request_frame(ui)
 		pointer := &state.interaction.input.pointer
 		if event.type == .WINDOW_MOUSE_LEAVE && !pointer.down {
 			pointer.position = {-1, -1}
@@ -703,12 +703,12 @@ shortcut_resolve :: proc(ui: ^Interaction, event: ^Input_Event, target: ^Interac
 	return fallback
 }
 
-shortcut_pressed :: proc(shortcut: Shortcut, config: Shortcut_Config = {}, ui: ^Context = nil) -> bool {
+shortcut :: proc(binding: Shortcut, config: Shortcut_Config = {}, ui: ^Context = nil) -> bool {
 	state := frame_submit_state(ui)
-	if state == nil || state.layout.layout_failed || shortcut.key == 0 {return false}
+	if state == nil || state.layout.layout_failed || binding.key == 0 {return false}
 	scope := explicit_element_id(config.scope)
 	if config.scope != nil && scope.id == 0 {return false}
-	chord := Shortcut{shortcut.key, shortcut_modifiers_normalize(shortcut.modifiers)}
+	chord := Shortcut{binding.key, shortcut_modifiers_normalize(binding.modifiers)}
 	registration := Shortcut_Registration{chord, {scope.id}, config.repeat, config.allow_modal}
 	interaction := &state.interaction
 	slot := len(interaction.shortcuts)
@@ -811,7 +811,7 @@ navigation_key :: proc(code: SDL.Scancode) -> bool {
 }
 
 // Consume a navigation key targeted at this element. Pointer focus also works.
-key_pressed :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
+consume_key_press :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
 	state := state_find(ui)
 	if state == nil {return false}
 	element := resolve_element_id(state, id)
@@ -829,7 +829,7 @@ key_pressed :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
 	return false
 }
 
-focus_set :: proc(id: ID, visible := true, ui: ^Context = nil) {
+set_focus :: proc(id: ID, visible := true, ui: ^Context = nil) {
 	state := state_find(ui)
 	if state == nil {
 		log_error("Sati: cannot set focus", "the context is unavailable", "")
@@ -844,7 +844,7 @@ focus_set :: proc(id: ID, visible := true, ui: ^Context = nil) {
 	interaction.focus = {id = target.id, visible = visible}
 }
 
-pointer_position :: proc(ui: ^Context = nil) -> [2]f32 {
+get_pointer_position :: proc(ui: ^Context = nil) -> [2]f32 {
 	state := state_find(ui)
 	return state != nil ? state.interaction.input.pointer.position : {}
 }
@@ -854,7 +854,7 @@ Focus_Scope :: struct {
 }
 
 // Modal focus groups are generic: popup widgets only compose this API.
-focus_scope_begin :: proc(id: ID, ui: ^Context = nil) -> Focus_Scope {
+begin_focus_scope :: proc(id: ID, ui: ^Context = nil) -> Focus_Scope {
 	state := state_find(ui)
 	if state == nil {
 		log_error("Sati: cannot begin focus scope", "the context is unavailable", "")
@@ -869,7 +869,7 @@ focus_scope_begin :: proc(id: ID, ui: ^Context = nil) -> Focus_Scope {
 	return scope
 }
 
-focus_scope_end :: proc(scope: Focus_Scope, ui: ^Context = nil) {
+end_focus_scope :: proc(scope: Focus_Scope, ui: ^Context = nil) {
 	state := state_find(ui)
 	if state == nil || scope.id.id == 0 || state.interaction.scope_current != scope.id {return}
 	ui_state := &state.interaction
@@ -888,7 +888,7 @@ focus_scope_end :: proc(scope: Focus_Scope, ui: ^Context = nil) {
 	state.interaction.scope_current = scope.previous
 }
 
-focus_get :: proc(ui: ^Context = nil) -> ID {
+get_focus :: proc(ui: ^Context = nil) -> ID {
 	state := state_find(ui)
 	if state == nil {return {}}
 	return CLAY.ElementId{id = state.interaction.focus.id.id}
@@ -1314,7 +1314,7 @@ set_cursor :: proc(style: Cursor_Style, ui: ^Context = nil) {
 	state.cursor_override = style
 }
 
-cursor_image_set :: proc(surface: ^SDL.Surface, hotspot: [2]i32 = {}, ui: ^Context = nil) -> bool {
+set_default_cursor_image :: proc(surface: ^SDL.Surface, hotspot: [2]i32 = {}, ui: ^Context = nil) -> bool {
 	state := window_state(ui)
 	if state == nil {return false}
 	cursor: ^SDL.Cursor
@@ -1413,7 +1413,7 @@ result_enter :: proc(ui: ^Interaction, id: Element_ID) -> ^Interaction_Result {
 }
 
 Response :: struct {
-	hovered, pressed, held, clicked, focused, captured: bool,
+	hovered, pressed, held, activated, focused, captured: bool,
 	press_count, click_count: u8,
 }
 
@@ -1425,7 +1425,7 @@ response_get :: proc(ui: ^Interaction, id: Element_ID) -> Response {
 	return {
 		hovered = ui.hovered == id,
 		pressed = result.press_count != 0,
-		clicked = result.activation_index != 0,
+		activated = result.activation_index != 0,
 		held = captured && !ui.pointer_gesture.cancelled || keyboard_activation_held(&ui.focus, id),
 		focused = ui.focus.visible && ui.focus.id == id,
 		captured = captured,
@@ -1434,18 +1434,20 @@ response_get :: proc(ui: ^Interaction, id: Element_ID) -> Response {
 	}
 }
 
-activated :: proc(id: ID = {}, ui: ^Context = nil) -> bool {
+get_response :: proc(id: ID = {}, ui: ^Context = nil) -> Response {
 	state := state_find(ui)
-	if state == nil || !state.in_frame {return false}
+	if state == nil || !state.in_frame {return {}}
 	element := resolve_element_id(state, id)
-	result := &state.interaction.results[Element_ID{element.id}]
-	if result == nil || result.activation_index == 0 {return false}
+	if element.id == 0 {return {}}
 	index := target_index_of(&state.interaction, {element.id})
-	return index < 0 || !state.interaction.targets[index].disabled &&
-		target_in_scope(&state.interaction, &state.interaction.targets[index])
+	if index >= 0 {
+		target := &state.interaction.targets[index]
+		if target.disabled || !target_in_scope(&state.interaction, target) {return {}}
+	}
+	return response_get(&state.interaction, {element.id})
 }
 
-pointer_drag_delta :: proc(id: ID = {}, ui: ^Context = nil) -> [2]f32 {
+get_drag_delta :: proc(id: ID = {}, ui: ^Context = nil) -> [2]f32 {
 	state := state_find(ui)
 	if state == nil || !state.in_frame {return {}}
 	element := resolve_element_id(state, id)
@@ -1562,7 +1564,7 @@ drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui: ^Context = nil) -
 	return true
 }
 
-drag_active :: proc(ui: ^Context = nil) -> bool {
+is_dragging :: proc(ui: ^Context = nil) -> bool {
 	state := state_find(ui)
 	if state == nil || state.in_frame || state.close_requested || state.layout.restore_scroll {return false}
 	interaction := &state.interaction
@@ -1571,10 +1573,10 @@ drag_active :: proc(ui: ^Context = nil) -> bool {
 		interaction.pointer_gesture.cancelled
 }
 
-drag_transfer :: proc(source, destination: ^Context, position: [2]f32) -> bool {
+transfer_drag :: proc(source, destination: ^Context, position: [2]f32) -> bool {
 	from, to := state_find(source), state_find(destination)
 	if from == nil || to == nil || from == to || from.in_frame || to.in_frame || from.frame_prepared || to.frame_prepared ||
-	   from.close_requested || to.close_requested || to.layout.restore_scroll || !drag_active(source) ||
+	   from.close_requested || to.close_requested || to.layout.restore_scroll || !is_dragging(source) ||
 	   math.is_nan(position.x) || math.is_nan(position.y) || math.is_inf(position.x) || math.is_inf(position.y) {return false}
 	if (!from.headless || !to.headless) && !SDL.IsMainThread() {return false}
 	input := &to.interaction.input
@@ -1598,8 +1600,8 @@ drag_transfer :: proc(source, destination: ^Context, position: [2]f32) -> bool {
 	from.interaction.input.touch_active = false
 	from.interaction.input.touch_scroll = {}
 	from.interaction.input.touch_scrolling = false
-	frame_request(source)
-	frame_request(destination)
+	request_frame(source)
+	request_frame(destination)
 	return true
 }
 
@@ -1641,7 +1643,7 @@ External_Drop :: struct {
 	text: string,
 }
 
-external_drop_next :: proc(ui: ^Context = nil) -> (External_Drop, bool) {
+poll_external_drop :: proc(ui: ^Context = nil) -> (External_Drop, bool) {
 	state := frame_submit_state(ui)
 	if state == nil {return {}, false}
 	input := &state.interaction.input

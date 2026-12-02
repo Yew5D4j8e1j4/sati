@@ -2,13 +2,13 @@
 
 [Reference index](README.md) · [Declarations](declarations.md)
 
-Widget values live in the application. Theme and sizing defaults apply where a config leaves a field unset. `widgets_get` exposes the current context's widget metrics and `WIDGETS_DEFAULT` provides their initial values.
+Widget values live in the application. Theme and sizing defaults apply where a config leaves a field unset. `get_widget_settings` exposes the current context's widget metrics and `WIDGETS_DEFAULT` provides their initial values.
 
 ## Controls and navigation
 
 | API | Behavior and result |
 | --- | --- |
-| `button` | Label overload reports activation. Scoped overload opens a button for custom content. Variants are `.Default`, `.Primary`, `.Ghost`, and `.Destructive`. Config supports an icon, disabled or loading behavior, and a selected appearance. |
+| `button` / `button_content` | `button(label, ...)` reports activation. `button_content(config, ...)` opens a lexical scope for custom content and returns the context pointer plus the button response. Variants are `.Default`, `.Primary`, `.Ghost`, and `.Destructive`. Config supports an icon, disabled or loading behavior, and a selected appearance. |
 | `label` | Draws text using widget label defaults and optional `Text_Config`. |
 | `link` | Reports activation and opens the URL through SDL if you supply one. A nil URL lets the application handle the action. |
 | `checkbox`, `toggle` | Mutate a caller-owned boolean and report a change. Checkbox also supports `Check_State` with `.Unchecked`, `.Checked`, and `.Mixed`. |
@@ -17,7 +17,7 @@ Widget values live in the application. Theme and sizing defaults apply where a c
 | `tabs` / `tab_item` | Selects one index. Styles are `.Section`, `.Document`, and `.Segmented`. Options include arrows, elision, and disabled items. |
 | `disclosure` | Toggles an expanded boolean and returns the current expanded state. |
 | `accordion` / `accordion_section` | Uses a single selected section or a slice of independently expanded flags. The section call reports whether to submit its body. |
-| `slider`, `slider_response`, `range_slider` | Edit a scalar or two endpoints. Slider config supports min, max, step, axis, and mapping. The response variant reports `changed`, `captured`, and `released`. |
+| `slider`, `range_slider` | Edit a scalar or two endpoints. Both return `Slider_Result` with `changed`, `captured`, and `released`. Slider config supports min, max, step, axis, and mapping. |
 | `progress`, `progress_circle` | Display a fraction in 0–1 or an indeterminate indicator. The linear variant accepts a motion for value changes. |
 
 For the inline tabs and radio overloads, use both results. `changed` reports selection, while `opened` tells you whether to submit children.
@@ -41,9 +41,9 @@ For the inline tabs and radio overloads, use both results. `changed` reports sel
 
 | API | Submission model |
 | --- | --- |
-| `list`, `vlist`, `list_row` | Label overloads handle row drawing. The scoped overloads return a built range. Use `vlist` to limit layout and submission work to a window of the collection. |
-| `tree`, `tree_row`, `tree_node_index` | Expansion, pending children, selection, and disabled state refer to source nodes. Use the index translation for custom visible rows. |
-| `table`, `table_row`, `table_column` | Declare a table scope, then rows and cells inside it. Submit the returned range in increasing order. Translate displayed row and column positions with the index procedures. |
+| `list`, `virtual_list`, `list_row` | Label overloads handle row drawing. The scoped overloads return a built range. Use `virtual_list` to limit layout and submission work to a window of the collection. |
+| `tree`, `tree_row`, `get_tree_source_node` | Expansion, pending children, selection, and disabled state refer to source nodes. Use `get_tree_source_node` to translate a displayed row to its source node. |
+| `table`, `table_row`, `table_cell` | Declare a table scope, then rows and cells inside it. Submit the returned range in increasing order. Translate display positions with `get_table_source_row` and `get_table_source_column`. |
 
 `List_Config` supports horizontal layout, disabled items, fixed row size, and explicit cumulative offsets. Offsets must have one more entry than the row count and start at zero. Increment `offsets_revision` when modifying them in place.
 
@@ -57,11 +57,11 @@ For the inline tabs and radio overloads, use both results. `changed` reports sel
 
 | API | Usage |
 | --- | --- |
-| `popup_open`, `popup`, `popup_close` | Open against an anchor, submit the body in the successful branch, and close on completion. The built-in popup handles Escape and outside clicks. |
-| `dialog_open`, `dialog` | Use a stable dialog ID. A centered dialog can opt into outside dismissal or lock Escape. Close it with `popup_close`. |
+| `open_popup`, `popup`, `close_overlay` | Open against an anchor, submit the body in the successful branch, and close on completion. The built-in popup handles Escape and outside clicks. |
+| `open_dialog`, `dialog` | Use a stable dialog ID. A centered dialog can opt into outside dismissal or lock Escape. Close it with `close_overlay`. |
 | `dropdown` | Mutates a selected index and returns whether it changed. Accepts disabled items and an optional empty or clearable selection. |
 | `combobox` | Adds a caller-owned dynamic UTF-8 query buffer to dropdown behavior. Can highlight matching text. |
 | `menu`, `context_menu` | Return the source action index or `-1`. Structured entries support labels, keys shown as hints, icons, checked entries, separators, hidden and disabled entries. A hint is display text. Bind its chord separately. |
-| `tooltip`, `tooltip_content` | Supply text or build custom content in the successful branch. Placement is anchored. The hover delay can be configured. |
+| `tooltip`, `tooltip_content` | Both take the anchor first. `tooltip(anchor, message, ...)` submits plain text; `tooltip_content(anchor, ...)` opens a scope for custom content in the successful branch. The hover delay can be configured. |
 
-Maintain one `Popup_State` per overlay across frames and let the overlay procedures manage its fields. The corresponding anchor must have completed layout before an anchored popup can be positioned. Built-in modal overlays manage their focus scope, dismissal, and restoration.
+Maintain one `Overlay_State` per overlay across frames and let the overlay procedures manage its fields. The corresponding anchor must have completed layout before an anchored popup can be positioned. Built-in modal overlays manage their focus scope, dismissal, and restoration.

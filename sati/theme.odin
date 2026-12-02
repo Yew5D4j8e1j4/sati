@@ -137,7 +137,7 @@ GRUVBOX :: Theme{
 Theme_Selection :: union {Theme_Name, Theme_Mode}
 
 // Set a theme name, a mode, or both. Unspecified values stay unchanged.
-theme_set :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui: ^Context = nil) {
+set_theme :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui: ^Context = nil) {
 	state := state_find(ui)
 	if state == nil {
 		log_error("Sati: cannot set theme", "the context is unavailable", "")
@@ -151,11 +151,11 @@ theme_set :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui:
 		state.theme_mode = value
 	}
 	if value, ok := mode.?; ok {state.theme_mode = value}
-	if state.theme_name != previous_name || state.theme_mode != previous_mode {frame_request(ui)}
+	if state.theme_name != previous_name || state.theme_mode != previous_mode {request_frame(ui)}
 }
 
 // Read the active palette for custom widgets and surfaces.
-theme_get :: proc(ui: ^Context = nil) -> Theme_Palette {
+get_palette :: proc(ui: ^Context = nil) -> Theme_Palette {
 	state := state_find(ui)
 	if state == nil {
 		log_error("Sati: cannot get theme", "the context is unavailable", "")

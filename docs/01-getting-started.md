@@ -36,8 +36,8 @@ main :: proc() {
     }
 
     count := 0
-    for !sati.window_should_close() {
-        if !sati.frame_begin() {continue}
+    for sati.next_frame() {
+        if !sati.begin_frame() {continue}
         {
             sati.box({
                 width = sati.grow(),
@@ -45,14 +45,14 @@ main :: proc() {
                 padding = 24,
                 child_gap = 12,
                 layout_direction = .TopToBottom,
-                color = sati.theme_get().color_background,
+                color = sati.get_palette().color_background,
             }, "counter")
             if sati.button("Add one", {variant = .Primary}, "counter.add") {
                 count += 1
             }
             sati.label(fmt.tprintf("Count: %d", count))
         }
-        _ = sati.frame_end()
+        _ = sati.end_frame()
         free_all(context.temp_allocator)
     }
 }
@@ -60,8 +60,8 @@ main :: proc() {
 
 `count` lives outside the loop. In every frame you describe the button and the current label. Sati reports the button activation when you declare the button, so the label below it can show the new count in the same frame.
 
-The braces inside the loop close the root box before `frame_end`. Box cleanup is deferred to the end of its lexical scope. The temporary string from `fmt.tprintf` stays valid through `frame_end`, then the application resets its temporary allocator.
+The braces inside the loop close the root box before `end_frame`. Box cleanup is deferred to the end of its lexical scope. The temporary string from `fmt.tprintf` stays valid through `end_frame`, then the application resets its temporary allocator.
 
-`window_should_close` drives the event loop for one native context. The example uses `fps = -1` to wait for work between frames. See [frame scheduling](07-integration.md#frame-scheduling) for continuous rendering and host-owned event pumps.
+`next_frame` pumps events, waits for scheduled work, and returns true when a frame is ready. It drives the event loop for one native context. The example uses `fps = -1` to wait for work between frames. See [frame scheduling](07-integration.md#frame-scheduling) for continuous rendering and host-owned event pumps.
 
 Next chapter · [State, identity, and layout](02-state-and-layout.md).

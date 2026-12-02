@@ -194,6 +194,7 @@ box_end :: proc(_: Box_Config, _: ID, ui: ^Context, opened: bool) {
 	if opened {box_close(ui)}
 }
 
+@(private)
 box_open :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> ^Context {
 	return box_open_internal(config, id, ui)
 }
@@ -457,7 +458,7 @@ text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
-	clay := clay_text_config(config, theme_get(ui).color_text)
+	clay := clay_text_config(config, get_palette(ui).color_text)
 	if gradient, ok := config.color.(Gradient); ok && gradient.kind != .None {
 		if u64(len(state.text_paints)) == u64(max(u32)) {
 			layout_submit_failed(state, "gradient text index exceeds its representation")
@@ -531,7 +532,7 @@ Gradient :: struct {
 	angle_degrees: f32,
 }
 
-gradient_linear :: proc {
+linear_gradient :: proc {
 	gradient_linear_solids,
 	gradient_linear_colors,
 	gradient_linear_stops,
@@ -551,6 +552,7 @@ gradient_linear_colors :: proc(start, end: Color, angle_degrees: f32) -> Gradien
 	)
 }
 
+@(private)
 gradient_linear_stops :: proc(angle_degrees: f32, stops: ..Gradient_Stop) -> Gradient {
 	if !(2 <= len(stops) && len(stops) <= GRADIENT_STOP_MAX) ||
 	   math.is_nan(angle_degrees) || math.is_inf(angle_degrees) {
@@ -581,10 +583,6 @@ gradient_linear_stops :: proc(angle_degrees: f32, stops: ..Gradient_Stop) -> Gra
 
 Border_Width :: struct {
 	left, top, right, bottom: f32,
-}
-
-border_width_all :: proc(width: f32) -> Border_Width {
-	return {left = width, top = width, right = width, bottom = width}
 }
 
 Border :: struct {
@@ -858,7 +856,7 @@ rich_text :: proc(value: string, spans: []Text_Span, config: Rich_Text_Config = 
 	if value == "" {return len(spans) == 0}
 	base := Rich_Text_Style{config.font, config.font_size == 0 ? 18 : config.font_size, config.letter_spacing}
 	color := config.color
-	if color == nil {color = theme_get(ui).color_text}
+	if color == nil {color = get_palette(ui).color_text}
 	allocator := scratch_allocator(&state.scratch)
 	ranges: [dynamic]Rich_Text_Range
 	ranges.allocator = allocator
