@@ -21,7 +21,6 @@ Input_Event_Kind :: enum u8 {
 	Text_Composition,
 	External_Drop,
 	Drag_Transfer,
-	Accessibility,
 }
 
 @(private)
@@ -53,7 +52,6 @@ Input_Event :: struct {
 
 	wheel_delta: [2]f32,
 	drop_kind: External_Drop_Kind,
-	access_action: Accessibility_Action,
 	drop_source, drop_target: Element_ID,
 	drop_source_window: SDL.WindowID,
 	drop_type: u64,
@@ -589,25 +587,6 @@ input_route :: proc(state: ^State) -> bool {
 				ui.pointer_gesture.last_clicked = {}
 			}
 
-		case .Accessibility:
-			index := target_index_of(ui, event.target)
-			if index >= 0 {
-				entry := ui.targets[index]
-				if !entry.disabled && (ui.scope_active.id == 0 || entry.scope == ui.scope_active) {
-					switch event.access_action {
-					case .Focus:
-						if !entry.pointer_only {
-							ui.focus.id = entry.id
-							ui.focus.visible = true
-							ui.focus.release_owners = {}
-						}
-					case .Activate: record_activation(ui, entry.id, result_enter(ui, entry.id))
-					case .Increment, .Decrement:
-						event.kind = .Key_Down
-						event.scancode = event.access_action == .Increment ? .RIGHT : .LEFT
-					}
-				}
-			}
 		case .Drag_Transfer:
 			if ui.drag.source.id == 0 {
 				event.drop_target, _ = target_under_pointer(state, event.position, event.drop_type)

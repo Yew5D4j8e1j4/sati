@@ -104,11 +104,9 @@ button_with_label :: proc(
 ) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
-	element, color, response := open_button(state, config, id, ui, animate_label = label_style.color == nil && (len(label) > 0 || config.icon != INVALID_IMAGE_HANDLE))
+	_, color, response := open_button(state, config, id, ui, animate_label = label_style.color == nil && (len(label) > 0 || config.icon != INVALID_IMAGE_HANDLE))
 	defer box_close(ui)
 	if state.layout.layout_failed {return false}
-	accessibility_add(state, element, {role = .Button, name = label, actions = {.Focus, .Activate},
-		flags = (config.selected.? or_else false) ? {.Selected} : {}})
 	button_icon(config, label_style.color != nil ? label_style.color : Color(color), ui)
 	if len(label) > 0 {button_text(label, color, label_style, ui)}
 	return !state.layout.layout_failed && response.clicked
@@ -122,8 +120,7 @@ button_with_content :: proc(
 ) -> ^Context {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return nil}
-	element, color, _ := open_button(state, config, id, ui, animate_label = config.icon != INVALID_IMAGE_HANDLE)
-	accessibility_add(state, element, {role = .Button, actions = {.Focus, .Activate}})
+	_, color, _ := open_button(state, config, id, ui, animate_label = config.icon != INVALID_IMAGE_HANDLE)
 	button_icon(config, color, ui)
 	return state.owner
 }
@@ -355,7 +352,7 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 	settings := widgets_get(ui)
 	size := settings.checkbox_size
 	if switch_style {size = settings.switch_height}
-	element, response := control_box_open({
+	_, response := control_box_open({
 		width = fit(), height = max(settings.choice_height, size), child_gap = settings.choice_gap,
 		child_alignment = {y = .Center},
 	}, {disabled = config.disabled}, id, ui, focus_ring = false)
@@ -363,8 +360,6 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 	if state.layout.layout_failed {return false}
 	changed := response.clicked
 	next := checked^ != changed
-	accessibility_add(state, element, {role = switch_style ? .Switch : .Check_Box, name = label,
-		flags = next ? {.Checked} : {}, actions = {.Focus, .Activate}})
 
 	theme := theme_get(ui)
 	hovered := response.hovered
@@ -509,7 +504,6 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 	style.color = color_over(feedback, base)
 	control_box_open(button_box_config(style, settings^), {pointer_only = true, disabled = disabled},
 		element, ui, focus_ring = false)
-	accessibility_add(state, element, {role = .Tab, flags = selected ? {.Selected} : {}, actions = {.Activate}})
 	return true
 }
 
@@ -533,7 +527,6 @@ tabs_labels :: proc(labels: []string, selected: ^int, config: Tabs_Config = {},
 	theme := theme_get(ui)
 	for title, index in labels {
 		if tab_item(&scope, index) {
-			if state.accessibility.enabled {accessibility_name(state, resolve_element_id(state, {}), title)}
 			if len(title) == 0 {continue}
 			label := title
 			style := label_style
@@ -706,7 +699,6 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	if state.layout.layout_failed {box_close(ui); return false, false}
 	if selected^ != before {selected^ = before}
 	root := resolve_element_id(state, {})
-	accessibility_add(state, root, {role = .Tab_List, actions = {.Focus}})
 	disabled := config.disabled || selected^ < 0
 	interact(root, {disabled = disabled, direction_keys = {.Gamepad}}, ui)
 	touched := false
@@ -827,7 +819,6 @@ Slider_Config :: struct {
 	axis: Axis,
 	disabled: bool,
 	color_track, color_fill, color_thumb: Color,
-	accessibility_label: string,
 }
 
 @(private)
@@ -900,8 +891,6 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	}
 	theme := theme_get(ui)
 	t := range > 0 ? f32((f64(next) - f64(low)) / range) : 0
-	accessibility_add(state, root, {role = .Slider, name = config.accessibility_label,
-		range = Accessibility_Range{f64(next), f64(low), f64(high)}, actions = {.Focus, .Increment, .Decrement}})
 	// The filled segment is layout-driven; the thumb remains a real child.
 	track := config.color_track != nil ? config.color_track : Color(theme.color_recessed)
 	fill := config.color_fill != nil ? config.color_fill : Color(theme.color_accent_border)
@@ -1578,10 +1567,6 @@ list_row :: proc(scope: ^List_Scope, index: int, foreground: ^RGBA = nil) -> ^Co
 	color := widget_selection_row(state, scope.root, id_child(scope.root, "row", u32(index), ui),
 		{width = grow(), height = scope.body.height, padding = Padding{left = 9, right = 9}, child_gap = 9},
 		selected, index == scope.selected, scope.disabled || item_disabled(scope.disabled_items, index), scope.color_selected)
-	if state.accessibility.enabled {
-		accessibility_add(state, resolve_element_id(state, {}), {role = .List_Item,
-			flags = selected ? {.Selected} : {}, actions = {.Activate}})
-	}
 	if foreground != nil {foreground^ = color}
 	return ui
 }
@@ -1607,12 +1592,10 @@ list_widget :: proc(labels: []string, selected: ^int, label_style: Text_Config,
 	scope: List_Scope
 	result := list_open(&scope, len(labels), selected, config, virtual, id, ui)
 	defer widget_rows_close(&scope.body)
-	state := state_find(ui)
 	for index in result.first ..< result.last {
 		foreground: RGBA
 		if list_row(&scope, index, &foreground) != nil {
 			if caption := labels[index]; len(caption) > 0 {
-				if state.accessibility.enabled {accessibility_name(state, resolve_element_id(state, {}), caption)}
 				style := label_style
 				if style.color == nil {style.color = foreground}
 				if style.font_size == 0 {style.font_size = 12}
@@ -1654,7 +1637,6 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 	if state.layout.layout_failed {box_close(ui); return {}}
 	if selected^ != before {selected^ = before}
 	root := resolve_element_id(state, {})
-	accessibility_add(state, root, {role = .List, actions = {.Focus}})
 	disabled := config.disabled || selected^ < 0
 	root_response := interact(root, {disabled = disabled, selection_keys = config.multi != nil, direction_keys = {.Gamepad}}, ui)
 	scroll_id := id_child(root, "scroll", ui = ui)
@@ -1730,10 +1712,8 @@ radio_labels :: proc(labels: []string, selected: ^int, config: Radio_Config = {}
 	changed, opened := radio_open(&scope, len(labels), selected, config, id, ui)
 	if !opened {return false}
 	defer radio_close(&scope)
-	state := state_find(ui)
 	for title, index in labels {
 		radio_item(&scope, index)
-		if state.accessibility.enabled {accessibility_name(state, resolve_element_id(state, {}), title)}
 		style := label_style
 		if style.color == nil && (scope.disabled || item_disabled(scope.disabled_items, index)) {
 			style.color = theme_get(ui).color_text_disabled
@@ -1762,7 +1742,6 @@ radio_open :: proc(scope: ^Radio_Scope, count: int, selected: ^int,
 	if state.layout.layout_failed {box_close(ui); return false, false}
 	if selected^ != before {selected^ = before}
 	root := resolve_element_id(state, {})
-	accessibility_add(state, root, {role = .Group, actions = {.Focus}})
 	disabled := config.disabled || selected^ < 0
 	interact(root, {disabled = disabled, direction_keys = {.Gamepad}}, ui)
 	if !disabled {single_choice_input(state, selected, root, "radio", config.disabled_items, count, vertical = true)}
@@ -1783,12 +1762,11 @@ radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 	ui := scope.ui
 	settings, theme := &state.widgets, theme_get(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
-	element, response := control_box_open({
+	_, response := control_box_open({
 		width = fit(), height = max(settings.choice_height, settings.radio_size),
 		child_gap = settings.choice_gap, child_alignment = {y = .Center},
 	}, {pointer_only = true, disabled = disabled}, id_child(scope.root, "radio", u32(index), ui), ui, focus_ring = false)
 	selected := index == scope.selected
-	accessibility_add(state, element, {role = .Radio, flags = selected ? {.Selected} : {}, actions = {.Activate}})
 	fill, stroke := theme.color_input, theme.color_border
 	if response.hovered {fill, stroke = theme.color_surface, theme.color_border_hovered}
 	if selected {fill, stroke = theme.color_selected, theme.color_accent_border}
@@ -1835,7 +1813,6 @@ progress :: proc(value: f32, config: Progress_Config = {}, id: ID = {}, ui: ^Con
 	style.clip = {horizontal = true, vertical = true}
 	box(style, id, ui)
 	root := resolve_element_id(state, {})
-	accessibility_add(state, root, {role = .Progress, range = Accessibility_Range{f64(clamp(value, 0, 1)), 0, 1}})
 	level := clamp(animate(clamp(value, 0, 1), config.motion, id = root, ui = ui), 0, 1)
 	if level > 0 {
 		color := config.color_fill != nil ? config.color_fill : Color(theme.color_accent_border)
@@ -1863,13 +1840,11 @@ disclosure_draw :: proc(state: ^State, label: string, expanded: bool, config: Bu
 	if style.width == nil {style.width = grow()}
 	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
 	style.selected = expanded
-	element, color, _ := open_button(state, style, id, ui, toggle_value = toggle_value)
+	_, color, _ := open_button(state, style, id, ui, toggle_value = toggle_value)
 	defer box_close(ui)
 	if state.layout.layout_failed {return}
 	button_icon(style, color, ui)
 	is_expanded := toggle_value != nil ? toggle_value^ : expanded
-	accessibility_add(state, element, {role = .Disclosure, name = label,
-		flags = is_expanded ? {.Expanded} : {}, actions = {.Focus, .Activate}})
 	widget_chevron(is_expanded ? .Down : .Right, state.widgets.icon_size, color, ui)
 	widget_text(label, {color = color}, ui)
 }
@@ -2081,7 +2056,6 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, pre
 	}
 	interact(popup.root, {pointer_only = true}, ui)
 	popup.built = true
-	accessibility_add(state, popup.root, {role = .Group})
 	return true
 }
 
@@ -2251,8 +2225,6 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 		}
 	}
 	if picked := popup_menu_items(state, popup, labels, config, before); picked >= 0 {next = picked}
-	accessibility_add(state, trigger, {role = .Button, name = next >= 0 ? labels[next] : "No options",
-		flags = popup.open ? {.Expanded} : {}, actions = {.Focus, .Activate}})
 	if state.layout.layout_failed {return false}
 	button_icon(style, color, ui)
 	{
@@ -2273,8 +2245,6 @@ menu :: proc(title: string, labels: []string, popup: ^Popup_State,
 	if state == nil || state.layout.layout_failed {return -1}
 	if popup == nil {return -1}
 	trigger, color, response := open_button(state, config.button, id, ui, animate_label = true)
-	accessibility_add(state, trigger, {role = .Button, name = title,
-		flags = config.disabled ? {.Disabled} : {}, actions = {.Focus, .Activate}})
 	button_icon(config.button, color, ui)
 	button_text(title, color, {}, ui)
 	clicked := response.clicked
@@ -2373,8 +2343,6 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 		}
 		box_open(row, row_id, ui)
 		defer box_close(ui)
-		accessibility_add(state, row_id, {role = .Menu_Item, name = labels[index],
-			flags = index == display_selection ? {.Selected} : {}, actions = {.Activate}})
 		if selected >= 0 {
 			box({width = settings.icon_size, height = settings.icon_size, child_alignment = {x = .Center, y = .Center}}, ui = ui)
 			if index == display_selection {widget_check_mark(settings.icon_size, theme.color_accent, ui)}
@@ -2845,9 +2813,6 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true, foreground: 
 		selected, node == scope.selected, disabled, scope.color_selected)
 	if foreground != nil {foreground^ = color}
 	entry := scope.entries[node]
-	flags: Accessibility_Flags = selected ? {.Selected} : {}
-	if entry.has_children && scope.expanded[node] {flags += {.Expanded}}
-	accessibility_add(state, row_id, {role = .Tree_Item, flags = flags, actions = {.Activate}})
 	if entry.depth > 0 && scope.indent > 0 {
 		box({width = f32(entry.depth) * scope.indent, height = grow(), child_alignment = {x = .Right}}, ui = ui)
 		{box({width = 1, height = grow(), color = theme.color_line}, ui = ui)}
@@ -2859,8 +2824,6 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true, foreground: 
 			disclosure, ui)
 		if entry.has_children {
 			response := interact(disclosure, {pointer_only = true, disabled = disabled}, ui)
-			accessibility_add(state, disclosure, {role = .Disclosure, name = scope.expanded[node] ? "Collapse" : "Expand",
-				flags = scope.expanded[node] ? {.Expanded} : {}, actions = {.Activate}})
 			mark := color
 			if response.hovered {mark = theme.color_text_bright}
 			widget_chevron(scope.expanded[node] ? .Down : .Right, settings.icon_size, mark, ui)
@@ -2876,12 +2839,10 @@ tree_labels :: proc(nodes: []Tree_Node, selected: ^int, expanded: []bool,
 	scope: Tree_Scope
 	result := tree_open(&scope, nodes, selected, expanded, config, id, ui)
 	defer widget_rows_close(&scope.body)
-	state := state_find(ui)
 	for row in result.first ..< result.last {
 		foreground: RGBA
 		if tree_row(&scope, row, foreground = &foreground) != nil {
 			node := tree_node_index(&scope, row)
-			if state.accessibility.enabled {accessibility_name(state, resolve_element_id(state, {}), nodes[node].label)}
 			style := label_style
 			if style.color == nil {style.color = foreground}
 			if style.font_size == 0 {style.font_size = 12}
@@ -2928,7 +2889,6 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	box_open(style, id, ui)
 	if state.layout.layout_failed {box_close(ui); return {}}
 	root := resolve_element_id(state, {})
-	accessibility_add(state, root, {role = .Tree, actions = {.Focus}})
 	model := tree_model_get(state, root.id, config.revision, nodes, expanded)
 	if model == nil {
 		log_error("Tree: visible rows unavailable", "widget skipped", "check the tree input and available memory")
@@ -3228,7 +3188,6 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	box_open(style, id, ui)
 	if state.layout.layout_failed {box_close(ui); return {}}
 	root := resolve_element_id(state, {})
-	accessibility_add(state, root, {role = .Table, actions = {.Focus}})
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
 	info := scrollpane_input(viewport_id, {horizontal = true}, ui)
@@ -3349,8 +3308,6 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 				}
 				box_open(header, column_id, ui)
 				defer box_close(ui)
-				accessibility_add(state, column_id, {role = .Column_Header, name = column.title,
-					flags = sorted_column ? {.Selected} : {}, actions = enabled ? {.Focus, .Activate} : {}})
 				label := config.header_style
 				if label.font_size == 0 {label.font_size = 12}
 				if label.color == nil {
@@ -3420,7 +3377,6 @@ table_row :: proc(scope: ^Table_Scope, row: int, foreground: ^RGBA = nil) -> ^Co
 	color := widget_selection_row(state, scope.root, scope.row_id, {width = scope.body.width, height = scope.body.height},
 		selected, index == scope.selected, scope.disabled || item_disabled(scope.source_disabled, index),
 		scope.color_selected, header_focused = scope.header_focused)
-	accessibility_add(state, scope.row_id, {role = .Table_Row, flags = selected ? {.Selected} : {}, actions = {.Activate}})
 	if foreground != nil {foreground^ = color}
 	scope.next_column = 0
 	return ui
@@ -3768,7 +3724,7 @@ TEXT_UNDO_EDITS :: 128
 
 Text_Input_Config :: struct {
 	using sizing: Sizing,
-	placeholder, accessibility_label: string,
+	placeholder: string,
 	font: Font,
 	font_size: u16,
 	letter_spacing: u16,
@@ -4396,18 +4352,6 @@ text_input_box :: proc(state: ^State, element: CLAY.ElementId, style: Text_Input
 }
 
 @(private)
-text_input_accessibility :: proc(state: ^State, element: CLAY.ElementId, field: ^Text_Field, config: Text_Input_Config, value: string) {
-	if !state.accessibility.enabled {return}
-	flags: Accessibility_Flags
-	if config.read_only {flags += {.Read_Only}}
-	if config.invalid {flags += {.Invalid}}
-	name := config.accessibility_label
-	if name == "" {name = config.placeholder}
-	accessibility_add(state, element, {role = .Text_Field, name = name, value = value,
-		flags = flags, actions = {.Focus}, selection = field.selection})
-}
-
-@(private)
 text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID, ui: ^Context,
 	search := false, hint := "") -> (result: Text_Input_Result) {
 	state := frame_submit_state(ui)
@@ -4621,7 +4565,6 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	}
 	box(outer, element, ui)
 	if state.layout.layout_failed {return}
-	text_input_accessibility(state, element, field, style, string(buffer^[:]))
 	if style.multiline {
 		if !text_document_draw(state, field, string(buffer^[:]), style, element_key, view_id, document_view, label) {result.status = .Shape}
 		return

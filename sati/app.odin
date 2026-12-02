@@ -110,7 +110,6 @@ Context :: struct {
 @(private)
 State :: struct {
 	owner:               ^Context,
-	accessibility: Accessibility,
 	allocator:           mem.Allocator,
 	memory:              []u8,
 	scratch, text_scratch: Frame_Scratch,
@@ -183,7 +182,6 @@ Options :: struct {
 	scratch_bytes: u32,
 	fps:           i32,
 	headless:      bool,
-	accessibility: bool,
 	gamepad_navigation: bool, // Opt in to a controller: shoulders move focus, D-pad navigates.
 	layout_size:   CLAY.Dimensions,
 	theme:         Theme_Name, // Defaults to Gruvbox.
@@ -252,13 +250,6 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state := cast(^State)raw_data(memory)
 	state.owner = target
 	state.allocator = allocator
-	state.accessibility.enabled = options.accessibility
-	if options.accessibility {
-		state.accessibility.current.nodes.allocator, state.accessibility.current.bytes.allocator = allocator, allocator
-		state.accessibility.next.nodes.allocator, state.accessibility.next.bytes.allocator = allocator, allocator
-		state.accessibility.strings.allocator = allocator
-		state.accessibility.indices = make(map[u32]int, allocator)
-	}
 	state.interaction.input.events.allocator = allocator
 	state.interaction.drag.payload.allocator = allocator
 	state.interaction.drag.offers.allocator = allocator
@@ -614,12 +605,6 @@ deinit :: proc(ui: ^Context = nil) {
 		return
 	}
 	input_text_session(state, false)
-	delete(state.accessibility.current.nodes)
-	delete(state.accessibility.current.bytes)
-	delete(state.accessibility.next.nodes)
-	delete(state.accessibility.next.bytes)
-	delete(state.accessibility.strings)
-	delete(state.accessibility.indices)
 	delete(state.interaction.input.events)
 	delete(state.interaction.drag.payload)
 	delete(state.interaction.drag.offers)
@@ -1027,11 +1012,6 @@ frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	state.interaction.hovered, _ = target_under_pointer(state, state.interaction.input.pointer.position)
 	state.interaction.scope_current, state.interaction.scope_active = {}, {}
 	clear(&state.interaction.drag.offers)
-	state.accessibility.failed = false
-	clear(&state.accessibility.next.nodes)
-	clear(&state.accessibility.next.bytes)
-	clear(&state.accessibility.strings)
-	clear(&state.accessibility.indices)
 	clear(&state.interaction.shortcuts)
 	clear(&state.interaction.targets)
 	clear(&state.interaction.target_indices)
@@ -1084,7 +1064,6 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	if state.layout.layout_failed || interaction.registration_failed || !ui_hits_resolve(&state.layout, interaction) {return false}
 	state.layout.restore_scroll = false
 	input_targets_reconcile(interaction)
-	accessibility_publish(state)
 	layout_published = true
 	defer input_text_session(state, true)
 	if !state.headless {

@@ -204,7 +204,6 @@ UI_Clip :: struct {
 @(private)
 Box_Scope :: struct {
 	clip_index: u32,
-	accessibility_parent: u32,
 	z_index: i16,
 }
 
