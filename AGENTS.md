@@ -1,6 +1,7 @@
 # Sati — Agent instructions
 
 ## Verification and usage efficiency
+do whatever to save usage and tokens as long as it doesnt affect output quality like batching reads and tools and searched using less expensive subagents o do less demanding tasks like exploring batching cmds then parsing the combined output only do what is necessary and related always be honest dont lie or make stuff up etc u prolly know more tricks batch stuff everywhere possible 
 
 Implement the requested changes, run the production build and Odin vet, inspect the resulting diff, and commit.
 
