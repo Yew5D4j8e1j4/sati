@@ -2901,6 +2901,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	defer popup_end(popup, panel, ui, true)
 	root := id_child(popup.root, "items", ui = ui)
 	box_open({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0}, root, ui)
+	defer box_close(ui)
 	root_response := interact(root, {direction_keys = {.Gamepad}}, ui)
 	key_target := root
 	search_submitted := false
@@ -2912,7 +2913,6 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 		disabled, disabled_error := make([]bool, count, allocator)
 		if index_error != nil || disabled_error != nil {
 			layout_submit_failed(state, "could not allocate popup item mappings")
-			box_close(ui)
 			return -1
 		}
 		if query != nil {
@@ -2942,7 +2942,6 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	}
 	row_height := settings.row_height
 	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(count) * row_height) {
-		box_close(ui)
 		log_error("Sati: invalid widget submission", "invalid menu row height or extent", "widget skipped")
 		return -1
 	}
@@ -3012,11 +3011,25 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 		}
 		box_open(row, row_id, ui)
 		defer box_close(ui)
-		if selected >= 0 {
-			box({width = settings.icon_size, height = settings.icon_size, child_alignment = {x = .Center, y = .Center}}, ui = ui)
-			if index == display_selection {widget_check_mark(settings.icon_size, theme.color_accent, ui)}
+		if selected >= 0 || entries != nil {
+			box({width = settings.icon_size, height = settings.icon_size,
+				child_alignment = {x = .Center, y = .Center}}, ui = ui)
+			if index == display_selection || item.checked {widget_check_mark(settings.icon_size, foreground, ui)}
+			else if item.icon != INVALID_IMAGE_HANDLE {icon(item.icon, {size = settings.icon_size}, ui = ui)}
 		}
-		text(labels[index], {color = foreground, font_size = 12, wrap_mode = .None}, ui)
+		label_drawn := false
+		if query != nil && config.highlight_matches && len(query) != 0 && !disabled {
+			match_start, match_end := menu_label_match(item.label, string(query^[:]))
+			if match_end > match_start && match_start >= 0 {
+				spans := [?]Text_Span{{first = match_start, last = match_end, color = theme.color_accent}}
+				label_drawn = rich_text(item.label, spans[:], {font_size = 12, color = foreground}, ui = ui)
+			}
+		}
+		if !label_drawn {text(item.label, {color = foreground, font_size = 12, wrap_mode = .None}, ui)}
+		if item.hint != "" {
+			spacer(width = grow(), height = 1, ui = ui)
+			text(item.hint, {color = disabled ? foreground : theme.color_text_muted, font_size = 12, wrap_mode = .None}, ui)
+		}
 	}
 	if state.layout.layout_failed {return -1}
 	if result >= 0 {popup_close(popup, ui)}
