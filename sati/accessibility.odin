@@ -150,8 +150,8 @@ accessibility_publish :: proc(state: ^State) {
 		_, clipped, visible := layout_clipped_bounds(&state.layout, node.id)
 		node.bounds = clipped
 		if !visible {node.info.flags += {.Offscreen}}
-		if candidate := focus_index_of(&state.interaction, {node.id.id}); candidate >= 0 {
-			entry := focus.candidates[candidate]
+		if candidate := target_index_of(&state.interaction, {node.id.id}); candidate >= 0 {
+			entry := state.interaction.targets[candidate]
 			if entry.disabled {node.info.flags += {.Disabled}}
 			if state.interaction.scope_active.id != 0 && entry.scope != state.interaction.scope_active {
 				node.info.actions = {}

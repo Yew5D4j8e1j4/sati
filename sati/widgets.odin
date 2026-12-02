@@ -84,7 +84,7 @@ Button_Config :: struct {
 	using box:          Box_Config,
 	icon:              Image_Handle, // Foreground icon, separate from the box's background image.
 	icon_size:         Maybe(f32), // Omitted uses the context icon size.
-	using control: Control_Config,
+	using interaction: Interaction_Config,
 	using colors: Control_Colors,
 	motion:            Maybe(Motion),
 }
@@ -104,14 +104,14 @@ button_with_label :: proc(
 ) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
-	element, color := open_button(state, config, id, ui, animate_label = label_style.color == nil && (len(label) > 0 || config.icon != INVALID_IMAGE_HANDLE))
+	element, color, response := open_button(state, config, id, ui, animate_label = label_style.color == nil && (len(label) > 0 || config.icon != INVALID_IMAGE_HANDLE))
 	defer box_close(ui)
 	if state.layout.layout_failed {return false}
 	accessibility_add(state, element, {role = .Button, name = label, actions = {.Focus, .Activate},
 		flags = (config.selected.? or_else false) ? {.Selected} : {}})
 	button_icon(config, label_style.color != nil ? label_style.color : Color(color), ui)
 	if len(label) > 0 {button_text(label, color, label_style, ui)}
-	return !state.layout.layout_failed && !config.disabled && activated(element, ui)
+	return !state.layout.layout_failed && response.clicked
 }
 
 @(private, deferred_out = widget_box_close)
@@ -122,7 +122,7 @@ button_with_content :: proc(
 ) -> ^Context {
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return nil}
-	element, color := open_button(state, config, id, ui, animate_label = config.icon != INVALID_IMAGE_HANDLE)
+	element, color, _ := open_button(state, config, id, ui, animate_label = config.icon != INVALID_IMAGE_HANDLE)
 	accessibility_add(state, element, {role = .Button, actions = {.Focus, .Activate}})
 	button_icon(config, color, ui)
 	return state.owner
@@ -184,24 +184,23 @@ button_colors :: proc(theme: Theme_Palette, variant: Button_Variant, selected, d
 }
 
 @(private)
-open_button :: proc(state: ^State, config: Button_Config, id: ID, ui: ^Context, animate_label := false, toggle_value: ^bool = nil) -> (CLAY.ElementId, RGBA) {
+open_button :: proc(state: ^State, config: Button_Config, id: ID, ui: ^Context, animate_label := false, toggle_value: ^bool = nil) -> (CLAY.ElementId, RGBA, Response) {
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	element := open_element(state, id)
-	if element.id == 0 {return {}, {}}
+	if element.id == 0 {return {}, {}, {}}
 
 	settings, theme := state.widgets, theme_get(ui)
 	style := button_box_config(config.box, settings)
-	focused := !config.disabled && keyboard_focused(element, ui)
-	hovered := !config.disabled && pointer_hovered(element, ui)
+	response := interact(element, config.interaction, ui)
+	focused, hovered := response.focused, response.hovered
 	selected, selection := config.selected.?
 	if toggle_value != nil {
 		selection = true
-		selected = toggle_value^ != (!config.disabled && activated(element, ui))
+		selected = toggle_value^ != response.clicked
 	}
-	pressed := !selection && !config.disabled &&
-		(pointer_held(element, ui) || keyboard_activation_held(&state.interaction.focus, {element.id}))
+	pressed := !selection && response.held
 	fill, stroke, label := button_colors(theme, config.variant, selected, config.disabled, hovered, pressed)
 	target: Color = fill
 	if !config.disabled && !selected {
@@ -234,27 +233,26 @@ open_button :: proc(state: ^State, config: Button_Config, id: ID, ui: ^Context, 
 		}
 	}
 	configure_box(state, style)
-	if state.layout.layout_failed {return {}, {}}
+	if state.layout.layout_failed {return {}, {}, {}}
 	if focused {
 		color := config.color_focus_border != nil ? config.color_focus_border : Color(theme.color_focus_border)
 		widget_focus_outline(settings.focus_width, color, 2, ui)
 	}
-	control_register(state, element, config.control)
-	if toggle_value != nil && !state.interaction.focus.registration_failed {toggle_value^ = selected}
-	return element, label
+	if toggle_value != nil && !state.interaction.registration_failed {toggle_value^ = selected}
+	return element, label, response
 }
 
 @(private)
-control_box_open :: proc(box: Box_Config, control: Control_Config, id: ID, ui: ^Context,
+control_box_open :: proc(box: Box_Config, control: Interaction_Config, id: ID, ui: ^Context,
 	focus_ring := true,
-) -> CLAY.ElementId {
+) -> (CLAY.ElementId, Response) {
 	state := frame_submit_state(ui)
-	if state == nil {return {}}
+	if state == nil {return {}, {}}
 	previous := CLAY.GetCurrentContext()
 	CLAY.SetCurrentContext(state.layout.clay)
 	defer CLAY.SetCurrentContext(previous)
 	element := open_element(state, id)
-	if element.id == 0 {return {}}
+	if element.id == 0 {return {}, {}}
 	style := box
 	theme := theme_get(ui)
 	if control.disabled {
@@ -262,14 +260,13 @@ control_box_open :: proc(box: Box_Config, control: Control_Config, id: ID, ui: ^
 		tint.a = 160
 		style.overlay_color = tint
 	}
-	focused := !control.disabled && keyboard_focused(element, ui)
-	if focused && focus_ring {
+	response := interact(element, control, ui)
+	if response.focused && focus_ring {
 		style.border = widget_border_add(state, style.border, {width = state.widgets.focus_width, color = theme.color_focus_border})
 	}
 	configure_box(state, style)
-	if state.layout.layout_failed {return {}}
-	control_register(state, element, control)
-	return element
+	if state.layout.layout_failed {return {}, {}}
+	return element, response
 }
 
 @(private)
@@ -358,19 +355,19 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 	settings := widgets_get(ui)
 	size := settings.checkbox_size
 	if switch_style {size = settings.switch_height}
-	element := control_box_open({
+	element, response := control_box_open({
 		width = fit(), height = max(settings.choice_height, size), child_gap = settings.choice_gap,
 		child_alignment = {y = .Center},
 	}, {disabled = config.disabled}, id, ui, focus_ring = false)
 	defer box_close(ui)
 	if state.layout.layout_failed {return false}
-	changed := !config.disabled && activated(element, ui)
+	changed := response.clicked
 	next := checked^ != changed
 	accessibility_add(state, element, {role = switch_style ? .Switch : .Check_Box, name = label,
 		flags = next ? {.Checked} : {}, actions = {.Focus, .Activate}})
 
 	theme := theme_get(ui)
-	hovered := !config.disabled && pointer_hovered(element, ui)
+	hovered := response.hovered
 	fill: Color = theme.color_input
 	stroke := theme.color_border
 	if hovered {fill, stroke = theme.color_surface, theme.color_border_hovered}
@@ -396,7 +393,7 @@ choice_widget :: proc(label: string, checked: ^bool, config: Toggle_Config, swit
 	}
 	{
 		box(track, ui = ui)
-		if !config.disabled && keyboard_focused(element, ui) {
+		if response.focused {
 			widget_focus_outline(settings.focus_width, theme.color_focus_border, 2, ui)
 		}
 		if switch_style {
@@ -499,13 +496,13 @@ tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool {
 	case .Segmented:
 		if selected {base = theme.color_hovered}
 	}
-	if selected && !disabled && keyboard_focused(scope.root, ui) {
+	if selected && !disabled && (state.interaction.focus.visible && state.interaction.focus.id.id == scope.root.id) {
 		style.border = widget_border_add(state, style.border,
 			{inset = settings.border_width, width = settings.focus_width, color = theme.color_focus_border})
 	}
 	element := id_child(scope.root, "tab", u32(index), ui)
 	feedback: RGBA
-	if !disabled && pointer_hovered(element, ui) {
+	if !disabled && state.interaction.hovered.id == element.id {
 		feedback = theme.color_border_hovered
 		feedback.a *= 0.1
 	}
@@ -542,7 +539,7 @@ tabs_labels :: proc(labels: []string, selected: ^int, config: Tabs_Config = {},
 			style := label_style
 			if style.color == nil {
 				disabled := scope.disabled || item_disabled(scope.disabled_items, index)
-				hovered := !disabled && pointer_hovered(ui = ui)
+				hovered := !disabled && state.interaction.hovered.id == resolve_element_id(state, {}).id
 				foreground := hovered ? theme.color_text : theme.color_text_muted
 				if index == scope.selected {foreground = theme.color_text}
 				if disabled {foreground = theme.color_text_disabled}
@@ -578,17 +575,14 @@ single_choice_input :: proc(state: ^State, selected: ^int, root: CLAY.ElementId,
 		}
 		touched, event.consumed = true, true
 	}
-	activations := state.interaction.focus.activated[:]
+	activations := state.interaction.activations[:]
 	if len(activations) == 0 {return touched}
 	latest := -1
 	for index in 0 ..< count {
 		if item_disabled(disabled, index) {continue}
 		element := id_child(root, item_name, u32(index), state.owner)
-		for activation := len(activations) - 1; activation > latest; activation -= 1 {
-			if activations[activation].target.id != element.id {continue}
-			selected^, latest = index, activation
-			break
-		}
+		activation := state.interaction.results[Element_ID{element.id}].activation_index - 1
+		if activation > latest {selected^, latest = index, activation}
 		if latest == len(activations) - 1 {break}
 	}
 	if latest < 0 {return touched}
@@ -714,7 +708,7 @@ tabs_open :: proc(scope: ^Tabs_Scope, count: int, selected: ^int,
 	root := resolve_element_id(state, {})
 	accessibility_add(state, root, {role = .Tab_List, actions = {.Focus}})
 	disabled := config.disabled || selected^ < 0
-	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled, gamepad_arrows = true)
+	interact(root, {disabled = disabled, direction_keys = {.Gamepad}}, ui)
 	touched := false
 	if !disabled {
 		touched = single_choice_input(state, selected, root, "tab", config.disabled_items, count)
@@ -876,14 +870,14 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	style.child_gap = 0
 	style.child_alignment = {x = .Center, y = .Center}
 	style.layout_direction = vertical ? .TopToBottom : .LeftToRight
-	root := control_box_open(style, {disabled = config.disabled, activate_on = .Press, touch_drag = true,
-		gamepad_arrows = true}, id, ui, focus_ring = false)
+	root, response := control_box_open(style, {disabled = config.disabled, activate_on = .Press, touch_drag = true,
+		direction_keys = {.Gamepad}}, id, ui, focus_ring = false)
 	defer box_close(ui)
 	if state.layout.layout_failed {return false}
 	track_id := id_child(root, "track", ui = ui)
 	if !config.disabled {
-		_, pointer := control_pointer_positions(state, root)
-		if position, moved := pointer.?; moved {
+		motion := state.interaction.results[Element_ID{root.id}].motion
+		if position, moved := motion.last.?; moved {
 			geometry, found := bounds_get(track_id, ui)
 			origin, length := bounds_axis(geometry, vertical)
 			if found && length > 0 {
@@ -912,8 +906,8 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 	track := config.color_track != nil ? config.color_track : Color(theme.color_recessed)
 	fill := config.color_fill != nil ? config.color_fill : Color(theme.color_accent_border)
 	thumb := config.color_thumb != nil ? config.color_thumb : Color(theme.color_text_secondary)
-	captured := !config.disabled && pointer_captured(root, ui)
-	hovered := !config.disabled && pointer_hovered(root, ui)
+	captured := response.captured
+	hovered := response.hovered
 	motion := settings.motion == INSTANT ? INSTANT : tween(0.110)
 	if hovered && config.color_fill == nil {fill = theme.color_accent}
 	if config.color_thumb == nil {
@@ -937,7 +931,7 @@ slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Contex
 			floating = {attachTo = .Parent, clipTo = .AttachedParent, pointerCaptureMode = .Passthrough,
 				attachment = {element = .CenterCenter, parent = vertical ? .CenterBottom : .RightCenter}}},
 			id_child(root, "thumb", ui = ui), ui)
-		if !config.disabled && keyboard_focused(root, ui) {
+		if response.focused {
 			widget_focus_outline(settings.focus_width, theme.color_focus_border, 3, ui)
 		}
 	}
@@ -993,9 +987,8 @@ scrollbar_draw :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_C
 	theme := theme_get(ui)
 	if style.color == nil {style.color = theme.color_recessed}
 	disabled := config.disabled || limit <= 0 || viewport <= 0
-	root := control_box_open(style, {disabled = disabled, pointer_only = config.pointer_only, activate_on = .Press,
-		touch_drag = true, gamepad_arrows = true,
-		cursor = vertical ? Cursor_Style.Resize_Vertical : Cursor_Style.Resize_Horizontal,
+	root, response := control_box_open(style, {disabled = disabled, pointer_only = config.pointer_only, activate_on = .Press,
+		touch_drag = true, direction_keys = {.Gamepad},
 	}, id, ui)
 	defer box_close(ui)
 	if state.layout.layout_failed {return false}
@@ -1017,8 +1010,8 @@ scrollbar_draw :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_C
 	}
 	{
 		color := theme.color_scroll_thumb
-		if !disabled && pointer_hovered(root, ui) {color = theme.color_text_subtle}
-		if !disabled && pointer_captured(root, ui) {color = theme.color_text_secondary}
+		if response.hovered {color = theme.color_text_subtle}
+		if response.captured {color = theme.color_text_secondary}
 		color = animate(color, settings.motion == INSTANT ? INSTANT : tween(0.110), id = root, ui = ui)
 		cross := settings.scrollbar_thumb_width
 		if found {cross = min(cross, vertical ? bounds.width : bounds.height)}
@@ -1039,6 +1032,12 @@ scrollbar_draw :: proc(offset: ^f32, viewport, content: f32, config: Scrollbar_C
 }
 
 @(private)
+Widget_Drag :: struct {
+	sequence: u64,
+	offset: f32,
+}
+
+@(private)
 scrollbar_offset :: proc(state: ^State, root: CLAY.ElementId, offset, viewport, limit: f32,
 	vertical: bool, ui: ^Context,
 ) -> f32 {
@@ -1052,30 +1051,22 @@ scrollbar_offset :: proc(state: ^State, root: CLAY.ElementId, offset, viewport, 
 		origin, thumb_length := bounds_axis(thumb_bounds, vertical)
 		travel := previous_length - thumb_length
 		if thumb_found && travel > 0 {
-			press, last := control_pointer_positions(state, root)
-			gesture := &state.interaction.pointer_gesture
-			pressed_this_frame := false
-			if position, pressed := press.?; pressed {
-				pressed_this_frame = true
-				cursor := vertical ? position.y : position.x
+			motion := state.interaction.results[Element_ID{root.id}].motion
+			axis := vertical ? 1 : 0
+			if position, pressed := motion.press.?; pressed {
+				cursor := position[axis]
 				if cursor < origin {next -= viewport}
 				if cursor > origin + thumb_length {next += viewport}
-				if !gesture.drag_anchor_set {
-					gesture.drag_anchor = clamp(cursor - origin, 0, thumb_length)
-					gesture.drag_anchor_set = true
+				if motion.sequence == state.interaction.pointer_gesture.sequence {
+					state.widget_drag_next = {sequence = motion.sequence, offset = clamp(cursor - origin, 0, thumb_length)}
 				}
-			}
-			axis := vertical ? 1 : 0
-			if !pressed_this_frame && interaction_drag_delta(&state.interaction, {root.id})[axis] != 0 {
-				if position, moving := last.?; moving {
-					if !gesture.drag_anchor_set {
-						gesture.drag_anchor = thumb_length * 0.5
-						gesture.drag_anchor_set = true
-					}
-					cursor := vertical ? position.y : position.x
-					thumb_start := clamp(cursor - track_origin - gesture.drag_anchor, 0, travel)
-					next = thumb_start / travel * limit
+			} else if last_position, moving := motion.last.?; moving && motion.delta[axis] != 0 {
+				grab_offset := state.widget_drag.sequence == motion.sequence ? state.widget_drag.offset : thumb_length * 0.5
+				if motion.sequence == state.interaction.pointer_gesture.sequence {
+					state.widget_drag_next = {sequence = motion.sequence, offset = grab_offset}
 				}
+				thumb_start := clamp(last_position[axis] - track_origin - grab_offset, 0, travel)
+				next = thumb_start / travel * limit
 			}
 		}
 	}
@@ -1415,16 +1406,18 @@ widget_rows_range :: proc(info: Scroll_Info, viewport: CLAY.ElementId, view_heig
 
 @(private)
 widget_row_select :: proc(selected, position: ^int, multi: ^Multi_Selection, order: []int,
-	disabled: []bool, count, row: int, row_id, root: CLAY.ElementId, multi_changed, activated_row: ^bool, ui: ^Context,
+	disabled: []bool, count, row: int, result: Interaction_Result, root: CLAY.ElementId,
+	multi_changed, activated_row: ^bool, state: ^State,
 ) {
-	if selection_apply(multi, order, disabled, count, position^, row, activation_modifiers(row_id, ui)) {
+	modifiers := state.interaction.activations[result.activation_index - 1].modifiers
+	if selection_apply(multi, order, disabled, count, position^, row, modifiers) {
 		multi_changed^ = true
 	}
 	if position^ != row {position^ = row}
 	source := selection_source(order, row)
 	if selected^ != source {selected^ = source}
-	focus_set(root, visible = false, ui = ui)
-	if pointer_clicked(row_id, 2, ui) {activated_row^ = true}
+	focus_set(root, visible = false, ui = state.owner)
+	if result.click_count >= 2 {activated_row^ = true}
 }
 
 @(private)
@@ -1477,7 +1470,8 @@ widget_selection_row :: proc(state: ^State, root, row: CLAY.ElementId, box: Box_
 	ui := state.owner
 	settings, theme := &state.widgets, theme_get(ui)
 	focused := !disabled && (state.interaction.focus.id.id == root.id || header_focused)
-	hovered := !disabled && pointer_hovered(row, ui)
+	response := interact(row, {pointer_only = true, disabled = disabled}, ui)
+	hovered := response.hovered
 	style := box
 	style.corner_radius = 0
 	style.child_alignment.y = .Center
@@ -1495,13 +1489,12 @@ widget_selection_row :: proc(state: ^State, root, row: CLAY.ElementId, box: Box_
 	} else if hovered {
 		style.color, foreground = theme.color_surface, theme.color_text
 	}
-	if focused && cursor && keyboard_focused(root, ui) {
+	if focused && cursor && (state.interaction.focus.visible && state.interaction.focus.id.id == root.id) {
 		style.border = widget_border_add(state, style.border, {inset = settings.border_width,
 			width = settings.focus_width, color = theme.color_focus_border})
 	}
 	if disabled {foreground = theme.color_text_disabled}
 	box_open(style, row, ui)
-	control_register(state, row, {pointer_only = true, disabled = disabled})
 	return foreground
 }
 
@@ -1660,8 +1653,7 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 	root := resolve_element_id(state, {})
 	accessibility_add(state, root, {role = .List, actions = {.Focus}})
 	disabled := config.disabled || selected^ < 0
-	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
-		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
+	root_response := interact(root, {disabled = disabled, selection_keys = config.multi != nil, direction_keys = {.Gamepad}}, ui)
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
 	info := scrollpane_input(viewport_id, {}, ui)
@@ -1674,13 +1666,14 @@ list_open :: proc(scope: ^List_Scope, count: int, selected: ^int,
 	}
 	first, last := widget_rows_range(info, viewport_id, view_height, row_height, count, navigated ? selected^ : -1, &state.layout)
 	if !virtual {first, last = 0, count}
-	result := List_Result{opened = true, activated = !disabled && activated(root, ui), first = first, last = last}
-	if !disabled && len(state.interaction.focus.activated) > 0 {
+	result := List_Result{opened = true, activated = root_response.clicked, first = first, last = last}
+	if !disabled && len(state.interaction.activations) > 0 {
 		for index in result.first ..< result.last {
 			row_id := id_child(root, "row", u32(index), ui)
-			if item_disabled(config.disabled_items, index) || !activated(row_id, ui) {continue}
+			hit := state.interaction.results[Element_ID{row_id.id}]
+			if item_disabled(config.disabled_items, index) || hit.activation_index == 0 {continue}
 			widget_row_select(selected, selected, config.multi, nil, config.disabled_items, count,
-				index, row_id, root, &multi_changed, &result.activated, ui)
+				index, hit, root, &multi_changed, &result.activated, state)
 		}
 	}
 	scope^ = {body = widget_rows_open(state, scroll_id, result.first, result.last, count, row_height),
@@ -1768,7 +1761,7 @@ radio_open :: proc(scope: ^Radio_Scope, count: int, selected: ^int,
 	root := resolve_element_id(state, {})
 	accessibility_add(state, root, {role = .Group, actions = {.Focus}})
 	disabled := config.disabled || selected^ < 0
-	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index, disabled = disabled, gamepad_arrows = true)
+	interact(root, {disabled = disabled, direction_keys = {.Gamepad}}, ui)
 	if !disabled {single_choice_input(state, selected, root, "radio", config.disabled_items, count, vertical = true)}
 	scope^ = {ui = state.owner, root = root, count = count, selected = selected^,
 		disabled = config.disabled, disabled_items = config.disabled_items}
@@ -1787,14 +1780,14 @@ radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 	ui := scope.ui
 	settings, theme := &state.widgets, theme_get(ui)
 	disabled := scope.disabled || item_disabled(scope.disabled_items, index)
-	element := control_box_open({
+	element, response := control_box_open({
 		width = fit(), height = max(settings.choice_height, settings.radio_size),
 		child_gap = settings.choice_gap, child_alignment = {y = .Center},
 	}, {pointer_only = true, disabled = disabled}, id_child(scope.root, "radio", u32(index), ui), ui, focus_ring = false)
 	selected := index == scope.selected
 	accessibility_add(state, element, {role = .Radio, flags = selected ? {.Selected} : {}, actions = {.Activate}})
 	fill, stroke := theme.color_input, theme.color_border
-	if !disabled && pointer_hovered(element, ui) {fill, stroke = theme.color_surface, theme.color_border_hovered}
+	if response.hovered {fill, stroke = theme.color_surface, theme.color_border_hovered}
 	if selected {fill, stroke = theme.color_selected, theme.color_accent_border}
 	dot_color := theme.color_accent_text
 	if disabled {
@@ -1807,7 +1800,7 @@ radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context {
 			child_alignment = {x = .Center, y = .Center},
 			border = Border{width = settings.border_width, color = stroke}}, ui = ui)
 		if selected {
-			if !disabled && keyboard_focused(scope.root, ui) {
+			if !disabled && (state.interaction.focus.visible && state.interaction.focus.id.id == scope.root.id) {
 				widget_focus_outline(settings.focus_width, theme.color_focus_border, 2, ui, size / 2 + 2 + settings.focus_width)
 			}
 			dot := settings.radio_dot
@@ -1867,7 +1860,7 @@ disclosure_draw :: proc(state: ^State, label: string, expanded: bool, config: Bu
 	if style.width == nil {style.width = grow()}
 	if style.child_alignment.x == nil {style.child_alignment.x = .Left}
 	style.selected = expanded
-	element, color := open_button(state, style, id, ui, toggle_value = toggle_value)
+	element, color, _ := open_button(state, style, id, ui, toggle_value = toggle_value)
 	defer box_close(ui)
 	if state.layout.layout_failed {return}
 	button_icon(style, color, ui)
@@ -1918,7 +1911,7 @@ accordion :: proc(scope: ^Accordion_Scope, count: int, selected: ^int,
 	if state.layout.layout_failed {box_close(ui); return false}
 	root := resolve_element_id(state, {})
 	if !config.disabled {
-		for activation in state.interaction.focus.activated {
+		for activation in state.interaction.activations {
 			for index in 0 ..< count {
 				if item_disabled(config.disabled_items, index) {continue}
 				if id_child(root, "section", u32(index), ui).id == activation.target.id {
@@ -2041,7 +2034,7 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, pre
 	backdrop := id_child(popup.root, "backdrop", ui = ui)
 	focused := state.interaction.focus.id
 	if key_pressed(.Escape, popup.root, ui) ||
-	   (focused.id != 0 && key_pressed(.Escape, CLAY.ElementId{id = focused.id}, ui)) || pointer_pressed(backdrop, ui = ui) {
+	   (focused.id != 0 && key_pressed(.Escape, CLAY.ElementId{id = focused.id}, ui)) || state.interaction.results[Element_ID{backdrop.id}].press_count != 0 {
 		popup_close(popup, ui)
 		return false
 	}
@@ -2065,7 +2058,7 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, pre
 			width = screen.x, height = screen.y,
 			floating = {attachTo = .Root, zIndex = 100, clipTo = .None},
 		}, backdrop, ui)
-		pointer_target(ui = ui)
+		interact(backdrop, {pointer_only = true}, ui)
 	}
 	style.clip = {horizontal = true, vertical = true}
 	if style.padding == nil {style.padding = 4}
@@ -2083,7 +2076,7 @@ popup_begin :: proc(popup: ^Popup_State, config: Popup_Config, ui: ^Context, pre
 		focus_scope_end(popup.scope, ui)
 		return false
 	}
-	pointer_target(ui = ui)
+	interact(popup.root, {pointer_only = true}, ui)
 	popup.built = true
 	accessibility_add(state, popup.root, {role = .Group})
 	return true
@@ -2162,8 +2155,13 @@ tooltip :: proc(message: string, anchor: ID, config: Tooltip_Config = {}, ui: ^C
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return}
 	target := resolve_element_id(state, anchor)
-	focused := keyboard_focused(target, ui)
-	hovered := pointer_hovered(target, ui)
+	if target.id == 0 {return}
+	response := response_get(&state.interaction, {target.id})
+	focused, hovered := response.focused, response.hovered
+	if index := target_index_of(&state.interaction, {target.id}); index >= 0 {
+		entry := &state.interaction.targets[index]
+		if entry.disabled || !target_in_scope(&state.interaction, entry) {return}
+	}
 	if !focused && !hovered {return}
 	root := id_child(target, "tooltip", ui = ui)
 	if hovered {
@@ -2237,9 +2235,9 @@ dropdown :: proc(labels: []string, selected: ^int, popup: ^Popup_State,
 		style.border = Border{width = state.widgets.border_width, color = theme_get(ui).color_menu_border}
 	}
 	if style.selected == nil {style.selected = false}
-	trigger, color := open_button(state, style, id, ui)
+	trigger, color, response := open_button(state, style, id, ui)
 	defer box_close(ui)
-	clicked := !style.disabled && activated(trigger, ui)
+	clicked := response.clicked
 	if state.layout.layout_failed {return false}
 	if style.disabled {
 		if popup.open {popup_close(popup, ui)}
@@ -2271,12 +2269,12 @@ menu :: proc(title: string, labels: []string, popup: ^Popup_State,
 	state := frame_submit_state(ui)
 	if state == nil || state.layout.layout_failed {return -1}
 	if popup == nil {return -1}
-	trigger, color := open_button(state, config.button, id, ui, animate_label = true)
+	trigger, color, response := open_button(state, config.button, id, ui, animate_label = true)
 	accessibility_add(state, trigger, {role = .Button, name = title,
 		flags = config.disabled ? {.Disabled} : {}, actions = {.Focus, .Activate}})
 	button_icon(config.button, color, ui)
 	button_text(title, color, {}, ui)
-	clicked := !config.disabled && activated(trigger, ui)
+	clicked := response.clicked
 	box_close(ui)
 	if state.layout.layout_failed {return -1}
 	if config.disabled {
@@ -2316,7 +2314,7 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	defer popup_end(popup, panel, ui, true)
 	root := id_child(popup.root, "items", ui = ui)
 	box_open({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 0}, root, ui)
-	focusable(ui = ui, gamepad_arrows = true)
+	root_response := interact(root, {direction_keys = {.Gamepad}}, ui)
 	count := len(labels)
 	row_height := settings.row_height
 	if !(row_height > 0) || math.is_inf(row_height) || math.is_inf(f32(count) * row_height) {
@@ -2340,11 +2338,12 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 	rows := widget_rows_open(state, scroll_id, first, last, count, row_height)
 	defer widget_rows_close(&rows)
 	result := -1
-	if highlighted >= 0 && activated(root, ui) {result = highlighted}
-	if len(state.interaction.focus.activated) > 0 {
+	if highlighted >= 0 && root_response.clicked {result = highlighted}
+	if len(state.interaction.activations) > 0 {
 		for index in min(popup.item_first, count) ..< min(popup.item_last, count) {
-			if !item_disabled(config.disabled_items, index) &&
-			   activated(id_child(root, "item", u32(index), ui), ui) {result = index}
+				if item_disabled(config.disabled_items, index) {continue}
+			row_id := id_child(root, "item", u32(index), ui)
+			if state.interaction.results[Element_ID{row_id.id}].activation_index != 0 {result = index}
 		}
 	}
 	popup.item_first, popup.item_last = first, last
@@ -2355,22 +2354,22 @@ popup_menu_items :: proc(state: ^State, popup: ^Popup_State, labels: []string, c
 		row_id := id_child(root, "item", u32(index), ui)
 		row := Box_Config{width = grow(), height = row_height, child_gap = 9,
 			padding = Padding{left = 8, right = 8}, child_alignment = {y = .Center}}
+		response := interact(row_id, {pointer_only = true, disabled = disabled}, ui)
 		foreground := theme.color_text
 		if disabled {
 			foreground = theme.color_text_disabled
 		} else if index == display_selection {
 			row.color, foreground = theme.color_selected, theme.color_accent_text
-		} else if selected < 0 && pointer_held(row_id, ui) {
+		} else if selected < 0 && response.held {
 			row.color = theme.color_pressed
-		} else if pointer_hovered(row_id, ui) {
+		} else if response.hovered {
 			row.color, foreground = theme.color_hovered, theme.color_text_bright
 		}
-		if index == highlighted && keyboard_focused(root, ui) {
+		if index == highlighted && root_response.focused {
 			row.border = Border{width = settings.focus_width, color = theme.color_focus_border}
 		}
 		box_open(row, row_id, ui)
 		defer box_close(ui)
-		control_register(state, row_id, {pointer_only = true, disabled = disabled})
 		accessibility_add(state, row_id, {role = .Menu_Item, name = labels[index],
 			flags = index == display_selection ? {.Selected} : {}, actions = {.Activate}})
 		if selected >= 0 {
@@ -2584,25 +2583,20 @@ split_pane :: proc(scope: ^Split_Scope, ratio: ^f32,
 	next := before
 	handle := id_child(root, "divider", ui = ui)
 	if !config.disabled && available > 0 {
-		press, last := control_pointer_positions(state, handle)
-		gesture := &state.interaction.pointer_gesture
-		if position, pressed := press.?; pressed {
+		motion := state.interaction.results[Element_ID{handle.id}].motion
+		axis := vertical ? 1 : 0
+		if position, pressed := motion.press.?; pressed {
 			handle_bounds, handle_found := bounds_get(handle, ui)
-			if handle_found {
+			if handle_found && motion.sequence == state.interaction.pointer_gesture.sequence {
 				handle_origin, _ := bounds_axis(handle_bounds, vertical)
-				cursor := vertical ? position.y : position.x
-				gesture.drag_anchor = cursor - handle_origin
-				gesture.drag_anchor_set = true
+				state.widget_drag_next = {sequence = motion.sequence, offset = position[axis] - handle_origin}
 			}
-		} else if found && gesture.drag_anchor_set &&
-			interaction_drag_delta(&state.interaction, {handle.id})[vertical ? 1 : 0] != 0 {
-			if moving_position, moving := last.?; moving {
-				root_origin, _ := bounds_axis(bounds, vertical)
-				start := root_origin + f32(vertical ? padding.top : padding.left)
-				cursor := vertical ? moving_position.y : moving_position.x
-				divider_start := clamp(cursor - gesture.drag_anchor, start, start + available)
-				next = (divider_start - start) / available
-			}
+		} else if last_position, moving := motion.last.?; moving && found &&
+			state.widget_drag.sequence == motion.sequence && motion.delta[axis] != 0 {
+			root_origin, _ := bounds_axis(bounds, vertical)
+			start := root_origin + f32(vertical ? padding.top : padding.left)
+			divider_start := clamp(last_position[axis] - state.widget_drag.offset, start, start + available)
+			next = (divider_start - start) / available
 		}
 		if key_pressed(.Left, handle, ui) || key_pressed(.Up, handle, ui) {next -= settings.splitter_step}
 		if key_pressed(.Right, handle, ui) || key_pressed(.Down, handle, ui) {next += settings.splitter_step}
@@ -2650,14 +2644,14 @@ split_section :: proc(scope: ^Split_Scope) -> ^Context {
 	ui, vertical, pane := scope.ui, scope.vertical, scope.next
 	if pane == 1 {
 		theme := theme_get(ui)
-		handle := control_box_open({
+		_, response := control_box_open({
 			width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(scope.divider),
 			height = vertical ? Sizing_Axis(scope.divider) : Sizing_Axis(grow()),
 			child_alignment = {x = .Center, y = .Center},
-		}, {disabled = scope.disabled, touch_drag = true, gamepad_arrows = true,
+		}, {disabled = scope.disabled, touch_drag = true, direction_keys = {.Gamepad},
 			cursor = vertical ? Cursor_Style.Resize_Vertical : Cursor_Style.Resize_Horizontal,
 		}, scope.handle, ui, focus_ring = false)
-		active := !scope.disabled && (pointer_hovered(handle, ui) || pointer_captured(handle, ui) || keyboard_focused(handle, ui))
+		active := response.hovered || response.captured || response.focused
 		line := min(scope.divider, active ? 3 : 1)
 		{box({width = vertical ? Sizing_Axis(grow()) : Sizing_Axis(line),
 			height = vertical ? Sizing_Axis(line) : Sizing_Axis(grow()),
@@ -2859,11 +2853,11 @@ tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true, foreground: 
 		box({width = settings.tree_disclosure_width, height = grow(), child_alignment = {x = .Center, y = .Center}},
 			disclosure, ui)
 		if entry.has_children {
-			if !disabled {pointer_target(ui = ui)}
+			response := interact(disclosure, {pointer_only = true, disabled = disabled}, ui)
 			accessibility_add(state, disclosure, {role = .Disclosure, name = scope.expanded[node] ? "Collapse" : "Expand",
 				flags = scope.expanded[node] ? {.Expanded} : {}, actions = {.Activate}})
 			mark := color
-			if !disabled && pointer_hovered(disclosure, ui) {mark = theme.color_text_bright}
+			if response.hovered {mark = theme.color_text_bright}
 			widget_chevron(scope.expanded[node] ? .Down : .Right, settings.icon_size, mark, ui)
 		}
 	}
@@ -2938,8 +2932,7 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 	}
 	visible, source_disabled := model.rows[:], model.disabled[:]
 	disabled := config.disabled || !model.has_enabled
-	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
-		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
+	root_response := interact(root, {disabled = disabled, selection_keys = config.multi != nil, direction_keys = {.Gamepad}}, ui)
 	scroll_id := id_child(root, "scroll", ui = ui)
 	viewport_id := id_child(scroll_id, "viewport", ui = ui)
 	info := scrollpane_input(viewport_id, {}, ui)
@@ -2991,11 +2984,11 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 		selected^ != before ? position : -1, &state.layout)
 	result := Tree_Result{
 		opened = true,
-		activated = !disabled && activated(root, ui),
+		activated = root_response.clicked,
 		visible = len(visible),
 		first = first, last = last,
 	}
-	if !disabled && len(state.interaction.focus.activated) > 0 {
+	if !disabled && len(state.interaction.activations) > 0 {
 		for row in first ..< last {
 			node := visible[row]
 			row_id := id_child(root, "node", u32(node), ui)
@@ -3006,9 +2999,10 @@ tree_open :: proc(scope: ^Tree_Scope, nodes: []Tree_Node, selected: ^int, expand
 				expansion_changed = true
 				break
 			}
-			if !activated(row_id, ui) {continue}
+			hit := state.interaction.results[Element_ID{row_id.id}]
+			if hit.activation_index == 0 {continue}
 			widget_row_select(selected, &position, config.multi, visible, source_disabled, len(visible),
-				row, row_id, root, &multi_changed, &result.activated, ui)
+				row, hit, root, &multi_changed, &result.activated, state)
 			break
 		}
 	}
@@ -3274,7 +3268,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	scroll_position_write(&state.layout, viewport_id, info.offset)
 	next_column, next_descending := sort_baseline, descending_before
 	if !headers_disabled {
-		for activation in state.interaction.focus.activated {
+		for activation in state.interaction.activations {
 			for column, index in config.columns {
 				if !column.sortable || (column.width.? or_else auto_width) <= 0 {continue}
 				if id_child(root, "column", u32(index), ui).id == activation.target.id {
@@ -3310,8 +3304,7 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 	before := selection_source(order, position)
 	if selected^ != before {selected^ = before}
 	disabled := config.disabled || position < 0
-	focus_register(&state.interaction, {root.id}, state.layout.ui_clip_current_index,
-		disabled = disabled, selection_keys = config.multi != nil, gamepad_arrows = true)
+	root_response := interact(root, {disabled = disabled, selection_keys = config.multi != nil, direction_keys = {.Gamepad}}, ui)
 	multi_changed := false
 	if !disabled {
 		page := widget_rows_page(view_height, row_height, row_count)
@@ -3343,13 +3336,14 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 					header.border = Border{width = Border_Width{right = settings.border_width}, color = theme.color_line}
 				}
 				if sorted_column {header.color = theme.color_surface}
-				if enabled && pointer_hovered(column_id, ui) {header.color = theme.color_hovered}
-				if enabled && keyboard_focused(column_id, ui) {
+				response: Response
+				if column.sortable {response = interact(column_id, {disabled = !enabled}, ui)}
+				if response.hovered {header.color = theme.color_hovered}
+				if response.focused {
 					header.border = widget_border_add(state, header.border, {width = settings.focus_width, color = theme.color_focus_border})
 				}
 				box_open(header, column_id, ui)
 				defer box_close(ui)
-				if column.sortable {control_register(state, column_id, {disabled = !enabled})}
 				accessibility_add(state, column_id, {role = .Column_Header, name = column.title,
 					flags = sorted_column ? {.Selected} : {}, actions = enabled ? {.Focus, .Activate} : {}})
 				label := config.header_style
@@ -3372,14 +3366,15 @@ table :: proc(scope: ^Table_Scope, row_count: int, selected: ^int,
 			box({width = settings.scrollbar_width, height = header_height}, ui = ui)
 		}
 	}
-	result := Table_Result{opened = true, activated = !disabled && activated(root, ui), sorted = sorted, first = first, last = last}
-	if !disabled && len(state.interaction.focus.activated) > 0 {
+	result := Table_Result{opened = true, activated = root_response.clicked, sorted = sorted, first = first, last = last}
+	if !disabled && len(state.interaction.activations) > 0 {
 		for row in result.first ..< result.last {
 			index := selection_source(order, row)
 			row_id := id_child(root, "row", u32(index), ui)
-			if item_disabled(source_disabled, index) || !activated(row_id, ui) {continue}
+			hit := state.interaction.results[Element_ID{row_id.id}]
+			if item_disabled(source_disabled, index) || hit.activation_index == 0 {continue}
 			widget_row_select(selected, &position, config.multi, order, source_disabled, row_count,
-				row, row_id, root, &multi_changed, &result.activated, ui)
+				row, hit, root, &multi_changed, &result.activated, state)
 		}
 	}
 	scope^ = {
@@ -4382,11 +4377,11 @@ search_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = {}, id: I
 }
 
 @(private)
-text_input_box :: proc(state: ^State, element: CLAY.ElementId, style: Text_Input_Config, focused: bool) -> Box_Config {
+text_input_box :: proc(state: ^State, element: CLAY.ElementId, style: Text_Input_Config, focused, hovered: bool) -> Box_Config {
 	ui := state.owner
 	theme := theme_get(ui)
 	border := theme.color_border
-	if pointer_hovered(element, ui) && !style.disabled {border = theme.color_border_hovered}
+	if hovered {border = theme.color_border_hovered}
 	if style.invalid {border = theme.color_danger_border}
 	if style.disabled {border = theme.color_line}
 	fill := style.read_only || style.disabled ? theme.color_sidebar : theme.color_input
@@ -4454,6 +4449,10 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	}
 	if !field.valid {return {status = .Invalid_Text}}
 
+	interaction_config := Interaction_Config{disabled = style.disabled, cursor = .Text,
+		keyboard = style.read_only ? .Read_Only : .Editable}
+	if style.multiline {interaction_config.direction_keys = {.Keyboard_Vertical}}
+	response := interact(element, interaction_config, ui)
 	element_key := Element_ID{element.id}
 	view_id := id_child(element, "line", ui = ui)
 	clear_id: CLAY.ElementId
@@ -4573,7 +4572,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	if !style.multiline {
 		if !text_field_shape(state, field, string(buffer^[:]), style) {result.status = .Shape; return}
 		run = field.run
-		dragging = field.focused && state.interaction.pointer_gesture.owner == element_key && input.pointer.down && !input.touch_active
+		dragging = field.focused && response.captured && !input.touch_active
 		adornment_width := f32(0)
 		if search {adornment_width = hint == "" ? 48 : 102}
 		inset = 18 + adornment_width
@@ -4607,7 +4606,7 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	}
 	theme := theme_get(ui)
 	label := style.disabled ? theme.color_text_disabled : theme.color_text
-	outer := text_input_box(state, element, style, field.focused)
+	outer := text_input_box(state, element, style, field.focused, response.hovered)
 	if outer.width == nil {outer.width = f32(220)}
 	if outer.height == nil {outer.height = style.multiline ? f32(144) : f32(32)}
 	if axis, ok := outer.width.(CLAY.SizingAxis); !style.multiline && ok && axis.type == .Fit {
@@ -4617,8 +4616,6 @@ text_input_field :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config, id: ID
 	}
 	box(outer, element, ui)
 	if state.layout.layout_failed {return}
-	control_register(state, element, {disabled = style.disabled, cursor = .Text, vertical_editing = style.multiline,
-		keyboard = style.read_only ? .Read_Only : .Editable})
 	text_input_accessibility(state, element, field, style, string(buffer^[:]))
 	if style.multiline {
 		if !text_document_draw(state, field, string(buffer^[:]), style, element_key, view_id, document_view, label) {result.status = .Shape}
@@ -4744,10 +4741,11 @@ number_input :: proc(value: ^f64, edit: ^Number_Input_State, config: Number_Inpu
 	}
 	minus := id_child(element, "minus", ui = ui)
 	plus := id_child(element, "plus", ui = ui)
-	if !config.disabled && !config.read_only && (activated(minus, ui) || activated(plus, ui)) {
+	step_up := !config.disabled && !config.read_only && activated(plus, ui)
+	if step_up || !config.disabled && !config.read_only && activated(minus, ui) {
 		before := value^
 		next := before
-		if activated(plus, ui) {
+		if step_up {
 			next = before >= high - step ? high : clamp(before + step, low, high)
 		} else {
 			next = before <= low + step ? low : clamp(before - step, low, high)

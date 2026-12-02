@@ -253,7 +253,7 @@ ui_clips_resolve :: proc(layout: ^Layout, clips: []Clip_Geometry) -> bool {
 }
 
 // This is the only stage that translates Clay IDs and geometry into hit-test data.
-ui_hits_resolve :: proc(layout: ^Layout, focus: ^Focus) -> bool {
+ui_hits_resolve :: proc(layout: ^Layout, interaction: ^Interaction) -> bool {
 	if resize(&layout.hit_clips, len(layout.ui_clips)) != nil {
 		log_error("Sati: cannot publish clip geometry", "allocation failed", "frame rejected")
 		return false
@@ -261,24 +261,24 @@ ui_hits_resolve :: proc(layout: ^Layout, focus: ^Focus) -> bool {
 	layout.hit_clips[0] = {}
 	if !ui_clips_resolve(layout, layout.hit_clips[:]) {return false}
 	write := 0
-	for candidate, index in focus.candidates {
-		data := CLAY.GetElementData({id = candidate.id.id})
-		if !data.found {
-			delete_key(&focus.candidate_indices, candidate.id)
+	for target, index in interaction.targets {
+		if !CLAY.GetElementData({id = target.id.id}).found {
+			delete_key(&interaction.target_indices, target.id)
 			continue
 		}
 		if write != index {
-			slot := &focus.candidate_indices[candidate.id]
+			slot := &interaction.target_indices[target.id]
 			if slot == nil {
 				log_error("Sati: cannot publish input targets", "index missing", "frame rejected")
 				return false
 			}
 			slot^ = write
-			focus.candidates[write] = candidate
 		}
+		interaction.targets[write] = target
+		interaction.targets[write].clip_index = element_clip_index(layout, target.id.id)
 		write += 1
 	}
-	resize(&focus.candidates, write)
+	resize(&interaction.targets, write)
 	return true
 }
 

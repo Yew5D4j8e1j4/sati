@@ -124,24 +124,6 @@ resolve_element_id :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 	return {id = CLAY.GetOpenElementId()}
 }
 
-// Register the current element (or an explicit ID) for focus and pointer routing.
-focusable :: proc(id: ID = {}, ui: ^Context = nil, gamepad_arrows := false) {
-	state := frame_submit_state(ui)
-	if state == nil || state.layout.layout_failed {return}
-	element := resolve_element_id(state, id)
-	if element.id == 0 {log_error("Sati: invalid input target", "an element ID is required", "target skipped"); return}
-	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, gamepad_arrows = gamepad_arrows)
-}
-
-// Register for hover, clicks, or drag without adding a keyboard Tab stop.
-pointer_target :: proc(id: ID = {}, ui: ^Context = nil) {
-	state := frame_submit_state(ui)
-	if state == nil || state.layout.layout_failed {return}
-	element := resolve_element_id(state, id)
-	if element.id == 0 {log_error("Sati: invalid input target", "an element ID is required", "target skipped"); return}
-	focus_register(&state.interaction, {element.id}, state.layout.ui_clip_current_index, pointer_only = true)
-}
-
 Box_Layout :: struct {
 	padding:          Edge_Value(Padding),
 	child_gap:        Maybe(u16),

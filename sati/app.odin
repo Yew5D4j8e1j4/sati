@@ -132,6 +132,9 @@ State :: struct {
 	gamepad_navigation:  bool,
 	gamepad_acquired:    bool,
 	cursors:             [Cursor_Style]^SDL.Cursor,
+	cursor_retired:      ^SDL.Cursor,
+	cursor_override:     Maybe(Cursor_Style),
+	widget_drag, widget_drag_next: Widget_Drag,
 	show_on_first_frame: bool,
 	sdl_acquired:        bool,
 	fonts:               Fonts,
@@ -262,10 +265,10 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.interaction.drag.offers.allocator = allocator
 	state.interaction.shortcuts.allocator = allocator
 	state.interaction.input.text_bytes.allocator = allocator
-	state.interaction.focus.candidates.allocator = allocator
-	state.interaction.focus.activated.allocator = allocator
-	state.interaction.pointer_gesture.actions.allocator = allocator
-	state.interaction.focus.candidate_indices = make(map[Element_ID]int, allocator)
+	state.interaction.targets.allocator = allocator
+	state.interaction.activations.allocator = allocator
+	state.interaction.results = make(map[Element_ID]Interaction_Result, allocator)
+	state.interaction.target_indices = make(map[Element_ID]int, allocator)
 	state.layout.hit_clips.allocator = allocator
 	state.layout.ui_boxes.allocator = allocator
 	state.layout.ui_clips.allocator = allocator
@@ -456,6 +459,7 @@ deinit_platform :: proc(state: ^State) {
 	if state.gamepad != nil {SDL.CloseGamepad(state.gamepad); state.gamepad = nil}
 	if state.gamepad_acquired {SDL.QuitSubSystem({.GAMEPAD}); state.gamepad_acquired = false}
 	if state.platform_window != nil {
+		if state.cursor_retired != nil {SDL.DestroyCursor(state.cursor_retired)}
 		for cursor in state.cursors {
 			if cursor != nil {SDL.DestroyCursor(cursor)}
 		}
@@ -592,8 +596,8 @@ clay_grow :: proc(state: ^State) -> bool {
 	clear(&layout.ui_clips)
 	clear(&layout.ui_clip_indices)
 	layout.ui_clip_current_index = 0
-	clear(&state.interaction.focus.candidates)
-	clear(&state.interaction.focus.candidate_indices)
+	clear(&state.interaction.targets)
+	clear(&state.interaction.target_indices)
 	clear(&layout.hit_clips)
 	log_note(fmt.tprintf("Sati: Clay arena grew: elements %v -> %v, text cache words %v -> %v, bytes %v -> %v",
 		elements, next_elements, words, next_words, old_bytes, bytes))
@@ -622,10 +626,10 @@ deinit :: proc(ui: ^Context = nil) {
 	delete(state.interaction.drag.offers)
 	delete(state.interaction.shortcuts)
 	delete(state.interaction.input.text_bytes)
-	delete(state.interaction.focus.candidates)
-	delete(state.interaction.focus.activated)
-	delete(state.interaction.pointer_gesture.actions)
-	delete(state.interaction.focus.candidate_indices)
+	delete(state.interaction.targets)
+	delete(state.interaction.activations)
+	delete(state.interaction.results)
+	delete(state.interaction.target_indices)
 	delete(state.layout.hit_clips)
 	delete(state.layout.ui_boxes)
 	delete(state.layout.ui_clips)
@@ -934,8 +938,17 @@ frame_begin :: proc(ui: ^Context = nil) -> bool {
 @(private)
 frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if state.close_requested {return false}
+	state.cursor_override = nil
+	state.widget_drag_next = {}
 	defer if !state.frame_prepared {
 		if !state.close_requested {frame_retry_set(state, 100_000_000, ticks_ns())}
+		if state.platform_window != nil && SDL.GetMouseFocus() == state.platform_window {
+			previous := CLAY.GetCurrentContext()
+			CLAY.SetCurrentContext(state.layout.clay)
+			state.interaction.hovered, _ = target_under_pointer(state, state.interaction.input.pointer.position)
+			CLAY.SetCurrentContext(previous)
+		}
+		cursor_update(state)
 	}
 	if state.redraw_frames > 0 {state.redraw_frames -= 1}
 	state.frame_timer_ns = 0
@@ -978,12 +991,10 @@ frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if !input_route(state) {input_text_session(state, false); return false}
 	focus := &state.interaction.focus
 	if focus.id != previous_focus && focus.visible {
-		if index := focus_index_of(&state.interaction, focus.id); index >= 0 {
-			focus_bounds_reveal(&state.layout, focus.id, focus.candidates[index].clip_index)
+		if index := target_index_of(&state.interaction, focus.id); index >= 0 {
+			focus_bounds_reveal(&state.layout, focus.id, state.interaction.targets[index].clip_index)
 		}
 	}
-	state.interaction.scope_current = {}
-	state.interaction.scope_active = {}
 	if state.close_requested {input_reset_batch(&state.interaction.input); input_text_session(state, false); return false}
 	// Don't make the first visible frame wait for an image upload.
 	if !state.show_on_first_frame && images_sync(&state.images, &state.renderer) {
@@ -1015,10 +1026,8 @@ frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 		wheel_route_scroll(state)
 	}
 	if !scroll_snapshot_save(&state.layout) {input_reset_batch(&state.interaction.input); input_text_session(state, false); return false}
-	state.interaction.focus.hovered = {}
-	if !state.presentation_stale && !state.layout.restore_scroll {
-		state.interaction.focus.hovered = {focus_candidate_under_pointer(state, state.interaction.input.pointer.position).id}
-	}
+	state.interaction.hovered, _ = target_under_pointer(state, state.interaction.input.pointer.position)
+	state.interaction.scope_current, state.interaction.scope_active = {}, {}
 	clear(&state.interaction.drag.offers)
 	state.accessibility.failed = false
 	clear(&state.accessibility.next.nodes)
@@ -1026,11 +1035,11 @@ frame_prepare :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	clear(&state.accessibility.strings)
 	clear(&state.accessibility.indices)
 	clear(&state.interaction.shortcuts)
-	clear(&focus.candidates)
-	clear(&focus.candidate_indices)
+	clear(&state.interaction.targets)
+	clear(&state.interaction.target_indices)
 	state.interaction.input.text_area_owner = {}
 	state.interaction.input.text_area_caret_y, state.interaction.input.text_area_caret_height = 0, 0
-	focus.registration_failed = false
+	state.interaction.registration_failed = false
 	scratch_reset(&state.scratch)
 	clear(&state.text_paints)
 	clear(&state.overlay_paints)
@@ -1050,10 +1059,12 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	state := frame_submit_state(ui)
 	if state == nil || !state.headless && !SDL.IsMainThread() {return false}
 	layout_published := false
+	defer cursor_update(state)
 	defer if !layout_published {
 		frame_retry_set(state, state.layout.grow_elements || state.layout.grow_words ? 0 : 100_000_000, SDL.GetTicksNS())
 		state.layout.restore_scroll = true
 		state.presentation_stale = !state.headless
+		state.cursor_override = nil
 		input_targets_clear(&state.interaction)
 		if field := &state.text_fields[state.interaction.input.text_owner.id]; field != nil {text_preedit_clear(field)}
 		input_text_session(state, false)
@@ -1071,16 +1082,19 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 	}
 	commands := CLAY.EndLayout(state.dt_ms / 1000)
 	state.in_frame = false
-	focus := &state.interaction.focus
-	if state.layout.layout_failed || focus.registration_failed || !ui_hits_resolve(&state.layout, focus) {return false}
+	interaction := &state.interaction
+	if state.layout.layout_failed || interaction.registration_failed || !ui_hits_resolve(&state.layout, interaction) {return false}
 	state.layout.restore_scroll = false
-	input_targets_reconcile(&state.interaction)
+	input_targets_reconcile(interaction)
+	if interaction.pointer_gesture.owner.id == 0 {state.widget_drag = {}}
+	else if state.widget_drag_next.sequence != 0 {state.widget_drag = state.widget_drag_next}
 	accessibility_publish(state)
 	layout_published = true
 	defer input_text_session(state, true)
 	if !state.headless {
 		rendered := false
 		defer if !rendered {
+			state.cursor_override = nil
 			state.presentation_stale = true
 			if state.show_on_first_frame || SDL.GetWindowFlags(state.platform_window) & {.HIDDEN, .MINIMIZED} == {} {
 				frame_retry_set(state, 32_000_000, SDL.GetTicksNS())
@@ -1089,8 +1103,8 @@ frame_end :: proc(ui: ^Context = nil) -> bool {
 			if state.presentation_stale {state.redraw_frames = max(state.redraw_frames, 1)}
 			state.presentation_stale = false
 			state.frame_failures = 0
+			interaction.hovered, _ = target_under_pointer(state, interaction.input.pointer.position)
 		}
-		cursor_update(state)
 		was_lost := state.renderer.gpu.device_lost
 		if !gpu_prepare(&state.renderer) {
 			if .Frame_Skipped not_in state.renderer.warnings {
