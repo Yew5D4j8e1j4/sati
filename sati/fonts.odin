@@ -7,8 +7,8 @@ import "core:mem"
 import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
-import SDL "vendor:sdl3"
-import SDL_TTF "vendor:sdl3/ttf"
+import SDL "vendor/sdl3"
+import SDL_TTF "vendor/sdl3/ttf"
 
 Font :: u16
 

@@ -71,7 +71,7 @@ draw_inventory :: proc(inventory: ^Inventory) {
         activated = result.activated
     }
 
-    if sati.button("Show details", {variant = .Primary, disabled = inventory.count == 0},
+    if sati.button("Show details", {disabled = inventory.count == 0},
         "inventory.open") || activated {
         sati.open_dialog(&inventory.details, "inventory.details")
     }

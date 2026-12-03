@@ -7,8 +7,8 @@ import "core:math"
 import "core:sync"
 import "core:strings"
 import "base:runtime"
-import SDL "vendor:sdl3"
-import SDL_IMG "vendor:sdl3/image"
+import SDL "vendor/sdl3"
+import SDL_IMG "vendor/sdl3/image"
 
 IMAGE_CAPACITY :: 128
 IMAGE_INDEX_STRIDE :: 1 << (size_of(int) * 4)

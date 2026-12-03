@@ -1,6 +1,6 @@
 package sati
 
-import CLAY "../clay"
+import CLAY "vendor/clay"
 import "core:math"
 
 Padding :: CLAY.Padding

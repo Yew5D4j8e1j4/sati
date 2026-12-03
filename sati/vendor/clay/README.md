@@ -14,5 +14,5 @@ element and its axes for floating paint scopes and uses those same axes for
 pointer hit testing.
 
 To regenerate the libraries, check out that upstream commit and run
-`sh clay/rebuild.sh /path/to/upstream/clay.h` with Clang, `llvm-ar` and `patch`.
+`sh sati/vendor/clay/rebuild.sh /path/to/upstream/clay.h` with Clang, `llvm-ar` and `patch`.
 Normal Odin builds use the committed libraries and do not require Clang.

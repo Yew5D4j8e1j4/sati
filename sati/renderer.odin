@@ -5,7 +5,7 @@ import "core:fmt"
 import "core:mem"
 import "core:os"
 import "core:strings"
-import SDL "vendor:sdl3"
+import SDL "vendor/sdl3"
 import "core:math"
 
 GPU_Frame_Stream :: enum {Instances, Gradients, Overlays, Clips}
@@ -114,11 +114,11 @@ gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 	}
 
 	if !SDL.ClaimWindowForGPUDevice(renderer.gpu.device, window) {
-		log_error(
-			"SDL_GPU: failed to claim the window for the device",
-			sdl_error(),
-			"SDL_GPU cannot claim SDL_WINDOW_TRANSPARENT; leave that flag out of window_flags",
-		)
+		hint := ""
+		if .TRANSPARENT in SDL.GetWindowFlags(window) {
+			hint = "transparent GPU windows require Sati's bundled SDL and Vulkan with premultiplied swapchain alpha"
+		}
+		log_error("SDL_GPU: failed to claim the window for the device", sdl_error(), hint)
 		SDL.DestroyGPUDevice(renderer.gpu.device)
 		renderer.gpu.device = nil
 		return false
@@ -477,8 +477,7 @@ gpu_present_scene :: proc(
 ) -> bool {
 	color_target := SDL.GPUColorTargetInfo{
 		texture     = swapchain_texture,
-		clear_color = {0, 0, 0, 1},
-		load_op     = .CLEAR,
+		load_op     = .DONT_CARE, // The presentation triangle covers the whole target.
 		store_op    = .STORE,
 		cycle       = true,
 	}

@@ -1,10 +1,10 @@
 package sati
 
-import CLAY "../clay"
+import CLAY "vendor/clay"
 import "core:math"
 import "core:mem"
 import "core:strings"
-import SDL "vendor:sdl3"
+import SDL "vendor/sdl3"
 
 @(private)
 Input_Event_Kind :: enum u8 {
@@ -275,6 +275,28 @@ Interaction :: struct {
 	drag:                                   Drag_State,
 	shortcuts:                              [dynamic]Shortcut_Registration,
 	registration_scope_id, active_scope_id: Element_ID,
+}
+
+@(private)
+route_window_event :: proc(event: ^SDL.Event) {
+	#partial switch event.type {
+	case .QUIT, .GAMEPAD_ADDED, .GAMEPAD_REMOVED, .GAMEPAD_BUTTON_DOWN, .GAMEPAD_BUTTON_UP,
+	     .FINGER_MOTION, .FINGER_UP, .FINGER_CANCELED:
+		// The input handler checks gamepad focus and matches captured fingers by
+		// device and finger ID, even if the finger leaves its original window.
+		for state := native_windows; state != nil; state = state.next_native_window {
+			if !state.close_requested {handle_event(event, state.ui_context)}
+		}
+		return
+	}
+	window := SDL.GetWindowFromEvent(event^)
+	if window == nil {return}
+	for state := native_windows; state != nil; state = state.next_native_window {
+		if state.platform_window == window {
+			if !state.close_requested {handle_event(event, state.ui_context)}
+			return
+		}
+	}
 }
 
 handle_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {

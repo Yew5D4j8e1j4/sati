@@ -41,7 +41,7 @@ draw_form :: proc(form: ^Form) {
     if name.changed || quantity.changed || quantity.draft_changed {form.saved = false}
     valid := len(form.title) > 0 && !quantity.invalid &&
         name.status == .OK && quantity.status == .OK
-    if sati.button("Save record", {variant = .Primary, disabled = !valid}, "form.save") {
+    if sati.button("Save record", {disabled = !valid}, "form.save") {
         form.saved = true
     }
     if form.saved {sati.label("Record saved")}

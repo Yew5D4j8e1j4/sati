@@ -19,9 +19,15 @@ def main [
         "-linker:default"
     }
 
-    ^odin build src -o:none $linker -out:demo
+    let windows = ($nu.os-info.name == "windows")
+    let executable = if $windows { "./demo.exe" } else { "./demo" }
+    ^odin build src -o:none $linker $"-out:($executable)"
 
     if $action == "run" {
-        exec ./demo
+        if $windows {
+            ^$executable
+        } else {
+            exec $executable
+        }
     }
 }

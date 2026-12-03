@@ -14,7 +14,24 @@ For one native window, use the loop from [Getting started](01-getting-started.md
 
 Use `set_fps` to switch modes and check its boolean result. In an on-demand loop, call `request_frame` when application work changes what the next frame should display.
 
-For a host-owned event pump or multiple native contexts, keep a distinct `Context` per window. Route SDL events to the correct context with `handle_event`, then call `begin_frame` and `end_frame` explicitly with that context. Schedule these calls in the host. Run native window and rendering work on the SDL main thread. The automatic `next_frame` loop supports one native context.
+For the automatic loop, call `init` with `build_ui` to open the default window, then call `sati.run()` on the SDL main thread. Sati begins the frame, calls that window's UI function with its context, and ends the frame. Use `open_window` with a distinct `Context` and UI function for each additional window. The demo's **Open Test Window** button raises the test window if it's already open and opens it otherwise.
+
+If you want to drive frames yourself while Sati still handles the SDL event pump, initialize a distinct `Context` per window and use `next_window_frame`:
+
+```odin
+for {
+    ui := sati.next_window_frame()
+    if ui == nil {break}
+    if sati.begin_frame(ui) {
+        draw_window(ui) // Use the returned context for the window's widgets.
+        sati.end_frame(ui)
+    }
+}
+```
+
+Both loops route input and schedule redraws independently for each native window. `close_window(ui)` closes just that window, after its frame ends if one is open. A native close request is handled on the next loop turn. An SDL quit event closes all windows. Keep each context at a stable address while it is open; you can initialize it again after it closes.
+
+For a host-owned event pump, route SDL events to the correct context with `handle_event`, schedule `begin_frame` and `end_frame` in the host, and deinitialize closed windows yourself.
 
 For headless layout, call `init_headless(width, height)` with logical dimensions, and call `begin_frame` and `end_frame` yourself. Headless mode can exercise declarations and published geometry without creating a native window or GPU renderer. It does not verify native input or presentation.
 
@@ -29,7 +46,7 @@ For headless layout, call `init_headless(width, height)` with logical dimensions
 | Context-bound font and image handles | The resource is released or the context is deinitialized. |
 | Drag and external-drop payloads returned by Sati | Consume during the current frame and copy data needed later. |
 
-Release fonts and images between frames, before the next frame is prepared. Call `deinit` for each successful `init`. Allocations internal to Sati use the allocator configured on the context. Release your own temporary frame strings only after `end_frame`.
+Release fonts and images between frames, before the next frame is prepared. Once started, `run` cleans up its windows even if the event loop stops on an error. Use `deinit` for headless or manually managed contexts. Allocations internal to Sati use the allocator configured on the context. `sati.run()` resets Odin’s default temporary allocations made during a frame after it ends. With a manual loop or a custom temporary allocator, release your temporary frame strings only after `end_frame`.
 
 ## Diagnose the first error
 

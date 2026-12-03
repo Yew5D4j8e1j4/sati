@@ -1,6 +1,6 @@
 package sati
 
-import CLAY "../clay"
+import CLAY "vendor/clay"
 
 Clip_Rect :: struct {
     left, top, right, bottom: f32,

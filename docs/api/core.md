@@ -6,20 +6,30 @@
 
 | API | Contract |
 | --- | --- |
-| `init(options, ui) -> Error` | Initializes a zero-valued explicit context or the default context. Success is `.None`. Pass a persistent allocator if using a custom one. |
-| `deinit(ui)` | Releases resources owned by the context. Pair it with successful initialization. |
+| `init(title, width, height, options, ui, build_ui) -> Error` | Opens the default window, or initializes the given context. Supply `build_ui` to use `run`, or omit it to drive frames yourself. Success is `.None`. |
+| `open_window(build_ui, title, width, height, options, ui) -> Error` | Opens a native window and registers its UI function for `run`. Use a distinct `Context` for each additional window. |
+| `close_window(ui)` | Closes the native window and releases its context resources. If a frame is open, the close waits until `end_frame`. |
+| `deinit(ui)` | Releases a manually managed context, including a headless one. |
 | `next_frame(ui) -> bool` | Waits for SDL events or scheduled work for a single native context. Returns true when a frame is ready for `begin_frame`; false when the native loop should stop. Call outside a frame, on the SDL main thread. |
+| `run() -> bool` | Runs the app’s event loop on the SDL main thread. Calls each window’s registered UI function between `begin_frame` and `end_frame`. Returns true when all native windows have closed; returns false if the loop cannot continue. |
+| `next_window_frame() -> ^Context` | Runs the shared SDL event pump and returns the next native context ready for `begin_frame`. Applies close requests by deinitializing the affected contexts. Returns nil when no native windows remain or the loop cannot continue. Call on the SDL main thread and finish each returned frame before calling again. |
 | `begin_frame(ui) -> bool` | Begins UI declaration on success. Finish exactly one successful begin with `end_frame`. |
 | `end_frame(ui) -> bool` | Ends UI declaration and submits the frame. Close each lexical UI scope before calling it. A false result means the frame did not complete successfully. |
 | `request_frame(ui)` | Schedules a redraw. For a host-owned loop, the host is responsible for scheduling its calls to begin and end. |
 | `handle_event(event, ui)` | Pass an SDL event to a context from a host-owned event pump. Route window-specific events by window ID. |
 | `set_fps(fps, ui) -> bool` | Changes FPS or presentation policy. See the [FPS table](../07-integration.md#frame-scheduling) for the meaning of each value. |
-| `get_window_id`, `request_close` | Expose the SDL window ID and request closure of a native window. |
+| `get_window_id`, `request_close` | Expose the SDL window ID and request closure on the next loop turn. |
 | `set_window_title`, `get_window_size`, `set_window_size` | Set the title or read and set the logical window dimensions. |
 | `get_window_position`, `set_window_position` | Read and set native position. These return failure on Wayland. |
 | `show_window`, `hide_window`, `raise_window`, `maximize_window`, `minimize_window`, `restore_window` | Forward the operation to SDL for the native window and report success. |
 
 `init` accepts a title and window dimensions directly. `Options` supplies window flags, allocator and scratch capacity, frame scheduling, controller navigation, GPU selection, and optional Vulkan driver settings. Omitted window flags default to resizable and high-density; an explicitly empty set requests no flags. Native windows are created hidden and revealed after the first frame's scene is composed, so the first visible pixels are UI rather than an unpainted surface; controller setup starts after that frame. Call `show_window` to reveal a hidden window earlier. Use `init_headless` with logical dimensions for a headless context, and `set_theme` to select a theme. See [app.odin](../../sati/app.odin) for the full options and error declarations.
+
+### Transparent windows (Vulkan)
+
+Sati’s [bundled SDL for Linux x86-64](../../sati/vendor/sdl3/README.md) supports transparent Vulkan windows. Import the bindings from `sati/vendor/sdl3` so the SDL types match Sati’s API.
+
+Pass `window_flags = SDL.WindowFlags{.TRANSPARENT, .BORDERLESS, .HIGH_PIXEL_DENSITY}` in `init` or `open_window`. Leave areas unpainted where the desktop should show through, or draw a background with less than full opacity. The Vulkan surface must support premultiplied alpha (each color channel is scaled by its opacity). Stock SDL 3.4.20 and unsupported surfaces reject transparent windows.
 
 ## Layout and geometry
 

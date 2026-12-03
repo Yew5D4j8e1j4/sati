@@ -60,11 +60,15 @@ Error :: enum {
     Renderer_Init,
     Already_Initialized,
 }
-init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Options = {}, ui: ^Context = nil) -> Error
+init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Options = {}, ui: ^Context = nil, build_ui: proc(ui: ^Context) = nil) -> Error
+open_window :: proc(build_ui: proc(ui: ^Context), title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Options = {}, ui: ^Context = nil) -> Error
+close_window :: proc(ui: ^Context = nil)
 init_headless :: proc(width: f32 = 320, height: f32 = 200, options: Headless_Options = {}, ui: ^Context = nil) -> Error
 deinit :: proc(ui: ^Context = nil)
 get_window_id :: proc(ui: ^Context = nil) -> SDL.WindowID
 next_frame :: proc(ui: ^Context = nil) -> bool
+next_window_frame :: proc() -> ^Context
+run :: proc() -> bool
 request_close :: proc(ui: ^Context = nil)
 set_window_title :: proc(title: cstring, ui: ^Context = nil) -> bool
 get_window_size :: proc(ui: ^Context = nil) -> (size: [2]i32, ok: bool)
@@ -173,56 +177,23 @@ poll_external_drop :: proc(ui: ^Context = nil) -> (External_Drop, bool)
 [Source](../../sati/widgets.odin)
 
 ```odin
-Widget_Settings :: struct {
-    spacing, padding, button_padding, choice_gap: u16,
-    choice_height, checkbox_size, radio_size, radio_dot: f32,
-    switch_width, switch_height, switch_thumb: f32,
-    switch_inset: u16,
-    control_height, button_width, row_height, tab_width, content_width, popup_min_width: f32,
-    tree_row_height, tree_indent, tree_disclosure_width, table_header_height: f32,
-    corner_radius, border_width, focus_width, icon_size: f32,
-    scrollbar_width, scrollbar_thumb_width, scrollbar_min_thumb, slider_length, viewport_height: f32,
-    slider_hit_size, slider_thumb_length, slider_thumb_width: f32,
-    scrollbar_gap: u16,
-    slider_padding: u16,
-    slider_track_width, slider_step_fraction: f32,
-    slider_page_steps: u16,
-    scrollbar_step: f32,
-    splitter_width, splitter_step, splitter_page_step: f32,
-    tab_indicator_height, tab_page_button_size, document_tab_height, segment_height: f32,
-    segment_padding, segment_gap: u16,
-    font_size, button_font_size: u16,
-    button_font: Font,
-    motion: Motion,
-}
-WIDGETS_DEFAULT :: Widget_Settings{...}
-get_widget_settings :: proc(ui: ^Context = nil) -> ^Widget_Settings
 Control_Colors :: struct {
     color_hovered: Color,
     color_pressed: Color,
     color_focused: Color,
     color_focus_border: Color,
 }
-Button_Variant :: enum {Default, Primary, Ghost, Destructive}
 Button_Config :: struct {
-    variant: Button_Variant,
-    selected: Maybe(bool),
     using box: Box_Config,
-    icon: Image_Handle,
-    icon_size: Maybe(f32),
-    loading: bool,
     using interaction: Interaction_Config,
     using colors: Control_Colors,
-    motion: Maybe(Motion),
 }
 button :: proc(
     label: string,
     config: Button_Config = {},
     id: ID = {},
     ui: ^Context = nil,
-    label_style: Text_Config = {},
 ) -> bool
-button_content :: proc(config: Button_Config = {}, id: ID = {}, ui: ^Context = nil) -> (^Context, Response)
 label :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil)
 link :: proc(label: string, url: cstring = nil, id: ID = {}, ui: ^Context = nil, disabled := false) -> bool
 Toggle_Config :: struct {disabled: bool, color: Color, label_style: Text_Config}

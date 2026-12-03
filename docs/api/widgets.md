@@ -2,13 +2,13 @@
 
 [Reference index](README.md) · [Declarations](declarations.md)
 
-Widget values live in the application. Theme and sizing defaults apply where a config leaves a field unset. `get_widget_settings` exposes the current context's widget metrics and `WIDGETS_DEFAULT` provides their initial values.
+Widget values live in the application. Theme and sizing defaults apply where a config leaves a field unset.
 
 ## Controls and navigation
 
 | API | Behavior and result |
 | --- | --- |
-| `button` / `button_content` | `button(label, ...)` reports activation. `button_content(config, ...)` opens a lexical scope for custom content and returns the context pointer plus the button response. Variants are `.Default`, `.Primary`, `.Ghost`, and `.Destructive`. Config supports an icon, disabled or loading behavior, and a selected appearance. |
+| `button` | Reports activation. Appearance changes immediately with hover, press, focus, and disabled state. Override the theme's colors and border in `Button_Config`. |
 | `label` | Draws text using widget label defaults and optional `Text_Config`. |
 | `link` | Reports activation and opens the URL through SDL if you supply one. A nil URL lets the application handle the action. |
 | `checkbox`, `toggle` | Mutate a caller-owned boolean and report a change. Checkbox also supports `Check_State` with `.Unchecked`, `.Checked`, and `.Mixed`. |

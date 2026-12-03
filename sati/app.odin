@@ -1,13 +1,13 @@
 package sati
 
-import CLAY "../clay"
+import CLAY "vendor/clay"
 import "base:runtime"
 import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:mem"
 import "core:strings"
-import SDL "vendor:sdl3"
+import SDL "vendor/sdl3"
 
 @(private)
 FRAME_DELTA_MAX_MS :: 100
@@ -119,7 +119,10 @@ State :: struct {
 	headless:            bool,
 	platform_window:     ^SDL.Window,
 	window_id:           SDL.WindowID,
+	next_native_window:  ^State,
+	build_ui:            proc(ui: ^Context),
 	close_requested:     bool,
+	close_after_frame:   bool,
 	redraw_frames_remaining: u8,
 	frame_number:        u64,
 	fps:                 i32,
@@ -140,7 +143,6 @@ State :: struct {
 	layout:              Layout,
 	theme_name:          Theme_Name,
 	theme_mode:          Theme_Mode,
-	widgets:             Widget_Settings,
 	frame_delta_ms:      f32,
 	last_frame_at_ns:    u64,
 	interaction:         Interaction,
@@ -161,13 +163,16 @@ frame_wake_event: u32
 @(private)
 native_context_count: int
 
+@(private)
+native_windows: ^State
+
 GPU_Preference :: enum {
 	Default,
 	Integrated,
 	Discrete,
 }
 
-Options :: struct {
+Window_Options :: struct {
 	window_flags:  Maybe(SDL.WindowFlags),
 	allocator:     mem.Allocator,
 	scratch_bytes: u32,
@@ -176,6 +181,7 @@ Options :: struct {
 	gpu: GPU_Preference,
 	vulkan_driver: cstring,
 	vulkan_driver_filter: cstring,
+	build_ui: proc(),
 }
 
 Headless_Options :: struct {
@@ -201,8 +207,18 @@ Error :: enum {
 }
 
 init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600,
-	options: Options = {}, ui: ^Context = nil) -> Error {
-	return init_context(title, width, height, false, {}, options, ui)
+	options: Window_Options = {}, ui: ^Context = nil, build_ui: proc(ui: ^Context) = nil) -> Error {
+	return init_context(title, width, height, false, {}, options, ui, build_ui)
+}
+
+// Open another native window and register its UI function for run.
+open_window :: proc(build_ui: proc(ui: ^Context), title: cstring = "Sati",
+	width: i32 = 900, height: i32 = 600, options: Window_Options = {}, ui: ^Context = nil) -> Error {
+	if build_ui == nil {
+		log_error("Sati: cannot open window", "missing UI function", "")
+		return .Invalid_Options
+	}
+	return init_context(title, width, height, false, {}, options, ui, build_ui)
 }
 
 init_headless :: proc(width: f32 = 320, height: f32 = 200,
@@ -213,7 +229,7 @@ init_headless :: proc(width: f32 = 320, height: f32 = 200,
 
 @(private)
 init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_size: CLAY.Dimensions,
-	options: Options, ui: ^Context) -> Error {
+	options: Window_Options, ui: ^Context, build_ui: proc(ui: ^Context) = nil) -> Error {
 	target := ui != nil ? ui : &default_ui
 	if target.internal != nil {
 		log_error("Sati: cannot initialize context", "the context is already initialized",
@@ -251,6 +267,7 @@ init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_
 	mem.zero(raw_data(memory), len(memory))
 	state := cast(^State)raw_data(memory)
 	state.ui_context = target
+	state.build_ui = build_ui
 	state.allocator  = allocator
 	state.interaction.input.events.allocator = allocator
 	state.interaction.drag.payload.allocator = allocator
@@ -292,7 +309,6 @@ init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_
 	state.renderer.atlas.glyphs = make(map[Glyph_Key]Glyph, allocator)
 	state.images.allocator = allocator
 	target.internal = state
-	state.widgets   = WIDGETS_DEFAULT
 	state.redraw_frames_remaining = 2
 	succeeded := false
 	defer if !succeeded {
@@ -354,6 +370,10 @@ init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_
 			"choose a supported presentation mode and check the GPU driver")
 		return .Renderer_Init
 	}
+	if !headless {
+		state.next_native_window = native_windows
+		native_windows = state
+	}
 	succeeded = true
 	return .None
 }
@@ -392,7 +412,28 @@ start_hidden :: proc(flags: SDL.WindowFlags) -> bool {
 }
 
 @(private)
-init_platform :: proc(state: ^State, title: cstring, width, height: i32, options: Options) -> Error {
+init_sdl_video :: proc() -> bool {
+	if .VIDEO not_in SDL.WasInit({.VIDEO}) {
+		if SDL.GetHint(SDL.HINT_IME_IMPLEMENTED_UI) == nil {
+			if !SDL.SetHint(SDL.HINT_IME_IMPLEMENTED_UI, "composition") {log_warning("SDL: could not request inline composition", sdl_error(), "")}
+		}
+		when ODIN_OS == .Linux {
+			if SDL.GetHint(SDL.HINT_VIDEO_DRIVER) == nil &&
+			   (string(SDL.getenv("WAYLAND_DISPLAY")) != "" || string(SDL.getenv("XDG_SESSION_TYPE")) == "wayland") {
+				// SDL can prefer XWayland for frame pacing. Try native Wayland first to avoid the cursor flash on entry.
+				if SDL.SetHint(SDL.HINT_VIDEO_DRIVER, "wayland") {
+					initialized := SDL.InitSubSystem({.VIDEO})
+					_ = SDL.ResetHint(SDL.HINT_VIDEO_DRIVER)
+					if initialized {return true}
+				}
+			}
+		}
+	}
+	return SDL.InitSubSystem({.VIDEO})
+}
+
+@(private)
+init_platform :: proc(state: ^State, title: cstring, width, height: i32, options: Window_Options) -> Error {
 	if state.platform_window != nil || state.sdl_acquired {return .Already_Initialized}
 	state.gamepad_navigation = options.gamepad_navigation
 	if state.headless {
@@ -406,10 +447,7 @@ init_platform :: proc(state: ^State, title: cstring, width, height: i32, options
 		)
 		return .Invalid_Options
 	}
-	if .VIDEO not_in SDL.WasInit({.VIDEO}) && SDL.GetHint(SDL.HINT_IME_IMPLEMENTED_UI) == nil {
-		if !SDL.SetHint(SDL.HINT_IME_IMPLEMENTED_UI, "composition") {log_warning("SDL: could not request inline composition", sdl_error(), "")}
-	}
-	if !SDL.InitSubSystem({.VIDEO}) {
+	if !init_sdl_video() {
 		log_error("SDL: failed to initialize video", sdl_error(), "check the display server and SDL video driver")
 		return .SDL_Init
 	}
@@ -626,6 +664,14 @@ deinit :: proc(ui: ^Context = nil) {
 		log_error("Sati: cannot deinitialize context", "the context was copied or has an open frame", "end the frame on the original context")
 		return
 	}
+	if state.sdl_acquired {
+		for link := &native_windows; link^ != nil; link = &link^.next_native_window {
+			if link^ == state {
+				link^ = state.next_native_window
+				break
+			}
+		}
+	}
 	input_text_session(state, false)
 	delete(state.interaction.input.events)
 	delete(state.interaction.drag.payload)
@@ -722,19 +768,121 @@ next_frame :: proc(ui: ^Context = nil) -> bool {
 			if state.close_requested {return false}
 			continue
 		}
-		timeout: i32 = -1
-		if scheduled {
-			remaining := deadline - now
-			timeout = i32(min(remaining / 1_000_000 + u64(remaining % 1_000_000 != 0), u64(max(i32))))
-		}
 		_ = SDL.ClearError()
-		if SDL.WaitEventTimeout(&event, timeout) {
+		if SDL.WaitEventTimeout(&event, frame_wait_timeout(deadline, scheduled, now)) {
 			handle_event(&event, ui)
 		} else if message := sdl_error(); len(message) != 0 {
 			log_error("SDL: event wait failed", message, "")
 			state.close_requested = true
 			return false
 		}
+	}
+}
+
+// Run from one SDL main-thread loop. Finish the returned window's frame before
+// calling again. Applies close requests and returns nil when no windows remain.
+next_window_frame :: proc() -> ^Context {
+	return next_window_frame_internal(false)
+}
+
+// Call each native window's UI function when its frame is due. Once started,
+// the loop closes its windows before returning, including on an SDL wait error.
+run :: proc() -> bool {
+	if !window_loop_valid(true) {return false}
+	defer {
+		for state := native_windows; state != nil; {
+			next := state.next_native_window
+			if state.build_ui != nil && !state.in_frame {deinit(state.ui_context)}
+			state = next
+		}
+	}
+	for {
+		temp := runtime.default_temp_allocator_temp_begin()
+		defer runtime.default_temp_allocator_temp_end(temp)
+		ui := next_window_frame_internal(true)
+		if ui == nil {return native_windows == nil}
+		if !begin_frame(ui) {continue}
+		get_context_state(ui).build_ui(ui)
+		end_frame(ui)
+	}
+}
+
+@(private)
+window_loop_valid :: proc(require_ui: bool) -> bool {
+	if native_windows == nil {return true}
+	if !SDL.IsMainThread() {
+		log_error("Sati: the window loop must run on the SDL main thread", "called from another thread", "")
+		return false
+	}
+	for state := native_windows; state != nil; state = state.next_native_window {
+		if state.in_frame || state.frame_prepared {
+			log_error("Sati: cannot advance the window loop", "a window has an unfinished frame", "call begin_frame and end_frame before advancing")
+			return false
+		}
+		if require_ui && state.build_ui == nil {
+			log_error("Sati: cannot run window loop", "a native window has no UI function", "supply build_ui to init or use open_window")
+			return false
+		}
+	}
+	return true
+}
+
+@(private)
+next_window_frame_internal :: proc(require_ui: bool) -> ^Context {
+	if native_windows == nil || !window_loop_valid(require_ui) {return nil}
+	for {
+		event: SDL.Event
+		for SDL.PollEvent(&event) {route_window_event(&event)}
+		ready: ^State
+		deadline: u64
+		scheduled := false
+		for state := native_windows; state != nil; {
+			next := state.next_native_window
+			if state.close_requested {
+				deinit(state.ui_context)
+			} else if window_deadline, wants_frame := get_frame_deadline(state); wants_frame {
+				if !scheduled || window_deadline < deadline {
+					deadline, scheduled = window_deadline, true
+				}
+				// Give other due windows a turn when one window redraws continuously.
+				if window_deadline <= SDL.GetTicksNS() &&
+				   (ready == nil || state.last_frame_at_ns < ready.last_frame_at_ns) {
+					ready = state
+				}
+			}
+			state = next
+		}
+		if ready != nil {
+			if prepare_frame(ready, SDL.GetTicksNS) {return ready.ui_context}
+			continue
+		}
+		if native_windows == nil {return nil}
+		_ = SDL.ClearError()
+		if SDL.WaitEventTimeout(&event, frame_wait_timeout(deadline, scheduled, SDL.GetTicksNS())) {
+			route_window_event(&event)
+		} else if message := sdl_error(); len(message) != 0 {
+			log_error("SDL: event wait failed", message, "")
+			return nil
+		}
+	}
+}
+
+@(private)
+frame_wait_timeout :: proc(deadline: u64, scheduled: bool, now: u64) -> i32 {
+	if !scheduled {return -1}
+	if deadline <= now {return 0}
+	remaining := deadline - now
+	return i32(min(remaining / 1_000_000 + u64(remaining % 1_000_000 != 0), u64(max(i32))))
+}
+
+// Close a native window. If its frame is open, close it after end_frame.
+close_window :: proc(ui: ^Context = nil) {
+	state := window_state(ui)
+	if state == nil {return}
+	if state.in_frame {
+		state.close_after_frame = true
+	} else {
+		deinit(state.ui_context)
 	}
 }
 
@@ -1052,6 +1200,7 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 end_frame :: proc(ui: ^Context = nil) -> bool {
 	state := require_frame_state(ui)
 	if state == nil || !state.headless && !SDL.IsMainThread() {return false}
+	defer if state.close_after_frame {deinit(state.ui_context)}
 	layout_published := false
 	defer apply_cursor(state)
 	defer if !layout_published {
@@ -1126,7 +1275,9 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 			return false
 		}
 		// Some backends cannot acquire a swapchain texture until the window is visible.
-		rendered = gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts,
+		clear_color := SDL.FColor{0, 0, 0, 1}
+		if .TRANSPARENT in SDL.GetWindowFlags(state.platform_window) {clear_color.a = 0}
+		rendered = gpu_render(&state.renderer, frame, clear_color, state.layout.pixel_density, &state.fonts,
 			state.show_on_first_frame)
 		if rendered {
 			state.show_on_first_frame = false

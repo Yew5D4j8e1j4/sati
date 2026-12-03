@@ -26,8 +26,15 @@ vec3 linear_to_srgb(vec3 linear) {
 }
 
 void main() {
-    vec3 linear = texture(scene, in_uv).rgb;
-    // Alpha is not carried to the swapchain: every layer was composited over
-    // an opaque clear, so the stored value is the display value.
-    out_color = vec4(linear_to_srgb(linear), 1.0);
+    vec4 pixel = texture(scene, in_uv);
+    if (pixel.a == 0.0) {
+        out_color = vec4(0.0);
+    } else if (pixel.a == 1.0) {
+        out_color = vec4(linear_to_srgb(pixel.rgb), 1.0);
+    } else {
+        // The scene premultiplies in linear light; the compositor receives
+        // sRGB bytes, so encode the straight color before premultiplying again.
+        vec3 straight = clamp(pixel.rgb / pixel.a, 0.0, 1.0);
+        out_color = vec4(linear_to_srgb(straight) * pixel.a, pixel.a);
+    }
 }
