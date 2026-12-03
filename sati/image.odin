@@ -10,7 +10,6 @@ import SDL "vendor:sdl3"
 import SDL_IMG "vendor:sdl3/image"
 import "core:fmt"
 
-// Initial capacity; the registry, decode queue and GPU lookup grow on demand.
 IMAGE_CAPACITY :: 128
 IMAGE_INDEX_STRIDE :: 1 << (size_of(int) * 4)
 
@@ -85,7 +84,6 @@ image_entry :: proc(images: ^Images, handle: Image_Handle) -> ^Image_Resource {
 	return entry
 }
 
-// Resource identity and CPU metadata survive device loss. Only this layer opens files.
 images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_Handle {
 	source := string(path)
 	if len(source) == 0 || len(source) == max(int) {return INVALID_IMAGE_HANDLE}
@@ -121,10 +119,6 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 	return entry.handle
 }
 
-// Queue an image without reading the file or uploading on the calling thread.
-// A valid handle can be Loading or Failed: check get_image_status for completion.
-// Pass mipmaps = false to use a single texture level. Small single-level
-// images may share an atlas page; mipmapped images own their textures.
 load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_Handle {
 	state := get_context_state(ui)
 	if state == nil || state.headless || path == nil || (cast(^u8)path)^ == 0 {
@@ -152,7 +146,6 @@ load_images :: proc(paths: []cstring, mipmaps := true) -> []Image_Handle {
 	return handles
 }
 
-// Completed loads become Ready or Failed during begin_frame.
 get_image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status {
 	state := get_context_state(ui)
 	if state == nil {return .Invalid}
@@ -163,7 +156,6 @@ get_image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Stat
 	return entry.status
 }
 
-// Release the slot between frames. The released handle stays invalid.
 destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
 	state := get_context_state(ui)
 	if state == nil || state.in_frame || state.frame_prepared || !state.headless && !SDL.IsMainThread() {
@@ -179,7 +171,6 @@ destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
 	request_frame(ui)
 }
 
-// Returns zero dimensions until the first successful upload.
 get_image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32) {
 	state := get_context_state(ui)
 	if state == nil {return 0, 0}
@@ -192,8 +183,6 @@ image_dimensions :: proc(entry: ^Image_Resource) -> (f32, f32) {
 	return f32(entry.width), f32(entry.height)
 }
 
-// Fit proportionally inside the maxima. A minimum takes precedence if the aspect ratio
-// makes the bounds incompatible. Without image dimensions, reserve a 100 x 100 box.
 fit_image_size :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 = 200.0,
 	width_min: f32 = 0.0, height_min: f32 = 0.0, ui: ^Context = nil) -> Sizing {
 	state := get_context_state(ui)
@@ -216,10 +205,6 @@ fit_image_size :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: 
 	return {fixed(f32(f64(width) * scale)), fixed(f32(f64(height) * scale))}
 }
 
-// Asynchronous decoding and registry synchronization.
-
-// The worker never accesses the image registry or GPU. It owns a job's path
-// and decoded surface until it transfers the result under the mutex.
 @(private)
 Image_Decode_Job :: struct {
 	handle: Image_Handle,
@@ -232,8 +217,6 @@ Image_Decode_Result :: struct {
 	surface: ^SDL.Surface,
 }
 
-// Leave one logical core for the UI thread and cap the pool so image decoding
-// cannot starve the rest of the application.
 @(private)
 IMAGE_DECODE_THREADS_MAX :: 4
 
@@ -448,8 +431,6 @@ image_cancel :: proc(loader: ^Image_Loader, handle: Image_Handle) {
 	// using the full handle, even after the slot has been reassigned.
 }
 
-// Move every completed result to the caller in one batch. The loader keeps
-// its grown storage so later bursts do not repeat the allocation.
 @(private)
 take_decoded_images :: proc(loader: ^Image_Loader, allocator: mem.Allocator) -> []Image_Decode_Result {
 	sync.mutex_lock(&loader.mutex)
@@ -468,7 +449,6 @@ take_decoded_images :: proc(loader: ^Image_Loader, allocator: mem.Allocator) -> 
 	return results
 }
 
-// Consume every completed image before layout without waiting for the decoder.
 @(private)
 images_sync :: proc(images: ^Images, renderer: ^Renderer) -> bool {
 	if len(images.loader.threads) == 0 || !gpu_available(renderer) {return false}
@@ -522,8 +502,6 @@ images_shutdown :: proc(images: ^Images) {
 		if result.surface != nil {SDL.DestroySurface(result.surface)}
 	}
 }
-
-// GPU textures, uploads, and drawing.
 
 @(private)
 GPU_Image :: struct {
@@ -658,8 +636,6 @@ gpu_forget_image :: proc(renderer: ^Renderer, handle: Image_Handle) {
 
 @(private)
 IMAGE_ATLAS_SIZE :: 512
-// Include 36 and 68 so common 32px/64px icons fit with their gutter
-// without jumping to a cell close to twice as wide.
 @(private)
 IMAGE_ATLAS_CLASSES :: [?]int{16, 24, 36, 48, 68, 96, 128}
 @(private)
@@ -669,8 +645,6 @@ IMAGE_ATLAS_GUTTER :: 1
 @(private)
 IMAGE_ATLAS_CELLS_MAX :: (IMAGE_ATLAS_SIZE / IMAGE_ATLAS_CLASSES[0]) * (IMAGE_ATLAS_SIZE / IMAGE_ATLAS_CLASSES[0])
 
-// Small size classes bound internal waste and let a released tile be reused
-// without moving any of the other live images or changing their UVs.
 @(private)
 Image_Atlas_Page :: struct {
 	next: ^Image_Atlas_Page,
