@@ -1,6 +1,5 @@
 package sati
 
-import CLAY "vendor/clay"
 import "base:runtime"
 import "core:c"
 import "core:fmt"
@@ -8,9 +7,6 @@ import "core:math"
 import "core:mem"
 import "core:strings"
 import SDL "vendor/sdl3"
-
-@(private)
-FRAME_DELTA_MAX_MS :: 100
 
 @(private)
 Frame_Scratch :: struct {
@@ -140,14 +136,11 @@ State :: struct {
 	layout:              Layout,
 	theme_name:          Theme_Name,
 	theme_mode:          Theme_Mode,
-	frame_delta_ms:      f32,
 	last_frame_at_ns:    u64,
 	interaction:         Interaction,
 	anims:               Anim_Table,
 	renderer:            Renderer,
 	images:              Images,
-	text_paints:         [dynamic]Text_Paint_Style,
-	overlay_paints:      [dynamic]Overlay_Paint_Style,
 	paint:               Paint_Frame,
 }
 
@@ -174,7 +167,7 @@ Window_Options :: struct {
 	allocator:     mem.Allocator,
 	scratch_bytes: u32,
 	fps:           i32,
-	gamepad_navigation: bool, // Opt in to a controller: shoulders move focus, D-pad navigates. Starts after the first frame.
+	gamepad_navigation: bool,
 	gpu: GPU_Preference,
 	vulkan_driver: cstring,
 	vulkan_driver_filter: cstring,
@@ -208,7 +201,6 @@ init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600,
 	return init_context(title, width, height, false, {}, options, ui, build_ui)
 }
 
-// Open another native window and register its UI function for run.
 open_window :: proc(build_ui: proc(ui: ^Context), title: cstring = "Sati",
 	width: i32 = 900, height: i32 = 600, options: Window_Options = {}, ui: ^Context = nil) -> Error {
 	if build_ui == nil {
@@ -225,7 +217,7 @@ init_headless :: proc(width: f32 = 320, height: f32 = 200,
 }
 
 @(private)
-init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_size: CLAY.Dimensions,
+init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_size: [2]f32,
 	options: Window_Options, ui: ^Context, build_ui: proc(ui: ^Context) = nil) -> Error {
 	target := ui != nil ? ui : &default_ui
 	if target.internal != nil {
@@ -275,16 +267,18 @@ init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_
 	state.interaction.activations.allocator = allocator
 	state.interaction.results = make(map[Element_ID]Interaction_Result, allocator)
 	state.interaction.target_index_by_id = make(map[Element_ID]int, allocator)
-	state.layout.hit_clip_geometry.allocator = allocator
-	state.layout.box_stack.allocator = allocator
-	state.layout.ui_clips.allocator  = allocator
-	state.layout.clip_index_by_element_id = make(map[u32]u32, allocator)
-	state.text_paints.allocator         = allocator
-	state.overlay_paints.allocator      = allocator
+	state.layout.clips.allocator = allocator
+	state.layout.nodes.allocator = allocator
+	state.layout.elements.allocator = allocator
+	state.layout.geometry.allocator = allocator
+	state.layout.roots.allocator = allocator
+	state.layout.order.allocator = allocator
+	state.layout.indices = make(map[u32]int, allocator)
+	state.layout.published = make(map[u32]Published_Element, allocator)
 	state.paint.commands.allocator      = allocator
 	state.paint.gradients.allocator     = allocator
 	state.paint.overlay_nodes.allocator = allocator
-	state.paint.clip_stack.allocator    = allocator
+	state.paint.clip_rects.allocator    = allocator
 	state.paint.overlay_stack.allocator = allocator
 	state.anims.compact = make(map[Anim_Key]Anim_Slot, allocator)
 	state.anims.colors  = make(map[Anim_Key]Anim_Color_Slot, allocator)
@@ -292,7 +286,6 @@ init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_
 	state.headless = headless
 	state.fps = -1
 	state.layout.pixel_density = 1
-	state.layout.scroll_snapshot.allocator = allocator
 
 	state.fonts.fonts.allocator = allocator
 	state.fonts.runs = make(map[Font_Run_Key]Font_Run_Entry, allocator)
@@ -377,24 +370,17 @@ init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_
 
 @(private)
 gpu_preference_filter :: proc(preference: GPU_Preference) -> cstring {
-	// Patterns match installed driver manifest filenames, so they differ by
-	// platform. Keep the list conservative: a wrong guess matches nothing and
-	// the caller retries with every installed driver.
 	switch preference {
 	case .Default:
 		return nil
 	case .Integrated:
 		when ODIN_OS == .Linux {
-			// RADV (radeon_icd) serves AMD GPUs and intel_icd serves Intel;
-			// NVIDIA is the usual discrete-only vendor.
 			return "*radeon*,*intel*"
 		} else when ODIN_OS == .Windows {
 			return "*amd*,*igvk*,*igx*"
 		}
 	case .Discrete:
 		when ODIN_OS == .Linux {
-			// AMD and Intel share one driver for integrated and discrete GPUs,
-			// so a discrete AMD or Intel GPU falls back to normal discovery.
 			return "*nvidia*"
 		} else when ODIN_OS == .Windows {
 			return "*nv-vk*"
@@ -417,7 +403,6 @@ init_sdl_video :: proc() -> bool {
 		when ODIN_OS == .Linux {
 			if SDL.GetHint(SDL.HINT_VIDEO_DRIVER) == nil &&
 			   (string(SDL.getenv("WAYLAND_DISPLAY")) != "" || string(SDL.getenv("XDG_SESSION_TYPE")) == "wayland") {
-				// SDL can prefer XWayland for frame pacing. Try native Wayland first to avoid the cursor flash on entry.
 				if SDL.SetHint(SDL.HINT_VIDEO_DRIVER, "wayland") {
 					initialized := SDL.InitSubSystem({.VIDEO})
 					_ = SDL.ResetHint(SDL.HINT_VIDEO_DRIVER)
@@ -454,7 +439,6 @@ init_platform :: proc(state: ^State, title: cstring, width, height: i32, options
 	}
 	native_context_count += 1
 	if options.gamepad_navigation {
-		// Controller setup is slow and unnecessary for the first frame. Start it right after presenting.
 		state.gamepad_pending = true
 	}
 	title := title != nil ? title : cstring("Sati")
@@ -517,12 +501,11 @@ deinit_platform :: proc(state: ^State) {
 }
 
 @(private)
-init_layout :: proc(state: ^State, layout_size: CLAY.Dimensions) -> Error {
+init_layout :: proc(state: ^State, layout_size: [2]f32) -> Error {
 	if state == nil {return .Invalid_Options}
-	if state.layout.clay != nil {return .Already_Initialized}
 	size := layout_size
 	if state.headless {
-		if size.width == 0 && size.height == 0 {
+		if size.x == 0 && size.y == 0 {
 			size = {320, 200}
 		}
 	} else {
@@ -537,7 +520,7 @@ init_layout :: proc(state: ^State, layout_size: CLAY.Dimensions) -> Error {
 		}
 		size = {f32(width), f32(height)}
 	}
-	if !(size.width > 0 && size.height > 0) || math.is_inf(size.width) || math.is_inf(size.height) {
+	if !(size.x > 0 && size.y > 0) || math.is_inf(size.x) || math.is_inf(size.y) {
 		log_error(
 			"Sati: invalid layout dimensions",
 			"layout width and height must both be positive",
@@ -545,113 +528,8 @@ init_layout :: proc(state: ^State, layout_size: CLAY.Dimensions) -> Error {
 		)
 		return .Invalid_Options
 	}
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(nil)
-	state.layout.viewport = {size.width, size.height}
-	defer CLAY.SetCurrentContext(previous)
-	required := CLAY.MinMemorySize()
-	if required == 0 || u64(required) > u64(max(int)) {
-		log_error("Clay: failed to size the initial arena", "the required arena exceeds the supported size range", "")
-		return .Layout_Init
-	}
-	memory, error := mem.alloc_bytes(
-		int(required),
-		alignment = 64,
-		allocator = state.allocator,
-	)
-	if error != nil || memory == nil {
-		log_error(
-			"Sati: failed to allocate the Clay arena",
-			"the allocator could not provide Clay's minimum memory budget",
-			"check the supplied allocator and available memory",
-		)
-		return .Out_Of_Memory
-	}
-	state.layout.clay_memory = memory
-	arena := CLAY.CreateArenaWithCapacityAndMemory(c.size_t(len(memory)), raw_data(memory))
-	state.layout.clay = CLAY.Initialize(arena, size, {handler = clay_error, userData = state})
-	if state.layout.clay == nil || state.layout.layout_failed {
-		if !state.layout.layout_failed {
-			log_error(
-				"Clay: failed to initialize the layout context",
-				"Clay returned no context",
-				"check the arena capacity and Clay binding compatibility",
-			)
-		}
-		return .Layout_Init
-	}
-	CLAY.SetMeasureTextFunction(measure_text, state)
+	state.layout.viewport = size
 	return .None
-}
-
-// Restore the previously selected Clay context when the caller's scope ends.
-@(private, deferred_out=CLAY.SetCurrentContext)
-use_clay_context :: #force_inline proc(clay_context: ^CLAY.Context) -> ^CLAY.Context {
-	previous_context := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(clay_context)
-	return previous_context
-}
-@(private)
-clay_grow :: proc(state: ^State) -> bool {
-	layout := &state.layout
-	if !layout.grow_elements && !layout.grow_words {return true}
-	old := layout.clay
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(old)
-	elements, words := CLAY.GetMaxElementCount(), CLAY.GetMaxMeasureTextCacheWordCount()
-	CLAY.SetCurrentContext(previous)
-	next_elements, next_words := elements, words
-	if layout.grow_elements {
-		if elements <= 0 || elements > max(i32) / 2 {
-			log_error("Sati: cannot grow Clay elements", "element count exceeds Clay's integer range", "")
-			return false
-		}
-		next_elements *= 2
-	}
-	if layout.grow_words {
-		if words <= 0 || words > max(i32) / 2 {
-			log_error("Sati: cannot grow Clay text cache", "word count exceeds Clay's integer range", "")
-			return false
-		}
-		next_words *= 2
-	}
-	old_bytes := len(layout.clay_memory)
-	required := CLAY.MinMemorySizeForCounts(next_elements, next_words)
-	if u64(required) <= u64(old_bytes) || u64(required) > u64(max(int)) {
-		log_error("Sati: cannot grow Clay arena", "the required arena exceeds Clay's size range", "")
-		return false
-	}
-	bytes := int(required)
-	memory, error := mem.alloc_bytes(bytes, alignment = 64, allocator = state.allocator)
-	if error != nil || memory == nil {
-		log_error("Sati: cannot grow Clay arena", fmt.tprintf("allocation of %v bytes failed", bytes), "the old arena was retained")
-		return false
-	}
-	arena := CLAY.CreateArenaWithCapacityAndMemory(c.size_t(len(memory)), raw_data(memory))
-	replacement := CLAY.InitializeWithCounts(arena, {layout.viewport.x, layout.viewport.y},
-		{handler = clay_error, userData = state}, next_elements, next_words)
-	if replacement == nil {
-		CLAY.SetCurrentContext(previous)
-		delete(memory, state.allocator)
-		log_error("Sati: cannot grow Clay arena", "replacement context initialization failed", "the old arena was retained")
-		return false
-	}
-	CLAY.SetMeasureTextFunction(measure_text, state)
-	CLAY.SetCurrentContext(previous == old ? replacement : previous)
-	old_memory := layout.clay_memory
-	layout.clay, layout.clay_memory = replacement, memory
-	delete(old_memory, state.allocator)
-	layout.grow_elements, layout.grow_words = false, false
-	layout.restore_scroll = true
-	clear(&layout.ui_clips)
-	clear(&layout.clip_index_by_element_id)
-	layout.clip_current_index = 0
-	clear(&state.interaction.targets)
-	clear(&state.interaction.target_index_by_id)
-	clear(&layout.hit_clip_geometry)
-	log_note(fmt.tprintf("Sati: Clay arena grew: elements %v -> %v, text cache words %v -> %v, bytes %v -> %v",
-		elements, next_elements, words, next_words, old_bytes, bytes))
-	return true
 }
 
 deinit :: proc(ui: ^Context = nil) {
@@ -682,29 +560,26 @@ deinit :: proc(ui: ^Context = nil) {
 	delete(state.interaction.activations)
 	delete(state.interaction.results)
 	delete(state.interaction.target_index_by_id)
-	delete(state.layout.hit_clip_geometry)
-	delete(state.layout.box_stack)
-	delete(state.layout.ui_clips)
-	delete(state.layout.clip_index_by_element_id)
-	delete(state.text_paints)
-	delete(state.overlay_paints)
+	delete(state.layout.clips)
+	delete(state.layout.nodes)
+	delete(state.layout.elements)
+	delete(state.layout.geometry)
+	delete(state.layout.roots)
+	delete(state.layout.order)
+	delete(state.layout.indices)
+	delete(state.layout.published)
 	delete(state.paint.commands)
 	delete(state.paint.gradients)
 	delete(state.paint.overlay_nodes)
-	delete(state.paint.clip_stack)
+	delete(state.paint.clip_rects)
 	delete(state.paint.overlay_stack)
 	delete(state.anims.compact)
 	delete(state.anims.colors)
 	images_shutdown(&state.images)
 	gpu_shutdown(&state.renderer)
 	font_shutdown(&state.fonts)
-	if CLAY.GetCurrentContext() == state.layout.clay {
-		CLAY.SetCurrentContext(nil)
-	}
 	allocator := state.allocator
 	memory := state.memory
-	delete(state.layout.clay_memory, allocator)
-	delete(state.layout.scroll_snapshot)
 	scratch_destroy(&state.scratch)
 	scratch_destroy(&state.text_scratch)
 
@@ -779,14 +654,10 @@ next_frame :: proc(ui: ^Context = nil) -> bool {
 	}
 }
 
-// Run from one SDL main-thread loop. Finish the returned window's frame before
-// calling again. Applies close requests and returns nil when no windows remain.
 next_window_frame :: proc() -> ^Context {
 	return next_window_frame_internal(false)
 }
 
-// Call each native window's UI function when its frame is due. Once started,
-// the loop closes its windows before returning, including on an SDL wait error.
 run :: proc() -> bool {
 	if !window_loop_valid(true) {return false}
 	defer {
@@ -844,7 +715,6 @@ next_window_frame_internal :: proc(require_ui: bool) -> ^Context {
 				if !scheduled || window_deadline < deadline {
 					deadline, scheduled = window_deadline, true
 				}
-				// Give other due windows a turn when one window redraws continuously.
 				if window_deadline <= SDL.GetTicksNS() &&
 				   (ready == nil || state.last_frame_at_ns < ready.last_frame_at_ns) {
 					ready = state
@@ -875,7 +745,6 @@ frame_wait_timeout :: proc(deadline: u64, scheduled: bool, now: u64) -> i32 {
 	return i32(min(remaining / 1_000_000 + u64(remaining % 1_000_000 != 0), u64(max(i32))))
 }
 
-// Close a native window. If its frame is open, close it after end_frame.
 close_window :: proc(ui: ^Context = nil) {
 	state := window_state(ui)
 	if state == nil {return}
@@ -1067,18 +936,14 @@ begin_frame :: proc(ui: ^Context = nil) -> bool {
 	}
 	if !state.frame_prepared && !prepare_frame(state, SDL.GetTicksNS) {return false}
 	state.frame_prepared = false
-	state.in_frame = true
-	use_clay_context(state.layout.clay)
-	if state.fonts.measure_cache_dirty {
-		CLAY.ResetMeasureTextCache()
-		state.fonts.measure_cache_dirty = false
+	if !frame_begin_layout(state) {
+		state.layout.geometry_stale = true
+		input_targets_clear(&state.interaction)
+		schedule_frame_retry(state, 100_000_000, SDL.GetTicksNS())
+		return false
 	}
-	CLAY.BeginLayout()
-	state.layout.element_count = 1
-	state.layout.element_limit = CLAY.GetMaxElementCount() - 1
-	clear(&state.layout.clip_index_by_element_id)
-	clear(&state.layout.ui_clips)
-	append(&state.layout.ui_clips, UI_Clip{})
+	state.in_frame = true
+	state.fonts.measure_cache_dirty = false
 	return true
 }
 
@@ -1088,7 +953,6 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	defer if !state.frame_prepared {
 		if !state.close_requested {schedule_frame_retry(state, 100_000_000, ticks_ns())}
 		if state.platform_window != nil && SDL.GetMouseFocus() == state.platform_window {
-			use_clay_context(state.layout.clay)
 			state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position)
 		}
 	}
@@ -1096,8 +960,6 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	state.frame_wake_at_ns = 0
 	state.frame_retry_at_ns = 0
 	if len(state.interaction.input.events) != 0 {state.redraw_frames_remaining = max(state.redraw_frames_remaining, 1)}
-	if !clay_grow(state) {return false}
-	use_clay_context(state.layout.clay)
 	if !state.headless {
 		window_width_units, window_height_units: c.int
 		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) {
@@ -1108,7 +970,6 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 			)
 			return false
 		}
-		CLAY.SetLayoutDimensions({f32(window_width_units), f32(window_height_units)})
 		state.layout.viewport = {f32(window_width_units), f32(window_height_units)}
 		pixel_density := SDL.GetWindowPixelDensity(state.platform_window)
 		if !(pixel_density > 0) || math.is_inf(pixel_density) {
@@ -1116,15 +977,10 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 		}
 		if pixel_density != state.layout.pixel_density {
 			state.layout.pixel_density = pixel_density
-			CLAY.ResetMeasureTextCache()
 		}
 	}
 	state.interaction.input.window_focused = state.headless || SDL.GetKeyboardFocus() == state.platform_window
-	if reserve(&state.layout.ui_clips, 1) != nil || reserve(&state.layout.scroll_snapshot, len(state.layout.ui_clips)) != nil {
-		log_error("Sati: cannot begin frame", "could not allocate the clip registry", "")
-		return false
-	}
-	if state.presentation_stale || state.layout.restore_scroll {
+	if state.presentation_stale || state.layout.geometry_stale {
 		input_discard_pointer(&state.interaction)
 	}
 	previous_focus := state.interaction.focus.id
@@ -1136,7 +992,6 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 		}
 	}
 	if state.close_requested {input_reset_batch(&state.interaction.input); input_text_session(state, false); return false}
-	// Don't make the first visible frame wait for an image upload.
 	if !state.show_on_first_frame && images_sync(&state.images, &state.renderer) {
 		state.redraw_frames_remaining = max(state.redraw_frames_remaining, 1)
 	}
@@ -1145,7 +1000,6 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if state.last_frame_at_ns != 0 && frame_ticks_ns >= state.last_frame_at_ns {
 		elapsed_ms = f64(frame_ticks_ns - state.last_frame_at_ns) / 1e6
 	}
-	state.frame_delta_ms = f32(min(elapsed_ms, FRAME_DELTA_MAX_MS))
 	state.last_frame_at_ns = frame_ticks_ns
 	if state.fps > 0 {
 		interval_ns := 1 + (u64(1_000_000_000) - 1) / u64(state.fps)
@@ -1156,16 +1010,9 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 			state.fps_deadline_ns = deadline + ((frame_ticks_ns - deadline) / interval_ns + 1) * interval_ns
 		}
 	}
-	if !state.layout.restore_scroll {
-		CLAY.SetPointerState(state.interaction.input.pointer.position, state.interaction.input.pointer.down)
-	}
-	CLAY.UpdateScrollContainers(false, {}, state.frame_delta_ms / 1000)
-	// Clay keeps the scroll containers alive and clamps their extents. Sati
-	// routes the wheel so a clip on the wrong axis cannot swallow a delta.
-	if !state.layout.restore_scroll {
+	if !state.layout.geometry_stale {
 		wheel_route_scroll(state)
 	}
-	if !scroll_snapshot_save(&state.layout) {input_reset_batch(&state.interaction.input); input_text_session(state, false); return false}
 	state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position)
 	state.interaction.registration_scope_id, state.interaction.active_scope_id = {}, {}
 	state.interaction.focus_restore = {}
@@ -1177,8 +1024,6 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	state.interaction.input.text_area_caret_y, state.interaction.input.text_area_caret_height = 0, 0
 	state.interaction.registration_failed = false
 	scratch_reset(&state.scratch)
-	clear(&state.text_paints)
-	clear(&state.overlay_paints)
 	state.layout.layout_failed = false
 	state.frame_number += 1
 	anim_begin_frame(&state.anims, state.frame_number, elapsed_ms / 1000)
@@ -1195,28 +1040,23 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 	defer if state.close_after_frame {deinit(state.ui_context)}
 	layout_published := false
 	defer if !layout_published {
-		schedule_frame_retry(state, state.layout.grow_elements || state.layout.grow_words ? 0 : 100_000_000, SDL.GetTicksNS())
-		state.layout.restore_scroll = true
+		schedule_frame_retry(state, 100_000_000, SDL.GetTicksNS())
+		state.layout.geometry_stale = true
 		state.presentation_stale = !state.headless
 		input_targets_clear(&state.interaction)
 		input_text_session(state, false)
-		clear(&state.layout.hit_clip_geometry)
 	}
-	// Consumers may inspect this frame's events until layout/composition finishes.
 	defer input_reset_batch(&state.interaction.input)
-	use_clay_context(state.layout.clay)
-	if layout_box_depth(&state.layout) != 0 {
-		layout_submit_failed(state, "a box scope is still open")
-		state.layout.box_count_skipped = 0
-		for len(state.layout.box_stack) != 0 {box_close_current(&state.layout)}
-	}
-	commands := CLAY.EndLayout(state.frame_delta_ms / 1000)
 	state.in_frame = false
 	interaction := &state.interaction
-	if state.layout.layout_failed || interaction.registration_failed || !publish_hit_geometry(&state.layout, interaction) {return false}
-	state.layout.restore_scroll = false
+	if state.layout.layout_failed || interaction.registration_failed {return false}
+	if !frame_solve(state) || !publish_hit_geometry(&state.layout, interaction) {
+		if !state.layout.layout_failed {layout_submit_failed(state, "could not resolve frame geometry")}
+		return false
+	}
+	state.layout.geometry_stale = false
 	if interaction.focus_restore.id != 0 {
-		set_focus(CLAY.ElementId{id = interaction.focus_restore.id}, ui = state.ui_context)
+		set_focus(interaction.focus_restore, ui = state.ui_context)
 		interaction.focus_restore = {}
 	}
 	input_targets_reconcile(interaction)
@@ -1258,10 +1098,9 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 		defer clear(&frame.commands)
 		defer frame.clips = nil
 		viewport := Clip_Rect{0, 0, f32(window_width_units), f32(window_height_units)}
-		if !build_paint_frame(state, &commands, frame, viewport, state.layout.hit_clip_geometry[:]) {
+		if !build_paint_frame(state, frame, viewport) {
 			return false
 		}
-		// Some backends cannot acquire a swapchain texture until the window is visible.
 		clear_color := SDL.FColor{0, 0, 0, 1}
 		if .TRANSPARENT in SDL.GetWindowFlags(state.platform_window) {clear_color.a = 0}
 		rendered = gpu_render(&state.renderer, frame, clear_color, state.layout.pixel_density, &state.fonts,
@@ -1274,33 +1113,6 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 	}
 	state.frame_failures = 0
 	return true
-}
-
-@(private)
-clay_error :: proc "c" (error: CLAY.ErrorData) {
-	context = runtime.default_context()
-	state := cast(^State)error.userData
-	if state == nil {return}
-	message := string(error.errorText.chars[:int(error.errorText.length)])
-	if state.in_frame {
-		state.layout.layout_failed = true
-		state.fonts.measure_cache_dirty = true
-		switch error.errorType {
-		case .ElementsCapacityExceeded, .HashMapCapacityExceeded:
-			if !state.layout.grow_elements {log_warning("Sati: Clay element capacity reached", message, "the arena will grow before the next frame")}
-			state.layout.grow_elements = true
-			return
-		case .TextMeasurementCapacityExceeded:
-			if !state.layout.grow_words {log_warning("Sati: Clay text cache capacity reached", message, "the arena will grow before the next frame")}
-			state.layout.grow_words = true
-			return
-		case .TextMeasurementFunctionNotProvided, .ArenaCapacityExceeded, .DuplicateId,
-		     .FloatingContainerParentNotFound, .PercentageOver1, .InternalError, .UnbalancedOpenClose:
-			log_error(fmt.tprintf("Clay: %v", error.errorType), message, "the frame is rejected")
-			return
-		}
-	}
-	log_error(fmt.tprintf("Clay: %v", error.errorType), message, "")
 }
 
 @(private)

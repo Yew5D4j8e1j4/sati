@@ -3,7 +3,7 @@
 def main [
     action?: string
     --shaders
-    --shared-sdl  # Link against the installed SDL libraries instead of the static bundle.
+    --shared-sdl
 ] {
     cd $env.FILE_PWD
 

@@ -7,7 +7,7 @@ ANIM_SETTLE_ABSOLUTE :: 1e-5
 ANIM_SETTLE_RELATIVE :: 1e-3
 
 Ease :: enum u8 {
-	None, // No easing curve: use a spring.
+	None,
 	Linear,
 	In_Quad,
 	Out_Quad,
@@ -20,10 +20,10 @@ Ease :: enum u8 {
 }
 
 Motion :: struct {
-	duration: f32, // seconds. Spring: approximate settling time. Tween: exact. 0 = snap after delay.
-	bounce:   f32, // spring only. 0 = critically damped, > 0 oscillates, < 0 overdamped
-	ease:     Ease, // .None selects a spring; any curve selects a tween.
-	delay:    f32, // seconds to wait after each retarget before moving
+	duration: f32,
+	bounce:   f32,
+	ease:     Ease,
+	delay:    f32,
 }
 
 spring :: proc(duration: f32 = 0.3, bounce: f32 = 0, delay: f32 = 0) -> Motion {
@@ -62,14 +62,14 @@ Anim_Key :: struct {
 
 @(private)
 Anim_Slot_Of :: struct($N: int) {
-	touched:  u64, // frame index of last use; 0 = never used
+	touched:  u64,
 	value:    [N]f64,
 	velocity: [N]f64,
 	tolerance: [N]f64,
-	from:     [N]f64, // tween start
+	from:     [N]f64,
 	goal:     [N]f32,
 	motion:   Motion,
-	elapsed:  f64, // seconds since retarget, including delay
+	elapsed:  f64,
 	running:  bool,
 }
 
@@ -86,7 +86,7 @@ ANIM_COLOR_COMPONENTS :: GRADIENT_STOP_MAX * 5 + 1
 Anim_Color_Slot :: struct {
 	using track: Anim_Slot_Of(ANIM_COLOR_COMPONENTS),
 	target: Color,
-	gradient: bool, // packed as a gradient until a solid target settles
+	gradient: bool,
 }
 
 @(private)
@@ -94,7 +94,7 @@ Anim_Table :: struct {
 	compact: map[Anim_Key]Anim_Slot,
 	colors:  map[Anim_Key]Anim_Color_Slot,
 	elapsed_s: f64,
-	active:  bool, // something is still moving this frame
+	active:  bool,
 	overflowed: bool,
 	delay_remaining_s: f64,
 }
@@ -114,8 +114,6 @@ anim_begin_frame :: proc(table: ^Anim_Table, frame_number: u64, elapsed_s: f64) 
 	anim_prune(&table.colors, frame_number)
 }
 
-// A slot untouched for more than one frame is dead: its element left the tree.
-// When it comes back it is fresh again, so enter animations replay.
 @(private)
 anim_prune :: proc(slots: ^map[Anim_Key]$T, frame: u64) {
 	for key, &slot in slots^ {
@@ -305,7 +303,6 @@ anim_step :: proc(slot: ^Anim_Slot_Of($N), dt: f64, count: int) {
 		for i in 0 ..< count {
 			previous := slot.value[i]
 			next := slot.from[i] + (f64(slot.goal[i]) - slot.from[i]) * eased
-			// Keep a velocity estimate so a later switch to a spring carries momentum.
 			velocity := (next - previous) / moving_dt
 			if !(abs(next) <= math.F32_MAX && abs(velocity) <= math.F64_MAX) {
 				log_error("Sati: unrepresentable tween step", "settling the track at its finite target", "")
@@ -399,8 +396,6 @@ anim_sample :: proc(
 	}
 }
 
-// Tracks use the call site and salt, scoped to the current element unless an ID is supplied.
-// The first call per track each frame supplies the target and motion. `from` applies on first use.
 animate :: proc {
 	animate_bool,
 	animate_scalar,
@@ -445,8 +440,6 @@ anim_rgba_update :: proc(table: ^Anim_Table, frame: u64, key: Anim_Key, target: 
 	return slot.running ? color_unpremultiply(values) : slot.rgba_target
 }
 
-// Gradients morph in premultiplied linear light. Stops are paired by order,
-// repeating the last stop as needed; a solid is a constant ramp.
 animate_color :: proc(
 	target: Color,
 	motion: Motion = SMOOTH,
@@ -500,7 +493,6 @@ animate_color :: proc(
 	return anim_color_update(table, state.frame_number, key, target, motion, start, valid, fallback)
 }
 
-// False targets 0, true targets 1. Overshooting motion can go outside that range.
 animate_bool :: proc(
 	target: bool,
 	motion: Motion = SMOOTH,
@@ -537,13 +529,11 @@ animate_vector :: proc(
 	return anim_sample(id, target, motion, from, salt, ui, loc, .Vector)
 }
 
-// True if a track sampled this frame is moving or waiting for its delay.
 is_animating :: proc(ui: ^Context = nil) -> bool {
 	state := get_context_state(ui)
 	return state != nil && state.anims.active
 }
 
-// Color and gradient tracks.
 
 @(private)
 Anim_Color_Values :: [ANIM_COLOR_COMPONENTS]f32
@@ -567,7 +557,6 @@ anim_pack_color :: proc(color: Color, gradient_mode: bool, template: Gradient) -
 
 	gradient, ok := color.(Gradient)
 	if !ok || gradient.kind == .None {
-		// A constant ramp can use the other endpoint's geometry without moving it.
 		gradient = template
 		for &stop in gradient.stops {stop.color = solid}
 	}
@@ -591,7 +580,6 @@ anim_unpack_color :: proc(values: Anim_Color_Values, gradient_mode: bool) -> Col
 	for &stop, i in gradient.stops {
 		base := 5 * i
 		stop.color = color_unpremultiply({values[base], values[base + 1], values[base + 2], values[base + 3]})
-		// A spring can overshoot or cross neighbouring stops while retargeting.
 		offset = clamp(values[5 * i + 4], offset, 1)
 		stop.offset = offset
 	}
@@ -609,7 +597,6 @@ anim_color_update :: proc(table: ^Anim_Table, frame: u64, key: Anim_Key, target:
 		goal_gradient, _ := target.(Gradient)
 		start_gradient, _ := start.(Gradient)
 		gradient_mode := anim_has_gradient(target) || anim_has_gradient(start)
-		// A family change uses equivalent paint at the start of the new track.
 		if fresh || !slot.running || slot.gradient != gradient_mode {
 			velocity := slot.velocity
 			slot.value = anim_f64(anim_pack_color(start, gradient_mode, goal_gradient))

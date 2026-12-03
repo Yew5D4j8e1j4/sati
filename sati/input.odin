@@ -1,6 +1,5 @@
 package sati
 
-import CLAY "vendor/clay"
 import "core:math"
 import "core:mem"
 import "core:strings"
@@ -185,10 +184,8 @@ WHEEL_UNITS_PER_TICK :: 10
 @(private)
 wheel_route_scroll :: proc(state: ^State) {
 	input := &state.interaction.input
-	pointer := input.pointer
 	for event in input.events {
 		if event.kind != .Wheel {continue}
-		CLAY.SetPointerState(event.position, pointer.down)
 		clip := scroll_target_clip(state, event.position)
 		for ticks, axis in event.wheel_delta {
 			if ticks !=
@@ -197,10 +194,6 @@ wheel_route_scroll :: proc(state: ^State) {
 	}
 }
 
-// SDL reports the direction the content travels: positive y away from the
-// user and positive x to the right. Clay's offset is negative and vertical
-// already matches, so only horizontal needs inverting. A positive delta moves
-// the offset toward zero.
 @(private)
 wheel_delta_units :: proc(ticks: f32, axis: int) -> f32 {
 	units := ticks * WHEEL_UNITS_PER_TICK
@@ -209,19 +202,29 @@ wheel_delta_units :: proc(ticks: f32, axis: int) -> f32 {
 
 @(private)
 scroll_target_clip :: proc(state: ^State, position: [2]f32) -> u32 {
-	over := CLAY.GetPointerOverIds()
 	layout := &state.layout
-	clips := layout.hit_clip_geometry[:]
-	for i := int(over.length) - 1; i >= 0; i -= 1 {
-		clip := element_clip_index(layout, over.internalArray[i].id)
-		for clip != 0 && u64(clip) < u64(len(clips)) && u64(clip) < u64(len(layout.ui_clips)) {
-			entry := layout.ui_clips[clip]
-			if entry.scrollable && scroll_viewport_contains(clips, clip, position) {
-				offset, limit := scroll_geometry({id = entry.id})
-				if offset != nil && limit != {} {return clip}
+	clips := layout.clips[:]
+	root_hit := false
+	for i := len(layout.order) - 1; i >= 0; i -= 1 {
+		index := layout.order[i]
+		if index <= 0 {continue}
+		element := &layout.elements[index]
+		if frame_contains(layout, index, position) {
+			root_hit = true
+			clip := element.clip_index
+			for clip != 0 && u64(clip) < u64(len(clips)) {
+				entry := clips[clip]
+				if entry.scrollable && scroll_viewport_contains(clips, clip, position) {
+					offset, limit := scroll_geometry(layout, entry.element_id)
+					if offset != nil && limit != {} {return clip}
+				}
+				if entry.parent_index >= clip {break}
+				clip = entry.parent_index
 			}
-			if entry.parent_index >= clip {break}
-			clip = entry.parent_index
+		}
+		if index == element.root {
+			if root_hit && element.floating.pointerCaptureMode == .Capture {break}
+			root_hit = false
 		}
 	}
 	return 0
@@ -237,7 +240,7 @@ Input :: struct {
 	text_session_policy:                                          Keyboard_Policy,
 	text_handoff, text_composing, text_awaiting_commit:           bool,
 	text_area_owner:                                              Element_ID,
-	text_area_view:                                               CLAY.ElementId,
+	text_area_view:                                               Element_ID,
 	text_area_caret_x, text_area_caret_y, text_area_caret_height: f32,
 	text_area_last:                                               SDL.Rect,
 	text_area_last_cursor:                                        i32,
@@ -249,12 +252,11 @@ Input :: struct {
 	touch_active:                                                 bool,
 	touch_device:                                                 SDL.TouchID,
 	touch_finger:                                                 SDL.FingerID,
-	touch_scroll:                                                 CLAY.ElementId,
+	touch_scroll:                                                 Element_ID,
 	touch_scroll_position:                                        [2]f32,
 	touch_scrolling:                                              bool,
 }
 
-@(private)
 Element_ID :: struct {
 	id: u32,
 }
@@ -282,8 +284,6 @@ route_window_event :: proc(event: ^SDL.Event) {
 	#partial switch event.type {
 	case .QUIT, .GAMEPAD_ADDED, .GAMEPAD_REMOVED, .GAMEPAD_BUTTON_DOWN, .GAMEPAD_BUTTON_UP,
 	     .FINGER_MOTION, .FINGER_UP, .FINGER_CANCELED:
-		// The input handler checks gamepad focus and matches captured fingers by
-		// device and finger ID, even if the finger leaves its original window.
 		for state := native_windows; state != nil; state = state.next_native_window {
 			if !state.close_requested {handle_event(event, state.ui_context)}
 		}
@@ -360,7 +360,6 @@ handle_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 		case .FINGER_DOWN:
 			window_id = event.tfinger.windowID
 		case .FINGER_UP, .FINGER_MOTION, .FINGER_CANCELED:
-			// A captured finger can leave the window before it is released.
 			touch_event(state, event)
 			return
 		case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST, .WINDOW_CLOSE_REQUESTED:
@@ -670,7 +669,7 @@ route_input_events :: proc(state: ^State) -> bool {
 				if entry == nil || !entry.touch_drag && entry.drag_type == 0 {
 					clip := scroll_target_clip(state, event.position)
 					if clip != 0 {interaction.input.touch_scroll = {
-							id = state.layout.ui_clips[clip].id,
+					id = state.layout.clips[clip].element_id,
 						}}
 				}
 			}
@@ -755,7 +754,7 @@ route_input_events :: proc(state: ^State) -> bool {
 				)
 			}
 		case .External_Drop:
-		case .Wheel: // Routed after Clay updates its scroll containers.
+		case .Wheel:
 		case .Text_Commit, .Text_Composition:
 			target := focused_target(interaction)
 			if !interaction.input.text_handoff &&
@@ -1063,7 +1062,6 @@ Focus_Scope :: struct {
 	previous, id: Element_ID,
 }
 
-// Modal focus groups are generic: popup widgets only compose this API.
 begin_focus_scope :: proc(id: ID, ui: ^Context = nil) -> Focus_Scope {
 	state := get_context_state(ui)
 	if state == nil {
@@ -1111,11 +1109,11 @@ end_focus_scope :: proc(scope: Focus_Scope, ui: ^Context = nil) {
 get_focus :: proc(ui: ^Context = nil) -> ID {
 	state := get_context_state(ui)
 	if state == nil {return {}}
-	return CLAY.ElementId{id = state.interaction.focus.id.id}
+	return state.interaction.focus.id
 }
 
 Activation_Trigger :: enum u8 {
-	Default, // Enter on press; mouse and Space on release
+	Default,
 	Press,
 	Release,
 }
@@ -1430,7 +1428,7 @@ Focus :: struct {
 @(private)
 get_target_at_pointer :: proc(
 	state: ^State,
-	position: CLAY.Vector2,
+	position: [2]f32,
 	drop_type: u64 = 0,
 	context_menu := false,
 	tooltip_hover: ^Element_ID = nil,
@@ -1439,33 +1437,37 @@ get_target_at_pointer :: proc(
 	^Interaction_Target,
 ) {
 	if tooltip_hover != nil {tooltip_hover^ = {}}
-	if state.presentation_stale || state.layout.restore_scroll {return {}, nil}
-	CLAY.SetPointerState(position, state.interaction.input.pointer.down)
-	over := CLAY.GetPointerOverIds()
+	if state.presentation_stale || state.layout.geometry_stale {return {}, nil}
+	layout := &state.layout
 	target: ^Interaction_Target
 	pointer_resolved := false
-	for pointer_over_index := int(over.length) - 1;
-	    pointer_over_index >= 0;
-	    pointer_over_index -= 1 {
-		id := over.internalArray[pointer_over_index]
-		index := get_target_index(&state.interaction, {id.id})
-		if index < 0 {continue}
-		entry := &state.interaction.targets[index]
-		if !is_target_in_scope(&state.interaction, entry) ||
-		   !clip_chain_contains(
-				   state.layout.hit_clip_geometry[:],
-				   entry.clip_index,
-				   position,
-			   ) {continue}
-		if tooltip_hover != nil &&
-		   tooltip_hover.id == 0 &&
-		   entry.tooltip {tooltip_hover^ = entry.id}
-		if !pointer_resolved && !entry.hover_only && (!context_menu || entry.context_menu) {
-			if entry.disabled {pointer_resolved = true} else if drop_type == 0 || entry.drop_type == drop_type && entry.id != state.interaction.drag.source {
-				target, pointer_resolved = entry, true
+	root_hit := false
+	for i := len(layout.order) - 1; i >= 0; i -= 1 {
+		element_index := layout.order[i]
+		if element_index <= 0 {continue}
+		element := &layout.elements[element_index]
+		if frame_contains(layout, element_index, position) {
+			root_hit = true
+			if index := get_target_index(&state.interaction, {element.id}); index >= 0 {
+				entry := &state.interaction.targets[index]
+				if is_target_in_scope(&state.interaction, entry) &&
+				   clip_chain_contains(layout.clips[:], entry.clip_index, position) {
+					if tooltip_hover != nil && tooltip_hover.id == 0 && entry.tooltip {tooltip_hover^ = entry.id}
+					if !pointer_resolved && !entry.hover_only && (!context_menu || entry.context_menu) {
+						if entry.disabled {
+							pointer_resolved = true
+						} else if drop_type == 0 || entry.drop_type == drop_type && entry.id != state.interaction.drag.source {
+							target, pointer_resolved = entry, true
+						}
+					}
+				}
 			}
 		}
 		if pointer_resolved && (tooltip_hover == nil || tooltip_hover.id != 0) {break}
+		if element_index == element.root {
+			if root_hit && element.floating.pointerCaptureMode == .Capture {break}
+			root_hit = false
+		}
 	}
 	if target == nil {return {}, nil}
 	return target.id, target
@@ -1836,7 +1838,7 @@ is_dragging :: proc(ui: ^Context = nil) -> bool {
 	if state == nil ||
 	   state.in_frame ||
 	   state.close_requested ||
-	   state.layout.restore_scroll {return false}
+	   state.layout.geometry_stale {return false}
 	interaction := &state.interaction
 	if interaction.input.cancel_pending {return false}
 	return(
@@ -1857,7 +1859,7 @@ transfer_drag :: proc(source, destination: ^Context, position: [2]f32) -> bool {
 	   to.frame_prepared ||
 	   from.close_requested ||
 	   to.close_requested ||
-	   to.layout.restore_scroll ||
+	   to.layout.geometry_stale ||
 	   !is_dragging(source) ||
 	   math.is_nan(position.x) ||
 	   math.is_nan(position.y) ||
@@ -1901,7 +1903,7 @@ transfer_drag :: proc(source, destination: ^Context, position: [2]f32) -> bool {
 
 Drop_Result :: struct {
 	hovered, dropped: bool,
-	source:           CLAY.ElementId,
+	source:           Element_ID,
 	source_window:    SDL.WindowID,
 	payload:          []u8,
 	position:         [2]f32,

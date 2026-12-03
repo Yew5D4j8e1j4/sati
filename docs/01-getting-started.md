@@ -2,7 +2,7 @@
 
 ## Build and run
 
-You need [Odin](https://odin-lang.org/) and [Nushell](https://www.nushell.sh/). The repository includes Clay libraries and compiled SPIR-V shaders, and bundles SDL3, SDL3_ttf, and SDL3_image for Linux and Windows x86-64. See the [SDL bundle](../sati/vendor/sdl3/README.md) for runtime dependencies and other platforms.
+You need [Odin](https://odin-lang.org/) and [Nushell](https://www.nushell.sh/). The repository includes compiled SPIR-V shaders and bundles SDL3, SDL3_ttf, and SDL3_image for Linux and Windows x86-64. See the [SDL bundle](../sati/vendor/sdl3/README.md) for runtime dependencies and other platforms.
 
 Run these commands from the repository root so the demo can find its assets. On Windows, invoke the script as `nu build.nu` (or `nu build.nu run` to launch the demo).
 
@@ -12,7 +12,7 @@ Run these commands from the repository root so the demo can find its assets. On 
 | `./build.nu run` | Builds and launches Sati Studio. |
 | `./build.nu --shared-sdl` | Links against installed SDL libraries instead of the static bundle. |
 | `./build.nu --shaders` | Recompiles GLSL with `glslc`, then builds the demo. |
-| `odin check src -vet -vet-packages:main,sati,clay` | Checks the demo and vets the named packages. |
+| `odin check src -vet -vet-packages:main,sati,layout` | Checks the demo and vets the named packages. |
 
 ## Your first window
 

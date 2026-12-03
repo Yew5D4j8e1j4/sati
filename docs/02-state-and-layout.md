@@ -53,7 +53,7 @@ A guard such as `if sati.table_row(...) == nil {continue}` ends the conditional'
 
 ## Read published geometry
 
-Clay computes layout after UI declaration. During a frame, `get_bounds` generally exposes geometry from the last completed layout. A new element may have no usable bounds yet. Always check the returned flag and handle the absence of geometry. Use `get_viewport_size` for the current logical viewport size.
+Sati computes layout after UI declaration. During a frame, `get_bounds` exposes geometry from the last completed layout. Always check the returned flag: a newly declared element may not have any previous bounds. Declare a floating box's attachment target before the floating box. Use `get_viewport_size` for the current logical viewport size.
 
 Input resolution uses the previously published hit geometry. Moving a target in your declaration therefore affects routing after that layout is published. This also explains why a popup first needs a published anchor and why a drag should use capture instead of retesting whether the pointer is inside the original box.
 

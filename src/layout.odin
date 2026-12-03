@@ -3,12 +3,12 @@ package main
 import sati "../sati"
 import SDL "../sati/vendor/sdl3"
 
-test_window_transparent: Maybe(bool) // Unset when the window doesn't support transparency.
+test_window_transparent: Maybe(bool)
 
 render_frame :: proc(ui: ^sati.Context) {
 	sati.box({width = sati.grow(), height = sati.grow(), padding = 24, child_gap = 20,
 		layout_direction = .TopToBottom, color = sati.linear_gradient({0, 30, 55, 255}, {24, 66, 100, 255}, 90)}, ui = ui)
-	sati.text("Clay, Odin, SDL3, StrawBerryyBreastMilk", {font_size = 28, color = {255, 255, 255, 255}}, ui = ui)
+	sati.text("Clay, Odin, SDL3, StrawBerryyBreastMilk", {font_size = 28, color  = {255, 255, 255, 255}}, ui = ui)
 	{
 		sati.box({child_gap = 12, child_alignment = {y = .Center}}, ui = ui)
 		{sati.box({width = 88, height = 88, color = {255, 230, 255, 255},
@@ -36,7 +36,7 @@ open_test_window :: proc() {
 		sati.raise_window(&test_window_ui)
 		return
 	}
-	options := sati.Window_Options{fps = -1, gpu = .Integrated}
+	options := sati.Window_Options{fps = 0, gpu = .Integrated, gamepad_navigation = true}
 	when ODIN_OS == .Linux && SDL.SDL3_BUNDLED {
 		options.window_flags = SDL.WindowFlags{.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}
 	}
@@ -48,7 +48,7 @@ open_test_window :: proc() {
 	if err != .None {return}
 	test_window_transparent = nil
 	if options.window_flags != nil {test_window_transparent = false}
-	if _, err := sati.load_font("assets/DwellerNerd-Regular.ttf", ui = &test_window_ui); err != .None {
+	if _, font_err := sati.load_font("assets/DwellerNerd-Regular.ttf", ui = &test_window_ui); font_err != .None {
 		sati.close_window(&test_window_ui)
 	}
 }

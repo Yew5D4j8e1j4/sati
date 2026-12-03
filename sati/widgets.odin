@@ -13,7 +13,6 @@ Button_Config :: struct {
 button :: proc(label: string, config: Button_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
 	state := require_frame_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
-	use_clay_context(state.layout.clay)
 	element := open_element(state, id)
 	if element.id == 0 {return false}
 	response := interact(element, config.interaction, ui)
@@ -37,8 +36,8 @@ resolve_button_style :: proc(
 	if style.padding == nil {
 		style.padding = Padding{left = 13, right = 13, top = 1, bottom = 1}
 	}
-	style.child_alignment.x = style.child_alignment.x.? or_else .Center
-	style.child_alignment.y = style.child_alignment.y.? or_else .Center
+	style.child_alignment.x = style.child_alignment.x
+	style.child_alignment.y = style.child_alignment.y
 
 	fill, border, foreground := button_colors(theme, config.disabled, response.hovered, response.held)
 	style.color = fill

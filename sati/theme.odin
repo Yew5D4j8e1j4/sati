@@ -136,7 +136,6 @@ GRUVBOX :: Theme{
 
 Theme_Selection :: union {Theme_Name, Theme_Mode}
 
-// Set a theme name, a mode, or both. Unspecified values stay unchanged.
 set_theme :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui: ^Context = nil) {
 	state := get_context_state(ui)
 	if state == nil {
@@ -154,7 +153,6 @@ set_theme :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui:
 	if state.theme_name != previous_name || state.theme_mode != previous_mode {request_frame(ui)}
 }
 
-// Read the active palette for custom widgets and surfaces.
 get_palette :: proc(ui: ^Context = nil) -> Theme_Palette {
 	state := get_context_state(ui)
 	if state == nil {

@@ -16,7 +16,7 @@ For a first project or a worked example, start with [The Sati Book](../README.md
 ## Conventions
 
 - `ui = nil` uses the default context. Use the same explicit context for initialization, frames, resources, and widgets when managing your own contexts.
-- `ID` accepts a string or a Clay element ID. The meaning of an omitted ID depends on the call. An element declaration can use an automatic sibling ID, while a query can refer to the open element.
+- `ID` accepts a string or a Sati `Element_ID`. The meaning of an omitted ID depends on the call. An element declaration can use an automatic sibling ID, while a query can refer to the open element.
 - A scope handle belongs to a single frame and lexical scope. Declare its children before leaving that scope.
 - A value pointer identifies application storage. Results report what happened in the current frame. In particular, a `changed` flag and an action's activation are separate concepts. `Response.activated` reports that the user invoked the action; `press_count` and `click_count` describe pointer input only.
 - Sizes and input positions are logical window coordinates unless a call refers to image pixels. Geometry queries read published layout.

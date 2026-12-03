@@ -92,21 +92,19 @@ end_frame :: proc(ui: ^Context = nil) -> bool
 [Source](../../sati/layout.odin)
 
 ```odin
-Padding :: CLAY.Padding
-Corner_Radius :: CLAY.CornerRadius
-Clay_Border_Width :: CLAY.BorderWidth
-Uniform_Value :: distinct f64
-Edge_Value :: union ($T: typeid) {T, int, f32, Uniform_Value}
-Sizing_Axis :: union {CLAY.SizingAxis, int, f32}
+Padding :: struct {left, right, top, bottom: u16}
+Corner_Radius :: struct {topLeft, topRight, bottomLeft, bottomRight: f32}
+Edge_Value :: union ($T: typeid) {T, int, f32}
+Sizing_Axis :: union {L.Sizing, int, f32}
 Sizing :: struct {width, height: Sizing_Axis}
-Child_Alignment :: struct {x: Maybe(CLAY.LayoutAlignmentX), y: Maybe(CLAY.LayoutAlignmentY)}
+Child_Alignment :: struct {x: Align_X, y: Align_Y}
 fit :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis
 grow :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis
 fixed :: proc(size: f32) -> Sizing_Axis
 percent :: proc(fraction: f32) -> Sizing_Axis
-Bounds :: CLAY.BoundingBox
+Bounds :: L.Bounds
 get_bounds :: proc(id: ID = {}, ui: ^Context = nil) -> (Bounds, bool)
-child_id :: proc(parent: ID, name: string, index: u32 = 0, ui: ^Context = nil) -> CLAY.ElementId
+child_id :: proc(parent: ID, name: string, index: u32 = 0, ui: ^Context = nil) -> Element_ID
 Scroll_Info :: struct {offset: [2]f32, viewport: [2]f32, content: [2]f32, found: bool}
 get_scroll_info :: proc(id: ID = {}, ui: ^Context = nil) -> Scroll_Info
 set_scroll_offset :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil)
@@ -161,7 +159,7 @@ is_dragging :: proc(ui: ^Context = nil) -> bool
 transfer_drag :: proc(source, destination: ^Context, position: [2]f32) -> bool
 Drop_Result :: struct {
     hovered, dropped: bool,
-    source: CLAY.ElementId,
+    source: Element_ID,
     source_window: SDL.WindowID,
     payload: []u8,
     position: [2]f32,
@@ -548,7 +546,7 @@ table :: proc(
 get_table_source_row :: proc(scope: ^Table_Scope, row: int) -> int
 table_row :: proc(scope: ^Table_Scope, row: int, foreground: ^RGBA = nil) -> ^Context
 get_table_source_column :: proc(scope: ^Table_Scope, display_column: int) -> int
-Table_Cell_Config :: struct {using layout: Box_Layout, using paint: Box_Paint, clip: CLAY.ClipElementConfig}
+Table_Cell_Config :: struct {using layout: Box_Layout, using paint: Box_Paint, clip: Clip_Config}
 table_cell :: proc(scope: ^Table_Scope, config: Table_Cell_Config = {}, id: ID = {}) -> bool
 ```
 
@@ -608,9 +606,9 @@ Grid_Config :: struct {
     using paint: Box_Paint,
     padding: Edge_Value(Padding),
     child_alignment: Child_Alignment,
-    aspect_ratio: CLAY.AspectRatioElementConfig,
-    floating: CLAY.FloatingElementConfig,
-    clip: CLAY.ClipElementConfig,
+    aspect_ratio: Aspect_Ratio,
+    floating: Floating_Config,
+    clip: Clip_Config,
     user_data: rawptr,
     columns, rows: []f32,
     column_gap, row_gap: u16,
@@ -620,7 +618,7 @@ grid :: proc(scope: ^Grid_Scope, config: Grid_Config, id: ID = {}, ui: ^Context 
 Grid_Cell_Config :: struct {
     using layout: Box_Layout,
     using paint: Box_Paint,
-    clip: CLAY.ClipElementConfig,
+    clip: Clip_Config,
     user_data: rawptr,
     row_span, column_span: Maybe(int),
 }
@@ -630,9 +628,9 @@ Tile_Pane_Config :: struct {
     using paint: Box_Paint,
     padding: Edge_Value(Padding),
     child_alignment: Child_Alignment,
-    aspect_ratio: CLAY.AspectRatioElementConfig,
-    floating: CLAY.FloatingElementConfig,
-    clip: CLAY.ClipElementConfig,
+    aspect_ratio: Aspect_Ratio,
+    floating: Floating_Config,
+    clip: Clip_Config,
     user_data: rawptr,
     tile_width, tile_height: f32,
     gap: u16,
@@ -642,7 +640,7 @@ tile_pane :: proc(scope: ^Tile_Pane_Scope, config: Tile_Pane_Config, id: ID = {}
 Tile_Config :: struct {
     using layout: Box_Layout,
     using paint: Box_Paint,
-    clip: CLAY.ClipElementConfig,
+    clip: Clip_Config,
     user_data: rawptr,
 }
 tile :: proc(scope: ^Tile_Pane_Scope, config: Tile_Config = {}, id: ID = {}) -> bool
@@ -747,12 +745,13 @@ context_menu :: proc(
 [Source](../../sati/ui.odin)
 
 ```odin
-RGBA :: CLAY.Color
+RGBA :: [4]f32
 Color :: union {RGBA, Gradient}
-id :: CLAY.ID
-ID :: union {string, CLAY.ElementId}
-Text_Wrap_Mode :: CLAY.TextWrapMode
-Text_Alignment :: CLAY.TextAlignment
+Element_ID :: struct {id: u32}
+id :: proc(label: string, index: u32 = 0) -> Element_ID
+ID :: union {string, Element_ID}
+Text_Wrap_Mode :: enum {Words, Newlines, None}
+Text_Alignment :: enum {Left, Center, Right}
 Text_Config :: struct {
     color: Color,
     font: Font,
@@ -765,9 +764,9 @@ Text_Config :: struct {
 }
 Box_Layout :: struct {
     padding: Edge_Value(Padding),
-    child_gap: Maybe(u16),
+    child_gap: u16,
     child_alignment: Child_Alignment,
-    layout_direction: Maybe(CLAY.LayoutDirection),
+    layout_direction: Layout_Direction,
 }
 Box_Paint :: struct {
     color: Color,
@@ -777,16 +776,16 @@ Box_Paint :: struct {
     shadow: Shadows,
     image: Image_Handle,
     image_fit: Image_Fit,
-    image_focus: CLAY.Vector2,
+    image_focus: [2]f32,
     image_zoom: f32,
 }
 Box_Config :: struct {
     using sizing: Sizing,
     using layout: Box_Layout,
     using paint: Box_Paint,
-    aspect_ratio: CLAY.AspectRatioElementConfig,
-    floating: CLAY.FloatingElementConfig,
-    clip: CLAY.ClipElementConfig,
+    aspect_ratio: Aspect_Ratio,
+    floating: Floating_Config,
+    clip: Clip_Config,
     scrollable: bool,
     user_data: rawptr,
 }

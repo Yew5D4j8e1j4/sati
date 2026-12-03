@@ -1,6 +1,6 @@
 # Sati
 
-Sati is an immediate-mode GUI library for Odin. Declare the interface each frame, keep application values in your own structs, and use widgets or compose your own from layout, paint, and interaction primitives. Sati uses Clay for layout and SDL3 for native windows, input, and rendering.
+Sati is an immediate-mode GUI library for Odin. Declare the interface each frame, keep application values in your own structs, and use widgets or compose your own from layout, paint, and interaction primitives. Sati's [Odin layout solver](sati/layout/) computes geometry for painting and input. SDL3 handles native windows, input, and rendering.
 
 - **[The Sati Book](docs/README.md)** walks through a first program, application state, custom controls, collections, and overlays.
 - **[API Reference](docs/api/README.md)** documents the application-facing procedures, configuration, return values, and lifetimes.

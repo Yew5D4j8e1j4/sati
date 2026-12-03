@@ -104,8 +104,6 @@ Glyph_Bitmap :: struct {
 	color: bool,
 }
 
-// SDL_ttf supplies the same shaped draw operations for measuring and painting.
-// This engine captures positions only; it never allocates GPU resources.
 font_engine_create :: proc "c" (data: rawptr, text: ^SDL_TTF.Text) -> bool {
 	text.internal.engine_text = data
 	return true
@@ -117,7 +115,6 @@ font_engine_destroy :: proc "c" (data: rawptr, text: ^SDL_TTF.Text) {
 
 @(private)
 font_cluster_index :: proc(clusters: []SDL_TTF.SubString, offset: int) -> int {
-	// The byte offset is usually also the index for ASCII without ligatures.
 	if offset >= 0 && offset < len(clusters) && int(clusters[offset].offset) == offset {
 		return offset
 	}
@@ -420,8 +417,6 @@ font_shape_uncached :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16, 
 		ch := value[i]
 		if ch != '\r' && ch != '\n' {continue}
 		if geometry {return {}, false}
-		// Clay only leaves line breaks in a draw run for no-wrap text. SDL_ttf
-		// would split the run again, so display each hard break as one space.
 		error: mem.Allocator_Error
 		flattened, error = make([]u8, len(value), allocator)
 		if error != nil {return {}, false}
@@ -445,8 +440,6 @@ font_shape_uncached :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16, 
 	if right_to_left && !SDL_TTF.SetTextDirection(text, .RTL) {return {}, false}
 	if (geometry || spacing != 0) && len(line) > 0 {
 		last := line[len(line) - 1]
-		// SDL_ttf otherwise combines an entire trailing whitespace run into
-		// one cluster, even though those spaces still contribute to its width.
 		if (last == ' ' || last == '\t') && !SDL_TTF.SetTextWrapWhitespaceVisible(text, true) {
 			return {}, false
 		}
@@ -466,11 +459,8 @@ font_shape_uncached :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16, 
 	}
 	requests_presentation := strings.contains(line, TEXT_PRESENTATION_SELECTOR) || strings.contains(line, EMOJI_PRESENTATION_SELECTOR) ||
 		strings.contains(line, COMBINING_ENCLOSING_KEYCAP)
-	// Clay passes one laid-out line at a time; glyph offsets are line-relative.
 	if (geometry || spacing != 0 || len(entry.fallbacks) != 0 || requests_presentation) && text.num_lines == 1 {
 		clusters = data.clusters[:int(data.num_clusters)]
-		// SDL_ttf keeps spaces in the shaped clusters even when there is no
-		// glyph to draw. The zero-length caret entries at the end are not gaps.
 		for len(clusters) > 0 && clusters[len(clusters) - 1].length == 0 {
 			clusters = clusters[:len(clusters) - 1]
 		}
@@ -576,7 +566,6 @@ font_shape_uncached :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16, 
 				continue
 			}
 		}
-		// All fonts available through Sati are registered here; no backend font pointers escape.
 		glyph_handle := handle
 		if copy.glyph_font != instance {
 			found := false
@@ -852,8 +841,6 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	return .None
 }
 
-// Try the fallback when the primary face lacks a glyph. Add faces in priority
-// order, between frames. FONT_DEFAULT may name the currently loaded primary.
 add_font_fallback :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
 	context_state := get_context_state(ui)
 	if context_state == nil || context_state.in_frame || context_state.frame_prepared || !context_state.headless && !SDL.IsMainThread() {return false}

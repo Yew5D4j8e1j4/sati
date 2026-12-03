@@ -1,15 +1,13 @@
 package sati
 
-import CLAY "vendor/clay"
 
 Clip_Rect :: struct {
     left, top, right, bottom: f32,
 }
 
-// Geometry and color are independent. Solids stay inline; gradients are shared by index.
 Paint_Color :: struct {
     solid: RGBA,
-    gradient: u32, // 1-based frame-local index; zero uses solid
+    gradient: u32,
 }
 
 Paint_Gradient :: struct {
@@ -62,26 +60,23 @@ Paint_Command :: struct {
     clip: Clip_Rect,
     rounded_clip_index: u32,
     overlay: [4]f32,
-    overlay_index: u32, // 1-based overlay chain; zero uses the affine overlay
+    overlay_index: u32,
     data: Paint_Data,
 }
 
-// One tint layer in a bounded overlay chain. Chain nodes are shared by every
-// command inside the overlay instead of being copied per instance.
 Paint_Overlay_Node :: struct {
     parent: u32,
-    gradient: u32, // 1-based gradient index; zero uses tint
-    padding: [2]u32, // std430 keeps the vec4 tint 16-byte aligned
-    tint: [4]f32, // premultiplied linear light
+    gradient: u32,
+    padding: [2]u32,
+    tint: [4]f32,
 }
-#assert(size_of(Paint_Overlay_Node) == 32)
 
 Paint_Frame :: struct {
     commands: [dynamic]Paint_Command,
     clips: []Clip_Geometry,
     gradients: [dynamic]Paint_Gradient,
     overlay_nodes: [dynamic]Paint_Overlay_Node,
-    clip_stack: [dynamic]Paint_Clip_State,
+    clip_rects: [dynamic]Clip_Rect,
     overlay_stack: [dynamic]Paint_Overlay_State,
 }
 
@@ -108,13 +103,12 @@ Paint_Clip_State :: struct {
 }
 
 Paint_Overlay_State :: struct {
-    value: [4]f32, // collapsed solid prefix, before the first gradient
-    index: u32, // innermost overlay node, 1-based
+    value: [4]f32,
+    index: u32,
 }
 
 Paint_Build :: struct {
     frame: ^Paint_Frame,
-    viewport: Clip_Rect,
     clip: Paint_Clip_State,
     overlay: Paint_Overlay_State,
     failed: bool,
@@ -151,7 +145,6 @@ paint_color_visible :: proc(color: Paint_Color) -> bool {
     return color.gradient != 0 || color.solid.a > 0
 }
 
-// Paint colors use sRGB 0..255. Overlay coefficients and GPU blending use linear light.
 paint_append :: proc(build: ^Paint_Build, command: Paint_Command) -> bool {
     frame := build.frame
     if build.failed {return false}
@@ -164,32 +157,6 @@ paint_append :: proc(build: ^Paint_Build, command: Paint_Command) -> bool {
         log_error("Paint: could not allocate a paint command", "frame rejected", "")
         return false
     }
-    return true
-}
-
-paint_clip_start :: proc(build: ^Paint_Build, bounds: Bounds, axes: Clip_Axes, clip_index: u32) -> bool {
-    if clip_index != 0 && u64(clip_index) >= u64(len(build.frame.clips)) {
-        log_error("Paint: invalid clip geometry index", "frame rejected", "")
-        return false
-    }
-    if _, error := append(&build.frame.clip_stack, build.clip); error != nil {
-        log_error("Paint: could not allocate a clip scope", "frame rejected", "")
-        return false
-    }
-    next := paint_clip_rect(bounds, axes, build.viewport)
-    outer := build.clip.rect
-    build.clip.rect = {max(next.left, outer.left), max(next.top, outer.top),
-                       min(next.right, outer.right), min(next.bottom, outer.bottom)}
-    if clip_index != 0 {build.clip.rounded_index = clip_index}
-    return true
-}
-
-paint_clip_end :: proc(build: ^Paint_Build) -> bool {
-    if len(build.frame.clip_stack) == 0 {
-        log_error("Paint: clip end without a matching start", "frame rejected", "")
-        return false
-    }
-    build.clip = pop(&build.frame.clip_stack)
     return true
 }
 
@@ -253,7 +220,7 @@ paint_overlay_end :: proc(build: ^Paint_Build) -> bool {
 
 @(private)
 cover_image_uv :: proc(image_reference: ^Image_Reference, width, height: f32,
-    box: CLAY.BoundingBox) -> [4]f32 {
+    box: Bounds) -> [4]f32 {
     if width <= 0 || height <= 0 || box.width <= 0 || box.height <= 0 {
         return {0, 0, 1, 1}
     }
@@ -266,21 +233,21 @@ cover_image_uv :: proc(image_reference: ^Image_Reference, width, height: f32,
     return {left / width, top / height, (left + crop_width) / width, (top + crop_height) / height}
 }
 
-ui_paint_command :: proc(box: CLAY.BoundingBox, radius: CLAY.CornerRadius,
+ui_paint_command :: proc(box: Bounds, radii: [4]f32,
     data: Paint_Data) -> Paint_Command {
     return {
-        bounds = box, radii = corner_radii(radius),
+        bounds = box, radii = radii,
         data = data,
     }
 }
 
 ui_paint_box_shadows :: proc(build: ^Paint_Build, style: ^Box_Style,
-    box: CLAY.BoundingBox, radius: CLAY.CornerRadius, inset: bool) -> bool {
+    box: Bounds, inset: bool) -> bool {
     shadows := paint_layers(&style.shadows)
     for shadow_index := len(shadows) - 1; shadow_index >= 0; shadow_index -= 1 {
         shadow := shadows[shadow_index]
         if shadow.inset != inset { continue }
-        if !paint_append(build, ui_paint_command(box, radius,
+        if !paint_append(build, ui_paint_command(box, style.radii,
             Paint_Shadow{
                 color = paint_color(build, shadow.color, {
                     box.x + shadow.offset.x + (shadow.inset ? shadow.spread : -shadow.spread),
@@ -297,8 +264,8 @@ ui_paint_box_shadows :: proc(build: ^Paint_Build, style: ^Box_Style,
 }
 
 ui_paint_image :: proc(build: ^Paint_Build, images: ^Images, box: Bounds,
-    radius: CLAY.CornerRadius, image: ^Image_Reference) -> bool {
-    if image == nil || image.magic != IMAGE_REFERENCE_MAGIC || image.image == INVALID_IMAGE_HANDLE {
+    radii: [4]f32, image: ^Image_Reference) -> bool {
+    if image == nil || image.image == INVALID_IMAGE_HANDLE {
         return true
     }
     entry := image_entry(images, image.image)
@@ -313,37 +280,30 @@ ui_paint_image :: proc(build: ^Paint_Build, images: ^Images, box: Bounds,
     if image.fit == .Cover {
         uv = cover_image_uv(image, f32(entry.width), f32(entry.height), box)
     }
-    return paint_append(build, ui_paint_command(box, radius, Paint_Image{handle = image.image, uv = uv}))
+    return paint_append(build, ui_paint_command(box, radii, Paint_Image{handle = image.image, uv = uv}))
 }
 
-ui_paint_box :: proc(build: ^Paint_Build, images: ^Images, command: CLAY.RenderCommand) -> bool {
-    style := cast(^Box_Style)command.renderData.custom.customData
-    if style == nil || style.magic != BOX_STYLE_MAGIC {
-        log_warning("Paint: unknown custom style", "custom command ignored",
-            "BOX_STYLE_MAGIC identifies Sati's box decoration")
-        return true
-    }
-    box := command.boundingBox
-    radius := command.renderData.custom.cornerRadius
-    if !ui_paint_box_shadows(build, style, box, radius, false) {
+ui_paint_box :: proc(build: ^Paint_Build, images: ^Images, style: ^Box_Style,
+    box: Bounds) -> bool {
+    if !ui_paint_box_shadows(build, style, box, false) {
         return false
     }
     if box.width > 0 && box.height > 0 {
         fill := paint_color(build, style.color, box)
         if build.failed || (paint_color_visible(fill) &&
-           !paint_append(build, ui_paint_command(box, radius, Paint_Rect{fill = fill}))) {
+           !paint_append(build, ui_paint_command(box, style.radii, Paint_Rect{fill = fill}))) {
             return false
         }
     }
-    if !ui_paint_image(build, images, box, radius, &style.image) {
+    if !ui_paint_image(build, images, box, style.radii, &style.image) {
         return false
     }
-    if !ui_paint_box_shadows(build, style, box, radius, true) {
+    if !ui_paint_box_shadows(build, style, box, true) {
         return false
     }
     for ring in paint_layers(&style.borders) {
         width := resolve_edges(ring.width)
-        if !paint_append(build, ui_paint_command(box, radius,
+        if !paint_append(build, ui_paint_command(box, style.radii,
             Paint_Border{
                 inset = ring.inset,
                 width = {
@@ -381,102 +341,65 @@ rich_text_paint :: proc(build: ^Paint_Build, rich: ^Rich_Text, bounds: Bounds, s
     return true
 }
 
-build_paint_frame :: proc(state: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCommand),
-	frame: ^Paint_Frame, viewport: Clip_Rect, geometry: []Clip_Geometry) -> (built: bool) {
+build_paint_frame :: proc(state: ^State, frame: ^Paint_Frame, viewport: Clip_Rect) -> (built: bool) {
 	clear(&frame.commands)
 	clear(&frame.gradients)
 	clear(&frame.overlay_nodes)
-	clear(&frame.clip_stack)
 	clear(&frame.overlay_stack)
-	frame.clips = geometry
+	layout := &state.layout
+	frame.clips = layout.clips[:]
+	if resize(&frame.clip_rects, len(frame.clips)) != nil {return false}
+	frame.clip_rects[0] = viewport
+	for index in 1 ..< len(frame.clips) {
+		clip := &frame.clips[index]
+		next := paint_clip_rect(clip.bounds, clip.axes, viewport)
+		outer := frame.clip_rects[clip.parent_index]
+		frame.clip_rects[index] = {
+			max(next.left, outer.left), max(next.top, outer.top),
+			min(next.right, outer.right), min(next.bottom, outer.bottom),
+		}
+	}
 	defer if !built {clear(&frame.commands)}
 	build := Paint_Build{
-		frame = frame, viewport = viewport, clip = {rect = viewport}, overlay = {value = PAINT_OVERLAY_NONE},
+		frame = frame, clip = {rect = viewport}, overlay = {value = PAINT_OVERLAY_NONE},
 	}
-	for command_index in 0 ..< commands.length {
-		command := CLAY.RenderCommandArray_Get(commands, command_index)^
-		ok := true
-		switch command.commandType {
-		case .None:
-		case .Rectangle:
-			data := command.renderData.rectangle
-			ok = paint_append(&build, ui_paint_command(command.boundingBox, data.cornerRadius,
-				Paint_Rect{fill = {solid = data.backgroundColor}}))
-		case .Border:
-			data := command.renderData.border
-			ok = paint_append(&build, ui_paint_command(command.boundingBox, data.cornerRadius,
-				Paint_Border{
-					color = {solid = data.color},
-					width = {f32(data.width.left), f32(data.width.top),
-					                f32(data.width.right), f32(data.width.bottom)},
-				}))
-		case .Text:
-			data := command.renderData.text
-			value := string(data.stringContents.chars[:int(data.stringContents.length)])
-			run, shaped := shape_text(&state.fonts, data.fontId, data.fontSize, state.layout.pixel_density,
-				f32(data.letterSpacing), value, scratch_allocator(&state.scratch))
-			if !shaped {
-				log_error("Paint: text shaping failed", "frame rejected", "")
-				return false
-			}
-			color := Paint_Color{solid = data.textColor}
-			if index := clay_paint_marker_index(data.textColor, len(state.text_paints)); index >= 0 {
-				style := &state.text_paints[index]
-				if style.paint.gradient == 0 {
-					// Each wrapped line shares the layout element's bounds, even
-					// when Clay culled the rest of the block.
-					element := CLAY.GetElementData({id = style.id})
-					if !element.found {
-						log_error("Paint: missing gradient text bounds", "frame rejected", "")
-						return false
-					}
-					style.paint = paint_color(&build, style.color, element.boundingBox)
-				}
-				color = style.paint
-			}
-			ok = paint_append(&build, ui_paint_command(command.boundingBox, {},
-				Paint_Text{run = run, color = color}))
-		case .Image:
-			data := command.renderData.image
-			ok = ui_paint_image(&build, &state.images, command.boundingBox, data.cornerRadius, cast(^Image_Reference)data.imageData)
-		case .Custom:
-			custom := command.renderData.custom.customData
-			if custom != nil && (cast(^u32)custom)^ == PREPARED_TEXT_MAGIC {
-				prepared := cast(^Prepared_Text)custom
-				bounds := command.boundingBox
-				ok = paint_append(&build, ui_paint_command(bounds, {},
-					Paint_Text{run = prepared.run, color = paint_color(&build, prepared.color, bounds)}))
-			} else if custom != nil && (cast(^u32)custom)^ == RICH_TEXT_MAGIC {
-				ok = rich_text_paint(&build, cast(^Rich_Text)custom, command.boundingBox, state)
-			} else {
-				ok = ui_paint_box(&build, &state.images, command)
-			}
-		case .ScissorStart:
-			clip_index := ui_clip_index(&state.layout, command.id)
-			axes := Clip_Axes{command.renderData.clip.horizontal, command.renderData.clip.vertical}
-			if !axes.horizontal && !axes.vertical { axes = {true, true} }
-			ok = paint_clip_start(&build, command.boundingBox, axes, clip_index)
-		case .ScissorEnd:
-			ok = paint_clip_end(&build)
-		case .OverlayColorStart:
-			tint := command.renderData.overlayColor.color
-			if gradient := ui_overlay_paint(state, tint, command.id); gradient != nil {
-				// Clay's overlay start command has no bounding box of its own.
-				data := CLAY.GetElementData({id = command.id})
-				if !data.found {
-					log_error("Paint: missing gradient overlay bounds", "frame rejected", "")
-					return false
-				}
-				ok = paint_overlay_start(&build, gradient^, data.boundingBox)
-			} else {
-				ok = paint_overlay_start(&build, tint, {})
-			}
-		case .OverlayColorEnd:
-			ok = paint_overlay_end(&build)
+	for event in layout.order {
+		index := abs(event)
+		element := &layout.elements[index]
+		style := element.box
+		if event < 0 {
+			if style != nil && style.overlay != nil && !paint_overlay_end(&build) {return false}
+			continue
 		}
-		if !ok {return false}
+		clip := element.parent_clip
+		build.clip = {frame.clip_rects[clip], clip}
+		bounds := frame_element_bounds(layout, index)
+		if style != nil {
+			if style.overlay != nil && !paint_overlay_start(&build, style.overlay, bounds) {return false}
+			if !ui_paint_box(&build, &state.images, style, bounds) {return false}
+		}
+		if text := element.text; text != nil {
+			color := paint_color(&build, text.config.color, bounds)
+			y := bounds.y
+			for run in text.lines {
+				height := text_line_height(text, run)
+				x := bounds.x
+				switch text.config.alignment {
+				case .Left:
+				case .Center: x += (bounds.width - run.width) / 2
+				case .Right: x += bounds.width - run.width
+				}
+				if len(run.glyphs) != 0 && paint_color_visible(color) &&
+				   !paint_append(&build, ui_paint_command(
+						{x, y + (height - run.height) / 2, run.width, run.height}, {},
+						Paint_Text{run = run, color = color},
+					)) {return false}
+				y += height
+			}
+		}
+		if rich := element.rich_text; rich != nil && !rich_text_paint(&build, rich, bounds, state) {return false}
 	}
-	if len(frame.clip_stack) != 0 || len(frame.overlay_stack) != 0 {
+	if len(frame.overlay_stack) != 0 {
 		log_error("Paint: unbalanced scopes", "frame rejected", "check scope nesting")
 		return false
 	}

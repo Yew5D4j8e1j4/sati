@@ -34,7 +34,6 @@ GPU_Renderer :: struct {
 	prefer_low_power   : bool,
 }
 
-// Only renderer-owned storage is reachable by backend functions.
 Renderer :: struct {
 	allocator: mem.Allocator,
 	vulkan_environment: [2]Maybe(string),
@@ -143,6 +142,17 @@ gpu_present_mode_set :: proc(renderer: ^Renderer, mode: SDL.GPUPresentMode) -> b
 }
 
 gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window, prefer_low_power := true) -> bool {
+	if size_of(GPU_Clip) != 48 || size_of(GPU_Gradient) != 96 ||
+	   size_of(Paint_Overlay_Node) != 32 || size_of(Quad_Instance) != QUAD_INSTANCE_BYTES ||
+	   size_of(SDL.FRect) != QUAD_VECTOR_BYTES || size_of(SDL.FColor) != QUAD_VECTOR_BYTES ||
+	   size_of(Clip_Rect) != QUAD_VECTOR_BYTES || offset_of(Quad_Instance, uv_rect) != 64 ||
+	   offset_of(Quad_Instance, clip) != 80 || offset_of(Quad_Instance, kind) != 96 ||
+	   offset_of(Quad_Instance, texture_slot) != 100 || offset_of(Quad_Instance, overlay) != 104 ||
+	   offset_of(Quad_Instance, effect) != 120 || offset_of(Quad_Instance, rounded_clip_index) != 136 ||
+	   offset_of(Quad_Instance, gradient_index) != 140 || offset_of(Quad_Instance, overlay_index) != 144 {
+		log_error("SDL_GPU: incompatible buffer layout", "the CPU structs do not match the shader buffers", "")
+		return false
+	}
 	if window == nil {
 		log_error("SDL_GPU: failed to initialize", "a window is required", "")
 		return false
@@ -177,7 +187,6 @@ gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window, prefer_low_power := t
 gpu_recover_device :: proc(renderer: ^Renderer) -> bool {
 	gpu_release_device(renderer, false)
 
-	// gpu_release_device clears this state; keep the lost flag until a new device exists.
 	renderer.gpu.device_lost = true
 
 	if !gpu_create_device(renderer, renderer.gpu.window) {
@@ -371,8 +380,6 @@ gpu_render :: proc(
 	}
 	if !gpu_draw_scene(renderer, command_buffer, clear_color) {return false}
 
-	// The scene is already composed offscreen. Reveal now so the first visible pixels are real UI,
-	// then acquire the swapchain (some backends require a visible window).
 	if reveal_window && !SDL.ShowWindow(renderer.gpu.window) {
 		log_error("SDL: failed to show the first frame", sdl_error(), "check the window and video driver")
 		return false
@@ -477,7 +484,7 @@ gpu_present_scene :: proc(
 ) -> bool {
 	color_target := SDL.GPUColorTargetInfo{
 		texture     = swapchain_texture,
-		load_op     = .DONT_CARE, // The presentation triangle covers the whole target.
+		load_op     = .DONT_CARE,
 		store_op    = .STORE,
 		cycle       = true,
 	}
@@ -826,7 +833,6 @@ GPU_Clip :: struct {
 	radii:  [4]f32,
 	link:   [4]u32,
 }
-#assert(size_of(GPU_Clip) == 48)
 
 Quad_Instance :: struct {
 	bounds       : SDL.FRect,
@@ -862,19 +868,6 @@ QUAD_VERTEX_COUNT   :: 4
 QUAD_INSTANCE_BYTES :: 148
 QUAD_VECTOR_BYTES   :: 16
 
-#assert(size_of(Quad_Instance) == QUAD_INSTANCE_BYTES)
-#assert(size_of(SDL.FRect) == QUAD_VECTOR_BYTES)
-#assert(size_of(SDL.FColor) == QUAD_VECTOR_BYTES)
-#assert(size_of(Clip_Rect) == QUAD_VECTOR_BYTES)
-#assert(offset_of(Quad_Instance, uv_rect) == 64)
-#assert(offset_of(Quad_Instance, clip) == 80)
-#assert(offset_of(Quad_Instance, kind) == 96)
-#assert(offset_of(Quad_Instance, texture_slot) == 100)
-#assert(offset_of(Quad_Instance, overlay) == 104)
-#assert(offset_of(Quad_Instance, effect) == 120)
-#assert(offset_of(Quad_Instance, rounded_clip_index) == 136)
-#assert(offset_of(Quad_Instance, gradient_index) == 140)
-#assert(offset_of(Quad_Instance, overlay_index) == 144)
 
 GPU_Batch :: struct {
 	instance_start_index : u32,
@@ -1184,15 +1177,11 @@ gpu_sampler_slot :: proc(
 	return batch.texture_count - 1, true
 }
 
-// std430, six vec4s. Shared by every glyph/primitive using the same paint domain.
 GPU_Gradient :: struct {
 	colors: [GRADIENT_STOP_MAX][4]f32,
 	offsets: [4]f32,
-	axis: [4]f32, // dot(screen.xy, axis.xy) + axis.z; axis.w = stop count
+	axis: [4]f32,
 }
-#assert(size_of(GPU_Gradient) == 96)
-
-#assert(size_of(Paint_Overlay_Node) == 32) // uvec4 meta + vec4 tint in std430
 
 gpu_gradient :: proc(paint: Paint_Gradient, scale: f32) -> GPU_Gradient {
 	gradient := paint.value
@@ -1318,8 +1307,6 @@ gpu_create_atlas :: proc(renderer: ^Renderer) -> bool {
 		return false
 	}
 
-	// The fixed shader sampler array needs a valid binding even in shape-only batches.
-	// A one-texel placeholder avoids allocating a glyph page before any text is drawn.
 	renderer.gpu.fallback_texture = SDL.CreateGPUTexture(renderer.gpu.device, {
 		type = .D2, format = .R8_UNORM, usage = {.SAMPLER},
 		width = 1, height = 1, layer_count_or_depth = 1,

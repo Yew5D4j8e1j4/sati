@@ -1,18 +1,9 @@
 #version 450
 
-// One instance is one quad: a rounded rectangle or ring, a glyph, a photograph,
-// or a shadow. All four vertices of an instance carry the same instance data;
-// only the corner each vertex represents differs, and that is derived from
-// gl_VertexIndex. There
-// is no per-vertex buffer: each ordered batch draws four vertices per instance
-// from its own range of the shared instance buffer.
-//
-// The attribute locations and types must match Quad_Instance in
-// sati/renderer_quad.odin, which asserts the byte layout.
 
-layout(location = 0) in vec4 in_bounds;        // x, y, width, height in pixels
-layout(location = 1) in vec4 in_radii;         // top-left, top-right, bottom-right, bottom-left
-layout(location = 2) in vec4 in_color0;        // solid paint; unused when in_gradient != 0
+layout(location = 0) in vec4 in_bounds;
+layout(location = 1) in vec4 in_radii;
+layout(location = 2) in vec4 in_color0;
 layout(location = 3) in vec4 in_border_width;
 layout(location = 4) in vec4 in_uv_rect;
 layout(location = 5) in vec4 in_clip;
@@ -25,10 +16,10 @@ layout(location = 11) in uint in_gradient;
 layout(location = 12) in uint in_overlay_index;
 
 layout(set = 1, binding = 0) uniform Viewport {
-    vec2 size;  // in pixels, +y down
+    vec2 size;
 } viewport;
 
-layout(location = 0) out vec2 out_position;  // pixels, local to the rectangle
+layout(location = 0) out vec2 out_position;
 layout(location = 1) out vec4 out_radii;
 layout(location = 2) out vec4 out_color0;
 layout(location = 3) flat out uint out_gradient;
@@ -46,17 +37,9 @@ layout(location = 14) out vec2 out_screen_position;
 layout(location = 15) flat out uint out_overlay_index;
 
 void main() {
-    // A triangle strip visits the corners of the unit quad in this order:
-    //
-    //   0 --- 1
-    //   |   /
-    //   2 --- 3
     vec2 corner = vec2(float(gl_VertexIndex & 1), float(gl_VertexIndex >> 1));
     vec2 position = in_bounds.xy + corner * in_bounds.zw;
 
-    // Viewport coordinates run from the top-left with +y down. NDC runs from
-    // (-1, -1) at the lower-left to (1, 1) at the upper-right, so y is the
-    // only component that flips. SDL converts the flip for Vulkan itself.
     vec2 normalized = position / viewport.size;
     gl_Position = vec4(normalized.x * 2.0 - 1.0, 1.0 - normalized.y * 2.0, 0.0, 1.0);
 
@@ -67,24 +50,14 @@ void main() {
     out_border_width = in_border_width;
     out_size = in_bounds.zw;
 
-    // Interpolating the atlas rectangle is exact for an axis-aligned quad, and
-    // cheaper than deriving it per pixel from the local position.
     out_uv = mix(in_uv_rect.xy, in_uv_rect.zw, corner);
     out_kind = in_kind;
     out_texture_slot = in_texture_slot;
 
-    // An inset shadow reads the same four floats as plain numbers: the hole it
-    // blurs. Numbers cannot be interpolated, so this copy stays flat while
-    // out_uv ramps.
     out_raw_uv = in_uv_rect;
 
-    // The renderer supplies the clip in absolute pixels; the fragment tests use pixels
-    // local to this rectangle. Rebasing here costs one subtract per instance
-    // instead of one per pixel. Flat, since all four corners share it.
     out_clip = vec4(in_clip.xy - in_bounds.xy, in_clip.zw - in_bounds.xy);
 
-    // The overlay is already an affine transform, so it interpolates as one
-    // constant and stays flat.
     out_overlay = in_overlay;
     out_effect = in_effect;
     out_rounded_clip = in_rounded_clip;

@@ -24,7 +24,7 @@ Image_Status :: enum {
 }
 
 Image_Resource :: struct {
-	handle: Image_Handle, // Retained on release so the next occupant gets a new handle.
+	handle: Image_Handle,
 	path: cstring,
 	width, height: u32,
 	mipmaps: bool,
@@ -229,16 +229,16 @@ IMAGE_DECODE_THREADS_MAX :: 4
 
 @(private)
 Image_Loader :: struct {
-	threads: []^SDL.Thread, // Created by the UI thread; workers only read the pointer.
+	threads: []^SDL.Thread,
 	allocator: mem.Allocator,
 	mutex: sync.Mutex,
 	changed: sync.Cond,
 	stopping: bool,
 	jobs: []Image_Decode_Job,
 	head, count: int,
-	results: []Image_Decode_Result, // Grows on demand; workers append completed surfaces.
+	results: []Image_Decode_Result,
 	result_count: int,
-	active: int, // Workers currently decoding.
+	active: int,
 	window_id: SDL.WindowID,
 	wake_event: u32,
 }
@@ -301,8 +301,6 @@ image_decode :: proc(path: cstring) -> ^SDL.Surface {
 	source := SDL_IMG.Load_IO(stream, true)
 	if source != nil {
 		defer SDL.DestroySurface(source)
-		// A source format without an alpha channel decodes to fully opaque
-		// pixels, so premultiplication would only walk the whole surface.
 		details := SDL.GetPixelFormatDetails(source.format)
 		has_alpha := details == nil || details.Amask != 0
 		if surface := SDL.ConvertSurfaceAndColorspace(source, .RGBA32, nil, .SRGB, 0); surface != nil {
@@ -388,8 +386,6 @@ queue_image_decode :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle
 		delete(loader.jobs, allocator)
 		loader.jobs, loader.head = fresh, 0
 	}
-	// Every queued or running job can produce one result. Reserve enough room
-	// while the UI thread holds the lock so workers only append.
 	if !image_grow(&loader.results, loader.result_count + loader.active + loader.count + 1, loader.allocator) {
 		entry.status = .Failed
 		log_error("Image: could not grow the result queue", "out of memory", "the image is not drawn")
@@ -434,8 +430,6 @@ image_cancel :: proc(loader: ^Image_Loader, handle: Image_Handle) {
 	}
 	sync.mutex_unlock(&loader.mutex)
 	if surface != nil {SDL.DestroySurface(surface)}
-	// If a worker already owns the job, images_sync rejects its result
-	// using the full handle, even after the slot has been reassigned.
 }
 
 @(private)
@@ -480,7 +474,6 @@ image_loader_pending :: proc(loader: ^Image_Loader) -> (ready, decoding: bool) {
 images_recover :: proc(images: ^Images, renderer: ^Renderer) {
 	for &entry in images.entries[:images.entry_count] {
 		if entry.status == .Ready && !gpu_image_ready(renderer, entry.handle) {
-			// Device rebuild released the texture; reload without blocking layout.
 			queue_image_decode(&images.loader, &entry, entry.handle, images.allocator)
 		}
 	}
@@ -516,7 +509,6 @@ GPU_Image :: struct {
 	texture: ^SDL.GPUTexture,
 	page: ^Image_Atlas_Page,
 	cell: int,
-	// Normalized bounds of the original image, excluding the replicated gutter.
 	uv: [4]f32,
 }
 
@@ -760,8 +752,6 @@ gpu_prepare_image :: proc(renderer: ^Renderer, resource: ^Image_Resource, surfac
 	w, h := u32(surface.w), u32(surface.h)
 	upload := Image_Upload{resource = resource, surface = surface, w = w, h = h, levels = 1}
 	upload.image.handle = resource.handle
-	// No whole-atlas mip generation: downsampling across tiles leaks neighbors.
-	// Keep existing mipmapped and larger images on their standalone path.
 	if !resource.mipmaps {
 		for side, class in IMAGE_ATLAS_CLASSES {
 			if max(w, h) + 2 * IMAGE_ATLAS_GUTTER > u32(side) {continue}
@@ -775,7 +765,6 @@ gpu_prepare_image :: proc(renderer: ^Renderer, resource: ^Image_Resource, surfac
 				upload.image.uv = [4]f32{x, y, x + f32(w), y + f32(h)} / IMAGE_ATLAS_SIZE
 				return upload
 			}
-			// If allocating a page failed, try the smaller standalone allocation.
 			break
 		}
 	}
@@ -788,8 +777,6 @@ gpu_prepare_image :: proc(renderer: ^Renderer, resource: ^Image_Resource, surfac
 image_copy_with_gutter :: proc(image: Image_Pixels, dest: [^]u8) -> bool {
 	row := image.width * IMAGE_BYTES_PER_PIXEL
 	if image.row_pitch_bytes < row {return false}
-	// Extrusion makes linear sampling at the image edges match a standalone
-	// clamped texture, even with no empty space between adjacent cells.
 	stride := row + 2 * IMAGE_BYTES_PER_PIXEL
 	for y in 0 ..< image.height + 2 {
 		src := image.pixels[clamp(y - 1, 0, image.height - 1) * image.row_pitch_bytes:]
@@ -823,7 +810,7 @@ gpu_store_images :: proc(images: ^Images, renderer: ^Renderer, results: []Image_
 	defer for upload in uploads[:count] {gpu_release_image(renderer, upload.image)}
 	for result in results {
 		resource := image_entry(images, result.handle)
-		if resource == nil {continue} // A completion for a released generation.
+		if resource == nil {continue}
 		resource.status = .Failed
 		surface := result.surface
 		if surface == nil {continue}
@@ -857,7 +844,7 @@ gpu_store_images :: proc(images: ^Images, renderer: ^Renderer, results: []Image_
 		index := image_handle_index(upload.image.handle)
 		gpu_release_image(renderer, renderer.image_pool[index])
 		renderer.image_pool[index] = upload.image
-		upload.image = {} // Registry now owns the texture or tile.
+		upload.image = {}
 		upload.resource.width, upload.resource.height = u32(upload.surface.w), u32(upload.surface.h)
 		upload.resource.status = .Ready
 	}
@@ -917,7 +904,7 @@ gpu_submit_images :: proc(renderer: ^Renderer, uploads: []Image_Upload, size: u3
 		SDL.UploadToGPUTexture(pass,
 			{transfer_buffer = transfer, offset = upload.offset, pixels_per_row = upload.w, rows_per_layer = upload.h},
 			{texture = upload.image.texture, x = upload.x, y = upload.y, w = upload.w, h = upload.h, d = 1},
-			false) // Preserve other tiles on the same page.
+			false)
 	}
 	SDL.EndGPUCopyPass(pass)
 	vulkan := SDL.GetGPUDeviceDriver(device) == "vulkan"
