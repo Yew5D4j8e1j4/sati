@@ -2,20 +2,17 @@ package main
 
 import sati "../sati"
 
-mono_font, medium_font: sati.Font
+gallery_images: []sati.Image_Handle
 
 main :: proc() {
-	if sati.init({title = "Sati Studio", width = 1080, height = 760, fps = -1, gamepad_navigation = true, show_before_first_frame = true, gpu = .Integrated}) != .None {return}
+	if sati.init("Sati Demo", 1080, 760, {fps = -1, gamepad_navigation = false, gpu = .Integrated}) != .None {return}
 	defer sati.deinit()
-	defer demo_deinit()
 
-	primary, error := sati.load_font("assets/DwellerNerd-Regular.ttf")
-	if error != .None {return}
-	emoji, emoji_error := sati.load_font("assets/OpenMoji-Color.ttf")
-	if emoji_error == .None {_ = sati.add_font_fallback(primary, emoji)}
-	mono_font, _   = sati.load_font("assets/JetBrainsMonoNerdFont-Regular.ttf")
-	medium_font, _ = sati.load_font("assets/Inter-Medium.ttf")
-	if !demo_init() {return}
+	font_primary, _ := sati.load_font("assets/DwellerNerd-Regular.ttf")
+	font_emoji,   _ := sati.load_font("assets/OpenMoji-Color.ttf")
+					   sati.add_font_fallback(font_primary, font_emoji)
+	gallery_images   = sati.load_images([]cstring{"assets/Graves.png", "assets/graves.jpg", "assets/magik.jpg"})
+	defer delete(gallery_images)
 
 	for sati.next_frame() {
 		sati.begin_frame()

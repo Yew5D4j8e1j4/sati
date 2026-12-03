@@ -18,8 +18,8 @@
 
 | API | Contract |
 | --- | --- |
-| `load_font(path, point_size, ui) -> (Font, Error)` | Loads a font from a path. The point size defaults to `FONT_POINT_SIZE_DEFAULT`. Call between frames, before preparing a new frame. |
-| `load_font_data(data, point_size, ui) -> (Font, Error)` | Loads a font from bytes. The point size defaults to `FONT_POINT_SIZE_DEFAULT`. Keep the byte slice available until the font is destroyed. |
+| `load_font(path, point_size, ui) -> (Font, Error)` | Loads a font from a path. Failures are logged and return `FONT_INVALID`; discard the error with `_` if it isn't needed. Call between frames, before preparing a new frame. |
+| `load_font_data(data, point_size, ui) -> (Font, Error)` | Loads a font from bytes, with the same failure behavior. Keep the byte slice available until the font is destroyed. |
 | `add_font_fallback(primary, fallback, ui)` | Adds a loaded fallback face in priority order. Both handles belong to the same context. |
 | `set_default_font(font, ui)`, `get_default_font(ui)` | Set or query the context's default face. The first successful load becomes the default when none is set. |
 | `destroy_font(font, ui)` | Destroys a face between frames. Remove invalid handles from application styles. |
@@ -31,7 +31,7 @@
 | API | Contract |
 | --- | --- |
 | `load_image(path, mipmaps, ui) -> Image_Handle` | Requests an asynchronous load on a native context. Repeated requests with the same key reuse the cached resource. Mipmaps default to enabled. |
-| `load_svg(path, config, ui) -> Image_Handle` | Requests a raster size based on the logical dimensions and pixel density. Supply at least one positive dimension. Use `revision` when reloading changed content. |
+| `load_images(paths, mipmaps) -> []Image_Handle` | Requests images on the default context. Handles match the path order; each can be invalid or fail asynchronously. Mipmaps default to enabled. Delete the returned slice with the allocator active at the call site. |
 | `get_image_status(handle, ui)` | Reports `.Invalid`, `.Loading`, `.Ready`, or `.Failed`. |
 | `get_image_size(handle, ui)` | Reads the image's pixel dimensions. Returns zero dimensions before a successful upload. |
 | `fit_image_size(handle, width_max, height_max, width_min, height_min, ui)` | Returns proportional fixed layout axes within the bounds where possible. Reserves 100 by 100 logical units before dimensions are known. |
@@ -39,6 +39,8 @@
 | `destroy_image(handle, ui)` | Releases a resource between frames and invalidates the handle. |
 
 Cover preserves aspect ratio and clips to the destination. The normalized `focus` point moves the crop across the available image. `image_zoom` increases magnification in cover mode. Contain keeps the whole image visible. A shape or background can be supplied as part of the image config.
+
+Image files decode concurrently on a small worker pool. Completed results are uploaded during the frame that consumes them, so `get_image_status` remains the way to observe readiness.
 
 ## Motion
 

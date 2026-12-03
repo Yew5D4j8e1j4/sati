@@ -19,7 +19,7 @@
 | `get_window_position`, `set_window_position` | Read and set native position. These return failure on Wayland. |
 | `show_window`, `hide_window`, `raise_window`, `maximize_window`, `minimize_window`, `restore_window` | Forward the operation to SDL for the native window and report success. |
 
-`Options` includes title, window dimensions and flags, allocator and scratch capacity, theme mode, frame scheduling, and the controller navigation opt-in. Headless contexts use `headless` and `layout_size`. Native GPU selection uses `gpu` and the optional Vulkan driver settings. See [app.odin](../../sati/app.odin) for the full options and error declarations.
+`init` accepts a title and window dimensions directly. `Options` supplies window flags, allocator and scratch capacity, frame scheduling, controller navigation, GPU selection, and optional Vulkan driver settings. Omitted window flags default to resizable and high-density; an explicitly empty set requests no flags. Native windows are created hidden and revealed after the first frame's scene is composed, so the first visible pixels are UI rather than an unpainted surface; controller setup starts after that frame. Call `show_window` to reveal a hidden window earlier. Use `init_headless` with logical dimensions for a headless context, and `set_theme` to select a theme. See [app.odin](../../sati/app.odin) for the full options and error declarations.
 
 ## Layout and geometry
 

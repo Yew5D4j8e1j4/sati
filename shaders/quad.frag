@@ -67,8 +67,6 @@ const uint KIND_IMAGE = 2u;
 const uint KIND_SHADOW = 3u;
 const uint KIND_RING = 4u;
 const uint KIND_COLOR_GLYPH = 5u;
-const uint KIND_LINE = 6u;
-const uint KIND_TRIANGLE = 7u;
 
 // Must match GRADIENT_STOP_MAX in sati/ui.odin.
 const int GRADIENT_STOP_MAX = 4;
@@ -447,14 +445,6 @@ void main() {
         // every foreground colour, and no re-rasterisation is needed when it
         // changes. The page is whichever slot this instance names.
         coverage = sample_image().r;
-    } else if (in_kind == KIND_TRIANGLE) {
-        coverage = 1.0;
-    } else if (in_kind == KIND_LINE) {
-        vec2 segment = in_effect.zw - in_effect.xy;
-        vec2 offset = in_position - in_effect.xy;
-        float length_squared = dot(segment, segment);
-        float along = length_squared > 0.0 ? clamp(dot(offset, segment) / length_squared, 0.0, 1.0) : 0.0;
-        coverage = clamp(in_radii.x + 0.5 - length(offset - along * segment), 0.0, 1.0);
     } else {
         vec2 half_size = in_size * 0.5;
         vec2 centre_to_point = in_position - half_size;

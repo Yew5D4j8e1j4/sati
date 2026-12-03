@@ -130,6 +130,7 @@ State :: struct {
 	gamepad:             ^SDL.Gamepad,
 	gamepad_navigation:  bool,
 	gamepad_acquired:    bool,
+	gamepad_pending:     bool,
 	cursors:             [Cursor_Style]^SDL.Cursor,
 	cursor_retired:      ^SDL.Cursor,
 	cursor_override:     Maybe(Cursor_Style),
@@ -140,19 +141,10 @@ State :: struct {
 	theme_name:          Theme_Name,
 	theme_mode:          Theme_Mode,
 	widgets:             Widget_Settings,
-	tooltip_shown:       Element_ID,
-	tooltip_hover_since_ns, tooltip_grace_until_ns: u64,
-	tab_focus_root:      Element_ID,
-	tab_focus_index:     int,
-	slider_drag, slider_drag_next: Slider_Drag,
-	list_metrics:        [dynamic]List_Metrics,
-	tree_models:         [dynamic]Tree_Model,
-	table_models:        [dynamic]Table_Model,
 	frame_delta_ms:      f32,
 	last_frame_at_ns:    u64,
 	interaction:         Interaction,
 	anims:               Anim_Table,
-	text_fields: map[u32]Text_Field,
 	renderer:            Renderer,
 	images:              Images,
 	text_paints:         [dynamic]Text_Paint_Style,
@@ -176,23 +168,20 @@ GPU_Preference :: enum {
 }
 
 Options :: struct {
-	title:         cstring,
-	width:         i32,
-	height:        i32,
-	window_flags:  SDL.WindowFlags,
+	window_flags:  Maybe(SDL.WindowFlags),
 	allocator:     mem.Allocator,
 	scratch_bytes: u32,
 	fps:           i32,
-	headless:      bool,
-	gamepad_navigation: bool, // Opt in to a controller: shoulders move focus, D-pad navigates.
-	layout_size:   CLAY.Dimensions,
-	theme:         Theme_Name, // Defaults to Gruvbox.
-	theme_mode:    Theme_Mode, // Defaults to Dark.
-
+	gamepad_navigation: bool, // Opt in to a controller: shoulders move focus, D-pad navigates. Starts after the first frame.
 	gpu: GPU_Preference,
 	vulkan_driver: cstring,
 	vulkan_driver_filter: cstring,
-	show_before_first_frame: bool,
+}
+
+Headless_Options :: struct {
+	allocator: mem.Allocator,
+	scratch_bytes: u32,
+	fps: i32,
 }
 
 Error :: enum {
@@ -211,10 +200,36 @@ Error :: enum {
 	Already_Initialized,
 }
 
-init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
+init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600,
+	options: Options = {}, ui: ^Context = nil) -> Error {
+	return init_context(title, width, height, false, {}, options, ui)
+}
+
+init_headless :: proc(width: f32 = 320, height: f32 = 200,
+	options: Headless_Options = {}, ui: ^Context = nil) -> Error {
+	return init_context(nil, 0, 0, true, {width, height},
+		{allocator = options.allocator, scratch_bytes = options.scratch_bytes, fps = options.fps}, ui)
+}
+
+@(private)
+init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_size: CLAY.Dimensions,
+	options: Options, ui: ^Context) -> Error {
 	target := ui != nil ? ui : &default_ui
-	if target.internal != nil {return .Already_Initialized}
-	if options.fps < -3 {return .Invalid_Options}
+	if target.internal != nil {
+		log_error("Sati: cannot initialize context", "the context is already initialized",
+			"deinitialize it first, or use a different context")
+		return .Already_Initialized
+	}
+	if options.fps < -3 {
+		log_error("Sati: invalid frame rate", fmt.tprintf("fps %d is below -3", options.fps),
+			"use -3, -2, -1, 0, or a positive frame rate")
+		return .Invalid_Options
+	}
+	if !headless && (options.gpu < min(GPU_Preference) || options.gpu > max(GPU_Preference)) {
+		log_error("Sati: invalid GPU preference", fmt.tprintf("GPU preference %d is not supported", int(options.gpu)),
+			"use .Default, .Integrated, or .Discrete")
+		return .Invalid_Options
+	}
 	allocator := options.allocator
 	if allocator.procedure == nil {
 		allocator = context.allocator
@@ -257,17 +272,11 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	state.paint.overlay_nodes.allocator = allocator
 	state.paint.clip_stack.allocator    = allocator
 	state.paint.overlay_stack.allocator = allocator
-	state.text_fields   = make(map[u32]Text_Field, allocator)
 	state.anims.compact = make(map[Anim_Key]Anim_Slot, allocator)
 	state.anims.colors  = make(map[Anim_Key]Anim_Color_Slot, allocator)
-	state.list_metrics.allocator = allocator
-	state.tree_models.allocator  = allocator
-	state.table_models.allocator = allocator
 	state.memory   = memory
-	state.headless = options.headless
+	state.headless = headless
 	state.fps = -1
-	state.theme_name = options.theme
-	state.theme_mode = options.theme_mode
 	state.layout.pixel_density = 1
 	state.layout.scroll_snapshot.allocator = allocator
 
@@ -289,14 +298,19 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 	defer if !succeeded {
 		deinit(target)
 	}
-	if error := init_platform(state, options); error != .None {
+	if error := init_platform(state, title, width, height, options); error != .None {
 		return error
 	}
 	scratch_bytes := options.scratch_bytes > 0 ? options.scratch_bytes : u32(2 * 1024 * 1024)
 	state.scratch.blocks.allocator = allocator
 	state.text_scratch.blocks.allocator = allocator
 	state.text_scratch.initial_bytes = 64 * 1024
-	if u64(scratch_bytes) > u64(max(int)) {return .Invalid_Options}
+	if u64(scratch_bytes) > u64(max(int)) {
+		log_error("Sati: invalid frame scratch capacity",
+			fmt.tprintf("%d bytes exceed the platform's supported size", scratch_bytes),
+			"choose a smaller scratch_bytes value")
+		return .Invalid_Options
+	}
 	if scratch_grow(&state.scratch, int(scratch_bytes)) != nil {
 		log_error(
 			"Sati: failed to allocate frame scratch",
@@ -305,20 +319,25 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 		)
 		return .Out_Of_Memory
 	}
-	if error := init_layout(state, options); error != .None {
+	if error := init_layout(state, layout_size); error != .None {
 		return error
 	}
-	if !options.headless {
+	if !headless {
 		filter := options.vulkan_driver_filter
 		if filter == nil && options.vulkan_driver == nil {filter = gpu_preference_filter(options.gpu)}
 		requested := [2]cstring{options.vulkan_driver, filter}
 		for value, index in requested {
 			if value == nil {continue}
 			owned, err := strings.clone(string(value), state.allocator)
-			if err != nil {return .Out_Of_Memory}
+			if err != nil {
+				log_error("Sati: failed to copy Vulkan driver selection",
+					"the allocator could not copy the requested driver configuration",
+					"check the supplied allocator and available memory")
+				return .Out_Of_Memory
+			}
 			state.renderer.vulkan_environment[index] = owned
 		}
-		prefer_low_power := options.gpu != .Discrete
+		prefer_low_power := options.gpu == .Integrated
 		if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {
 			if options.vulkan_driver == nil && filter == nil {return .Renderer_Init}
 			log_warning("Sati: GPU initialization failed with the requested Vulkan selection", "retrying with the application environment", "")
@@ -329,7 +348,12 @@ init :: proc(options: Options = {}, ui: ^Context = nil) -> Error {
 			if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {return .Renderer_Init}
 		}
 	}
-	if !set_fps(options.fps, target) {return .Renderer_Init}
+	if !set_fps(options.fps, target) {
+		log_error("Sati: failed to configure presentation",
+			fmt.tprintf("the requested frame rate or presentation mode %d could not be configured", options.fps),
+			"choose a supported presentation mode and check the GPU driver")
+		return .Renderer_Init
+	}
 	succeeded = true
 	return .None
 }
@@ -363,19 +387,18 @@ gpu_preference_filter :: proc(preference: GPU_Preference) -> cstring {
 }
 
 @(private)
-start_hidden :: proc(options: Options, flags: SDL.WindowFlags) -> bool {
-	if .HIDDEN in flags || .MINIMIZED in flags {return false}
-	return !options.show_before_first_frame
+start_hidden :: proc(flags: SDL.WindowFlags) -> bool {
+	return .HIDDEN not_in flags && .MINIMIZED not_in flags
 }
 
 @(private)
-init_platform :: proc(state: ^State, options: Options) -> Error {
+init_platform :: proc(state: ^State, title: cstring, width, height: i32, options: Options) -> Error {
 	if state.platform_window != nil || state.sdl_acquired {return .Already_Initialized}
 	state.gamepad_navigation = options.gamepad_navigation
-	if options.headless {
+	if state.headless {
 		return .None
 	}
-	if options.width < 0 || options.height < 0 {
+	if width < 0 || height < 0 {
 		log_error(
 			"Sati: invalid window dimensions",
 			"window width and height cannot be negative",
@@ -396,21 +419,14 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 	}
 	native_context_count += 1
 	if options.gamepad_navigation {
-		if !SDL.InitSubSystem({.GAMEPAD}) {
-			log_error("SDL: failed to initialize gamepad input", sdl_error(), "disable Options.gamepad_navigation to continue without a controller")
-			return .SDL_Init
-		}
-		state.gamepad_acquired = true
-		gamepad_open_available(state)
+		// Controller setup is slow and unnecessary for the first frame. Start it right after presenting.
+		state.gamepad_pending = true
 	}
-	title := options.title != nil ? options.title : cstring("Sati")
-	width := options.width > 0 ? options.width : i32(900)
-	height := options.height > 0 ? options.height : i32(600)
-	flags := options.window_flags
-	if flags == (SDL.WindowFlags{}) {
-		flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY}
-	}
-	if start_hidden(options, flags) {
+	title := title != nil ? title : cstring("Sati")
+	width := width > 0 ? width : i32(900)
+	height := height > 0 ? height : i32(600)
+	flags := options.window_flags.? or_else SDL.WindowFlags{.RESIZABLE, .HIGH_PIXEL_DENSITY}
+	if start_hidden(flags) {
 		flags += {.HIDDEN}
 		state.show_on_first_frame = true
 	}
@@ -426,15 +442,33 @@ init_platform :: proc(state: ^State, options: Options) -> Error {
 	state.window_id = SDL.GetWindowID(state.platform_window)
 	state.images.loader.window_id = state.window_id
 	state.images.loader.wake_event = frame_wake_event
-	if state.window_id == 0 {return .Window_Create}
+	if state.window_id == 0 {
+		log_error("SDL: failed to get the window ID", sdl_error(),
+			"check the SDL window and video driver")
+		return .Window_Create
+	}
 	state.interaction.input.gamepad_focused = SDL.GetKeyboardFocus() == state.platform_window
 	return .None
+}
+
+@(private)
+start_deferred_gamepad :: proc(state: ^State) {
+	if !state.gamepad_pending {return}
+	state.gamepad_pending = false
+	if !SDL.InitSubSystem({.GAMEPAD}) {
+		log_warning("SDL: could not initialize gamepad input", sdl_error(),
+			"the first frame is already visible; controller navigation stays unavailable")
+		return
+	}
+	state.gamepad_acquired = true
+	gamepad_open_available(state)
 }
 
 @(private)
 deinit_platform :: proc(state: ^State) {
 	if state == nil {return}
 	if state.gamepad != nil {SDL.CloseGamepad(state.gamepad); state.gamepad = nil}
+	state.gamepad_pending = false
 	if state.gamepad_acquired {SDL.QuitSubSystem({.GAMEPAD}); state.gamepad_acquired = false}
 	if state.platform_window != nil {
 		if state.cursor_retired != nil {SDL.DestroyCursor(state.cursor_retired)}
@@ -452,11 +486,11 @@ deinit_platform :: proc(state: ^State) {
 }
 
 @(private)
-init_layout :: proc(state: ^State, options: Options) -> Error {
+init_layout :: proc(state: ^State, layout_size: CLAY.Dimensions) -> Error {
 	if state == nil {return .Invalid_Options}
 	if state.layout.clay != nil {return .Already_Initialized}
-	size := options.layout_size
-	if options.headless {
+	size := layout_size
+	if state.headless {
 		if size.width == 0 && size.height == 0 {
 			size = {320, 200}
 		}
@@ -476,7 +510,7 @@ init_layout :: proc(state: ^State, options: Options) -> Error {
 		log_error(
 			"Sati: invalid layout dimensions",
 			"layout width and height must both be positive",
-			"set Options.layout_size to a positive size, or leave it zero for the default",
+			"pass positive dimensions to init_headless",
 		)
 		return .Invalid_Options
 	}
@@ -613,12 +647,6 @@ deinit :: proc(ui: ^Context = nil) {
 	delete(state.paint.overlay_nodes)
 	delete(state.paint.clip_stack)
 	delete(state.paint.overlay_stack)
-	text_fields_prune(state, release_all = true)
-	delete(state.text_fields)
-	widget_models_prune(state, release_all = true)
-	delete(state.list_metrics)
-	delete(state.tree_models)
-	delete(state.table_models)
 	delete(state.anims.compact)
 	delete(state.anims.colors)
 	images_shutdown(&state.images)
@@ -912,7 +940,6 @@ begin_frame :: proc(ui: ^Context = nil) -> bool {
 prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if state.close_requested {return false}
 	state.cursor_override = nil
-	state.slider_drag_next = {}
 	defer if !state.frame_prepared {
 		if !state.close_requested {schedule_frame_retry(state, 100_000_000, ticks_ns())}
 		if state.platform_window != nil && SDL.GetMouseFocus() == state.platform_window {
@@ -999,15 +1026,7 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 		wheel_route_scroll(state)
 	}
 	if !scroll_snapshot_save(&state.layout) {input_reset_batch(&state.interaction.input); input_text_session(state, false); return false}
-	previous_tooltip := state.interaction.tooltip_target_id
-	state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position,
-		tooltip_hover = &state.interaction.tooltip_target_id)
-	if state.interaction.tooltip_target_id != previous_tooltip {
-		state.tooltip_hover_since_ns = frame_ticks_ns
-		if previous_tooltip.id != 0 && previous_tooltip == state.tooltip_shown {
-			state.tooltip_grace_until_ns = frame_ticks_ns + TOOLTIP_GRACE_NS
-		}
-	}
+	state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position)
 	state.interaction.registration_scope_id, state.interaction.active_scope_id = {}, {}
 	state.interaction.focus_restore = {}
 	clear(&state.interaction.drag.offers)
@@ -1026,8 +1045,6 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	state.fonts.frame = state.frame_number
 	font_instances_prune(&state.fonts)
 	font_runs_prune(&state.fonts)
-	widget_models_prune(state)
-	text_fields_prune(state)
 	state.frame_prepared = true
 	return true
 }
@@ -1042,9 +1059,7 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 		state.layout.restore_scroll = true
 		state.presentation_stale = !state.headless
 		state.cursor_override = nil
-		state.tooltip_shown, state.tooltip_grace_until_ns = {}, 0
 		input_targets_clear(&state.interaction)
-		if field := &state.text_fields[state.interaction.input.text_owner.id]; field != nil {text_preedit_clear(field)}
 		input_text_session(state, false)
 		clear(&state.layout.hit_clip_geometry)
 	}
@@ -1068,9 +1083,6 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 		interaction.focus_restore = {}
 	}
 	input_targets_reconcile(interaction)
-	if interaction.focus.id != state.tab_focus_root {state.tab_focus_root = {}}
-	if state.slider_drag_next.id.id != 0 {state.slider_drag = state.slider_drag_next}
-	if interaction.pointer_gesture.captured_target_id != state.slider_drag.id {state.slider_drag = {}}
 	layout_published = true
 	defer input_text_session(state, true)
 	if !state.headless {
@@ -1114,18 +1126,12 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 			return false
 		}
 		// Some backends cannot acquire a swapchain texture until the window is visible.
-		if state.show_on_first_frame {
-			if !SDL.ShowWindow(state.platform_window) {
-				log_error(
-					"SDL: failed to show the first frame",
-					sdl_error(),
-					"check the window and video driver",
-				)
-				return false
-			}
+		rendered = gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts,
+			state.show_on_first_frame)
+		if rendered {
 			state.show_on_first_frame = false
+			start_deferred_gamepad(state)
 		}
-		rendered = gpu_render(&state.renderer, frame, {0, 0, 0, 1}, state.layout.pixel_density, &state.fonts)
 		return rendered
 	}
 	state.frame_failures = 0

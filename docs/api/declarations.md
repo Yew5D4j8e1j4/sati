@@ -31,22 +31,19 @@ Run `odin doc sati -in-source-order` from the repository root to inspect the cur
 Context :: struct {...}
 GPU_Preference :: enum {Default, Integrated, Discrete}
 Options :: struct {
-    title: cstring,
-    width: i32,
-    height: i32,
-    window_flags: SDL.WindowFlags,
+    window_flags: Maybe(SDL.WindowFlags),
     allocator: mem.Allocator,
     scratch_bytes: u32,
     fps: i32,
-    headless: bool,
     gamepad_navigation: bool,
-    layout_size: CLAY.Dimensions,
-    theme: Theme_Name,
-    theme_mode: Theme_Mode,
     gpu: GPU_Preference,
     vulkan_driver: cstring,
     vulkan_driver_filter: cstring,
-    show_before_first_frame: bool,
+}
+Headless_Options :: struct {
+    allocator: mem.Allocator,
+    scratch_bytes: u32,
+    fps: i32,
 }
 Error :: enum {
     None,
@@ -63,7 +60,8 @@ Error :: enum {
     Renderer_Init,
     Already_Initialized,
 }
-init :: proc(options: Options = {}, ui: ^Context = nil) -> Error
+init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Options = {}, ui: ^Context = nil) -> Error
+init_headless :: proc(width: f32 = 320, height: f32 = 200, options: Headless_Options = {}, ui: ^Context = nil) -> Error
 deinit :: proc(ui: ^Context = nil)
 get_window_id :: proc(ui: ^Context = nil) -> SDL.WindowID
 next_frame :: proc(ui: ^Context = nil) -> bool
@@ -937,8 +935,9 @@ get_palette :: proc(ui: ^Context = nil) -> Theme_Palette
 [Source](../../sati/fonts.odin)
 
 ```odin
-Font :: distinct u16
-FONT_DEFAULT :: Font(0)
+Font :: u16
+FONT_DEFAULT :: 0
+FONT_INVALID :: max(u16)
 FONT_POINT_SIZE_DEFAULT :: f32(20)
 load_font :: proc(path: cstring, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui: ^Context = nil) -> (Font, Error)
 load_font_data :: proc(data: []u8, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui: ^Context = nil) -> (Font, Error)
@@ -956,9 +955,8 @@ get_default_font :: proc(ui: ^Context = nil) -> Font
 Image_Handle :: int
 INVALID_IMAGE_HANDLE :: 0
 Image_Status :: enum {Invalid, Loading, Ready, Failed}
-SVG_Config :: struct {width, height: f32, revision: u64, mipmaps: bool}
 load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_Handle
-load_svg :: proc(path: cstring, config: SVG_Config, ui: ^Context = nil) -> Image_Handle
+load_images :: proc(paths: []cstring, mipmaps := true) -> []Image_Handle
 get_image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status
 destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil)
 get_image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32)

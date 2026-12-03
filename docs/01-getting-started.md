@@ -24,16 +24,13 @@ import "core:fmt"
 import sati "../sati"
 
 main :: proc() {
-    if error := sati.init({title = "Counter", width = 480, height = 320, fps = -1}); error != .None {
+    if error := sati.init("Counter", 480, 320, {fps = -1}); error != .None {
         fmt.println(error)
         return
     }
     defer sati.deinit()
 
-    if _, error := sati.load_font("assets/Inter-Regular.ttf"); error != .None {
-        fmt.println(error)
-        return
-    }
+    _, _ = sati.load_font("assets/Inter-Regular.ttf")
 
     count := 0
     for sati.next_frame() {

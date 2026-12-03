@@ -1,7 +1,6 @@
 package sati
 
 import CLAY "../clay"
-import "core:math"
 
 Clip_Rect :: struct {
     left, top, right, bottom: f32,
@@ -33,18 +32,6 @@ Paint_Rect :: struct {
     fill: Paint_Color,
 }
 
-Paint_Line :: struct {
-    start, end: [2]f32,
-    width: f32,
-    color: Paint_Color,
-}
-
-Paint_Triangles :: struct {
-    triangles: [][3][2]f32,
-    origin: [2]f32,
-    color: Paint_Color,
-}
-
 Paint_Text :: struct {
     run: Text_Run,
     color: Paint_Color,
@@ -63,8 +50,6 @@ Paint_Border :: struct {
 
 Paint_Data :: union {
     Paint_Rect,
-    Paint_Line,
-    Paint_Triangles,
     Paint_Text,
     Paint_Image,
     Paint_Shadow,
@@ -373,73 +358,6 @@ ui_paint_box :: proc(build: ^Paint_Build, images: ^Images, command: CLAY.RenderC
 }
 
 @(private)
-canvas_paint :: proc(build: ^Paint_Build, drawing: ^Canvas, bounds: Bounds) -> bool {
-    previous := build.clip.rect
-    build.clip.rect = {
-        max(previous.left, bounds.x), max(previous.top, bounds.y),
-        min(previous.right, bounds.x + bounds.width), min(previous.bottom, bounds.y + bounds.height),
-    }
-    defer build.clip.rect = previous
-    origin := [2]f32{bounds.x, bounds.y}
-    shapes: for primitive in drawing.primitives {
-        rect: Draw_Rect
-        switch shape in primitive {
-        case Draw_Path:
-            return false
-        case Draw_Triangles:
-            if len(shape.triangles) == 0 {continue}
-            low := [2]f32{max(f32), max(f32)}
-            high := -low
-            for triangle in shape.triangles {
-                for vertex in triangle {
-                    if !path_coordinate_valid(vertex.x) || !path_coordinate_valid(vertex.y) {continue shapes}
-                    low = {min(low.x, vertex.x), min(low.y, vertex.y)}
-                    high = {max(high.x, vertex.x), max(high.y, vertex.y)}
-                }
-            }
-            box := Bounds{origin.x + low.x, origin.y + low.y, high.x - low.x, high.y - low.y}
-            fill := paint_color(build, shape.color, box)
-            if paint_color_visible(fill) &&
-               !paint_append(build, {bounds = box, data = Paint_Triangles{shape.triangles, origin, fill}}) {return false}
-            continue
-        case Draw_Rect:
-            rect = shape
-        case Draw_Circle:
-            rect = {{shape.center.x - shape.radius, shape.center.y - shape.radius,
-                shape.radius * 2, shape.radius * 2}, shape.radius, shape.color}
-        case Draw_Line:
-            if shape.width <= 0 {continue}
-            for coordinate in ([5]f32{shape.width, shape.start.x, shape.start.y, shape.end.x, shape.end.y}) {
-                if math.is_nan(coordinate) || math.is_inf(coordinate) {continue shapes}
-            }
-            start, end := origin + shape.start, origin + shape.end
-            radius := shape.width * 0.5
-            left, top := min(start.x, end.x) - radius, min(start.y, end.y) - radius
-            right, bottom := max(start.x, end.x) + radius, max(start.y, end.y) + radius
-            box := Bounds{left, top, right - left, bottom - top}
-            fill := paint_color(build, shape.color, box)
-            if paint_color_visible(fill) &&
-               !paint_append(build, {bounds = box, data = Paint_Line{start, end, shape.width, fill}}) {return false}
-            continue
-        }
-        if rect.bounds.width <= 0 || rect.bounds.height <= 0 {continue}
-        for coordinate in ([5]f32{rect.bounds.x, rect.bounds.y, rect.bounds.width, rect.bounds.height, rect.radius}) {
-            if math.is_nan(coordinate) || math.is_inf(coordinate) {continue shapes}
-        }
-        box := rect.bounds
-        box.x += origin.x
-        box.y += origin.y
-        radius := max(rect.radius, 0)
-        fill := paint_color(build, rect.color, box)
-        if paint_color_visible(fill) &&
-           !paint_append(build, {bounds = box, radii = {radius, radius, radius, radius}, data = Paint_Rect{fill}}) {
-            return false
-        }
-    }
-    return !build.failed
-}
-
-@(private)
 rich_text_paint :: proc(build: ^Paint_Build, rich: ^Rich_Text, bounds: Bounds, state: ^State) -> bool {
     colors, err := make([]Paint_Color, len(rich.ranges), scratch_allocator(&state.scratch))
     if err != nil {return false}
@@ -530,8 +448,6 @@ build_paint_frame :: proc(state: ^State, commands: ^CLAY.ClayArray(CLAY.RenderCo
 					Paint_Text{run = prepared.run, color = paint_color(&build, prepared.color, bounds)}))
 			} else if custom != nil && (cast(^u32)custom)^ == RICH_TEXT_MAGIC {
 				ok = rich_text_paint(&build, cast(^Rich_Text)custom, command.boundingBox, state)
-			} else if custom != nil && (cast(^u32)custom)^ == CANVAS_MAGIC {
-				ok = canvas_paint(&build, cast(^Canvas)custom, command.boundingBox)
 			} else {
 				ok = ui_paint_box(&build, &state.images, command)
 			}

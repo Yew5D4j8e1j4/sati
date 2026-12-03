@@ -16,7 +16,7 @@ Use `set_fps` to switch modes and check its boolean result. In an on-demand loop
 
 For a host-owned event pump or multiple native contexts, keep a distinct `Context` per window. Route SDL events to the correct context with `handle_event`, then call `begin_frame` and `end_frame` explicitly with that context. Schedule these calls in the host. Run native window and rendering work on the SDL main thread. The automatic `next_frame` loop supports one native context.
 
-For headless layout, initialize with `headless = true` and a logical `layout_size`, and call `begin_frame` and `end_frame` yourself. Headless mode can exercise declarations and published geometry without creating a native window or GPU renderer. It does not verify native input or presentation.
+For headless layout, call `init_headless(width, height)` with logical dimensions, and call `begin_frame` and `end_frame` yourself. Headless mode can exercise declarations and published geometry without creating a native window or GPU renderer. It does not verify native input or presentation.
 
 ## Keep each value alive for its consumer
 

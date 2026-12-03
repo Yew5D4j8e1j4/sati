@@ -437,7 +437,7 @@ clay_text_config :: proc(config: Text_Config, default_color := GRUVBOX.dark.colo
 	if font_size == 0 {font_size = 18}
 	return {
 		textColor = box_solid_color(color),
-		fontId = u16(config.font),
+		fontId = config.font,
 		fontSize = font_size,
 		letterSpacing = config.letter_spacing,
 		lineHeight = config.line_height,
@@ -606,76 +606,6 @@ Image_Reference :: struct {
 	zoom:  f32,
 }
 
-Draw_Rect :: struct {
-	bounds: Bounds,
-	radius: f32,
-	color: Color,
-}
-
-Draw_Circle :: struct {
-	center: [2]f32,
-	radius: f32,
-	color: Color,
-}
-
-Draw_Line :: struct {
-	start, end: [2]f32,
-	width: f32,
-	color: Color,
-}
-
-Draw_Primitive :: union { Draw_Rect, Draw_Circle, Draw_Line, Draw_Path, Draw_Triangles }
-
-@(private)
-CANVAS_MAGIC :: 0x4341_4e56
-
-@(private)
-Canvas :: struct {
-	magic: u32,
-	primitives: []Draw_Primitive,
-}
-
-canvas :: proc(primitives: []Draw_Primitive, sizing: Sizing, id: ID = {}, ui: ^Context = nil) -> bool {
-	state := require_frame_state(ui)
-	if state == nil || state.layout.layout_failed {return false}
-	allocator := scratch_allocator(&state.scratch)
-	drawing := new(Canvas, allocator)
-	shapes: [dynamic]Draw_Primitive
-	shapes.allocator = allocator
-	if drawing == nil || reserve(&shapes, len(primitives)) != nil {
-		layout_submit_failed(state, "could not allocate canvas geometry")
-		return false
-	}
-	for submitted in primitives {
-		primitive := submitted
-		switch shape in primitive {
-		case Draw_Path:
-			if !path_prepare(&shapes, shape, state.layout.pixel_density, allocator) {
-				layout_submit_failed(state, "could not prepare canvas path")
-				return false
-			}
-			continue
-		case Draw_Triangles:
-			triangles, err := make([][3][2]f32, len(shape.triangles), allocator)
-			if err != nil {
-				layout_submit_failed(state, "could not allocate canvas triangles")
-				return false
-			}
-			copy(triangles, shape.triangles)
-			primitive = Draw_Triangles{triangles, shape.color}
-		case Draw_Rect, Draw_Circle, Draw_Line:
-		}
-		if _, err := append(&shapes, primitive); err != nil {
-			layout_submit_failed(state, "could not store canvas primitive")
-			return false
-		}
-	}
-	drawing^ = {CANVAS_MAGIC, shapes[:]}
-
-	if box_open_internal({sizing = sizing}, id, state.ui_context, drawing) != nil {box_close(state.ui_context)}
-	return !state.layout.layout_failed
-}
-
 @(private)
 PREPARED_TEXT_MAGIC :: 0x5458_5452
 
@@ -813,7 +743,7 @@ rich_text_shape :: proc(state: ^State, value: string, ranges: []Rich_Text_Range,
 		if state.headless && style.font == FONT_DEFAULT && state.fonts.font_default == FONT_DEFAULT {
 			return 0, f32(style.font_size), 0, true
 		}
-		run, shaped := shape_text(&state.fonts, u16(style.font), style.font_size, density,
+		run, shaped := shape_text(&state.fonts, style.font, style.font_size, density,
 			f32(style.letter_spacing), "", allocator)
 		return 0, run.ascent, max(run.height - run.ascent, 0), shaped
 	}
@@ -829,7 +759,7 @@ rich_text_shape :: proc(state: ^State, value: string, ranges: []Rich_Text_Range,
 		if state.headless && style.font == FONT_DEFAULT && state.fonts.font_default == FONT_DEFAULT {
 			ascent = max(ascent, f32(style.font_size))
 		} else {
-			run, shaped := shape_text(&state.fonts, u16(style.font), style.font_size, density,
+			run, shaped := shape_text(&state.fonts, style.font, style.font_size, density,
 				f32(style.letter_spacing), value[at:end], allocator)
 			if !shaped {return width, ascent, descent, false}
 			if runs != nil {

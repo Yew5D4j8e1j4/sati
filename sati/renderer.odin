@@ -328,6 +328,7 @@ gpu_render :: proc(
 	clear_color: SDL.FColor,
 	scale: f32,
 	fonts: ^Fonts,
+	reveal_window := false,
 ) -> bool {
 	if !gpu_available(renderer) || !(scale > 0) || math.is_inf(scale) {
 		log_error("SDL_GPU: cannot render", "a ready device and a positive finite display scale are required", "")
@@ -369,6 +370,13 @@ gpu_render :: proc(
 			&viewport_size_px, u32(size_of(viewport_size_px)))
 	}
 	if !gpu_draw_scene(renderer, command_buffer, clear_color) {return false}
+
+	// The scene is already composed offscreen. Reveal now so the first visible pixels are real UI,
+	// then acquire the swapchain (some backends require a visible window).
+	if reveal_window && !SDL.ShowWindow(renderer.gpu.window) {
+		log_error("SDL: failed to show the first frame", sdl_error(), "check the window and video driver")
+		return false
+	}
 
 	swapchain_texture: ^SDL.GPUTexture
 	if !SDL.WaitAndAcquireGPUSwapchainTexture(command_buffer, renderer.gpu.window, &swapchain_texture, nil, nil) {
@@ -846,8 +854,6 @@ KIND_IMAGE    :: 2
 KIND_SHADOW   :: 3
 KIND_RING     :: 4
 KIND_COLOR_GLYPH :: 5
-KIND_LINE     :: 6
-KIND_TRIANGLE :: 7
 
 SAMPLER_SLOT_CAPACITY :: 16
 
@@ -949,38 +955,6 @@ gpu_collect_primitive :: proc(
             color0 = color_to_fcolor(data.fill.solid),
             gradient_index = data.fill.gradient,
             clip = clip, kind = KIND_RECT, overlay = command.overlay,
-        }
-    case Paint_Triangles:
-        origin := data.origin * scale
-        color := color_to_fcolor(data.color.solid)
-        for triangle in data.triangles {
-            a, b, c := origin + triangle[0] * scale, origin + triangle[1] * scale, origin + triangle[2] * scale
-            left, top := min(a.x, b.x, c.x), min(a.y, b.y, c.y)
-            right, bottom := max(a.x, b.x, c.x), max(a.y, b.y, c.y)
-            if right <= clip.left || left >= clip.right || bottom <= clip.top || top >= clip.bottom {continue}
-            instance = {
-                bounds = {left, top, right - left, bottom - top},
-                effect = {a.x, a.y, b.x, b.y}, radii = {c.x, c.y, 0, 0},
-                kind = KIND_TRIANGLE, clip = clip, color0 = color, overlay = command.overlay,
-                gradient_index = data.color.gradient, rounded_clip_index = command.rounded_clip_index,
-                overlay_index = command.overlay_index,
-            }
-            if !gpu_append_instance(renderer, instance) {return false}
-        }
-        return true
-    case Paint_Line:
-        radius := data.width * scale * 0.5
-        width := (max(data.start.x, data.end.x) - min(data.start.x, data.end.x)) * scale
-        height := (max(data.start.y, data.end.y) - min(data.start.y, data.end.y)) * scale
-        origin := [2]f32{min(data.start.x, data.end.x), min(data.start.y, data.end.y)}
-        start := (data.start - origin) * scale + (radius + 1)
-        end := (data.end - origin) * scale + (radius + 1)
-        instance = {
-            bounds = {origin.x * scale - radius - 1, origin.y * scale - radius - 1,
-                width + 2 * radius + 2, height + 2 * radius + 2},
-            color0 = color_to_fcolor(data.color.solid), gradient_index = data.color.gradient,
-            effect = {start.x, start.y, end.x, end.y}, radii = {radius, 0, 0, 0},
-            clip = clip, kind = KIND_LINE, overlay = command.overlay,
         }
     case Paint_Text:
         return gpu_append_text(renderer, command, data, clip, scale, fonts)
