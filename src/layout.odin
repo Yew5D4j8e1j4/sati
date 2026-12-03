@@ -1,6 +1,9 @@
 package main
 
 import sati "../sati"
+import SDL "../sati/vendor/sdl3"
+
+test_window_transparent: Maybe(bool) // Unset when the window doesn't support transparency.
 
 render_frame :: proc(ui: ^sati.Context) {
 	sati.box({width = sati.grow(), height = sati.grow(), padding = 24, child_gap = 20,
@@ -33,15 +36,33 @@ open_test_window :: proc() {
 		sati.raise_window(&test_window_ui)
 		return
 	}
-	if sati.open_window(build_test_window, "Test Window", 360, 220, {fps = -1, gpu = .Integrated}, ui = &test_window_ui) != .None {return}
+	options := sati.Window_Options{fps = -1, gpu = .Integrated}
+	when ODIN_OS == .Linux && SDL.SDL3_BUNDLED {
+		options.window_flags = SDL.WindowFlags{.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}
+	}
+	err := sati.open_window(build_test_window, "Test Window", 360, 220, options, ui = &test_window_ui)
+	if options.window_flags != nil && (err == .Window_Create || err == .Renderer_Init) {
+		options.window_flags = nil
+		err = sati.open_window(build_test_window, "Test Window", 360, 220, options, ui = &test_window_ui)
+	}
+	if err != .None {return}
+	test_window_transparent = nil
+	if options.window_flags != nil {test_window_transparent = false}
 	if _, err := sati.load_font("assets/DwellerNerd-Regular.ttf", ui = &test_window_ui); err != .None {
 		sati.close_window(&test_window_ui)
 	}
 }
 
 build_test_window :: proc(ui: ^sati.Context) {
+	transparent := test_window_transparent.? or_else false
+	background: sati.RGBA = {24, 40, 62, 255}
+	if transparent {background.a = 0}
 	sati.box({width = sati.grow(), height = sati.grow(), padding = 24, child_gap = 12,
-		layout_direction = .TopToBottom, color = {24, 40, 62, 255}}, ui = ui)
+		layout_direction = .TopToBottom, color = background}, ui = ui)
 	sati.text("Test Window", {font_size = 24, color = {255, 255, 255, 255}}, ui = ui)
+	if sati.button("Toggle transparency", {activate_on = .Press}, id = "test_window.transparency", ui = ui) {
+		test_window_transparent = !transparent
+		sati.request_frame(ui)
+	}
 	if sati.button("Close", ui = ui) {sati.close_window(ui)}
 }

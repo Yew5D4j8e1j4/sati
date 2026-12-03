@@ -118,9 +118,7 @@ resolve_element_id :: proc(state: ^State, arg: ID) -> CLAY.ElementId {
 	element_id := explicit_element_id(arg)
 	if element_id.id != 0 {return element_id}
 	if !state.in_frame || len(state.layout.box_stack) == 0 || state.layout.box_count_skipped != 0 {return {}}
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(state.layout.clay)
 	return {id = CLAY.GetOpenElementId()}
 }
 
@@ -158,8 +156,8 @@ Box_Config :: struct {
 clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 	return {
 		layout = {
-			sizing = clay_sizing(config.sizing),
-			padding = resolve_edges(config.padding),
+			sizing   = clay_sizing(config.sizing),
+			padding  = resolve_edges(config.padding),
 			childGap = config.child_gap.? or_else 0,
 			childAlignment = {
 				x = config.child_alignment.x.? or_else CLAY.LayoutAlignmentX.Left,
@@ -167,19 +165,19 @@ clay_element :: proc(config: Box_Config) -> CLAY.ElementDeclaration {
 			},
 			layoutDirection = config.layout_direction.? or_else CLAY.LayoutDirection.LeftToRight,
 		},
-		backgroundColor = box_solid_color(config.color),
-		overlayColor = box_solid_color(config.overlay_color),
-		cornerRadius = resolve_edges(config.corner_radius),
-		aspectRatio = config.aspect_ratio,
-		image = {imageData = image_to_rawptr(config.image)},
-		floating = config.floating,
-		clip = config.clip,
-		userData = config.user_data,
+		backgroundColor = box_color_solid(config.color),
+		overlayColor    = box_color_solid(config.overlay_color),
+		cornerRadius    = resolve_edges(config.corner_radius),
+		aspectRatio     = config.aspect_ratio,
+		image           = {imageData = image_to_rawptr(config.image)},
+		floating        = config.floating,
+		clip            = config.clip,
+		userData        = config.user_data,
 	}
 }
 
 @(private)
-box_solid_color :: proc(color: Color) -> RGBA {
+box_color_solid :: proc(color: Color) -> RGBA {
 	if value, ok := color.(RGBA); ok {return value}
 	return {}
 }
@@ -203,9 +201,7 @@ box_open :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> ^Contex
 box_open_internal :: proc(config: Box_Config, id: ID, ui: ^Context, custom: rawptr = nil) -> ^Context {
 	state := require_frame_state(ui)
 	if state == nil {return nil}
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(state.layout.clay)
 	if open_element(state, id).id != 0 {configure_box(state, config, custom)}
 	return state.ui_context
 }
@@ -388,9 +384,7 @@ box_close :: proc(ui: ^Context = nil) {
 		return
 	}
 	if len(layout.box_stack) == 0 {layout_submit_failed(state, "no box is open"); return}
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(state.layout.clay)
 	box_close_current(layout)
 }
 
@@ -436,7 +430,7 @@ clay_text_config :: proc(config: Text_Config, default_color := GRUVBOX.dark.colo
 	font_size := config.font_size
 	if font_size == 0 {font_size = 18}
 	return {
-		textColor = box_solid_color(color),
+		textColor = box_color_solid(color),
 		fontId = config.font,
 		fontSize = font_size,
 		letterSpacing = config.letter_spacing,
@@ -455,9 +449,7 @@ text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 		layout_submit_failed(state, "text exceeds Clay's signed 32-bit length")
 		return
 	}
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(state.layout.clay)
 	clay := clay_text_config(config, get_palette(ui).color_text)
 	if gradient, ok := config.color.(Gradient); ok && gradient.kind != .None {
 		if u64(len(state.text_paints)) == u64(max(u32)) {

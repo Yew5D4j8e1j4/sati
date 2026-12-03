@@ -1,7 +1,5 @@
 package sati
 
-import CLAY "vendor/clay"
-
 Control_Colors :: struct {
 	color_hovered, color_pressed, color_focused, color_focus_border: Color,
 }
@@ -15,9 +13,7 @@ Button_Config :: struct {
 button :: proc(label: string, config: Button_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
 	state := require_frame_state(ui)
 	if state == nil || state.layout.layout_failed {return false}
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(state.layout.clay)
 	element := open_element(state, id)
 	if element.id == 0 {return false}
 	response := interact(element, config.interaction, ui)

@@ -3,6 +3,8 @@ package sati
 import CLAY "vendor/clay"
 import "core:math"
 
+
+
 Padding :: CLAY.Padding
 Corner_Radius :: CLAY.CornerRadius
 Clay_Border_Width :: CLAY.BorderWidth
@@ -345,9 +347,7 @@ get_bounds :: proc(id: ID = {}, ui: ^Context = nil) -> (Bounds, bool) {
 	state := get_context_state(ui)
 	if state == nil || state.layout.restore_scroll || state.layout.layout_failed {return {}, false}
 	element := resolve_element_id(state, id)
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(state.layout.clay)
 	data := CLAY.GetElementData(element)
 	return data.boundingBox, data.found
 }
@@ -375,9 +375,7 @@ get_scroll_info :: proc(id: ID = {}, ui: ^Context = nil) -> Scroll_Info {
 	state := get_context_state(ui)
 	if state == nil {return {}}
 	element := resolve_element_id(state, id)
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(state.layout.clay)
 	if saved := scroll_snapshot_find(&state.layout, element.id); saved != nil {return saved^}
 	if state.layout.restore_scroll || !CLAY.GetElementData(element).found {return {}}
 	return scroll_info_read(element)
@@ -390,9 +388,7 @@ set_scroll_offset :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil) {
 		return
 	}
 	element := resolve_element_id(state, id)
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(state.layout.clay)
 	if math.is_nan(offset.x) || math.is_nan(offset.y) || math.is_inf(offset.x) || math.is_inf(offset.y) {return}
 	if saved := scroll_snapshot_find(&state.layout, element.id); saved != nil {
 		next := scroll_clamp(offset, saved.content - saved.viewport)
@@ -421,9 +417,7 @@ scroll_position_write :: proc(layout: ^Layout, element: CLAY.ElementId, offset: 
 		if saved := scroll_snapshot_find(layout, element.id); saved != nil {saved.offset = offset}
 		return
 	}
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(layout.clay)
 	data := CLAY.GetScrollContainerData(element)
 	if data.found && data.scrollPosition != nil {data.scrollPosition^ = -offset}
 }

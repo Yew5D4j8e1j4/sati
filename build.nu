@@ -3,6 +3,7 @@
 def main [
     action?: string
     --shaders
+    --shared-sdl  # Link against the installed SDL libraries instead of the static bundle.
 ] {
     cd $env.FILE_PWD
 
@@ -13,21 +14,22 @@ def main [
         }
     }
 
-    let linker = if $nu.os-info.name == "linux" and not (which ld.lld | is-empty) {
+    let linker_flag = if $nu.os-info.name == "linux" and not (which ld.lld | is-empty) {
         "-linker:lld"
     } else {
         "-linker:default"
     }
 
-    let windows = ($nu.os-info.name == "windows")
-    let executable = if $windows { "./demo.exe" } else { "./demo" }
-    ^odin build src -o:none $linker $"-out:($executable)"
+    let is_windows = ($nu.os-info.name == "windows")
+    let demo_path = if $is_windows { "./demo.exe" } else { "./demo" }
+    let sdl_linkage_flag = $"-define:SATI_SYSTEM_SDL=($shared_sdl)"
+    ^odin build src -o:none $linker_flag $sdl_linkage_flag $"-out:($demo_path)"
 
     if $action == "run" {
-        if $windows {
-            ^$executable
+        if $is_windows {
+            ^$demo_path
         } else {
-            exec $executable
+            exec $demo_path
         }
     }
 }

@@ -134,9 +134,6 @@ State :: struct {
 	gamepad_navigation:  bool,
 	gamepad_acquired:    bool,
 	gamepad_pending:     bool,
-	cursors:             [Cursor_Style]^SDL.Cursor,
-	cursor_retired:      ^SDL.Cursor,
-	cursor_override:     Maybe(Cursor_Style),
 	show_on_first_frame: bool,
 	sdl_acquired:        bool,
 	fonts:               Fonts,
@@ -509,10 +506,6 @@ deinit_platform :: proc(state: ^State) {
 	state.gamepad_pending = false
 	if state.gamepad_acquired {SDL.QuitSubSystem({.GAMEPAD}); state.gamepad_acquired = false}
 	if state.platform_window != nil {
-		if state.cursor_retired != nil {SDL.DestroyCursor(state.cursor_retired)}
-		for cursor in state.cursors {
-			if cursor != nil {SDL.DestroyCursor(cursor)}
-		}
 		SDL.DestroyWindow(state.platform_window)
 		state.platform_window = nil
 	}
@@ -591,6 +584,13 @@ init_layout :: proc(state: ^State, layout_size: CLAY.Dimensions) -> Error {
 	return .None
 }
 
+// Restore the previously selected Clay context when the caller's scope ends.
+@(private, deferred_out=CLAY.SetCurrentContext)
+use_clay_context :: #force_inline proc(clay_context: ^CLAY.Context) -> ^CLAY.Context {
+	previous_context := CLAY.GetCurrentContext()
+	CLAY.SetCurrentContext(clay_context)
+	return previous_context
+}
 @(private)
 clay_grow :: proc(state: ^State) -> bool {
 	layout := &state.layout
@@ -1068,9 +1068,7 @@ begin_frame :: proc(ui: ^Context = nil) -> bool {
 	if !state.frame_prepared && !prepare_frame(state, SDL.GetTicksNS) {return false}
 	state.frame_prepared = false
 	state.in_frame = true
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(state.layout.clay)
 	if state.fonts.measure_cache_dirty {
 		CLAY.ResetMeasureTextCache()
 		state.fonts.measure_cache_dirty = false
@@ -1087,25 +1085,19 @@ begin_frame :: proc(ui: ^Context = nil) -> bool {
 @(private)
 prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if state.close_requested {return false}
-	state.cursor_override = nil
 	defer if !state.frame_prepared {
 		if !state.close_requested {schedule_frame_retry(state, 100_000_000, ticks_ns())}
 		if state.platform_window != nil && SDL.GetMouseFocus() == state.platform_window {
-			previous := CLAY.GetCurrentContext()
-			CLAY.SetCurrentContext(state.layout.clay)
+			use_clay_context(state.layout.clay)
 			state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position)
-			CLAY.SetCurrentContext(previous)
 		}
-		apply_cursor(state)
 	}
 	if state.redraw_frames_remaining > 0 {state.redraw_frames_remaining -= 1}
 	state.frame_wake_at_ns = 0
 	state.frame_retry_at_ns = 0
 	if len(state.interaction.input.events) != 0 {state.redraw_frames_remaining = max(state.redraw_frames_remaining, 1)}
 	if !clay_grow(state) {return false}
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(state.layout.clay)
 	if !state.headless {
 		window_width_units, window_height_units: c.int
 		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) {
@@ -1202,21 +1194,17 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 	if state == nil || !state.headless && !SDL.IsMainThread() {return false}
 	defer if state.close_after_frame {deinit(state.ui_context)}
 	layout_published := false
-	defer apply_cursor(state)
 	defer if !layout_published {
 		schedule_frame_retry(state, state.layout.grow_elements || state.layout.grow_words ? 0 : 100_000_000, SDL.GetTicksNS())
 		state.layout.restore_scroll = true
 		state.presentation_stale = !state.headless
-		state.cursor_override = nil
 		input_targets_clear(&state.interaction)
 		input_text_session(state, false)
 		clear(&state.layout.hit_clip_geometry)
 	}
 	// Consumers may inspect this frame's events until layout/composition finishes.
 	defer input_reset_batch(&state.interaction.input)
-	previous := CLAY.GetCurrentContext()
-	CLAY.SetCurrentContext(state.layout.clay)
-	defer CLAY.SetCurrentContext(previous)
+	use_clay_context(state.layout.clay)
 	if layout_box_depth(&state.layout) != 0 {
 		layout_submit_failed(state, "a box scope is still open")
 		state.layout.box_count_skipped = 0
@@ -1237,7 +1225,6 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 	if !state.headless {
 		rendered := false
 		defer if !rendered {
-			state.cursor_override = nil
 			state.presentation_stale = true
 			if state.show_on_first_frame || SDL.GetWindowFlags(state.platform_window) & {.HIDDEN, .MINIMIZED} == {} {
 				schedule_frame_retry(state, 32_000_000, SDL.GetTicksNS())

@@ -1398,7 +1398,6 @@ Interaction_Config :: struct {
 	keyboard:       Keyboard_Policy,
 	disabled:       bool,
 	pointer_only:   bool,
-	cursor:         Cursor_Style,
 	touch_drag:     bool,
 	direction_keys: Direction_Keys,
 	selection_keys: bool,
@@ -1481,10 +1480,7 @@ interact :: proc(id: ID = {}, config: Interaction_Config = {}, ui: ^Context = ni
 		return {}
 	}
 	interaction := &state.interaction
-	if config.cursor < min(Cursor_Style) || config.cursor > max(Cursor_Style) {
-		log_error("Sati: invalid cursor style", "interaction target skipped", "")
-		return {}
-	}
+
 	entry, _ := get_or_add_target(interaction, {element.id})
 	if entry == nil {return {}}
 	keep_drop_focus := entry.drop_type != 0 && entry.keep_focus
@@ -1624,106 +1620,6 @@ CLICK_SLOP_UNITS :: f32(6)
 Pointer_State :: struct {
 	position: [2]f32,
 	down:     bool,
-}
-
-Cursor_Style :: enum {
-	Default,
-	Pointer,
-	Resize_Horizontal,
-	Resize_Vertical,
-	Text,
-	Crosshair,
-	Move,
-	Not_Allowed,
-}
-
-set_cursor :: proc(style: Cursor_Style, ui: ^Context = nil) {
-	state := get_context_state(ui)
-	if state == nil ||
-	   !state.in_frame ||
-	   style < min(Cursor_Style) ||
-	   style > max(Cursor_Style) {return}
-	state.cursor_override = style
-}
-
-set_default_cursor_image :: proc(
-	surface: ^SDL.Surface,
-	hotspot: [2]i32 = {},
-	ui: ^Context = nil,
-) -> bool {
-	state := window_state(ui)
-	if state == nil {return false}
-	cursor: ^SDL.Cursor
-	if surface != nil {
-		if hotspot.x < 0 ||
-		   hotspot.y < 0 ||
-		   hotspot.x >= surface.w ||
-		   hotspot.y >= surface.h {return false}
-		cursor = SDL.CreateColorCursor(surface, hotspot.x, hotspot.y)
-		if cursor == nil {return false}
-	}
-	previous := state.cursors[.Default]
-	state.cursors[.Default] = cursor
-	if previous != nil {
-		if previous ==
-		   SDL.GetCursor() {state.cursor_retired = previous} else {SDL.DestroyCursor(previous)}
-	}
-	if !state.in_frame && !state.frame_prepared {apply_cursor(state)}
-	return true
-}
-
-@(private)
-resolve_cursor_style :: proc(state: ^State) -> Cursor_Style {
-	if style, overridden := state.cursor_override.?; overridden {return style}
-	interaction := &state.interaction
-	if interaction.input.pointer.down && !interaction.input.cancel_pending {
-		index := get_target_index(interaction, interaction.pointer_gesture.captured_target_id)
-		if index >= 0 {return interaction.targets[index].cursor}
-	}
-	if state.presentation_stale || state.layout.restore_scroll {return .Default}
-	if index := get_target_index(interaction, interaction.hovered_target_id); index >= 0 {
-		return interaction.targets[index].cursor
-	}
-	return .Default
-}
-
-@(private)
-apply_cursor :: proc(state: ^State) {
-	defer if state.cursor_retired != nil {
-		SDL.DestroyCursor(state.cursor_retired)
-		state.cursor_retired = nil
-	}
-	if state.platform_window == nil || SDL.GetMouseFocus() != state.platform_window {return}
-	style := resolve_cursor_style(state)
-	cursor := state.cursors[.Default]
-	if cursor == nil {cursor = SDL.GetDefaultCursor()}
-	if style != .Default {
-		slot := &state.cursors[style]
-		if slot^ == nil {
-			system: SDL.SystemCursor
-			switch style {
-			case .Default:
-				system = .DEFAULT
-			case .Pointer:
-				system = .POINTER
-			case .Resize_Horizontal:
-				system = .EW_RESIZE
-			case .Resize_Vertical:
-				system = .NS_RESIZE
-			case .Text:
-				system = .TEXT
-			case .Crosshair:
-				system = .CROSSHAIR
-			case .Move:
-				system = .MOVE
-			case .Not_Allowed:
-				system = .NOT_ALLOWED
-			}
-			slot^ = SDL.CreateSystemCursor(system)
-		}
-		if slot^ != nil {cursor = slot^}
-	}
-	if cursor != nil && cursor != SDL.GetCursor() {_ = SDL.SetCursor(cursor)}
 }
 
 @(private)

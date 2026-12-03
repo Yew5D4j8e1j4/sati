@@ -10,6 +10,7 @@ Run these commands from the repository root so the demo can find its assets. On 
 | --- | --- |
 | `./build.nu` | Builds `./demo` on Linux or `demo.exe` on Windows x86-64, with SDL linked in. |
 | `./build.nu run` | Builds and launches Sati Studio. |
+| `./build.nu --shared-sdl` | Links against installed SDL libraries instead of the static bundle. |
 | `./build.nu --shaders` | Recompiles GLSL with `glslc`, then builds the demo. |
 | `odin check src -vet -vet-packages:main,sati,clay` | Checks the demo and vets the named packages. |
 

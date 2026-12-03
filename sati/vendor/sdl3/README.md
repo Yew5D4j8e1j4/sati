@@ -31,4 +31,4 @@ SATI_WINDOWS_TOOLCHAIN=/path/to/x64-msvc.cmake \
     sh sati/vendor/sdl3/rebuild.sh /path/to/SDL /path/to/SDL_ttf /path/to/SDL_image
 ```
 
-On the bundled targets, `-define:SATI_SYSTEM_SDL=true` selects system SDL libraries instead. Other platforms use matching SDL development and runtime libraries installed on the system.
+Static SDL is the default on the bundled targets. Use `nu build.nu --shared-sdl` to link the demo against installed SDL3, SDL3_ttf, and SDL3_image instead. For an app built with Odin directly, pass `-define:SATI_SYSTEM_SDL=true`. Shared mode needs the matching development libraries at build time and the shared libraries at runtime. Stock SDL does not include Sati’s Linux transparency fix. Other platforms use system SDL by default.
