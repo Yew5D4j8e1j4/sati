@@ -1,14 +1,14 @@
 package sati
 
-import "base:runtime"
 import "core:c"
-import "core:math"
+import "core:fmt"
 import "core:mem"
-import "core:strings"
+import "core:math"
 import "core:sync"
+import "core:strings"
+import "base:runtime"
 import SDL "vendor:sdl3"
 import SDL_IMG "vendor:sdl3/image"
-import "core:fmt"
 
 IMAGE_CAPACITY :: 128
 IMAGE_INDEX_STRIDE :: 1 << (size_of(int) * 4)
@@ -76,6 +76,28 @@ image_grow :: proc(storage: ^[]$T, needed: int, allocator: mem.Allocator) -> boo
 	return true
 }
 
+image_fit :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 = 200.0,
+	width_min: f32 = 0.0, height_min: f32 = 0.0, ui: ^Context = nil) -> Sizing {
+	state := get_context_state(ui)
+	if state == nil {
+		log_error("Image: cannot size image", "the context is unavailable", "")
+		return {}
+	}
+	if !(0 <= width_min && width_min <= width_max && 0 <= height_min && height_min <= height_max) {
+		log_error("Image: invalid sizing bounds", "minimum dimensions must be nonnegative and no greater than the maxima", "")
+		return {}
+	}
+
+	width, height := image_dimensions(image_entry(&state.images, image))
+	if width <= 0 || height <= 0 {
+		return {fixed(100), fixed(100)}
+	}
+	scale_max := min(f64(width_max) / f64(width), f64(height_max) / f64(height))
+	scale_min := max(f64(width_min) / f64(width), f64(height_min) / f64(height))
+	scale := max(scale_min, scale_max)
+	return {fixed(f32(f64(width) * scale)), fixed(f32(f64(height) * scale))}
+}
+
 image_entry :: proc(images: ^Images, handle: Image_Handle) -> ^Image_Resource {
 	index := image_handle_index(handle)
 	if index < 0 || index >= images.entry_count { return nil }
@@ -133,7 +155,7 @@ load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_
 	return handle
 }
 
-load_images :: proc(paths: []cstring, mipmaps := true) -> []Image_Handle {
+load_images :: proc(paths: []string, mipmaps := true) -> []Image_Handle {
 	if len(paths) == 0 {return nil}
 	handles, error := make([]Image_Handle, len(paths), context.allocator)
 	if error != nil {
@@ -141,7 +163,14 @@ load_images :: proc(paths: []cstring, mipmaps := true) -> []Image_Handle {
 		return nil
 	}
 	for path, index in paths {
-		handles[index] = load_image(path, mipmaps)
+		c_path, c_error := strings.clone_to_cstring(path, context.allocator)
+		if c_error != nil {
+			handles[index] = INVALID_IMAGE_HANDLE
+			log_error("Image: could not convert string to cstring", "allocation failed", path)
+			continue
+		}
+		handles[index] = load_image(c_path, mipmaps)
+		mem.free(rawptr(c_path), context.allocator)
 	}
 	return handles
 }
@@ -181,28 +210,6 @@ get_image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32) {
 image_dimensions :: proc(entry: ^Image_Resource) -> (f32, f32) {
 	if entry == nil {return 0, 0}
 	return f32(entry.width), f32(entry.height)
-}
-
-fit_image_size :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 = 200.0,
-	width_min: f32 = 0.0, height_min: f32 = 0.0, ui: ^Context = nil) -> Sizing {
-	state := get_context_state(ui)
-	if state == nil {
-		log_error("Image: cannot size image", "the context is unavailable", "")
-		return {}
-	}
-	if !(0 <= width_min && width_min <= width_max && 0 <= height_min && height_min <= height_max) {
-		log_error("Image: invalid sizing bounds", "minimum dimensions must be nonnegative and no greater than the maxima", "")
-		return {}
-	}
-
-	width, height := image_dimensions(image_entry(&state.images, image))
-	if width <= 0 || height <= 0 {
-		return {fixed(100), fixed(100)}
-	}
-	scale_max := min(f64(width_max) / f64(width), f64(height_max) / f64(height))
-	scale_min := max(f64(width_min) / f64(width), f64(height_min) / f64(height))
-	scale := max(scale_min, scale_max)
-	return {fixed(f32(f64(width) * scale)), fixed(f32(f64(height) * scale))}
 }
 
 @(private)

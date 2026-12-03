@@ -956,7 +956,7 @@ Image_Handle :: int
 INVALID_IMAGE_HANDLE :: 0
 Image_Status :: enum {Invalid, Loading, Ready, Failed}
 load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_Handle
-load_images :: proc(paths: []cstring, mipmaps := true) -> []Image_Handle
+load_images :: proc(paths: []string, mipmaps := true) -> []Image_Handle
 get_image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status
 destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil)
 get_image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32)

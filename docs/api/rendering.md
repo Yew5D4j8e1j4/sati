@@ -31,7 +31,7 @@
 | API | Contract |
 | --- | --- |
 | `load_image(path, mipmaps, ui) -> Image_Handle` | Requests an asynchronous load on a native context. Repeated requests with the same key reuse the cached resource. Mipmaps default to enabled. |
-| `load_images(paths, mipmaps) -> []Image_Handle` | Requests images on the default context. Handles match the path order; each can be invalid or fail asynchronously. Mipmaps default to enabled. Delete the returned slice with the allocator active at the call site. |
+| `load_images(paths, mipmaps) -> []Image_Handle` | Requests images on the default context from a `[]string`. Handles match the path order; each can be invalid or fail asynchronously. Mipmaps default to enabled. Delete the returned slice with the allocator active at the call site. |
 | `get_image_status(handle, ui)` | Reports `.Invalid`, `.Loading`, `.Ready`, or `.Failed`. |
 | `get_image_size(handle, ui)` | Reads the image's pixel dimensions. Returns zero dimensions before a successful upload. |
 | `fit_image_size(handle, width_max, height_max, width_min, height_min, ui)` | Returns proportional fixed layout axes within the bounds where possible. Reserves 100 by 100 logical units before dimensions are known. |
