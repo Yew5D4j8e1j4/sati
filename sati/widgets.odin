@@ -11,28 +11,21 @@ Button_Config :: struct {
 }
 
 BUTTON_DEFAULT :: Button_Config{
-	height = {mode = .Fixed, value = 32},
-	padding = {left = 13, right = 13, top = 1, bottom = 1},
+	height    = {mode = .Fixed, value = 32},
+	padding   = {left = 13, right = 13, top = 1, bottom = 1},
 	alignment = {x = .Center, y = .Center},
 }
-
-button :: proc(label: string, config: Button_Config = BUTTON_DEFAULT, id: ID = {}, ui_context: ^Context = nil, site := #caller_location) -> bool {
-	state := require_frame_state(ui_context)
-	if state == nil {return false}
-	index := frame_add_element(state, id, site)
-	if index == 0 {return false}
-	element := Element_ID{state.layout.building.elements[index].id}
-	response := interact(element, config.interaction, ui_context)
-	border: [1]Border
-	style, foreground := resolve_button_style(config, get_palette(ui_context), response, &border)
-	configure_box(state, index, style)
-	if state.layout.layout_failed {return false}
-	if label != "" {
-		parent := state.layout.open
-		state.layout.open = index
-		defer state.layout.open = parent
-		text(label, {color = foreground, font_size = 12}, ui_context)
-	}
+button :: proc(label: string, config: Button_Config = BUTTON_DEFAULT, id: ID = {}, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	element := open_element(state, id, .Control)
+	if element.id == 0 {return false}
+	defer close_element(state)
+	response := interact(element, config.interaction, ctx)
+	style, foreground, border_color := resolve_button_style(config, get_palette(ctx), response)
+	border := [1]Border{{width = insets(1), color = border_color}}
+	if len(style.border) == 0 {style.border = border[:]}
+	if !configure_open_element(state, style) {return false}
+	if label != "" {text(label, {color = foreground, font_size = 12}, ctx)}
 	return response.activated
 }
 
@@ -41,8 +34,7 @@ resolve_button_style :: proc(
 	config: Button_Config,
 	theme: Theme_Palette,
 	response: Response,
-	default_border: ^[1]Border,
-) -> (Box_Config, RGBA) {
+) -> (Box_Config, RGBA, Color) {
 	style := config.box
 	fill, border, foreground := button_colors(theme, config.disabled, response.hovered, response.held)
 	style.color = fill
@@ -57,16 +49,11 @@ resolve_button_style :: proc(
 			style.color = config.color
 		}
 	}
+	border_color: Color = border
 	if response.focused {
-		focus: Color = theme.color_focus_border
-		if config.color_focus_border != nil {focus = config.color_focus_border}
-		default_border[0] = {width = insets(1), color = focus}
-		style.border = default_border[:]
-	} else if len(style.border) == 0 {
-		default_border[0] = {width = insets(1), color = border}
-		style.border = default_border[:]
+		border_color = config.color_focus_border != nil ? config.color_focus_border : Color(theme.color_focus_border)
 	}
-	return style, foreground
+	return style, foreground, border_color
 }
 
 @(private)

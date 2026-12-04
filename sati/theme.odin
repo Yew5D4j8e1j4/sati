@@ -1,9 +1,5 @@
 package sati
 
-Theme_Name :: enum {
-	Gruvbox,
-}
-
 Theme_Mode :: enum {
 	Dark,
 	Light,
@@ -51,10 +47,12 @@ Theme_Palette :: struct {
 }
 
 Theme :: struct {
+	name: string,
 	dark, light: Theme_Palette,
 }
 
 GRUVBOX :: Theme{
+	name = "Gruvbox",
 	dark = {
 		color_background         = {0.02121901, 0.02121901, 0.02121901, 1},
 		color_recessed           = {0.01228649, 0.01444384, 0.01520851, 1},
@@ -135,34 +133,30 @@ GRUVBOX :: Theme{
 	},
 }
 
-Theme_Selection :: union {Theme_Name, Theme_Mode}
+Theme_Selection :: union {Theme, Theme_Mode}
 
-set_theme :: proc(selection: Theme_Selection, mode: Theme_Mode = .Unchanged, ui_context: ^Context = nil) {
-	state := get_context_state(ui_context)
+set_theme :: proc(selection: Theme_Selection, mode: Theme_Mode = .Unchanged, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
 	if state == nil {
 		log_error("Sati: cannot set theme", "the context is unavailable", "")
 		return
 	}
-	previous_name, previous_mode := state.theme_name, state.theme_mode
+	previous_theme, previous_mode := state.theme, state.theme_mode
 	switch value in selection {
-	case Theme_Name:
-		state.theme_name = value
+	case Theme:
+		state.theme = value
 	case Theme_Mode:
 		if value != .Unchanged {state.theme_mode = value}
 	}
 	if mode != .Unchanged {state.theme_mode = mode}
-	if state.theme_name != previous_name || state.theme_mode != previous_mode {request_frame(ui_context)}
+	if state.theme != previous_theme || state.theme_mode != previous_mode {request_frame(ctx)}
 }
 
-get_palette :: proc(ui_context: ^Context = nil) -> Theme_Palette {
-	state := get_context_state(ui_context)
+get_palette :: proc(ctx: ^Context = nil) -> Theme_Palette {
+	state := get_context_state(ctx)
 	if state == nil {
 		log_error("Sati: cannot get theme", "the context is unavailable", "")
 		return {}
 	}
-	switch state.theme_name {
-	case .Gruvbox:
-		return state.theme_mode == .Dark ? GRUVBOX.dark : GRUVBOX.light
-	}
-	unreachable()
+	return state.theme_mode == .Dark ? state.theme.dark : state.theme.light
 }

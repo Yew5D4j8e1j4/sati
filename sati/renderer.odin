@@ -335,7 +335,6 @@ gpu_render :: proc(
 	clear_color: SDL.FColor,
 	scale: f32,
 	fonts: ^Fonts,
-	reveal_window := false,
 ) -> bool {
 	if !gpu_available(renderer) || !(scale > 0) || math.is_inf(scale) {
 		log_error("SDL_GPU: cannot render", "a ready device and a positive finite display scale are required", "")
@@ -377,11 +376,6 @@ gpu_render :: proc(
 			&viewport_size_px, u32(size_of(viewport_size_px)))
 	}
 	if !gpu_draw_scene(renderer, command_buffer, clear_color) {return false}
-
-	if reveal_window && !SDL.ShowWindow(renderer.gpu.window) {
-		log_error("SDL: failed to show the first frame", sdl_error(), "check the window and video driver")
-		return false
-	}
 
 	swapchain_texture: ^SDL.GPUTexture
 	if !SDL.WaitAndAcquireGPUSwapchainTexture(command_buffer, renderer.gpu.window, &swapchain_texture, nil, nil) {

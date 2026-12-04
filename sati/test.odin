@@ -1,0 +1,702 @@
+package sati
+
+import "core:testing"
+import layout_engine "layout"
+
+@(test)
+declarations_require_an_open_frame :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	testing.expect(test, !box(id = "outside", ctx = &ctx), "box should do nothing before begin_frame")
+	button("Outside", ctx = &ctx)
+	text("Outside", ctx = &ctx)
+	state := get_context_state(&ctx)
+	testing.expect_value(test, len(state.layout.building.elements), 0)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	{box(id = "inside", ctx = &ctx)}
+	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+	testing.expect(test, !box(id = "outside", ctx = &ctx), "box should do nothing after end_frame")
+	testing.expect_value(test, get_element_id("outside", &ctx), Element_ID{})
+	testing.expect(test, get_element_id("inside", &ctx).id != 0, "the published element should remain")
+}
+
+@(test)
+wrapped_font_lines_match_painted_runs :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(180, 140, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	font, font_error := load_font("assets/DwellerNerd-Regular.ttf", ctx = &ctx)
+	if !testing.expect(test, font_error == .None, "real font should load for headless layout") {return}
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	{
+		box({width = fixed(96), padding = insets(4)}, "text box", &ctx)
+		text("wrapped words should produce several measured lines", {font = font, font_size = 16, wrap_mode = .Words}, &ctx)
+	}
+	if !testing.expect(test, end_frame(&ctx), "could not publish wrapped text") {return}
+	state := get_context_state(&ctx)
+	parent := completed_element(&state.layout, get_element_id("text box", &ctx).id)
+	if !testing.expect(test, parent != nil && parent.first_child != 0, "text box should publish its text child") {return}
+	element := &state.layout.completed.elements[parent.first_child]
+	if !testing.expect(test, element.text != nil && len(element.text.lines) > 1, "text should wrap into multiple real-font lines") {return}
+	if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 180, 140}, &state.layout.completed), "could not build text paint commands") {return}
+	painted := 0
+	for command in state.render_commands.commands {
+		if paint, ok := command.data.(Paint_Text); ok {
+			expected := element.text.lines[painted]
+			testing.expect(test, len(paint.run.glyphs) == len(expected.glyphs) &&
+				(len(expected.glyphs) == 0 || &paint.run.glyphs[0] == &expected.glyphs[0]) &&
+				paint.run.width == expected.width,
+				"painted run should match measured wrapped line")
+			painted += 1
+		}
+	}
+	testing.expect_value(test, painted, len(element.text.lines))
+}
+
+@(test)
+nested_button_wins_clip_hit_and_triggers_one_action :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(160, 100, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	{
+		box({width = fixed(120), height = fixed(48), clip = {vertical = true}}, "row", &ctx)
+		interact(ctx = &ctx)
+		button("Close", {width = fixed(80), height = fixed(32)}, "close", &ctx)
+		box({
+			width = fixed(80), height = fixed(32), color = RGBA{0.5, 0, 0, 0.2},
+			floating = {anchor = .Parent, z_index = 1},
+		}, "decoration", &ctx)
+	}
+	if !testing.expect(test, end_frame(&ctx), "could not publish nested targets") {return}
+	state := get_context_state(&ctx)
+	row := get_element_id("row", &ctx)
+	close_id := get_element_id(child_id("row", "close", ctx = &ctx), &ctx)
+	testing.expect(test, close_id.id != 0 && get_target_index(&state.interaction, close_id) >= 0, "nested button target should be registered")
+	bounds, found := previous_bounds(child_id("row", "close", ctx = &ctx), &ctx)
+	if !testing.expect(test, found, "nested button should have bounds") {return}
+	position := [2]f32{bounds.x + bounds.width / 2, bounds.y + bounds.height / 2}
+	winner, _ := get_target_at_pointer(state, position)
+	testing.expect_value(test, winner, close_id)
+	input_push(&state.interaction, {kind = .Pointer_Down, position = position, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = position, click_count = 1})
+	testing.expect(test, route_input_events(state), "pointer events should route")
+	close_result := get_resolved_response(&state.interaction, close_id)
+	row_result := get_resolved_response(&state.interaction, row)
+	testing.expect(test, close_result.activated, "nested button should activate")
+	testing.expect(test, !row_result.activated, "parent row must not also activate")
+	testing.expect_value(test, close_result.press_count, u8(1))
+}
+
+@(test)
+decorative_insertion_preserves_named_target_identity :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(160, 100, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	previous: Element_ID
+	for insert_decoration in ([2]bool{false, true}) {
+		if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+		if insert_decoration {
+			box({width = fixed(20), height = fixed(20), color = RGBA{1, 0, 0, 1}}, "decoration", &ctx)
+		}
+		button("Action", id = "action", ctx = &ctx)
+		if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+		current := get_element_id("action", &ctx)
+		if insert_decoration {
+			testing.expect_value(test, current, previous)
+		} else {
+			previous = current
+		}
+	}
+}
+
+@(test)
+frame_rate_accepts_a_fractional_cap_and_named_modes :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	testing.expect(test, set_fps(59.94, &ctx), "fractional cap should be accepted")
+	testing.expect_value(test, state.fps, Frame_Rate(f32(59.94)))
+	testing.expect(test, !set_fps(-1, &ctx), "negative caps should be rejected")
+	testing.expect_value(test, state.fps, Frame_Rate(f32(59.94)))
+	testing.expect(test, set_fps(Frame_Mode.OnDemand, &ctx), "on-demand mode should be accepted")
+	testing.expect_value(test, state.fps, Frame_Rate(Frame_Mode.OnDemand))
+}
+
+@(test)
+focused_button_keeps_supplied_borders :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	style := BUTTON_DEFAULT
+	style.border = {{width = insets(3), color = RGBA{1, 0, 0, 1}}}
+	for frame in 0 ..< 2 {
+		if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+		button("", style, "action", &ctx)
+		if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+		if frame == 0 {set_focus("action", ctx = &ctx)}
+	}
+	state := get_context_state(&ctx)
+	element := completed_element(&state.layout, get_element_id("action", &ctx).id)
+	if !testing.expect(test, element != nil, "button should be published") {return}
+	if !testing.expect_value(test, len(element.borders), 1) {return}
+	testing.expect_value(test, element.borders[0], style.border[0])
+	testing.expect_value(test, state.interaction.focus.id.id, element.id)
+}
+
+@(test)
+layout_package_measures_nodes_without_a_ui_frame :: proc(test: ^testing.T) {
+	nodes: [2]layout_engine.Node
+	nodes[0].first_child = 1
+	nodes[1].rules.intrinsic = {size = {.X = 100, .Y = 0}, reflow_height = true}
+	measure_height :: proc(_: ^layout_engine.Node, width: f32) -> (f32, bool) {
+		return width / 2, true
+	}
+	if !testing.expect(test, layout_engine.compute_layout(nodes[:], {.X = 48, .Y = 100}, measure_height), "standalone layout should complete") {return}
+	testing.expect_value(test, nodes[1].geometry.bounds, layout_engine.Bounds{0, 0, 48, 24})
+}
+
+@(test)
+percent_sizing_above_one_rejects_the_frame :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	{
+		box(id = "parent", ctx = &ctx)
+		state := get_context_state(&ctx)
+		parent_index := state.layout.open
+		opened := box({width = percent(1.01)}, ctx = &ctx)
+		testing.expect(test, !opened, "a percent above one should be rejected")
+		testing.expect_value(test, state.layout.open, parent_index)
+	}
+	testing.expect(test, !end_frame(&ctx), "an invalid rule should reject the frame")
+}
+
+@(test)
+button_centers_its_label_unless_alignment_is_set :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 180, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	centered := BUTTON_DEFAULT
+	centered.width = fixed(80)
+	button("Centered", centered, "centered", &ctx)
+	button("Top left", {width = fixed(80), height = fixed(32)}, "top left", &ctx)
+	button("Direct", {
+		width = fixed(80),
+		height = fixed(32),
+		alignment = Alignment{x = .End, y = .End},
+	}, "direct", &ctx)
+	button("Default", id = "default", ctx = &ctx)
+	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+
+	layout := &get_context_state(&ctx).layout
+	for key, index in ([4]string{"centered", "top left", "direct", "default"}) {
+		handle := get_element_id(key, &ctx)
+		button_element := completed_element(layout, handle.id)
+		if !testing.expect(test, button_element != nil && button_element.first_child != 0, "button should have a label") {continue}
+		bounds := button_element.geometry.bounds
+		label := layout.completed.elements[button_element.first_child].geometry.bounds
+		expected_x, expected_y: f32
+		switch index {
+		case 0, 3:
+			expected_x = bounds.x + (bounds.width - label.width) / 2
+			expected_y = bounds.y + (bounds.height - label.height) / 2
+		case 1:
+			expected_x = bounds.x
+			expected_y = bounds.y
+		case 2:
+			expected_x = bounds.x + bounds.width - label.width
+			expected_y = bounds.y + bounds.height - label.height
+		}
+		testing.expect_value(test, label.x, expected_x)
+		testing.expect_value(test, label.y, expected_y)
+	}
+}
+
+@(test)
+empty_box_fits_children_in_normal_flow :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 180, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	{
+		box(id = "row", ctx = &ctx)
+		{box({width = fixed(20), height = fixed(14)}, "first", &ctx)}
+		{box({width = fixed(30), height = fixed(10), floating = {}}, "second", &ctx)}
+	}
+	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+	row, row_found := previous_bounds("row", &ctx)
+	second, second_found := previous_bounds(child_id("row", "second", ctx = &ctx), &ctx)
+	testing.expect(test, row_found && second_found, "row and its child should publish bounds")
+	testing.expect_value(test, row, Bounds{0, 0, 50, 14})
+	testing.expect_value(test, second, Bounds{20, 0, 30, 10})
+}
+
+@(test)
+box_layout_accepts_direct_fields_or_a_preset :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 180, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	column := Box_Config{
+		sizing = {width = fixed(120), height = fixed(80)},
+		padding = insets(5), child_gap = 9, layout_direction = .TopToBottom,
+	}
+	{
+		box({
+			width = fixed(100), height = fixed(80),
+			layout_direction = .LeftToRight, padding = insets(0), child_gap = 0,
+			alignment = {x = .End, y = .End},
+		}, "direct", &ctx)
+		{box({width = fixed(20), height = fixed(10)}, "direct first", &ctx)}
+		{box({width = fixed(30), height = fixed(10)}, "direct second", &ctx)}
+	}
+	{
+		box(column, "grouped", &ctx)
+		{box({width = fixed(20), height = fixed(10)}, "grouped first", &ctx)}
+		{box({width = fixed(30), height = fixed(10)}, "grouped second", &ctx)}
+	}
+	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+
+	direct, direct_found := previous_bounds("direct", &ctx)
+	first, first_found := previous_bounds(child_id("direct", "direct first", ctx = &ctx), &ctx)
+	second, second_found := previous_bounds(child_id("direct", "direct second", ctx = &ctx), &ctx)
+	testing.expect(test, direct_found && first_found && second_found, "direct box and children should publish bounds")
+	testing.expect_value(test, direct, Bounds{0, 0, 100, 80})
+	testing.expect_value(test, first, Bounds{50, 70, 20, 10})
+	testing.expect_value(test, second, Bounds{70, 70, 30, 10})
+	grouped, grouped_found := previous_bounds("grouped", &ctx)
+	grouped_first, grouped_first_found := previous_bounds(child_id("grouped", "grouped first", ctx = &ctx), &ctx)
+	grouped_second, grouped_second_found := previous_bounds(child_id("grouped", "grouped second", ctx = &ctx), &ctx)
+	testing.expect(test, grouped_found && grouped_first_found && grouped_second_found, "grouped box and children should publish bounds")
+	testing.expect_value(test, grouped, Bounds{100, 0, 120, 80})
+	testing.expect_value(test, grouped_first, Bounds{105, 5, 20, 10})
+	testing.expect_value(test, grouped_second, Bounds{105, 24, 30, 10})
+}
+
+@(test)
+scoped_keys_keep_identity_when_rows_reorder :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 180, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !submit_keyed_rows(test, {1, 2}, &ctx) {return}
+	first_key := child_id("rows", "row", 1, &ctx)
+	second_key := child_id("rows", "row", 2, &ctx)
+	first := get_element_id(first_key, &ctx)
+	second := get_element_id(second_key, &ctx)
+	other := get_element_id(child_id("other", "row", 1, &ctx), &ctx)
+	testing.expect(test, first.id != 0 && second.id != 0 && other.id != 0 &&
+		first != second && first != other, "lifetime IDs should distinguish keys and parents")
+	set_focus(first, ctx = &ctx)
+	if !submit_keyed_rows(test, {2, 1}, &ctx) {return}
+	testing.expect_value(test, get_element_id(first_key, &ctx), first)
+	testing.expect_value(test, get_element_id(second_key, &ctx), second)
+	bounds, found := previous_bounds(first, &ctx)
+	testing.expect(test, found, "old handle should resolve after reordering")
+	testing.expect_value(test, bounds.y, f32(30))
+	testing.expect_value(test, get_context_state(&ctx).interaction.focus.id, first)
+}
+
+@(private)
+submit_keyed_rows :: proc(test: ^testing.T, order: [2]u64, ctx: ^Context) -> bool {
+	if !testing.expect(test, begin_frame(ctx), "could not begin layout") {return false}
+	{
+		box({width = fixed(80), height = fixed(70), layout_direction = .TopToBottom}, "rows", ctx)
+		for key in order {
+			button("", {width = fixed(80), height = fixed(30)}, id("row", key), ctx)
+		}
+	}
+	{
+		box({width = fixed(80), height = fixed(70)}, "other", ctx)
+		{box({width = fixed(80), height = fixed(30)}, id("row", 1), ctx)}
+	}
+	return testing.expect(test, end_frame(ctx), "could not publish layout")
+}
+
+@(test)
+unnamed_buttons_keep_identity_when_decoration_is_inserted :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 180, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !submit_unnamed_button(test, false, &ctx) {return}
+	state := get_context_state(&ctx)
+	before, _ := get_target_at_pointer(state, {10, 10})
+	testing.expect(test, before.id != 0, "unnamed button should have an identity")
+	if !submit_unnamed_button(test, true, &ctx) {return}
+	after, _ := get_target_at_pointer(state, {45, 15})
+	testing.expect_value(test, after, before)
+}
+
+@(private)
+submit_unnamed_button :: proc(test: ^testing.T, insert: bool, ctx: ^Context) -> bool {
+	if !testing.expect(test, begin_frame(ctx), "could not begin layout") {return false}
+	if insert {box({width = fixed(30), height = fixed(30), color = RGBA{1, 0, 0, 1}}, "decorative", ctx)}
+	button("", {width = fixed(30), height = fixed(30)}, ctx = ctx)
+	return testing.expect(test, end_frame(ctx), "could not publish layout")
+}
+
+@(test)
+removed_elements_keep_hash_and_clear_capture :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 180, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	previous: Element_ID
+	for visible in ([3]bool{true, false, true}) {
+		if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+		if visible {{box({width = fixed(60), height = fixed(30)}, "panel", &ctx)}}
+		if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+		current := get_element_id("panel", &ctx)
+		if visible {
+			testing.expect(test, current.id != 0, "a visible panel needs a stable hash")
+			if previous.id != 0 {
+				testing.expect_value(test, current, previous)
+			}
+			previous = current
+			get_context_state(&ctx).interaction.pointer_gesture.captured_target_id = current
+		} else {
+			testing.expect_value(test, current, Element_ID{})
+			testing.expect_value(test, get_element_id(previous, &ctx), Element_ID{})
+			gesture := get_context_state(&ctx).interaction.pointer_gesture
+			testing.expect_value(test, gesture.captured_target_id, Element_ID{})
+			testing.expect(test, gesture.cancelled, "removed capture should cancel the gesture")
+		}
+	}
+}
+
+@(test)
+rejected_frame_keeps_completed_identity :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 180, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !submit_keyed_rows(test, {1, 2}, &ctx) {return}
+	rows := get_element_id("rows", &ctx)
+	first_row := get_element_id(child_id(rows, "row", 1, &ctx), &ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	{
+		box({width = fixed(80)}, "rows", &ctx)
+		{box({height = fixed(30)}, id("row", 1), &ctx)}
+		{box({height = fixed(30)}, id("row", 1), &ctx)}
+	}
+	if !testing.expect(test, !end_frame(&ctx), "duplicate sibling keys should reject the frame") {return}
+	if !submit_keyed_rows(test, {1, 2}, &ctx) {return}
+	kept_row := get_element_id(child_id(rows, "row", 1, &ctx), &ctx)
+	testing.expect(test, first_row.id != 0, "the first frame should provide a handle")
+	testing.expect_value(test, kept_row, first_row)
+}
+
+@(test)
+floating_anchor_keeps_logical_scope :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 180, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	target: ID
+	{
+		box({padding = insets(4.5), child_gap = 2.25}, "target panel", &ctx)
+		target = child_id(nil, "target", ctx = &ctx)
+		{box({width = fixed(20), height = fixed(10)}, "spacer", &ctx)}
+		{box({width = fixed(37), height = fixed(23)}, "target", &ctx)}
+	}
+	{
+		box({width = fixed(10), height = fixed(10)}, "overlay panel", &ctx)
+		{
+			box({
+				width = fixed(20), height = fixed(12),
+				floating = Floating_Config{
+					anchor = .Element, target = target,
+					target_alignment = {x = .End, y = .End},
+					self_alignment = {x = .Center},
+					offset = {1.25, 2.5}, z_index = 1,
+				},
+			}, "overlay", &ctx)
+		}
+	}
+	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+	overlay := child_id("overlay panel", "overlay", ctx = &ctx)
+	bounds, found := previous_bounds(overlay, &ctx)
+	testing.expect(test, found, "overlay should resolve under its declared parent")
+	testing.expect_value(test, bounds, Bounds{55, 30, 20, 12})
+}
+
+@(test)
+floating_capture_only_counts_hits_in_its_own_layer :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(120, 100, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	{box({width = fixed(40), height = fixed(40)}, ctx = &ctx)}
+	{
+		box({
+			width = fixed(40), height = fixed(40),
+			floating = Floating_Config{anchor = .Viewport, z_index = -2},
+		}, "back", &ctx)
+		interact(ctx = &ctx)
+	}
+	{
+		box({
+			width = fixed(40), height = fixed(40),
+			floating = Floating_Config{anchor = .Viewport, z_index = -1, offset = {50, 0}},
+		}, ctx = &ctx)
+	}
+	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+	target, _ := get_target_at_pointer(get_context_state(&ctx), {10, 10})
+	testing.expect_value(test, target, get_element_id("back", &ctx))
+}
+
+@(test)
+floating_boxes_pick_in_paint_order :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 160, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	back_color := RGBA{0.00699541, 0.02121901, 0.0451862, 1}
+	front_color := RGBA{0.08021982, 0.12743768, 0.18782077, 1}
+	{
+		opened := box({
+			width = fixed(80), height = fixed(60), color = front_color,
+			floating = Floating_Config{anchor = .Viewport, z_index = 2},
+		}, "front", &ctx)
+		if testing.expect(test, opened, "could not declare front box") {interact(ctx = &ctx)}
+	}
+	{
+		opened := box({
+			width = fixed(80), height = fixed(60), color = back_color,
+			floating = Floating_Config{anchor = .Viewport, z_index = 1},
+		}, "back", &ctx)
+		if testing.expect(test, opened, "could not declare back box") {interact(ctx = &ctx)}
+	}
+	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+
+	state := get_context_state(&ctx)
+	if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 200, 160}, &state.layout.completed), "could not build paint commands") {return}
+	if !testing.expect_value(test, len(state.render_commands.commands), 2) {return}
+	back, painted_back := state.render_commands.commands[0].data.(Paint_Rect)
+	front, painted_front := state.render_commands.commands[1].data.(Paint_Rect)
+	testing.expect(test, painted_back && back.fill.solid == back_color, "back box should paint first")
+	testing.expect(test, painted_front && front.fill.solid == front_color, "front box should paint last")
+	target, _ := get_target_at_pointer(state, {30, 30})
+	testing.expect_value(test, target, get_element_id("front", &ctx))
+}
+
+@(test)
+box_clip_is_rectangular_even_with_rounded_corners :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 160, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	{
+		opened := box({
+			width = fixed(100), height = fixed(100), corner_radius = corners(30),
+			clip = {horizontal = true, vertical = true},
+		}, "clipped box", &ctx)
+		if testing.expect(test, opened, "could not declare rounded box") {
+			button("", {width = fixed(120), height = fixed(120)}, "clipped button", &ctx)
+		}
+	}
+	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+	state := get_context_state(&ctx)
+	corner, _ := get_target_at_pointer(state, {2, 2})
+	center, _ := get_target_at_pointer(state, {50, 50})
+	overflow, _ := get_target_at_pointer(state, {105, 50})
+	button_key := child_id("clipped box", "clipped button", ctx = &ctx)
+	testing.expect_value(test, corner, get_element_id(button_key, &ctx))
+	testing.expect_value(test, center, get_element_id(button_key, &ctx))
+	testing.expect_value(test, overflow, Element_ID{})
+}
+
+@(test)
+box_decorations_paint_in_layer_order :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 160, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	shadows := [?]Shadow{
+		{color = RGBA{0, 0, 0, 0.47058824}, blur = 3},
+		{color = RGBA{0, 0, 0, 0.31372549}, blur = 2, inset = true},
+	}
+	borders := [?]Border{{width = insets(1), color = RGBA{0.00699541, 0.01298303, 0.02121901, 1}}}
+	{
+		box({
+			width = fixed(80), aspect_ratio = 2, color = RGBA{0.03189603, 0.0451862, 0.06124605, 1},
+			shadow = shadows[:], border = borders[:],
+		}, "decorated box", &ctx)
+	}
+	shadows = {}
+	borders = {}
+	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+	bounds, found := previous_bounds("decorated box", &ctx)
+	testing.expect(test, found, "decorated box should publish bounds")
+	testing.expect_value(test, bounds, Bounds{0, 0, 80, 40})
+	state := get_context_state(&ctx)
+	if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 200, 160}, &state.layout.completed), "could not build paint commands") {return}
+	commands := state.render_commands.commands[:]
+	if !testing.expect_value(test, len(commands), 4) {return}
+	outer, has_outer := commands[0].data.(Paint_Shadow)
+	_, has_fill := commands[1].data.(Paint_Rect)
+	inner, has_inner := commands[2].data.(Paint_Shadow)
+	_, has_border := commands[3].data.(Paint_Border)
+	testing.expect(test, has_outer && !outer.inset && has_fill && has_inner && inner.inset && has_border,
+		"expected outer shadow, fill, inset shadow, then border")
+}
+
+@(test)
+overlays_end_at_their_last_descendant :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 160, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+	fill := RGBA{0.02121901, 0.03189603, 0.0451862, 1}
+	tint := RGBA{0.45641102, 0.06124605, 0.10224173, 0.50196078}
+	gradient := linear_gradient(RGBA{1, 0, 0, 0.31372549}, RGBA{0, 0, 1, 0.31372549}, 90)
+	{
+		box({width = fixed(100), height = fixed(100), color = fill, overlay_color = tint}, ctx = &ctx)
+		{
+			box({width = fixed(45), height = fixed(45), color = fill, overlay_color = gradient}, ctx = &ctx)
+			{box({width = fixed(20), height = fixed(20), color = fill}, ctx = &ctx)}
+		}
+		{box({width = fixed(35), height = fixed(35), color = fill}, ctx = &ctx)}
+	}
+	{box({width = fixed(30), height = fixed(30), color = fill}, ctx = &ctx)}
+	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+	state := get_context_state(&ctx)
+	if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 200, 160}, &state.layout.completed), "could not build paint commands") {return}
+	commands := state.render_commands.commands[:]
+	if !testing.expect_value(test, len(commands), 5) {return}
+	testing.expect(test, commands[0].overlay != PAINT_OVERLAY_NONE, "outer box should apply its own tint")
+	testing.expect(test, commands[1].overlay_index != 0, "inner box should apply its gradient overlay")
+	testing.expect_value(test, commands[2].overlay_index, commands[1].overlay_index)
+	testing.expect_value(test, commands[3].overlay_index, u32(0))
+	testing.expect_value(test, commands[3].overlay, commands[0].overlay)
+	testing.expect_value(test, commands[4].overlay_index, u32(0))
+	testing.expect_value(test, commands[4].overlay, PAINT_OVERLAY_NONE)
+}
+
+@(test)
+floating_capture_applies_to_pointer_and_scroll :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 160, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	for passthrough in ([2]bool{false, true}) {
+		if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+		{
+			opened := box({
+				width = fixed(120), height = fixed(80), scroll = {vertical = true},
+			}, "scroller", &ctx)
+			if testing.expect(test, opened, "could not declare scroll container") {
+				button("", {width = fixed(120), height = fixed(160)}, "underlay", &ctx)
+			}
+		}
+		{
+			opened := box({
+				width = fixed(30), height = fixed(50),
+				floating = Floating_Config{anchor = .Viewport, z_index = 1},
+				pointer_blocker = !passthrough,
+			}, "floating root", &ctx)
+			if testing.expect(test, opened, "could not declare floating root") {
+				{box({width = fixed(90), height = fixed(50)}, "overflowing child", &ctx)}
+			}
+		}
+		if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+		state := get_context_state(&ctx)
+		position := [2]f32{70, 35}
+		target, _ := get_target_at_pointer(state, position)
+		scroll_clip := scroll_target_clip(state, position)
+		if !passthrough {
+			testing.expect_value(test, target, Element_ID{})
+			testing.expect_value(test, scroll_clip, u32(0))
+		} else {
+			underlay := child_id("scroller", "underlay", ctx = &ctx)
+			testing.expect_value(test, target, get_element_id(underlay, &ctx))
+			scroller := completed_element(&state.layout, get_element_id("scroller", &ctx).id)
+			if !testing.expect(test, scroller != nil, "scroll container did not publish an element") {return}
+			expected_clip := scroller.clip_index
+			testing.expect(test, expected_clip != 0, "scroll container did not publish a clip")
+			testing.expect_value(test, scroll_clip, expected_clip)
+		}
+	}
+}
+
+@(test)
+nested_scroll_only_passes_remainder_when_enabled :: proc(test: ^testing.T) {
+	for pass_to_parent in ([2]bool{false, true}) {
+		ctx: Context
+		if !testing.expect(test, init_headless(200, 160, ctx = &ctx) == .None, "headless initialization failed") {return}
+		defer deinit(&ctx)
+		if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
+		{
+			box({
+				width = fixed(120), height = fixed(80),
+				scroll = {vertical = true}, layout_direction = .TopToBottom,
+			}, "outer", &ctx)
+			{
+				box({
+					width = fixed(100), height = fixed(40),
+					scroll = {vertical = true}, clip = {scroll_handoff = pass_to_parent},
+				}, "inner", &ctx)
+				{box({width = fixed(100), height = fixed(60)}, ctx = &ctx)}
+			}
+			{box({width = fixed(120), height = fixed(160)}, ctx = &ctx)}
+		}
+		if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
+
+		state := get_context_state(&ctx)
+		inner := child_id("outer", "inner", ctx = &ctx)
+		input_push(&state.interaction, {kind = .Wheel, position = {10, 10}, wheel_delta = {0, -3}})
+		wheel_route_scroll(state)
+		testing.expect_value(test, get_scroll_info(inner, &ctx).offset.y, f32(20))
+		testing.expect_value(test, get_scroll_info("outer", &ctx).offset.y, pass_to_parent ? f32(10) : 0)
+
+		clear(&state.interaction.input.events)
+		input_push(&state.interaction, {kind = .Wheel, position = {10, 10}, wheel_delta = {0, -2}})
+		wheel_route_scroll(state)
+		testing.expect_value(test, get_scroll_info(inner, &ctx).offset.y, f32(20))
+		testing.expect_value(test, get_scroll_info("outer", &ctx).offset.y, pass_to_parent ? f32(30) : 0)
+	}
+}
+
+@(test)
+interleaved_contexts_keep_layout_and_scroll_separate :: proc(test: ^testing.T) {
+	first, second: Context
+	if !testing.expect(test, init_headless(200, 160, ctx = &first) == .None, "first context initialization failed") {return}
+	defer deinit(&first)
+	if !testing.expect(test, init_headless(200, 160, ctx = &second) == .None, "second context initialization failed") {return}
+	defer deinit(&second)
+	if !submit_interleaved_scroll_frame(test, &first, &second) {return}
+	set_scroll_offset({0, 80}, "viewport", &first)
+	if !submit_interleaved_scroll_frame(test, &first, &second) {return}
+
+	first_scroll := get_scroll_info("viewport", &first)
+	second_scroll := get_scroll_info("viewport", &second)
+	testing.expect(test, first_scroll.found && second_scroll.found, "both contexts should report scroll geometry")
+	testing.expect_value(test, first_scroll.offset.y, f32(40))
+	testing.expect_value(test, second_scroll.offset.y, f32(0))
+	first_child, first_found := previous_bounds(child_id("viewport", "child", ctx = &first), &first)
+	second_child, second_found := previous_bounds(child_id("viewport", "child", ctx = &second), &second)
+	testing.expect(test, first_found && second_found, "both contexts should publish child bounds")
+	testing.expect_value(test, first_child, Bounds{0, -40, 60, 100})
+	testing.expect_value(test, second_child, Bounds{0, 0, 90, 100})
+}
+
+@(private)
+submit_interleaved_scroll_frame :: proc(test: ^testing.T, first, second: ^Context) -> bool {
+	if !testing.expect(test, begin_frame(first), "could not begin first context") {return false}
+	if !testing.expect(test, begin_frame(second), "could not begin second context") {
+		end_frame(first)
+		return false
+	}
+	{
+		first_open := box({width = fixed(100), height = fixed(60), scroll = {vertical = true}}, "viewport", first)
+		second_open := box({width = fixed(100), height = fixed(60), scroll = {vertical = true}}, "viewport", second)
+		if testing.expect(test, first_open && second_open, "could not declare scroll containers") {
+			{box({width = fixed(60), height = fixed(100)}, "child", first)}
+			{box({width = fixed(90), height = fixed(100)}, "child", second)}
+		}
+	}
+	second_finished := testing.expect(test, end_frame(second), "could not publish second context")
+	first_finished := testing.expect(test, end_frame(first), "could not publish first context")
+	return first_finished && second_finished
+}

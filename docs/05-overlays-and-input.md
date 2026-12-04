@@ -43,7 +43,7 @@ draw_transfer :: proc(reviewed: ^bool) {
     kind :: 1
     {
         sati.box({width = sati.fixed(160), height = sati.fixed(32)}, "proof")
-        sati.interact("proof", {cursor = .Move, touch_drag = true})
+        sati.interact("proof")
         payload := [1]u8{7}
         sati.drag_source(kind, payload[:], "proof")
         sati.label("Proof 7")

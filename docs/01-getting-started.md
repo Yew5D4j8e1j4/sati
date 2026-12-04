@@ -27,7 +27,7 @@ import sati "../sati"
 
 main :: proc() {
     options := sati.WINDOW_DEFAULT
-    options.fps = -1
+    options.fps = sati.Frame_Mode.OnDemand
     if error := sati.init("Counter", 480, 320, options); error != .None {
         fmt.println(error)
         return
@@ -35,6 +35,7 @@ main :: proc() {
     defer sati.deinit()
 
     _, _ = sati.load_font("assets/Inter-Regular.ttf")
+    if !sati.show_window() {return}
 
     count := 0
     for sati.next_frame() {

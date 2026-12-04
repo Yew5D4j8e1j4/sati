@@ -71,8 +71,7 @@ draw_inventory :: proc(inventory: ^Inventory) {
         activated = result.activated
     }
 
-    if sati.button("Show details", {disabled = inventory.count == 0},
-        "inventory.open") || activated {
+    if sati.button("Show details", {disabled = inventory.count == 0}, "inventory.open") || activated {
         sati.open_dialog(&inventory.details, "inventory.details")
     }
     if sati.dialog(&inventory.details) {
@@ -89,8 +88,9 @@ draw_inventory :: proc(inventory: ^Inventory) {
 
 main :: proc() {
     options := sati.WINDOW_DEFAULT
-    options.fps = -1
+    options.fps = sati.Frame_Mode.OnDemand
     if sati.init("Field inventory", 540, 440, options) != .None {return}
+    if !sati.show_window() {return}
     defer sati.deinit()
     _, _ = sati.load_font("assets/Inter-Regular.ttf")
 

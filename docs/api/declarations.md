@@ -29,22 +29,23 @@ Run `odin doc sati -in-source-order` from the repository root to inspect the cur
 ```odin
 Context :: struct {...}
 GPU_Preference :: enum {Default, Integrated, Discrete}
+Frame_Mode :: enum {Vsync, Mailbox, Uncapped, OnDemand}
+Frame_Rate :: union {f32, Frame_Mode}
 Window_Options :: struct {
     window_flags: SDL.WindowFlags,
     allocator: mem.Allocator,
     scratch_bytes: u32,
-    fps: i32,
-    gamepad_navigation: bool,
+    fps: Frame_Rate,
     gpu: GPU_Preference,
     vulkan_driver: cstring,
     vulkan_driver_filter: cstring,
     build_ui: proc(),
 }
-WINDOW_DEFAULT :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY}}
+WINDOW_DEFAULT :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}, gpu = .Integrated}
 Headless_Options :: struct {
     allocator: mem.Allocator,
     scratch_bytes: u32,
-    fps: i32,
+    fps: Frame_Rate,
 }
 Error :: enum {
     None,
@@ -61,31 +62,31 @@ Error :: enum {
     Renderer_Init,
     Already_Initialized,
 }
-init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Window_Options = WINDOW_DEFAULT, ui_context: ^Context = nil, build_ui: proc(ui_context: ^Context) = nil) -> Error
-open_window :: proc(build_ui: proc(ui_context: ^Context), title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Window_Options = WINDOW_DEFAULT, ui_context: ^Context = nil) -> Error
-close_window :: proc(ui_context: ^Context = nil)
-init_headless :: proc(width: f32 = 320, height: f32 = 200, options: Headless_Options = {}, ui_context: ^Context = nil) -> Error
-deinit :: proc(ui_context: ^Context = nil)
-get_window_id :: proc(ui_context: ^Context = nil) -> SDL.WindowID
-next_frame :: proc(ui_context: ^Context = nil) -> bool
+init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Window_Options = WINDOW_DEFAULT, build_ui: proc(ctx: ^Context) = nil, ctx: ^Context = nil) -> Error
+open_window :: proc(build_ui: proc(ctx: ^Context), title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Window_Options = WINDOW_DEFAULT, ctx: ^Context = nil) -> Error
+close_window :: proc(ctx: ^Context = nil)
+init_headless :: proc(width: f32 = 320, height: f32 = 200, options: Headless_Options = {}, ctx: ^Context = nil) -> Error
+deinit :: proc(ctx: ^Context = nil)
+get_window_id :: proc(ctx: ^Context = nil) -> SDL.WindowID
+next_frame :: proc(ctx: ^Context = nil) -> bool
 next_window_frame :: proc() -> ^Context
 run :: proc() -> bool
-request_close :: proc(ui_context: ^Context = nil)
-set_window_title :: proc(title: cstring, ui_context: ^Context = nil) -> bool
-get_window_size :: proc(ui_context: ^Context = nil) -> (size: [2]i32, ok: bool)
-set_window_size :: proc(size: [2]i32, ui_context: ^Context = nil) -> bool
-get_window_position :: proc(ui_context: ^Context = nil) -> (position: [2]i32, ok: bool)
-set_window_position :: proc(position: [2]i32, ui_context: ^Context = nil) -> bool
-show_window :: proc(ui_context: ^Context = nil) -> bool
-hide_window :: proc(ui_context: ^Context = nil) -> bool
-raise_window :: proc(ui_context: ^Context = nil) -> bool
-maximize_window :: proc(ui_context: ^Context = nil) -> bool
-minimize_window :: proc(ui_context: ^Context = nil) -> bool
-restore_window :: proc(ui_context: ^Context = nil) -> bool
-request_frame :: proc(ui_context: ^Context = nil)
-set_fps :: proc(fps: i32, ui_context: ^Context = nil) -> bool
-begin_frame :: proc(ui_context: ^Context = nil) -> bool
-end_frame :: proc(ui_context: ^Context = nil) -> bool
+request_close :: proc(ctx: ^Context = nil)
+set_window_title :: proc(title: cstring, ctx: ^Context = nil) -> bool
+get_window_size :: proc(ctx: ^Context = nil) -> (size: [2]i32, ok: bool)
+set_window_size :: proc(size: [2]i32, ctx: ^Context = nil) -> bool
+get_window_position :: proc(ctx: ^Context = nil) -> (position: [2]i32, ok: bool)
+set_window_position :: proc(position: [2]i32, ctx: ^Context = nil) -> bool
+show_window :: proc(ctx: ^Context = nil) -> bool
+hide_window :: proc(ctx: ^Context = nil) -> bool
+raise_window :: proc(ctx: ^Context = nil) -> bool
+maximize_window :: proc(ctx: ^Context = nil) -> bool
+minimize_window :: proc(ctx: ^Context = nil) -> bool
+restore_window :: proc(ctx: ^Context = nil) -> bool
+request_frame :: proc(ctx: ^Context = nil)
+set_fps :: proc(fps: Frame_Rate, ctx: ^Context = nil) -> bool
+begin_frame :: proc(ctx: ^Context = nil) -> bool
+end_frame :: proc(ctx: ^Context = nil) -> bool
 ```
 
 ## Geometry and sizing
@@ -105,13 +106,13 @@ grow :: proc(min: f32 = 0, max: f32 = 0) -> Axis_Sizing
 fixed :: proc(size: f32) -> Axis_Sizing
 percent :: proc(fraction: f32) -> Axis_Sizing
 Bounds :: struct {x, y, width, height: f32}
-get_bounds :: proc(id: ID = {}, ui_context: ^Context = nil) -> (Bounds, bool)
-child_id :: proc(parent: ID, name: string, index: u64 = 0, ui_context: ^Context = nil) -> ID
-get_element_id :: proc(id: ID = {}, ui_context: ^Context = nil) -> Element_ID
+get_bounds :: proc(id: ID = {}, ctx: ^Context = nil) -> (Bounds, bool)
+child_id :: proc(parent: ID, name: string, index: u64 = 0, ctx: ^Context = nil) -> ID
+get_element_id :: proc(id: ID = {}, ctx: ^Context = nil) -> Element_ID
 Scroll_Info :: struct {offset: [2]f32, viewport: [2]f32, content: [2]f32, found: bool}
-get_scroll_info :: proc(id: ID = {}, ui_context: ^Context = nil) -> Scroll_Info
-set_scroll_offset :: proc(offset: [2]f32, id: ID = {}, ui_context: ^Context = nil)
-get_viewport_size :: proc(ui_context: ^Context = nil) -> [2]f32
+get_scroll_info :: proc(id: ID = {}, ctx: ^Context = nil) -> Scroll_Info
+set_scroll_offset :: proc(offset: [2]f32, id: ID = {}, ctx: ^Context = nil)
+get_viewport_size :: proc(ctx: ^Context = nil) -> [2]f32
 ```
 
 ## Input
@@ -119,24 +120,24 @@ get_viewport_size :: proc(ui_context: ^Context = nil) -> [2]f32
 [Source](../../sati/input.odin)
 
 ```odin
-handle_event :: proc(event: ^SDL.Event, ui_context: ^Context = nil)
+handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil)
 Shortcut_Key :: SDL.Keycode
 Shortcut_Modifier :: enum {Primary, Shift, Control, Alt, Super}
 Shortcut_Modifiers :: bit_set[Shortcut_Modifier]
 Shortcut :: struct {key: Shortcut_Key, modifiers: Shortcut_Modifiers}
 Shortcut_Config :: struct {scope: ID, repeat: bool, allow_modal: bool}
-shortcut :: proc(binding: Shortcut, config: Shortcut_Config = {}, ui_context: ^Context = nil) -> bool
+shortcut :: proc(binding: Shortcut, config: Shortcut_Config = {}, ctx: ^Context = nil) -> bool
 Key :: enum {Left, Right, Up, Down, Home, End, Page_Up, Page_Down, Escape}
-consume_key_press :: proc(key: Key, id: ID = {}, ui_context: ^Context = nil) -> bool
-set_focus :: proc(id: ID, visible := true, ui_context: ^Context = nil)
-get_pointer_position :: proc(ui_context: ^Context = nil) -> [2]f32
+consume_key_press :: proc(key: Key, id: ID = {}, ctx: ^Context = nil) -> bool
+set_focus :: proc(id: ID, visible := true, ctx: ^Context = nil)
+get_pointer_position :: proc(ctx: ^Context = nil) -> [2]f32
 Focus_Scope :: struct {...}
-begin_focus_scope :: proc(id: ID, ui_context: ^Context = nil) -> Focus_Scope
-end_focus_scope :: proc(scope: Focus_Scope, ui_context: ^Context = nil)
-get_focus :: proc(ui_context: ^Context = nil) -> ID
+begin_focus_scope :: proc(id: ID, ctx: ^Context = nil) -> Focus_Scope
+end_focus_scope :: proc(scope: Focus_Scope, ctx: ^Context = nil)
+get_focus :: proc(ctx: ^Context = nil) -> ID
 Activation_Trigger :: enum u8 {Default, Press, Release}
 Keyboard_Policy :: enum {Default, Read_Only, Editable, Password, Masked}
-Direction_Key_Ownership :: enum {Keyboard_Vertical, Gamepad}
+Direction_Key_Ownership :: enum {Keyboard_Vertical}
 Direction_Keys :: bit_set[Direction_Key_Ownership]
 Interaction_Config :: struct {
     activate_on: Activation_Trigger,
@@ -146,19 +147,18 @@ Interaction_Config :: struct {
     disabled: bool,
     pointer_only: bool,
     cursor: Cursor_Style,
-    touch_drag: bool,
     direction_keys: Direction_Keys,
     selection_keys: bool,
 }
-interact :: proc(id: ID = {}, config: Interaction_Config = {}, ui_context: ^Context = nil) -> Response
+interact :: proc(id: ID = {}, config: Interaction_Config = {}, ctx: ^Context = nil) -> Response
 Cursor_Style :: enum {Default, Pointer, Resize_Horizontal, Resize_Vertical, Text, Crosshair, Move, Not_Allowed}
 set_cursor :: proc(style: Cursor_Style, ui_context: ^Context = nil)
 set_default_cursor_image :: proc(surface: ^SDL.Surface, hotspot: [2]i32 = {}, ui_context: ^Context = nil) -> bool
 Response :: struct {hovered, pressed, held, activated, focused, captured: bool, press_count, click_count: u8}
-get_response :: proc(id: ID = {}, ui_context: ^Context = nil) -> Response
-get_drag_delta :: proc(id: ID = {}, ui_context: ^Context = nil) -> [2]f32
-drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui_context: ^Context = nil) -> bool
-is_dragging :: proc(ui_context: ^Context = nil) -> bool
+get_response :: proc(id: ID = {}, ctx: ^Context = nil) -> Response
+get_drag_delta :: proc(id: ID = {}, ctx: ^Context = nil) -> [2]f32
+drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ctx: ^Context = nil) -> bool
+is_dragging :: proc(ctx: ^Context = nil) -> bool
 transfer_drag :: proc(source, destination: ^Context, position: [2]f32) -> bool
 Drop_Result :: struct {
     hovered, dropped: bool,
@@ -167,10 +167,10 @@ Drop_Result :: struct {
     payload: []u8,
     position: [2]f32,
 }
-drop_target :: proc(kind: u64, id: ID = {}, ui_context: ^Context = nil) -> Drop_Result
+drop_target :: proc(kind: u64, id: ID = {}, ctx: ^Context = nil) -> Drop_Result
 External_Drop_Kind :: enum {Begin, Position, File, Text, Complete}
 External_Drop :: struct {kind: External_Drop_Kind, position: [2]f32, text: string}
-poll_external_drop :: proc(ui_context: ^Context = nil) -> (External_Drop, bool)
+poll_external_drop :: proc(ctx: ^Context = nil) -> (External_Drop, bool)
 ```
 
 ## Widget controls and text entry
@@ -194,13 +194,7 @@ BUTTON_DEFAULT :: Button_Config{
     padding = {left = 13, right = 13, top = 1, bottom = 1},
     alignment = {x = .Center, y = .Center},
 }
-button :: proc(
-    label: string,
-    config: Button_Config = BUTTON_DEFAULT,
-    id: ID = {},
-    ui_context: ^Context = nil,
-    site := #caller_location,
-) -> bool
+button :: proc(label: string, config: Button_Config = BUTTON_DEFAULT, id: ID = {}, ctx: ^Context = nil) -> bool
 label :: proc(value: string, config: Text_Config = {}, ui_context: ^Context = nil)
 link :: proc(label: string, url: cstring = nil, id: ID = {}, ui_context: ^Context = nil, disabled := false) -> bool
 Toggle_Config :: struct {disabled: bool, color: Color, label_style: Text_Config}
@@ -749,7 +743,7 @@ context_menu :: proc(
 
 ## Box, color and text
 
-[Source](../../sati/ui_context.odin)
+[Source](../../sati/ui.odin)
 
 ```odin
 RGBA :: [4]f32
@@ -770,17 +764,13 @@ Text_Config :: struct {
     line_height: u16,
     wrap_mode: Text_Wrap_Mode,
     alignment: Text_Alignment,
-    user_data: rawptr,
 }
-Box_Layout :: struct {
+Box_Config :: struct {
+    using sizing: Sizing,
     padding: Insets,
     child_gap: f32,
     alignment: Alignment,
     layout_direction: Layout_Direction,
-}
-Box_Config :: struct {
-    using sizing: Sizing,
-    using layout: Box_Layout,
     color: Color,
     overlay_color: Color,
     corner_radius: Corner_Radius,
@@ -798,7 +788,7 @@ Floating_Anchor :: enum {None, Parent, Viewport, Element}
 Clip_Config :: struct {
     horizontal, vertical: bool,
     child_offset: [2]f32,
-    pass_scroll_to_parent: bool,
+    scroll_handoff: bool,
 }
 Floating_Config :: struct {
     anchor: Floating_Anchor,
@@ -808,8 +798,8 @@ Floating_Config :: struct {
     z_index: i16,
     passthrough, inherit_clip: bool,
 }
-box :: proc(config: Box_Config = {}, id: ID = {}, ui_context: ^Context = nil, site := #caller_location) -> bool
-text :: proc(value: string, config: Text_Config = {}, ui_context: ^Context = nil, site := #caller_location)
+box :: proc(config: Box_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool
+text :: proc(value: string, config: Text_Config = {}, ctx: ^Context = nil)
 Shadow :: struct {color: Color, offset: [2]f32, blur: f32, spread: f32, inset: bool}
 Gradient_Kind :: enum {None, Linear}
 GRADIENT_STOP_MAX :: 4
@@ -853,7 +843,6 @@ Draw_Triangles :: struct {triangles: [][3][2]f32, color: Color}
 [Source](../../sati/theme.odin)
 
 ```odin
-Theme_Name :: enum {Gruvbox}
 Theme_Mode :: enum {Dark, Light, Unchanged}
 Theme_Palette :: struct {
     color_background: RGBA,
@@ -894,11 +883,11 @@ Theme_Palette :: struct {
     color_folder: RGBA,
     color_scroll_thumb: RGBA,
 }
-Theme :: struct {dark, light: Theme_Palette}
+Theme :: struct {name: string, dark, light: Theme_Palette}
 GRUVBOX :: Theme{...}
-Theme_Selection :: union {Theme_Name, Theme_Mode}
-set_theme :: proc(selection: Theme_Selection, mode: Theme_Mode = .Unchanged, ui_context: ^Context = nil)
-get_palette :: proc(ui_context: ^Context = nil) -> Theme_Palette
+Theme_Selection :: union {Theme, Theme_Mode}
+set_theme :: proc(selection: Theme_Selection, mode: Theme_Mode = .Unchanged, ctx: ^Context = nil)
+get_palette :: proc(ctx: ^Context = nil) -> Theme_Palette
 ```
 
 ## Fonts
@@ -910,12 +899,12 @@ Font :: u16
 FONT_DEFAULT :: 0
 FONT_INVALID :: max(u16)
 FONT_POINT_SIZE_DEFAULT :: f32(20)
-load_font :: proc(path: cstring, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui_context: ^Context = nil) -> (Font, Error)
-load_font_data :: proc(data: []u8, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui_context: ^Context = nil) -> (Font, Error)
-destroy_font :: proc(font: Font, ui_context: ^Context = nil) -> Error
-add_font_fallback :: proc(primary, fallback: Font, ui_context: ^Context = nil) -> bool
-set_default_font :: proc(font: Font, ui_context: ^Context = nil) -> Error
-get_default_font :: proc(ui_context: ^Context = nil) -> Font
+load_font :: proc(path: cstring, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ctx: ^Context = nil) -> (Font, Error)
+load_font_data :: proc(data: []u8, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ctx: ^Context = nil) -> (Font, Error)
+destroy_font :: proc(font: Font, ctx: ^Context = nil) -> Error
+add_font_fallback :: proc(primary, fallback: Font, ctx: ^Context = nil) -> bool
+set_default_font :: proc(font: Font, ctx: ^Context = nil) -> Error
+get_default_font :: proc(ctx: ^Context = nil) -> Font
 ```
 
 ## Image resources
@@ -926,19 +915,12 @@ get_default_font :: proc(ui_context: ^Context = nil) -> Font
 Image_Handle :: int
 INVALID_IMAGE_HANDLE :: 0
 Image_Status :: enum {Invalid, Loading, Ready, Failed}
-load_image :: proc(path: cstring, mipmaps := true, ui_context: ^Context = nil) -> Image_Handle
-load_images :: proc(paths: []string, mipmaps := true) -> []Image_Handle
-get_image_status :: proc(handle: Image_Handle, ui_context: ^Context = nil) -> Image_Status
-destroy_image :: proc(handle: Image_Handle, ui_context: ^Context = nil)
-get_image_size :: proc(handle: Image_Handle, ui_context: ^Context = nil) -> (f32, f32)
-image_fit :: proc(
-    image: Image_Handle,
-    width_max: f32 = 200.0,
-    height_max: f32 = 200.0,
-    width_min: f32 = 0.0,
-    height_min: f32 = 0.0,
-    ui_context: ^Context = nil,
-) -> Sizing
+load_image :: proc(path: cstring, mipmaps := true, ctx: ^Context = nil) -> Image_Handle
+load_images :: proc(paths: []string, mipmaps := true, ctx: ^Context = nil) -> []Image_Handle
+get_image_status :: proc(handle: Image_Handle, ctx: ^Context = nil) -> Image_Status
+destroy_image :: proc(handle: Image_Handle, ctx: ^Context = nil)
+get_image_size :: proc(handle: Image_Handle, ctx: ^Context = nil) -> (f32, f32)
+image_fit :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 = 200.0, width_min: f32 = 0.0, height_min: f32 = 0.0, ctx: ^Context = nil) -> Sizing
 ```
 
 ## Image widgets

@@ -6,34 +6,34 @@ For one native window, use the loop from [Getting started](01-getting-started.md
 
 | FPS value | Behavior in the automatic loop |
 | --- | --- |
-| `-1` | On demand. Draw when work is ready, including input, timers, and image work. |
-| `0` | Continuous with VSync. This is the zero-initialized option. |
-| `-2` | Continuous, preferring mailbox presentation. Falls back to VSync if unsupported. |
-| `-3` | Continuous, requesting immediate presentation. The request can fail if the display does not support it. |
-| Positive | A frame cap. Sati prefers immediate presentation where supported. |
+| `Frame_Mode.OnDemand` | Draw when work is ready, including input, timers, and image work. |
+| `Frame_Mode.Vsync` | Continuous with VSync. This is the default. |
+| `Frame_Mode.Mailbox` | Continuous, preferring mailbox presentation. Falls back to VSync if unsupported. |
+| `Frame_Mode.Uncapped` | Continuous with immediate presentation. The request can fail if the display does not support it. |
+| Positive `f32` | A frame cap, including fractional rates such as `59.94`. Sati prefers immediate presentation where supported. |
 
 Use `set_fps` to switch modes and check its boolean result. In an on-demand loop, call `request_frame` when application work changes what the next frame should display.
 
-For the automatic loop, call `init` with `build_ui` to open the default window, then call `sati.run()` on the SDL main thread. Sati begins the frame, calls that window's UI function with its context, and ends the frame. Use `open_window` with a distinct `Context` and UI function for each additional window. The demo's **Open Test Window** button raises the test window if it's already open and opens it otherwise.
+For the automatic loop, call `init` with `build_ui`, reveal the window with `show_window()`, then call `sati.run()` on the SDL main thread. Sati begins the frame, calls that window's UI function with its context, and ends the frame. Use `open_window` with a separate `Context` and UI function for each additional window, and call `show_window(ctx)` when it is ready.
 
 If you want to drive frames yourself while Sati still handles the SDL event pump, initialize a distinct `Context` per window and use `next_window_frame`:
 
 ```odin
 for {
-    ui_context := sati.next_window_frame()
-    if ui_context == nil {break}
-    if sati.begin_frame(ui_context) {
-        draw_window(ui_context) // Use the returned context for the window's widgets.
-        sati.end_frame(ui_context)
+    ctx := sati.next_window_frame()
+    if ctx == nil {break}
+    if sati.begin_frame(ctx) {
+        draw_window(ctx)
+        sati.end_frame(ctx)
     }
 }
 ```
 
-Both loops route input and schedule redraws independently for each native window. `close_window(ui_context)` closes just that window, after its frame ends if one is open. A native close request is handled on the next loop turn. An SDL quit event closes all windows. Keep each context at a stable address while it is open; you can initialize it again after it closes.
+Both loops route input and schedule redraws independently for each native window. `close_window(ctx)` closes just that window, after its frame ends if one is open. A native close request is handled on the next loop turn. An SDL quit event closes all windows. Keep each context at a stable address while it is open; you can initialize it again after it closes.
 
 For a host-owned event pump, route SDL events to the correct context with `handle_event`, schedule `begin_frame` and `end_frame` in the host, and deinitialize closed windows yourself.
 
-For headless layout, call `init_headless(width, height)` with logical dimensions, and call `begin_frame` and `end_frame` yourself. Headless mode can exercise declarations and published geometry without creating a native window or GPU renderer. It does not verify native input or presentation.
+For headless layout, call `init_headless(width = 320, height = 200)` with logical dimensions, and call `begin_frame` and `end_frame` yourself. Headless mode can exercise declarations and published geometry without creating a native window or GPU renderer. It does not verify native input or presentation.
 
 ## Keep each value alive for its consumer
 

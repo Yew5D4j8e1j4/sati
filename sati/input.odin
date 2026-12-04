@@ -10,7 +10,6 @@ Input_Event_Kind :: enum u8 {
 	Pointer_Move,
 	Pointer_Down,
 	Pointer_Up,
-	Pointer_Cancel,
 	Context_Menu,
 	Key_Down,
 	Key_Up,
@@ -30,9 +29,9 @@ Input_Event :: struct {
 	keycode:                                SDL.Keycode,
 	modifiers:                              SDL.Keymod,
 	repeat:                                 bool,
-	gamepad:                                bool,
+
 	click_count:                            u8,
-	touch:                                  bool,
+
 	focused:                                bool,
 	target:                                 Element_ID,
 	drag_owner:                             Element_ID,
@@ -51,135 +50,11 @@ Input_Event :: struct {
 }
 
 @(private)
-gamepad_open_available :: proc(state: ^State, exclude: SDL.JoystickID = 0) {
-	count: i32
-	devices := SDL.GetGamepads(&count)
-	if devices == nil {return}
-	defer SDL.free(devices)
-	for device in devices[:count] {
-		if device != exclude {state.gamepad = SDL.OpenGamepad(device)}
-		if state.gamepad != nil {return}
-	}
-}
+WHEEL_UNITS_PER_TICK: f32 = 10
 
-@(private)
-gamepad_event :: proc(state: ^State, event: ^SDL.Event) {
-	if !state.gamepad_navigation {return}
-	#partial switch event.type {
-	case .GAMEPAD_ADDED:
-		if state.gamepad_acquired && state.gamepad == nil {gamepad_open_available(state)}
-	case .GAMEPAD_REMOVED:
-		if state.gamepad != nil && SDL.GetGamepadID(state.gamepad) == event.gdevice.which {
-			SDL.CloseGamepad(state.gamepad)
-			state.gamepad = nil
-			state.interaction.focus.release_owners = {}
-			gamepad_open_available(state, event.gdevice.which)
-		}
-	case .GAMEPAD_BUTTON_DOWN, .GAMEPAD_BUTTON_UP:
-		if !state.headless &&
-		   (state.gamepad == nil ||
-				   SDL.GetGamepadID(state.gamepad) != event.gbutton.which ||
-				   !state.interaction.input.gamepad_focused) {return}
-		key: SDL.Scancode
-		mods: SDL.Keymod
-		#partial switch SDL.GamepadButton(event.gbutton.button) {
-		case .SOUTH:
-			key = .RETURN
-		case .EAST:
-			key = .ESCAPE
-		case .DPAD_UP:
-			key = .UP
-		case .DPAD_DOWN:
-			key = .DOWN
-		case .DPAD_LEFT:
-			key = .LEFT
-		case .DPAD_RIGHT:
-			key = .RIGHT
-		case .LEFT_SHOULDER:
-			key, mods = .TAB, SDL.KMOD_SHIFT
-		case .RIGHT_SHOULDER:
-			key = .TAB
-		case:
-			return
-		}
-		down := event.type == .GAMEPAD_BUTTON_DOWN
-		if down || key == .RETURN {
-			input_push(
-				&state.interaction,
-				{
-					kind = down ? .Key_Down : .Key_Up,
-					scancode = key,
-					modifiers = mods,
-					gamepad = true,
-				},
-			)
-		}
-	case:
-		unreachable()
-	}
+set_scroll_step :: proc(step: f32) {
+	WHEEL_UNITS_PER_TICK = max(step, 0)
 }
-
-@(private)
-touch_event :: proc(state: ^State, event: ^SDL.Event) {
-	finger := event.tfinger
-	if finger.touchID == SDL.MOUSE_TOUCHID {return}
-	input := &state.interaction.input
-	kind: Input_Event_Kind
-	if event.type == .FINGER_DOWN {
-		if input.touch_active || input.pointer.down {return}
-		input.touch_active = true
-		input.touch_device, input.touch_finger = finger.touchID, finger.fingerID
-		input.pointer.down = true
-		kind = .Pointer_Down
-	} else {
-		if !input.touch_active ||
-		   input.touch_device != finger.touchID ||
-		   input.touch_finger != finger.fingerID {return}
-		#partial switch event.type {
-		case .FINGER_MOTION:
-			kind = .Pointer_Move
-		case .FINGER_UP:
-			kind = .Pointer_Up
-		case .FINGER_CANCELED:
-			kind = .Pointer_Cancel
-		case:
-			unreachable()
-		}
-		if kind != .Pointer_Move {
-			input.touch_active = false
-			input.pointer.down = false
-		}
-	}
-	position := [2]f32{finger.x, finger.y} * state.layout.viewport
-	input.pointer.position = position
-	input_push(
-		&state.interaction,
-		{kind = kind, position = position, click_count = 1, touch = true},
-	)
-}
-
-@(private)
-route_touch_pan :: proc(state: ^State, event: ^Input_Event) {
-	input := &state.interaction.input
-	if input.touch_scroll.id == 0 {return}
-	released := event.kind == .Pointer_Up
-	delta := event.position - input.touch_scroll_position
-	if input.touch_scrolling ||
-	   delta.x * delta.x + delta.y * delta.y > CLICK_SLOP_UNITS * CLICK_SLOP_UNITS {
-		input.touch_scrolling = true
-		clip := ui_clip_index(&state.layout, input.touch_scroll.id)
-		for units, axis in delta {
-			if units !=
-			   0 {scroll_axis(&state.layout, clip, event.position, axis, units, captured = true)}
-		}
-		input.touch_scroll_position = event.position
-		event.kind = .Pointer_Cancel
-	}
-	if released {input.touch_scroll, input.touch_scrolling = {}, false}
-}
-
-@(private)
-WHEEL_UNITS_PER_TICK :: 10
 
 @(private)
 wheel_route_scroll :: proc(state: ^State) {
@@ -211,15 +86,17 @@ Pointer_Hits :: struct {
 
 @(private)
 pointer_hits :: proc(frame: ^Layout, position: [2]f32) -> Pointer_Hits {
-	return {frame = frame, position = position, remaining = len(frame.order)}
+	if position.x < 0 || position.y < 0 ||
+	   position.x >= frame.completed.viewport.x || position.y >= frame.completed.viewport.y {return {}}
+	return {frame = frame, position = position, remaining = len(frame.completed.order)}
 }
 
 @(private)
-next_pointer_hit :: proc(hits: ^Pointer_Hits) -> ^Frame_Element {
+next_pointer_hit :: proc(hits: ^Pointer_Hits) -> ^Element {
 	frame := hits.frame
 	for hits.remaining > 0 {
 		hits.remaining -= 1
-		index := frame.order[hits.remaining]
+		index := frame.completed.order[hits.remaining]
 		element := &frame.completed.elements[index]
 		if element.paint_root != hits.paint_root {
 			hits.paint_root = element.paint_root
@@ -227,8 +104,9 @@ next_pointer_hit :: proc(hits: ^Pointer_Hits) -> ^Frame_Element {
 		}
 		contains_pointer := frame_contains(frame, index, hits.position)
 		hits.root_hit |= contains_pointer
+		if contains_pointer && element.pointer_blocker {hits.remaining = 0}
 		if element.rules.attachment.active {
-			if hits.root_hit && element.floating.capture {hits.remaining = 0}
+			if hits.root_hit && element.pointer_blocker {hits.remaining = 0}
 		}
 		if contains_pointer {return element}
 	}
@@ -238,9 +116,11 @@ next_pointer_hit :: proc(hits: ^Pointer_Hits) -> ^Frame_Element {
 @(private)
 scroll_target_clip :: proc(state: ^State, position: [2]f32) -> u32 {
 	frame := &state.layout
-	clips := frame.clips[:]
+	clips := frame.completed.clips[:]
 	hits := pointer_hits(frame, position)
 	for element := next_pointer_hit(&hits); element != nil; element = next_pointer_hit(&hits) {
+		if element.clip_index != element.parent_clip &&
+		   !clip_contains_point(frame.completed.clips[element.clip_index], position) {continue}
 		clip := element.clip_index
 		for clip != 0 && u64(clip) < u64(len(clips)) {
 			entry := clips[clip]
@@ -271,28 +151,34 @@ Input :: struct {
 	text_area_last_cursor:                                        i32,
 	text_area_known:                                              bool,
 	window_focused:                                               bool,
-	gamepad_focused:                                              bool,
+
 	cancel_pending:                                               bool,
 	pointer:                                                      Pointer_State,
-	touch_active:                                                 bool,
-	touch_device:                                                 SDL.TouchID,
-	touch_finger:                                                 SDL.FingerID,
-	touch_scroll:                                                 Element_ID,
-	touch_scroll_position:                                        [2]f32,
-	touch_scrolling:                                              bool,
+
+
+
+
+
+
 }
 
 Element_ID :: struct {
 	id: u64,
 }
 
-@(private)
+Input_Registrations :: struct {
+	targets:                                [dynamic]Interaction_Target,
+	target_index_by_id:                     map[Element_ID]int,
+	shortcuts:                              [dynamic]Shortcut_Registration,
+	offers:                                 [dynamic]u8,
+	active_scope_id:                        Element_ID,
+}
+
 Interaction :: struct {
+	using registrations: Input_Registrations,
 	input:                                  Input,
 	focus:                                  Focus,
 	focus_restore:                          Element_ID,
-	targets:                                [dynamic]Interaction_Target,
-	target_index_by_id:                     map[Element_ID]int,
 	registration_failed:                    bool,
 	hovered_target_id, tooltip_target_id:   Element_ID,
 	activations:                            [dynamic]Activation,
@@ -300,17 +186,15 @@ Interaction :: struct {
 	results_failed:                         bool,
 	pointer_gesture:                        Pointer_Gesture,
 	drag:                                   Drag_State,
-	shortcuts:                              [dynamic]Shortcut_Registration,
-	registration_scope_id, active_scope_id: Element_ID,
+	registration_scope_id:                  Element_ID,
 }
 
 @(private)
 route_window_event :: proc(event: ^SDL.Event) {
 	#partial switch event.type {
-	case .QUIT, .GAMEPAD_ADDED, .GAMEPAD_REMOVED, .GAMEPAD_BUTTON_DOWN, .GAMEPAD_BUTTON_UP,
-	     .FINGER_MOTION, .FINGER_UP, .FINGER_CANCELED:
+	case .QUIT:
 		for state := native_windows; state != nil; state = state.next_native_window {
-			if !state.close_requested {handle_event(event, state.ui_context)}
+			if !state.close_requested {handle_event(event, state.ctx)}
 		}
 		return
 	}
@@ -318,17 +202,17 @@ route_window_event :: proc(event: ^SDL.Event) {
 	if window == nil {return}
 	for state := native_windows; state != nil; state = state.next_native_window {
 		if state.platform_window == window {
-			if !state.close_requested {handle_event(event, state.ui_context)}
+			if !state.close_requested {handle_event(event, state.ctx)}
 			return
 		}
 	}
 }
 
-handle_event :: proc(event: ^SDL.Event, ui_context: ^Context = nil) {
-	state := get_context_state(ui_context)
+handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
 	if state == nil ||
-	   state.in_frame ||
-	   state.frame_prepared ||
+	   state.is_frame_open ||
+	   state.is_frame_prepared ||
 	   event == nil ||
 	   !state.headless && !SDL.IsMainThread() {
 		log_error(
@@ -343,27 +227,21 @@ handle_event :: proc(event: ^SDL.Event, ui_context: ^Context = nil) {
 	   u32(event.type) == frame_wake_event &&
 	   event.user.data1 == &frame_wake_event {
 		if event.user.windowID ==
-		   state.window_id {state.redraw_frames_remaining = max(state.redraw_frames_remaining, 1)}
+		   state.window_id {state.redraw_frames = max(state.redraw_frames, 1)}
 		return
 	}
 	if !state.headless &&
 	   event.type >= .WINDOW_FIRST &&
 	   event.type <= .WINDOW_LAST &&
 	   event.window.windowID == state.window_id {
-		request_frame(ui_context)
+		request_frame(ctx)
 		pointer := &state.interaction.input.pointer
 		if event.type == .WINDOW_MOUSE_LEAVE && !pointer.down {
 			pointer.position = {-1, -1}
 		} else if event.type == .WINDOW_MOUSE_ENTER &&
-		   !state.interaction.input.touch_active &&
 		   SDL.GetMouseFocus() == state.platform_window {
 			_ = SDL.GetMouseState(&pointer.position.x, &pointer.position.y)
 		}
-	}
-	#partial switch event.type {
-	case .GAMEPAD_ADDED, .GAMEPAD_REMOVED, .GAMEPAD_BUTTON_DOWN, .GAMEPAD_BUTTON_UP:
-		gamepad_event(state, event)
-		return
 	}
 	if !state.headless && event.type != .QUIT {
 		window_id: SDL.WindowID
@@ -382,11 +260,6 @@ handle_event :: proc(event: ^SDL.Event, ui_context: ^Context = nil) {
 			window_id = event.button.windowID
 		case .MOUSE_WHEEL:
 			window_id = event.wheel.windowID
-		case .FINGER_DOWN:
-			window_id = event.tfinger.windowID
-		case .FINGER_UP, .FINGER_MOTION, .FINGER_CANCELED:
-			touch_event(state, event)
-			return
 		case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST, .WINDOW_CLOSE_REQUESTED:
 			window_id = event.window.windowID
 		case:
@@ -468,7 +341,7 @@ handle_event :: proc(event: ^SDL.Event, ui_context: ^Context = nil) {
 		)
 
 	case .MOUSE_MOTION:
-		if event.motion.which == SDL.TOUCH_MOUSEID || state.interaction.input.touch_active {return}
+		if event.motion.which == SDL.TOUCH_MOUSEID {return}
 		state.interaction.input.pointer.position = {event.motion.x, event.motion.y}
 		input_push(
 			&state.interaction,
@@ -476,7 +349,7 @@ handle_event :: proc(event: ^SDL.Event, ui_context: ^Context = nil) {
 		)
 
 	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-		if event.button.which == SDL.TOUCH_MOUSEID || state.interaction.input.touch_active {return}
+		if event.button.which == SDL.TOUCH_MOUSEID {return}
 		if event.button.button == 0 {return}
 		state.interaction.input.pointer.position = {event.button.x, event.button.y}
 		if event.button.button == SDL.BUTTON_RIGHT && event.type == .MOUSE_BUTTON_DOWN {
@@ -500,6 +373,7 @@ handle_event :: proc(event: ^SDL.Event, ui_context: ^Context = nil) {
 		)
 
 	case .MOUSE_WHEEL:
+		if event.wheel.which == SDL.TOUCH_MOUSEID {return}
 		direction: f32 = event.wheel.direction == .FLIPPED ? -1 : 1
 		delta := [2]f32{event.wheel.x, event.wheel.y} * direction
 		if delta != {} {
@@ -513,13 +387,8 @@ handle_event :: proc(event: ^SDL.Event, ui_context: ^Context = nil) {
 			)
 		}
 
-	case .FINGER_DOWN, .FINGER_UP, .FINGER_MOTION, .FINGER_CANCELED:
-		touch_event(state, event)
-
 	case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST:
-		state.interaction.input.gamepad_focused = event.type == .WINDOW_FOCUS_GAINED
 		if event.type == .WINDOW_FOCUS_LOST {
-			state.interaction.input.touch_active = false
 			state.interaction.input.pointer.down = false
 		}
 		input_push(
@@ -544,8 +413,6 @@ input_targets_clear :: proc(interaction: ^Interaction) {
 	drag_cancel(&interaction.drag)
 	clear(&interaction.shortcuts)
 	interaction.active_scope_id, interaction.registration_scope_id = {}, {}
-	interaction.input.touch_scroll, interaction.input.touch_scroll_position = {}, {}
-	interaction.input.touch_scrolling = false
 	interaction.input.text_area_owner, interaction.input.text_area_view, interaction.input.text_area_caret_x =
 		{}, {}, 0
 	interaction.input.text_handoff = true
@@ -560,7 +427,6 @@ input_discard_pointer :: proc(interaction: ^Interaction) {
 		case .Pointer_Down,
 		     .Pointer_Up,
 		     .Pointer_Move,
-		     .Pointer_Cancel,
 		     .Context_Menu,
 		     .Wheel,
 		     .Drag_Transfer:
@@ -571,8 +437,7 @@ input_discard_pointer :: proc(interaction: ^Interaction) {
 	}
 	resize(&input.events, write)
 	interaction.pointer_gesture = {}
-	input.pointer.down, input.touch_active, input.touch_scrolling = false, false, false
-	input.touch_scroll = {}
+	input.pointer.down = false
 	drag_cancel(&interaction.drag)
 }
 
@@ -592,9 +457,6 @@ route_input_events :: proc(state: ^State) -> bool {
 		interaction.focus.release_owners = {}
 		gesture^ = {}
 		interaction.input.pointer.down = false
-		interaction.input.touch_active = false
-		interaction.input.touch_scroll = {}
-		interaction.input.touch_scrolling = false
 		interaction.input.text_handoff = true
 		drag_cancel(&interaction.drag)
 		interaction.input.cancel_pending = false
@@ -608,14 +470,6 @@ route_input_events :: proc(state: ^State) -> bool {
 	for event_index in 0 ..< len(interaction.input.events) {
 		event := &interaction.input.events[event_index]
 		event.focus_before = interaction.focus.id
-		if event.touch {
-			#partial switch event.kind {
-			case .Pointer_Move, .Pointer_Up:
-				route_touch_pan(state, event)
-			case .Pointer_Cancel:
-				interaction.input.touch_scroll, interaction.input.touch_scrolling = {}, false
-			}
-		}
 
 		switch event.kind {
 		case .Key_Down:
@@ -638,8 +492,7 @@ route_input_events :: proc(state: ^State) -> bool {
 			}
 			input := &interaction.input
 			target := focused_target(interaction)
-			if !event.gamepad &&
-			   target != nil &&
+			if target != nil &&
 			   !target.pointer_only &&
 			   target.keyboard != .Default &&
 			   event.scancode != .TAB {
@@ -688,22 +541,12 @@ route_input_events :: proc(state: ^State) -> bool {
 
 			target, entry := get_target_at_pointer(state, event.position)
 			event.target = target
-			if event.touch {
-				interaction.input.touch_scroll, interaction.input.touch_scrolling = {}, false
-				interaction.input.touch_scroll_position = event.position
-				if entry == nil || !entry.touch_drag && entry.drag_type == 0 {
-					clip := scroll_target_clip(state, event.position)
-					if clip != 0 {interaction.input.touch_scroll = {
-					id = state.layout.clips[clip].element_id,
-						}}
-				}
-			}
 			route_pointer_down(interaction, event, entry)
 			drag_cancel(&interaction.drag)
 			if entry != nil && entry.drag_type != 0 {
 				if _, err := append(
 					&interaction.drag.payload,
-					..interaction.drag.offers[entry.drag_offset:][:entry.drag_length],
+					..interaction.offers[entry.drag_offset:][:entry.drag_length],
 				); err != nil {
 					input_cancel_batch(&interaction.input)
 					return false
@@ -742,12 +585,6 @@ route_input_events :: proc(state: ^State) -> bool {
 			}
 			drag_cancel(drag)
 
-		case .Pointer_Cancel:
-			drag_cancel(&interaction.drag)
-			interaction.pointer_gesture.captured_target_id = {}
-			interaction.pointer_gesture.cancelled = true
-			interaction.pointer_gesture.last_clicked = {}
-
 		case .Pointer_Move:
 			route_drag(interaction, event)
 
@@ -765,7 +602,6 @@ route_input_events :: proc(state: ^State) -> bool {
 				drag_cancel(&interaction.drag)
 				interaction.input.text_handoff = true
 				interaction.focus.release_owners = {}
-				interaction.input.touch_scroll, interaction.input.touch_scrolling = {}, false
 				interaction.pointer_gesture.captured_target_id = {}
 				interaction.pointer_gesture.last_clicked = {}
 			}
@@ -875,7 +711,7 @@ shortcut_resolve :: proc(
 	event: ^Input_Event,
 	target: ^Interaction_Target,
 ) -> int {
-	if event.gamepad || event.keycode == 0 || event.modifiers & SDL.KMOD_MODE != {} {return 0}
+	if event.keycode == 0 || event.modifiers & SDL.KMOD_MODE != {} {return 0}
 	modifiers := shortcut_modifiers(event.modifiers)
 	if target != nil &&
 	   !target.pointer_only &&
@@ -896,9 +732,9 @@ shortcut_resolve :: proc(
 	return fallback
 }
 
-shortcut :: proc(binding: Shortcut, config: Shortcut_Config = {}, ui_context: ^Context = nil) -> bool {
-	state := require_frame_state(ui_context)
-	if state == nil || state.layout.layout_failed || binding.key == 0 {return false}
+shortcut :: proc(binding: Shortcut, config: Shortcut_Config = {}, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed || binding.key == 0 {return false}
 	scope := Element_ID{}
 	if config.scope != nil {scope = resolve_element_id(state, config.scope)}
 	if config.scope != nil && scope.id == 0 {return false}
@@ -947,8 +783,7 @@ route_key_down :: proc(
 					event.scancode == .DOWN ||
 					event.scancode == .PAGEUP ||
 					event.scancode == .PAGEDOWN)
-		if !event.gamepad &&
-		   (vertical || editing_key(event.scancode, event.keycode, event.modifiers)) {
+		if vertical || editing_key(event.scancode, event.keycode, event.modifiers) {
 			event.target = interaction.focus.id
 			event.editing = true
 			return
@@ -960,21 +795,10 @@ route_key_down :: proc(
 		event.shortcut = interaction.shortcuts[slot - 1]
 		return
 	}
-	if !event.gamepad &&
-	   activation_key(event.scancode) == .None &&
+	if activation_key(event.scancode) == .None &&
 	   !navigation_key(event.scancode) &&
 	   !selection_chord(event.scancode, event.modifiers) {return}
 	focus := &interaction.focus
-	if event.gamepad &&
-	   (target == nil || target.pointer_only || .Gamepad not_in target.direction_keys) &&
-	   (event.scancode == .UP ||
-			   event.scancode == .DOWN ||
-			   event.scancode == .LEFT ||
-			   event.scancode == .RIGHT) {
-		mods := event.scancode == .UP || event.scancode == .LEFT ? SDL.KMOD_SHIFT : SDL.KMOD_NONE
-		focus_step(interaction, mods)
-		return
-	}
 	if target == nil || target.pointer_only {return}
 	if event.modifiers & KEY_SHORTCUT_MODIFIERS != {} {
 		if target.selection_keys && selection_chord(event.scancode, event.modifiers) {
@@ -1040,8 +864,8 @@ navigation_key :: proc(code: SDL.Scancode) -> bool {
 	return false
 }
 
-consume_key_press :: proc(key: Key, id: ID = {}, ui_context: ^Context = nil) -> bool {
-	state := get_context_state(ui_context)
+consume_key_press :: proc(key: Key, id: ID = {}, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
 	if state == nil {return false}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return false}
@@ -1061,8 +885,8 @@ consume_key_press :: proc(key: Key, id: ID = {}, ui_context: ^Context = nil) -> 
 	return false
 }
 
-set_focus :: proc(id: ID, visible := true, ui_context: ^Context = nil) {
-	state := get_context_state(ui_context)
+set_focus :: proc(id: ID, visible := true, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
 	if state == nil {
 		log_error("Sati: cannot set focus", "the context is unavailable", "")
 		return
@@ -1079,8 +903,8 @@ set_focus :: proc(id: ID, visible := true, ui_context: ^Context = nil) {
 	}
 }
 
-get_pointer_position :: proc(ui_context: ^Context = nil) -> [2]f32 {
-	state := get_context_state(ui_context)
+get_pointer_position :: proc(ctx: ^Context = nil) -> [2]f32 {
+	state := get_context_state(ctx)
 	return state != nil ? state.interaction.input.pointer.position : {}
 }
 
@@ -1088,13 +912,13 @@ Focus_Scope :: struct {
 	previous, id: Element_ID,
 }
 
-begin_focus_scope :: proc(id: ID, ui_context: ^Context = nil) -> Focus_Scope {
-	state := get_context_state(ui_context)
+begin_focus_scope :: proc(id: ID, ctx: ^Context = nil) -> Focus_Scope {
+	state := get_context_state(ctx)
 	if state == nil {
 		log_error("Sati: cannot begin focus scope", "the context is unavailable", "")
 		return {}
 	}
-	if state.in_frame && state.layout.layout_failed {return {}}
+	if state.is_frame_open && state.layout.layout_failed {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
 	scope := Focus_Scope {
@@ -1106,8 +930,8 @@ begin_focus_scope :: proc(id: ID, ui_context: ^Context = nil) -> Focus_Scope {
 	return scope
 }
 
-end_focus_scope :: proc(scope: Focus_Scope, ui_context: ^Context = nil) {
-	state := get_context_state(ui_context)
+end_focus_scope :: proc(scope: Focus_Scope, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
 	if state == nil ||
 	   scope.id.id == 0 ||
 	   state.interaction.registration_scope_id != scope.id {return}
@@ -1132,8 +956,8 @@ end_focus_scope :: proc(scope: Focus_Scope, ui_context: ^Context = nil) {
 	state.interaction.registration_scope_id = scope.previous
 }
 
-get_focus :: proc(ui_context: ^Context = nil) -> ID {
-	state := get_context_state(ui_context)
+get_focus :: proc(ctx: ^Context = nil) -> ID {
+	state := get_context_state(ctx)
 	if state == nil {return {}}
 	return state.interaction.focus.id
 }
@@ -1190,7 +1014,6 @@ input_push :: proc(interaction: ^Interaction, event: Input_Event) {
 	if event.kind == .Pointer_Move && len(input.events) != 0 {
 		last := input.events[len(input.events) - 1]
 		if last.kind == .Pointer_Move &&
-		   last.touch == event.touch &&
 		   last.position == event.position {return}
 	}
 	if _, err := append(&input.events, event); err != nil {
@@ -1410,7 +1233,6 @@ selection_chord :: proc(key: SDL.Scancode, mods: SDL.Keymod) -> bool {
 
 Direction_Key_Ownership :: enum {
 	Keyboard_Vertical,
-	Gamepad,
 }
 Direction_Keys :: bit_set[Direction_Key_Ownership]
 
@@ -1421,7 +1243,7 @@ Interaction_Config :: struct {
 	keyboard:       Keyboard_Policy,
 	disabled:       bool,
 	pointer_only:   bool,
-	touch_drag:     bool,
+
 	direction_keys: Direction_Keys,
 	selection_keys: bool,
 }
@@ -1462,23 +1284,22 @@ get_target_at_pointer :: proc(
 	^Interaction_Target,
 ) {
 	if tooltip_hover != nil {tooltip_hover^ = {}}
-	if state.presentation_stale || state.layout.geometry_stale {return {}, nil}
+	if state.layout.geometry_stale {return {}, nil}
 	frame := &state.layout
 	target: ^Interaction_Target
 	pointer_resolved := false
 	hits := pointer_hits(frame, position)
 	for element := next_pointer_hit(&hits); element != nil; element = next_pointer_hit(&hits) {
+		if element.clip_index != element.parent_clip &&
+		   !clip_contains_point(frame.completed.clips[element.clip_index], position) {continue}
 		index := element.target_index - 1
 		if index < 0 || index >= len(state.interaction.targets) {continue}
 		entry := &state.interaction.targets[index]
-		if !is_target_in_scope(&state.interaction, entry) ||
-		   (element.clip_index != element.parent_clip &&
-		    !clip_contains_point(frame.clips[element.clip_index], position)) {continue}
+		if !is_target_in_scope(&state.interaction, entry) {continue}
 		if tooltip_hover != nil && tooltip_hover.id == 0 && entry.tooltip {tooltip_hover^ = entry.id}
 		if !pointer_resolved && (!context_menu || entry.context_menu) {
-			if entry.disabled {
-				pointer_resolved = true
-			} else if drop_type == 0 || entry.drop_type == drop_type && entry.id != state.interaction.drag.source {
+			if !entry.disabled &&
+			   (drop_type == 0 || entry.drop_type == drop_type && entry.id != state.interaction.drag.source) {
 				target, pointer_resolved = entry, true
 			}
 		}
@@ -1488,9 +1309,9 @@ get_target_at_pointer :: proc(
 	return target.id, target
 }
 
-interact :: proc(id: ID = {}, config: Interaction_Config = {}, ui_context: ^Context = nil) -> Response {
-	state := require_frame_state(ui_context)
-	if state == nil || state.layout.layout_failed {return {}}
+interact :: proc(id: ID = {}, config: Interaction_Config = {}, ctx: ^Context = nil) -> Response {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {
 		log_error("Sati: invalid input target", "an element ID is required", "target skipped")
@@ -1694,9 +1515,9 @@ get_resolved_response :: proc(interaction: ^Interaction, id: Element_ID) -> Resp
 	}
 }
 
-get_response :: proc(id: ID = {}, ui_context: ^Context = nil) -> Response {
-	state := get_context_state(ui_context)
-	if state == nil || !state.in_frame {return {}}
+get_response :: proc(id: ID = {}, ctx: ^Context = nil) -> Response {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
 	index := get_target_index(&state.interaction, {element.id})
@@ -1707,9 +1528,9 @@ get_response :: proc(id: ID = {}, ui_context: ^Context = nil) -> Response {
 	return get_resolved_response(&state.interaction, {element.id})
 }
 
-get_drag_delta :: proc(id: ID = {}, ui_context: ^Context = nil) -> [2]f32 {
-	state := get_context_state(ui_context)
-	if state == nil || !state.in_frame {return {}}
+get_drag_delta :: proc(id: ID = {}, ctx: ^Context = nil) -> [2]f32 {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open {return {}}
 	element := resolve_element_id(state, id)
 	return state.interaction.results[Element_ID{element.id}].motion.frame_delta
 }
@@ -1802,6 +1623,9 @@ route_pointer_up :: proc(interaction: ^Interaction, event: ^Input_Event) {
 
 @(private)
 pointer_check_slop :: proc(interaction: ^Interaction, position: [2]f32) {
+	// A normal button may be left and re-entered before release. Only an
+	// actual drag source needs the movement threshold to cancel its click.
+	if interaction.drag.source.id == 0 {return}
 	delta := position - interaction.pointer_gesture.origin
 	if delta.x * delta.x + delta.y * delta.y > CLICK_SLOP_UNITS * CLICK_SLOP_UNITS {
 		interaction.pointer_gesture.cancelled = true
@@ -1812,7 +1636,7 @@ pointer_check_slop :: proc(interaction: ^Interaction, position: [2]f32) {
 Drag_State :: struct {
 	source, target:  Element_ID,
 	kind:            u64,
-	payload, offers: [dynamic]u8,
+	payload: [dynamic]u8,
 }
 
 @(private)
@@ -1821,15 +1645,15 @@ drag_cancel :: proc(drag: ^Drag_State) {
 	clear(&drag.payload)
 }
 
-drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui_context: ^Context = nil) -> bool {
-	state := require_frame_state(ui_context)
-	if state == nil || state.layout.layout_failed || kind == 0 {return false}
+drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed || kind == 0 {return false}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return false}
 	interaction := &state.interaction
 	entry, _ := get_or_add_target(interaction, {element.id})
 	if entry == nil || entry.disabled {return false}
-	offers := &interaction.drag.offers
+	offers := &interaction.offers
 	offset := len(offers)
 	if offset > max(int) - len(payload) {
 		log_error("Sati: drag payload size overflow", "interaction skipped", "")
@@ -1843,10 +1667,10 @@ drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui_context: ^Context 
 	return true
 }
 
-is_dragging :: proc(ui_context: ^Context = nil) -> bool {
-	state := get_context_state(ui_context)
+is_dragging :: proc(ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
 	if state == nil ||
-	   state.in_frame ||
+	   state.is_frame_open ||
 	   state.close_requested ||
 	   state.layout.geometry_stale {return false}
 	interaction := &state.interaction
@@ -1863,10 +1687,10 @@ transfer_drag :: proc(source, destination: ^Context, position: [2]f32) -> bool {
 	if from == nil ||
 	   to == nil ||
 	   from == to ||
-	   from.in_frame ||
-	   to.in_frame ||
-	   from.frame_prepared ||
-	   to.frame_prepared ||
+	   from.is_frame_open ||
+	   to.is_frame_open ||
+	   from.is_frame_prepared ||
+	   to.is_frame_prepared ||
 	   from.close_requested ||
 	   to.close_requested ||
 	   to.layout.geometry_stale ||
@@ -1903,9 +1727,6 @@ transfer_drag :: proc(source, destination: ^Context, position: [2]f32) -> bool {
 	from.interaction.pointer_gesture.cancelled = true
 	from.interaction.pointer_gesture.last_clicked = {}
 	from.interaction.input.pointer.down = false
-	from.interaction.input.touch_active = false
-	from.interaction.input.touch_scroll = {}
-	from.interaction.input.touch_scrolling = false
 	request_frame(source)
 	request_frame(destination)
 	return true
@@ -1919,9 +1740,9 @@ Drop_Result :: struct {
 	position:         [2]f32,
 }
 
-drop_target :: proc(kind: u64, id: ID = {}, ui_context: ^Context = nil) -> Drop_Result {
-	state := require_frame_state(ui_context)
-	if state == nil || state.layout.layout_failed || kind == 0 {return {}}
+drop_target :: proc(kind: u64, id: ID = {}, ctx: ^Context = nil) -> Drop_Result {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed || kind == 0 {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
 	interaction := &state.interaction
@@ -1963,9 +1784,9 @@ External_Drop :: struct {
 	text:     string,
 }
 
-poll_external_drop :: proc(ui_context: ^Context = nil) -> (External_Drop, bool) {
-	state := require_frame_state(ui_context)
-	if state == nil {return {}, false}
+poll_external_drop :: proc(ctx: ^Context = nil) -> (External_Drop, bool) {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open {return {}, false}
 	input := &state.interaction.input
 	for input.external_drop_cursor < len(input.events) {
 		event := &input.events[input.external_drop_cursor]

@@ -55,7 +55,8 @@ Node :: struct {
 	geometry: Layout_Result,
 }
 
-solve :: proc(elements: []$Element, viewport: [Axis]f32,
+// Node zero is the viewport. Parents and attachment targets precede their children.
+compute_layout :: proc(elements: []$Element, viewport: [Axis]f32,
 	measure_height: proc(element: ^Element, width: f32) -> (height: f32, ok: bool) = nil,
 ) -> bool {
 	if len(elements) == 0 {return false}
@@ -85,6 +86,9 @@ solve :: proc(elements: []$Element, viewport: [Axis]f32,
 			height, ok := measure_height(element, element.geometry.size[.X])
 			if !ok {return false}
 			element.geometry.size[.Y] = constrained(height, rules.sizing[.Y])
+			// This is the height required at the assigned width. Shrinking
+			// it back to one line would put the next sibling over the text.
+			element.geometry.minimum[.Y] = element.geometry.size[.Y]
 		}
 		if rules.aspect_ratio > 0 {
 			item := &element.geometry

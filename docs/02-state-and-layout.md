@@ -27,7 +27,7 @@ draw_records :: proc(records: []Record) {
 }
 ```
 
-Unnamed siblings match by declaration site and occurrence at that site. Use keys when items from the same site can move or disappear. When wrapping a declaration in your own helper, pass its `#caller_location` through to the underlying declaration to keep the caller's site.
+Unnamed siblings match by declaration order within their parent. Inserting an unnamed element before another can move focus or other state to the newly occupied slot. Give elements explicit keys when they can move or disappear.
 
 On a query such as `interact()` or `get_bounds()`, omitting the ID refers to the open element. A string or `id(...)` looks for a child of the open element, or a top-level child when no box is open. Use `get_element_id()` to retain an element handle, or `child_id(parent_handle, name, index)` to refer to a child from another scope. Handles and Sati-owned state expire when an element disappears from a completed layout.
 
