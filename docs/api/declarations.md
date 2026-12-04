@@ -60,31 +60,31 @@ Error :: enum {
     Renderer_Init,
     Already_Initialized,
 }
-init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Options = {}, ui: ^Context = nil, build_ui: proc(ui: ^Context) = nil) -> Error
-open_window :: proc(build_ui: proc(ui: ^Context), title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Options = {}, ui: ^Context = nil) -> Error
-close_window :: proc(ui: ^Context = nil)
-init_headless :: proc(width: f32 = 320, height: f32 = 200, options: Headless_Options = {}, ui: ^Context = nil) -> Error
-deinit :: proc(ui: ^Context = nil)
-get_window_id :: proc(ui: ^Context = nil) -> SDL.WindowID
-next_frame :: proc(ui: ^Context = nil) -> bool
+init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Options = {}, ui_context: ^Context = nil, build_ui: proc(ui_context: ^Context) = nil) -> Error
+open_window :: proc(build_ui: proc(ui_context: ^Context), title: cstring = "Sati", width: i32 = 900, height: i32 = 600, options: Options = {}, ui_context: ^Context = nil) -> Error
+close_window :: proc(ui_context: ^Context = nil)
+init_headless :: proc(width: f32 = 320, height: f32 = 200, options: Headless_Options = {}, ui_context: ^Context = nil) -> Error
+deinit :: proc(ui_context: ^Context = nil)
+get_window_id :: proc(ui_context: ^Context = nil) -> SDL.WindowID
+next_frame :: proc(ui_context: ^Context = nil) -> bool
 next_window_frame :: proc() -> ^Context
 run :: proc() -> bool
-request_close :: proc(ui: ^Context = nil)
-set_window_title :: proc(title: cstring, ui: ^Context = nil) -> bool
-get_window_size :: proc(ui: ^Context = nil) -> (size: [2]i32, ok: bool)
-set_window_size :: proc(size: [2]i32, ui: ^Context = nil) -> bool
-get_window_position :: proc(ui: ^Context = nil) -> (position: [2]i32, ok: bool)
-set_window_position :: proc(position: [2]i32, ui: ^Context = nil) -> bool
-show_window :: proc(ui: ^Context = nil) -> bool
-hide_window :: proc(ui: ^Context = nil) -> bool
-raise_window :: proc(ui: ^Context = nil) -> bool
-maximize_window :: proc(ui: ^Context = nil) -> bool
-minimize_window :: proc(ui: ^Context = nil) -> bool
-restore_window :: proc(ui: ^Context = nil) -> bool
-request_frame :: proc(ui: ^Context = nil)
-set_fps :: proc(fps: i32, ui: ^Context = nil) -> bool
-begin_frame :: proc(ui: ^Context = nil) -> bool
-end_frame :: proc(ui: ^Context = nil) -> bool
+request_close :: proc(ui_context: ^Context = nil)
+set_window_title :: proc(title: cstring, ui_context: ^Context = nil) -> bool
+get_window_size :: proc(ui_context: ^Context = nil) -> (size: [2]i32, ok: bool)
+set_window_size :: proc(size: [2]i32, ui_context: ^Context = nil) -> bool
+get_window_position :: proc(ui_context: ^Context = nil) -> (position: [2]i32, ok: bool)
+set_window_position :: proc(position: [2]i32, ui_context: ^Context = nil) -> bool
+show_window :: proc(ui_context: ^Context = nil) -> bool
+hide_window :: proc(ui_context: ^Context = nil) -> bool
+raise_window :: proc(ui_context: ^Context = nil) -> bool
+maximize_window :: proc(ui_context: ^Context = nil) -> bool
+minimize_window :: proc(ui_context: ^Context = nil) -> bool
+restore_window :: proc(ui_context: ^Context = nil) -> bool
+request_frame :: proc(ui_context: ^Context = nil)
+set_fps :: proc(fps: i32, ui_context: ^Context = nil) -> bool
+begin_frame :: proc(ui_context: ^Context = nil) -> bool
+end_frame :: proc(ui_context: ^Context = nil) -> bool
 ```
 
 ## Geometry and sizing
@@ -92,23 +92,25 @@ end_frame :: proc(ui: ^Context = nil) -> bool
 [Source](../../sati/layout.odin)
 
 ```odin
-Padding :: struct {left, right, top, bottom: u16}
-Corner_Radius :: struct {topLeft, topRight, bottomLeft, bottomRight: f32}
-Edge_Value :: union ($T: typeid) {T, int, f32}
-Sizing_Axis :: union {L.Sizing, int, f32}
+Insets :: struct {left, top, right, bottom: f32}
+Corner_Radius :: struct {top_left, top_right, bottom_right, bottom_left: f32}
+insets :: proc(value: f32) -> Insets
+corners :: proc(value: f32) -> Corner_Radius
+Sizing_Axis :: union {Axis_Sizing, int, f32}
 Sizing :: struct {width, height: Sizing_Axis}
-Child_Alignment :: struct {x: Align_X, y: Align_Y}
+Alignment :: struct {x: Align_X, y: Align_Y}
 fit :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis
 grow :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis
 fixed :: proc(size: f32) -> Sizing_Axis
 percent :: proc(fraction: f32) -> Sizing_Axis
-Bounds :: L.Bounds
-get_bounds :: proc(id: ID = {}, ui: ^Context = nil) -> (Bounds, bool)
-child_id :: proc(parent: ID, name: string, index: u32 = 0, ui: ^Context = nil) -> Element_ID
+Bounds :: struct {x, y, width, height: f32}
+get_bounds :: proc(id: ID = {}, ui_context: ^Context = nil) -> (Bounds, bool)
+child_id :: proc(parent: ID, name: string, index: u64 = 0, ui_context: ^Context = nil) -> ID
+get_element_id :: proc(id: ID = {}, ui_context: ^Context = nil) -> Element_ID
 Scroll_Info :: struct {offset: [2]f32, viewport: [2]f32, content: [2]f32, found: bool}
-get_scroll_info :: proc(id: ID = {}, ui: ^Context = nil) -> Scroll_Info
-set_scroll_offset :: proc(offset: [2]f32, id: ID = {}, ui: ^Context = nil)
-get_viewport_size :: proc(ui: ^Context = nil) -> [2]f32
+get_scroll_info :: proc(id: ID = {}, ui_context: ^Context = nil) -> Scroll_Info
+set_scroll_offset :: proc(offset: [2]f32, id: ID = {}, ui_context: ^Context = nil)
+get_viewport_size :: proc(ui_context: ^Context = nil) -> [2]f32
 ```
 
 ## Input
@@ -116,21 +118,21 @@ get_viewport_size :: proc(ui: ^Context = nil) -> [2]f32
 [Source](../../sati/input.odin)
 
 ```odin
-handle_event :: proc(event: ^SDL.Event, ui: ^Context = nil)
+handle_event :: proc(event: ^SDL.Event, ui_context: ^Context = nil)
 Shortcut_Key :: SDL.Keycode
 Shortcut_Modifier :: enum {Primary, Shift, Control, Alt, Super}
 Shortcut_Modifiers :: bit_set[Shortcut_Modifier]
 Shortcut :: struct {key: Shortcut_Key, modifiers: Shortcut_Modifiers}
 Shortcut_Config :: struct {scope: ID, repeat: bool, allow_modal: bool}
-shortcut :: proc(binding: Shortcut, config: Shortcut_Config = {}, ui: ^Context = nil) -> bool
+shortcut :: proc(binding: Shortcut, config: Shortcut_Config = {}, ui_context: ^Context = nil) -> bool
 Key :: enum {Left, Right, Up, Down, Home, End, Page_Up, Page_Down, Escape}
-consume_key_press :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool
-set_focus :: proc(id: ID, visible := true, ui: ^Context = nil)
-get_pointer_position :: proc(ui: ^Context = nil) -> [2]f32
+consume_key_press :: proc(key: Key, id: ID = {}, ui_context: ^Context = nil) -> bool
+set_focus :: proc(id: ID, visible := true, ui_context: ^Context = nil)
+get_pointer_position :: proc(ui_context: ^Context = nil) -> [2]f32
 Focus_Scope :: struct {...}
-begin_focus_scope :: proc(id: ID, ui: ^Context = nil) -> Focus_Scope
-end_focus_scope :: proc(scope: Focus_Scope, ui: ^Context = nil)
-get_focus :: proc(ui: ^Context = nil) -> ID
+begin_focus_scope :: proc(id: ID, ui_context: ^Context = nil) -> Focus_Scope
+end_focus_scope :: proc(scope: Focus_Scope, ui_context: ^Context = nil)
+get_focus :: proc(ui_context: ^Context = nil) -> ID
 Activation_Trigger :: enum u8 {Default, Press, Release}
 Keyboard_Policy :: enum {Default, Read_Only, Editable, Password, Masked}
 Direction_Key_Ownership :: enum {Keyboard_Vertical, Gamepad}
@@ -147,15 +149,15 @@ Interaction_Config :: struct {
     direction_keys: Direction_Keys,
     selection_keys: bool,
 }
-interact :: proc(id: ID = {}, config: Interaction_Config = {}, ui: ^Context = nil) -> Response
+interact :: proc(id: ID = {}, config: Interaction_Config = {}, ui_context: ^Context = nil) -> Response
 Cursor_Style :: enum {Default, Pointer, Resize_Horizontal, Resize_Vertical, Text, Crosshair, Move, Not_Allowed}
-set_cursor :: proc(style: Cursor_Style, ui: ^Context = nil)
-set_default_cursor_image :: proc(surface: ^SDL.Surface, hotspot: [2]i32 = {}, ui: ^Context = nil) -> bool
+set_cursor :: proc(style: Cursor_Style, ui_context: ^Context = nil)
+set_default_cursor_image :: proc(surface: ^SDL.Surface, hotspot: [2]i32 = {}, ui_context: ^Context = nil) -> bool
 Response :: struct {hovered, pressed, held, activated, focused, captured: bool, press_count, click_count: u8}
-get_response :: proc(id: ID = {}, ui: ^Context = nil) -> Response
-get_drag_delta :: proc(id: ID = {}, ui: ^Context = nil) -> [2]f32
-drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui: ^Context = nil) -> bool
-is_dragging :: proc(ui: ^Context = nil) -> bool
+get_response :: proc(id: ID = {}, ui_context: ^Context = nil) -> Response
+get_drag_delta :: proc(id: ID = {}, ui_context: ^Context = nil) -> [2]f32
+drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui_context: ^Context = nil) -> bool
+is_dragging :: proc(ui_context: ^Context = nil) -> bool
 transfer_drag :: proc(source, destination: ^Context, position: [2]f32) -> bool
 Drop_Result :: struct {
     hovered, dropped: bool,
@@ -164,10 +166,10 @@ Drop_Result :: struct {
     payload: []u8,
     position: [2]f32,
 }
-drop_target :: proc(kind: u64, id: ID = {}, ui: ^Context = nil) -> Drop_Result
+drop_target :: proc(kind: u64, id: ID = {}, ui_context: ^Context = nil) -> Drop_Result
 External_Drop_Kind :: enum {Begin, Position, File, Text, Complete}
 External_Drop :: struct {kind: External_Drop_Kind, position: [2]f32, text: string}
-poll_external_drop :: proc(ui: ^Context = nil) -> (External_Drop, bool)
+poll_external_drop :: proc(ui_context: ^Context = nil) -> (External_Drop, bool)
 ```
 
 ## Widget controls and text entry
@@ -190,28 +192,28 @@ button :: proc(
     label: string,
     config: Button_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> bool
-label :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil)
-link :: proc(label: string, url: cstring = nil, id: ID = {}, ui: ^Context = nil, disabled := false) -> bool
+label :: proc(value: string, config: Text_Config = {}, ui_context: ^Context = nil)
+link :: proc(label: string, url: cstring = nil, id: ID = {}, ui_context: ^Context = nil, disabled := false) -> bool
 Toggle_Config :: struct {disabled: bool, color: Color, label_style: Text_Config}
 Check_State :: enum {Unchecked, Checked, Mixed}
-checkbox :: proc(label: string, checked: ^bool, config: Toggle_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool
+checkbox :: proc(label: string, checked: ^bool, config: Toggle_Config = {}, id: ID = {}, ui_context: ^Context = nil) -> bool
 checkbox :: proc(
     label: string,
     checked: ^Check_State,
     config: Toggle_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> bool
-toggle :: proc(label: string, checked: ^bool, config: Toggle_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool
+toggle :: proc(label: string, checked: ^bool, config: Toggle_Config = {}, id: ID = {}, ui_context: ^Context = nil) -> bool
 toggle_group :: proc(
     labels: []string,
     selected: []bool,
     single := false,
     config: Button_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> bool
 Axis :: enum {Horizontal, Vertical}
 Slider_Mapping :: enum {Linear, Logarithmic}
@@ -225,8 +227,8 @@ Slider_Config :: struct {
     right_to_left, disabled: bool,
     color_track, color_fill, color_thumb: Color,
 }
-slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui: ^Context = nil) -> Slider_Result
-range_slider :: proc(values: ^[2]f32, config: Slider_Config = {}, id: ID = {}, ui: ^Context = nil) -> Slider_Result
+slider :: proc(value: ^f32, config: Slider_Config = {}, id: ID = {}, ui_context: ^Context = nil) -> Slider_Result
+range_slider :: proc(values: ^[2]f32, config: Slider_Config = {}, id: ID = {}, ui_context: ^Context = nil) -> Slider_Result
 Progress_Config :: struct {
     using sizing: Sizing,
     using paint: Box_Paint,
@@ -236,9 +238,9 @@ Progress_Config :: struct {
     motion: Motion,
     indeterminate: bool,
 }
-progress :: proc(value: f32, config: Progress_Config = {}, id: ID = {}, ui: ^Context = nil)
+progress :: proc(value: f32, config: Progress_Config = {}, id: ID = {}, ui_context: ^Context = nil)
 Progress_Circle_Config :: struct {size, stroke_width: f32, color_fill, color_track: Color, indeterminate: bool}
-progress_circle :: proc(value: f32, config: Progress_Circle_Config = {}, id: ID = {}, ui: ^Context = nil)
+progress_circle :: proc(value: f32, config: Progress_Circle_Config = {}, id: ID = {}, ui_context: ^Context = nil)
 Text_Input_Config :: struct {
     using sizing: Sizing,
     placeholder: string,
@@ -266,13 +268,13 @@ text_input :: proc(
     buffer: ^[dynamic]u8,
     config: Text_Input_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> Text_Input_Result
 search_input :: proc(
     buffer: ^[dynamic]u8,
     config: Text_Input_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
     shortcut_hint: string = "",
 ) -> Text_Input_Result
 password_input :: proc(
@@ -280,7 +282,7 @@ password_input :: proc(
     revealed: ^bool,
     config: Text_Input_Config = {},
     id: ID,
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> Text_Input_Result
 Number_Input_State :: struct {
     draft: [dynamic]u8,
@@ -305,7 +307,7 @@ number_input :: proc(
     edit: ^Number_Input_State,
     config: Number_Input_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> (result: Number_Input_Result)
 ```
 
@@ -337,7 +339,7 @@ tabs :: proc(
     selected: ^int,
     config: Tabs_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
     label_style: Text_Config = {},
 ) -> bool
 tabs :: proc(
@@ -346,7 +348,7 @@ tabs :: proc(
     selected: ^int,
     config: Tabs_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> (changed, opened: bool) #optional_ok
 tab_item :: proc(scope: ^Tabs_Scope, index: int) -> bool
 Radio_Config :: struct {using box: Box_Config, disabled: bool, disabled_items: []bool}
@@ -356,7 +358,7 @@ radio_group :: proc(
     selected: ^int,
     config: Radio_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
     label_style: Text_Config = {},
 ) -> bool
 radio_group :: proc(
@@ -365,7 +367,7 @@ radio_group :: proc(
     selected: ^int,
     config: Radio_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> (changed, opened: bool) #optional_ok
 radio_item :: proc(scope: ^Radio_Scope, index: int) -> ^Context
 disclosure :: proc(
@@ -373,7 +375,7 @@ disclosure :: proc(
     expanded: ^bool,
     config: Button_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> bool
 Accordion_Config :: struct {
     using sizing: Sizing,
@@ -391,14 +393,14 @@ accordion :: proc(
     selected: ^int,
     config: Accordion_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> bool
 accordion :: proc(
     scope: ^Accordion_Scope,
     expanded: []bool,
     config: Accordion_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> bool
 accordion_section :: proc(scope: ^Accordion_Scope, index: int, title: string) -> bool
 List_Config :: struct {
@@ -423,7 +425,7 @@ list :: proc(
     selected: ^int,
     config: List_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
     label_style: Text_Config = {},
 ) -> List_Result
 list :: proc(
@@ -432,14 +434,14 @@ list :: proc(
     selected: ^int,
     config: List_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> List_Result
 virtual_list :: proc(
     labels: []string,
     selected: ^int,
     config: List_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
     label_style: Text_Config = {},
 ) -> List_Result
 virtual_list :: proc(
@@ -448,7 +450,7 @@ virtual_list :: proc(
     selected: ^int,
     config: List_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> List_Result
 list_row :: proc(scope: ^List_Scope, index: int, foreground: ^RGBA = nil) -> ^Context
 Tree_Node :: struct {label: string, parent: int, disabled: bool}
@@ -480,7 +482,7 @@ tree :: proc(
     expanded: []bool,
     config: Tree_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
     label_style: Text_Config = {},
 ) -> Tree_Result
 tree :: proc(
@@ -490,7 +492,7 @@ tree :: proc(
     expanded: []bool,
     config: Tree_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> Tree_Result
 get_tree_source_node :: proc(scope: ^Tree_Scope, row: int) -> int
 tree_row :: proc(scope: ^Tree_Scope, row: int, show_marker := true, foreground: ^RGBA = nil) -> ^Context
@@ -541,7 +543,7 @@ table :: proc(
     sort_descending: ^bool,
     config: Table_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> Table_Result
 get_table_source_row :: proc(scope: ^Table_Scope, row: int) -> int
 table_row :: proc(scope: ^Table_Scope, row: int, foreground: ^RGBA = nil) -> ^Context
@@ -568,7 +570,7 @@ scrollbar :: proc(
     viewport, content: f32,
     config: Scrollbar_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> bool
 Scroll_Pane_Config :: struct {
     using box: Box_Config,
@@ -579,10 +581,10 @@ Scroll_Pane_Config :: struct {
     vertical_bar: Maybe(bool),
     scrollbar_tab_stop: Maybe(bool),
 }
-scroll_pane :: proc(config: Scroll_Pane_Config = {}, id: ID = {}, ui: ^Context = nil) -> ^Context
-spacer :: proc(width: Sizing_Axis = nil, height: Sizing_Axis = nil, ui: ^Context = nil)
+scroll_pane :: proc(config: Scroll_Pane_Config = {}, id: ID = {}, ui_context: ^Context = nil) -> ^Context
+spacer :: proc(width: Sizing_Axis = nil, height: Sizing_Axis = nil, ui_context: ^Context = nil)
 Separator_Config :: struct {using sizing: Sizing, using paint: Box_Paint, axis: Axis}
-separator :: proc(config: Separator_Config = {}, id: ID = {}, ui: ^Context = nil)
+separator :: proc(config: Separator_Config = {}, id: ID = {}, ui_context: ^Context = nil)
 Split_Config :: struct {
     using sizing: Sizing,
     using paint: Box_Paint,
@@ -598,7 +600,7 @@ split_pane :: proc(
     ratio: ^f32,
     config: Split_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> (changed, opened: bool)
 split_pane_section :: proc(scope: ^Split_Scope) -> ^Context
 Grid_Config :: struct {
@@ -614,7 +616,7 @@ Grid_Config :: struct {
     column_gap, row_gap: u16,
 }
 Grid_Scope :: struct {...}
-grid :: proc(scope: ^Grid_Scope, config: Grid_Config, id: ID = {}, ui: ^Context = nil) -> bool
+grid :: proc(scope: ^Grid_Scope, config: Grid_Config, id: ID = {}, ui_context: ^Context = nil) -> bool
 Grid_Cell_Config :: struct {
     using layout: Box_Layout,
     using paint: Box_Paint,
@@ -636,7 +638,7 @@ Tile_Pane_Config :: struct {
     gap: u16,
 }
 Tile_Pane_Scope :: struct {...}
-tile_pane :: proc(scope: ^Tile_Pane_Scope, config: Tile_Pane_Config, id: ID = {}, ui: ^Context = nil) -> bool
+tile_pane :: proc(scope: ^Tile_Pane_Scope, config: Tile_Pane_Config, id: ID = {}, ui_context: ^Context = nil) -> bool
 Tile_Config :: struct {
     using layout: Box_Layout,
     using paint: Box_Paint,
@@ -665,9 +667,9 @@ Popup_Config :: struct {
     side: Popup_Side,
     alignment: Popup_Alignment,
 }
-open_popup :: proc(popup: ^Overlay_State, anchor: ID, ui: ^Context = nil)
-close_overlay :: proc(popup: ^Overlay_State, ui: ^Context = nil)
-popup :: proc(state: ^Overlay_State, config: Popup_Config = {}, ui: ^Context = nil) -> bool
+open_popup :: proc(popup: ^Overlay_State, anchor: ID, ui_context: ^Context = nil)
+close_overlay :: proc(popup: ^Overlay_State, ui_context: ^Context = nil)
+popup :: proc(state: ^Overlay_State, config: Popup_Config = {}, ui_context: ^Context = nil) -> bool
 Dialog_Config :: struct {
     using sizing: Sizing,
     using paint: Box_Paint,
@@ -677,8 +679,8 @@ Dialog_Config :: struct {
     dismiss_outside: bool,
     lock_escape: bool,
 }
-open_dialog :: proc(popup: ^Overlay_State, id: ID, ui: ^Context = nil)
-dialog :: proc(popup: ^Overlay_State, config: Dialog_Config = {}, ui: ^Context = nil) -> bool
+open_dialog :: proc(popup: ^Overlay_State, id: ID, ui_context: ^Context = nil)
+dialog :: proc(popup: ^Overlay_State, config: Dialog_Config = {}, ui_context: ^Context = nil) -> bool
 Tooltip_Config :: struct {
     using sizing: Sizing,
     using paint: Box_Paint,
@@ -688,8 +690,8 @@ Tooltip_Config :: struct {
     side: Popup_Side,
     alignment: Popup_Alignment,
 }
-tooltip :: proc(anchor: ID, message: string, config: Tooltip_Config = {}, ui: ^Context = nil)
-tooltip_content :: proc(anchor: ID, config: Tooltip_Config = {}, ui: ^Context = nil) -> bool
+tooltip :: proc(anchor: ID, message: string, config: Tooltip_Config = {}, ui_context: ^Context = nil)
+tooltip_content :: proc(anchor: ID, config: Tooltip_Config = {}, ui_context: ^Context = nil) -> bool
 Dropdown_Config :: struct {
     using button: Button_Config,
     popup: Popup_Config,
@@ -703,7 +705,7 @@ dropdown :: proc(
     popup: ^Overlay_State,
     config: Dropdown_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> bool
 combobox :: proc(
     labels: []string,
@@ -712,7 +714,7 @@ combobox :: proc(
     popup: ^Overlay_State,
     config: Dropdown_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> bool
 Menu_Item :: struct {label, hint: string, icon: Image_Handle, disabled, checked, separator, hidden: bool}
 menu :: proc(
@@ -721,7 +723,7 @@ menu :: proc(
     popup: ^Overlay_State,
     config: Dropdown_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> int
 menu :: proc(
     title: string,
@@ -729,27 +731,30 @@ menu :: proc(
     popup: ^Overlay_State,
     config: Dropdown_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> int
 context_menu :: proc(
     anchor: ID,
     entries: []Menu_Item,
     popup: ^Overlay_State,
     config: Popup_Config = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> int
 ```
 
 ## Box, color and text
 
-[Source](../../sati/ui.odin)
+[Source](../../sati/ui_context.odin)
 
 ```odin
 RGBA :: [4]f32
 Color :: union {RGBA, Gradient}
-Element_ID :: struct {id: u32}
-id :: proc(label: string, index: u32 = 0) -> Element_ID
-ID :: union {string, Element_ID}
+color_from_srgb :: proc(encoded: RGBA) -> RGBA
+Element_ID :: struct {id: u64}
+Element_Key :: struct {name: string, index: u64}
+Scoped_Element_Key :: struct {parent: Element_ID, key: Element_Key}
+id :: proc(label: string, index: u64 = 0) -> Element_Key
+ID :: union {string, Element_Key, Scoped_Element_Key, Element_ID}
 Text_Wrap_Mode :: enum {Words, Newlines, None}
 Text_Alignment :: enum {Left, Center, Right}
 Text_Config :: struct {
@@ -763,34 +768,44 @@ Text_Config :: struct {
     user_data: rawptr,
 }
 Box_Layout :: struct {
-    padding: Edge_Value(Padding),
-    child_gap: u16,
-    child_alignment: Child_Alignment,
+    padding: Maybe(Insets),
+    child_gap: f32,
+    alignment: Alignment,
     layout_direction: Layout_Direction,
 }
-Box_Paint :: struct {
+Box_Config :: struct {
+    width, height: Sizing_Axis,
+    sizing: Sizing,
+    padding: Maybe(Insets),
+    child_gap: Maybe(f32),
+    alignment: Maybe(Alignment),
+    layout_direction: Maybe(Layout_Direction),
+    layout: Box_Layout,
     color: Color,
     overlay_color: Color,
-    corner_radius: Edge_Value(Corner_Radius),
+    corner_radius: Corner_Radius,
     border: Borders,
     shadow: Shadows,
     image: Image_Handle,
     image_fit: Image_Fit,
     image_focus: [2]f32,
     image_zoom: f32,
-}
-Box_Config :: struct {
-    using sizing: Sizing,
-    using layout: Box_Layout,
-    using paint: Box_Paint,
-    aspect_ratio: Aspect_Ratio,
-    floating: Floating_Config,
+    aspect_ratio: f32,
+    floating: Maybe(Floating_Config),
     clip: Clip_Config,
     scrollable: bool,
-    user_data: rawptr,
 }
-box :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> bool
-text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil)
+Floating_Anchor :: enum {Parent, Viewport, Element}
+Floating_Config :: struct {
+    anchor: Floating_Anchor,
+    target: ID,
+    target_alignment, self_alignment: Alignment,
+    offset, expand: [2]f32,
+    z_index: i16,
+    passthrough, inherit_clip: bool,
+}
+box :: proc(config: Box_Config, id: ID = {}, ui_context: ^Context = nil, site := #caller_location) -> bool
+text :: proc(value: string, config: Text_Config = {}, ui_context: ^Context = nil, site := #caller_location)
 Shadow :: struct {color: Color, offset: [2]f32, blur: f32, spread: f32, inset: bool}
 Borders :: Paint_Layers(Border)
 Shadows :: Paint_Layers(Shadow)
@@ -807,14 +822,13 @@ Gradient :: struct {
 linear_gradient :: proc(start, end: RGBA, angle_degrees: f32) -> Gradient
 linear_gradient :: proc(start, end: Color, angle_degrees: f32) -> Gradient
 linear_gradient :: proc(angle_degrees: f32, stops: ..Gradient_Stop) -> Gradient
-Border_Width :: struct {left, top, right, bottom: f32}
-Border :: struct {inset: f32, width: Edge_Value(Border_Width), color: Color}
+Border :: struct {inset: f32, width: Insets, color: Color}
 Image_Fit :: enum u8 {Stretch, Cover}
 Draw_Rect :: struct {bounds: Bounds, radius: f32, color: Color}
 Draw_Circle :: struct {center: [2]f32, radius: f32, color: Color}
 Draw_Line :: struct {start, end: [2]f32, width: f32, color: Color}
 Draw_Primitive :: union {Draw_Rect, Draw_Circle, Draw_Line, Draw_Path, Draw_Triangles}
-canvas :: proc(primitives: []Draw_Primitive, sizing: Sizing, id: ID = {}, ui: ^Context = nil) -> bool
+canvas :: proc(primitives: []Draw_Primitive, sizing: Sizing, id: ID = {}, ui_context: ^Context = nil) -> bool
 Text_Span :: struct {first, last: int, font: Maybe(Font), font_size: u16, letter_spacing: Maybe(u16), color: Color}
 Rich_Text_Config :: struct {
     font: Font,
@@ -828,7 +842,7 @@ rich_text :: proc(
     spans: []Text_Span,
     config: Rich_Text_Config = {},
     id: ID = {},
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> bool
 ```
 
@@ -896,8 +910,8 @@ Theme_Palette :: struct {
 Theme :: struct {dark, light: Theme_Palette}
 GRUVBOX :: Theme{...}
 Theme_Selection :: union {Theme_Name, Theme_Mode}
-set_theme :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui: ^Context = nil)
-get_palette :: proc(ui: ^Context = nil) -> Theme_Palette
+set_theme :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui_context: ^Context = nil)
+get_palette :: proc(ui_context: ^Context = nil) -> Theme_Palette
 ```
 
 ## Fonts
@@ -909,12 +923,12 @@ Font :: u16
 FONT_DEFAULT :: 0
 FONT_INVALID :: max(u16)
 FONT_POINT_SIZE_DEFAULT :: f32(20)
-load_font :: proc(path: cstring, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui: ^Context = nil) -> (Font, Error)
-load_font_data :: proc(data: []u8, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui: ^Context = nil) -> (Font, Error)
-destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error
-add_font_fallback :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool
-set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error
-get_default_font :: proc(ui: ^Context = nil) -> Font
+load_font :: proc(path: cstring, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui_context: ^Context = nil) -> (Font, Error)
+load_font_data :: proc(data: []u8, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui_context: ^Context = nil) -> (Font, Error)
+destroy_font :: proc(font: Font, ui_context: ^Context = nil) -> Error
+add_font_fallback :: proc(primary, fallback: Font, ui_context: ^Context = nil) -> bool
+set_default_font :: proc(font: Font, ui_context: ^Context = nil) -> Error
+get_default_font :: proc(ui_context: ^Context = nil) -> Font
 ```
 
 ## Image resources
@@ -925,18 +939,18 @@ get_default_font :: proc(ui: ^Context = nil) -> Font
 Image_Handle :: int
 INVALID_IMAGE_HANDLE :: 0
 Image_Status :: enum {Invalid, Loading, Ready, Failed}
-load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_Handle
+load_image :: proc(path: cstring, mipmaps := true, ui_context: ^Context = nil) -> Image_Handle
 load_images :: proc(paths: []string, mipmaps := true) -> []Image_Handle
-get_image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status
-destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil)
-get_image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32)
-fit_image_size :: proc(
+get_image_status :: proc(handle: Image_Handle, ui_context: ^Context = nil) -> Image_Status
+destroy_image :: proc(handle: Image_Handle, ui_context: ^Context = nil)
+get_image_size :: proc(handle: Image_Handle, ui_context: ^Context = nil) -> (f32, f32)
+image_fit :: proc(
     image: Image_Handle,
     width_max: f32 = 200.0,
     height_max: f32 = 200.0,
     width_min: f32 = 0.0,
     height_min: f32 = 0.0,
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
 ) -> Sizing
 ```
 
@@ -959,9 +973,9 @@ Image_Config :: struct {
     fit: Image_Mode,
     focus: Maybe([2]f32),
 }
-image :: proc(handle: Image_Handle, config: Image_Config = {}, id: ID = {}, ui: ^Context = nil) -> Image_Status
+image :: proc(handle: Image_Handle, config: Image_Config = {}, id: ID = {}, ui_context: ^Context = nil) -> Image_Status
 Icon_Config :: struct {using image: Image_Config, size: Maybe(f32)}
-icon :: proc(handle: Image_Handle, config: Icon_Config = {}, id: ID = {}, ui: ^Context = nil) -> Image_Status
+icon :: proc(handle: Image_Handle, config: Icon_Config = {}, id: ID = {}, ui_context: ^Context = nil) -> Image_Status
 ```
 
 ## Motion
@@ -996,7 +1010,7 @@ animate_bool :: proc(
     id: ID = {},
     from: Maybe(f32) = nil,
     salt: u32 = 0,
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
     loc := #caller_location,
 ) -> f32
 animate_scalar :: proc(
@@ -1005,7 +1019,7 @@ animate_scalar :: proc(
     id: ID = {},
     from: Maybe(f32) = nil,
     salt: u32 = 0,
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
     loc := #caller_location,
 ) -> f32
 animate_vector :: proc(
@@ -1014,7 +1028,7 @@ animate_vector :: proc(
     id: ID = {},
     from: Maybe([N]f32) = nil,
     salt: u32 = 0,
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
     loc := #caller_location,
 ) -> [N]f32
 animate_rgba :: proc(
@@ -1023,7 +1037,7 @@ animate_rgba :: proc(
     id: ID = {},
     from: Maybe(RGBA) = nil,
     salt: u32 = 0,
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
     loc := #caller_location,
 ) -> RGBA
 animate_color :: proc(
@@ -1032,8 +1046,8 @@ animate_color :: proc(
     id: ID = {},
     from: Maybe(Color) = nil,
     salt: u32 = 0,
-    ui: ^Context = nil,
+    ui_context: ^Context = nil,
     loc := #caller_location,
 ) -> Color
-is_animating :: proc(ui: ^Context = nil) -> bool
+is_animating :: proc(ui_context: ^Context = nil) -> bool
 ```

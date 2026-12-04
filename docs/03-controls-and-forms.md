@@ -76,8 +76,8 @@ draw_pin :: proc(pinned: ^bool) {
     if response.focused {ring = theme.color_focus_border}
 
     sati.box({
-        padding = 10, color = fill, corner_radius = 4,
-        border = sati.Border{width = 1, color = ring},
+        padding = sati.insets(10), color = fill, corner_radius = sati.corners(4),
+        border = sati.Border{width = sati.insets(1), color = ring},
     }, pin)
     sati.label(pinned^ ? "Pinned" : "Pin preview")
 }

@@ -143,7 +143,8 @@ gpu_present_mode_set :: proc(renderer: ^Renderer, mode: SDL.GPUPresentMode) -> b
 
 gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window, prefer_low_power := true) -> bool {
 	if size_of(GPU_Clip) != 48 || size_of(GPU_Gradient) != 96 ||
-	   size_of(Paint_Overlay_Node) != 32 || size_of(Quad_Instance) != QUAD_INSTANCE_BYTES ||
+	   size_of(GPU_Overlay) != 32 || offset_of(GPU_Overlay, tint) != 16 ||
+	   size_of(Quad_Instance) != QUAD_INSTANCE_BYTES ||
 	   size_of(SDL.FRect) != QUAD_VECTOR_BYTES || size_of(SDL.FColor) != QUAD_VECTOR_BYTES ||
 	   size_of(Clip_Rect) != QUAD_VECTOR_BYTES || offset_of(Quad_Instance, uv_rect) != 64 ||
 	   offset_of(Quad_Instance, clip) != 80 || offset_of(Quad_Instance, kind) != 96 ||
@@ -431,11 +432,9 @@ upload_frame_buffers :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUComman
 	defer SDL.EndGPUCopyPass(copy_pass)
 	if !atlas_upload(renderer, copy_pass) {return false}
 	if len(renderer.instances) == 0 {return true}
-	empty_overlay: [1]Paint_Overlay_Node
-	overlay_upload := len(overlays) == 0 ? empty_overlay[:] : overlays
 	return gpu_upload_stream(renderer, copy_pass, .Instances, renderer.instances[:]) &&
 	       gpu_upload_stream(renderer, copy_pass, .Gradients, renderer.gradients[:]) &&
-	       gpu_upload_stream(renderer, copy_pass, .Overlays, overlay_upload) &&
+	       gpu_upload_stream(renderer, copy_pass, .Overlays, overlays) &&
 	       gpu_upload_stream(renderer, copy_pass, .Clips, renderer.clips[:])
 }
 
@@ -446,12 +445,7 @@ gpu_draw_scene :: proc(
 ) -> bool {
 	color_target := SDL.GPUColorTargetInfo{
 		texture     = renderer.gpu.offscreen_texture,
-		clear_color = {
-			srgb_to_linear_f32(clear_color.r),
-			srgb_to_linear_f32(clear_color.g),
-			srgb_to_linear_f32(clear_color.b),
-			clear_color.a,
-		},
+		clear_color = clear_color,
 		load_op     = .CLEAR,
 		store_op    = .STORE,
 
@@ -789,11 +783,17 @@ gpu_instance_attribute :: proc(
 
 gpu_upload_stream :: proc(renderer: ^Renderer, copy_pass: ^SDL.GPUCopyPass, kind: GPU_Frame_Stream, values: []$T) -> bool {
 	limit := kind == .Instances ? u64(max(u32)) : u64(GPU_STORAGE_BUFFER_BYTES_MAX)
-	if u64(len(values)) > min(limit, u64(max(int))) / size_of(T) || len(values) == 0 {
+	count := len(values)
+	element_bytes := size_of(T)
+	when T == Paint_Overlay_Node {
+		element_bytes = size_of(GPU_Overlay)
+		count = max(count, 1)
+	}
+	if u64(count) > min(limit, u64(max(int))) / u64(element_bytes) || count == 0 {
 		log_error(fmt.tprintf("SDL_GPU: invalid %v buffer size", kind), "the upload exceeds the supported buffer range or is empty", "")
 		return false
 	}
-	required := u32(len(values) * size_of(T))
+	required := u32(count * element_bytes)
 	device := renderer.gpu.device
 	stream := &renderer.gpu.streams[kind]
 	if required > stream.capacity_bytes {
@@ -822,7 +822,15 @@ gpu_upload_stream :: proc(renderer: ^Renderer, copy_pass: ^SDL.GPUCopyPass, kind
 		log_error(fmt.tprintf("SDL_GPU: could not map the %v upload buffer", kind), sdl_error(), "")
 		return false
 	}
-	mem.copy(mapped, raw_data(values), int(required))
+	when T == Paint_Overlay_Node {
+		packed := cast([^]GPU_Overlay)mapped
+		if len(values) == 0 {packed[0] = {}}
+		for overlay, index in values {
+			packed[index] = {links = {overlay.parent, overlay.gradient, 0, 0}, tint = overlay.tint}
+		}
+	} else {
+		mem.copy(mapped, raw_data(values), int(required))
+	}
 	SDL.UnmapGPUTransferBuffer(device, stream.transfer)
 	SDL.UploadToGPUBuffer(copy_pass, {transfer_buffer = stream.transfer}, {buffer = stream.buffer, size = required}, true)
 	return true
@@ -832,6 +840,11 @@ GPU_Clip :: struct {
 	bounds: SDL.FRect,
 	radii:  [4]f32,
 	link:   [4]u32,
+}
+
+GPU_Overlay :: struct {
+	links: [4]u32,
+	tint:  [4]f32,
 }
 
 Quad_Instance :: struct {
@@ -912,7 +925,7 @@ gpu_collect_instances :: proc(
 ) -> bool {
     if len(frame.clips) > GPU_STORAGE_BUFFER_BYTES_MAX / size_of(GPU_Clip) ||
        len(frame.gradients) >= GPU_STORAGE_BUFFER_BYTES_MAX / size_of(GPU_Gradient) ||
-       len(frame.overlay_nodes) > GPU_STORAGE_BUFFER_BYTES_MAX / size_of(Paint_Overlay_Node) {
+       len(frame.overlay_nodes) > GPU_STORAGE_BUFFER_BYTES_MAX / size_of(GPU_Overlay) {
         log_error("SDL_GPU: paint tables exceed the portable storage-buffer range", "frame rejected", "")
         return false
     }
@@ -944,7 +957,7 @@ gpu_collect_primitive :: proc(
     case Paint_Rect:
         instance = {
             bounds = element_bounds, radii = quad_radii(command.radii, scale),
-            color0 = color_to_fcolor(data.fill.solid),
+            color0 = SDL.FColor(data.fill.solid),
             gradient_index = data.fill.gradient,
             clip = clip, kind = KIND_RECT, overlay = command.overlay,
         }
@@ -987,7 +1000,7 @@ gpu_append_instance :: proc(renderer: ^Renderer, instance: Quad_Instance) -> boo
 
 quad_instance_from_shadow :: proc(
 	element_bounds: SDL.FRect,
-	corner_radii: [4]f32,
+	corner_radii: Corner_Radius,
 	shadow: Paint_Shadow,
 	clip: Clip_Rect,
 	scale: f32,
@@ -1021,7 +1034,7 @@ quad_instance_from_shadow :: proc(
 			max(radii[0] + spread, 0), max(radii[1] + spread, 0),
 			max(radii[2] + spread, 0), max(radii[3] + spread, 0),
 		},
-		color0       = color_to_fcolor(shadow.color.solid),
+		color0       = SDL.FColor(shadow.color.solid),
 		gradient_index = shadow.color.gradient,
 		border_width = {0, 0, 0, 0},
 		uv_rect      = {0, 0, 0, 0},
@@ -1035,7 +1048,7 @@ quad_instance_from_shadow :: proc(
 
 quad_instance_from_ring :: proc(
 	element_bounds: SDL.FRect,
-	corner_radii: [4]f32,
+	corner_radii: Corner_Radius,
 	border: Paint_Border,
 	clip: Clip_Rect,
 	scale: f32,
@@ -1060,7 +1073,7 @@ quad_instance_from_ring :: proc(
 	return {
 		bounds       = outer,
 		radii        = radii,
-		color0       = color_to_fcolor(border.color.solid),
+		color0       = SDL.FColor(border.color.solid),
 		gradient_index = border.color.gradient,
 		border_width = {
 			border.width.left * scale,
@@ -1076,7 +1089,7 @@ quad_instance_from_ring :: proc(
 
 quad_instance_from_inset_shadow :: proc(
 	element_bounds: SDL.FRect,
-	corner_radii: [4]f32,
+	corner_radii: Corner_Radius,
 	shadow: Paint_Shadow,
 	clip: Clip_Rect,
 	scale: f32,
@@ -1098,7 +1111,7 @@ quad_instance_from_inset_shadow :: proc(
 		return {
 			bounds = element_bounds,
 			radii = quad_radii(corner_radii, scale),
-			color0 = color_to_fcolor(shadow.color.solid),
+			color0 = SDL.FColor(shadow.color.solid),
 			gradient_index = shadow.color.gradient,
 			clip = clip,
 			kind = KIND_RECT,
@@ -1115,7 +1128,7 @@ quad_instance_from_inset_shadow :: proc(
 			max(radii[2] - spread, 0), max(radii[3] - spread, 0),
 		},
 		uv_rect      = {hole.x - element_bounds.x, hole.y - element_bounds.y, hole.w, hole.h},
-		color0       = color_to_fcolor(shadow.color.solid),
+		color0       = SDL.FColor(shadow.color.solid),
 		gradient_index = shadow.color.gradient,
 		clip         = clip,
 		kind         = KIND_SHADOW,
@@ -1132,17 +1145,13 @@ device_pixel_rect :: proc(bounding_box: Bounds, scale: f32) -> SDL.FRect {
     return {x = left, y = top, w = right - left, h = bottom - top}
 }
 
-quad_radii :: proc(corner_radii: [4]f32, scale: f32) -> [4]f32 {
+quad_radii :: proc(radii: Corner_Radius, scale: f32) -> [4]f32 {
     return {
-        corner_radii[0] * scale,
-        corner_radii[1] * scale,
-        corner_radii[2] * scale,
-        corner_radii[3] * scale,
+        radii.top_left * scale,
+        radii.top_right * scale,
+        radii.bottom_right * scale,
+        radii.bottom_left * scale,
     }
-}
-
-color_to_fcolor :: proc(color: RGBA) -> SDL.FColor {
-    return SDL.FColor(color_to_linear(color))
 }
 
 gpu_begin_batch :: proc(renderer: ^Renderer) -> bool {
@@ -1196,8 +1205,7 @@ gpu_gradient :: proc(paint: Paint_Gradient, scale: f32) -> GPU_Gradient {
 	}}
 	for i in 0 ..< GRADIENT_STOP_MAX {
 		stop := gradient.stops[min(i, int(gradient.count) - 1)]
-		color := color_to_linear(stop.color)
-		result.colors[i] = {color[0] * color[3], color[1] * color[3], color[2] * color[3], color[3]}
+		result.colors[i] = color_premultiply(stop.color)
 		result.offsets[i] = stop.offset
 	}
 	return result
@@ -1270,7 +1278,7 @@ gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
 		width, height := f32(page.width_px), f32(page.height_px)
 		if !gpu_append_instance(renderer, {
 			bounds = pixel_bounds,
-			color0 = color_to_fcolor(data.color.solid), clip = clip, kind = page.color ? KIND_COLOR_GLYPH : KIND_GLYPH,
+			color0 = SDL.FColor(data.color.solid), clip = clip, kind = page.color ? KIND_COLOR_GLYPH : KIND_GLYPH,
 			gradient_index = data.color.gradient,
 			rounded_clip_index = command.rounded_clip_index,
 			overlay_index = command.overlay_index,

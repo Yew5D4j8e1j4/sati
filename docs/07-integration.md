@@ -20,16 +20,16 @@ If you want to drive frames yourself while Sati still handles the SDL event pump
 
 ```odin
 for {
-    ui := sati.next_window_frame()
-    if ui == nil {break}
-    if sati.begin_frame(ui) {
-        draw_window(ui) // Use the returned context for the window's widgets.
-        sati.end_frame(ui)
+    ui_context := sati.next_window_frame()
+    if ui_context == nil {break}
+    if sati.begin_frame(ui_context) {
+        draw_window(ui_context) // Use the returned context for the window's widgets.
+        sati.end_frame(ui_context)
     }
 }
 ```
 
-Both loops route input and schedule redraws independently for each native window. `close_window(ui)` closes just that window, after its frame ends if one is open. A native close request is handled on the next loop turn. An SDL quit event closes all windows. Keep each context at a stable address while it is open; you can initialize it again after it closes.
+Both loops route input and schedule redraws independently for each native window. `close_window(ui_context)` closes just that window, after its frame ends if one is open. A native close request is handled on the next loop turn. An SDL quit event closes all windows. Keep each context at a stable address while it is open; you can initialize it again after it closes.
 
 For a host-owned event pump, route SDL events to the correct context with `handle_event`, schedule `begin_frame` and `end_frame` in the host, and deinitialize closed windows yourself.
 

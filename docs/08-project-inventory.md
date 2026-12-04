@@ -45,7 +45,7 @@ filter_records :: proc(inventory: ^Inventory) {
 draw_inventory :: proc(inventory: ^Inventory) {
     theme := sati.get_palette()
     sati.box({
-        width = sati.grow(), height = sati.grow(), padding = 20, child_gap = 12,
+        width = sati.grow(), height = sati.grow(), padding = sati.insets(20), child_gap = 12,
         layout_direction = .TopToBottom, color = theme.color_background,
     }, "inventory")
     sati.label("Field inventory", {font_size = 24})

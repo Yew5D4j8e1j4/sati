@@ -13,7 +13,7 @@ draw_preview_options :: proc(options: ^sati.Overlay_State, guides: ^bool) {
     if sati.button("Preview options", id = "preview.options") {
         sati.open_popup(options, "preview.options")
     }
-    if sati.popup(options, {width = 220, padding = 12, child_gap = 8}) {
+    if sati.popup(options, {width = 220, padding = sati.insets(12), child_gap = 8}) {
         sati.checkbox("Show guides", guides, id = "preview.guides")
         if sati.button("Done", id = "preview.options.done") {
             sati.close_overlay(options)

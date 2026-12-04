@@ -4,7 +4,7 @@ Your application owns values such as the selected document, input buffers, and e
 
 ## Give controls stable identities
 
-A string ID such as `"settings.guides"` names one element in a context. For repeated controls, derive each ID from the parent and a stable application key. This keeps focus and animation associated with the record when the rows reorder.
+A string key names one child under its parent. For repeated controls, use `id(label, index)` with a stable application key. This keeps focus and animation associated with the record when rows reorder.
 
 ```odin
 package main
@@ -12,7 +12,7 @@ package main
 import sati "../sati"
 
 Record :: struct {
-    id: u32,
+    id: u64,
     title: string,
     pinned: bool,
 }
@@ -20,13 +20,16 @@ Record :: struct {
 draw_records :: proc(records: []Record) {
     sati.box({width = sati.grow(), layout_direction = .TopToBottom}, "records")
     for &record in records {
-        row := sati.child_id("records", "pin", record.id)
-        sati.checkbox(record.title, &record.pinned, id = row)
+        if sati.button(record.title, id = sati.id("pin", record.id)) {
+            record.pinned = !record.pinned
+        }
     }
 }
 ```
 
-Use automatic IDs for declarations with a stable position among siblings. An omitted ID has meaning at the call site. On `box` it creates an automatic ID, while on queries such as `interact()` and `get_bounds()` it refers to the open element. An explicit ID is useful whenever another procedure must refer to the element later. Use distinct IDs for distinct elements, even when their labels are identical.
+Unnamed siblings match by declaration site and occurrence at that site. Use keys when items from the same site can move or disappear. When wrapping a declaration in your own helper, pass its `#caller_location` through to the underlying declaration to keep the caller's site.
+
+On a query such as `interact()` or `get_bounds()`, omitting the ID refers to the open element. A string or `id(...)` looks for a child of the open element, or a top-level child when no box is open. Use `get_element_id()` to retain an element handle, or `child_id(parent_handle, name, index)` to refer to a child from another scope. Handles and Sati-owned state expire when an element disappears from a completed layout.
 
 ## Parent boxes decide how children share space
 
@@ -34,7 +37,7 @@ Use automatic IDs for declarations with a stable position among siblings. An omi
 - Use `fixed(160)` or the number `160` for a fixed dimension.
 - Use `percent(0.5)` for half the parent's available dimension.
 - Set `layout_direction = .TopToBottom` for a column. A box defaults to a horizontal row.
-- Use `padding` for the inside edge of a box and `child_gap` between its children.
+- Use `padding = sati.insets(12)` for uniform inside spacing and `child_gap` between children. Both can use fractional logical units.
 - Use a `scroll_pane` with a constrained viewport for content that can exceed the visible area.
 
 ## Put a widget's children inside its scope

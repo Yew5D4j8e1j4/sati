@@ -22,10 +22,6 @@ Paint_Shadow :: struct {
     inset: bool,
 }
 
-Paint_Width :: struct {
-    left, top, right, bottom: f32,
-}
-
 Paint_Rect :: struct {
     fill: Paint_Color,
 }
@@ -42,7 +38,7 @@ Paint_Image :: struct {
 
 Paint_Border :: struct {
     inset: f32,
-    width: Paint_Width,
+    width: Insets,
     color: Paint_Color,
 }
 
@@ -56,7 +52,7 @@ Paint_Data :: union {
 
 Paint_Command :: struct {
     bounds: Bounds,
-    radii: [4]f32,
+    radii: Corner_Radius,
     clip: Clip_Rect,
     rounded_clip_index: u32,
     overlay: [4]f32,
@@ -67,7 +63,6 @@ Paint_Command :: struct {
 Paint_Overlay_Node :: struct {
     parent: u32,
     gradient: u32,
-    padding: [2]u32,
     tint: [4]f32,
 }
 
@@ -105,6 +100,7 @@ Paint_Clip_State :: struct {
 Paint_Overlay_State :: struct {
     value: [4]f32,
     index: u32,
+    end:   int,
 }
 
 Paint_Build :: struct {
@@ -174,16 +170,20 @@ paint_overlay_node :: proc(build: ^Paint_Build, node: Paint_Overlay_Node) -> (u3
     return u32(len(frame.overlay_nodes)), true
 }
 
-paint_overlay_start :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> bool {
+paint_overlay_start :: proc(build: ^Paint_Build, color: Color, bounds: Bounds, subtree_end: int) -> bool {
+    if solid, is_solid := color.(RGBA); is_solid && !color_rgba_valid(solid) {
+        log_error("Paint: invalid overlay color", "frame discarded", "use linear RGBA channels from 0 to 1")
+        return false
+    }
     stack := &build.overlay
     if _, error := append(&build.frame.overlay_stack, stack^); error != nil {
         log_error("Paint: could not allocate an overlay scope", "frame rejected", "")
         return false
     }
+    stack.end = subtree_end
     switch value in color {
     case RGBA:
-        tint := color_to_linear(value)
-        tint.rgb *= tint.a
+        tint := color_premultiply(value)
         if stack.index == 0 {
             keep := 1 - tint.a
             stack.value.rgb = stack.value.rgb * keep + tint.rgb
@@ -209,15 +209,6 @@ paint_overlay_start :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -
     return true
 }
 
-paint_overlay_end :: proc(build: ^Paint_Build) -> bool {
-    if len(build.frame.overlay_stack) == 0 {
-        log_error("Paint: overlay end without a matching start", "frame rejected", "")
-        return false
-    }
-    build.overlay = pop(&build.frame.overlay_stack)
-    return true
-}
-
 @(private)
 cover_image_uv :: proc(image_reference: ^Image_Reference, width, height: f32,
     box: Bounds) -> [4]f32 {
@@ -233,7 +224,7 @@ cover_image_uv :: proc(image_reference: ^Image_Reference, width, height: f32,
     return {left / width, top / height, (left + crop_width) / width, (top + crop_height) / height}
 }
 
-ui_paint_command :: proc(box: Bounds, radii: [4]f32,
+ui_paint_command :: proc(box: Bounds, radii: Corner_Radius,
     data: Paint_Data) -> Paint_Command {
     return {
         bounds = box, radii = radii,
@@ -242,12 +233,12 @@ ui_paint_command :: proc(box: Bounds, radii: [4]f32,
 }
 
 ui_paint_box_shadows :: proc(build: ^Paint_Build, style: ^Box_Style,
-    box: Bounds, inset: bool) -> bool {
+    box: Bounds, radii: Corner_Radius, inset: bool) -> bool {
     shadows := paint_layers(&style.shadows)
     for shadow_index := len(shadows) - 1; shadow_index >= 0; shadow_index -= 1 {
         shadow := shadows[shadow_index]
         if shadow.inset != inset { continue }
-        if !paint_append(build, ui_paint_command(box, style.radii,
+        if !paint_append(build, ui_paint_command(box, radii,
             Paint_Shadow{
                 color = paint_color(build, shadow.color, {
                     box.x + shadow.offset.x + (shadow.inset ? shadow.spread : -shadow.spread),
@@ -264,7 +255,7 @@ ui_paint_box_shadows :: proc(build: ^Paint_Build, style: ^Box_Style,
 }
 
 ui_paint_image :: proc(build: ^Paint_Build, images: ^Images, box: Bounds,
-    radii: [4]f32, image: ^Image_Reference) -> bool {
+    radii: Corner_Radius, image: ^Image_Reference) -> bool {
     if image == nil || image.image == INVALID_IMAGE_HANDLE {
         return true
     }
@@ -284,31 +275,28 @@ ui_paint_image :: proc(build: ^Paint_Build, images: ^Images, box: Bounds,
 }
 
 ui_paint_box :: proc(build: ^Paint_Build, images: ^Images, style: ^Box_Style,
-    box: Bounds) -> bool {
-    if !ui_paint_box_shadows(build, style, box, false) {
+    box: Bounds, radii: Corner_Radius) -> bool {
+    if !ui_paint_box_shadows(build, style, box, radii, false) {
         return false
     }
     if box.width > 0 && box.height > 0 {
         fill := paint_color(build, style.color, box)
         if build.failed || (paint_color_visible(fill) &&
-           !paint_append(build, ui_paint_command(box, style.radii, Paint_Rect{fill = fill}))) {
+           !paint_append(build, ui_paint_command(box, radii, Paint_Rect{fill = fill}))) {
             return false
         }
     }
-    if !ui_paint_image(build, images, box, style.radii, &style.image) {
+    if !ui_paint_image(build, images, box, radii, &style.image) {
         return false
     }
-    if !ui_paint_box_shadows(build, style, box, true) {
+    if !ui_paint_box_shadows(build, style, box, radii, true) {
         return false
     }
     for ring in paint_layers(&style.borders) {
-        width := resolve_edges(ring.width)
-        if !paint_append(build, ui_paint_command(box, style.radii,
+        if !paint_append(build, ui_paint_command(box, radii,
             Paint_Border{
                 inset = ring.inset,
-                width = {
-                    width.left, width.top, width.right, width.bottom,
-                },
+                width = ring.width,
                 color = paint_color(build, ring.color, box),
             })) {
             return false
@@ -346,6 +334,7 @@ build_paint_frame :: proc(state: ^State, frame: ^Paint_Frame, viewport: Clip_Rec
 	clear(&frame.gradients)
 	clear(&frame.overlay_nodes)
 	clear(&frame.overlay_stack)
+	defer clear(&frame.overlay_stack)
 	layout := &state.layout
 	frame.clips = layout.clips[:]
 	if resize(&frame.clip_rects, len(frame.clips)) != nil {return false}
@@ -363,20 +352,18 @@ build_paint_frame :: proc(state: ^State, frame: ^Paint_Frame, viewport: Clip_Rec
 	build := Paint_Build{
 		frame = frame, clip = {rect = viewport}, overlay = {value = PAINT_OVERLAY_NONE},
 	}
-	for event in layout.order {
-		index := abs(event)
-		element := &layout.elements[index]
-		style := element.box
-		if event < 0 {
-			if style != nil && style.overlay != nil && !paint_overlay_end(&build) {return false}
-			continue
+	for index, order_index in layout.order {
+		for len(frame.overlay_stack) != 0 && order_index >= build.overlay.end {
+			build.overlay = pop(&frame.overlay_stack)
 		}
+		element := &layout.completed.elements[index]
+		style := element.box
 		clip := element.parent_clip
 		build.clip = {frame.clip_rects[clip], clip}
-		bounds := frame_element_bounds(layout, index)
+		bounds := frame_element_bounds(element)
 		if style != nil {
-			if style.overlay != nil && !paint_overlay_start(&build, style.overlay, bounds) {return false}
-			if !ui_paint_box(&build, &state.images, style, bounds) {return false}
+			if style.overlay != nil && !paint_overlay_start(&build, style.overlay, bounds, element.subtree_end) {return false}
+			if !ui_paint_box(&build, &state.images, style, bounds, element.radii) {return false}
 		}
 		if text := element.text; text != nil {
 			color := paint_color(&build, text.config.color, bounds)
@@ -398,10 +385,6 @@ build_paint_frame :: proc(state: ^State, frame: ^Paint_Frame, viewport: Clip_Rec
 			}
 		}
 		if rich := element.rich_text; rich != nil && !rich_text_paint(&build, rich, bounds, state) {return false}
-	}
-	if len(frame.overlay_stack) != 0 {
-		log_error("Paint: unbalanced scopes", "frame rejected", "check scope nesting")
-		return false
 	}
 	return !build.failed
 }

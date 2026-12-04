@@ -10,17 +10,17 @@ Button_Config :: struct {
 	using colors: Control_Colors,
 }
 
-button :: proc(label: string, config: Button_Config = {}, id: ID = {}, ui: ^Context = nil) -> bool {
-	state := require_frame_state(ui)
+button :: proc(label: string, config: Button_Config = {}, id: ID = {}, ui_context: ^Context = nil, site := #caller_location) -> bool {
+	state := require_frame_state(ui_context)
 	if state == nil || state.layout.layout_failed {return false}
-	element := open_element(state, id)
+	element := open_element(state, id, site)
 	if element.id == 0 {return false}
-	response := interact(element, config.interaction, ui)
-	style, foreground := resolve_button_style(config, get_palette(ui), response)
+	response := interact(element, config.interaction, ui_context)
+	style, foreground := resolve_button_style(config, get_palette(ui_context), response)
 	configure_box(state, style)
-	defer box_close(ui)
+	defer box_close(ui_context)
 	if state.layout.layout_failed {return false}
-	if label != "" {text(label, {color = foreground, font_size = 12}, ui)}
+	if label != "" {text(label, {color = foreground, font_size = 12}, ui_context)}
 	return response.activated
 }
 
@@ -31,14 +31,10 @@ resolve_button_style :: proc(
 	response: Response,
 ) -> (Box_Config, RGBA) {
 	style := config.box
-	if style.width == nil {style.width = fit()}
-	if style.height == nil {style.height = 32}
-	if style.padding == nil {
-		style.padding = Padding{left = 13, right = 13, top = 1, bottom = 1}
+	if style.height == nil && style.sizing.height == nil {style.height = 32}
+	if style.padding == nil && style.layout.padding == nil {
+		style.padding = Insets{left = 13, right = 13, top = 1, bottom = 1}
 	}
-	style.child_alignment.x = style.child_alignment.x
-	style.child_alignment.y = style.child_alignment.y
-
 	fill, border, foreground := button_colors(theme, config.disabled, response.hovered, response.held)
 	style.color = fill
 	if !config.disabled {
@@ -55,9 +51,9 @@ resolve_button_style :: proc(
 	if response.focused {
 		focus: Color = theme.color_focus_border
 		if config.color_focus_border != nil {focus = config.color_focus_border}
-		style.border = Border{width = 1, color = focus}
+		style.border = Border{width = insets(1), color = focus}
 	} else if style.border == nil {
-		style.border = Border{width = 1, color = border}
+		style.border = Border{width = insets(1), color = border}
 	}
 	return style, foreground
 }

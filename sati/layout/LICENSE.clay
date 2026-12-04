@@ -1,5 +1,5 @@
-Sati's layout solver and seeded string hash are modified Odin ports of
-parts of Clay 0.14 (commit e6cc36941ab2af5d81107617039d6f527a1c660b).
+Sati's layout calculation in sati/measure_layout.odin is a modified Odin
+port of parts of Clay 0.14 (commit e6cc36941ab2af5d81107617039d6f527a1c660b).
 
 zlib/libpng license
 

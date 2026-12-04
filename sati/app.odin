@@ -116,7 +116,7 @@ State :: struct {
 	platform_window:     ^SDL.Window,
 	window_id:           SDL.WindowID,
 	next_native_window:  ^State,
-	build_ui:            proc(ui: ^Context),
+	build_ui:            proc(ui_context: ^Context),
 	close_requested:     bool,
 	close_after_frame:   bool,
 	redraw_frames_remaining: u8,
@@ -138,14 +138,14 @@ State :: struct {
 	theme_mode:          Theme_Mode,
 	last_frame_at_ns:    u64,
 	interaction:         Interaction,
-	anims:               Anim_Table,
+	animation:           Animation_Table,
 	renderer:            Renderer,
 	images:              Images,
 	paint:               Paint_Frame,
 }
 
 @(private)
-default_ui: Context
+default_ui_context: Context
 
 @(private)
 frame_wake_event: u32
@@ -197,29 +197,29 @@ Error :: enum {
 }
 
 init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600,
-	options: Window_Options = {}, ui: ^Context = nil, build_ui: proc(ui: ^Context) = nil) -> Error {
-	return init_context(title, width, height, false, {}, options, ui, build_ui)
+	options: Window_Options = {}, ui_context: ^Context = nil, build_ui: proc(ui_context: ^Context) = nil) -> Error {
+	return init_context(title, width, height, false, {}, options, ui_context, build_ui)
 }
 
-open_window :: proc(build_ui: proc(ui: ^Context), title: cstring = "Sati",
-	width: i32 = 900, height: i32 = 600, options: Window_Options = {}, ui: ^Context = nil) -> Error {
+open_window :: proc(build_ui: proc(ui_context: ^Context), title: cstring = "Sati",
+	width: i32 = 900, height: i32 = 600, options: Window_Options = {}, ui_context: ^Context = nil) -> Error {
 	if build_ui == nil {
 		log_error("Sati: cannot open window", "missing UI function", "")
 		return .Invalid_Options
 	}
-	return init_context(title, width, height, false, {}, options, ui, build_ui)
+	return init_context(title, width, height, false, {}, options, ui_context, build_ui)
 }
 
 init_headless :: proc(width: f32 = 320, height: f32 = 200,
-	options: Headless_Options = {}, ui: ^Context = nil) -> Error {
+	options: Headless_Options = {}, ui_context: ^Context = nil) -> Error {
 	return init_context(nil, 0, 0, true, {width, height},
-		{allocator = options.allocator, scratch_bytes = options.scratch_bytes, fps = options.fps}, ui)
+		{allocator = options.allocator, scratch_bytes = options.scratch_bytes, fps = options.fps}, ui_context)
 }
 
 @(private)
 init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_size: [2]f32,
-	options: Window_Options, ui: ^Context, build_ui: proc(ui: ^Context) = nil) -> Error {
-	target := ui != nil ? ui : &default_ui
+	options: Window_Options, ui_context: ^Context, build_ui: proc(ui_context: ^Context) = nil) -> Error {
+	target := ui_context != nil ? ui_context : &default_ui_context
 	if target.internal != nil {
 		log_error("Sati: cannot initialize context", "the context is already initialized",
 			"deinitialize it first, or use a different context")
@@ -268,20 +268,21 @@ init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_
 	state.interaction.results = make(map[Element_ID]Interaction_Result, allocator)
 	state.interaction.target_index_by_id = make(map[Element_ID]int, allocator)
 	state.layout.clips.allocator = allocator
-	state.layout.nodes.allocator = allocator
-	state.layout.elements.allocator = allocator
-	state.layout.geometry.allocator = allocator
+	state.layout.building.elements.allocator = allocator
+	state.layout.building.keys.allocator = allocator
+	state.layout.building.indices = make(map[u64]int, allocator)
+	state.layout.completed.elements.allocator = allocator
+	state.layout.completed.keys.allocator = allocator
+	state.layout.completed.indices = make(map[u64]int, allocator)
 	state.layout.roots.allocator = allocator
 	state.layout.order.allocator = allocator
-	state.layout.indices = make(map[u32]int, allocator)
-	state.layout.published = make(map[u32]Published_Element, allocator)
 	state.paint.commands.allocator      = allocator
 	state.paint.gradients.allocator     = allocator
 	state.paint.overlay_nodes.allocator = allocator
 	state.paint.clip_rects.allocator    = allocator
 	state.paint.overlay_stack.allocator = allocator
-	state.anims.compact = make(map[Anim_Key]Anim_Slot, allocator)
-	state.anims.colors  = make(map[Anim_Key]Anim_Color_Slot, allocator)
+	state.animation.compact = make(map[Animation_Key]Animation_Slot, allocator)
+	state.animation.colors  = make(map[Animation_Key]Animation_Color_Slot, allocator)
 	state.memory   = memory
 	state.headless = headless
 	state.fps = -1
@@ -532,8 +533,8 @@ init_layout :: proc(state: ^State, layout_size: [2]f32) -> Error {
 	return .None
 }
 
-deinit :: proc(ui: ^Context = nil) {
-	target := ui != nil ? ui : &default_ui
+deinit :: proc(ui_context: ^Context = nil) {
+	target := ui_context != nil ? ui_context : &default_ui_context
 	if target.internal == nil {
 		return
 	}
@@ -561,20 +562,21 @@ deinit :: proc(ui: ^Context = nil) {
 	delete(state.interaction.results)
 	delete(state.interaction.target_index_by_id)
 	delete(state.layout.clips)
-	delete(state.layout.nodes)
-	delete(state.layout.elements)
-	delete(state.layout.geometry)
+	delete(state.layout.building.elements)
+	delete(state.layout.building.keys)
+	delete(state.layout.building.indices)
+	delete(state.layout.completed.elements)
+	delete(state.layout.completed.keys)
+	delete(state.layout.completed.indices)
 	delete(state.layout.roots)
 	delete(state.layout.order)
-	delete(state.layout.indices)
-	delete(state.layout.published)
 	delete(state.paint.commands)
 	delete(state.paint.gradients)
 	delete(state.paint.overlay_nodes)
 	delete(state.paint.clip_rects)
 	delete(state.paint.overlay_stack)
-	delete(state.anims.compact)
-	delete(state.anims.colors)
+	delete(state.animation.compact)
+	delete(state.animation.colors)
 	images_shutdown(&state.images)
 	gpu_shutdown(&state.renderer)
 	font_shutdown(&state.fonts)
@@ -589,15 +591,15 @@ deinit :: proc(ui: ^Context = nil) {
 }
 
 @(private)
-get_context_state :: proc(ui: ^Context) -> ^State {
-	target := ui != nil ? ui : &default_ui
+get_context_state :: proc(ui_context: ^Context) -> ^State {
+	target := ui_context != nil ? ui_context : &default_ui_context
 	state := cast(^State)target.internal
 	return state != nil && state.ui_context == target ? state : nil
 }
 
 @(private)
-require_frame_state :: proc(ui: ^Context) -> ^State {
-	state := get_context_state(ui)
+require_frame_state :: proc(ui_context: ^Context) -> ^State {
+	state := get_context_state(ui_context)
 	if state == nil || !state.in_frame {
 		log_error("Sati: cannot submit layout", "no frame is open on this context", "submit between begin_frame and end_frame")
 		return nil
@@ -606,18 +608,18 @@ require_frame_state :: proc(ui: ^Context) -> ^State {
 }
 
 @(private)
-window_state :: proc(ui: ^Context) -> ^State {
-	state := get_context_state(ui)
+window_state :: proc(ui_context: ^Context) -> ^State {
+	state := get_context_state(ui_context)
 	return state != nil && state.platform_window != nil && SDL.IsMainThread() ? state : nil
 }
 
-get_window_id :: proc(ui: ^Context = nil) -> SDL.WindowID {
-	state := window_state(ui)
+get_window_id :: proc(ui_context: ^Context = nil) -> SDL.WindowID {
+	state := window_state(ui_context)
 	return state != nil ? state.window_id : 0
 }
 
-next_frame :: proc(ui: ^Context = nil) -> bool {
-	state := get_context_state(ui)
+next_frame :: proc(ui_context: ^Context = nil) -> bool {
+	state := get_context_state(ui_context)
 	if state == nil || state.close_requested {return false}
 	if state.headless || state.in_frame {
 		log_error("Sati: invalid automatic window loop", "the context is headless or a frame is already open", "use explicit begin_frame and end_frame for headless contexts")
@@ -634,7 +636,7 @@ next_frame :: proc(ui: ^Context = nil) -> bool {
 	if state.frame_prepared {return true}
 	for {
 		event: SDL.Event
-		for SDL.PollEvent(&event) {handle_event(&event, ui)}
+		for SDL.PollEvent(&event) {handle_event(&event, ui_context)}
 		if state.close_requested {return false}
 		deadline, scheduled := get_frame_deadline(state)
 		now := SDL.GetTicksNS()
@@ -645,7 +647,7 @@ next_frame :: proc(ui: ^Context = nil) -> bool {
 		}
 		_ = SDL.ClearError()
 		if SDL.WaitEventTimeout(&event, frame_wait_timeout(deadline, scheduled, now)) {
-			handle_event(&event, ui)
+			handle_event(&event, ui_context)
 		} else if message := sdl_error(); len(message) != 0 {
 			log_error("SDL: event wait failed", message, "")
 			state.close_requested = true
@@ -670,11 +672,11 @@ run :: proc() -> bool {
 	for {
 		temp := runtime.default_temp_allocator_temp_begin()
 		defer runtime.default_temp_allocator_temp_end(temp)
-		ui := next_window_frame_internal(true)
-		if ui == nil {return native_windows == nil}
-		if !begin_frame(ui) {continue}
-		get_context_state(ui).build_ui(ui)
-		end_frame(ui)
+		ui_context := next_window_frame_internal(true)
+		if ui_context == nil {return native_windows == nil}
+		if !begin_frame(ui_context) {continue}
+		get_context_state(ui_context).build_ui(ui_context)
+		end_frame(ui_context)
 	}
 }
 
@@ -745,8 +747,8 @@ frame_wait_timeout :: proc(deadline: u64, scheduled: bool, now: u64) -> i32 {
 	return i32(min(remaining / 1_000_000 + u64(remaining % 1_000_000 != 0), u64(max(i32))))
 }
 
-close_window :: proc(ui: ^Context = nil) {
-	state := window_state(ui)
+close_window :: proc(ui_context: ^Context = nil) {
+	state := window_state(ui_context)
 	if state == nil {return}
 	if state.in_frame {
 		state.close_after_frame = true
@@ -755,71 +757,71 @@ close_window :: proc(ui: ^Context = nil) {
 	}
 }
 
-request_close :: proc(ui: ^Context = nil) {
-	if state := window_state(ui); state != nil {state.close_requested = true}
+request_close :: proc(ui_context: ^Context = nil) {
+	if state := window_state(ui_context); state != nil {state.close_requested = true}
 }
 
-set_window_title :: proc(title: cstring, ui: ^Context = nil) -> bool {
-	state := window_state(ui)
+set_window_title :: proc(title: cstring, ui_context: ^Context = nil) -> bool {
+	state := window_state(ui_context)
 	return state != nil && title != nil && SDL.SetWindowTitle(state.platform_window, title)
 }
 
-get_window_size :: proc(ui: ^Context = nil) -> (size: [2]i32, ok: bool) {
-	if state := window_state(ui); state != nil {
+get_window_size :: proc(ui_context: ^Context = nil) -> (size: [2]i32, ok: bool) {
+	if state := window_state(ui_context); state != nil {
 		ok = SDL.GetWindowSize(state.platform_window, &size.x, &size.y)
 	}
 	return
 }
 
-set_window_size :: proc(size: [2]i32, ui: ^Context = nil) -> bool {
-	state := window_state(ui)
+set_window_size :: proc(size: [2]i32, ui_context: ^Context = nil) -> bool {
+	state := window_state(ui_context)
 	return state != nil && size.x > 0 && size.y > 0 && SDL.SetWindowSize(state.platform_window, size.x, size.y)
 }
 
-get_window_position :: proc(ui: ^Context = nil) -> (position: [2]i32, ok: bool) {
-	if state := window_state(ui); state != nil && string(SDL.GetCurrentVideoDriver()) != "wayland" {
+get_window_position :: proc(ui_context: ^Context = nil) -> (position: [2]i32, ok: bool) {
+	if state := window_state(ui_context); state != nil && string(SDL.GetCurrentVideoDriver()) != "wayland" {
 		ok = SDL.GetWindowPosition(state.platform_window, &position.x, &position.y)
 	}
 	return
 }
 
-set_window_position :: proc(position: [2]i32, ui: ^Context = nil) -> bool {
-	state := window_state(ui)
+set_window_position :: proc(position: [2]i32, ui_context: ^Context = nil) -> bool {
+	state := window_state(ui_context)
 	return state != nil && string(SDL.GetCurrentVideoDriver()) != "wayland" &&
 		SDL.SetWindowPosition(state.platform_window, position.x, position.y)
 }
 
-show_window :: proc(ui: ^Context = nil) -> bool {
-	state := window_state(ui)
+show_window :: proc(ui_context: ^Context = nil) -> bool {
+	state := window_state(ui_context)
 	if state == nil || !SDL.ShowWindow(state.platform_window) {return false}
 	state.show_on_first_frame = false
 	return true
 }
 
-hide_window :: proc(ui: ^Context = nil) -> bool {
-	state := window_state(ui)
+hide_window :: proc(ui_context: ^Context = nil) -> bool {
+	state := window_state(ui_context)
 	if state == nil || !SDL.HideWindow(state.platform_window) {return false}
 	state.show_on_first_frame = false
 	return true
 }
 
-raise_window :: proc(ui: ^Context = nil) -> bool {
-	state := window_state(ui)
+raise_window :: proc(ui_context: ^Context = nil) -> bool {
+	state := window_state(ui_context)
 	return state != nil && SDL.RaiseWindow(state.platform_window)
 }
 
-maximize_window :: proc(ui: ^Context = nil) -> bool {
-	state := window_state(ui)
+maximize_window :: proc(ui_context: ^Context = nil) -> bool {
+	state := window_state(ui_context)
 	return state != nil && SDL.MaximizeWindow(state.platform_window)
 }
 
-minimize_window :: proc(ui: ^Context = nil) -> bool {
-	state := window_state(ui)
+minimize_window :: proc(ui_context: ^Context = nil) -> bool {
+	state := window_state(ui_context)
 	return state != nil && SDL.MinimizeWindow(state.platform_window)
 }
 
-restore_window :: proc(ui: ^Context = nil) -> bool {
-	state := window_state(ui)
+restore_window :: proc(ui_context: ^Context = nil) -> bool {
+	state := window_state(ui_context)
 	return state != nil && SDL.RestoreWindow(state.platform_window)
 }
 
@@ -844,8 +846,8 @@ schedule_frame_retry :: proc(state: ^State, delay_ns, now_ns: u64) {
 	}
 }
 
-request_frame :: proc(ui: ^Context = nil) {
-	state := get_context_state(ui)
+request_frame :: proc(ui_context: ^Context = nil) {
+	state := get_context_state(ui_context)
 	if state == nil {return}
 	if !state.headless && !SDL.IsMainThread() {
 		if frame_wake_event == 0 {
@@ -860,8 +862,8 @@ request_frame :: proc(ui: ^Context = nil) {
 	state.redraw_frames_remaining = 2
 }
 
-set_fps :: proc(fps: i32, ui: ^Context = nil) -> bool {
-	state := get_context_state(ui)
+set_fps :: proc(fps: i32, ui_context: ^Context = nil) -> bool {
+	state := get_context_state(ui_context)
 	if state == nil || fps < -3 {return false}
 	if !state.headless {
 		if !SDL.IsMainThread() {return false}
@@ -915,8 +917,8 @@ get_frame_deadline :: proc(state: ^State) -> (deadline_ns: u64, scheduled: bool)
 	if len(input.events) != 0 || input.cancel_pending {return now, true}
 	if state.redraw_frames_remaining != 0 || state.frame_retry_at_ns != 0 || state.fonts.measure_cache_dirty {return now, true}
 	deadline_ns = state.frame_wake_at_ns
-	if state.anims.active {
-		delay_ns := u64(min(state.anims.delay_remaining_s * 1e9, f64(max(i64))))
+	if state.animation.active {
+		delay_ns := u64(min(state.animation.delay_remaining_s * 1e9, f64(max(i64))))
 		animation_ns := state.last_frame_at_ns + delay_ns
 		if deadline_ns == 0 || animation_ns < deadline_ns {deadline_ns = animation_ns}
 	}
@@ -928,8 +930,8 @@ get_frame_deadline :: proc(state: ^State) -> (deadline_ns: u64, scheduled: bool)
 	return deadline_ns, deadline_ns != 0
 }
 
-begin_frame :: proc(ui: ^Context = nil) -> bool {
-	state := get_context_state(ui)
+begin_frame :: proc(ui_context: ^Context = nil) -> bool {
+	state := get_context_state(ui_context)
 	if state == nil || state.in_frame || !state.headless && !SDL.IsMainThread() {
 		log_error("Sati: cannot begin frame", "the context is unavailable or already in a frame", "initialize the context and end any open frame")
 		return false
@@ -1026,7 +1028,7 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	scratch_reset(&state.scratch)
 	state.layout.layout_failed = false
 	state.frame_number += 1
-	anim_begin_frame(&state.anims, state.frame_number, elapsed_ms / 1000)
+	animation_begin_frame(&state.animation, state.frame_number, elapsed_ms / 1000)
 	state.fonts.frame = state.frame_number
 	font_instances_prune(&state.fonts)
 	font_runs_prune(&state.fonts)
@@ -1034,8 +1036,8 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	return true
 }
 
-end_frame :: proc(ui: ^Context = nil) -> bool {
-	state := require_frame_state(ui)
+end_frame :: proc(ui_context: ^Context = nil) -> bool {
+	state := require_frame_state(ui_context)
 	if state == nil || !state.headless && !SDL.IsMainThread() {return false}
 	defer if state.close_after_frame {deinit(state.ui_context)}
 	layout_published := false
@@ -1056,7 +1058,7 @@ end_frame :: proc(ui: ^Context = nil) -> bool {
 	}
 	state.layout.geometry_stale = false
 	if interaction.focus_restore.id != 0 {
-		set_focus(interaction.focus_restore, ui = state.ui_context)
+		set_focus(interaction.focus_restore, ui_context = state.ui_context)
 		interaction.focus_restore = {}
 	}
 	input_targets_reconcile(interaction)

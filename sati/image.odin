@@ -43,14 +43,6 @@ Image_Pixels :: struct {
 	width, height, row_pitch_bytes: int,
 }
 
-image_to_rawptr :: proc(handle: Image_Handle) -> rawptr {
-	return cast(rawptr) cast(uintptr) handle
-}
-
-image_from_rawptr :: proc(value: rawptr) -> Image_Handle {
-	return int(cast(uintptr) value)
-}
-
 @(private)
 image_handle_index :: proc(handle: Image_Handle) -> int {
 	return handle > 0 ? (handle - 1) % IMAGE_INDEX_STRIDE : -1
@@ -77,8 +69,8 @@ image_grow :: proc(storage: ^[]$T, needed: int, allocator: mem.Allocator) -> boo
 }
 
 image_fit :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 = 200.0,
-	width_min: f32 = 0.0, height_min: f32 = 0.0, ui: ^Context = nil) -> Sizing {
-	state := get_context_state(ui)
+	width_min: f32 = 0.0, height_min: f32 = 0.0, ui_context: ^Context = nil) -> Sizing {
+	state := get_context_state(ui_context)
 	if state == nil {
 		log_error("Image: cannot size image", "the context is unavailable", "")
 		return {}
@@ -90,12 +82,12 @@ image_fit :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 =
 
 	width, height := image_dimensions(image_entry(&state.images, image))
 	if width <= 0 || height <= 0 {
-		return {fixed(100), fixed(100)}
+		return {width = 100, height = 100}
 	}
 	scale_max := min(f64(width_max) / f64(width), f64(height_max) / f64(height))
 	scale_min := max(f64(width_min) / f64(width), f64(height_min) / f64(height))
 	scale := max(scale_min, scale_max)
-	return {fixed(f32(f64(width) * scale)), fixed(f32(f64(height) * scale))}
+	return {width = f32(f64(width) * scale), height = f32(f64(height) * scale)}
 }
 
 image_entry :: proc(images: ^Images, handle: Image_Handle) -> ^Image_Resource {
@@ -141,8 +133,8 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 	return entry.handle
 }
 
-load_image :: proc(path: cstring, mipmaps := true, ui: ^Context = nil) -> Image_Handle {
-	state := get_context_state(ui)
+load_image :: proc(path: cstring, mipmaps := true, ui_context: ^Context = nil) -> Image_Handle {
+	state := get_context_state(ui_context)
 	if state == nil || state.headless || path == nil || (cast(^u8)path)^ == 0 {
 		log_error("Image: cannot load the image", "a windowed context and a nonempty path are required", "")
 		return INVALID_IMAGE_HANDLE
@@ -175,8 +167,8 @@ load_images :: proc(paths: []string, mipmaps := true) -> []Image_Handle {
 	return handles
 }
 
-get_image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Status {
-	state := get_context_state(ui)
+get_image_status :: proc(handle: Image_Handle, ui_context: ^Context = nil) -> Image_Status {
+	state := get_context_state(ui_context)
 	if state == nil {return .Invalid}
 	entry := image_entry(&state.images, handle)
 	if entry == nil {return .Invalid}
@@ -185,8 +177,8 @@ get_image_status :: proc(handle: Image_Handle, ui: ^Context = nil) -> Image_Stat
 	return entry.status
 }
 
-destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
-	state := get_context_state(ui)
+destroy_image :: proc(handle: Image_Handle, ui_context: ^Context = nil) {
+	state := get_context_state(ui_context)
 	if state == nil || state.in_frame || state.frame_prepared || !state.headless && !SDL.IsMainThread() {
 		log_error("Image: cannot release the image", "release images between frames on a live context", "")
 		return
@@ -197,11 +189,11 @@ destroy_image :: proc(handle: Image_Handle, ui: ^Context = nil) {
 	mem.free(rawptr(entry.path), state.images.allocator)
 	entry^ = {handle = handle}
 	image_cancel(&state.images.loader, handle)
-	request_frame(ui)
+	request_frame(ui_context)
 }
 
-get_image_size :: proc(handle: Image_Handle, ui: ^Context = nil) -> (f32, f32) {
-	state := get_context_state(ui)
+get_image_size :: proc(handle: Image_Handle, ui_context: ^Context = nil) -> (f32, f32) {
+	state := get_context_state(ui_context)
 	if state == nil {return 0, 0}
 	return image_dimensions(image_entry(&state.images, handle))
 }

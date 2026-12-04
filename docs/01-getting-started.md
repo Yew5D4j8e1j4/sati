@@ -13,6 +13,7 @@ Run these commands from the repository root so the demo can find its assets. On 
 | `./build.nu --shared-sdl` | Links against installed SDL libraries instead of the static bundle. |
 | `./build.nu --shaders` | Recompiles GLSL with `glslc`, then builds the demo. |
 | `odin check src -vet -vet-packages:main,sati,layout` | Checks the demo and vets the named packages. |
+| `odin test sati -vet` | Runs the headless layout, paint-order, and input regression tests. |
 
 ## Your first window
 
@@ -40,7 +41,7 @@ main :: proc() {
             sati.box({
                 width = sati.grow(),
                 height = sati.grow(),
-                padding = 24,
+                padding = sati.insets(24),
                 child_gap = 12,
                 layout_direction = .TopToBottom,
                 color = sati.get_palette().color_background,
@@ -48,7 +49,7 @@ main :: proc() {
             if sati.button("Add one", id = "counter.add") {
                 count += 1
             }
-            sati.label(fmt.tprintf("Count: %d", count))
+            sati.text(fmt.tprintf("Count: %d", count))
         }
         _ = sati.end_frame()
         free_all(context.temp_allocator)

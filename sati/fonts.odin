@@ -698,25 +698,25 @@ font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key, pixels: ^[dynamic]u8) -> (
 	return {pixels = pixels^[:], width = width, height = height, color = color}, true
 }
 
-load_font :: proc(path: cstring, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui: ^Context = nil) -> (Font, Error) {
+load_font :: proc(path: cstring, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui_context: ^Context = nil) -> (Font, Error) {
 	if path == nil || (cast(^u8)path)^ == 0 {
 		log_error("Sati: load_font needs a path", "the font path is empty", "pass a path to a TrueType or OpenType font")
 		return FONT_INVALID, .Invalid_Options
 	}
-	return load_font_source(path, nil, point_size, ui)
+	return load_font_source(path, nil, point_size, ui_context)
 }
 
-load_font_data :: proc(data: []u8, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui: ^Context = nil) -> (Font, Error) {
+load_font_data :: proc(data: []u8, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ui_context: ^Context = nil) -> (Font, Error) {
 	if len(data) == 0 {
 		log_error("Sati: load_font_data needs font bytes", "the font data is empty", "pass a complete TrueType or OpenType font file")
 		return FONT_INVALID, .Invalid_Options
 	}
-	return load_font_source(nil, data, point_size, ui)
+	return load_font_source(nil, data, point_size, ui_context)
 }
 
 @(private)
-load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ui: ^Context) -> (Font, Error) {
-	context_state := get_context_state(ui)
+load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ui_context: ^Context) -> (Font, Error) {
+	context_state := get_context_state(ui_context)
 	if context_state == nil {
 		log_error("Sati: cannot load font", "the context is unavailable", "initialize the context before loading fonts")
 		return FONT_INVALID, .Invalid_Options
@@ -791,12 +791,12 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ui: ^Contex
 
 	state.measure_cache_dirty = true
 	state.revision += 1
-	request_frame(ui)
+	request_frame(ui_context)
 	return handle, .None
 }
 
-destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
-	context_state := get_context_state(ui)
+destroy_font :: proc(font: Font, ui_context: ^Context = nil) -> Error {
+	context_state := get_context_state(ui_context)
 	if context_state == nil || context_state.in_frame || context_state.frame_prepared || !context_state.headless && !SDL.IsMainThread() {return .Invalid_Options}
 	state := &context_state.fonts
 	if font == FONT_DEFAULT {
@@ -837,12 +837,12 @@ destroy_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 	}
 	state.measure_cache_dirty = true
 	state.revision += 1
-	request_frame(ui)
+	request_frame(ui_context)
 	return .None
 }
 
-add_font_fallback :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
-	context_state := get_context_state(ui)
+add_font_fallback :: proc(primary, fallback: Font, ui_context: ^Context = nil) -> bool {
+	context_state := get_context_state(ui_context)
 	if context_state == nil || context_state.in_frame || context_state.frame_prepared || !context_state.headless && !SDL.IsMainThread() {return false}
 	entry, _ := resolve_font(&context_state.fonts, primary)
 	other := font_entry(&context_state.fonts, fallback)
@@ -856,12 +856,12 @@ add_font_fallback :: proc(primary, fallback: Font, ui: ^Context = nil) -> bool {
 	font_instances_prune(&context_state.fonts, release_all = true)
 	context_state.fonts.measure_cache_dirty = true
 	context_state.fonts.revision += 1
-	request_frame(ui)
+	request_frame(ui_context)
 	return true
 }
 
-set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
-	context_state := get_context_state(ui)
+set_default_font :: proc(font: Font, ui_context: ^Context = nil) -> Error {
+	context_state := get_context_state(ui_context)
 	if context_state == nil || context_state.in_frame || context_state.frame_prepared || !context_state.headless && !SDL.IsMainThread() {return .Invalid_Options}
 	state := &context_state.fonts
 	if font != FONT_DEFAULT && font_entry(state, font) == nil {
@@ -879,12 +879,12 @@ set_default_font :: proc(font: Font, ui: ^Context = nil) -> Error {
 
 	state.measure_cache_dirty = true
 	state.revision += 1
-	request_frame(ui)
+	request_frame(ui_context)
 	return .None
 }
 
-get_default_font :: proc(ui: ^Context = nil) -> Font {
-	state := get_context_state(ui)
+get_default_font :: proc(ui_context: ^Context = nil) -> Font {
+	state := get_context_state(ui_context)
 	if state == nil {
 		log_error("Sati: cannot read the default font", "the context is unavailable", "")
 		return FONT_DEFAULT

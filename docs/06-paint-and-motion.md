@@ -16,9 +16,9 @@ draw_panel :: proc() {
         {color = theme.color_sidebar, offset = 1},
     )
     sati.box({
-        width = sati.grow(), padding = 16, corner_radius = 8,
+        width = sati.grow(), padding = sati.insets(16), corner_radius = sati.corners(8),
         color = gradient,
-        border = sati.Border{width = 1, color = theme.color_line},
+        border = sati.Border{width = sati.insets(1), color = theme.color_line},
         child_gap = 8, layout_direction = .TopToBottom,
     }, "preview.panel")
     sati.label("North ridge", {font_size = 20, color = theme.color_text_bright})
@@ -45,10 +45,11 @@ import sati "../sati"
 
 draw_marker :: proc(selected: bool) {
     theme := sati.get_palette()
-    phase := sati.animate(selected, sati.spring(0.35, bounce = 0.2), id = "marker.width", from = 0)
+    sati.box({}, "marker")
+    phase := sati.animate(selected, sati.spring(0.35, bounce = 0.2), from = 0)
     width := 20 + 60 * clamp(phase, 0, 1)
     {
-        sati.box({width = width, height = 8, color = theme.color_accent, corner_radius = 4}, "marker")
+        sati.box({width = width, height = 8, color = theme.color_accent, corner_radius = sati.corners(4)})
     }
 }
 ```

@@ -5,7 +5,7 @@ import "core:mem"
 import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
-import L "layout"
+import "base:runtime"
 
 RGBA :: [4]f32
 Color :: union {
@@ -23,44 +23,32 @@ linear_to_srgb_f32 :: proc(linear: f32) -> f32 {
 	return linear <= 0.0031308 ? linear * 12.92 : 1.055 * math.pow(linear, 1.0 / 2.4) - 0.055
 }
 
-color_to_linear :: proc(color: RGBA) -> [4]f32 {
+color_from_srgb :: proc(encoded: RGBA) -> RGBA {
 	return {
-		srgb_to_linear_f32(clamp(color.r, 0, 255) / 255),
-		srgb_to_linear_f32(clamp(color.g, 0, 255) / 255),
-		srgb_to_linear_f32(clamp(color.b, 0, 255) / 255),
-		clamp(color.a / 255, 0, 1),
+		srgb_to_linear_f32(clamp(encoded.r, 0, 1)),
+		srgb_to_linear_f32(clamp(encoded.g, 0, 1)),
+		srgb_to_linear_f32(clamp(encoded.b, 0, 1)),
+		clamp(encoded.a, 0, 1),
 	}
 }
 
 @(private)
 color_premultiply :: proc(color: RGBA) -> [4]f32 {
-	linear := color_to_linear(color)
-	linear.rgb *= linear.a
-	return linear
+	return {color.r * color.a, color.g * color.a, color.b * color.a, color.a}
 }
 
 @(private)
 color_unpremultiply :: proc(linear: [4]f32) -> RGBA {
 	if !(linear.a > 0) {return {}}
-	color := RGBA{0, 0, 0, min(linear.a, 1) * 255}
-	for i in 0 ..< 3 {
-		v := clamp(linear[i] / linear.a, 0, 1)
-		color[i] = linear_to_srgb_f32(v) * 255
+	return {
+		clamp(linear.r / linear.a, 0, 1), clamp(linear.g / linear.a, 0, 1),
+		clamp(linear.b / linear.a, 0, 1), min(linear.a, 1),
 	}
-	return color
-}
-
-@(private)
-color_over :: proc(top, bottom: RGBA) -> RGBA {
-	if top.a <= 0 {return bottom}
-	if top.a >= 255 || bottom.a <= 0 {return top}
-	foreground := color_premultiply(top)
-	return color_unpremultiply(foreground + color_premultiply(bottom) * (1 - foreground.a))
 }
 
 @(private)
 color_rgba_valid :: proc(color: RGBA) -> bool {
-	for v in color {if math.is_nan(v) || math.is_inf(v) {return false}}
+	for value in color {if !(0 <= value && value <= 1) {return false}}
 	return true
 }
 
@@ -87,24 +75,6 @@ color_valid :: proc(color: Color) -> bool {
 	return true
 }
 
-id :: proc(label: string, index: u32 = 0) -> Element_ID {
-	hash := index
-	for at in 0 ..< len(label) {
-		hash += u32(i32(i8(label[at])))
-		hash += hash << 10
-		hash ~= hash >> 6
-	}
-	hash += hash << 3
-	hash ~= hash >> 11
-	hash += hash << 15
-	return {hash + 1}
-}
-
-ID :: union {
-	string,
-	Element_ID,
-}
-
 Text_Wrap_Mode :: enum {Words, Newlines, None}
 Text_Alignment :: enum {Left, Center, Right}
 
@@ -119,126 +89,116 @@ Text_Config :: struct {
 	user_data:      rawptr,
 }
 
-@(private)
-explicit_element_id :: proc(arg: ID) -> Element_ID {
-	switch value in arg {
-	case string:
-		return id(value)
-	case Element_ID:
-		return value
-	}
-	return {}
-}
-
-@(private)
-resolve_element_id :: proc(state: ^State, arg: ID) -> Element_ID {
-	element_id := explicit_element_id(arg)
-	if element_id.id != 0 {return element_id}
-	if !state.in_frame || state.layout.open == 0 || state.layout.layout_failed {return {}}
-	return {id = state.layout.elements[state.layout.open].id}
-}
-
 Box_Layout :: struct {
-	padding:          Edge_Value(Padding),
-	child_gap:        u16,
-	child_alignment:  Child_Alignment,
+	padding:          Maybe(Insets),
+	child_gap:        f32,
+	alignment:        Alignment,
 	layout_direction: Layout_Direction,
 }
 
-Box_Paint :: struct {
-	color:         Color,
-	overlay_color: Color,
-	corner_radius: Edge_Value(Corner_Radius),
-	border:        Borders,
-	shadow:        Shadows,
-	image:         Image_Handle,
-	image_fit:     Image_Fit,
-	image_focus:   [2]f32,
-	image_zoom:    f32,
-}
-
 Box_Config :: struct {
-	using sizing: Sizing,
-	using layout: Box_Layout,
-	using paint:  Box_Paint,
-	aspect_ratio: Aspect_Ratio,
-	floating:     Floating_Config,
-	clip:         Clip_Config,
-	scrollable:   bool,
-	user_data:    rawptr,
+	width, height:    Sizing_Axis,
+	sizing:           Sizing,
+	padding:          Maybe(Insets),
+	child_gap:        Maybe(f32),
+	alignment:        Maybe(Alignment),
+	layout_direction: Maybe(Layout_Direction),
+	layout:           Box_Layout,
+	color:            Color,
+	overlay_color:    Color,
+	corner_radius:    Corner_Radius,
+	border:           Borders,
+	shadow:           Shadows,
+	image:            Image_Handle,
+	image_fit:        Image_Fit,
+	image_focus:      [2]f32,
+	image_zoom:       f32,
+	aspect_ratio:     f32,
+	floating:         Maybe(Floating_Config),
+	clip:             Clip_Config,
+	scrollable:       bool,
 }
 
 @(deferred_in_out = box_end)
-box :: proc(config: Box_Config, id: ID = {}, ui: ^Context = nil) -> bool {
-	return box_open(config, id, ui) != nil
-}
-
-@(private)
-box_end :: proc(_: Box_Config, _: ID, ui: ^Context, opened: bool) {
-	if opened {box_close(ui)}
-}
-
-@(private)
-box_open :: proc(
-	config: Box_Config,
-	id: ID = {},
-	ui: ^Context = nil,
-) -> ^Context {
-	state := require_frame_state(ui)
-	if state == nil {return nil}
-	if open_element(state, id).id == 0 {return nil}
+box :: proc(config: Box_Config, id: ID = {}, ui_context: ^Context = nil, site := #caller_location) -> bool {
+	state := require_frame_state(ui_context)
+	if state == nil || open_element(state, id, site).id == 0 {return false}
 	configure_box(state, config)
-	return state.ui_context
+	return true
 }
 
 @(private)
-open_element :: proc(state: ^State, arg: ID) -> Element_ID {
+box_end :: proc(_: Box_Config, _: ID, ui_context: ^Context, _: runtime.Source_Code_Location, opened: bool) {
+	if opened {box_close(ui_context)}
+}
+
+@(private)
+open_element :: proc(state: ^State, arg: ID, site: runtime.Source_Code_Location) -> Element_ID {
 	layout := &state.layout
-	if layout.layout_failed {return {}}
-	element_id := explicit_element_id(arg)
-	if element_id.id == 0 {
-		parent := &layout.elements[layout.open]
-		element_id = id("Sati automatic box", parent.id ~ parent.child_count * 0x9e37_79b9)
-		parent.child_count += 1
-	}
-	index := frame_add_element(state, element_id.id)
+	index := frame_add_element(state, arg, site)
 	if index == 0 {return {}}
 	layout.open = index
-	return element_id
+	return {layout.building.elements[index].id}
 }
 
 @(private)
 configure_box :: proc(state: ^State, config: Box_Config) {
-	layout := &state.layout
-	if !sizing_axis_valid(config.width) ||
-	   !sizing_axis_valid(config.height) ||
-	   !padding_valid(config.padding) {
-		layout_submit_failed(state, "invalid sizing or padding")
+	frame := &state.layout
+	width := config.width != nil ? config.width : config.sizing.width
+	height := config.height != nil ? config.height : config.sizing.height
+	padding := config.padding.? or_else (config.layout.padding.? or_else Insets{})
+	gap := config.child_gap.? or_else config.layout.child_gap
+	if !sizing_axis_valid(width) || !sizing_axis_valid(height) || !padding_valid(padding) ||
+	   !(gap >= 0) || math.is_inf(gap) {
+		layout_submit_failed(state, "invalid sizing, padding, or child gap")
 		return
 	}
-	element := &layout.elements[layout.open]
-	node := &layout.nodes[layout.open]
-	padding := resolve_edges(config.padding)
-	radius := resolve_edges(config.corner_radius)
-	node.size = {.X = resolve_sizing_axis(config.width), .Y = resolve_sizing_axis(config.height)}
-	node.start = {.X = f32(padding.left), .Y = f32(padding.top)}
-	node.end = {.X = f32(padding.right), .Y = f32(padding.bottom)}
-	node.gap = f32(config.child_gap)
-	node.direction = config.layout_direction == .TopToBottom ? .Y : .X
-	align_x := [Align_X]L.Alignment{.Left = .Start, .Center = .Center, .Right = .End}
-	align_y := [Align_Y]L.Alignment{.Top = .Start, .Center = .Center, .Bottom = .End}
-	node.alignment = {.X = align_x[config.child_alignment.x], .Y = align_y[config.child_alignment.y]}
-	node.aspect_ratio = config.aspect_ratio.aspectRatio
+	element := &frame.building.elements[frame.open]
+	node := &element.rules
+	node.sizing = {.X = resolve_sizing_axis(width), .Y = resolve_sizing_axis(height)}
+	node.start = {.X = padding.left, .Y = padding.top}
+	node.end = {.X = padding.right, .Y = padding.bottom}
+	node.gap = gap
+	direction := config.layout_direction.? or_else config.layout.layout_direction
+	node.direction = direction == .TopToBottom ? .Y : .X
+	node.alignment = layout_alignment(config.alignment.? or_else config.layout.alignment)
+	node.aspect_ratio = config.aspect_ratio
 	element.clip_axes = {config.clip.horizontal, config.clip.vertical}
 	if config.clip.horizontal {node.overflow += {.X}}
 	if config.clip.vertical {node.overflow += {.Y}}
-	if config.clip.horizontal && config.clip.vertical {element.clip_radii = corner_radii(radius)}
-	element.floating = config.floating
+	element.radii = config.corner_radius
+	if floating, attached := config.floating.?; attached {
+		target := element.parent
+		switch floating.anchor {
+		case .Viewport: target = 0
+		case .Element:
+			target = frame_lookup(&frame.building, element.parent, floating.target)
+			if floating.target == nil || target == 0 || target >= frame.open {
+				layout_submit_failed(state, "a floating box must attach to an element declared before it")
+				return
+			}
+		case .Parent:
+		}
+		node.attachment = Attachment{
+			target = target,
+			target_alignment = layout_alignment(floating.target_alignment),
+			node_alignment = layout_alignment(floating.self_alignment),
+			offset = {.X = floating.offset.x, .Y = floating.offset.y},
+		}
+		element.floating = {
+			expand = floating.expand,
+			z_index = floating.z_index,
+			capture = !floating.passthrough,
+			inherit_clip = floating.inherit_clip,
+		}
+	}
 	element.scrollable = config.scrollable
-	offset := config.clip.childOffset
+	offset := config.clip.child_offset
 	if config.scrollable && (config.clip.horizontal || config.clip.vertical) {
-		previous := layout.published[element.id].scroll
-		if previous.found {offset = -previous.offset}
+		if index := element.identity.previous_index; index >= 0 {
+			previous := frame.completed.elements[index].scroll
+			if previous.found {offset = -previous.offset}
+		}
 	}
 	node.child_offset = {.X = offset.x, .Y = offset.y}
 	if config.color != nil || config.border != nil || config.shadow != nil ||
@@ -255,7 +215,6 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 		style^ = {
 			color   = config.color,
 			overlay = config.overlay_color,
-			radii   = corner_radii(radius),
 			shadows = shadows,
 			borders = borders,
 			image   = {config.image, config.image_fit, config.image_focus, config.image_zoom},
@@ -271,16 +230,16 @@ layout_submit_failed :: proc(state: ^State, cause: string) {
 }
 
 @(private)
-box_close :: proc(ui: ^Context = nil) {
-	state := require_frame_state(ui)
+box_close :: proc(ui_context: ^Context = nil) {
+	state := require_frame_state(ui_context)
 	if state == nil {return}
 	layout := &state.layout
 	if layout.open == 0 {layout_submit_failed(state, "no box is open"); return}
-	layout.open = layout.nodes[layout.open].parent
+	layout.open = layout.building.elements[layout.open].parent
 }
 
-text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
-	state := require_frame_state(ui)
+text :: proc(value: string, config: Text_Config = {}, ui_context: ^Context = nil, site := #caller_location) {
+	state := require_frame_state(ui_context)
 	if state == nil || state.layout.layout_failed || value == "" {return}
 	allocator := scratch_allocator(&state.scratch)
 	text := new(Frame_Text, allocator)
@@ -289,14 +248,15 @@ text :: proc(value: string, config: Text_Config = {}, ui: ^Context = nil) {
 	if err != nil {layout_submit_failed(state, "could not copy text"); return}
 	text^ = {state = state, value = owned, config = config}
 	text.lines.allocator = allocator
-	if text.config.color == nil {text.config.color = get_palette(ui).color_text}
+	if text.config.color == nil {text.config.color = get_palette(ui_context).color_text}
 	if text.config.font_size == 0 {text.config.font_size = 18}
 	intrinsic, shaped := frame_text_intrinsic(text)
 	if !shaped {layout_submit_failed(state, "text measurement failed"); return}
-	index := frame_add_element(state, 0)
+	index := frame_add_element(state, nil, site)
 	if index == 0 {return}
-	state.layout.elements[index].text = text
-	state.layout.nodes[index].intrinsic = intrinsic
+	element := &state.layout.building.elements[index]
+	element.text = text
+	element.rules.intrinsic = intrinsic
 }
 
 Shadow :: struct {
@@ -427,13 +387,9 @@ gradient_linear_stops :: proc(angle_degrees: f32, stops: ..Gradient_Stop) -> Gra
 	return result
 }
 
-Border_Width :: struct {
-	left, top, right, bottom: f32,
-}
-
 Border :: struct {
 	inset: f32,
-	width: Edge_Value(Border_Width),
+	width: Insets,
 	color: Color,
 }
 
@@ -452,7 +408,6 @@ Image_Reference :: struct {
 Box_Style :: struct {
 	color:   Color,
 	overlay: Color,
-	radii:   [4]f32,
 	shadows: Shadows,
 	borders: Borders,
 	image:   Image_Reference,
@@ -587,9 +542,10 @@ rich_text :: proc(
 	spans: []Text_Span,
 	config: Rich_Text_Config = {},
 	id: ID = {},
-	ui: ^Context = nil,
+	ui_context: ^Context = nil,
+	site := #caller_location,
 ) -> bool {
-	state := require_frame_state(ui)
+	state := require_frame_state(ui_context)
 	if state == nil ||
 	   state.layout.layout_failed ||
 	   len(value) > int(max(i32)) ||
@@ -607,7 +563,7 @@ rich_text :: proc(
 		config.letter_spacing,
 	}
 	color := config.color
-	if color == nil {color = get_palette(ui).color_text}
+	if color == nil {color = get_palette(ui_context).color_text}
 	allocator := scratch_allocator(&state.scratch)
 	ranges: [dynamic]Rich_Text_Range
 	ranges.allocator = allocator
@@ -749,10 +705,11 @@ rich_text :: proc(
 	placed := new(Rich_Text, allocator)
 	if placed == nil {return false}
 	placed^ = {ranges[:], runs[:]}
-	index := frame_add_element(state, explicit_element_id(id).id)
+	index := frame_add_element(state, id, site)
 	if index == 0 {return false}
-	state.layout.elements[index].rich_text = placed
-	state.layout.nodes[index].size = {
+	element := &state.layout.building.elements[index]
+	element.rich_text = placed
+	element.rules.sizing = {
 		.X = {.Fixed, 0, 0, width},
 		.Y = {.Fixed, 0, 0, height},
 	}

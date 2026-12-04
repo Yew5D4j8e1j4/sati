@@ -201,30 +201,55 @@ wheel_delta_units :: proc(ticks: f32, axis: int) -> f32 {
 }
 
 @(private)
-scroll_target_clip :: proc(state: ^State, position: [2]f32) -> u32 {
-	layout := &state.layout
-	clips := layout.clips[:]
-	root_hit := false
-	for i := len(layout.order) - 1; i >= 0; i -= 1 {
-		index := layout.order[i]
-		if index <= 0 {continue}
-		element := &layout.elements[index]
-		if frame_contains(layout, index, position) {
-			root_hit = true
-			clip := element.clip_index
-			for clip != 0 && u64(clip) < u64(len(clips)) {
-				entry := clips[clip]
-				if entry.scrollable && scroll_viewport_contains(clips, clip, position) {
-					offset, limit := scroll_geometry(layout, entry.element_id)
-					if offset != nil && limit != {} {return clip}
-				}
-				if entry.parent_index >= clip {break}
-				clip = entry.parent_index
-			}
+Pointer_Hits :: struct {
+	frame:     ^Layout,
+	position:  [2]f32,
+	remaining: int,
+	paint_root: int,
+	root_hit:  bool,
+}
+
+@(private)
+pointer_hits :: proc(frame: ^Layout, position: [2]f32) -> Pointer_Hits {
+	return {frame = frame, position = position, remaining = len(frame.order)}
+}
+
+@(private)
+next_pointer_hit :: proc(hits: ^Pointer_Hits) -> ^Frame_Element {
+	frame := hits.frame
+	for hits.remaining > 0 {
+		hits.remaining -= 1
+		index := frame.order[hits.remaining]
+		element := &frame.completed.elements[index]
+		if element.paint_root != hits.paint_root {
+			hits.paint_root = element.paint_root
+			hits.root_hit = false
 		}
-		if index == element.root {
-			if root_hit && element.floating.pointerCaptureMode == .Capture {break}
-			root_hit = false
+		contains_pointer := frame_contains(frame, index, hits.position)
+		hits.root_hit |= contains_pointer
+		if element.rules.attachment != nil {
+			if hits.root_hit && element.floating.capture {hits.remaining = 0}
+		}
+		if contains_pointer {return element}
+	}
+	return nil
+}
+
+@(private)
+scroll_target_clip :: proc(state: ^State, position: [2]f32) -> u32 {
+	frame := &state.layout
+	clips := frame.clips[:]
+	hits := pointer_hits(frame, position)
+	for element := next_pointer_hit(&hits); element != nil; element = next_pointer_hit(&hits) {
+		clip := element.clip_index
+		for clip != 0 && u64(clip) < u64(len(clips)) {
+			entry := clips[clip]
+			if entry.scrollable && scroll_viewport_contains(clips, clip, position) {
+				offset, limit := scroll_geometry(frame, entry.element_id)
+				if offset != nil && limit != {} {return clip}
+			}
+			if entry.parent_index >= clip {break}
+			clip = entry.parent_index
 		}
 	}
 	return 0
@@ -258,7 +283,7 @@ Input :: struct {
 }
 
 Element_ID :: struct {
-	id: u32,
+	id: u64,
 }
 
 @(private)
@@ -299,8 +324,8 @@ route_window_event :: proc(event: ^SDL.Event) {
 	}
 }
 
-handle_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
-	state := get_context_state(ui)
+handle_event :: proc(event: ^SDL.Event, ui_context: ^Context = nil) {
+	state := get_context_state(ui_context)
 	if state == nil ||
 	   state.in_frame ||
 	   state.frame_prepared ||
@@ -325,7 +350,7 @@ handle_event :: proc(event: ^SDL.Event, ui: ^Context = nil) {
 	   event.type >= .WINDOW_FIRST &&
 	   event.type <= .WINDOW_LAST &&
 	   event.window.windowID == state.window_id {
-		request_frame(ui)
+		request_frame(ui_context)
 		pointer := &state.interaction.input.pointer
 		if event.type == .WINDOW_MOUSE_LEAVE && !pointer.down {
 			pointer.position = {-1, -1}
@@ -871,10 +896,11 @@ shortcut_resolve :: proc(
 	return fallback
 }
 
-shortcut :: proc(binding: Shortcut, config: Shortcut_Config = {}, ui: ^Context = nil) -> bool {
-	state := require_frame_state(ui)
+shortcut :: proc(binding: Shortcut, config: Shortcut_Config = {}, ui_context: ^Context = nil) -> bool {
+	state := require_frame_state(ui_context)
 	if state == nil || state.layout.layout_failed || binding.key == 0 {return false}
-	scope := explicit_element_id(config.scope)
+	scope := Element_ID{}
+	if config.scope != nil {scope = resolve_element_id(state, config.scope)}
 	if config.scope != nil && scope.id == 0 {return false}
 	chord := Shortcut{binding.key, shortcut_modifiers_normalize(binding.modifiers)}
 	registration := Shortcut_Registration{chord, {scope.id}, config.repeat, config.allow_modal}
@@ -1014,8 +1040,8 @@ navigation_key :: proc(code: SDL.Scancode) -> bool {
 	return false
 }
 
-consume_key_press :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
-	state := get_context_state(ui)
+consume_key_press :: proc(key: Key, id: ID = {}, ui_context: ^Context = nil) -> bool {
+	state := get_context_state(ui_context)
 	if state == nil {return false}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return false}
@@ -1035,8 +1061,8 @@ consume_key_press :: proc(key: Key, id: ID = {}, ui: ^Context = nil) -> bool {
 	return false
 }
 
-set_focus :: proc(id: ID, visible := true, ui: ^Context = nil) {
-	state := get_context_state(ui)
+set_focus :: proc(id: ID, visible := true, ui_context: ^Context = nil) {
+	state := get_context_state(ui_context)
 	if state == nil {
 		log_error("Sati: cannot set focus", "the context is unavailable", "")
 		return
@@ -1053,8 +1079,8 @@ set_focus :: proc(id: ID, visible := true, ui: ^Context = nil) {
 	}
 }
 
-get_pointer_position :: proc(ui: ^Context = nil) -> [2]f32 {
-	state := get_context_state(ui)
+get_pointer_position :: proc(ui_context: ^Context = nil) -> [2]f32 {
+	state := get_context_state(ui_context)
 	return state != nil ? state.interaction.input.pointer.position : {}
 }
 
@@ -1062,8 +1088,8 @@ Focus_Scope :: struct {
 	previous, id: Element_ID,
 }
 
-begin_focus_scope :: proc(id: ID, ui: ^Context = nil) -> Focus_Scope {
-	state := get_context_state(ui)
+begin_focus_scope :: proc(id: ID, ui_context: ^Context = nil) -> Focus_Scope {
+	state := get_context_state(ui_context)
 	if state == nil {
 		log_error("Sati: cannot begin focus scope", "the context is unavailable", "")
 		return {}
@@ -1080,8 +1106,8 @@ begin_focus_scope :: proc(id: ID, ui: ^Context = nil) -> Focus_Scope {
 	return scope
 }
 
-end_focus_scope :: proc(scope: Focus_Scope, ui: ^Context = nil) {
-	state := get_context_state(ui)
+end_focus_scope :: proc(scope: Focus_Scope, ui_context: ^Context = nil) {
+	state := get_context_state(ui_context)
 	if state == nil ||
 	   scope.id.id == 0 ||
 	   state.interaction.registration_scope_id != scope.id {return}
@@ -1106,8 +1132,8 @@ end_focus_scope :: proc(scope: Focus_Scope, ui: ^Context = nil) {
 	state.interaction.registration_scope_id = scope.previous
 }
 
-get_focus :: proc(ui: ^Context = nil) -> ID {
-	state := get_context_state(ui)
+get_focus :: proc(ui_context: ^Context = nil) -> ID {
+	state := get_context_state(ui_context)
 	if state == nil {return {}}
 	return state.interaction.focus.id
 }
@@ -1407,7 +1433,7 @@ Interaction_Target :: struct {
 	id:                                Element_ID,
 	clip_index:                        u32,
 	drag_type, drop_type:              u64,
-	context_menu, tooltip, hover_only: bool,
+	context_menu, tooltip:             bool,
 	drag_offset, drag_length:          int,
 	scope:                             Element_ID,
 }
@@ -1438,43 +1464,33 @@ get_target_at_pointer :: proc(
 ) {
 	if tooltip_hover != nil {tooltip_hover^ = {}}
 	if state.presentation_stale || state.layout.geometry_stale {return {}, nil}
-	layout := &state.layout
+	frame := &state.layout
 	target: ^Interaction_Target
 	pointer_resolved := false
-	root_hit := false
-	for i := len(layout.order) - 1; i >= 0; i -= 1 {
-		element_index := layout.order[i]
-		if element_index <= 0 {continue}
-		element := &layout.elements[element_index]
-		if frame_contains(layout, element_index, position) {
-			root_hit = true
-			if index := get_target_index(&state.interaction, {element.id}); index >= 0 {
-				entry := &state.interaction.targets[index]
-				if is_target_in_scope(&state.interaction, entry) &&
-				   clip_chain_contains(layout.clips[:], entry.clip_index, position) {
-					if tooltip_hover != nil && tooltip_hover.id == 0 && entry.tooltip {tooltip_hover^ = entry.id}
-					if !pointer_resolved && !entry.hover_only && (!context_menu || entry.context_menu) {
-						if entry.disabled {
-							pointer_resolved = true
-						} else if drop_type == 0 || entry.drop_type == drop_type && entry.id != state.interaction.drag.source {
-							target, pointer_resolved = entry, true
-						}
-					}
-				}
+	hits := pointer_hits(frame, position)
+	for element := next_pointer_hit(&hits); element != nil; element = next_pointer_hit(&hits) {
+		index := element.target_index - 1
+		if index < 0 || index >= len(state.interaction.targets) {continue}
+		entry := &state.interaction.targets[index]
+		if !is_target_in_scope(&state.interaction, entry) ||
+		   (element.clip_index != element.parent_clip &&
+		    !clip_contains_point(frame.clips[element.clip_index], position)) {continue}
+		if tooltip_hover != nil && tooltip_hover.id == 0 && entry.tooltip {tooltip_hover^ = entry.id}
+		if !pointer_resolved && (!context_menu || entry.context_menu) {
+			if entry.disabled {
+				pointer_resolved = true
+			} else if drop_type == 0 || entry.drop_type == drop_type && entry.id != state.interaction.drag.source {
+				target, pointer_resolved = entry, true
 			}
 		}
 		if pointer_resolved && (tooltip_hover == nil || tooltip_hover.id != 0) {break}
-		if element_index == element.root {
-			if root_hit && element.floating.pointerCaptureMode == .Capture {break}
-			root_hit = false
-		}
 	}
 	if target == nil {return {}, nil}
 	return target.id, target
 }
 
-interact :: proc(id: ID = {}, config: Interaction_Config = {}, ui: ^Context = nil) -> Response {
-	state := require_frame_state(ui)
+interact :: proc(id: ID = {}, config: Interaction_Config = {}, ui_context: ^Context = nil) -> Response {
+	state := require_frame_state(ui_context)
 	if state == nil || state.layout.layout_failed {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {
@@ -1487,7 +1503,6 @@ interact :: proc(id: ID = {}, config: Interaction_Config = {}, ui: ^Context = ni
 	if entry == nil {return {}}
 	keep_drop_focus := entry.drop_type != 0 && entry.keep_focus
 	entry.config = config
-	entry.hover_only = false
 	entry.keep_focus = config.keep_focus || keep_drop_focus
 	entry.scope = interaction.registration_scope_id
 	if entry.disabled || !is_target_in_scope(interaction, entry) {return {}}
@@ -1681,8 +1696,8 @@ get_resolved_response :: proc(interaction: ^Interaction, id: Element_ID) -> Resp
 	}
 }
 
-get_response :: proc(id: ID = {}, ui: ^Context = nil) -> Response {
-	state := get_context_state(ui)
+get_response :: proc(id: ID = {}, ui_context: ^Context = nil) -> Response {
+	state := get_context_state(ui_context)
 	if state == nil || !state.in_frame {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
@@ -1694,8 +1709,8 @@ get_response :: proc(id: ID = {}, ui: ^Context = nil) -> Response {
 	return get_resolved_response(&state.interaction, {element.id})
 }
 
-get_drag_delta :: proc(id: ID = {}, ui: ^Context = nil) -> [2]f32 {
-	state := get_context_state(ui)
+get_drag_delta :: proc(id: ID = {}, ui_context: ^Context = nil) -> [2]f32 {
+	state := get_context_state(ui_context)
 	if state == nil || !state.in_frame {return {}}
 	element := resolve_element_id(state, id)
 	return state.interaction.results[Element_ID{element.id}].motion.frame_delta
@@ -1810,8 +1825,8 @@ drag_cancel :: proc(drag: ^Drag_State) {
 	clear(&drag.payload)
 }
 
-drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui: ^Context = nil) -> bool {
-	state := require_frame_state(ui)
+drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui_context: ^Context = nil) -> bool {
+	state := require_frame_state(ui_context)
 	if state == nil || state.layout.layout_failed || kind == 0 {return false}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return false}
@@ -1829,12 +1844,11 @@ drag_source :: proc(kind: u64, payload: []u8, id: ID = {}, ui: ^Context = nil) -
 		return false
 	}
 	entry.drag_type, entry.drag_offset, entry.drag_length = kind, offset, len(payload)
-	entry.hover_only = false
 	return true
 }
 
-is_dragging :: proc(ui: ^Context = nil) -> bool {
-	state := get_context_state(ui)
+is_dragging :: proc(ui_context: ^Context = nil) -> bool {
+	state := get_context_state(ui_context)
 	if state == nil ||
 	   state.in_frame ||
 	   state.close_requested ||
@@ -1909,8 +1923,8 @@ Drop_Result :: struct {
 	position:         [2]f32,
 }
 
-drop_target :: proc(kind: u64, id: ID = {}, ui: ^Context = nil) -> Drop_Result {
-	state := require_frame_state(ui)
+drop_target :: proc(kind: u64, id: ID = {}, ui_context: ^Context = nil) -> Drop_Result {
+	state := require_frame_state(ui_context)
 	if state == nil || state.layout.layout_failed || kind == 0 {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
@@ -1919,7 +1933,6 @@ drop_target :: proc(kind: u64, id: ID = {}, ui: ^Context = nil) -> Drop_Result {
 	if entry == nil || entry.disabled {return {}}
 	if inserted {entry.keep_focus = true}
 	entry.drop_type = kind
-	entry.hover_only = false
 	if !is_target_in_scope(interaction, entry) {return {}}
 	result := Drop_Result {
 		hovered = interaction.drag.target.id == element.id && interaction.drag.kind == kind,
@@ -1954,8 +1967,8 @@ External_Drop :: struct {
 	text:     string,
 }
 
-poll_external_drop :: proc(ui: ^Context = nil) -> (External_Drop, bool) {
-	state := require_frame_state(ui)
+poll_external_drop :: proc(ui_context: ^Context = nil) -> (External_Drop, bool) {
+	state := require_frame_state(ui_context)
 	if state == nil {return {}, false}
 	input := &state.interaction.input
 	for input.external_drop_cursor < len(input.events) {
