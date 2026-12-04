@@ -331,11 +331,11 @@ PRESENT_VERTEX_COUNT :: 3
 
 gpu_render :: proc(
 	renderer: ^Renderer,
-	paint_frame: ^Render_Commands,
-	clear_color: SDL.FColor,
-	scale: f32,
+	paint_frame: ^Paint_Frame,
 	fonts: ^Fonts,
 ) -> bool {
+	scale := paint_frame.pixel_density
+	clear_color := SDL.FColor(paint_frame.clear_color)
 	if !gpu_available(renderer) || !(scale > 0) || math.is_inf(scale) {
 		log_error("SDL_GPU: cannot render", "a ready device and a positive finite display scale are required", "")
 		return false
@@ -874,7 +874,7 @@ GPU_Batch :: struct {
 }
 
 gpu_collect_instances :: proc(
-    renderer: ^Renderer, frame: ^Render_Commands, viewport: Clip_Rect, scale: f32, fonts: ^Fonts,
+    renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32, fonts: ^Fonts,
 ) -> bool {
     if len(frame.gradients) >= GPU_STORAGE_BUFFER_BYTES_MAX / size_of(GPU_Gradient) ||
        len(frame.overlay_nodes) > GPU_STORAGE_BUFFER_BYTES_MAX / size_of(GPU_Overlay) {

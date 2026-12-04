@@ -136,7 +136,8 @@ State :: struct {
 	focus_before_build:  Focus,
 	renderer:            Renderer,
 	images:              Images,
-	render_commands:     Render_Commands,
+	paint_frame:         Paint_Frame,
+	paint_scratch:       Paint_Scratch,
 }
 
 @(private)
@@ -268,13 +269,8 @@ init_context :: proc(title: cstring,
 	state.build_ui = build_ui
 	state.allocator  = allocator
 	state.interaction.input.events.allocator = allocator
-	state.interaction.drag.payload.allocator = allocator
-	state.interaction.input.text_bytes.allocator = allocator
-	state.interaction.activations.allocator = allocator
 	state.interaction.results = make(map[Element_ID]Interaction_Result, allocator)
 	for regs in ([2]^Input_Registrations{&state.interaction.registrations, &state.spare_registrations}) {
-		regs.offers.allocator = allocator
-		regs.shortcuts.allocator = allocator
 		regs.targets.allocator = allocator
 		regs.target_index_by_id = make(map[Element_ID]int, allocator)
 	}
@@ -285,11 +281,11 @@ init_context :: proc(title: cstring,
 		frame.indices = make(map[u64]int, allocator)
 	}
 	state.layout.roots.allocator = allocator
-	state.render_commands.commands.allocator      = allocator
-	state.render_commands.gradients.allocator     = allocator
-	state.render_commands.overlay_nodes.allocator = allocator
-	state.render_commands.clip_rects.allocator    = allocator
-	state.render_commands.overlay_stack.allocator = allocator
+	state.paint_frame.commands.allocator      = allocator
+	state.paint_frame.gradients.allocator     = allocator
+	state.paint_frame.overlay_nodes.allocator = allocator
+	state.paint_scratch.clip_rects.allocator    = allocator
+	state.paint_scratch.overlay_stack.allocator = allocator
 	state.state_memory = memory
 	state.theme = GRUVBOX
 	state.headless = headless
@@ -531,17 +527,11 @@ deinit :: proc(ctx: ^Context = nil) {
 			}
 		}
 	}
-	input_text_session(state, false)
 	delete(state.interaction.input.events)
-	delete(state.interaction.drag.payload)
-	delete(state.interaction.input.text_bytes)
-	delete(state.interaction.activations)
 	delete(state.interaction.results)
 	for regs in ([2]^Input_Registrations{&state.interaction.registrations, &state.spare_registrations}) {
 		delete(regs.target_index_by_id)
 		delete(regs.targets)
-		delete(regs.shortcuts)
-		delete(regs.offers)
 	}
 	for frame in ([2]^Element_Frame{&state.layout.completed, &state.layout.building}) {
 		delete(frame.clips)
@@ -550,11 +540,11 @@ deinit :: proc(ctx: ^Context = nil) {
 		delete(frame.indices)
 	}
 	delete(state.layout.roots)
-	delete(state.render_commands.commands)
-	delete(state.render_commands.gradients)
-	delete(state.render_commands.overlay_nodes)
-	delete(state.render_commands.clip_rects)
-	delete(state.render_commands.overlay_stack)
+	delete(state.paint_frame.commands)
+	delete(state.paint_frame.gradients)
+	delete(state.paint_frame.overlay_nodes)
+	delete(state.paint_scratch.clip_rects)
+	delete(state.paint_scratch.overlay_stack)
 	images_shutdown(&state.images)
 	gpu_shutdown(&state.renderer)
 	font_shutdown(&state.fonts)
@@ -952,14 +942,14 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 		input_discard_pointer(&state.interaction)
 	}
 	previous_focus := state.interaction.focus.id
-	if !route_input_events(state) {input_text_session(state, false); return false}
+	if !route_input_events(state) {return false}
 	focus := &state.interaction.focus
 	if focus.id != previous_focus && focus.visible {
 		if index := get_target_index(&state.interaction, focus.id); index >= 0 {
 			focus_bounds_reveal(&state.layout, focus.id, state.interaction.targets[index].clip_index)
 		}
 	}
-	if state.close_requested {input_reset_batch(&state.interaction.input); input_text_session(state, false); return false}
+	if state.close_requested {input_reset_batch(&state.interaction.input); return false}
 	if images_sync(&state.images, &state.renderer) {
 		state.redraw_frames = max(state.redraw_frames, 1)
 	}
@@ -980,14 +970,8 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position)
 	state.focus_before_build = state.interaction.focus
 	state.interaction.registrations, state.spare_registrations = state.spare_registrations, state.interaction.registrations
-	state.interaction.registration_scope_id, state.interaction.active_scope_id = {}, {}
-	state.interaction.focus_restore = {}
-	clear(&state.interaction.offers)
-	clear(&state.interaction.shortcuts)
 	clear(&state.interaction.targets)
 	clear(&state.interaction.target_index_by_id)
-	state.interaction.input.text_area_owner = {}
-	state.interaction.input.text_area_caret_y, state.interaction.input.text_area_caret_height = 0, 0
 	state.interaction.registration_failed = false
 	scratch_reset(&state.scratch)
 	state.layout.layout_failed = false
@@ -1003,7 +987,6 @@ discard_candidate :: proc(state: ^State) {
 	interaction := &state.interaction
 	interaction.registrations, state.spare_registrations = state.spare_registrations, interaction.registrations
 	interaction.focus = state.focus_before_build
-	interaction.focus_restore, interaction.registration_scope_id = {}, {}
 }
 
 end_frame :: proc(ctx: ^Context = nil) -> bool {
@@ -1032,13 +1015,8 @@ end_frame_with_present :: proc(ctx: ^Context, present: proc(^State, ^Element_Fra
 	layout.completed, layout.building = layout.building, layout.completed
 	layout.geometry_stale = false
 	state.frame_failures = 0
-	if interaction.focus_restore.id != 0 {
-		set_focus(interaction.focus_restore, ctx = state.ctx)
-		interaction.focus_restore = {}
-	}
 	input_targets_reconcile(interaction)
 	interaction.hovered_target_id, _ = get_target_at_pointer(state, interaction.input.pointer.position)
-	input_text_session(state, true)
 	return true
 }
 
@@ -1057,13 +1035,11 @@ present_frame :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
 		state.layout.geometry_stale = true
 		return false
 	}
-	commands := &state.render_commands
-	defer clear(&commands.commands)
-	viewport := Clip_Rect{0, 0, candidate.viewport.x, candidate.viewport.y}
-	if !build_render_commands(state, commands, viewport, candidate) {return false}
-	clear_color := SDL.FColor{0, 0, 0, 1}
+	clear_color := RGBA{0, 0, 0, 1}
 	if .TRANSPARENT in SDL.GetWindowFlags(state.platform_window) {clear_color.a = 0}
-	return gpu_render(&state.renderer, commands, clear_color, candidate.pixel_density, &state.fonts)
+	defer clear(&state.paint_frame.commands)
+	if !build_paint_frame(candidate, &state.images, clear_color, &state.paint_frame, &state.paint_scratch) {return false}
+	return gpu_render(&state.renderer, &state.paint_frame, &state.fonts)
 }
 
 @(private)

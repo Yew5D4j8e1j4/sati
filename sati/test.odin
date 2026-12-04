@@ -39,9 +39,9 @@ wrapped_font_lines_match_painted_runs :: proc(test: ^testing.T) {
 	if !testing.expect(test, parent != nil && parent.first_child != 0, "text box should publish its text child") {return}
 	element := &state.layout.completed.elements[parent.first_child]
 	if !testing.expect(test, element.text != nil && len(element.text.lines) > 1, "text should wrap into multiple real-font lines") {return}
-	if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 180, 140}, &state.layout.completed), "could not build text paint commands") {return}
+	if !testing.expect(test, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch), "could not build text paint commands") {return}
 	painted := 0
-	for command in state.render_commands.commands {
+	for command in state.paint_frame.commands {
 		if paint, ok := command.data.(Paint_Text); ok {
 			expected := element.text.lines[painted]
 			testing.expect(test, len(paint.run.glyphs) == len(expected.glyphs) &&
@@ -472,10 +472,10 @@ floating_boxes_pick_in_paint_order :: proc(test: ^testing.T) {
 	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
 
 	state := get_context_state(&ctx)
-	if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 200, 160}, &state.layout.completed), "could not build paint commands") {return}
-	if !testing.expect_value(test, len(state.render_commands.commands), 2) {return}
-	back, painted_back := state.render_commands.commands[0].data.(Paint_Rect)
-	front, painted_front := state.render_commands.commands[1].data.(Paint_Rect)
+	if !testing.expect(test, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch), "could not build paint commands") {return}
+	if !testing.expect_value(test, len(state.paint_frame.commands), 2) {return}
+	back, painted_back := state.paint_frame.commands[0].data.(Paint_Rect)
+	front, painted_front := state.paint_frame.commands[1].data.(Paint_Rect)
 	testing.expect(test, painted_back && back.fill.solid == back_color, "back box should paint first")
 	testing.expect(test, painted_front && front.fill.solid == front_color, "front box should paint last")
 	target, _ := get_target_at_pointer(state, {30, 30})
@@ -532,8 +532,8 @@ box_decorations_paint_in_layer_order :: proc(test: ^testing.T) {
 	testing.expect(test, found, "decorated box should publish bounds")
 	testing.expect_value(test, bounds, Bounds{0, 0, 80, 40})
 	state := get_context_state(&ctx)
-	if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 200, 160}, &state.layout.completed), "could not build paint commands") {return}
-	commands := state.render_commands.commands[:]
+	if !testing.expect(test, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch), "could not build paint commands") {return}
+	commands := state.paint_frame.commands[:]
 	if !testing.expect_value(test, len(commands), 4) {return}
 	outer, has_outer := commands[0].data.(Paint_Shadow)
 	_, has_fill := commands[1].data.(Paint_Rect)
@@ -563,8 +563,8 @@ overlays_end_at_their_last_descendant :: proc(test: ^testing.T) {
 	{box({width = fixed(30), height = fixed(30), color = fill}, ctx = &ctx)}
 	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
 	state := get_context_state(&ctx)
-	if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 200, 160}, &state.layout.completed), "could not build paint commands") {return}
-	commands := state.render_commands.commands[:]
+	if !testing.expect(test, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch), "could not build paint commands") {return}
+	commands := state.paint_frame.commands[:]
 	if !testing.expect_value(test, len(commands), 5) {return}
 	testing.expect(test, commands[0].overlay != PAINT_OVERLAY_NONE, "outer box should apply its own tint")
 	testing.expect(test, commands[1].overlay_index != 0, "inner box should apply its gradient overlay")
@@ -751,9 +751,9 @@ narrowing_viewport_wraps_text_and_moves_sibling :: proc(test: ^testing.T) {
 	testing.expect(test, narrow_sibling.y > wide_sibling.y)
 	testing.expect_value(test, narrow_sibling.y, narrow_label.y + narrow_label.height + 8)
 
-	if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 120, 240}, &state.layout.completed)) {return}
+	if !testing.expect(test, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch)) {return}
 	painted := 0
-	for command in state.render_commands.commands {
+	for command in state.paint_frame.commands {
 		if paint, ok := command.data.(Paint_Text); ok {
 			if !testing.expect(test, painted < len(text_elem.text.lines)) {break}
 			expected := text_elem.text.lines[painted]
@@ -819,9 +819,9 @@ toggling_clip_preserves_bounds_and_blocks_clipped_hits :: proc(test: ^testing.T)
 			if !testing.expect(test, end_frame(&ctx)) {return}
 			testing.expect(test, visible_activated)
 
-			if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 200, 100}, &state.layout.completed)) {return}
+			if !testing.expect(test, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch)) {return}
 			rect_clips := 0
-			for command in state.render_commands.commands {
+			for command in state.paint_frame.commands {
 				if _, ok := command.data.(Paint_Rect); ok && command.bounds == bounds {
 					testing.expect_value(test, command.clip.right, f32(80))
 					rect_clips += 1
@@ -1003,4 +1003,42 @@ builtin_font_fallback_and_override :: proc(test: ^testing.T) {
 	if !testing.expect(test, root != nil && root.first_child != 0) {return}
 	elem = &state.layout.completed.elements[root.first_child]
 	testing.expect(test, elem.text != nil && len(elem.text.lines) == 1 && len(elem.text.lines[0].glyphs) > 0)
+}
+
+@(test)
+paint_frame_builds_without_state_or_renderer :: proc(test: ^testing.T) {
+	frame: Element_Frame
+	frame.viewport = {100, 80}
+	frame.pixel_density = 2
+	defer delete(frame.elements)
+	defer delete(frame.order)
+	defer delete(frame.clips)
+	append(&frame.elements, Element{}, Element{
+		geometry = {bounds = {10, 12, 40, 20}},
+		color    = RGBA{0.2, 0.4, 0.6, 1},
+		radii    = corners(4),
+	})
+	append(&frame.order, 1)
+	append(&frame.clips, Clip_Geometry{})
+
+	out: Paint_Frame
+	scratch: Paint_Scratch
+	defer {
+		delete(out.commands)
+		delete(out.gradients)
+		delete(out.overlay_nodes)
+		delete(scratch.clip_rects)
+		delete(scratch.overlay_stack)
+	}
+
+	testing.expect(test, build_paint_frame(&frame, nil, {0, 0, 0, 0}, &out, &scratch))
+	testing.expect_value(test, out.viewport, [2]f32{100, 80})
+	testing.expect_value(test, out.pixel_density, f32(2))
+	testing.expect_value(test, out.clear_color, RGBA{0, 0, 0, 0})
+	if !testing.expect_value(test, len(out.commands), 1) {return}
+	testing.expect_value(test, out.commands[0].bounds, Bounds{10, 12, 40, 20})
+	testing.expect_value(test, out.commands[0].clip, Clip_Rect{0, 0, 100, 80})
+	testing.expect_value(test, out.commands[0].radii, corners(4))
+	rect, ok := out.commands[0].data.(Paint_Rect)
+	testing.expect(test, ok && rect.fill.solid == RGBA{0.2, 0.4, 0.6, 1})
 }
