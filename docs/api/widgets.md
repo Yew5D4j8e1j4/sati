@@ -8,7 +8,7 @@ Widget values live in the application. Theme and sizing defaults apply where a c
 
 | API | Behavior and result |
 | --- | --- |
-| `button` | Reports activation. Appearance changes immediately with hover, press, focus, and disabled state. Override the theme's colors and border in `Button_Config`. |
+| `button` | Reports activation. Appearance changes immediately with hover, press, focus, and disabled state. Omit the config or start from `BUTTON_DEFAULT` for centered text and standard padding. A custom `Button_Config{}` uses top-left alignment and zero padding. |
 | `label` | Draws text using widget label defaults and optional `Text_Config`. |
 | `link` | Reports activation and opens the URL through SDL if you supply one. A nil URL lets the application handle the action. |
 | `checkbox`, `toggle` | Mutate a caller-owned boolean and report a change. Checkbox also supports `Check_State` with `.Unchecked`, `.Checked`, and `.Mixed`. |

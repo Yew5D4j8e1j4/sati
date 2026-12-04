@@ -88,7 +88,9 @@ draw_inventory :: proc(inventory: ^Inventory) {
 }
 
 main :: proc() {
-    if sati.init("Field inventory", 540, 440, {fps = -1}) != .None {return}
+    options := sati.WINDOW_DEFAULT
+    options.fps = -1
+    if sati.init("Field inventory", 540, 440, options) != .None {return}
     defer sati.deinit()
     _, _ = sati.load_font("assets/Inter-Regular.ttf")
 

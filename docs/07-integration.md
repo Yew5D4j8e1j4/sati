@@ -6,7 +6,7 @@ For one native window, use the loop from [Getting started](01-getting-started.md
 
 | FPS value | Behavior in the automatic loop |
 | --- | --- |
-| `-1` | On demand. Draw when work is ready, including input, animation, timers, and image work. |
+| `-1` | On demand. Draw when work is ready, including input, timers, and image work. |
 | `0` | Continuous with VSync. This is the zero-initialized option. |
 | `-2` | Continuous, preferring mailbox presentation. Falls back to VSync if unsupported. |
 | `-3` | Continuous, requesting immediate presentation. The request can fail if the display does not support it. |

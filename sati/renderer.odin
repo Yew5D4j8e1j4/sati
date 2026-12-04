@@ -8,7 +8,7 @@ import "core:strings"
 import SDL "vendor/sdl3"
 import "core:math"
 
-GPU_Frame_Stream :: enum {Instances, Gradients, Overlays, Clips}
+GPU_Frame_Stream :: enum {Instances, Gradients, Overlays}
 
 GPU_Upload_Buffer :: struct {
 	buffer: ^SDL.GPUBuffer,
@@ -36,7 +36,7 @@ GPU_Renderer :: struct {
 
 Renderer :: struct {
 	allocator: mem.Allocator,
-	vulkan_environment: [2]Maybe(string),
+	vulkan_environment: [2]cstring,
 	gpu: GPU_Renderer,
 	present_mode: SDL.GPUPresentMode,
 	acquire_failures: u8,
@@ -45,7 +45,6 @@ Renderer :: struct {
 	image_pages: [IMAGE_ATLAS_CLASS_COUNT]^Image_Atlas_Page,
 	instances: [dynamic]Quad_Instance,
 	batches: [dynamic]GPU_Batch,
-	clips: [dynamic]GPU_Clip,
 	gradients: [dynamic]GPU_Gradient,
 	gpu_recovery_not_before_ms: u64,
 	warnings: bit_set[Render_Warning],
@@ -58,11 +57,11 @@ GPU_STORAGE_BUFFER_BYTES_MAX :: 128 * 1024 * 1024
 
 gpu_create_selected_device :: proc(renderer: ^Renderer, properties: SDL.PropertiesID) -> ^SDL.GPUDevice {
 	names := [2]cstring{"VK_DRIVER_FILES", "VK_LOADER_DRIVERS_SELECT"}
-	previous: [2]Maybe(string)
+	previous: [2]cstring
 	modified: [2]bool
 	defer for name, index in names {
-		if value, existed := previous[index].?; existed {
-			if modified[index] && os.set_env(string(name), value) != nil {
+		if value := previous[index]; value != nil {
+			if modified[index] && os.set_env(string(name), string(value)) != nil {
 				log_error("Sati: could not restore Vulkan environment", string(name), "")
 			}
 			delete(value, renderer.allocator)
@@ -71,15 +70,14 @@ gpu_create_selected_device :: proc(renderer: ^Renderer, properties: SDL.Properti
 		}
 	}
 	for requested, index in renderer.vulkan_environment {
-		value, set := requested.?
-		if !set {continue}
+		if requested == nil {continue}
 		name := names[index]
 		if value_before := SDL.getenv_unsafe(name); value_before != nil {
-			saved, err := strings.clone(string(value_before), renderer.allocator)
+			saved, err := strings.clone_to_cstring(string(value_before), renderer.allocator)
 			if err != nil {return nil}
 			previous[index] = saved
 		}
-		if os.set_env(string(name), value) != nil {return nil}
+		if os.set_env(string(name), string(requested)) != nil {return nil}
 		modified[index] = true
 	}
 	return SDL.CreateGPUDeviceWithProperties(properties)
@@ -142,15 +140,15 @@ gpu_present_mode_set :: proc(renderer: ^Renderer, mode: SDL.GPUPresentMode) -> b
 }
 
 gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window, prefer_low_power := true) -> bool {
-	if size_of(GPU_Clip) != 48 || size_of(GPU_Gradient) != 96 ||
+	if size_of(GPU_Gradient) != 96 ||
 	   size_of(GPU_Overlay) != 32 || offset_of(GPU_Overlay, tint) != 16 ||
 	   size_of(Quad_Instance) != QUAD_INSTANCE_BYTES ||
 	   size_of(SDL.FRect) != QUAD_VECTOR_BYTES || size_of(SDL.FColor) != QUAD_VECTOR_BYTES ||
 	   size_of(Clip_Rect) != QUAD_VECTOR_BYTES || offset_of(Quad_Instance, uv_rect) != 64 ||
 	   offset_of(Quad_Instance, clip) != 80 || offset_of(Quad_Instance, kind) != 96 ||
 	   offset_of(Quad_Instance, texture_slot) != 100 || offset_of(Quad_Instance, overlay) != 104 ||
-	   offset_of(Quad_Instance, effect) != 120 || offset_of(Quad_Instance, rounded_clip_index) != 136 ||
-	   offset_of(Quad_Instance, gradient_index) != 140 || offset_of(Quad_Instance, overlay_index) != 144 {
+	   offset_of(Quad_Instance, effect) != 120 || offset_of(Quad_Instance, gradient_index) != 136 ||
+	   offset_of(Quad_Instance, overlay_index) != 140 {
 		log_error("SDL_GPU: incompatible buffer layout", "the CPU structs do not match the shader buffers", "")
 		return false
 	}
@@ -284,7 +282,7 @@ gpu_release_device :: proc(renderer: ^Renderer, wait_for_idle: bool) {
 gpu_shutdown :: proc(renderer: ^Renderer) {
 	gpu_release_device(renderer, true)
 	for &value in renderer.vulkan_environment {
-		if owned, ok := value.?; ok {delete(owned, renderer.allocator)}
+		if value != nil {delete(value, renderer.allocator)}
 		value = nil
 	}
 	for page in renderer.atlas.pages {
@@ -295,7 +293,6 @@ gpu_shutdown :: proc(renderer: ^Renderer) {
 	delete(renderer.atlas.glyphs)
 	delete(renderer.instances)
 	delete(renderer.batches)
-	delete(renderer.clips)
 	delete(renderer.gradients)
 	renderer.gpu = {}
 	renderer.atlas = {}
@@ -334,7 +331,7 @@ PRESENT_VERTEX_COUNT :: 3
 
 gpu_render :: proc(
 	renderer: ^Renderer,
-	paint_frame: ^Paint_Frame,
+	paint_frame: ^Render_Commands,
 	clear_color: SDL.FColor,
 	scale: f32,
 	fonts: ^Fonts,
@@ -434,8 +431,7 @@ upload_frame_buffers :: proc(renderer: ^Renderer, command_buffer: ^SDL.GPUComman
 	if len(renderer.instances) == 0 {return true}
 	return gpu_upload_stream(renderer, copy_pass, .Instances, renderer.instances[:]) &&
 	       gpu_upload_stream(renderer, copy_pass, .Gradients, renderer.gradients[:]) &&
-	       gpu_upload_stream(renderer, copy_pass, .Overlays, overlays) &&
-	       gpu_upload_stream(renderer, copy_pass, .Clips, renderer.clips[:])
+	       gpu_upload_stream(renderer, copy_pass, .Overlays, overlays)
 }
 
 gpu_draw_scene :: proc(
@@ -459,8 +455,8 @@ gpu_draw_scene :: proc(
 
 	if len(renderer.instances) > 0 {
 		SDL.BindGPUGraphicsPipeline(render_pass, renderer.gpu.quad_pipeline)
-		paint_buffers := [3]^SDL.GPUBuffer{
-			renderer.gpu.streams[.Gradients].buffer, renderer.gpu.streams[.Overlays].buffer, renderer.gpu.streams[.Clips].buffer,
+		paint_buffers := [2]^SDL.GPUBuffer{
+			renderer.gpu.streams[.Gradients].buffer, renderer.gpu.streams[.Overlays].buffer,
 		}
 		SDL.BindGPUFragmentStorageBuffers(render_pass, 0, &paint_buffers[0], len(paint_buffers))
 		for &batch in renderer.batches {
@@ -597,7 +593,7 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		format       = {.SPIRV},
 		stage        = .FRAGMENT,
 		num_samplers = SAMPLER_SLOT_CAPACITY,
-		num_storage_buffers = 3,
+		num_storage_buffers = 2,
 	})
 	if fragment_shader == nil {
 		log_error(
@@ -615,7 +611,7 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		input_rate         = .INSTANCE,
 		instance_step_rate = 0,
 	}
-	vertex_attributes := [13]SDL.GPUVertexAttribute{
+	vertex_attributes := [12]SDL.GPUVertexAttribute{
 		gpu_instance_attribute(0, .FLOAT4, offset_of(Quad_Instance, bounds)),
 		gpu_instance_attribute(1, .FLOAT4, offset_of(Quad_Instance, radii)),
 		gpu_instance_attribute(2, .FLOAT4, offset_of(Quad_Instance, color0)),
@@ -626,9 +622,8 @@ gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 		gpu_instance_attribute(7, .UINT, offset_of(Quad_Instance, texture_slot)),
 		gpu_instance_attribute(8, .FLOAT4, offset_of(Quad_Instance, overlay)),
 		gpu_instance_attribute(9, .FLOAT4, offset_of(Quad_Instance, effect)),
-		gpu_instance_attribute(10, .UINT, offset_of(Quad_Instance, rounded_clip_index)),
-		gpu_instance_attribute(11, .UINT, offset_of(Quad_Instance, gradient_index)),
-		gpu_instance_attribute(12, .UINT, offset_of(Quad_Instance, overlay_index)),
+		gpu_instance_attribute(10, .UINT, offset_of(Quad_Instance, gradient_index)),
+		gpu_instance_attribute(11, .UINT, offset_of(Quad_Instance, overlay_index)),
 	}
 
 	blend_state := SDL.GPUColorTargetBlendState{
@@ -836,12 +831,6 @@ gpu_upload_stream :: proc(renderer: ^Renderer, copy_pass: ^SDL.GPUCopyPass, kind
 	return true
 }
 
-GPU_Clip :: struct {
-	bounds: SDL.FRect,
-	radii:  [4]f32,
-	link:   [4]u32,
-}
-
 GPU_Overlay :: struct {
 	links: [4]u32,
 	tint:  [4]f32,
@@ -861,7 +850,6 @@ Quad_Instance :: struct {
 	overlay      : [4]f32,
 
 	effect       : [4]f32,
-	rounded_clip_index : u32,
 	gradient_index: u32,
 	overlay_index: u32,
 }
@@ -878,7 +866,7 @@ SAMPLER_SLOT_CAPACITY :: 16
 
 
 QUAD_VERTEX_COUNT   :: 4
-QUAD_INSTANCE_BYTES :: 148
+QUAD_INSTANCE_BYTES :: 144
 QUAD_VECTOR_BYTES   :: 16
 
 
@@ -891,48 +879,17 @@ GPU_Batch :: struct {
 	texture_count  : u32,
 }
 
-gpu_prepare_clips :: proc(renderer: ^Renderer, clips: []Clip_Geometry, viewport: Clip_Rect, scale: f32) -> bool {
-    if non_zero_resize(&renderer.clips, max(len(clips), 1)) != nil {
-        log_error("SDL_GPU: could not allocate clip geometry", "frame rejected", "")
-        return false
-    }
-    renderer.clips[0] = {}
-    for clip_index in 1 ..< len(clips) {
-        clip := &clips[clip_index]
-        if int(clip.parent_index) >= clip_index {
-            log_error("SDL_GPU: invalid clip parent index", "frame rejected", "")
-            return false
-        }
-        rect := paint_clip_rect(clip.bounds, clip.axes, {
-            viewport.left / scale, viewport.top / scale,
-            viewport.right / scale, viewport.bottom / scale,
-        })
-        left := max(viewport.left, math.round(rect.left * scale))
-        top := max(viewport.top, math.round(rect.top * scale))
-        right := min(viewport.right, math.round(rect.right * scale))
-        bottom := min(viewport.bottom, math.round(rect.bottom * scale))
-        renderer.clips[clip_index] = {
-            bounds = {left, top, max(right - left, 0), max(bottom - top, 0)},
-            radii = quad_radii(clip.radii, scale),
-            link = {clip.parent_index, 0, 0, 0},
-        }
-    }
-    return true
-}
-
 gpu_collect_instances :: proc(
-    renderer: ^Renderer, frame: ^Paint_Frame, viewport: Clip_Rect, scale: f32, fonts: ^Fonts,
+    renderer: ^Renderer, frame: ^Render_Commands, viewport: Clip_Rect, scale: f32, fonts: ^Fonts,
 ) -> bool {
-    if len(frame.clips) > GPU_STORAGE_BUFFER_BYTES_MAX / size_of(GPU_Clip) ||
-       len(frame.gradients) >= GPU_STORAGE_BUFFER_BYTES_MAX / size_of(GPU_Gradient) ||
+    if len(frame.gradients) >= GPU_STORAGE_BUFFER_BYTES_MAX / size_of(GPU_Gradient) ||
        len(frame.overlay_nodes) > GPU_STORAGE_BUFFER_BYTES_MAX / size_of(GPU_Overlay) {
         log_error("SDL_GPU: paint tables exceed the portable storage-buffer range", "frame rejected", "")
         return false
     }
     clear(&renderer.instances)
     clear(&renderer.batches)
-    if !gpu_prepare_clips(renderer, frame.clips, viewport, scale) ||
-       !gpu_prepare_gradients(renderer, frame.gradients[:], scale) ||
+    if !gpu_prepare_gradients(renderer, frame.gradients[:], scale) ||
        !gpu_begin_batch(renderer) {return false}
     for &command in frame.commands {
         clip := Clip_Rect{
@@ -948,7 +905,7 @@ gpu_collect_instances :: proc(
 }
 
 gpu_collect_primitive :: proc(
-    renderer: ^Renderer, command: ^Paint_Command, clip: Clip_Rect, scale: f32, fonts: ^Fonts,
+    renderer: ^Renderer, command: ^Render_Command, clip: Clip_Rect, scale: f32, fonts: ^Fonts,
 ) -> bool {
     element_bounds := device_pixel_rect(command.bounds, scale)
     instance: Quad_Instance
@@ -978,7 +935,6 @@ gpu_collect_primitive :: proc(
             element_bounds, command.radii, data, clip, scale, command.overlay)
     }
     if visible {
-        instance.rounded_clip_index = command.rounded_clip_index
         instance.overlay_index = command.overlay_index
         return gpu_append_instance(renderer, instance)
     }
@@ -1254,7 +1210,7 @@ Glyph_Atlas :: struct {
 	transfer_bytes   : u32,
 }
 
-gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
+gpu_append_text :: proc(renderer: ^Renderer, command: ^Render_Command,
 	data: Paint_Text, clip: Clip_Rect, scale: f32, fonts: ^Fonts) -> bool {
 	for placed in data.run.glyphs {
 		bounds := placed.bounds
@@ -1280,7 +1236,6 @@ gpu_append_text :: proc(renderer: ^Renderer, command: ^Paint_Command,
 			bounds = pixel_bounds,
 			color0 = SDL.FColor(data.color.solid), clip = clip, kind = page.color ? KIND_COLOR_GLYPH : KIND_GLYPH,
 			gradient_index = data.color.gradient,
-			rounded_clip_index = command.rounded_clip_index,
 			overlay_index = command.overlay_index,
 			texture_slot = slot, overlay = command.overlay,
 			uv_rect = {

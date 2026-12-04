@@ -1,6 +1,12 @@
 package sati
 
 import "core:math"
+import layout_engine "layout"
+
+Bounds :: layout_engine.Bounds
+Axis_Sizing :: layout_engine.Axis_Sizing
+Axis_Alignment :: layout_engine.Axis_Alignment
+Alignment :: layout_engine.Alignment
 
 Insets :: struct {left, top, right, bottom: f32}
 Corner_Radius :: struct {top_left, top_right, bottom_right, bottom_left: f32}
@@ -13,11 +19,13 @@ corners :: proc(value: f32) -> Corner_Radius {
 	return {value, value, value, value}
 }
 Layout_Direction :: enum {LeftToRight, TopToBottom}
-Align_X :: enum {Left, Right, Center}
-Align_Y :: enum {Top, Bottom, Center}
-Clip_Config :: struct {horizontal, vertical: bool, child_offset: [2]f32}
+Clip_Config :: struct {
+	horizontal, vertical: bool,
+	child_offset: [2]f32,
+	pass_scroll_to_parent: bool,
+}
 
-Floating_Anchor :: enum {Parent, Viewport, Element}
+Floating_Anchor :: enum {None, Parent, Viewport, Element}
 Floating_Config :: struct {
 	anchor: Floating_Anchor,
 	target: ID,
@@ -27,79 +35,23 @@ Floating_Config :: struct {
 	passthrough, inherit_clip: bool,
 }
 
-Sizing_Axis :: union {Axis_Sizing, int, f32}
-
 Sizing :: struct {
-	width, height: Sizing_Axis,
+	width, height: Axis_Sizing,
 }
 
-Alignment :: struct {
-	x: Align_X,
-	y: Align_Y,
-}
-
-@(private)
-layout_alignment :: proc(alignment: Alignment) -> [Axis]Axis_Alignment {
-	horizontal := [Align_X]Axis_Alignment{.Left = .Start, .Center = .Center, .Right = .End}
-	vertical := [Align_Y]Axis_Alignment{.Top = .Start, .Center = .Center, .Bottom = .End}
-	return {.X = horizontal[alignment.x], .Y = vertical[alignment.y]}
-}
-
-@(private)
-sizing_axis_valid :: proc(axis: Sizing_Axis) -> bool {
-	switch value in axis {
-	case f32: return !math.is_nan(value) && !math.is_inf(value)
-	case Axis_Sizing:
-		switch value.mode {
-		case .Percent:
-			return value.value >= 0 && value.value <= 1
-		case .Fixed:
-			return value.value >= 0 && !math.is_inf(value.value)
-		case .Fit, .Grow:
-			return value.min >= 0 && !math.is_inf(value.min) &&
-				(value.max == 0 || value.max >= value.min)
-		}
-	case int: return true
-	}
-	return true
-}
-
-@(private)
-padding_valid :: proc(edges: Insets) -> bool {
-	for value in ([4]f32{edges.left, edges.top, edges.right, edges.bottom}) {
-		if !(value >= 0) || math.is_inf(value) {return false}
-	}
-	return true
-}
-
-@(private)
-resolve_sizing_axis :: proc(axis: Sizing_Axis) -> Axis_Sizing {
-	switch value in axis {
-	case Axis_Sizing:
-		return {mode = value.mode, min = value.min, max = value.max, value = value.value}
-	case int:
-		if value < 0 {return {mode = .Grow}}
-		return {mode = .Fixed, value = f32(value)}
-	case f32:
-		if value < 0 {return {mode = .Grow}}
-		return {mode = .Fixed, value = value}
-	}
-	return {}
-}
-
-fit :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis {
+fit :: proc(min: f32 = 0, max: f32 = 0) -> Axis_Sizing {
 	return Axis_Sizing{mode = .Fit, min = min, max = max}
 }
 
-grow :: proc(min: f32 = 0, max: f32 = 0) -> Sizing_Axis {
+grow :: proc(min: f32 = 0, max: f32 = 0) -> Axis_Sizing {
 	return Axis_Sizing{mode = .Grow, min = min, max = max}
 }
 
-fixed :: proc(size: f32) -> Sizing_Axis {
+fixed :: proc(size: f32) -> Axis_Sizing {
 	return Axis_Sizing{mode = .Fixed, value = size}
 }
 
-percent :: proc(fraction: f32) -> Sizing_Axis {
+percent :: proc(fraction: f32) -> Axis_Sizing {
 	return Axis_Sizing{mode = .Percent, value = fraction}
 }
 
@@ -109,11 +61,9 @@ Clip_Axes :: struct {
 
 Clip_Geometry :: struct {
 	bounds: Bounds,
-	radii: Corner_Radius,
 	parent_index: u32,
 	axes: Clip_Axes,
 	element_id: u64,
-	scrollable: bool,
 }
 
 clip_chain_contains :: proc(clips: []Clip_Geometry, index: u32, position: [2]f32) -> bool {
@@ -139,16 +89,8 @@ scroll_viewport_contains :: proc(clips: []Clip_Geometry, clip: u32, position: [2
 clip_contains_point :: proc(clip: Clip_Geometry, position: [2]f32) -> bool {
 	box := clip.bounds
 	x, y := position.x - box.x, position.y - box.y
-	if clip.axes.horizontal && (x < 0 || x >= box.width) { return false }
-	if clip.axes.vertical && (y < 0 || y >= box.height) { return false }
-	if !clip.axes.horizontal || !clip.axes.vertical { return true }
-	right, bottom := x >= box.width / 2, y >= box.height / 2
-	radius := bottom ? clip.radii.bottom_left : clip.radii.top_left
-	if right { radius = bottom ? clip.radii.bottom_right : clip.radii.top_right }
-	radius = clamp(radius, 0, min(box.width, box.height) / 2)
-	distance_x := max(radius - (right ? box.width - x : x), 0)
-	distance_y := max(radius - (bottom ? box.height - y : y), 0)
-	return distance_x * distance_x + distance_y * distance_y <= radius * radius
+	return (!clip.axes.horizontal || (0 <= x && x < box.width)) &&
+		(!clip.axes.vertical || (0 <= y && y < box.height))
 }
 
 Layout :: struct {
@@ -199,8 +141,7 @@ publish_hit_geometry :: proc(layout: ^Layout, interaction: ^Interaction) -> bool
 }
 
 @(private)
-scroll_geometry :: proc(layout: ^Layout, id: u64) -> (position: ^[2]f32, limit: [2]f32) {
-	data := completed_element(layout, id)
+scroll_geometry :: proc(data: ^Frame_Element) -> (position: ^[2]f32, limit: [2]f32) {
 	if data == nil || !data.scroll.found {return}
 	position = &data.scroll.offset
 	axes := data.clip_axes
@@ -213,16 +154,19 @@ scroll_geometry :: proc(layout: ^Layout, id: u64) -> (position: ^[2]f32, limit: 
 scroll_axis :: proc(layout: ^Layout, clip: u32, position: [2]f32, axis: int, delta: f32, captured := false) {
 	clips := layout.clips[:]
 	current := clip
+	remaining := delta
 	for current != 0 && u64(current) < u64(len(clips)) {
 		entry := clips[current]
-		if entry.scrollable && (captured || scroll_viewport_contains(clips, current, position)) {
-			offset, limit := scroll_geometry(layout, entry.element_id)
+		axis_enabled := axis == 0 ? entry.axes.horizontal : entry.axes.vertical
+		if axis_enabled && (captured || scroll_viewport_contains(clips, current, position)) {
+			element := completed_element(layout, entry.element_id)
+			offset, limit := scroll_geometry(element)
 			if offset != nil && limit[axis] > 0 {
-				next := clamp(offset[axis] - delta, 0, limit[axis])
-				if next != offset[axis] {
-					offset[axis] = next
-					return
-				}
+				requested := offset[axis] - remaining
+				next := clamp(requested, 0, limit[axis])
+				offset[axis] = next
+				if next == requested || !element.pass_scroll_to_parent {return}
+				remaining = next - requested
 			}
 		}
 		if entry.parent_index >= current {return}
@@ -273,7 +217,7 @@ set_scroll_offset :: proc(offset: [2]f32, id: ID = {}, ui_context: ^Context = ni
 	}
 	element := resolve_element_id(state, id)
 	if math.is_nan(offset.x) || math.is_nan(offset.y) || math.is_inf(offset.x) || math.is_inf(offset.y) {return}
-	position, limit := scroll_geometry(&state.layout, element.id)
+	position, limit := scroll_geometry(completed_element(&state.layout, element.id))
 	if position == nil {return}
 	next := scroll_clamp(offset, limit)
 	if position^ == next {return}
@@ -299,9 +243,9 @@ focus_bounds_reveal :: proc(layout: ^Layout, target: Element_ID, clip_index: u32
 	clip := clip_index
 	for clip != 0 {
 		entry := layout.clips[clip]
-		position, limit := scroll_geometry(layout, entry.element_id)
+		position, limit := scroll_geometry(completed_element(layout, entry.element_id))
 		parent := entry.bounds
-		if entry.scrollable && position != nil {
+		if position != nil {
 			move: [2]f32
 			if entry.axes.horizontal {
 				if bounds.x < parent.x {move.x = parent.x - bounds.x}

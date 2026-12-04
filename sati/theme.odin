@@ -7,6 +7,7 @@ Theme_Name :: enum {
 Theme_Mode :: enum {
 	Dark,
 	Light,
+	Unchanged,
 }
 
 Theme_Palette :: struct {
@@ -136,7 +137,7 @@ GRUVBOX :: Theme{
 
 Theme_Selection :: union {Theme_Name, Theme_Mode}
 
-set_theme :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui_context: ^Context = nil) {
+set_theme :: proc(selection: Theme_Selection, mode: Theme_Mode = .Unchanged, ui_context: ^Context = nil) {
 	state := get_context_state(ui_context)
 	if state == nil {
 		log_error("Sati: cannot set theme", "the context is unavailable", "")
@@ -147,9 +148,9 @@ set_theme :: proc(selection: Theme_Selection, mode: Maybe(Theme_Mode) = nil, ui_
 	case Theme_Name:
 		state.theme_name = value
 	case Theme_Mode:
-		state.theme_mode = value
+		if value != .Unchanged {state.theme_mode = value}
 	}
-	if value, ok := mode.?; ok {state.theme_mode = value}
+	if mode != .Unchanged {state.theme_mode = mode}
 	if state.theme_name != previous_name || state.theme_mode != previous_mode {request_frame(ui_context)}
 }
 

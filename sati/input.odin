@@ -42,7 +42,7 @@ Input_Event :: struct {
 	text_offset, text_length:               int,
 	composition_start, composition_length:  i32,
 	editing, composing, cancel_composition: bool,
-	shortcut:                               Maybe(Shortcut_Registration),
+	shortcut:                               Shortcut_Registration,
 	wheel_delta:                            [2]f32,
 	drop_kind:                              External_Drop_Kind,
 	drop_source, drop_target:               Element_ID,
@@ -227,7 +227,7 @@ next_pointer_hit :: proc(hits: ^Pointer_Hits) -> ^Frame_Element {
 		}
 		contains_pointer := frame_contains(frame, index, hits.position)
 		hits.root_hit |= contains_pointer
-		if element.rules.attachment != nil {
+		if element.rules.attachment.active {
 			if hits.root_hit && element.floating.capture {hits.remaining = 0}
 		}
 		if contains_pointer {return element}
@@ -244,9 +244,9 @@ scroll_target_clip :: proc(state: ^State, position: [2]f32) -> u32 {
 		clip := element.clip_index
 		for clip != 0 && u64(clip) < u64(len(clips)) {
 			entry := clips[clip]
-			if entry.scrollable && scroll_viewport_contains(clips, clip, position) {
-				offset, limit := scroll_geometry(frame, entry.element_id)
-				if offset != nil && limit != {} {return clip}
+			if scroll_viewport_contains(clips, clip, position) {
+				_, limit := scroll_geometry(completed_element(frame, entry.element_id))
+				if limit != {} {return clip}
 			}
 			if entry.parent_index >= clip {break}
 			clip = entry.parent_index
@@ -1331,9 +1331,8 @@ input_text_session :: proc(state: ^State, accepted: bool) {
 		if !input.text_area_known ||
 		   area != input.text_area_last ||
 		   caret != input.text_area_last_cursor {
-			rectangle: Maybe(^SDL.Rect)
-			if found {rectangle = &area}
-			if SDL.SetTextInputArea(window, rectangle, caret) {
+			updated := found ? SDL.SetTextInputArea(window, &area, caret) : SDL.SetTextInputArea(window, nil, caret)
+			if updated {
 				input.text_area_last, input.text_area_last_cursor, input.text_area_known =
 					area, caret, true
 			} else {log_warning("SDL: could not update text input area", sdl_error(), "")}
@@ -1651,7 +1650,6 @@ Pointer_Gesture :: struct {
 
 @(private)
 Pointer_Motion :: struct {
-	last_position: Maybe([2]f32),
 	frame_delta:   [2]f32,
 }
 
@@ -1744,7 +1742,6 @@ route_pointer_down :: proc(
 	event.click_count = gesture.click_count
 	if result := get_or_add_result(interaction, target.id); result != nil {
 		result.press_count = max(result.press_count, gesture.click_count)
-		result.motion.last_position = event.position
 		if target.keyboard == .Default && gesture.click_count % max(target.click_count, 1) == 0 {
 			if target.activate_on == .Press && target.drag_type == 0 {
 				record_activation(interaction, target.id, result, event, event.modifiers)
@@ -1765,7 +1762,6 @@ route_drag :: proc(interaction: ^Interaction, event: ^Input_Event) {
 	if event.drag_delta != {} || event.kind == .Pointer_Up {
 		if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
 			result.motion.frame_delta += event.drag_delta
-			result.motion.last_position = event.position
 		}
 	}
 }

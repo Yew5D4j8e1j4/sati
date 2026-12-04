@@ -1,9 +1,10 @@
-package sati
+package layout
 
 import "core:math"
 
 Axis :: enum {X, Y}
 Axis_Alignment :: enum {Start, Center, End}
+Alignment :: struct {x, y: Axis_Alignment}
 Sizing_Mode :: enum {Fit, Grow, Fixed, Percent}
 
 Axis_Sizing :: struct {
@@ -18,24 +19,26 @@ Bounds :: struct {
 
 Intrinsic :: struct {
 	size, minimum: [Axis]f32,
+	reflow_height: bool,
 }
 
 Attachment :: struct {
+	active: bool,
 	target: int,
-	target_alignment, node_alignment: [Axis]Axis_Alignment,
+	target_alignment, node_alignment: Alignment,
 	offset: [Axis]f32,
 }
 
 Layout_Rules :: struct {
 	sizing:       [Axis]Axis_Sizing,
 	direction:    Axis,
-	alignment:    [Axis]Axis_Alignment,
+	alignment:    Alignment,
 	start, end:   [Axis]f32,
 	gap:          f32,
 	overflow:     bit_set[Axis],
 	child_offset: [Axis]f32,
 	aspect_ratio: f32,
-	attachment:   Maybe(Attachment),
+	attachment:   Attachment,
 	intrinsic:    Intrinsic,
 }
 
@@ -45,11 +48,21 @@ Layout_Result :: struct {
 	origin, size, minimum: [Axis]f32,
 	flow_child_count: int,
 }
-solve_layout :: proc(elements: []Frame_Element, viewport: [Axis]f32) -> bool {
+
+Node :: struct {
+	parent, first_child, next_sibling: int,
+	rules: Layout_Rules,
+	geometry: Layout_Result,
+}
+
+solve :: proc(elements: []$Element, viewport: [Axis]f32,
+	measure_height: proc(element: ^Element, width: f32) -> (height: f32, ok: bool) = nil,
+) -> bool {
+	if len(elements) == 0 {return false}
 	for &element in elements {element.geometry = {}}
 	for index in 1 ..< len(elements) {
 		element := &elements[index]
-		if element.rules.attachment != nil {continue}
+		if element.rules.attachment.active {continue}
 		elements[element.parent].geometry.flow_child_count += 1
 	}
 
@@ -67,8 +80,9 @@ solve_layout :: proc(elements: []Frame_Element, viewport: [Axis]f32) -> bool {
 		element := &elements[index]
 		rules := &element.rules
 		measure_node(elements, index, .Y)
-		if text := element.text; text != nil {
-			height, ok := frame_text_reflow(text, element.geometry.size[.X])
+		if rules.intrinsic.reflow_height {
+			if measure_height == nil {return false}
+			height, ok := measure_height(element, element.geometry.size[.X])
 			if !ok {return false}
 			element.geometry.size[.Y] = constrained(height, rules.sizing[.Y])
 		}
@@ -101,7 +115,7 @@ constrained :: proc(value: f32, sizing: Axis_Sizing) -> f32 {
 }
 
 @(private)
-measure_node :: proc(elements: []Frame_Element, index: int, axis: Axis) {
+measure_node :: proc(elements: []$Element, index: int, axis: Axis) {
 	element := &elements[index]
 	node := &element.rules
 	result := &element.geometry
@@ -127,12 +141,12 @@ measure_node :: proc(elements: []Frame_Element, index: int, axis: Axis) {
 }
 
 @(private)
-size_axis :: proc(elements: []Frame_Element, axis: Axis, viewport: f32) {
+size_axis :: proc(elements: []$Element, axis: Axis, viewport: f32) {
 	elements[0].geometry.size[axis] = viewport
 	for &element in elements {
 		parent := &element.rules
 		result := &element.geometry
-		if attachment, ok := parent.attachment.?; ok {
+		if attachment := parent.attachment; attachment.active {
 			target_size := elements[attachment.target].geometry.size[axis]
 			sizing := axis_sizing(parent, axis)
 			switch sizing.mode {
@@ -190,7 +204,7 @@ axis_sizing :: proc(node: ^Layout_Rules, axis: Axis) -> Axis_Sizing {
 }
 
 @(private)
-distribute :: proc(elements: []Frame_Element, first: int, axis: Axis, spare: f32) {
+distribute :: proc(elements: []$Element, first: int, axis: Axis, spare: f32) {
 	epsilon :: f32(0.0001)
 	growing := spare > 0
 	direction: f32 = growing ? 1 : -1
@@ -242,8 +256,8 @@ distribution_room :: proc(sizing: Axis_Sizing, item: ^Layout_Result, axis: Axis,
 }
 
 @(private)
-aligned_offset :: proc(alignment: Axis_Alignment, space: f32) -> f32 {
-	switch alignment {
+aligned_offset :: proc(alignment: Alignment, axis: Axis, space: f32) -> f32 {
+	switch axis == .X ? alignment.x : alignment.y {
 	case .Start: return 0
 	case .Center: return space / 2
 	case .End: return space
@@ -251,17 +265,16 @@ aligned_offset :: proc(alignment: Axis_Alignment, space: f32) -> f32 {
 	unreachable()
 }
 
-@(private)
-position_nodes :: proc(elements: []Frame_Element) {
+position_nodes :: proc(elements: []$Element) {
 	for &element in elements {
 		node := &element.rules
 		result := &element.geometry
-		if attachment, ok := node.attachment.?; ok {
+		if attachment := node.attachment; attachment.active {
 			target := &elements[attachment.target].geometry
 			for axis in Axis {
 				result.origin[axis] = target.origin[axis] + attachment.offset[axis] +
-					aligned_offset(attachment.target_alignment[axis], target.size[axis]) -
-					aligned_offset(attachment.node_alignment[axis], result.size[axis])
+					aligned_offset(attachment.target_alignment, axis, target.size[axis]) -
+					aligned_offset(attachment.node_alignment, axis, result.size[axis])
 			}
 		}
 		result.bounds = {result.origin[.X], result.origin[.Y], result.size[.X], result.size[.Y]}
@@ -278,19 +291,18 @@ position_nodes :: proc(elements: []Frame_Element) {
 		result.content_size = content
 		inner := result.size - node.start - node.end
 		start := result.origin + node.start + node.child_offset
-		cursor := start[main] + aligned_offset(node.alignment[main], max(inner[main] - content[main], 0))
+		cursor := start[main] + aligned_offset(node.alignment, main, max(inner[main] - content[main], 0))
 		for child := first_child; child != 0; child = flow_element(elements, elements[child].next_sibling) {
 			item := &elements[child].geometry
 			item.origin[main] = cursor
-			item.origin[cross] = start[cross] + aligned_offset(node.alignment[cross], inner[cross] - item.size[cross])
+			item.origin[cross] = start[cross] + aligned_offset(node.alignment, cross, inner[cross] - item.size[cross])
 			cursor += item.size[main] + node.gap
 		}
 	}
 }
 
-@(private)
-flow_element :: proc(elements: []Frame_Element, index: int) -> int {
+flow_element :: proc(elements: []$Element, index: int) -> int {
 	index := index
-	for index != 0 && elements[index].rules.attachment != nil {index = elements[index].next_sibling}
+	for index != 0 && elements[index].rules.attachment.active {index = elements[index].next_sibling}
 	return index
 }

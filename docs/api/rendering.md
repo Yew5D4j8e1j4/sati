@@ -24,8 +24,7 @@
 | `add_font_fallback(primary, fallback, ui_context)` | Adds a loaded fallback face in priority order. Both handles belong to the same context. |
 | `set_default_font(font, ui_context)`, `get_default_font(ui_context)` | Set or query the context's default face. The first successful load becomes the default when none is set. |
 | `destroy_font(font, ui_context)` | Destroys a face between frames. Remove invalid handles from application styles. |
-| `text(value, config, ui_context)`, `label(value, config, ui_context)` | Submit UTF-8 text. `text` uses primitive defaults and `label` uses widget defaults. `Text_Config` controls font, size, color, spacing, wrapping, and alignment. |
-| `rich_text(value, spans, config, id, ui_context) -> bool` | Styles UTF-8 byte ranges. Submit ordered, non-overlapping spans that end at valid text boundaries. Use `wrap_width` to enable wrapping. |
+| `text(value, config, ui_context)` | Submit UTF-8 text. `Text_Config` controls font, size, color, spacing, wrapping, and alignment. |
 
 ## Images
 
@@ -42,14 +41,3 @@
 Cover preserves aspect ratio and clips to the destination. The normalized `focus` point moves the crop across the available image. `image_zoom` increases magnification in cover mode. Contain keeps the whole image visible. A shape or background can be supplied as part of the image config.
 
 Image files decode concurrently on a small worker pool. Completed results are uploaded during the frame that consumes them, so `get_image_status` remains the way to observe readiness.
-
-## Motion
-
-| API | Contract |
-| --- | --- |
-| `spring(duration, bounce, delay) -> Motion` | Duration is an approximate settling time in seconds. Positive bounce can overshoot. |
-| `tween(duration, ease, delay) -> Motion` | Duration is the exact tween time in seconds. Delay applies when retargeting. |
-| `animate` and its typed variants | Sample a boolean, scalar, vector, RGBA color, or gradient-capable color track. A boolean track returns an `f32` between the nominal targets 0 and 1, with possible overshoot. |
-| `is_animating(ui_context)` | Reports whether sampled tracks are moving or waiting for a delay. |
-
-Use `INSTANT`, `SNAPPY`, `SMOOTH`, `SLOW`, or `BOUNCY` as presets. The first call to a track in a frame sets its target and motion. `from` applies on first use. Track identity combines the context, element, call site, salt, and value type. Use separate IDs or salts for repeated controls. The application can clamp overshoot before passing a value to an API that requires bounded geometry.

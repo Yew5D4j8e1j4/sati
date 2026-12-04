@@ -138,10 +138,9 @@ State :: struct {
 	theme_mode:          Theme_Mode,
 	last_frame_at_ns:    u64,
 	interaction:         Interaction,
-	animation:           Animation_Table,
 	renderer:            Renderer,
 	images:              Images,
-	paint:               Paint_Frame,
+	render_commands:               Render_Commands,
 }
 
 @(private)
@@ -163,7 +162,7 @@ GPU_Preference :: enum {
 }
 
 Window_Options :: struct {
-	window_flags:  Maybe(SDL.WindowFlags),
+	window_flags:  SDL.WindowFlags,
 	allocator:     mem.Allocator,
 	scratch_bytes: u32,
 	fps:           i32,
@@ -173,6 +172,8 @@ Window_Options :: struct {
 	vulkan_driver_filter: cstring,
 	build_ui: proc(),
 }
+
+WINDOW_DEFAULT :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY}}
 
 Headless_Options :: struct {
 	allocator: mem.Allocator,
@@ -197,12 +198,12 @@ Error :: enum {
 }
 
 init :: proc(title: cstring = "Sati", width: i32 = 900, height: i32 = 600,
-	options: Window_Options = {}, ui_context: ^Context = nil, build_ui: proc(ui_context: ^Context) = nil) -> Error {
+	options: Window_Options = WINDOW_DEFAULT, ui_context: ^Context = nil, build_ui: proc(ui_context: ^Context) = nil) -> Error {
 	return init_context(title, width, height, false, {}, options, ui_context, build_ui)
 }
 
 open_window :: proc(build_ui: proc(ui_context: ^Context), title: cstring = "Sati",
-	width: i32 = 900, height: i32 = 600, options: Window_Options = {}, ui_context: ^Context = nil) -> Error {
+	width: i32 = 900, height: i32 = 600, options: Window_Options = WINDOW_DEFAULT, ui_context: ^Context = nil) -> Error {
 	if build_ui == nil {
 		log_error("Sati: cannot open window", "missing UI function", "")
 		return .Invalid_Options
@@ -276,13 +277,11 @@ init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_
 	state.layout.completed.indices = make(map[u64]int, allocator)
 	state.layout.roots.allocator = allocator
 	state.layout.order.allocator = allocator
-	state.paint.commands.allocator      = allocator
-	state.paint.gradients.allocator     = allocator
-	state.paint.overlay_nodes.allocator = allocator
-	state.paint.clip_rects.allocator    = allocator
-	state.paint.overlay_stack.allocator = allocator
-	state.animation.compact = make(map[Animation_Key]Animation_Slot, allocator)
-	state.animation.colors  = make(map[Animation_Key]Animation_Color_Slot, allocator)
+	state.render_commands.commands.allocator      = allocator
+	state.render_commands.gradients.allocator     = allocator
+	state.render_commands.overlay_nodes.allocator = allocator
+	state.render_commands.clip_rects.allocator    = allocator
+	state.render_commands.overlay_stack.allocator = allocator
 	state.memory   = memory
 	state.headless = headless
 	state.fps = -1
@@ -293,7 +292,6 @@ init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_
 	state.renderer.allocator             = allocator
 	state.renderer.instances.allocator   = allocator
 	state.renderer.batches.allocator     = allocator
-	state.renderer.clips.allocator       = allocator
 	state.renderer.gradients.allocator   = allocator
 	state.renderer.atlas.pages.allocator = allocator
 	state.renderer.atlas.raster_pixels.allocator = allocator
@@ -335,7 +333,7 @@ init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_
 		requested := [2]cstring{options.vulkan_driver, filter}
 		for value, index in requested {
 			if value == nil {continue}
-			owned, err := strings.clone(string(value), state.allocator)
+			owned, err := strings.clone_to_cstring(string(value), state.allocator)
 			if err != nil {
 				log_error("Sati: failed to copy Vulkan driver selection",
 					"the allocator could not copy the requested driver configuration",
@@ -349,7 +347,7 @@ init_context :: proc(title: cstring, width, height: i32, headless: bool, layout_
 			if options.vulkan_driver == nil && filter == nil {return .Renderer_Init}
 			log_warning("Sati: GPU initialization failed with the requested Vulkan selection", "retrying with the application environment", "")
 			for &value in state.renderer.vulkan_environment {
-				if owned, ok := value.?; ok {delete(owned, state.allocator)}
+				if value != nil {delete(value, state.allocator)}
 				value = nil
 			}
 			if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {return .Renderer_Init}
@@ -445,7 +443,7 @@ init_platform :: proc(state: ^State, title: cstring, width, height: i32, options
 	title := title != nil ? title : cstring("Sati")
 	width := width > 0 ? width : i32(900)
 	height := height > 0 ? height : i32(600)
-	flags := options.window_flags.? or_else SDL.WindowFlags{.RESIZABLE, .HIGH_PIXEL_DENSITY}
+	flags := options.window_flags
 	if start_hidden(flags) {
 		flags += {.HIDDEN}
 		state.show_on_first_frame = true
@@ -570,13 +568,11 @@ deinit :: proc(ui_context: ^Context = nil) {
 	delete(state.layout.completed.indices)
 	delete(state.layout.roots)
 	delete(state.layout.order)
-	delete(state.paint.commands)
-	delete(state.paint.gradients)
-	delete(state.paint.overlay_nodes)
-	delete(state.paint.clip_rects)
-	delete(state.paint.overlay_stack)
-	delete(state.animation.compact)
-	delete(state.animation.colors)
+	delete(state.render_commands.commands)
+	delete(state.render_commands.gradients)
+	delete(state.render_commands.overlay_nodes)
+	delete(state.render_commands.clip_rects)
+	delete(state.render_commands.overlay_stack)
 	images_shutdown(&state.images)
 	gpu_shutdown(&state.renderer)
 	font_shutdown(&state.fonts)
@@ -917,11 +913,6 @@ get_frame_deadline :: proc(state: ^State) -> (deadline_ns: u64, scheduled: bool)
 	if len(input.events) != 0 || input.cancel_pending {return now, true}
 	if state.redraw_frames_remaining != 0 || state.frame_retry_at_ns != 0 || state.fonts.measure_cache_dirty {return now, true}
 	deadline_ns = state.frame_wake_at_ns
-	if state.animation.active {
-		delay_ns := u64(min(state.animation.delay_remaining_s * 1e9, f64(max(i64))))
-		animation_ns := state.last_frame_at_ns + delay_ns
-		if deadline_ns == 0 || animation_ns < deadline_ns {deadline_ns = animation_ns}
-	}
 	results, decoding := image_loader_pending(&state.images.loader)
 	if results {return now, true}
 	if decoding && (deadline_ns == 0 || deadline_ns > now + IMAGE_WAKE_FALLBACK_NS) {
@@ -998,10 +989,6 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 		state.redraw_frames_remaining = max(state.redraw_frames_remaining, 1)
 	}
 	frame_ticks_ns := ticks_ns()
-	elapsed_ms := f64(0)
-	if state.last_frame_at_ns != 0 && frame_ticks_ns >= state.last_frame_at_ns {
-		elapsed_ms = f64(frame_ticks_ns - state.last_frame_at_ns) / 1e6
-	}
 	state.last_frame_at_ns = frame_ticks_ns
 	if state.fps > 0 {
 		interval_ns := 1 + (u64(1_000_000_000) - 1) / u64(state.fps)
@@ -1028,7 +1015,6 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	scratch_reset(&state.scratch)
 	state.layout.layout_failed = false
 	state.frame_number += 1
-	animation_begin_frame(&state.animation, state.frame_number, elapsed_ms / 1000)
 	state.fonts.frame = state.frame_number
 	font_instances_prune(&state.fonts)
 	font_runs_prune(&state.fonts)
@@ -1096,11 +1082,10 @@ end_frame :: proc(ui_context: ^Context = nil) -> bool {
 			return false
 		}
 		if window_width_units <= 0 || window_height_units <= 0 {return false}
-		frame := &state.paint
+		frame := &state.render_commands
 		defer clear(&frame.commands)
-		defer frame.clips = nil
 		viewport := Clip_Rect{0, 0, f32(window_width_units), f32(window_height_units)}
-		if !build_paint_frame(state, frame, viewport) {
+		if !build_render_commands(state, frame, viewport) {
 			return false
 		}
 		clear_color := SDL.FColor{0, 0, 0, 1}

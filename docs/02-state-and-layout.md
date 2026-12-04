@@ -1,10 +1,10 @@
 # 2. State, identity, and layout
 
-Your application owns values such as the selected document, input buffers, and expansion flags. Sati keeps focus, pointer capture, text editing state, animation tracks, and other interaction data in its context. A stable element ID lets Sati associate that internal state with the same declaration across frames.
+Your application owns values such as the selected document, input buffers, and expansion flags. Sati keeps focus, pointer capture, and other interaction data in its context. A stable element ID lets Sati associate that internal state with the same declaration across frames.
 
 ## Give controls stable identities
 
-A string key names one child under its parent. For repeated controls, use `id(label, index)` with a stable application key. This keeps focus and animation associated with the record when rows reorder.
+A string key names one child under its parent. For repeated controls, use `id(label, index)` with a stable application key. This keeps focus associated with the record when rows reorder.
 
 ```odin
 package main
@@ -34,7 +34,7 @@ On a query such as `interact()` or `get_bounds()`, omitting the ID refers to the
 ## Parent boxes decide how children share space
 
 - Use `fit()` to size around content and `grow()` to share available space.
-- Use `fixed(160)` or the number `160` for a fixed dimension.
+- Use `fixed(160)` for a fixed dimension.
 - Use `percent(0.5)` for half the parent's available dimension.
 - Set `layout_direction = .TopToBottom` for a column. A box defaults to a horizontal row.
 - Use `padding = sati.insets(12)` for uniform inside spacing and `child_gap` between children. Both can use fractional logical units.

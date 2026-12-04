@@ -1,11 +1,10 @@
 package sati
 
 import "core:math"
-import "core:mem"
 import "core:slice"
 import "core:strings"
-import "core:unicode/utf8"
 import "base:runtime"
+import layout_engine "layout"
 
 RGBA :: [4]f32
 Color :: union {
@@ -35,15 +34,6 @@ color_from_srgb :: proc(encoded: RGBA) -> RGBA {
 @(private)
 color_premultiply :: proc(color: RGBA) -> [4]f32 {
 	return {color.r * color.a, color.g * color.a, color.b * color.a, color.a}
-}
-
-@(private)
-color_unpremultiply :: proc(linear: [4]f32) -> RGBA {
-	if !(linear.a > 0) {return {}}
-	return {
-		clamp(linear.r / linear.a, 0, 1), clamp(linear.g / linear.a, 0, 1),
-		clamp(linear.b / linear.a, 0, 1), min(linear.a, 1),
-	}
 }
 
 @(private)
@@ -86,103 +76,93 @@ Text_Config :: struct {
 	line_height:    u16,
 	wrap_mode:      Text_Wrap_Mode,
 	alignment:      Text_Alignment,
-	user_data:      rawptr,
 }
 
 Box_Layout :: struct {
-	padding:          Maybe(Insets),
+	padding:          Insets,
 	child_gap:        f32,
 	alignment:        Alignment,
 	layout_direction: Layout_Direction,
 }
 
 Box_Config :: struct {
-	width, height:    Sizing_Axis,
-	sizing:           Sizing,
-	padding:          Maybe(Insets),
-	child_gap:        Maybe(f32),
-	alignment:        Maybe(Alignment),
-	layout_direction: Maybe(Layout_Direction),
-	layout:           Box_Layout,
+	using sizing:     Sizing,
+	using layout:     Box_Layout,
 	color:            Color,
 	overlay_color:    Color,
 	corner_radius:    Corner_Radius,
-	border:           Borders,
-	shadow:           Shadows,
+	border:           []Border,
+	shadow:           []Shadow,
 	image:            Image_Handle,
 	image_fit:        Image_Fit,
 	image_focus:      [2]f32,
 	image_zoom:       f32,
 	aspect_ratio:     f32,
-	floating:         Maybe(Floating_Config),
+	floating:         Floating_Config,
 	clip:             Clip_Config,
-	scrollable:       bool,
 }
 
 @(deferred_in_out = box_end)
-box :: proc(config: Box_Config, id: ID = {}, ui_context: ^Context = nil, site := #caller_location) -> bool {
+box :: proc(config: Box_Config = {}, id: ID = {}, ui_context: ^Context = nil, site := #caller_location) -> bool {
 	state := require_frame_state(ui_context)
-	if state == nil || open_element(state, id, site).id == 0 {return false}
-	configure_box(state, config)
+	if state == nil {return false}
+	index := frame_add_element(state, id, site)
+	if index == 0 {return false}
+	configure_box(state, index, config)
+	if state.layout.layout_failed {return false}
+	state.layout.open = index
 	return true
 }
 
 @(private)
 box_end :: proc(_: Box_Config, _: ID, ui_context: ^Context, _: runtime.Source_Code_Location, opened: bool) {
-	if opened {box_close(ui_context)}
-}
-
-@(private)
-open_element :: proc(state: ^State, arg: ID, site: runtime.Source_Code_Location) -> Element_ID {
-	layout := &state.layout
-	index := frame_add_element(state, arg, site)
-	if index == 0 {return {}}
-	layout.open = index
-	return {layout.building.elements[index].id}
-}
-
-@(private)
-configure_box :: proc(state: ^State, config: Box_Config) {
+	if !opened {return}
+	state := require_frame_state(ui_context)
+	if state == nil {return}
 	frame := &state.layout
-	width := config.width != nil ? config.width : config.sizing.width
-	height := config.height != nil ? config.height : config.sizing.height
-	padding := config.padding.? or_else (config.layout.padding.? or_else Insets{})
-	gap := config.child_gap.? or_else config.layout.child_gap
-	if !sizing_axis_valid(width) || !sizing_axis_valid(height) || !padding_valid(padding) ||
-	   !(gap >= 0) || math.is_inf(gap) {
-		layout_submit_failed(state, "invalid sizing, padding, or child gap")
+	frame.open = frame.building.elements[frame.open].parent
+}
+
+@(private)
+configure_box :: proc(state: ^State, index: int, config: Box_Config) {
+	frame := &state.layout
+	width, height := config.width, config.height
+	if (width.mode == .Percent && width.value > 1) || (height.mode == .Percent && height.value > 1) {
+		layout_submit_failed(state, "percent sizing exceeds 1")
 		return
 	}
-	element := &frame.building.elements[frame.open]
+	padding := config.padding
+	element := &frame.building.elements[index]
 	node := &element.rules
-	node.sizing = {.X = resolve_sizing_axis(width), .Y = resolve_sizing_axis(height)}
+	node.sizing = {.X = width, .Y = height}
 	node.start = {.X = padding.left, .Y = padding.top}
 	node.end = {.X = padding.right, .Y = padding.bottom}
-	node.gap = gap
-	direction := config.layout_direction.? or_else config.layout.layout_direction
-	node.direction = direction == .TopToBottom ? .Y : .X
-	node.alignment = layout_alignment(config.alignment.? or_else config.layout.alignment)
+	node.gap = config.child_gap
+	node.direction = config.layout_direction == .TopToBottom ? .Y : .X
+	node.alignment = config.alignment
 	node.aspect_ratio = config.aspect_ratio
 	element.clip_axes = {config.clip.horizontal, config.clip.vertical}
 	if config.clip.horizontal {node.overflow += {.X}}
 	if config.clip.vertical {node.overflow += {.Y}}
 	element.radii = config.corner_radius
-	if floating, attached := config.floating.?; attached {
+	floating := config.floating
+	if floating.anchor != .None {
 		target := element.parent
 		switch floating.anchor {
 		case .Viewport: target = 0
 		case .Element:
 			target = frame_lookup(&frame.building, element.parent, floating.target)
-			if floating.target == nil || target == 0 || target >= frame.open {
+			if floating.target == nil || target == 0 || target >= index {
 				layout_submit_failed(state, "a floating box must attach to an element declared before it")
 				return
 			}
-		case .Parent:
+		case .None, .Parent:
 		}
-		node.attachment = Attachment{
+		node.attachment = layout_engine.Attachment{
+			active = true,
 			target = target,
-			target_alignment = layout_alignment(floating.target_alignment),
-			node_alignment = layout_alignment(floating.self_alignment),
+			target_alignment = floating.target_alignment,
+			node_alignment = floating.self_alignment,
 			offset = {.X = floating.offset.x, .Y = floating.offset.y},
 		}
 		element.floating = {
@@ -192,50 +172,38 @@ configure_box :: proc(state: ^State, config: Box_Config) {
 			inherit_clip = floating.inherit_clip,
 		}
 	}
-	element.scrollable = config.scrollable
+	element.pass_scroll_to_parent = config.clip.pass_scroll_to_parent
 	offset := config.clip.child_offset
-	if config.scrollable && (config.clip.horizontal || config.clip.vertical) {
-		if index := element.identity.previous_index; index >= 0 {
-			previous := frame.completed.elements[index].scroll
+	if element.clip_axes != {} {
+		if previous_index := element.identity.previous_index; previous_index >= 0 {
+			previous := frame.completed.elements[previous_index].scroll
 			if previous.found {offset = -previous.offset}
 		}
 	}
 	node.child_offset = {.X = offset.x, .Y = offset.y}
-	if config.color != nil || config.border != nil || config.shadow != nil ||
-	   config.image != INVALID_IMAGE_HANDLE || config.overlay_color != nil {
-		allocator := scratch_allocator(&state.scratch)
-		style := new(Box_Style, allocator)
-		if style == nil {layout_submit_failed(state, "box paint storage exhausted"); return}
-		borders, borders_error := paint_layers_copy(config.border, allocator)
-		shadows, shadows_error := paint_layers_copy(config.shadow, allocator)
-		if borders_error != nil || shadows_error != nil {
-			layout_submit_failed(state, "could not copy box paint layers")
-			return
-		}
-		style^ = {
-			color   = config.color,
-			overlay = config.overlay_color,
-			shadows = shadows,
-			borders = borders,
-			image   = {config.image, config.image_fit, config.image_focus, config.image_zoom},
-		}
-		element.box = style
+	allocator := scratch_allocator(&state.scratch)
+	if len(config.border) != 0 {
+		borders, error := slice.clone(config.border, allocator)
+		if error != nil {layout_submit_failed(state, "could not copy box borders"); return}
+		element.borders = borders
 	}
+	if len(config.shadow) != 0 {
+		shadows, error := slice.clone(config.shadow, allocator)
+		if error != nil {layout_submit_failed(state, "could not copy box shadows"); return}
+		element.shadows = shadows
+	}
+	element.color = config.color
+	element.overlay_color = config.overlay_color
+	element.image = config.image
+	element.image_fit = config.image_fit
+	element.image_focus = config.image_focus
+	element.image_zoom = config.image_zoom
 }
 
 @(private)
 layout_submit_failed :: proc(state: ^State, cause: string) {
 	state.layout.layout_failed = true
 	log_error("Sati: layout submission failed", cause, "frame rejected")
-}
-
-@(private)
-box_close :: proc(ui_context: ^Context = nil) {
-	state := require_frame_state(ui_context)
-	if state == nil {return}
-	layout := &state.layout
-	if layout.open == 0 {layout_submit_failed(state, "no box is open"); return}
-	layout.open = layout.building.elements[layout.open].parent
 }
 
 text :: proc(value: string, config: Text_Config = {}, ui_context: ^Context = nil, site := #caller_location) {
@@ -265,42 +233,6 @@ Shadow :: struct {
 	blur:   f32,
 	spread: f32,
 	inset:  bool,
-}
-
-Paint_Layers :: union($T: typeid) {
-	T,
-	[]T,
-}
-Shadows :: Paint_Layers(Shadow)
-Borders :: Paint_Layers(Border)
-
-@(private)
-paint_layers :: proc(value: ^Paint_Layers($T)) -> []T {
-	switch &layers in value^ {
-	case T:
-		return mem.slice_ptr(&layers, 1)
-	case []T:
-		return layers
-	}
-	return nil
-}
-
-@(private)
-paint_layers_copy :: proc(
-	value: Paint_Layers($T),
-	allocator: mem.Allocator,
-) -> (
-	Paint_Layers(T),
-	mem.Allocator_Error,
-) {
-	switch layers in value {
-	case T:
-		return layers, nil
-	case []T:
-		cloned, error := slice.clone(layers, allocator)
-		return cloned, error
-	}
-	return nil, nil
 }
 
 Gradient_Kind :: enum {
@@ -396,322 +328,4 @@ Border :: struct {
 Image_Fit :: enum u8 {
 	Stretch,
 	Cover,
-}
-
-Image_Reference :: struct {
-	image: Image_Handle,
-	fit:   Image_Fit,
-	focus: [2]f32,
-	zoom:  f32,
-}
-
-Box_Style :: struct {
-	color:   Color,
-	overlay: Color,
-	shadows: Shadows,
-	borders: Borders,
-	image:   Image_Reference,
-}
-
-Text_Span :: struct {
-	first, last:    int,
-	font:           Maybe(Font),
-	font_size:      u16,
-	letter_spacing: Maybe(u16),
-	color:          Color,
-}
-
-Rich_Text_Config :: struct {
-	font:                      Font,
-	font_size, letter_spacing: u16,
-	color:                     Color,
-	wrap_width, line_height:   f32,
-	alignment:                 Text_Alignment,
-}
-
-@(private)
-Rich_Text_Style :: struct {
-	font:                      Font,
-	font_size, letter_spacing: u16,
-}
-
-@(private)
-Rich_Text_Range :: struct {
-	first, last: int,
-	style:       Rich_Text_Style,
-	color:       Color,
-}
-
-@(private)
-Rich_Text_Run :: struct {
-	run:   Text_Run,
-	first: int,
-	x, y:  f32,
-}
-
-@(private)
-Rich_Text :: struct {
-	ranges: []Rich_Text_Range,
-	runs:   []Rich_Text_Run,
-}
-
-@(private)
-rich_text_range :: proc(ranges: []Rich_Text_Range, offset: int) -> int {
-	lo, hi := 0, len(ranges)
-	for lo < hi {
-		mid := lo + (hi - lo) / 2
-		if ranges[mid].last <= offset {lo = mid + 1} else {hi = mid}
-	}
-	return min(lo, len(ranges) - 1)
-}
-
-@(private)
-rich_text_shape :: proc(
-	state: ^State,
-	value: string,
-	ranges: []Rich_Text_Range,
-	first, last: int,
-	runs: ^[dynamic]Rich_Text_Run = nil,
-) -> (
-	width, ascent, descent: f32,
-	ok: bool,
-) {
-	allocator := scratch_allocator(&state.scratch)
-	density := state.layout.pixel_density
-	if first == last {
-		style := ranges[rich_text_range(ranges, first)].style
-		if state.headless &&
-		   style.font == FONT_DEFAULT &&
-		   state.fonts.font_default == FONT_DEFAULT {
-			return 0, f32(style.font_size), 0, true
-		}
-		run, shaped := shape_text(
-			&state.fonts,
-			style.font,
-			style.font_size,
-			density,
-			f32(style.letter_spacing),
-			"",
-			allocator,
-		)
-		return 0, run.ascent, max(run.height - run.ascent, 0), shaped
-	}
-	at := first
-	index := rich_text_range(ranges, first)
-	for at < last {
-		style := ranges[index].style
-		end := min(ranges[index].last, last)
-		for end < last && ranges[index + 1].style == style {
-			index += 1
-			end = min(ranges[index].last, last)
-		}
-		if state.headless &&
-		   style.font == FONT_DEFAULT &&
-		   state.fonts.font_default == FONT_DEFAULT {
-			ascent = max(ascent, f32(style.font_size))
-		} else {
-			run, shaped := shape_text(
-				&state.fonts,
-				style.font,
-				style.font_size,
-				density,
-				f32(style.letter_spacing),
-				value[at:end],
-				allocator,
-			)
-			if !shaped {return width, ascent, descent, false}
-			if runs != nil {
-				if _, err := append(runs, Rich_Text_Run{run = run, first = at, x = width});
-				   err != nil {
-					return width, ascent, descent, false
-				}
-			}
-			width += run.width
-			ascent = max(ascent, run.ascent)
-			descent = max(descent, run.height - run.ascent)
-		}
-		if end < last {width += f32(style.letter_spacing)}
-		at = end
-		index += 1
-	}
-	return width, ascent, descent, true
-}
-
-rich_text :: proc(
-	value: string,
-	spans: []Text_Span,
-	config: Rich_Text_Config = {},
-	id: ID = {},
-	ui_context: ^Context = nil,
-	site := #caller_location,
-) -> bool {
-	state := require_frame_state(ui_context)
-	if state == nil ||
-	   state.layout.layout_failed ||
-	   len(value) > int(max(i32)) ||
-	   !utf8.valid_string(value) ||
-	   math.is_nan(config.wrap_width) ||
-	   math.is_inf(config.wrap_width) ||
-	   config.wrap_width < 0 ||
-	   math.is_nan(config.line_height) ||
-	   math.is_inf(config.line_height) ||
-	   config.line_height < 0 {return false}
-	if value == "" {return len(spans) == 0}
-	base := Rich_Text_Style {
-		config.font,
-		config.font_size == 0 ? 18 : config.font_size,
-		config.letter_spacing,
-	}
-	color := config.color
-	if color == nil {color = get_palette(ui_context).color_text}
-	allocator := scratch_allocator(&state.scratch)
-	ranges: [dynamic]Rich_Text_Range
-	ranges.allocator = allocator
-	at := 0
-	for span in spans {
-		if span.first < at ||
-		   span.last <= span.first ||
-		   span.last > len(value) ||
-		   (u8(value[span.first]) & 0xc0) == 0x80 ||
-		   (span.last < len(value) && (u8(value[span.last]) & 0xc0) == 0x80) {return false}
-		if at < span.first {
-			if _, err := append(&ranges, Rich_Text_Range{at, span.first, base, color});
-			   err != nil {return false}
-		}
-		style := Rich_Text_Style {
-			span.font.? or_else base.font,
-			span.font_size == 0 ? base.font_size : span.font_size,
-			span.letter_spacing.? or_else base.letter_spacing,
-		}
-		fill := span.color
-		if fill == nil {fill = color}
-		if _, err := append(&ranges, Rich_Text_Range{span.first, span.last, style, fill});
-		   err != nil {return false}
-		at = span.last
-	}
-	if at < len(value) {
-		if _, err := append(&ranges, Rich_Text_Range{at, len(value), base, color});
-		   err != nil {return false}
-	}
-	if len(ranges) > 1 {
-		aligned: [dynamic]Rich_Text_Range
-		aligned.allocator = allocator
-		index, previous := 0, -1
-		iterator := utf8.decode_grapheme_iterator_make(value)
-		for grapheme, position in utf8.decode_grapheme_iterate(&iterator) {
-			first, last := position.byte_index, position.byte_index + len(grapheme)
-			for ranges[index].last <= first {index += 1}
-			owner_index := index
-			owner := ranges[index]
-			for index + 1 < len(ranges) && ranges[index].last < last {
-				index += 1
-				if ranges[index].style != owner.style {return false}
-			}
-			if owner_index == previous {
-				aligned[len(aligned) - 1].last = last
-			} else {
-				if _, err := append(
-					&aligned,
-					Rich_Text_Range{first, last, owner.style, owner.color},
-				); err != nil {return false}
-				previous = owner_index
-			}
-		}
-		ranges = aligned
-	}
-	runs: [dynamic]Rich_Text_Run
-	runs.allocator = allocator
-	width, height: f32
-	breaks: [dynamic]int
-	breaks.allocator = allocator
-	start := 0
-	for start <= len(value) {
-		end := start
-		for end < len(value) && value[end] != '\n' && value[end] != '\r' {end += 1}
-		if start == end || config.wrap_width == 0 {
-			if _, err := append(&breaks, end); err != nil {return false}
-		} else {
-			iterator := utf8.decode_grapheme_iterator_make(value[start:end])
-			for _, grapheme in utf8.decode_grapheme_iterate(&iterator) {
-				offset := start + grapheme.byte_index
-				if offset > start && value[offset - 1] == ' ' && value[offset] != ' ' {
-					if _, err := append(&breaks, offset); err != nil {return false}
-				}
-			}
-			if _, err := append(&breaks, end); err != nil {return false}
-		}
-		next := 0
-		for next < len(breaks) {
-			chosen := next
-			if config.wrap_width > 0 {
-				remaining := len(breaks) - next - 1
-				for stride := min(1, remaining); stride > 0; stride = min(stride * 2, remaining) {
-					index := next + stride
-					w, _, _, ok := rich_text_shape(state, value, ranges[:], start, breaks[index])
-					if !ok {return false}
-					if w <= config.wrap_width {
-						chosen = index
-						if stride == remaining {break}
-						continue
-					}
-					lo, hi := chosen, index
-					for hi - lo > 1 {
-						mid := lo + (hi - lo) / 2
-						w, _, _, ok = rich_text_shape(state, value, ranges[:], start, breaks[mid])
-						if !ok {return false}
-						if w <= config.wrap_width {lo = mid} else {hi = mid}
-					}
-					chosen = lo
-					break
-				}
-			}
-			end_line := breaks[chosen]
-			if chosen + 1 < len(breaks) {
-				for end_line > start && value[end_line - 1] == ' ' {end_line -= 1}
-			}
-			first_run := len(runs)
-			line_width, ascent, descent, ok := rich_text_shape(
-				state,
-				value,
-				ranges[:],
-				start,
-				end_line,
-				&runs,
-			)
-			if !ok {return false}
-			line_height := max(ascent + descent, config.line_height)
-			left: f32
-			if config.wrap_width > line_width {
-				switch config.alignment {
-				case .Left:
-				case .Center:
-					left = (config.wrap_width - line_width) * 0.5
-				case .Right:
-					left = config.wrap_width - line_width
-				}
-			}
-			baseline := height + ascent + (line_height - ascent - descent) * 0.5
-			for &placed in runs[first_run:] {placed.x += left; placed.y = baseline - placed.run.ascent}
-			width = max(width, line_width)
-			height += line_height
-			next = chosen + 1
-			start = breaks[chosen]
-		}
-		clear(&breaks)
-		if end == len(value) {break}
-		start = end + 1
-		if value[end] == '\r' && start < len(value) && value[start] == '\n' {start += 1}
-	}
-	placed := new(Rich_Text, allocator)
-	if placed == nil {return false}
-	placed^ = {ranges[:], runs[:]}
-	index := frame_add_element(state, id, site)
-	if index == 0 {return false}
-	element := &state.layout.building.elements[index]
-	element.rich_text = placed
-	element.rules.sizing = {
-		.X = {.Fixed, 0, 0, width},
-		.Y = {.Fixed, 0, 0, height},
-	}
-	return true
 }

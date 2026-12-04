@@ -42,14 +42,14 @@ import sati "../sati"
 draw_transfer :: proc(reviewed: ^bool) {
     kind :: 1
     {
-        sati.box({width = 160, height = 32}, "proof")
+        sati.box({width = sati.fixed(160), height = sati.fixed(32)}, "proof")
         sati.interact("proof", {cursor = .Move, touch_drag = true})
         payload := [1]u8{7}
         sati.drag_source(kind, payload[:], "proof")
         sati.label("Proof 7")
     }
     {
-        sati.box({width = 160, height = 56}, "review")
+        sati.box({width = sati.fixed(160), height = sati.fixed(56)}, "review")
         drop := sati.drop_target(kind, "review")
         if drop.dropped && len(drop.payload) == 1 && drop.payload[0] == 7 {
             reviewed^ = true
@@ -61,4 +61,4 @@ draw_transfer :: proc(reviewed: ^bool) {
 
 For files or text dropped by the operating system, use `poll_external_drop` and handle `.File` and `.Text` as application input. That stream also reports the beginning, position updates, and end of the drop.
 
-Next chapter · [Painting, typography, and motion](06-paint-and-motion.md).
+Next chapter · [Painting and typography](06-paint-and-motion.md).

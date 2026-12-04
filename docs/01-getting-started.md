@@ -26,7 +26,9 @@ import "core:fmt"
 import sati "../sati"
 
 main :: proc() {
-    if error := sati.init("Counter", 480, 320, {fps = -1}); error != .None {
+    options := sati.WINDOW_DEFAULT
+    options.fps = -1
+    if error := sati.init("Counter", 480, 320, options); error != .None {
         fmt.println(error)
         return
     }

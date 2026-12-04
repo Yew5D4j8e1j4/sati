@@ -23,7 +23,7 @@
 | `get_window_position`, `set_window_position` | Read and set native position. These return failure on Wayland. |
 | `show_window`, `hide_window`, `raise_window`, `maximize_window`, `minimize_window`, `restore_window` | Forward the operation to SDL for the native window and report success. |
 
-`init` accepts a title and window dimensions directly. `Options` supplies window flags, allocator and scratch capacity, frame scheduling, controller navigation, GPU selection, and optional Vulkan driver settings. Omitted window flags default to resizable and high-density; an explicitly empty set requests no flags. Native windows are created hidden and revealed after the first frame's scene is composed, so the first visible pixels are UI rather than an unpainted surface; controller setup starts after that frame. Call `show_window` to reveal a hidden window earlier. Use `init_headless` with logical dimensions for a headless context, and `set_theme` to select a theme. See [app.odin](../../sati/app.odin) for the full options and error declarations.
+`init` accepts a title and window dimensions directly. `Window_Options` supplies window flags, allocator and scratch capacity, frame scheduling, controller navigation, GPU selection, and optional Vulkan driver settings. Omitting the options uses `WINDOW_DEFAULT`, which sets resizable and high-density flags. An empty `window_flags` set requests no flags. Native windows are created hidden and revealed after the first frame's scene is composed, so the first visible pixels are UI rather than an unpainted surface; controller setup starts after that frame. Call `show_window` to reveal a hidden window earlier. Use `init_headless` with logical dimensions for a headless context, and `set_theme` to select a theme. See [app.odin](../../sati/app.odin) for the full options and error declarations.
 
 ### Transparent windows (Vulkan)
 
@@ -51,9 +51,15 @@ Pass `window_flags = SDL.WindowFlags{.TRANSPARENT, .BORDERLESS, .HIGH_PIXEL_DENS
 | `scroll_pane` | Clips children to its viewport and supplies scrollbars. Vertical scrolling and bars default to enabled. Constrain the viewport to allow overflow. |
 | `scrollbar` | Standalone control for an offset in `0 .. max(content - viewport, 0)`. The track pages, and the thumb drags. Returns whether input changed the offset. |
 
-Set `width`, `height`, `layout_direction`, `alignment`, and paint fields directly on `Box_Config`. Width and height accept numbers or sizing rules such as `grow()` and `percent(0.5)`. Use `alignment = {y = .Center}` to center children vertically. Pass computed dimensions through `sizing = image_fit(...)` or reuse child layout settings through `layout`. Any direct field you set overrides its grouped counterpart. Aspect ratio is width divided by height. Use `insets(value)` for uniform padding and border widths, or set `Insets` sides individually. Use `corners(value)` for a uniform radius, or set `Corner_Radius` corners individually. See [scope examples](../02-state-and-layout.md#put-a-widgets-children-inside-its-scope).
+Set `width` and `height` with `fit()`, `grow()`, `fixed(units)`, or `percent(fraction)`. Alternatively, supply a sizing pair with `sizing = image_fit(...)`. Direct dimensions and grouped sizing share the same fields. So do direct `padding`, `child_gap`, `layout_direction`, and `alignment` and grouped `layout`. To vary a reused group, assign it first and then edit the field. Use `alignment = {y = .Center}` to center children vertically. Aspect ratio is width divided by height. Use `insets(value)` for uniform padding and border widths, or set `Insets` sides individually. Use `corners(value)` for a uniform radius, or set `Corner_Radius` corners individually. See [scope examples](../02-state-and-layout.md#put-a-widgets-children-inside-its-scope).
 
-Set `floating = Floating_Config{...}` to take a box out of normal flow. The default anchor is its parent; choose `.Viewport` or `.Element` to change it. For `.Element`, set `target` to a handle or a scoped key for an earlier declaration. Use `target_alignment` and `self_alignment` to choose the two attachment points, and `z_index` to order floating boxes for paint and hit testing.
+An empty `box()` fits its children on both axes, lays them out left to right from the top-left, and uses zero padding and gap. It has square corners and no fill, overlay, border, shadow, image, clipping, scrolling, or aspect ratio constraint.
+
+Both alignment axes use `.Start`, `.Center`, or `.End`. `.Start` means left on `x` and top on `y`; `.End` means right or bottom.
+
+Set `floating.anchor` to `.Parent`, `.Viewport`, or `.Element` to take a box out of normal flow. The default `.None` keeps it in flow. For `.Element`, set `target` to a handle or a scoped key for an earlier declaration. By default, the top-left corners attach with no offset or expansion, no inherited clipping, and pointer capture enabled. Use `target_alignment` and `self_alignment` to choose the attachment points, and `z_index` to order floating boxes for paint and hit testing.
+
+Clipping is rectangular. A clipped axis scrolls when its content overflows. Wheel and touch scrolling stop at the edge by default. Set `clip.pass_scroll_to_parent = true` to forward any unconsumed distance to an ancestor scroll container.
 
 ## Interaction and focus
 

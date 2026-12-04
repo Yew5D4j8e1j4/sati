@@ -82,12 +82,12 @@ image_fit :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 =
 
 	width, height := image_dimensions(image_entry(&state.images, image))
 	if width <= 0 || height <= 0 {
-		return {width = 100, height = 100}
+		return {width = fixed(100), height = fixed(100)}
 	}
 	scale_max := min(f64(width_max) / f64(width), f64(height_max) / f64(height))
 	scale_min := max(f64(width_min) / f64(width), f64(height_min) / f64(height))
 	scale := max(scale_min, scale_max)
-	return {width = f32(f64(width) * scale), height = f32(f64(height) * scale)}
+	return {width = fixed(f32(f64(width) * scale)), height = fixed(f32(f64(height) * scale))}
 }
 
 image_entry :: proc(images: ^Images, handle: Image_Handle) -> ^Image_Resource {
@@ -589,7 +589,7 @@ gpu_generate_image_mipmaps :: proc(command: ^SDL.GPUCommandBuffer, texture: ^SDL
 @(private)
 gpu_append_image :: proc(
     renderer: ^Renderer,
-    command: ^Paint_Command,
+    command: ^Render_Command,
     data: Paint_Image,
     clip: Clip_Rect,
     scale: f32,
@@ -605,7 +605,6 @@ gpu_append_image :: proc(
         bounds = device_pixel_rect(command.bounds, scale),
         radii = quad_radii(command.radii, scale),
         uv_rect = gpu_image_uv(entry, data.uv), clip = clip,
-        rounded_clip_index = command.rounded_clip_index,
         overlay_index = command.overlay_index,
         kind = KIND_IMAGE, texture_slot = slot, overlay = command.overlay,
     })

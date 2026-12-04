@@ -32,18 +32,8 @@ layout(location = 9) flat in vec4 in_clip;
 layout(location = 10) flat in vec4 in_overlay;
 layout(location = 11) flat in vec4 in_effect;
 layout(location = 12) flat in vec4 in_raw_uv;
-layout(location = 13) flat in uint in_rounded_clip;
 layout(location = 14) in vec2 in_screen_position;
 layout(location = 15) flat in uint in_overlay_index;
-
-struct ClipNode {
-    vec4 bounds;
-    vec4 radii;
-    uvec4 link;
-};
-layout(std430, set = 2, binding = 18) readonly buffer ClipTable {
-    ClipNode nodes[];
-} clips;
 
 layout(location = 0) out vec4 out_color;
 
@@ -135,20 +125,6 @@ float rounded_box_distance(vec2 centre_to_point, float radius, vec2 half_size) {
 float element_coverage(vec2 centre_to_point, vec2 half_size, vec4 radii) {
     float radius = min(pick_radius(centre_to_point, radii), min(half_size.x, half_size.y));
     return clamp(0.5 - rounded_box_distance(centre_to_point, radius, half_size), 0.0, 1.0);
-}
-
-float clip_coverage() {
-    uint index = in_rounded_clip;
-    float coverage = 1.0;
-    while (index != 0u && coverage > 0.0) {
-        ClipNode node = clips.nodes[index];
-        if (node.bounds.z <= 0.0 || node.bounds.w <= 0.0) return 0.0;
-        vec2 half_size = node.bounds.zw * 0.5;
-        vec2 point = in_screen_position - node.bounds.xy - half_size;
-        coverage = min(coverage, element_coverage(point, half_size, node.radii));
-        index = node.link.x;
-    }
-    return coverage;
 }
 
 const float PI = 3.14159265358979323846;
@@ -342,7 +318,7 @@ void main() {
 
     if (in_kind == KIND_COLOR_GLYPH) {
         vec4 glyph = sample_image() * sample_paint().a;
-        out_color = apply_overlays(glyph) * clip_coverage();
+        out_color = apply_overlays(glyph);
         return;
     }
 
@@ -372,5 +348,5 @@ void main() {
         ? image_layer(coverage)
         : sample_paint() * coverage;
 
-    out_color = apply_overlays(painted) * clip_coverage();
+    out_color = apply_overlays(painted);
 }

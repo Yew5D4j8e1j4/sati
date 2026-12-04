@@ -6,7 +6,10 @@ gallery_images: []sati.Image_Handle
 test_window_context: sati.Context
 
 main :: proc() {
-	if sati.init("Sati Demo", 1080, 720, {gpu = .Integrated, gamepad_navigation = true}, build_ui = render_frame,) != .None {return}
+	options := sati.WINDOW_DEFAULT
+	options.gpu = .Integrated
+	options.gamepad_navigation = true
+	if sati.init("Sati Demo", 1080, 720, options, build_ui = render_frame) != .None {return}
 
 	font_primary, _ := sati.load_font("assets/DwellerNerd-Regular.ttf")
 	font_emoji,   _ := sati.load_font("assets/OpenMoji-Color.ttf")
