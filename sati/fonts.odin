@@ -11,10 +11,10 @@ import SDL "vendor/sdl3"
 import SDL_TTF "vendor/sdl3/ttf"
 
 Font :: u16
-FONT_DEFAULT :: 0
-FONT_INVALID :: max(u16)
+DEFAULT_FONT :: 0
+INVALID_FONT :: max(u16)
 
-FONT_POINT_SIZE_DEFAULT :: 20
+DEFAULT_FONT_POINT_SIZE :: 20
 BUILTIN_FONT_DATA :: #load("../assets/Inter-Regular.ttf")
 
 @(private)
@@ -193,7 +193,7 @@ font_grapheme_shape :: proc(fonts: ^Fonts, entry: ^Font_Entry, value: string, rt
 		keep = true
 		return shaped, face.handle, f32(width) / density
 	}
-	return nil, FONT_DEFAULT, 0
+	return nil, DEFAULT_FONT, 0
 }
 
 @(private)
@@ -699,18 +699,18 @@ font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key, pixels: ^[dynamic]u8) -> (
 	return {pixels = pixels^[:], width = width, height = height, color = color}, true
 }
 
-load_font :: proc(path: cstring, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ctx: ^Context = nil) -> (Font, Error) {
+load_font :: proc(path: cstring, point_size: f32 = DEFAULT_FONT_POINT_SIZE, ctx: ^Context = nil) -> (Font, Error) {
 	if path == nil || (cast(^u8)path)^ == 0 {
 		log_error("Sati: load_font needs a path", "the font path is empty", "pass a path to a TrueType or OpenType font")
-		return FONT_INVALID, .Invalid_Options
+		return INVALID_FONT, .Invalid_Options
 	}
 	return load_font_source(path, nil, point_size, ctx)
 }
 
-load_font_data :: proc(data: []u8, point_size: f32 = FONT_POINT_SIZE_DEFAULT, ctx: ^Context = nil) -> (Font, Error) {
+load_font_data :: proc(data: []u8, point_size: f32 = DEFAULT_FONT_POINT_SIZE, ctx: ^Context = nil) -> (Font, Error) {
 	if len(data) == 0 {
 		log_error("Sati: load_font_data needs font bytes", "the font data is empty", "pass a complete TrueType or OpenType font file")
-		return FONT_INVALID, .Invalid_Options
+		return INVALID_FONT, .Invalid_Options
 	}
 	return load_font_source(nil, data, point_size, ctx)
 }
@@ -720,15 +720,15 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 	context_state := get_context_state(ctx)
 	if context_state == nil {
 		log_error("Sati: cannot load font", "the context is unavailable", "initialize the context before loading fonts")
-		return FONT_INVALID, .Invalid_Options
+		return INVALID_FONT, .Invalid_Options
 	}
 	if context_state.is_frame_open || context_state.is_frame_prepared {
 		log_error("Sati: cannot load font during a frame", "font resources cannot be changed while a frame is active or prepared", "load fonts between frames")
-		return FONT_INVALID, .Invalid_Options
+		return INVALID_FONT, .Invalid_Options
 	}
 	if !context_state.headless && !SDL.IsMainThread() {
 		log_error("Sati: cannot load font from this thread", "native font loading must run on the SDL main thread", "load the font on the main thread between frames")
-		return FONT_INVALID, .Invalid_Options
+		return INVALID_FONT, .Invalid_Options
 	}
 	state := &context_state.fonts
 	if !state.ttf_initialized {
@@ -738,12 +738,12 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 				sdl_error(),
 				"check the SDL_ttf installation",
 			)
-			return FONT_INVALID, .Font_Init
+			return INVALID_FONT, .Font_Init
 		}
 		state.ttf_initialized = true
 	}
 
-	size := point_size > 0 ? point_size : FONT_POINT_SIZE_DEFAULT
+	size := point_size > 0 ? point_size : DEFAULT_FONT_POINT_SIZE
 	font: ^SDL_TTF.Font
 	stream: ^SDL.IOStream
 	if path != nil {
@@ -756,7 +756,7 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 				sdl_error(),
 				"the read-only IOStream could not be allocated",
 			)
-			return FONT_INVALID, .Out_Of_Memory
+			return INVALID_FONT, .Out_Of_Memory
 		}
 
 		font = SDL_TTF.OpenFontIO(stream, false, size)
@@ -770,7 +770,7 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 			help,
 		)
 		if stream != nil {SDL.CloseIO(stream)}
-		return FONT_INVALID, .Font_Load
+		return INVALID_FONT, .Font_Load
 	}
 
 	handle, error := font_add(state, font, stream)
@@ -784,9 +784,9 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 		if stream != nil {
 			SDL.CloseIO(stream)
 		}
-		return FONT_INVALID, error
+		return INVALID_FONT, error
 	}
-	if state.font_default == FONT_DEFAULT {
+	if state.font_default == DEFAULT_FONT {
 		state.font_default = handle
 	}
 
@@ -798,12 +798,12 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 
 init_builtin_font :: proc(state: ^State) -> Error {
 	if state == nil {return .Invalid_Options}
-	if state.fonts.builtin_font != FONT_DEFAULT {return .None}
-	handle, err := load_font_source(nil, BUILTIN_FONT_DATA, FONT_POINT_SIZE_DEFAULT, state.ctx)
+	if state.fonts.builtin_font != DEFAULT_FONT {return .None}
+	handle, err := load_font_source(nil, BUILTIN_FONT_DATA, DEFAULT_FONT_POINT_SIZE, state.ctx)
 	if err != .None {return err}
 	state.fonts.builtin_font = handle
 	if state.fonts.font_default == handle {
-		state.fonts.font_default = FONT_DEFAULT
+		state.fonts.font_default = DEFAULT_FONT
 	}
 	return .None
 }
@@ -812,7 +812,7 @@ destroy_font :: proc(font: Font, ctx: ^Context = nil) -> Error {
 	context_state := get_context_state(ctx)
 	if context_state == nil || context_state.is_frame_open || context_state.is_frame_prepared || !context_state.headless && !SDL.IsMainThread() {return .Invalid_Options}
 	state := &context_state.fonts
-	if font == FONT_DEFAULT || (state.builtin_font != FONT_DEFAULT && font == state.builtin_font) {
+	if font == DEFAULT_FONT || (state.builtin_font != DEFAULT_FONT && font == state.builtin_font) {
 		log_error(
 			"Sati: destroy_font received the default or built-in font",
 			"font id zero and the built-in font cannot be destroyed",
@@ -846,7 +846,7 @@ destroy_font :: proc(font: Font, ctx: ^Context = nil) -> Error {
 	delete(entry.instances)
 	entry^ = {}
 	if state.font_default == font {
-		state.font_default = FONT_DEFAULT
+		state.font_default = DEFAULT_FONT
 	}
 	state.measure_cache_dirty = true
 	state.revision += 1
@@ -877,11 +877,11 @@ set_default_font :: proc(font: Font, ctx: ^Context = nil) -> Error {
 	context_state := get_context_state(ctx)
 	if context_state == nil || context_state.is_frame_open || context_state.is_frame_prepared || !context_state.headless && !SDL.IsMainThread() {return .Invalid_Options}
 	state := &context_state.fonts
-	if font != FONT_DEFAULT && font_entry(state, font) == nil {
+	if font != DEFAULT_FONT && font_entry(state, font) == nil {
 		log_error(
 			fmt.tprintf("Sati: font %d is not loaded", font),
 			"the default can only name a face registered on this context",
-			"load the font first, or pass FONT_DEFAULT to clear it",
+			"load the font first, or pass DEFAULT_FONT to clear it",
 		)
 		return .Font_Not_Loaded
 	}
@@ -900,7 +900,7 @@ get_default_font :: proc(ctx: ^Context = nil) -> Font {
 	state := get_context_state(ctx)
 	if state == nil {
 		log_error("Sati: cannot read the default font", "the context is unavailable", "")
-		return FONT_DEFAULT
+		return DEFAULT_FONT
 	}
 	return state.fonts.font_default
 }
@@ -908,13 +908,13 @@ get_default_font :: proc(ctx: ^Context = nil) -> Font {
 @(private)
 font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
 	stream: ^SDL.IOStream) -> (Font, Error) {
-	if state == nil || font == nil {return FONT_INVALID, .Invalid_Options}
-	if len(state.fonts) >= int(FONT_INVALID) - 1 {return FONT_INVALID, .Font_Table_Full}
+	if state == nil || font == nil {return INVALID_FONT, .Invalid_Options}
+	if len(state.fonts) >= int(INVALID_FONT) - 1 {return INVALID_FONT, .Font_Table_Full}
 	handle := Font(len(state.fonts) + 1)
 	entry := Font_Entry{handle = handle, font = font, stream = stream}
 	entry.fallbacks.allocator = state.fonts.allocator
 	entry.instances.allocator = state.fonts.allocator
-	if _, error := append(&state.fonts, entry); error != nil {return FONT_INVALID, .Out_Of_Memory}
+	if _, error := append(&state.fonts, entry); error != nil {return INVALID_FONT, .Out_Of_Memory}
 	return handle, .None
 }
 
@@ -928,8 +928,8 @@ font_entry :: proc(state: ^Fonts, handle: Font) -> ^Font_Entry {
 @(private)
 resolve_font :: proc(state: ^Fonts, handle: Font) -> (^Font_Entry, Font) {
 	resolved := handle
-	if resolved == FONT_DEFAULT {
-		resolved = state.font_default != FONT_DEFAULT ? state.font_default : state.builtin_font
+	if resolved == DEFAULT_FONT {
+		resolved = state.font_default != DEFAULT_FONT ? state.font_default : state.builtin_font
 	}
 	return font_entry(state, resolved), resolved
 }
@@ -1015,7 +1015,7 @@ font_shutdown :: proc(state: ^Fonts) {
 	delete(state.runs)
 	font_instances_prune(state, release_all = true)
 	for &entry in state.fonts {
-		if entry.handle == FONT_DEFAULT {
+		if entry.handle == DEFAULT_FONT {
 			continue
 		}
 		SDL_TTF.CloseFont(entry.font)
@@ -1027,8 +1027,8 @@ font_shutdown :: proc(state: ^Fonts) {
 	}
 	delete(state.fonts)
 	state.fonts = {}
-	state.builtin_font = FONT_DEFAULT
-	state.font_default = FONT_DEFAULT
+	state.builtin_font = DEFAULT_FONT
+	state.font_default = DEFAULT_FONT
 	if state.ttf_initialized {
 		SDL_TTF.Quit()
 		state.ttf_initialized = false

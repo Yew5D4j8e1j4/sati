@@ -21,6 +21,32 @@ Input_Event :: struct {
 	click_count: u8,
 	focused:     bool,
 	wheel_delta: [2]f32,
+	target:      Element_ID,
+	consumed:    bool,
+}
+
+Key :: enum u8 {
+	Left,
+	Right,
+	Up,
+	Down,
+	Home,
+	End,
+	Escape,
+}
+
+@(private)
+key_scancode :: proc(key: Key) -> SDL.Scancode {
+	switch key {
+	case .Left:   return .LEFT
+	case .Right:  return .RIGHT
+	case .Up:     return .UP
+	case .Down:   return .DOWN
+	case .Home:   return .HOME
+	case .End:    return .END
+	case .Escape: return .ESCAPE
+	}
+	unreachable()
 }
 
 Element_ID :: struct {
@@ -43,17 +69,24 @@ Input :: struct {
 Input_Registrations :: struct {
 	targets:            [dynamic]Interaction_Target,
 	target_index_by_id: map[Element_ID]int,
+	active_scope_id:    Element_ID,
 }
 
 Interaction :: struct {
-	using registrations: Input_Registrations,
-	input:               Input,
-	focus:               Focus,
-	registration_failed: bool,
-	hovered_target_id:   Element_ID,
-	results:             map[Element_ID]Interaction_Result,
-	results_failed:      bool,
-	pointer_gesture:     Pointer_Gesture,
+	using registrations:   Input_Registrations,
+	input:                 Input,
+	focus:                 Focus,
+	registration_failed:   bool,
+	hovered_target_id:     Element_ID,
+	results:               map[Element_ID]Interaction_Result,
+	results_failed:        bool,
+	pointer_gesture:       Pointer_Gesture,
+	registration_scope_id: Element_ID,
+	focus_before_scope:    Element_ID,
+}
+
+Focus_Scope :: struct {
+	previous, id: Element_ID,
 }
 
 Activation_Trigger :: enum u8 {
@@ -75,6 +108,7 @@ Interaction_Target :: struct {
 	using config: Interaction_Config,
 	id:           Element_ID,
 	clip_index:   u32,
+	scope:        Element_ID,
 }
 
 @(private)
@@ -94,6 +128,8 @@ Focus :: struct {
 @(private)
 Pointer_Gesture :: struct {
 	captured_target_id:             Element_ID,
+	origin:                         [2]f32,
+	anchor:                         [2]f32,
 	cancelled, activate_on_release: bool,
 	click_count:                    u8,
 	last_clicked:                   Element_ID,
@@ -104,11 +140,18 @@ Pointer_Gesture :: struct {
 Interaction_Result :: struct {
 	press_count, click_count: u8,
 	activated:                bool,
+	capture_active:           bool,
+	press_origin:             [2]f32,
+	capture_position:         [2]f32,
+	capture_anchor:           [2]f32,
 }
 
 Response :: struct {
 	hovered, pressed, held, activated, focused, captured: bool,
+	dragging:                                             bool,
 	press_count, click_count:                             u8,
+	press_origin:                                         [2]f32,
+	pointer_position:                                     [2]f32,
 }
 
 @(private)
@@ -207,6 +250,7 @@ get_target_at_pointer :: proc(state: ^State, position: [2]f32) -> (Element_ID, ^
 		index := element.target_index - 1
 		if index < 0 || index >= len(state.interaction.targets) {continue}
 		entry := &state.interaction.targets[index]
+		if !is_target_in_scope(&state.interaction, entry) {continue}
 		if !entry.disabled {return entry.id, entry}
 	}
 	return {}, nil
@@ -312,6 +356,9 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 		state.interaction.input.pointer.position = {event.button.x, event.button.y}
 		kind: Input_Event_Kind = event.type == .MOUSE_BUTTON_DOWN ? .Pointer_Down : .Pointer_Up
 		state.interaction.input.pointer.down = kind == .Pointer_Down
+		if !state.headless {
+			_ = SDL.CaptureMouse(kind == .Pointer_Down)
+		}
 		input_push(&state.interaction, {
 			kind        = kind,
 			position    = state.interaction.input.pointer.position,
@@ -333,6 +380,9 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 	case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST:
 		if event.type == .WINDOW_FOCUS_LOST {
 			state.interaction.input.pointer.down = false
+			if !state.headless {
+				_ = SDL.CaptureMouse(false)
+			}
 		}
 		input_push(&state.interaction, {
 			kind    = .Window_Focus,
@@ -400,7 +450,8 @@ route_input_events :: proc(state: ^State) -> bool {
 		interaction.focus.release_owners = {}
 	}
 
-	for event in interaction.input.events {
+	for event_index in 0 ..< len(interaction.input.events) {
+		event := &interaction.input.events[event_index]
 		switch event.kind {
 		case .Key_Down:
 			route_key_down(interaction, event, focused_target(interaction))
@@ -417,10 +468,33 @@ route_input_events :: proc(state: ^State) -> bool {
 			}
 
 		case .Pointer_Down:
+			interaction.input.pointer.position = event.position
+			interaction.input.pointer.down = true
 			target, entry := get_target_at_pointer(state, event.position)
-			route_pointer_down(interaction, target, entry, event.click_count)
+			route_pointer_down(interaction, target, entry, event.position, event.click_count)
+
+		case .Pointer_Move:
+			interaction.input.pointer.position = event.position
+			if gesture.captured_target_id.id != 0 && !gesture.cancelled {
+				if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
+					result.capture_active = true
+					result.press_origin = gesture.origin
+					result.capture_position = event.position
+					result.capture_anchor = gesture.anchor
+				}
+			}
 
 		case .Pointer_Up:
+			interaction.input.pointer.position = event.position
+			interaction.input.pointer.down = false
+			if gesture.captured_target_id.id != 0 && !gesture.cancelled {
+				if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
+					result.capture_active = true
+					result.press_origin = gesture.origin
+					result.capture_position = event.position
+					result.capture_anchor = gesture.anchor
+				}
+			}
 			target: Element_ID
 			if gesture.captured_target_id.id != 0 && !gesture.cancelled {
 				target, _ = get_target_at_pointer(state, event.position)
@@ -431,10 +505,11 @@ route_input_events :: proc(state: ^State) -> bool {
 			if !event.focused {
 				interaction.focus.release_owners = {}
 				gesture.captured_target_id = {}
+				gesture.anchor = {}
 				gesture.last_clicked = {}
 			}
 
-		case .Pointer_Move, .Wheel:
+		case .Wheel:
 		}
 		if interaction.results_failed {
 			input_cancel_batch(&interaction.input)
@@ -463,16 +538,33 @@ activation_key :: proc(scancode: SDL.Scancode) -> Activation_Key {
 @(private)
 route_key_down :: proc(
 	interaction: ^Interaction,
-	event: Input_Event,
+	event: ^Input_Event,
 	target: ^Interaction_Target,
 ) {
 	if event.scancode == .TAB && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
 		if !event.repeat {focus_step(interaction, event.modifiers)}
 		return
 	}
+	if event.scancode == .ESCAPE && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
+		if interaction.active_scope_id.id != 0 {
+			event.target = interaction.active_scope_id
+			return
+		}
+		if target != nil && !target.pointer_only {
+			event.target = interaction.focus.id
+		}
+		return
+	}
 	if target == nil || target.pointer_only || event.modifiers & KEY_SHORTCUT_MODIFIERS != {} {return}
+	#partial switch event.scancode {
+	case .LEFT, .RIGHT, .UP, .DOWN, .HOME, .END:
+		event.target = interaction.focus.id
+		interaction.focus.visible = true
+		return
+	}
 	key := activation_key(event.scancode)
 	if key == .None {return}
+	event.target = interaction.focus.id
 	interaction.focus.visible = true
 	if event.repeat {return}
 	trigger := target.activate_on
@@ -483,18 +575,43 @@ route_key_down :: proc(
 	}
 }
 
+key_pressed :: proc(key: Key, id: ID = {}, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return false}
+	element := resolve_element_id(state, id)
+	if element.id == 0 {return false}
+	if index := get_target_index(&state.interaction, element); index >= 0 && state.interaction.targets[index].disabled {
+		return false
+	}
+	scancode := key_scancode(key)
+	for &event in state.interaction.input.events {
+		if event.kind == .Key_Down &&
+		   !event.consumed &&
+		   event.target == element &&
+		   event.scancode == scancode &&
+		   event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
+			event.consumed = true
+			return true
+		}
+	}
+	return false
+}
+
 @(private)
 route_pointer_down :: proc(
 	interaction: ^Interaction,
 	target_id: Element_ID,
 	target: ^Interaction_Target,
+	position: [2]f32,
 	raw_click_count: u8,
 ) {
-	if target == nil || !target.keep_focus {
+	if target == nil || (!target.keep_focus && (interaction.active_scope_id.id == 0 || !target.pointer_only)) {
 		interaction.focus = {id = target_id}
 	}
 	gesture := &interaction.pointer_gesture
 	gesture.captured_target_id = target_id
+	gesture.origin = position
+	gesture.anchor = {}
 	gesture.cancelled = false
 	gesture.activate_on_release = false
 	gesture.click_count = 1
@@ -504,6 +621,10 @@ route_pointer_down :: proc(
 	}
 	if result := get_or_add_result(interaction, target.id); result != nil {
 		result.press_count = max(result.press_count, gesture.click_count)
+		result.capture_active = true
+		result.press_origin = position
+		result.capture_position = position
+		result.capture_anchor = {}
 		if gesture.click_count % max(target.click_count, 1) == 0 {
 			if target.activate_on == .Press {
 				result.activated = true
@@ -527,6 +648,32 @@ route_pointer_up :: proc(interaction: ^Interaction, target_id: Element_ID) {
 		gesture.last_click_count = gesture.click_count
 	}
 	gesture.captured_target_id = {}
+	gesture.anchor = {}
+}
+
+@(private)
+is_target_in_scope :: proc(interaction: ^Interaction, target: ^Interaction_Target) -> bool {
+	return interaction.active_scope_id.id == 0 || target.scope == interaction.active_scope_id
+}
+
+begin_focus_scope :: proc(id: ID, ctx: ^Context = nil) -> Focus_Scope {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}}
+	element := resolve_element_id(state, id)
+	if element.id == 0 {return {}}
+	scope := Focus_Scope{
+		previous = state.interaction.registration_scope_id,
+		id       = element,
+	}
+	state.interaction.registration_scope_id = element
+	state.interaction.active_scope_id = element
+	return scope
+}
+
+end_focus_scope :: proc(scope: Focus_Scope, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || scope.id.id == 0 || state.interaction.registration_scope_id != scope.id {return}
+	state.interaction.registration_scope_id = scope.previous
 }
 
 @(private)
@@ -534,7 +681,8 @@ focused_target :: proc(interaction: ^Interaction) -> ^Interaction_Target {
 	index := get_target_index(interaction, interaction.focus.id)
 	if index < 0 {return nil}
 	target := &interaction.targets[index]
-	return target.disabled ? nil : target
+	if target.disabled || !is_target_in_scope(interaction, target) {return nil}
+	return target
 }
 
 @(private)
@@ -548,7 +696,7 @@ focus_step :: proc(interaction: ^Interaction, modifiers: SDL.Keymod) {
 	for _ in 0 ..< candidate_count {
 		index = (index + step + candidate_count) % candidate_count
 		candidate := &interaction.targets[index]
-		if candidate.pointer_only || candidate.disabled {continue}
+		if candidate.pointer_only || candidate.disabled || !is_target_in_scope(interaction, candidate) {continue}
 		if candidate.id != previous {interaction.focus.release_owners = {}}
 		interaction.focus.id = candidate.id
 		interaction.focus.visible = true
@@ -577,7 +725,8 @@ interact :: proc(id: ID = {}, config: Interaction_Config = {}, ctx: ^Context = n
 	entry := get_or_add_target(interaction, {element.id})
 	if entry == nil {return {}}
 	entry.config = config
-	if entry.disabled {return {}}
+	entry.scope = interaction.registration_scope_id
+	if entry.disabled || !is_target_in_scope(interaction, entry) {return {}}
 	return get_resolved_response(interaction, entry.id)
 }
 
@@ -587,7 +736,11 @@ get_or_add_target :: proc(interaction: ^Interaction, id: Element_ID) -> ^Interac
 	_, target_index_entry, inserted, error := map_entry(&interaction.target_index_by_id, id)
 	if error == nil {
 		if !inserted {return &interaction.targets[target_index_entry^]}
-		entry := Interaction_Target{id = id, config = {pointer_only = true}}
+		entry := Interaction_Target{
+			id     = id,
+			scope  = interaction.registration_scope_id,
+			config = {pointer_only = true},
+		}
 		if _, append_error := append(&interaction.targets, entry); append_error == nil {
 			target_index_entry^ = len(interaction.targets) - 1
 			return &interaction.targets[target_index_entry^]
@@ -604,19 +757,57 @@ get_target_index :: proc(interaction: ^Interaction, id: Element_ID) -> int {
 	return found ? index : -1
 }
 
-input_targets_reconcile :: proc(interaction: ^Interaction) {
+input_targets_reconcile :: proc(interaction: ^Interaction, previous_scope: Element_ID = {}) {
+	if previous_scope.id == 0 && interaction.active_scope_id.id != 0 {
+		interaction.focus_before_scope = interaction.focus.id
+	}
+
 	focus := &interaction.focus
+	if interaction.active_scope_id.id != 0 {
+		valid := false
+		if focus.id.id != 0 {
+			index := get_target_index(interaction, focus.id)
+			if index >= 0 {
+				target := &interaction.targets[index]
+				valid = !target.disabled && !target.pointer_only && is_target_in_scope(interaction, target)
+			}
+		}
+		if !valid {
+			focus.id = {}
+			focus.release_owners = {}
+			for &candidate in interaction.targets {
+				if !candidate.disabled && !candidate.pointer_only && is_target_in_scope(interaction, &candidate) {
+					focus.id = candidate.id
+					break
+				}
+			}
+		}
+	} else if previous_scope.id != 0 {
+		if interaction.focus_before_scope.id != 0 {
+			index := get_target_index(interaction, interaction.focus_before_scope)
+			if index >= 0 {
+				target := &interaction.targets[index]
+				if !target.disabled && !target.pointer_only {
+					focus^ = {id = interaction.focus_before_scope, visible = focus.visible}
+				}
+			}
+			interaction.focus_before_scope = {}
+		}
+	}
+
 	if focus.id.id != 0 {
 		index := get_target_index(interaction, focus.id)
-		if index < 0 || interaction.targets[index].disabled {
+		if index < 0 || interaction.targets[index].disabled || !is_target_in_scope(interaction, &interaction.targets[index]) {
 			focus^ = {}
 		}
 	}
+
 	gesture := &interaction.pointer_gesture
 	if gesture.captured_target_id.id != 0 {
 		index := get_target_index(interaction, gesture.captured_target_id)
-		if index < 0 || interaction.targets[index].disabled {
+		if index < 0 || interaction.targets[index].disabled || !is_target_in_scope(interaction, &interaction.targets[index]) {
 			gesture.captured_target_id = {}
+			gesture.anchor = {}
 			gesture.cancelled = true
 		}
 	}
@@ -635,17 +826,52 @@ get_or_add_result :: proc(interaction: ^Interaction, id: Element_ID) -> ^Interac
 get_resolved_response :: proc(interaction: ^Interaction, id: Element_ID) -> Response {
 	if id.id == 0 {return {}}
 	result := interaction.results[id]
-	captured := interaction.input.pointer.down && interaction.pointer_gesture.captured_target_id == id
+	captured := interaction.input.pointer.down && interaction.pointer_gesture.captured_target_id == id && !interaction.pointer_gesture.cancelled
+	dragging := captured || result.capture_active
+	pointer_pos := result.capture_active ? result.capture_position : interaction.input.pointer.position
+	origin := result.capture_active ? result.press_origin : (captured ? interaction.pointer_gesture.origin : [2]f32{})
 	return {
-		hovered     = interaction.hovered_target_id == id,
-		pressed     = result.press_count != 0,
-		activated   = result.activated,
-		held        = captured && !interaction.pointer_gesture.cancelled || keyboard_activation_held(&interaction.focus, id),
-		focused     = interaction.focus.visible && interaction.focus.id == id,
-		captured    = captured,
-		press_count = result.press_count,
-		click_count = result.click_count,
+		hovered          = interaction.hovered_target_id == id,
+		pressed          = result.press_count != 0,
+		activated        = result.activated,
+		held             = captured && !interaction.pointer_gesture.cancelled || keyboard_activation_held(&interaction.focus, id),
+		focused          = interaction.focus.visible && interaction.focus.id == id,
+		captured         = captured,
+		dragging         = dragging,
+		press_count      = result.press_count,
+		click_count      = result.click_count,
+		press_origin     = origin,
+		pointer_position = pointer_pos,
 	}
+}
+
+set_capture_anchor :: proc(id: ID = {}, anchor: [2]f32, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil {return}
+	element := resolve_element_id(state, id)
+	if element.id == 0 {return}
+	interaction := &state.interaction
+	if interaction.pointer_gesture.captured_target_id == element {
+		interaction.pointer_gesture.anchor = anchor
+	}
+	if result := &interaction.results[element]; result != nil && result.capture_active {
+		result.capture_anchor = anchor
+	}
+}
+
+get_capture_anchor :: proc(id: ID = {}, ctx: ^Context = nil) -> [2]f32 {
+	state := get_context_state(ctx)
+	if state == nil {return {}}
+	element := resolve_element_id(state, id)
+	if element.id == 0 {return {}}
+	interaction := &state.interaction
+	if interaction.pointer_gesture.captured_target_id == element {
+		return interaction.pointer_gesture.anchor
+	}
+	if result, ok := interaction.results[element]; ok && result.capture_active {
+		return result.capture_anchor
+	}
+	return {}
 }
 
 get_response :: proc(id: ID = {}, ctx: ^Context = nil) -> Response {
@@ -654,7 +880,10 @@ get_response :: proc(id: ID = {}, ctx: ^Context = nil) -> Response {
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
 	index := get_target_index(&state.interaction, {element.id})
-	if index >= 0 && state.interaction.targets[index].disabled {return {}}
+	if index >= 0 {
+		target := &state.interaction.targets[index]
+		if target.disabled || !is_target_in_scope(&state.interaction, target) {return {}}
+	}
 	return get_resolved_response(&state.interaction, {element.id})
 }
 
@@ -669,7 +898,7 @@ set_focus :: proc(id: ID, visible := true, ctx: ^Context = nil) {
 	index := get_target_index(interaction, {element.id})
 	if index < 0 {return}
 	target := &interaction.targets[index]
-	if target.disabled || target.pointer_only {return}
+	if target.disabled || target.pointer_only || !is_target_in_scope(interaction, target) {return}
 	interaction.focus = {id = target.id, visible = visible}
 }
 

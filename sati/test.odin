@@ -130,7 +130,7 @@ focused_button_keeps_supplied_borders :: proc(test: ^testing.T) {
 	ctx: Context
 	if !testing.expect(test, init_headless(ctx = &ctx) == .None, "headless initialization failed") {return}
 	defer deinit(&ctx)
-	style := BUTTON_DEFAULT
+	style := DEFAULT_BUTTON
 	style.border = {{width = insets(3), color = RGBA{1, 0, 0, 1}}}
 	for frame in 0 ..< 2 {
 		if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
@@ -181,7 +181,7 @@ button_centers_its_label_unless_alignment_is_set :: proc(test: ^testing.T) {
 	if !testing.expect(test, init_headless(240, 180, ctx = &ctx) == .None, "headless initialization failed") {return}
 	defer deinit(&ctx)
 	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
-	centered := BUTTON_DEFAULT
+	centered := DEFAULT_BUTTON
 	centered.width = fixed(80)
 	button("Centered", centered, "centered", &ctx)
 	button("Top left", {width = fixed(80), height = fixed(32)}, "top left", &ctx)
@@ -991,7 +991,7 @@ builtin_font_fallback_and_override :: proc(test: ^testing.T) {
 	if !testing.expect_value(test, err, Error.None) {return}
 	testing.expect_value(test, get_default_font(&ctx), custom)
 	testing.expect_value(test, destroy_font(custom, &ctx), Error.None)
-	testing.expect_value(test, get_default_font(&ctx), Font(FONT_DEFAULT))
+	testing.expect_value(test, get_default_font(&ctx), Font(DEFAULT_FONT))
 
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{
@@ -1041,4 +1041,451 @@ paint_frame_builds_without_state_or_renderer :: proc(test: ^testing.T) {
 	testing.expect_value(test, out.commands[0].radii, corners(4))
 	rect, ok := out.commands[0].data.(Paint_Rect)
 	testing.expect(test, ok && rect.fill.solid == RGBA{0.2, 0.4, 0.6, 1})
+}
+
+@(test)
+checkbox_and_toggle_mutate_caller_state_via_pointer_and_keyboard :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 120, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	checked := false
+	toggled := false
+	disabled_val := false
+
+	declare :: proc(checked, toggled, disabled_val: ^bool, ctx: ^Context) -> (c_changed, t_changed, d_changed: bool) {
+		box({layout_direction = .TopToBottom, child_gap = 8}, "col", ctx)
+		c_changed = checkbox("Check", checked, DEFAULT_CHECKBOX, "cb", ctx)
+		t_changed = toggle("Toggle", toggled, DEFAULT_TOGGLE, "tg", ctx)
+		dis_cfg := DEFAULT_TOGGLE
+		dis_cfg.disabled = true
+		d_changed = toggle("Disabled", disabled_val, dis_cfg, "tg_dis", ctx)
+		return
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&checked, &toggled, &disabled_val, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	cb_bounds, cb_ok := previous_bounds(child_id("col", "cb", ctx = &ctx), &ctx)
+	tg_bounds, tg_ok := previous_bounds(child_id("col", "tg", ctx = &ctx), &ctx)
+	dis_bounds, dis_ok := previous_bounds(child_id("col", "tg_dis", ctx = &ctx), &ctx)
+	if !testing.expect(test, cb_ok && tg_ok && dis_ok) {return}
+
+	cb_center := [2]f32{cb_bounds.x + cb_bounds.width / 2, cb_bounds.y + cb_bounds.height / 2}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = cb_center, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = cb_center, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	c1, _, _ := declare(&checked, &toggled, &disabled_val, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, c1 && checked)
+
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .SPACE})
+	input_push(&state.interaction, {kind = .Key_Up, scancode = .SPACE})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	c2, _, _ := declare(&checked, &toggled, &disabled_val, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, c2 && !checked)
+
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .RETURN})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	c3, _, _ := declare(&checked, &toggled, &disabled_val, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, c3 && checked)
+
+	tg_center := [2]f32{tg_bounds.x + tg_bounds.width / 2, tg_bounds.y + tg_bounds.height / 2}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = tg_center, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = tg_center, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_, t1, _ := declare(&checked, &toggled, &disabled_val, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, t1 && toggled)
+
+	dis_center := [2]f32{dis_bounds.x + dis_bounds.width / 2, dis_bounds.y + dis_bounds.height / 2}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = dis_center, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = dis_center, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_, _, d1 := declare(&checked, &toggled, &disabled_val, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, !d1 && !disabled_val)
+}
+
+@(test)
+slider_thumb_grab_track_jump_overshoot_step_and_keyboard :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 100, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	cfg := DEFAULT_SLIDER
+	cfg.width = fixed(112)
+	cfg.height = fixed(24)
+	cfg.thumb_width = 12
+	val: f32 = 50
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	slider(&val, 0, 100, 0, cfg, "s", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Grab thumb at x=60 (thumb spans 50..62 -> grab_offset=10): zero jump.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {60, 12}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, !slider(&val, 0, 100, 0, cfg, "s", &ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, val, f32(50))
+
+	// Drag off-axis vertically and past right end.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {200, 400}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, slider(&val, 0, 100, 0, cfg, "s", &ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, val, f32(100))
+
+	// Move back left while still past travel_max + grab_offset (110): must stay clamped at 100.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {150, 400}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, !slider(&val, 0, 100, 0, cfg, "s", &ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, val, f32(100))
+
+	// Re-enter travel range: 100 - 10 = 90.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {100, 400}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, slider(&val, 0, 100, 0, cfg, "s", &ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, val, f32(90))
+
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {100, 400}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	slider(&val, 0, 100, 0, cfg, "s", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, val, f32(90))
+
+	// Empty track click snaps thumb center to cursor: 26 - 6 = 20.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {26, 12}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {26, 12}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, slider(&val, 0, 100, 0, cfg, "s", &ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, val, f32(20))
+
+	// Single-frame fast swipe from thumb center (x=26, grab_offset=6) to x=76 -> 70.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {26, 12}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {76, 12}})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {76, 12}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, slider(&val, 0, 100, 0, cfg, "s", &ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, val, f32(70))
+
+	// Stepped slider + keyboard navigation.
+	val = 50
+	set_focus("s", ctx = &ctx)
+	Key_Check :: struct {
+		key:      SDL_Key_Probe,
+		expected: f32,
+	}
+	SDL_Key_Probe :: enum { Right, Left, End, Home }
+	for step_case in ([4]Key_Check{
+		{.Right, 60},
+		{.Left, 50},
+		{.End, 100},
+		{.Home, 0},
+	}) {
+		code := Key.Right
+		switch step_case.key {
+		case .Right: code = .Right
+		case .Left:  code = .Left
+		case .End:   code = .End
+		case .Home:  code = .Home
+		}
+		input_push(&state.interaction, {kind = .Key_Down, scancode = key_scancode(code)})
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		testing.expect(test, slider(&val, 0, 100, 10, cfg, "s", &ctx))
+		if !testing.expect(test, end_frame(&ctx)) {return}
+		testing.expect_value(test, val, step_case.expected)
+	}
+}
+
+@(test)
+scrollbar_anchored_drag_overshoot_reentry_and_zero_lag :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 100, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	declare :: proc(ctx: ^Context) -> bool {
+		{
+			box({width = fixed(100), height = fixed(100), scroll = {vertical = true}}, "vp", ctx)
+			{box({width = fixed(100), height = fixed(500)}, "content", ctx)}
+		}
+		sb_cfg := Scrollbar_Config{
+			width     = fixed(10),
+			height    = fixed(100),
+			thickness = 10,
+			thumb_min = 20,
+			auto_hide = false,
+		}
+		return scrollbar("vp", .Vertical, sb_cfg, "sb", ctx)
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	set_scroll_offset({0, 400}, "vp", &ctx)
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_scroll_info("vp", &ctx).offset.y, f32(400))
+
+	// Thumb is 20px tall at bottom (y=80..100). Grab at {105, 90} (grab_offset=10): zero jump.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {105, 90}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, !declare(&ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_scroll_info("vp", &ctx).offset.y, f32(400))
+
+	// Drag down past bottom and far off-axis in X: stays at 400.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {400, 150}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, !declare(&ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_scroll_info("vp", &ctx).offset.y, f32(400))
+
+	// Drag UP while still below anchor y=90: MUST NOT move yet!
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {400, 148}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, !declare(&ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_scroll_info("vp", &ctx).offset.y, f32(400))
+
+	// Reach anchor y=90: still 400.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {400, 90}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, !declare(&ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_scroll_info("vp", &ctx).offset.y, f32(400))
+
+	// Move above anchor to y=82 -> 82-10=72 -> 72/80 * 400 = 360, with 0-frame lag on content bounds.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {400, 82}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, declare(&ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_scroll_info("vp", &ctx).offset.y, f32(360))
+	content_bounds, content_ok := previous_bounds(child_id("vp", "content", ctx = &ctx), &ctx)
+	testing.expect(test, content_ok)
+	testing.expect_value(test, content_bounds.y, f32(-360))
+
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {400, 82}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Empty track click at top {105, 10} (center 10 - 10 = 0): jumps to 0.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {105, 10}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {105, 10}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, declare(&ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_scroll_info("vp", &ctx).offset.y, f32(0))
+}
+
+@(test)
+scroll_pane_toggles_scrollbar_and_scrolls_content :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 120, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	declare :: proc(with_bar: bool, ctx: ^Context) {
+		scroll_pane({
+			width             = fixed(110),
+			height            = fixed(100),
+			layout_direction  = .TopToBottom,
+			scroll            = {vertical = true},
+			scroll_bar        = with_bar,
+			scroll_bar_config = {thickness = 10, thumb_min = 20, auto_hide = true},
+		}, "pane", ctx)
+		{box({width = grow(), height = fixed(500)}, "content", ctx)}
+	}
+
+	// scroll_bar = false: no vbar, wheel still scrolls "pane".
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(false, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_element_id(child_id("pane", "vbar", ctx = &ctx), &ctx), Element_ID{})
+
+	input_push(&state.interaction, {kind = .Wheel, position = {50, 50}, wheel_delta = {0, -3}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(false, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, get_scroll_info("pane", &ctx).offset.y > 0)
+
+	// scroll_bar = true: vbar renders beside viewport and drags content.
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(true, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(true, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	vbar_id := get_element_id(child_id("pane", "vbar", ctx = &ctx), &ctx)
+	testing.expect(test, vbar_id.id != 0)
+
+	// Track is 100px tall, thumb is 20px tall (travel_max=80). Click at y=50 -> center 40 -> offset 200.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {105, 50}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {105, 50}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(true, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	vp_info := get_scroll_info(child_id("pane", "viewport", ctx = &ctx), &ctx)
+	testing.expect_value(test, vp_info.offset.y, f32(200))
+}
+
+@(test)
+popover_anchors_consumes_outside_click_and_dismisses_on_escape :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(300, 200, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	open := true
+	declare :: proc(open: ^bool, ctx: ^Context) -> (bg_clicked, act_clicked: bool, act_pos: [2]f32) {
+		box({layout_direction = .TopToBottom, child_gap = 10}, "col", ctx)
+		bg_clicked = button("BG", {width = fixed(80), height = fixed(32)}, "bg", ctx)
+		button("Anchor", {width = fixed(80), height = fixed(32)}, "anchor", ctx)
+		anchor_id := get_element_id("anchor", ctx)
+		if open^ {
+			popover(open, anchor_id, DEFAULT_POPOVER, "pop", ctx)
+			act_clicked = button("Action", {width = fixed(80), height = fixed(28)}, "act", ctx)
+			if b, ok := previous_bounds("act", ctx); ok {
+				act_pos = {b.x + b.width / 2, b.y + b.height / 2}
+			}
+		}
+		return
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&open, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Click "Action" inside popover -> activates action, stays open.
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_, _, act_p := declare(&open, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = act_p, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = act_p, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	bg1, act1, _ := declare(&open, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, act1 && !bg1 && open)
+
+	// Click empty padding inside popover (anchor ends at y=74, offset 4 -> panel starts at y=78, x=0..96).
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {2, 82}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {2, 82}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	bg2, act2, _ := declare(&open, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, !act2 && !bg2 && open)
+
+	// Click over BG outside popover -> consumes click (bg does NOT activate) and dismisses popover.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {40, 16}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {40, 16}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	bg3, act3, _ := declare(&open, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, !bg3 && !act3 && !open)
+
+	// Reopen and dismiss via Escape.
+	open = true
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&open, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .ESCAPE})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&open, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, !open)
+}
+
+@(test)
+modal_traps_focus_blocks_background_and_restores_focus_on_close :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(400, 300, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	open := false
+	declare :: proc(open: ^bool, ctx: ^Context) -> (outside_clicked: bool, ok_id, cancel_id: Element_ID) {
+		outside_clicked = button("Outside", {width = fixed(80), height = fixed(32)}, "outside", ctx)
+		if open^ {
+			modal(open, DEFAULT_MODAL, "dlg", ctx)
+			button("OK", {width = fixed(80), height = fixed(32)}, "ok", ctx)
+			ok_id = get_element_id("ok", ctx)
+			button("Cancel", {width = fixed(80), height = fixed(32)}, "cancel", ctx)
+			cancel_id = get_element_id("cancel", ctx)
+		}
+		return
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&open, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	outside_id := get_element_id("outside", &ctx)
+	set_focus("outside", ctx = &ctx)
+
+	open = true
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_, ok_id, cancel_id := declare(&open, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_focus(&ctx), ID(ok_id))
+
+	// Tab inside modal moves to "cancel".
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&open, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_focus(&ctx), ID(cancel_id))
+
+	// Tab again wraps inside modal back to "ok" (never escapes to "outside").
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&open, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_focus(&ctx), ID(ok_id))
+
+	// Click over "outside" -> blocked from "outside" and closes modal.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {20, 16}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {20, 16}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	out_hit, _, _ := declare(&open, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, !out_hit && !open)
+
+	// Next frame without modal restores focus to "outside".
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&open, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_focus(&ctx), ID(outside_id))
+
+	// Reopen modal and dismiss with Escape -> next frame restores focus to "outside".
+	open = true
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&open, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .ESCAPE})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&open, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, !open)
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&open, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_focus(&ctx), ID(outside_id))
 }

@@ -551,7 +551,7 @@ add_element :: proc(state: ^State, identifier: ID, kind: Auto_ID_Kind = .Leaf) -
 @(private)
 frame_shape :: proc(text: ^Frame_Text, value: string, glyphs: bool) -> (Text_Run, bool) {
 	state := text.state
-	if state.headless && text.config.font == FONT_DEFAULT && state.fonts.font_default == FONT_DEFAULT && state.fonts.builtin_font == FONT_DEFAULT {return {}, true}
+	if state.headless && text.config.font == DEFAULT_FONT && state.fonts.font_default == DEFAULT_FONT && state.fonts.builtin_font == DEFAULT_FONT {return {}, true}
 	allocator := scratch_allocator(&state.scratch)
 	if !glyphs {
 		scratch_reset(&state.text_scratch)

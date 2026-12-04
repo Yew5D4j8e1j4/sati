@@ -89,3 +89,30 @@ resize_suspends_pointer_until_fresh_frame :: proc(t: ^testing.T) {
 	if !testing.expect(t, end_frame(&ctx)) {return}
 	testing.expect(t, clicked_after_publish)
 }
+
+@(test)
+failed_submission_does_not_leak_focus_scope :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	config := Button_Config{width = fixed(64), height = fixed(32)}
+
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	button("", config, "outside", &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	outside_id := get_element_id("outside", &ctx)
+	set_focus("outside", ctx = &ctx)
+
+	open := true
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	button("", config, "outside", &ctx)
+	{
+		modal(&open, DEFAULT_MODAL, "dlg", &ctx)
+		button("", config, "ok", &ctx)
+	}
+	reject :: proc(_: ^State, _: ^Element_Frame) -> bool {return false}
+	testing.expect(t, !end_frame_with_present(&ctx, reject))
+	testing.expect_value(t, state.interaction.active_scope_id, Element_ID{})
+	testing.expect_value(t, get_focus(&ctx), ID(outside_id))
+}

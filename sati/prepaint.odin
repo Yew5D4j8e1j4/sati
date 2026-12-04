@@ -279,6 +279,11 @@ set_scroll_offset :: proc(offset: [2]f32, id: ID = {}, ctx: ^Context = nil) {
 	next := scroll_clamp(offset, limit)
 	if position^ == next {return}
 	position^ = next
+	if state.is_frame_open {
+		if building_index := state.layout.building.indices[element.id]; building_index != 0 {
+			state.layout.building.elements[building_index].rules.child_offset = {.X = -next.x, .Y = -next.y}
+		}
+	}
 	request_frame(ctx)
 }
 

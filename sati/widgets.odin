@@ -1,21 +1,24 @@
 package sati
 
+import "core:math"
+
 Control_Colors :: struct {
 	color_hovered, color_pressed, color_focused, color_focus_border: Color,
 }
 
 Button_Config :: struct {
-	using box: Box_Config,
+	using box:         Box_Config,
 	using interaction: Interaction_Config,
-	using colors: Control_Colors,
+	using colors:      Control_Colors,
 }
 
-BUTTON_DEFAULT :: Button_Config{
+DEFAULT_BUTTON :: Button_Config{
 	height    = {mode = .Fixed, value = 32},
 	padding   = {left = 13, right = 13, top = 1, bottom = 1},
 	alignment = {x = .Center, y = .Center},
 }
-button :: proc(label: string, config: Button_Config = BUTTON_DEFAULT, id: ID = {}, ctx: ^Context = nil) -> bool {
+
+button :: proc(label: string, config: Button_Config = DEFAULT_BUTTON, id: ID = {}, ctx: ^Context = nil) -> bool {
 	state := get_context_state(ctx)
 	element := open_element(state, id, .Control)
 	if element.id == 0 {return false}
@@ -64,4 +67,723 @@ button_colors :: proc(theme: Theme_Palette, disabled, hovered, held: bool) ->
 	if hovered {fill, border, label = theme.color_hovered, theme.color_border_hovered, theme.color_text_bright}
 	if held {fill, border = theme.color_pressed, theme.color_menu_border}
 	return
+}
+
+@(private)
+control_border_color :: proc(
+	theme: Theme_Palette,
+	colors: Control_Colors,
+	disabled: bool,
+	response: Response,
+) -> Color {
+	if disabled {return theme.color_line}
+	if response.focused {
+		return colors.color_focus_border != nil ? colors.color_focus_border : Color(theme.color_focus_border)
+	}
+	if response.held {return theme.color_menu_border}
+	if response.hovered {return theme.color_border_hovered}
+	return theme.color_border
+}
+
+@(private)
+control_label_color :: proc(theme: Theme_Palette, disabled, hovered: bool) -> RGBA {
+	if disabled {return theme.color_text_disabled}
+	return hovered ? theme.color_text_bright : theme.color_text
+}
+
+Checkbox_Config :: struct {
+	using box:         Box_Config,
+	using interaction: Interaction_Config,
+	using colors:      Control_Colors,
+	color_checked:     Color,
+	box_size:          f32,
+}
+
+DEFAULT_CHECKBOX :: Checkbox_Config{
+	alignment = {y = .Center},
+	child_gap = 8,
+	padding   = {top = 2, bottom = 2},
+	box_size  = 16,
+}
+
+checkbox :: proc(
+	label: string,
+	value: ^bool,
+	config: Checkbox_Config = DEFAULT_CHECKBOX,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	state := get_context_state(ctx)
+	element := open_element(state, id, .Control)
+	if element.id == 0 {return false}
+	defer close_element(state)
+
+	response := interact(element, config.interaction, ctx)
+	style := config.box
+	style.layout_direction = .LeftToRight
+	if !configure_open_element(state, style) {return false}
+
+	changed := false
+	if value != nil && response.activated && !config.disabled {
+		value^ = !value^
+		changed = true
+		request_frame(ctx)
+	}
+
+	palette := get_palette(ctx)
+	box_size := config.box_size > 0 ? config.box_size : 16
+	checked := value != nil && value^
+	border_color := control_border_color(palette, config.colors, config.disabled, response)
+	border := [1]Border{{width = insets(1), color = border_color}}
+	track_color: Color = config.disabled ? palette.color_sidebar : palette.color_input
+
+	{
+		box({
+			width   = fixed(box_size),
+			height  = fixed(box_size),
+			padding = insets(3),
+			color   = track_color,
+			border  = border[:],
+		}, nil, ctx)
+		if checked {
+			fill: Color = config.color_checked != nil ? config.color_checked : Color(palette.color_accent)
+			if config.disabled {fill = palette.color_text_disabled}
+			{box({width = grow(), height = grow(), color = fill}, nil, ctx)}
+		}
+	}
+
+	if label != "" {
+		text(label, {color = control_label_color(palette, config.disabled, response.hovered), font_size = 12}, ctx)
+	}
+	return changed
+}
+
+Toggle_Config :: struct {
+	using box:         Box_Config,
+	using interaction: Interaction_Config,
+	using colors:      Control_Colors,
+	color_checked:     Color,
+	color_thumb:       Color,
+	track_width:       f32,
+	track_height:      f32,
+}
+
+DEFAULT_TOGGLE :: Toggle_Config{
+	alignment    = {y = .Center},
+	child_gap    = 8,
+	padding      = {top = 2, bottom = 2},
+	track_width  = 32,
+	track_height = 16,
+}
+
+toggle :: proc(
+	label: string,
+	value: ^bool,
+	config: Toggle_Config = DEFAULT_TOGGLE,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	state := get_context_state(ctx)
+	element := open_element(state, id, .Control)
+	if element.id == 0 {return false}
+	defer close_element(state)
+
+	response := interact(element, config.interaction, ctx)
+	style := config.box
+	style.layout_direction = .LeftToRight
+	if !configure_open_element(state, style) {return false}
+
+	changed := false
+	if value != nil && response.activated && !config.disabled {
+		value^ = !value^
+		changed = true
+		request_frame(ctx)
+	}
+
+	palette := get_palette(ctx)
+	track_w := config.track_width > 0 ? config.track_width : 32
+	track_h := config.track_height > 0 ? config.track_height : 16
+	thumb_size := max(track_h - 4, 4)
+	checked := value != nil && value^
+	border_color := control_border_color(palette, config.colors, config.disabled, response)
+	border := [1]Border{{width = insets(1), color = border_color}}
+
+	track_fill: Color = palette.color_input
+	if config.disabled {
+		track_fill = palette.color_sidebar
+	} else if checked {
+		track_fill = config.color_checked != nil ? config.color_checked : Color(palette.color_accent)
+	}
+
+	thumb_fill: Color = config.color_thumb != nil ? config.color_thumb : Color(palette.color_text_bright)
+	if config.disabled {thumb_fill = palette.color_text_disabled}
+
+	{
+		box({
+			width     = fixed(track_w),
+			height    = fixed(track_h),
+			padding   = insets(2),
+			alignment = {x = checked ? .End : .Start, y = .Center},
+			color     = track_fill,
+			border    = border[:],
+		}, nil, ctx)
+		{box({width = fixed(thumb_size), height = fixed(thumb_size), color = thumb_fill}, nil, ctx)}
+	}
+
+	if label != "" {
+		text(label, {color = control_label_color(palette, config.disabled, response.hovered), font_size = 12}, ctx)
+	}
+	return changed
+}
+
+Slider_Config :: struct {
+	using box:         Box_Config,
+	using interaction: Interaction_Config,
+	using colors:      Control_Colors,
+	color_track:       Color,
+	color_fill:        Color,
+	color_thumb:       Color,
+	track_height:      f32,
+	thumb_width:       f32,
+}
+
+DEFAULT_SLIDER :: Slider_Config{
+	width        = {mode = .Grow},
+	height       = {mode = .Fixed, value = 24},
+	track_height = 6,
+	thumb_width  = 12,
+}
+
+@(private)
+slider_snap :: proc(raw, value_min, value_max, value_step: f32) -> f32 {
+	if value_step > 0 {
+		snapped := value_min + math.round((raw - value_min) / value_step) * value_step
+		return clamp(snapped, value_min, value_max)
+	}
+	return clamp(raw, value_min, value_max)
+}
+
+slider :: proc(
+	value: ^f32,
+	value_min, value_max: f32,
+	value_step: f32 = 0,
+	config: Slider_Config = DEFAULT_SLIDER,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	if value == nil || !(value_max > value_min) {return false}
+	state := get_context_state(ctx)
+	element := open_element(state, id, .Control)
+	if element.id == 0 {return false}
+	defer close_element(state)
+
+	response := interact(element, config.interaction, ctx)
+	thumb_width := config.thumb_width > 0 ? config.thumb_width : 12
+	track_height := config.track_height > 0 ? config.track_height : 6
+
+	palette := get_palette(ctx)
+	style := config.box
+	style.layout_direction = .LeftToRight
+	style.alignment = {y = .Center}
+	style.padding = {}
+	focus_border: [1]Border
+	if response.focused && len(style.border) == 0 {
+		border_color := config.color_focus_border != nil ? config.color_focus_border : Color(palette.color_focus_border)
+		focus_border[0] = {width = insets(1), color = border_color}
+		style.border = focus_border[:]
+	}
+	if !configure_open_element(state, style) {return false}
+
+	value_range := value_max - value_min
+	current := clamp(value^, value_min, value_max)
+	fraction := (current - value_min) / value_range
+	bounds, has_bounds := previous_bounds(element, ctx)
+	changed := false
+
+	if !config.disabled && has_bounds && (response.pressed || response.dragging) {
+		travel_max := max(bounds.width - thumb_width, 0)
+		thumb_start := bounds.x + fraction * travel_max
+		grab_offset: f32
+		if response.pressed {
+			if response.press_origin.x >= thumb_start && response.press_origin.x <= thumb_start + thumb_width {
+				grab_offset = response.press_origin.x - thumb_start
+			} else {
+				grab_offset = thumb_width * 0.5
+			}
+			set_capture_anchor(element, {grab_offset, 0}, ctx)
+		} else {
+			grab_offset = get_capture_anchor(element, ctx).x
+		}
+		if travel_max > 0 {
+			thumb_desired := response.pointer_position.x - grab_offset
+			thumb_clamped := clamp(thumb_desired, bounds.x, bounds.x + travel_max)
+			t := (thumb_clamped - bounds.x) / travel_max
+			value_next := slider_snap(value_min + t * value_range, value_min, value_max, value_step)
+			if value_next != value^ {
+				value^ = value_next
+				changed = true
+				request_frame(ctx)
+			}
+		}
+	}
+
+	if !config.disabled {
+		current = clamp(value^, value_min, value_max)
+		key_step := value_step > 0 ? value_step : value_range / 20
+		value_next := value^
+		key_acted := false
+		if key_pressed(.Left, element, ctx) || key_pressed(.Down, element, ctx) {
+			value_next = slider_snap(current - key_step, value_min, value_max, value_step)
+			key_acted = true
+		} else if key_pressed(.Right, element, ctx) || key_pressed(.Up, element, ctx) {
+			value_next = slider_snap(current + key_step, value_min, value_max, value_step)
+			key_acted = true
+		} else if key_pressed(.Home, element, ctx) {
+			value_next = value_min
+			key_acted = true
+		} else if key_pressed(.End, element, ctx) {
+			value_next = value_max
+			key_acted = true
+		}
+		if key_acted && value_next != value^ {
+			value^ = value_next
+			changed = true
+			request_frame(ctx)
+		}
+	}
+
+	fraction = clamp((value^ - value_min) / value_range, 0, 1)
+	track_color := config.color_track != nil ? config.color_track : Color(palette.color_input)
+	fill_color := config.color_fill != nil ? config.color_fill : Color(palette.color_accent)
+	thumb_color := config.color_thumb != nil ? config.color_thumb : Color(palette.color_surface)
+	if config.disabled {
+		track_color = palette.color_sidebar
+		fill_color = palette.color_line
+		thumb_color = palette.color_sidebar
+	} else if response.held || response.dragging {
+		thumb_color = config.color_pressed != nil ? config.color_pressed : Color(palette.color_pressed)
+	} else if response.hovered {
+		thumb_color = config.color_hovered != nil ? config.color_hovered : Color(palette.color_hovered)
+	}
+	thumb_border := [1]Border{{width = insets(1), color = control_border_color(palette, config.colors, config.disabled, response)}}
+
+	left_width: Axis_Sizing
+	right_width := grow()
+	if has_bounds {
+		left_width = fixed(fraction * max(bounds.width - thumb_width, 0))
+	} else if fraction >= 1 {
+		left_width = grow()
+		right_width = fixed(0)
+	} else {
+		left_width = percent(fraction * 0.85)
+	}
+
+	{box({width = left_width, height = fixed(track_height), color = fill_color}, nil, ctx)}
+	{box({width = fixed(thumb_width), height = grow(), color = thumb_color, border = thumb_border[:]}, nil, ctx)}
+	{box({width = right_width, height = fixed(track_height), color = track_color}, nil, ctx)}
+	return changed
+}
+
+Scrollbar_Axis :: enum u8 {
+	Vertical,
+	Horizontal,
+}
+
+Scrollbar_Config :: struct {
+	using box:           Box_Config,
+	color_track:         Color,
+	color_thumb:         Color,
+	color_thumb_hovered: Color,
+	color_thumb_pressed: Color,
+	thickness:           f32,
+	thumb_min:           f32,
+	auto_hide:           bool,
+}
+
+DEFAULT_SCROLLBAR :: Scrollbar_Config{
+	thickness = 10,
+	thumb_min = 24,
+	auto_hide = true,
+}
+
+scrollbar :: proc(
+	target: ID,
+	axis: Scrollbar_Axis = .Vertical,
+	config: Scrollbar_Config = DEFAULT_SCROLLBAR,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	state := get_context_state(ctx)
+	if state == nil {return false}
+	target_id := resolve_element_id(state, target)
+	if target_id.id == 0 {return false}
+	info := get_scroll_info(target_id, ctx)
+	axis_idx := axis == .Horizontal ? 0 : 1
+	offset_max := info.found ? max(info.content[axis_idx] - info.viewport[axis_idx], 0) : 0
+	if config.auto_hide && offset_max <= 0 {return false}
+
+	element := open_element(state, id, .Control)
+	if element.id == 0 {return false}
+	defer close_element(state)
+
+	response := interact(element, {pointer_only = true, keep_focus = true}, ctx)
+	thickness := config.thickness > 0 ? config.thickness : 10
+	thumb_min := config.thumb_min > 0 ? config.thumb_min : 24
+	bounds, has_bounds := previous_bounds(element, ctx)
+	track_start := axis == .Horizontal ? bounds.x : bounds.y
+	track_len := axis == .Horizontal ? bounds.width : bounds.height
+
+	thumb_len := track_len
+	if has_bounds && offset_max > 0 && track_len > 0 {
+		ratio := clamp(info.viewport[axis_idx] / max(info.content[axis_idx], 1), 0, 1)
+		thumb_len = clamp(track_len * ratio, min(thumb_min, track_len), track_len)
+	}
+	travel_max := max(track_len - thumb_len, 0)
+	offset_current := clamp(info.offset[axis_idx], 0, offset_max)
+	changed := false
+
+	if has_bounds && offset_max > 0 && travel_max > 0 && (response.pressed || response.dragging) {
+		thumb_start := track_start + (offset_current / offset_max) * travel_max
+		origin_axis := response.press_origin[axis_idx]
+		pointer_axis := response.pointer_position[axis_idx]
+		grab_offset: f32
+		if response.pressed {
+			if origin_axis >= thumb_start && origin_axis <= thumb_start + thumb_len {
+				grab_offset = origin_axis - thumb_start
+			} else {
+				grab_offset = thumb_len * 0.5
+			}
+			set_capture_anchor(element, {grab_offset, 0}, ctx)
+		} else {
+			grab_offset = get_capture_anchor(element, ctx).x
+		}
+		thumb_desired := pointer_axis - grab_offset
+		thumb_clamped := clamp(thumb_desired, track_start, track_start + travel_max)
+		offset_next := ((thumb_clamped - track_start) / travel_max) * offset_max
+		if offset_next != offset_current {
+			next := info.offset
+			next[axis_idx] = offset_next
+			set_scroll_offset(next, target_id, ctx)
+			offset_current = offset_next
+			changed = true
+		}
+	}
+
+	palette := get_palette(ctx)
+	track_box := config.box
+	track_box.padding = {}
+	if axis == .Vertical {
+		track_box.layout_direction = .TopToBottom
+		if track_box.width.mode == .Fit {track_box.width = fixed(thickness)}
+		if track_box.height.mode == .Fit {track_box.height = grow()}
+	} else {
+		track_box.layout_direction = .LeftToRight
+		if track_box.width.mode == .Fit {track_box.width = grow()}
+		if track_box.height.mode == .Fit {track_box.height = fixed(thickness)}
+	}
+	if track_box.color == nil {track_box.color = palette.color_recessed}
+	if config.color_track != nil {track_box.color = config.color_track}
+	track_border := [1]Border{{width = insets(1), color = palette.color_line}}
+	if len(track_box.border) == 0 {track_box.border = track_border[:]}
+	if !configure_open_element(state, track_box) {return false}
+
+	if has_bounds && offset_max > 0 && thumb_len > 0 {
+		spacer_len := travel_max > 0 ? (offset_current / offset_max) * travel_max : 0
+		thumb_color := config.color_thumb != nil ? config.color_thumb : Color(palette.color_scroll_thumb)
+		if response.held || response.dragging {
+			thumb_color = config.color_thumb_pressed != nil ? config.color_thumb_pressed : Color(palette.color_border_hovered)
+		} else if response.hovered {
+			thumb_color = config.color_thumb_hovered != nil ? config.color_thumb_hovered : Color(palette.color_border)
+		}
+		if axis == .Vertical {
+			{box({width = grow(), height = fixed(spacer_len)}, nil, ctx)}
+			{box({width = grow(), height = fixed(thumb_len), color = thumb_color}, nil, ctx)}
+		} else {
+			{box({width = fixed(spacer_len), height = grow()}, nil, ctx)}
+			{box({width = fixed(thumb_len), height = grow(), color = thumb_color}, nil, ctx)}
+		}
+	}
+	return changed
+}
+
+Scroll_Pane_Config :: struct {
+	using box:         Box_Config,
+	scroll_bar:        bool,
+	scroll_bar_config: Scrollbar_Config,
+}
+
+DEFAULT_SCROLL_PANE :: Scroll_Pane_Config{
+	width             = {mode = .Grow},
+	height            = {mode = .Grow},
+	scroll            = {vertical = true},
+	scroll_bar        = true,
+	scroll_bar_config = DEFAULT_SCROLLBAR,
+}
+
+@(deferred_in_out = scroll_pane_end)
+scroll_pane :: proc(
+	config: Scroll_Pane_Config = DEFAULT_SCROLL_PANE,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	return open_scroll_pane(config, id, ctx)
+}
+
+@(private)
+scroll_pane_end :: proc(config: Scroll_Pane_Config, _: ID, ctx: ^Context, opened: bool) {
+	if opened {close_scroll_pane(config, ctx)}
+}
+
+open_scroll_pane :: proc(
+	config: Scroll_Pane_Config = DEFAULT_SCROLL_PANE,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	if !config.scroll_bar || (!config.scroll.vertical && !config.scroll.horizontal) {
+		return open_box(config.box, id, ctx)
+	}
+	outer := Box_Config{
+		sizing           = config.sizing,
+		layout_direction = config.scroll.horizontal ? .TopToBottom : .LeftToRight,
+		color            = config.color,
+		overlay_color    = config.overlay_color,
+		corner_radius    = config.corner_radius,
+		border           = config.border,
+		shadow           = config.shadow,
+		aspect_ratio     = config.aspect_ratio,
+		floating         = config.floating,
+		pointer_blocker  = config.pointer_blocker,
+	}
+	if !open_box(outer, id, ctx) {return false}
+
+	has_row := config.scroll.vertical && config.scroll.horizontal
+	if has_row {
+		if !open_box({width = grow(), height = grow(), layout_direction = .LeftToRight}, "row", ctx) {
+			close_box(ctx)
+			return false
+		}
+	}
+
+	viewport := Box_Config{
+		width            = grow(),
+		height           = grow(),
+		padding          = config.padding,
+		child_gap        = config.child_gap,
+		alignment        = config.alignment,
+		layout_direction = config.layout_direction,
+		clip             = config.clip,
+		scroll           = config.scroll,
+	}
+	if !open_box(viewport, "viewport", ctx) {
+		if has_row {close_box(ctx)}
+		close_box(ctx)
+		return false
+	}
+	return true
+}
+
+close_scroll_pane :: proc(config: Scroll_Pane_Config = DEFAULT_SCROLL_PANE, ctx: ^Context = nil) {
+	if !config.scroll_bar || (!config.scroll.vertical && !config.scroll.horizontal) {
+		close_box(ctx)
+		return
+	}
+	viewport_id := get_element_id({}, ctx)
+	close_box(ctx)
+	if config.scroll.vertical {
+		scrollbar(viewport_id, .Vertical, config.scroll_bar_config, "vbar", ctx)
+	}
+	if config.scroll.vertical && config.scroll.horizontal {
+		close_box(ctx)
+	}
+	if config.scroll.horizontal {
+		scrollbar(viewport_id, .Horizontal, config.scroll_bar_config, "hbar", ctx)
+	}
+	close_box(ctx)
+}
+
+Overlay_Scope :: struct {
+	opened:      bool,
+	focus_scope: Focus_Scope,
+}
+
+Popover_Config :: struct {
+	using box:                      Box_Config,
+	target_alignment:               Alignment,
+	self_alignment:                 Alignment,
+	offset:                         [2]f32,
+	z_index:                        i16,
+	dismiss_on_outside_click:       bool,
+	dismiss_on_escape:              bool,
+	block_outside:                  bool,
+}
+
+DEFAULT_POPOVER :: Popover_Config{
+	padding                  = {8, 8, 8, 8},
+	child_gap                = 6,
+	layout_direction         = .TopToBottom,
+	target_alignment         = {x = .Start, y = .End},
+	self_alignment           = {x = .Start, y = .Start},
+	offset                   = {0, 4},
+	z_index                  = 100,
+	dismiss_on_outside_click = true,
+	dismiss_on_escape        = true,
+	block_outside            = true,
+}
+
+@(deferred_in_out = popover_end)
+popover :: proc(
+	open: ^bool,
+	target: ID,
+	config: Popover_Config = DEFAULT_POPOVER,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Overlay_Scope {
+	return open_popover(open, target, config, id, ctx)
+}
+
+@(private)
+popover_end :: proc(_: ^bool, _: ID, _: Popover_Config, _: ID, ctx: ^Context, handle: Overlay_Scope) {
+	close_popover(handle, ctx)
+}
+
+open_popover :: proc(
+	open: ^bool,
+	target: ID,
+	config: Popover_Config = DEFAULT_POPOVER,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Overlay_Scope {
+	state := get_context_state(ctx)
+	if state == nil {return {}}
+	anchor_id := resolve_element_id(state, target)
+	if anchor_id.id == 0 {
+		layout_submit_failed(state, "popover target does not exist")
+		return {}
+	}
+	if !open_box({
+		width           = grow(),
+		height          = grow(),
+		floating        = {anchor = .Viewport, z_index = config.z_index},
+		pointer_blocker = config.block_outside,
+	}, id, ctx) {return {}}
+
+	backdrop_id := get_element_id({}, ctx)
+	scope := begin_focus_scope(backdrop_id, ctx)
+	if config.dismiss_on_outside_click || config.block_outside {
+		backdrop_resp := interact(backdrop_id, {pointer_only = true, keep_focus = true}, ctx)
+		if open != nil && config.dismiss_on_outside_click && backdrop_resp.activated {
+			open^ = false
+			request_frame(ctx)
+		}
+	}
+	if open != nil && config.dismiss_on_escape && key_pressed(.Escape, backdrop_id, ctx) {
+		open^ = false
+		request_frame(ctx)
+	}
+	close_box(ctx)
+
+	palette := get_palette(ctx)
+	panel := config.box
+	if panel.color == nil {panel.color = palette.color_menu}
+	panel_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+	if len(panel.border) == 0 {panel.border = panel_border[:]}
+	panel.pointer_blocker = true
+	panel.floating = {
+		anchor           = .Element,
+		target           = anchor_id,
+		target_alignment = config.target_alignment,
+		self_alignment   = config.self_alignment,
+		offset           = config.offset,
+		z_index          = config.z_index + 1,
+	}
+	if !open_box(panel, nil, ctx) {
+		end_focus_scope(scope, ctx)
+		return {}
+	}
+	return {opened = true, focus_scope = scope}
+}
+
+close_popover :: proc(handle: Overlay_Scope, ctx: ^Context = nil) {
+	if !handle.opened {return}
+	end_focus_scope(handle.focus_scope, ctx)
+	close_box(ctx)
+}
+
+Modal_Config :: struct {
+	using box:                Box_Config,
+	color_backdrop:           Color,
+	z_index:                  i16,
+	dismiss_on_outside_click: bool,
+	dismiss_on_escape:        bool,
+}
+
+DEFAULT_MODAL :: Modal_Config{
+	width                    = {mode = .Fixed, value = 320},
+	padding                  = {16, 16, 16, 16},
+	child_gap                = 12,
+	layout_direction         = .TopToBottom,
+	z_index                  = 200,
+	dismiss_on_outside_click = true,
+	dismiss_on_escape        = true,
+}
+
+@(deferred_in_out = modal_end)
+modal :: proc(
+	open: ^bool,
+	config: Modal_Config = DEFAULT_MODAL,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Overlay_Scope {
+	return open_modal(open, config, id, ctx)
+}
+
+@(private)
+modal_end :: proc(_: ^bool, _: Modal_Config, _: ID, ctx: ^Context, handle: Overlay_Scope) {
+	close_modal(handle, ctx)
+}
+
+open_modal :: proc(
+	open: ^bool,
+	config: Modal_Config = DEFAULT_MODAL,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Overlay_Scope {
+	backdrop_color := config.color_backdrop != nil ? config.color_backdrop : Color(RGBA{0, 0, 0, 0.55})
+	if !open_box({
+		width           = grow(),
+		height          = grow(),
+		alignment       = {x = .Center, y = .Center},
+		color           = backdrop_color,
+		pointer_blocker = true,
+		floating        = {anchor = .Viewport, z_index = config.z_index},
+	}, id, ctx) {return {}}
+
+	backdrop_id := get_element_id({}, ctx)
+	scope := begin_focus_scope(backdrop_id, ctx)
+	backdrop_resp := interact(backdrop_id, {pointer_only = true, keep_focus = true}, ctx)
+	if open != nil && ((config.dismiss_on_outside_click && backdrop_resp.activated) ||
+	   (config.dismiss_on_escape && key_pressed(.Escape, backdrop_id, ctx))) {
+		open^ = false
+		request_frame(ctx)
+	}
+
+	palette := get_palette(ctx)
+	dialog := config.box
+	if dialog.color == nil {dialog.color = palette.color_menu}
+	dialog_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+	if len(dialog.border) == 0 {dialog.border = dialog_border[:]}
+	dialog.pointer_blocker = true
+	if !open_box(dialog, "dialog", ctx) {
+		end_focus_scope(scope, ctx)
+		close_box(ctx)
+		return {}
+	}
+	return {opened = true, focus_scope = scope}
+}
+
+close_modal :: proc(handle: Overlay_Scope, ctx: ^Context = nil) {
+	if !handle.opened {return}
+	end_focus_scope(handle.focus_scope, ctx)
+	close_box(ctx)
+	close_box(ctx)
 }

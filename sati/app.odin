@@ -171,7 +171,7 @@ Window_Options :: struct {
 	vulkan_driver_filter: cstring,
 }
 
-WINDOW_DEFAULT :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}, gpu = .Integrated}
+DEFAULT_WINDOW :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}, gpu = .Integrated}
 
 Headless_Options :: struct {
 	allocator: mem.Allocator,
@@ -198,7 +198,7 @@ Error :: enum {
 init :: proc(title: cstring = "Sati",
 	width: i32 = 900,
 	height: i32 = 600,
-	options: Window_Options = WINDOW_DEFAULT,
+	options: Window_Options = DEFAULT_WINDOW,
 	build_ui: proc(ctx: ^Context) = nil,
 	ctx: ^Context = nil) -> Error {
 	return init_context(title, width, height, false, {}, options, build_ui, ctx)
@@ -208,7 +208,7 @@ open_window :: proc(build_ui: proc(ctx: ^Context),
 	title: cstring = "Sati",
 	width: i32 = 900,
 	height: i32 = 600,
-	options: Window_Options = WINDOW_DEFAULT,
+	options: Window_Options = DEFAULT_WINDOW,
 	ctx: ^Context = nil) -> Error {
 	if build_ui == nil {
 		log_error("Sati: cannot open window", "missing UI function", "")
@@ -466,6 +466,9 @@ init_platform :: proc(state: ^State, title: cstring, width, height: i32, options
 @(private)
 deinit_platform :: proc(state: ^State) {
 	if state == nil {return}
+	if !state.headless && state.interaction.input.pointer.down {
+		_ = SDL.CaptureMouse(false)
+	}
 	if state.platform_window != nil {
 		SDL.DestroyWindow(state.platform_window)
 		state.platform_window = nil
@@ -970,6 +973,8 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position)
 	state.focus_before_build = state.interaction.focus
 	state.interaction.registrations, state.spare_registrations = state.spare_registrations, state.interaction.registrations
+	state.interaction.registration_scope_id = {}
+	state.interaction.active_scope_id = {}
 	clear(&state.interaction.targets)
 	clear(&state.interaction.target_index_by_id)
 	state.interaction.registration_failed = false
@@ -987,6 +992,7 @@ discard_candidate :: proc(state: ^State) {
 	interaction := &state.interaction
 	interaction.registrations, state.spare_registrations = state.spare_registrations, interaction.registrations
 	interaction.focus = state.focus_before_build
+	interaction.registration_scope_id = {}
 }
 
 end_frame :: proc(ctx: ^Context = nil) -> bool {
@@ -1015,7 +1021,7 @@ end_frame_with_present :: proc(ctx: ^Context, present: proc(^State, ^Element_Fra
 	layout.completed, layout.building = layout.building, layout.completed
 	layout.geometry_stale = false
 	state.frame_failures = 0
-	input_targets_reconcile(interaction)
+	input_targets_reconcile(interaction, state.spare_registrations.active_scope_id)
 	interaction.hovered_target_id, _ = get_target_at_pointer(state, interaction.input.pointer.position)
 	return true
 }
