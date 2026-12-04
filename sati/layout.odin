@@ -19,10 +19,15 @@ corners :: proc(value: f32) -> Corner_Radius {
 	return {value, value, value, value}
 }
 Layout_Direction :: enum {LeftToRight, TopToBottom}
-Clip_Config :: struct {
+Clip_Axes :: struct {
 	horizontal, vertical: bool,
-	child_offset: [2]f32,
-	scroll_handoff: bool,
+}
+Clip_Config :: Clip_Axes
+
+Scroll_Config :: struct {
+	horizontal, vertical: bool,
+	child_offset:         [2]f32,
+	handoff:              bool,
 }
 
 Floating_Anchor :: enum {None, Parent, Viewport, Element}
@@ -53,10 +58,6 @@ fixed :: proc(size: f32) -> Axis_Sizing {
 
 percent :: proc(fraction: f32) -> Axis_Sizing {
 	return Axis_Sizing{mode = .Percent, value = fraction}
-}
-
-Clip_Axes :: struct {
-	horizontal, vertical: bool,
 }
 
 Clip_Geometry :: struct {

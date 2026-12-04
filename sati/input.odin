@@ -1451,7 +1451,7 @@ keyboard_activation_held :: proc(focus: ^Focus, id: Element_ID) -> bool {
 }
 
 @(private)
-CLICK_SLOP_UNITS :: f32(6)
+CLICK_SLOP_UNITS :: 6
 
 @(private)
 Pointer_State :: struct {

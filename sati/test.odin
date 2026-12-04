@@ -635,7 +635,7 @@ nested_scroll_only_passes_remainder_when_enabled :: proc(test: ^testing.T) {
 			{
 				box({
 					width = fixed(100), height = fixed(40),
-					scroll = {vertical = true}, clip = {scroll_handoff = pass_to_parent},
+					scroll = {vertical = true, handoff = pass_to_parent},
 				}, "inner", &ctx)
 				{box({width = fixed(100), height = fixed(60)}, ctx = &ctx)}
 			}
@@ -699,4 +699,308 @@ submit_interleaved_scroll_frame :: proc(test: ^testing.T, first, second: ^Contex
 	second_finished := testing.expect(test, end_frame(second), "could not publish second context")
 	first_finished := testing.expect(test, end_frame(first), "could not publish first context")
 	return first_finished && second_finished
+}
+
+@(test)
+narrowing_viewport_wraps_text_and_moves_sibling :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(400, 240, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	font, font_error := load_font_data(BUILTIN_FONT_DATA, ctx = &ctx)
+	if !testing.expect(test, font_error == .None, "built-in font data should load") {return}
+	state := get_context_state(&ctx)
+
+	declare_col :: proc(font: Font, ctx: ^Context) {
+		box({width = grow(), layout_direction = .TopToBottom, child_gap = 8}, "col", ctx)
+		text("Words should wrap smoothly across lines and push the sibling downward", {font = font, font_size = 16, wrap_mode = .Words}, ctx)
+		{box({width = fixed(60), height = fixed(24)}, "after", ctx)}
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare_col(font, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	col_elem := completed_element(&state.layout, get_element_id("col", &ctx).id)
+	if !testing.expect(test, col_elem != nil && col_elem.first_child != 0) {return}
+	text_elem := &state.layout.completed.elements[col_elem.first_child]
+	wide_label := text_elem.geometry.bounds
+	wide_lines := len(text_elem.text.lines)
+	wide_sibling, wide_ok := previous_bounds(child_id("col", "after", ctx = &ctx), &ctx)
+	if !testing.expect(test, wide_ok && wide_lines >= 1) {return}
+
+	wide_first_width := text_elem.text.lines[0].width
+	probe_h, probe_ok := frame_text_reflow(text_elem, 40)
+	testing.expect(test, probe_ok && probe_h > wide_label.height)
+	testing.expect_value(test, len(text_elem.text.lines), wide_lines)
+	testing.expect_value(test, text_elem.text.lines[0].width, wide_first_width)
+
+	state.layout.viewport = {120, 240}
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare_col(font, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	col_elem = completed_element(&state.layout, get_element_id("col", &ctx).id)
+	if !testing.expect(test, col_elem != nil && col_elem.first_child != 0) {return}
+	text_elem = &state.layout.completed.elements[col_elem.first_child]
+	narrow_label := text_elem.geometry.bounds
+	narrow_sibling, narrow_ok := previous_bounds(child_id("col", "after", ctx = &ctx), &ctx)
+	if !testing.expect(test, narrow_ok) {return}
+
+	testing.expect(test, narrow_label.height > wide_label.height)
+	testing.expect(test, len(text_elem.text.lines) > wide_lines)
+	testing.expect(test, narrow_sibling.y > wide_sibling.y)
+	testing.expect_value(test, narrow_sibling.y, narrow_label.y + narrow_label.height + 8)
+
+	if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 120, 240}, &state.layout.completed)) {return}
+	painted := 0
+	for command in state.render_commands.commands {
+		if paint, ok := command.data.(Paint_Text); ok {
+			if !testing.expect(test, painted < len(text_elem.text.lines)) {break}
+			expected := text_elem.text.lines[painted]
+			testing.expect(test, len(paint.run.glyphs) == len(expected.glyphs) &&
+				(len(expected.glyphs) == 0 || &paint.run.glyphs[0] == &expected.glyphs[0]) &&
+				paint.run.width == expected.width,
+				"painted run should match finalized wrapped line")
+			painted += 1
+		}
+	}
+	testing.expect_value(test, painted, len(text_elem.text.lines))
+}
+
+@(test)
+toggling_clip_preserves_bounds_and_blocks_clipped_hits :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 100, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	declare_clip_scene :: proc(clipped: bool, ctx: ^Context) -> bool {
+		box({width = fixed(80), height = fixed(40), clip = {horizontal = clipped}}, "clipper", ctx)
+		return button("Wide", {width = fixed(140), height = fixed(32)}, "wide", ctx)
+	}
+
+	unclipped_bounds: Bounds
+	for clipped in ([2]bool{false, true}) {
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		{declare_clip_scene(clipped, &ctx)}
+		if !testing.expect(test, end_frame(&ctx)) {return}
+
+		wide_key := child_id("clipper", "wide", ctx = &ctx)
+		wide_id := get_element_id(wide_key, &ctx)
+		bounds, found := previous_bounds(wide_key, &ctx)
+		if !testing.expect(test, found) {return}
+		testing.expect_value(test, bounds, Bounds{0, 0, 140, 32})
+		if !clipped {
+			unclipped_bounds = bounds
+		} else {
+			testing.expect_value(test, bounds, unclipped_bounds)
+		}
+
+		hit_overflow, _ := get_target_at_pointer(state, {110, 16})
+		testing.expect_value(test, hit_overflow, clipped ? Element_ID{} : wide_id)
+
+		input_push(&state.interaction, {kind = .Pointer_Down, position = {110, 16}, click_count = 1})
+		input_push(&state.interaction, {kind = .Pointer_Up, position = {110, 16}, click_count = 1})
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		overflow_activated: bool
+		{overflow_activated = declare_clip_scene(clipped, &ctx)}
+		if !testing.expect(test, end_frame(&ctx)) {return}
+		testing.expect_value(test, overflow_activated, !clipped)
+
+		if clipped {
+			hit_visible, _ := get_target_at_pointer(state, {40, 16})
+			testing.expect_value(test, hit_visible, wide_id)
+
+			input_push(&state.interaction, {kind = .Pointer_Down, position = {40, 16}, click_count = 1})
+			input_push(&state.interaction, {kind = .Pointer_Up, position = {40, 16}, click_count = 1})
+			if !testing.expect(test, begin_frame(&ctx)) {return}
+			visible_activated: bool
+			{visible_activated = declare_clip_scene(clipped, &ctx)}
+			if !testing.expect(test, end_frame(&ctx)) {return}
+			testing.expect(test, visible_activated)
+
+			if !testing.expect(test, build_render_commands(state, &state.render_commands, {0, 0, 200, 100}, &state.layout.completed)) {return}
+			rect_clips := 0
+			for command in state.render_commands.commands {
+				if _, ok := command.data.(Paint_Rect); ok && command.bounds == bounds {
+					testing.expect_value(test, command.clip.right, f32(80))
+					rect_clips += 1
+				}
+			}
+			testing.expect(test, rect_clips > 0)
+		}
+	}
+}
+
+@(test)
+row_nested_close_decoration_and_half_clip :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 100, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	declare_row :: proc(ctx: ^Context) -> (row_clicked, close_clicked: bool) {
+		box({width = fixed(120), height = fixed(48), clip = {horizontal = true}}, "row", ctx)
+		row_clicked = interact(ctx = ctx).activated
+		{box({width = fixed(90), height = fixed(32)}, "spacer", ctx)}
+		close_clicked = button("Close", {width = fixed(60), height = fixed(32)}, "close", ctx)
+		{box({
+			width = fixed(120), height = fixed(48), color = RGBA{0.5, 0, 0, 0.2},
+			floating = {anchor = .Parent, z_index = 1},
+		}, "decoration", ctx)}
+		return
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare_row(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	Probe :: struct {
+		pos:          [2]f32,
+		expect_row:   bool,
+		expect_close: bool,
+	}
+	for probe in ([3]Probe{
+		{pos = {100, 16}, expect_row = false, expect_close = true},
+		{pos = {20, 16}, expect_row = true, expect_close = false},
+		{pos = {135, 16}, expect_row = false, expect_close = false},
+	}) {
+		input_push(&state.interaction, {kind = .Pointer_Down, position = probe.pos, click_count = 1})
+		input_push(&state.interaction, {kind = .Pointer_Up, position = probe.pos, click_count = 1})
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		row_clicked, close_clicked: bool
+		{row_clicked, close_clicked = declare_row(&ctx)}
+		if !testing.expect(test, end_frame(&ctx)) {return}
+		testing.expect_value(test, row_clicked, probe.expect_row)
+		testing.expect_value(test, close_clicked, probe.expect_close)
+	}
+}
+
+@(test)
+button_press_leave_return_and_drag_off :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 100, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	declare_buttons :: proc(ctx: ^Context) -> (a, b: bool) {
+		box({layout_direction = .LeftToRight}, "row", ctx)
+		a = button("A", {width = fixed(60), height = fixed(32)}, "a", ctx)
+		b = button("B", {width = fixed(60), height = fixed(32)}, "b", ctx)
+		return
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare_buttons(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {20, 16}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {150, 16}})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {20, 16}})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {20, 16}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	a1, b1: bool
+	{a1, b1 = declare_buttons(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, a1 && !b1)
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {20, 16}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {80, 16}})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {80, 16}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	a2, b2: bool
+	{a2, b2 = declare_buttons(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, !a2 && !b2)
+}
+
+@(test)
+tab_follows_declaration_order_and_activates_button :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 120, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	declare_focusables :: proc(ctx: ^Context) -> (first, second: bool) {
+		first = button("First", {width = fixed(60), height = fixed(32), floating = {anchor = .Viewport, z_index = 10}}, "first", ctx)
+		button("Disabled", {width = fixed(60), height = fixed(32), disabled = true}, "disabled", ctx)
+		second = button("Second", {width = fixed(60), height = fixed(32)}, "second", ctx)
+		return
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare_focusables(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	first_id := get_element_id("first", &ctx)
+	second_id := get_element_id("second", &ctx)
+
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare_focusables(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_focus(&ctx), ID(first_id))
+
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare_focusables(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_focus(&ctx), ID(second_id))
+
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .RETURN})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	f_ret, s_ret := declare_focusables(&ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, !f_ret && s_ret)
+
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare_focusables(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_focus(&ctx), ID(first_id))
+
+	input_push(&state.interaction, {kind = .Key_Down, scancode = .SPACE})
+	input_push(&state.interaction, {kind = .Key_Up, scancode = .SPACE})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	f_space, s_space := declare_focusables(&ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, f_space && !s_space)
+}
+
+@(test)
+builtin_font_fallback_and_override :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 120, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	testing.expect_value(test, init_builtin_font(state), Error.None)
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{
+		box(id = "root", ctx = &ctx)
+		text("hello", ctx = &ctx)
+	}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	root := completed_element(&state.layout, get_element_id("root", &ctx).id)
+	if !testing.expect(test, root != nil && root.first_child != 0) {return}
+	elem := &state.layout.completed.elements[root.first_child]
+	testing.expect(test, elem.text != nil && len(elem.text.lines) == 1 && len(elem.text.lines[0].glyphs) > 0)
+
+	testing.expect_value(test, destroy_font(state.fonts.builtin_font, &ctx), Error.Invalid_Options)
+
+	custom, err := load_font_data(BUILTIN_FONT_DATA, ctx = &ctx)
+	if !testing.expect_value(test, err, Error.None) {return}
+	testing.expect_value(test, get_default_font(&ctx), custom)
+	testing.expect_value(test, destroy_font(custom, &ctx), Error.None)
+	testing.expect_value(test, get_default_font(&ctx), Font(FONT_DEFAULT))
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{
+		box(id = "root", ctx = &ctx)
+		text("world", ctx = &ctx)
+	}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	root = completed_element(&state.layout, get_element_id("root", &ctx).id)
+	if !testing.expect(test, root != nil && root.first_child != 0) {return}
+	elem = &state.layout.completed.elements[root.first_child]
+	testing.expect(test, elem.text != nil && len(elem.text.lines) == 1 && len(elem.text.lines[0].glyphs) > 0)
 }

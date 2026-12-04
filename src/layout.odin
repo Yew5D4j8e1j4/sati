@@ -28,15 +28,37 @@ render_frame :: proc(ctx: ^sati.Context) {
 				color         = {0.12, 0.16, 0.24, 0.85},
 				corner_radius = sati.corners(10),
 			}, "row", ctx)
-			if sati.interact().activated {counter += 1}
-			if sati.button("Increment counter", id = "increment") {counter += 1}
-			if sati.button("Close", id = "close") {sati.close_window(ctx)}
+			if sati.interact(ctx = ctx).activated {counter += 1}
+			if sati.button("Increment counter", id = "increment", ctx = ctx) {counter += 1}
+			if sati.button(clip_demo_enabled ? "Clip: ON" : "Clip: OFF", id = "toggle_clip", ctx = ctx) {
+				clip_demo_enabled = !clip_demo_enabled
+			}
+			if sati.button("Close", id = "close", ctx = ctx) {sati.close_window(ctx)}
+		}
+
+		{
+			sati.box({
+				width         = sati.fixed(140),
+				height        = sati.fixed(40),
+				padding       = sati.insets(4),
+				clip          = {horizontal = clip_demo_enabled},
+				color         = sati.RGBA{0.10, 0.14, 0.22, 0.72},
+				corner_radius = sati.corners(8),
+			}, "clip_box", ctx)
+			if sati.button("Overflowing button (+10)", {
+				width     = sati.fixed(220),
+				height    = sati.fixed(32),
+				padding   = sati.insets(8),
+				alignment = {y = .Center},
+			}, "overflow_btn", ctx) {
+				counter += 10
+			}
 		}
 
 		{
 			sati.box({
 				width = sati.grow(), height = sati.fixed(64),
-				padding = sati.insets(12),
+				padding = sati.insets(12), child_gap = 12, alignment = {y = .Center},
 				color = sati.RGBA{0.16, 0.24, 0.34, 0.75},
 				corner_radius = sati.corners(12),
 				border = {{width = sati.insets(1), color = sati.RGBA{0.5, 0.68, 0.9, 0.8}}},

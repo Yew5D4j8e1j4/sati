@@ -59,3 +59,33 @@ invalid_close_preserves_displayed_bounds :: proc(t: ^testing.T) {
 		testing.expect(t, !scheduled, "do not spin retrying an invalid declaration")
 	}
 }
+
+@(test)
+resize_suspends_pointer_until_fresh_frame :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(160, 100, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	config := Button_Config{width = fixed(64), height = fixed(32)}
+
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	button("", config, "Add", &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+
+	state.layout.viewport = {240, 120}
+	for kind in ([2]Input_Event_Kind{.Pointer_Down, .Pointer_Up}) {
+		input_push(&state.interaction, {kind = kind, position = {16, 16}, click_count = 1})
+	}
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	clicked_during_resize := button("", config, "Add", &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, !clicked_during_resize)
+
+	for kind in ([2]Input_Event_Kind{.Pointer_Down, .Pointer_Up}) {
+		input_push(&state.interaction, {kind = kind, position = {16, 16}, click_count = 1})
+	}
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	clicked_after_publish := button("", config, "Add", &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, clicked_after_publish)
+}

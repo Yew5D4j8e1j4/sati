@@ -209,7 +209,7 @@ axis_sizing :: proc(node: ^Layout_Rules, axis: Axis) -> Axis_Sizing {
 
 @(private)
 distribute :: proc(elements: []$Element, first: int, axis: Axis, spare: f32) {
-	epsilon :: f32(0.0001)
+	epsilon :: 0.0001
 	growing := spare > 0
 	direction: f32 = growing ? 1 : -1
 	remaining := abs(spare)

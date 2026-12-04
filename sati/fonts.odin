@@ -15,6 +15,7 @@ FONT_DEFAULT :: 0
 FONT_INVALID :: max(u16)
 
 FONT_POINT_SIZE_DEFAULT :: 20
+BUILTIN_FONT_DATA :: #load("../assets/Inter-Regular.ttf")
 
 @(private)
 Font_Entry :: struct {
@@ -55,6 +56,7 @@ Fonts :: struct {
 	runs: map[Font_Run_Key]Font_Run_Entry,
 	runs_revision: u64,
 	fonts: [dynamic]Font_Entry,
+	builtin_font: Font,
 	font_default: Font,
 	ttf_initialized: bool,
 	measure_cache_dirty: bool,
@@ -775,7 +777,7 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 	if error != .None {
 		log_error(
 			"Sati: could not register the font",
-			error == .Font_Table_Full ? "the context exhausted the Clay font ID range" : "allocation failed",
+			error == .Font_Table_Full ? "the context exhausted the font ID range" : "allocation failed",
 			"",
 		)
 		SDL_TTF.CloseFont(font)
@@ -794,14 +796,26 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 	return handle, .None
 }
 
+init_builtin_font :: proc(state: ^State) -> Error {
+	if state == nil {return .Invalid_Options}
+	if state.fonts.builtin_font != FONT_DEFAULT {return .None}
+	handle, err := load_font_source(nil, BUILTIN_FONT_DATA, FONT_POINT_SIZE_DEFAULT, state.ctx)
+	if err != .None {return err}
+	state.fonts.builtin_font = handle
+	if state.fonts.font_default == handle {
+		state.fonts.font_default = FONT_DEFAULT
+	}
+	return .None
+}
+
 destroy_font :: proc(font: Font, ctx: ^Context = nil) -> Error {
 	context_state := get_context_state(ctx)
 	if context_state == nil || context_state.is_frame_open || context_state.is_frame_prepared || !context_state.headless && !SDL.IsMainThread() {return .Invalid_Options}
 	state := &context_state.fonts
-	if font == FONT_DEFAULT {
+	if font == FONT_DEFAULT || (state.builtin_font != FONT_DEFAULT && font == state.builtin_font) {
 		log_error(
-			"Sati: destroy_font received the default sentinel",
-			"font id zero is an alias for the context default, not a loaded face",
+			"Sati: destroy_font received the default or built-in font",
+			"font id zero and the built-in font cannot be destroyed",
 			"pass a handle returned by load_font",
 		)
 		return .Invalid_Options
@@ -914,7 +928,9 @@ font_entry :: proc(state: ^Fonts, handle: Font) -> ^Font_Entry {
 @(private)
 resolve_font :: proc(state: ^Fonts, handle: Font) -> (^Font_Entry, Font) {
 	resolved := handle
-	if resolved == FONT_DEFAULT {resolved = state.font_default}
+	if resolved == FONT_DEFAULT {
+		resolved = state.font_default != FONT_DEFAULT ? state.font_default : state.builtin_font
+	}
 	return font_entry(state, resolved), resolved
 }
 
@@ -1011,6 +1027,7 @@ font_shutdown :: proc(state: ^Fonts) {
 	}
 	delete(state.fonts)
 	state.fonts = {}
+	state.builtin_font = FONT_DEFAULT
 	state.font_default = FONT_DEFAULT
 	if state.ttf_initialized {
 		SDL_TTF.Quit()

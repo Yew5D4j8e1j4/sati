@@ -337,6 +337,9 @@ init_context :: proc(title: cstring,
 		return error
 	}
 	if !headless {
+		if error := init_builtin_font(state); error != .None {
+			return error
+		}
 		filter := options.vulkan_driver_filter
 		if filter == nil && options.vulkan_driver == nil {filter = gpu_preference_filter(options.gpu)}
 		requested := [2]cstring{options.vulkan_driver, filter}

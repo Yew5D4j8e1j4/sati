@@ -99,7 +99,7 @@ Box_Config :: struct {
 	aspect_ratio:     f32,
 	floating:         Floating_Config,
 	clip:             Clip_Config,
-	scroll:           Clip_Axes,
+	scroll:           Scroll_Config,
 	pointer_blocker:  bool,
 }
 
@@ -177,8 +177,8 @@ configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
 			inherit_clip = floating.inherit_clip,
 		}
 	}
-	element.scroll_handoff = config.clip.scroll_handoff
-	offset := config.clip.child_offset
+	element.scroll_handoff = config.scroll.handoff
+	offset := config.scroll.child_offset
 	if node.overflow != {} {
 		if previous_index := frame.completed.indices[element.id]; previous_index != 0 {
 			previous := frame.completed.elements[previous_index].scroll
@@ -495,6 +495,10 @@ prepaint :: proc(state: ^State) -> bool {
 	}
 	elements := frame.building.elements[:]
 	if !layout_engine.compute_layout(elements, {.X = frame.viewport.x, .Y = frame.viewport.y}, frame_text_reflow) {return false}
+	for &element in elements {
+		if element.text == nil {continue}
+		if _, ok := wrap_text(element.text, element.geometry.bounds.width, &element.text.lines); !ok {return false}
+	}
 	scroll_changed := false
 	for &element in elements {
 		if element.clip_axes == {} {continue}
@@ -600,7 +604,7 @@ frame_order :: proc(layout: ^Element_Frame, roots: []Frame_Root) {
 
 frame_shape :: proc(text: ^Frame_Text, value: string, glyphs: bool) -> (Text_Run, bool) {
 	state := text.state
-	if state.headless && text.config.font == FONT_DEFAULT && state.fonts.font_default == FONT_DEFAULT {return {}, true}
+	if state.headless && text.config.font == FONT_DEFAULT && state.fonts.font_default == FONT_DEFAULT && state.fonts.builtin_font == FONT_DEFAULT {return {}, true}
 	allocator := scratch_allocator(&state.scratch)
 	if !glyphs {
 		scratch_reset(&state.text_scratch)
@@ -610,9 +614,8 @@ frame_shape :: proc(text: ^Frame_Text, value: string, glyphs: bool) -> (Text_Run
 		f32(text.config.letter_spacing), value, allocator, glyphs)
 }
 
-frame_text_reflow :: proc(element: ^Element, width: f32) -> (height: f32, ok: bool) {
-	text := element.text
-	clear(&text.lines)
+wrap_text :: proc(text: ^Frame_Text, width: f32, out_lines: ^[dynamic]Text_Run = nil) -> (height: f32, ok: bool) {
+	if out_lines != nil {clear(out_lines)}
 	remaining := text.value
 	for {
 		line, rest, more := next_text_line(remaining, text.config.wrap_mode)
@@ -641,9 +644,19 @@ frame_text_reflow :: proc(element: ^Element, width: f32) -> (height: f32, ok: bo
 				}
 				if take != len(line) {visible = strings.trim_right(line[:take], " ")}
 			}
-			run, shaped := frame_shape(text, visible, true)
-			if !shaped {return 0, false}
-			if _, err := append(&text.lines, run); err != nil {return 0, false}
+			run: Text_Run
+			if out_lines != nil {
+				shaped: bool
+				run, shaped = frame_shape(text, visible, true)
+				if !shaped {return 0, false}
+				if _, err := append(out_lines, run); err != nil {return 0, false}
+			} else if !wrap {
+				run = measure
+			} else {
+				shaped: bool
+				run, shaped = frame_shape(text, visible, false)
+				if !shaped {return 0, false}
+			}
 			height += text_line_height(text, run)
 			line = strings.trim_left(line[take:], " ")
 			if len(line) == 0 {break}
@@ -652,6 +665,10 @@ frame_text_reflow :: proc(element: ^Element, width: f32) -> (height: f32, ok: bo
 		remaining = rest
 	}
 	return height, true
+}
+
+frame_text_reflow :: proc(element: ^Element, width: f32) -> (height: f32, ok: bool) {
+	return wrap_text(element.text, width)
 }
 
 text_line_height :: proc(text: ^Frame_Text, run: Text_Run) -> f32 {
