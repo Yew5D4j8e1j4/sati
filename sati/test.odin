@@ -2198,3 +2198,350 @@ text_edit_platform_text_input_area_and_ondemand_blink :: proc(test: ^testing.T) 
 	_, sched2 := get_frame_deadline(state)
 	testing.expect(test, !sched2)
 }
+
+@(test)
+virtual_list_fixed_100k_rows_navigation_selection_and_multi_select :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(320, 240, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	multi: Multi_Selection
+	multi.items.allocator = context.allocator
+	defer delete(multi.items)
+
+	cfg := DEFAULT_VIRTUAL_LIST
+	cfg.width = fixed(240)
+	cfg.height = fixed(140) // 5 visible rows at 28px (+ overscan 2)
+	cfg.row_height = 28
+	cfg.overscan = 2
+	cfg.load_more_threshold = 20
+	cfg.multi_selection = &multi
+
+	selected := -1
+	COUNT :: 100_000
+
+	declare :: proc(sel: ^int, cfg: Virtual_List_Config, ctx: ^Context) -> Virtual_List_Result {
+		lst: Virtual_List_Scope
+		res := virtual_list(&lst, COUNT, sel, cfg, "lst", ctx)
+		for row in res.first ..< res.last {
+			if list_row(&lst, row) {
+				// Empty leaf box inside row keeps allocation tiny while testing layout structure.
+				box({width = grow(), height = grow()}, nil, ctx)
+			}
+		}
+		return res
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r0 := declare(&selected, cfg, &ctx)
+	testing.expect(test, r0.first == 0 && r0.last == 7 && !r0.near_end)
+	testing.expect(test, len(state.layout.building.elements) < 30)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	vp_id := scroll_pane_viewport_id(child_id("lst", "pane", ctx = &ctx), &ctx)
+	vp_info := get_scroll_info(vp_id, &ctx)
+	testing.expect(test, vp_info.found)
+	testing.expect_value(test, vp_info.content.y, f32(COUNT) * 28)
+
+	// Wheel scroll down 280px (28 ticks * 10px = row 10 at top) -> first shifts to 8..17.
+	input_push(&state.interaction, {kind = .Wheel, position = {50, 50}, wheel_delta = {0, -28}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r1 := declare(&selected, cfg, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r1.first == 8 && r1.last == 17)
+
+	// Click row 11 (y = 28*11 - 280 + 14 = 42): 0-frame selection + focus; double-click activates.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {50, 42}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {50, 42}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r2 := declare(&selected, cfg, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r2.changed && r2.clicked_row == 11 && selected == 11 && r2.focused)
+	testing.expect(test, len(multi.items) == 1 && multi.items[0] == 11)
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {50, 42}, click_count = 2})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {50, 42}, click_count = 2})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r2b := declare(&selected, cfg, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r2b.activated)
+
+	// Shift+Click row 13 (y = 28*13 - 280 + 14 = 98) selects range 11..=13;
+	// PRIMARY_MODIFIER+Click toggles row 10.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {50, 98}, modifiers = {.Shift}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {50, 98}, modifiers = {.Shift}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = declare(&selected, cfg, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, multi_selection_contains(&multi, 11) && multi_selection_contains(&multi, 12) && multi_selection_contains(&multi, 13))
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {50, 14}, modifiers = {PRIMARY_MODIFIER}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {50, 14}, modifiers = {PRIMARY_MODIFIER}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = declare(&selected, cfg, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, multi_selection_contains(&multi, 10) && multi_selection_contains(&multi, 12))
+
+	// Keyboard End jumps to row 99,999 -> triggers near_end AND scrolls viewport to bottom; Enter activates.
+	input_push(&state.interaction, {kind = .Key_Down, key = .End})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_end := declare(&selected, cfg, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r_end.changed && r_end.activated && r_end.near_end && selected == COUNT - 1)
+	testing.expect_value(test, get_scroll_info(vp_id, &ctx).offset.y, f32(COUNT)*28 - 140)
+}
+
+@(test)
+virtual_list_variable_offsets_and_scroll_to_row :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(260, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	heights := [10]f32{20, 40, 30, 50, 25, 35, 60, 20, 45, 75} // sum = 400
+	offsets: [11]f32
+	for h, i in heights {offsets[i + 1] = offsets[i] + h}
+
+	testing.expect_value(test, virtual_total_height(10, 0, offsets[:]), f32(400))
+	t3, h3 := virtual_row_span(3, 10, 0, offsets[:])
+	testing.expect(test, t3 == 90 && h3 == 50)
+	vf, vl := virtual_visible_range(10, 0, offsets[:], 95, 80, 0)
+	testing.expect(test, vf == 3 && vl == 6) // 95..175 covers row 3 (90..140), 4 (140..165), 5 (165..200)
+
+	cfg := DEFAULT_VIRTUAL_LIST
+	cfg.width = fixed(200)
+	cfg.height = fixed(100)
+	cfg.row_offsets = offsets[:]
+	cfg.overscan = 1
+	sel := 0
+
+	declare :: proc(sel: ^int, cfg: Virtual_List_Config, ctx: ^Context) -> Virtual_List_Result {
+		lst: Virtual_List_Scope
+		res := virtual_list(&lst, 10, sel, cfg, "vl", ctx)
+		for row in res.first ..< res.last {
+			if list_row(&lst, row) {}
+		}
+		return res
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = declare(&sel, cfg, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	vp_id := scroll_pane_viewport_id(child_id("vl", "pane", ctx = &ctx), &ctx)
+	// Row 6 starts at y=200, height=60.
+	r6_top, r6_h := virtual_row_span(6, 10, 0, offsets[:])
+	virtual_scroll_to_row(vp_id, r6_top, r6_h, .Center, &ctx)
+	testing.expect_value(test, get_scroll_info(vp_id, &ctx).offset.y, f32(180)) // 200 + 30 - 50 = 180
+
+	virtual_scroll_to_row(vp_id, r6_top, r6_h, .Bottom, &ctx)
+	testing.expect_value(test, get_scroll_info(vp_id, &ctx).offset.y, f32(160)) // 260 - 100 = 160
+
+	virtual_scroll_to_row(vp_id, r6_top, r6_h, .Top, &ctx)
+	testing.expect_value(test, get_scroll_info(vp_id, &ctx).offset.y, f32(200))
+}
+
+@(test)
+table_virtualized_sorting_column_resize_and_source_rows :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(420, 260, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	COUNT :: 10_000
+	src_rows := make([]int, COUNT)
+	defer delete(src_rows)
+	for i in 0 ..< COUNT {src_rows[i] = COUNT - 1 - i}
+
+	cols := [3]Table_Column{
+		{title = "ID", width = 80, min_width = 50, sortable = true, resizable = true},
+		{title = "Name", min_width = 80, weight = 1, sortable = true, resizable = true},
+		{title = "Value", width = 100, min_width = 60, sortable = true, alignment = .Right},
+	}
+	col_widths := [3]f32{80, 0, 100}
+	sel := -1
+	sort_col := -1
+	sort_desc := false
+
+	declare :: proc(
+		cols: []Table_Column,
+		widths: []f32,
+		src: []int,
+		sel, scol: ^int,
+		sdesc: ^bool,
+		ctx: ^Context,
+	) -> Table_Result {
+		cfg := DEFAULT_TABLE
+		cfg.width = fixed(400)
+		cfg.height = fixed(200)
+		cfg.columns = cols
+		cfg.column_widths = widths
+		cfg.source_rows = src
+		tbl: Table_Scope
+		res := table(&tbl, len(src), sel, scol, sdesc, cfg, "tbl", ctx)
+		for row in res.first ..< res.last {
+			if table_row(&tbl, row) {
+				if table_cell(&tbl, 0) {}
+				if table_cell(&tbl, 1) {}
+				if table_cell(&tbl, 2) {}
+			}
+		}
+		return res
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r0 := declare(cols[:], col_widths[:], src_rows, &sel, &sort_col, &sort_desc, &ctx)
+	testing.expect(test, r0.first == 0 && len(state.layout.building.elements) < 100)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Click column 0 header -> sort_col=0, desc=false; click again -> desc=true.
+	col0_b, col0_ok := previous_bounds(child_id(child_id(child_id("tbl", "header", ctx = &ctx), "strip", ctx = &ctx), "col", 0, &ctx), &ctx)
+	testing.expect(test, col0_ok && col0_b.width == 80)
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {col0_b.x + 20, col0_b.y + 10}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {col0_b.x + 20, col0_b.y + 10}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_sort1 := declare(cols[:], col_widths[:], src_rows, &sel, &sort_col, &sort_desc, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r_sort1.sort_changed && sort_col == 0 && !sort_desc)
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {col0_b.x + 20, col0_b.y + 10}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {col0_b.x + 20, col0_b.y + 10}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_sort2 := declare(cols[:], col_widths[:], src_rows, &sel, &sort_col, &sort_desc, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r_sort2.sort_changed && sort_col == 0 && sort_desc)
+
+	// Drag column 0 resize divider +40px -> width becomes 120, cursor becomes .Resize_Horizontal;
+	// dragging past min_width clamps cleanly to 50.
+	strip_id := child_id(child_id("tbl", "header", ctx = &ctx), "strip", ctx = &ctx)
+	col0_id := child_id(strip_id, "col", 0, &ctx)
+	div_b, div_ok := previous_bounds(child_id(col0_id, "resize", ctx = &ctx), &ctx)
+	testing.expect(test, div_ok)
+	drag_x := div_b.x + 2
+	drag_y := div_b.y + 10
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {drag_x, drag_y}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {drag_x + 40, drag_y}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_res := declare(cols[:], col_widths[:], src_rows, &sel, &sort_col, &sort_desc, &ctx)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Resize_Horizontal)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r_res.column_resized && abs(col_widths[0] - 120) < 0.01)
+
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {drag_x - 100, drag_y}})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {drag_x - 100, drag_y}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = declare(cols[:], col_widths[:], src_rows, &sel, &sort_col, &sort_desc, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, col_widths[0], f32(50))
+
+	// Click body row 2 -> selects row 2 and resolves source row 9997.
+	vp_id := scroll_pane_viewport_id(child_id(child_id("tbl", "body", ctx = &ctx), "pane", ctx = &ctx), &ctx)
+	row2_b, row2_ok := previous_bounds(child_id(vp_id, "row", 2, &ctx), &ctx)
+	testing.expect(test, row2_ok)
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {row2_b.x + 20, row2_b.y + 10}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {row2_b.x + 20, row2_b.y + 10}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_row := declare(cols[:], col_widths[:], src_rows, &sel, &sort_col, &sort_desc, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r_row.changed && sel == 2 && src_rows[sel] == 9997)
+}
+
+@(test)
+tree_virtualized_expand_collapse_chevron_and_keyboard :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(300, 240, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	nodes := [?]Tree_Node{
+		{parent = -1, has_children = true},  // 0
+		{parent = 0,  has_children = false}, // 1
+		{parent = 0,  has_children = true},  // 2
+		{parent = 2,  has_children = false}, // 3
+		{parent = -1, has_children = false}, // 4
+	}
+	expanded := [5]bool{true, false, false, false, false}
+	sel := -1
+
+	declare :: proc(nodes: []Tree_Node, exp: []bool, sel: ^int, ctx: ^Context) -> (Tree_Result, [dynamic]int) {
+		cfg := DEFAULT_TREE
+		cfg.width = fixed(240)
+		cfg.height = fixed(160)
+		tr: Tree_Scope
+		vis_nodes := make([dynamic]int, context.temp_allocator)
+		res := tree(&tr, nodes, exp, sel, cfg, "tr", ctx)
+		for row in res.first ..< res.last {
+			append(&vis_nodes, tree_node_index(&tr, row))
+			if tree_row(&tr, row) {}
+		}
+		return res, vis_nodes
+	}
+
+	// Frame 1: node 2 collapsed -> visible nodes are [0, 1, 2, 4].
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_, v0 := declare(nodes[:], expanded[:], &sel, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, len(v0) == 4 && v0[2] == 2 && v0[3] == 4)
+
+	// Click chevron on visible row 2 (node 2) -> 0-frame lag expansion -> [0, 1, 2, 3, 4].
+	vp_id := scroll_pane_viewport_id(child_id(child_id("tr", "body", ctx = &ctx), "pane", ctx = &ctx), &ctx)
+	row2_id := child_id(vp_id, "row", 2, &ctx)
+	tog_b, tog_ok := previous_bounds(child_id(row2_id, "toggle", ctx = &ctx), &ctx)
+	testing.expect(test, tog_ok)
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {tog_b.x + 8, tog_b.y + 8}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {tog_b.x + 8, tog_b.y + 8}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_tog, v1 := declare(nodes[:], expanded[:], &sel, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r_tog.toggled_node == 2 && expanded[2] && len(v1) == 5 && v1[3] == 3)
+
+	// Click row 3 (node 3) -> sel == 3; then collapse root node 0 -> sel remains durably 3.
+	row3_b, row3_ok := previous_bounds(child_id(vp_id, "row", 3, &ctx), &ctx)
+	testing.expect(test, row3_ok)
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {row3_b.x + 80, row3_b.y + 10}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {row3_b.x + 80, row3_b.y + 10}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_, _ = declare(nodes[:], expanded[:], &sel, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, sel, 3)
+
+	row0_id := child_id(vp_id, "row", 0, &ctx)
+	tog0_b, tog0_ok := previous_bounds(child_id(row0_id, "toggle", ctx = &ctx), &ctx)
+	testing.expect(test, tog0_ok)
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {tog0_b.x + 8, tog0_b.y + 8}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {tog0_b.x + 8, tog0_b.y + 8}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_col, v2 := declare(nodes[:], expanded[:], &sel, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r_col.toggled_node == 0 && !expanded[0] && len(v2) == 2 && sel == 3)
+
+	// Keyboard: focus node 0 -> Right expands -> Right enters child 1 -> Left jumps to 0 -> Left collapses 0.
+	sel = 0
+	set_focus("tr", ctx = &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Right})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	rk1, _ := declare(nodes[:], expanded[:], &sel, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, rk1.toggled_node == 0 && expanded[0] && sel == 0)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Right})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	rk2, _ := declare(nodes[:], expanded[:], &sel, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, rk2.changed && sel == 1)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Left})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	rk3, _ := declare(nodes[:], expanded[:], &sel, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, rk3.changed && sel == 0)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Left})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	rk4, _ := declare(nodes[:], expanded[:], &sel, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, rk4.toggled_node == 0 && !expanded[0] && sel == 0)
+	free_all(context.temp_allocator)
+}

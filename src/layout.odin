@@ -3,6 +3,7 @@ package main
 import sati "../sati"
 import "core:fmt"
 import "core:math"
+import "core:slice"
 
 window_opacity: f32  = 0.85
 stepped_value:  f32  = 50
@@ -10,11 +11,79 @@ dark_theme          := true
 show_scroll_bar     := true
 show_popover        := false
 show_modal          := false
-counter: 			int
-text_single: 		[dynamic]u8
-text_multi: 		[dynamic]u8
-submitted_text: 	[dynamic]u8
+active_tab:         int
+counter:            int
+text_single:        [dynamic]u8
+text_multi:         [dynamic]u8
+submitted_text:     [dynamic]u8
+demo_table_order:   [dynamic]int
+demo_table_selected := -1
+demo_sort_col:      int
+demo_sort_desc:     bool
+demo_col_widths     := [4]f32{70, 0, 120, 90}
+demo_tree_selected  := 0
+demo_tree_expanded  := [?]bool{true, true, false, true, false, false, false, false, false, false}
 demo_text_ready     := false
+
+DEMO_TABLE_COUNT :: 10_000
+
+DEMO_CATEGORIES := [?]string{"UI", "Layout", "Paint", "Text", "GPU", "Input"}
+
+DEMO_TREE_NODES := [?]sati.Tree_Node{
+	{parent = -1, has_children = true},  // 0: sati/
+	{parent = 0,  has_children = true},  // 1: layout/
+	{parent = 1,  has_children = false}, // 2: layout.odin
+	{parent = 1,  has_children = false}, // 3: layout_test.odin
+	{parent = 0,  has_children = false}, // 4: collections.odin
+	{parent = 0,  has_children = false}, // 5: text_edit.odin
+	{parent = 0,  has_children = false}, // 6: widgets.odin
+	{parent = -1, has_children = true},  // 7: shaders/
+	{parent = 7,  has_children = false}, // 8: quad.frag
+	{parent = -1, has_children = false}, // 9: build.nu
+}
+
+DEMO_TREE_NAMES := [?]string{
+	"sati/",
+	"layout/",
+	"layout.odin",
+	"layout_test.odin",
+	"collections.odin",
+	"text_edit.odin",
+	"widgets.odin",
+	"shaders/",
+	"quad.frag",
+	"build.nu",
+}
+
+demo_row_value :: proc(src: int) -> int {
+	return (src * 37 + 13) % 1000
+}
+
+demo_row_category :: proc(src: int) -> string {
+	return DEMO_CATEGORIES[src % len(DEMO_CATEGORIES)]
+}
+
+demo_sort_table :: proc() {
+	Sort_State :: struct {col: int, desc: bool}
+	s := Sort_State{col = demo_sort_col, desc = demo_sort_desc}
+	slice.sort_by_with_data(demo_table_order[:], proc(a, b: int, data: rawptr) -> bool {
+		st := cast(^Sort_State)data
+		less := false
+		switch st.col {
+		case 0: less = a < b
+		case 1: less = a < b
+		case 2:
+			ca := demo_row_category(a)
+			cb := demo_row_category(b)
+			less = ca == cb ? (a < b) : (ca < cb)
+		case 3:
+			va := demo_row_value(a)
+			vb := demo_row_value(b)
+			less = va == vb ? (a < b) : (va < vb)
+		}
+		return st.desc ? !less : less
+	}, &s)
+}
 
 demo_init_text :: proc() {
 	if demo_text_ready {return}
@@ -22,18 +91,23 @@ demo_init_text :: proc() {
 	text_single.allocator = context.allocator
 	text_multi.allocator  = context.allocator
 	submitted_text.allocator = context.allocator
+	demo_table_order.allocator = context.allocator
 	append(&text_single, ..transmute([]u8)string("Sati Phoenix"))
 	append(&text_multi, ..transmute([]u8)string("Line one\nLine two"))
+	resize(&demo_table_order, DEMO_TABLE_COUNT)
+	for i in 0 ..< DEMO_TABLE_COUNT {demo_table_order[i] = i}
 }
 
 demo_deinit :: proc() {
 	delete(text_single)
 	delete(text_multi)
 	delete(submitted_text)
-	text_single     = nil
-	text_multi      = nil
-	submitted_text  = nil
-	demo_text_ready = false
+	delete(demo_table_order)
+	text_single      = nil
+	text_multi       = nil
+	submitted_text   = nil
+	demo_table_order = nil
+	demo_text_ready  = false
 }
 
 render_frame :: proc(ctx: ^sati.Context) {
@@ -63,7 +137,7 @@ render_frame :: proc(ctx: ^sati.Context) {
 				alignment        = {x = .Space_Between, y = .Center},
 			}, "header", ctx)
 			sati.text(
-				"Sati Phoenix Milestone 5 — Text editing, cluster hit-testing, undo/redo, and IME-ready platform seam.",
+				"Sati Phoenix Milestone 6 — Virtualization, composable table/tree, text editing, and stable scroll_pane.",
 				{font_size = 15, wrap_mode = .Words, color = palette.color_text},
 				ctx,
 			)
@@ -78,6 +152,25 @@ render_frame :: proc(ctx: ^sati.Context) {
 		}
 
 		popover_anchor: sati.Element_ID
+		{
+			sati.box({width = sati.grow(), layout_direction = .LeftToRight, child_gap = 6, alignment = {y = .Center}}, "tabs", ctx)
+			tab_names := [3]string{"Controls", "Table (10k)", "Tree"}
+			for label, idx in tab_names {
+				tcfg := sati.DEFAULT_BUTTON
+				tcfg.height = sati.fixed(28)
+				if active_tab == idx {
+					tcfg.color = palette.color_selected
+					tcfg.border = {{width = sati.insets(1), color = palette.color_selected_border}}
+				}
+				if sati.button(label, tcfg, sati.id("tab", u64(idx)), ctx) {
+					active_tab = idx
+				}
+			}
+			{sati.box({width = sati.grow(), height = sati.fixed(1)}, nil, ctx)}
+			sati.checkbox("Show scrollbar", &show_scroll_bar, id = "scrollbar_toggle", ctx = ctx)
+		}
+
+		if active_tab == 0 {
 		{
 			sati.box({
 				width            = sati.grow(),
@@ -95,7 +188,7 @@ render_frame :: proc(ctx: ^sati.Context) {
 			sati.slider(&stepped_value, 0, 100, 10, id = "step_slider", ctx = ctx)
 
 			{
-				 sati.box({width = sati.grow(), height = sati.fixed(6), layout_direction = .LeftToRight, child_gap = 6}, "weight_ratio", ctx)
+				sati.box({width = sati.grow(), height = sati.fixed(6), layout_direction = .LeftToRight, child_gap = 6}, "weight_ratio", ctx)
 				{sati.box({width = sati.grow(weight = 1), height = sati.grow(), color = palette.color_primary,  border = {{width = sati.insets(1), color = palette.color_accent_border}}}, "w1", ctx)}
 				{sati.box({width = sati.grow(weight = 2), height = sati.grow(), color = palette.color_recessed, border = {{width = sati.insets(1), color = palette.color_border}}}, "w2", ctx)}
 			}
@@ -110,7 +203,6 @@ render_frame :: proc(ctx: ^sati.Context) {
 				if sati.toggle("Dark theme", &dark_theme, id = "theme_toggle", ctx = ctx) {
 					sati.set_theme(dark_theme ? .Dark : .Light, ctx = ctx)
 				}
-				sati.checkbox("Show scrollbar", &show_scroll_bar, id = "scrollbar_toggle", ctx = ctx)
 			}
 
 			{
@@ -188,6 +280,62 @@ render_frame :: proc(ctx: ^sati.Context) {
 					counter += i
 				}
 			}
+		}
+		} else if active_tab == 1 {
+			cols := [?]sati.Table_Column{
+				{title = "ID", width = 70, min_width = 50, sortable = true, resizable = true},
+				{title = "Entry", min_width = 120, weight = 1, sortable = true, resizable = true},
+				{title = "Category", width = 120, min_width = 80, sortable = true, resizable = true},
+				{title = "Value", width = 90, min_width = 60, sortable = true, alignment = .Right},
+			}
+			tbl_cfg := sati.DEFAULT_TABLE
+			tbl_cfg.width = sati.grow()
+			tbl_cfg.height = sati.grow()
+			tbl_cfg.columns = cols[:]
+			tbl_cfg.column_widths = demo_col_widths[:]
+			tbl_cfg.source_rows = demo_table_order[:]
+			tbl_cfg.scroll_bar = show_scroll_bar
+			tbl: sati.Table_Scope
+			tres := sati.table(&tbl, len(demo_table_order), &demo_table_selected, &demo_sort_col, &demo_sort_desc, tbl_cfg, "table_view", ctx)
+			if tres.sort_changed {demo_sort_table()}
+			for row in tres.first ..< tres.last {
+				ink: sati.RGBA
+				if sati.table_row(&tbl, row, &ink) {
+					src := sati.table_source_row(&tbl, row)
+					if sati.table_cell(&tbl, 0) {sati.text(fmt.tprintf("%04d", src), {font_size = 12, color = ink}, ctx)}
+					if sati.table_cell(&tbl, 1) {sati.text(fmt.tprintf("Row #%05d", src + 1), {font_size = 12, color = ink}, ctx)}
+					if sati.table_cell(&tbl, 2) {sati.text(demo_row_category(src), {font_size = 12, color = ink}, ctx)}
+					if sati.table_cell(&tbl, 3) {sati.text(fmt.tprintf("%d", demo_row_value(src)), {font_size = 12, color = ink}, ctx)}
+				}
+			}
+			sel_src := demo_table_selected >= 0 ? sati.table_source_row(&tbl, demo_table_selected) : -1
+			sati.text(
+				sel_src >= 0 \
+					? fmt.tprintf("Selected source row #%d (ID %04d) · rendered rows %d..<%d of %d", sel_src + 1, sel_src, tres.first, tres.last, DEMO_TABLE_COUNT) \
+					: fmt.tprintf("Rendered %d..<%d of %d rows (click header to sort, drag divider to resize)", tres.first, tres.last, DEMO_TABLE_COUNT),
+				{font_size = 11, color = palette.color_text_secondary},
+				ctx,
+			)
+		} else {
+			tree_cfg := sati.DEFAULT_TREE
+			tree_cfg.width = sati.grow()
+			tree_cfg.height = sati.grow()
+			tree_cfg.scroll_bar = show_scroll_bar
+			tr: sati.Tree_Scope
+			tr_res := sati.tree(&tr, DEMO_TREE_NODES[:], demo_tree_expanded[:], &demo_tree_selected, tree_cfg, "tree_view", ctx)
+			for row in tr_res.first ..< tr_res.last {
+				ink: sati.RGBA
+				if sati.tree_row(&tr, row, &ink) {
+					node_idx := sati.tree_node_index(&tr, row)
+					sati.text(DEMO_TREE_NAMES[node_idx], {font_size = 12, color = ink}, ctx)
+				}
+			}
+			sel_name := demo_tree_selected >= 0 && demo_tree_selected < len(DEMO_TREE_NAMES) ? DEMO_TREE_NAMES[demo_tree_selected] : "(none)"
+			sati.text(
+				fmt.tprintf("Selected node: %s (Left/Right expands/collapses or jumps to parent)", sel_name),
+				{font_size = 11, color = palette.color_text_secondary},
+				ctx,
+			)
 		}
 
 		if show_popover && popover_anchor.id != 0 {
