@@ -1,22 +1,22 @@
-# Sati API reference
+# Sati Phoenix API reference
 
-For a first project or a worked example, start with [The Sati Book](../README.md). Use this reference for defaults, state ownership, and return values. The [declaration index](declarations.md) lists the call signatures by source file, including overloads.
+For a tutorial walkthrough, start with [The Sati Book](../README.md). Use this reference for contracts, defaults, state ownership, and return values. The [declaration index](declarations.md) mirrors `odin doc sati -in-source-order` across public package declarations, and [Widget Behavior Specs](../widgets/README.md) documents pointer/keyboard/IME state machines and edge cases per widget.
 
 | API area | Look here |
 | --- | --- |
-| Windows, contexts, FPS, frames | [Core](core.md#contexts-and-frames) |
-| Boxes, sizing, geometry, grid, tiles, scrolling, split panes | [Core](core.md#layout-and-geometry) |
-| Custom controls, shortcuts, focus, cursors, drag-and-drop | [Core](core.md#interaction-and-focus) |
-| Buttons, choices, ranges, navigation | [Widgets](widgets.md#controls-and-navigation) |
-| Text, search, passwords, number inputs | [Widgets](widgets.md#text-and-number-inputs) |
-| Lists, trees, tables, selection | [Widgets](widgets.md#collections) |
-| Popups, menus, dialogs, tooltips | [Widgets](widgets.md#overlays) |
-| Themes, paint, fonts, images, canvas, motion | [Rendering](rendering.md) |
+| Windows, contexts, frames, hit testing | [Core](core.md#contexts-and-frames) |
+| Boxes, sizing, geometry, scrolling, standalone layout | [Core](core.md#layout-and-geometry) |
+| Interaction, focus, keys, cursors, DnD, clipboard | [Core](core.md#interaction-and-focus) |
+| Basic controls, tabs, disclosures, sliders, progress | [Widgets](widgets.md#controls-and-navigation) |
+| Text inputs, selectable text, search, numbers | [Widgets](widgets.md#text-and-numeric-inputs) |
+| Virtual lists, tables, trees, multi-selection | [Widgets](widgets.md#collections) |
+| Popovers, modals, tooltips, dropdowns, context menus | [Widgets](widgets.md#overlays) |
+| Themes, colors, gradients, borders, shapes, fonts, images, motion | [Rendering](rendering.md) |
 
 ## Conventions
 
-- `ui_context = nil` uses the default context. Use the same explicit context for initialization, frames, resources, and widgets when managing your own contexts.
-- `ID` accepts a string or a Sati `Element_ID`. The meaning of an omitted ID depends on the call. An element declaration can use an automatic sibling ID, while a query can refer to the open element.
-- A scope handle belongs to a single frame and lexical scope. Declare its children before leaving that scope.
-- A value pointer identifies application storage. Results report what happened in the current frame. In particular, a `changed` flag and an action's activation are separate concepts. `Response.activated` reports that the user invoked the action; `press_count` and `click_count` describe pointer input only.
-- Sizes and input positions are logical window coordinates unless a call refers to image pixels. Geometry queries read published layout.
+- **`ctx = nil`**: Context-taking procedures accept `ctx: ^Context = nil` last and default to Sati's built-in default context. Pass an explicit `^Context` everywhere when managing multiple windows or headless test contexts.
+- **`ID`**: `union {string, Element_Key, Scoped_Element_Key, Element_ID}`. Passing `{}` to a declaration (`box`, `button`, etc.) generates an automatic parent-scoped sibling slot; passing `{}` to a query (`interact`, `get_response`, `get_element_id`, `previous_bounds`, `get_scroll_info`) refers to the currently open box.
+- **Lexical scopes (`@(deferred_in_out)`)**: `box`, `popover`, `modal`, `scroll_pane`, `virtual_list`, `list_row`, `table`, `table_row`, `table_cell`, `tree`, and `tree_row` defer cleanup to the end of their enclosing lexical scope. Always keep children inside the successful branch (`if ...`) when used in conditionals, or pair explicit `open_*`/`close_*` procedures in LIFO order.
+- **Values and results**: Application code owns mutable data via pointers (`^bool`, `^int`, `^f32`, `^f64`, `^[dynamic]u8`). Action results (`button` `bool`, `Response.activated`) are distinct from mutation results (`changed`, `submitted`, `composing`).
+- **Coordinates**: Window sizes, bounds, padding, and pointer positions are logical units unless a font/image pixel API states otherwise. Geometry queries (`previous_bounds`, `get_scroll_info`) read the last successfully presented (`completed`) layout.

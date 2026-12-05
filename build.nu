@@ -23,7 +23,7 @@ def main [
     let is_windows = ($nu.os-info.name == "windows")
     let demo_path = if $is_windows { "./demo.exe" } else { "./demo" }
     let sdl_linkage_flag = $"-define:SATI_SYSTEM_SDL=($shared_sdl)"
-    ^odin build src -o:none $linker_flag $sdl_linkage_flag $"-out:($demo_path)"
+    ^odin build examples/demo -o:none $linker_flag $sdl_linkage_flag $"-out:($demo_path)"
 
     if $action == "run" {
         if $is_windows {

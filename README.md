@@ -1,9 +1,20 @@
-# Sati
+# Sati Phoenix
 
-Sati is an immediate-mode GUI library for Odin. Declare the interface each frame, keep application values in your own structs, and use widgets or compose your own from layout, paint, and interaction primitives. Sati's [Odin layout package](sati/layout/) computes geometry for painting and input. SDL3 handles native windows, input, and rendering.
+Sati Phoenix is an immediate-mode GUI library for Odin. Declare your interface each frame, keep application values in your own structs, and use built-in widgets or compose custom ones from layout, interaction, SDF vector shapes, and typography primitives. Sati's standalone [Odin layout package](src/layout/layout.odin) computes geometry, and SDL3 (with an SDL_GPU Vulkan shader pipeline and SDL3_ttf) handles native windows, input, IME, and rendering.
 
-- **[The Sati Book](docs/README.md)** walks through a first program, application state, custom controls, collections, and overlays.
-- **[API Reference](docs/api/README.md)** documents the application-facing procedures, configuration, return values, and lifetimes.
-- **[Sati Studio](src/layout.odin)** is the interactive demo. Its tabs cover controls, forms, navigation, collections, layout, overlays, graphics, and motion.
+- **[The Sati Book](docs/README.md)** walks through getting started, frame identity & state, controls, collections, overlays & drag-and-drop, painting & motion, runtime integration, and a searchable inventory app.
+- **[API Reference](docs/api/README.md)** documents the public procedures, config defaults, return values, and lifetimes, alongside [the declaration index](docs/api/declarations.md).
+- **[Widget Behavior & Control-Flow Specs](docs/widgets/README.md)** documents standard expected behavior, pointer/keyboard/IME control paths, edge cases, and current gap audits for each widget.
+- **[Demo Application](examples/demo)** showcases four interactive tabs: controls & scrolling, a 10,000-row virtual table, a collapsible tree view, and composed inputs with internal/OS drag-and-drop and a right-click context menu.
 
-From the repository root, run `./build.nu run` with Odin and Nushell. Sati includes [SDL3, SDL3_ttf, and SDL3_image](sati/vendor/sdl3/README.md) for Linux and Windows x86-64. See [Getting started](docs/01-getting-started.md) for platform requirements and a complete first program.
+## Quick start
+
+The `sati` package lives in [`src/`](src). Run these commands from the repository root (requires [Odin](https://odin-lang.org/) and [Nushell](https://www.nushell.sh/); bundles [SDL3, SDL3_ttf, and SDL3_image](vendor/sdl3/README.md) for Linux and Windows x86-64):
+
+```sh
+nu build.nu run              # Build and launch ./demo
+odin test src/layout -linker:lld
+odin test src -linker:lld
+```
+
+See [Getting started](docs/01-getting-started.md) for platform requirements, build flags, and a complete first program.

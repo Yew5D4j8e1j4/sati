@@ -2,68 +2,72 @@
 
 ## Build and run
 
-You need [Odin](https://odin-lang.org/) and [Nushell](https://www.nushell.sh/). The repository includes compiled SPIR-V shaders and bundles SDL3, SDL3_ttf, and SDL3_image for Linux and Windows x86-64. See the [SDL bundle](../sati/vendor/sdl3/README.md) for runtime dependencies and other platforms.
+You need [Odin](https://odin-lang.org/) and [Nushell](https://www.nushell.sh/). The repository includes compiled SPIR-V shaders and bundles SDL3, SDL3_ttf, and SDL3_image for Linux and Windows x86-64. See the [SDL bundle README](../vendor/sdl3/README.md) for runtime dependencies and system linkage notes.
 
-Run these commands from the repository root so the demo can find its assets. On Windows, invoke the script as `nu build.nu` (or `nu build.nu run` to launch the demo).
+Run commands from the repository root (`build.nu` switches into its own directory automatically):
 
 | Command | Result |
 | --- | --- |
-| `./build.nu` | Builds `./demo` on Linux or `demo.exe` on Windows x86-64, with SDL linked in. |
-| `./build.nu run` | Builds and launches Sati Studio. |
-| `./build.nu --shared-sdl` | Links against installed SDL libraries instead of the static bundle. |
-| `./build.nu --shaders` | Recompiles GLSL with `glslc`, then builds the demo. |
-| `odin check src -vet -vet-packages:main,sati,layout` | Checks the demo and vets the named packages. |
-| `odin test sati -vet` | Runs the headless layout, paint-order, and input regression tests. |
+| `nu build.nu` | Builds `./demo` (`demo.exe` on Windows) linking the bundled static SDL libraries. |
+| `nu build.nu run` | Builds and launches the 4-tab Sati Phoenix demo. |
+| `nu build.nu --shared-sdl` | Links against system-installed SDL libraries (`-define:SATI_SYSTEM_SDL=true`). |
+| `nu build.nu --shaders` | Recompiles `shaders/*.{vert,frag}` with `glslc`, then builds the demo. |
+| `odin check examples/demo -no-entry-point` | Type-checks the demo without linking. |
+| `odin test src/layout -linker:lld` | Runs the standalone layout engine unit tests. |
+| `odin test src -linker:lld` | Runs the full headless widget, input, IME, DnD, and paint test suite. |
 
 ## Your first window
 
-Save this complete example as `hello/main.odin` next to the repository's `sati/` directory. From the repository root, run `odin run hello`.
+Save this complete example as `examples/hello/main.odin`, then run `odin run examples/hello -linker:lld` from the repository root:
 
 ```odin
 package main
 
 import "core:fmt"
-import sati "../sati"
+import sati "../../src"
 
 main :: proc() {
-    options := sati.WINDOW_DEFAULT
-    options.fps = sati.Frame_Mode.OnDemand
-    if error := sati.init("Counter", 480, 320, options); error != .None {
-        fmt.println(error)
-        return
-    }
-    defer sati.deinit()
+	options := sati.DEFAULT_WINDOW
+	options.fps = sati.Frame_Mode.OnDemand
+	if err := sati.init("Counter", 480, 320, options); err != .None {
+		fmt.println(err)
+		return
+	}
+	defer sati.deinit()
 
-    _, _ = sati.load_font("assets/Inter-Regular.ttf")
-    if !sati.show_window() {return}
-
-    count := 0
-    for sati.next_frame() {
-        if !sati.begin_frame() {continue}
-        {
-            sati.box({
-                width = sati.grow(),
-                height = sati.grow(),
-                padding = sati.insets(24),
-                child_gap = 12,
-                layout_direction = .TopToBottom,
-                color = sati.get_palette().color_background,
-            }, "counter")
-            if sati.button("Add one", id = "counter.add") {
-                count += 1
-            }
-            sati.text(fmt.tprintf("Count: %d", count))
-        }
-        _ = sati.end_frame()
-        free_all(context.temp_allocator)
-    }
+	count := 0
+	for sati.next_frame() {
+		if !sati.begin_frame() {continue}
+		{
+			palette := sati.get_palette()
+			sati.box({
+				width            = sati.grow(),
+				height           = sati.grow(),
+				padding          = sati.insets(24),
+				child_gap        = 12,
+				layout_direction = .TopToBottom,
+				color            = palette.color_background,
+			}, "counter")
+			if sati.button("Add one", id = "counter.add") {
+				count += 1
+			}
+			sati.text(fmt.tprintf("Count: %d", count), {color = palette.color_text})
+		}
+		_ = sati.end_frame()
+		free_all(context.temp_allocator)
+	}
 }
 ```
 
-`count` lives outside the loop. In every frame you describe the button and the current label. Sati reports the button activation when you declare the button, so the label below it can show the new count in the same frame.
+How this loop works:
 
-The braces inside the loop close the root box before `end_frame`. Box cleanup is deferred to the end of its lexical scope. The temporary string from `fmt.tprintf` stays valid through `end_frame`, then the application resets its temporary allocator.
+- **Application-owned state:** `count` lives outside the loop. Each frame declares the current UI from `count` and mutates `count` when `sati.button` reports `true`. Because `button` resolves input from the previously presented frame during declaration, `sati.text` below it shows the updated count on the very same frame.
+- **Built-in font:** Sati embeds Inter Regular and initializes it automatically for native windows, so `sati.text` renders without calling `load_font` first.
+- **Auto-reveal on first presented frame:** With `sati.DEFAULT_WINDOW`, Sati creates the window hidden until the first frame is successfully drawn, avoiding an unpainted startup flash. If you pass `.HIDDEN` or `.MINIMIZED` in `options.window_flags`, call `sati.show_window()` when ready.
+- **Lexical scopes:** `sati.box` uses Odin's `@(deferred_in_out)`, so the closing brace `}` before `sati.end_frame()` closes `"counter"`. Temporary strings from `fmt.tprintf` remain valid through `end_frame()`, after which `free_all(context.temp_allocator)` resets them.
 
-`next_frame` pumps events, waits for scheduled work, and returns true when a frame is ready. It drives the event loop for one native context. The example uses `fps = -1` to wait for work between frames. See [frame scheduling](07-integration.md#frame-scheduling) for continuous rendering and host-owned event pumps.
+## Callback loop with `sati.run()`
+
+For applications that prefer Sati to own the event loop (especially with multiple windows), pass a UI procedure to `sati.init` and call `sati.run()` on the main thread — see the [demo entry point](../examples/demo/main.odin) and [Frames, resources, and troubleshooting](07-integration.md).
 
 Next chapter · [State, identity, and layout](02-state-and-layout.md).

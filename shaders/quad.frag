@@ -67,6 +67,10 @@ layout(std430, set = 2, binding = 17) readonly buffer OverlayTable {
     OverlayLayer nodes[];
 } overlays;
 
+layout(std430, set = 2, binding = 18) readonly buffer PolylineTable {
+    vec2 points[];
+} polylines;
+
 float pick_radius(vec2 centre_to_point, vec4 radii) {
     if (centre_to_point.x < 0.0) {
         if (centre_to_point.y < 0.0) {
@@ -154,19 +158,20 @@ PreparedBlurredRoundedRect prepare_blurred_rounded_rect(
     float s_inv = 1.0 / s;
     float min_edge = min(size.x, size.y);
     float r_max = 0.5 * min_edge;
-    vec4 r0 = min(sqrt(radii * radii + 1.15 * 1.15 * s * s), vec4(r_max));
-    vec4 r1 = min(sqrt(radii * radii + 4.0 * s * s), vec4(r_max));
+    vec4 r = clamp(radii, vec4(0.0), vec4(r_max));
+    vec4 r0 = min(sqrt(r * r + 1.15 * 1.15 * s * s), vec4(r_max));
+    vec4 r1 = min(sqrt(r * r + 4.0 * s * s), vec4(r_max));
 
     vec2 half_extent = 0.5 * s_inv * size;
     float delta = 1.25 * s * (exp(-half_extent.x * half_extent.x)
                              - exp(-half_extent.y * half_extent.y));
     vec2 adjusted_size = vec2(size.x + min(delta, 0.0), size.y - max(delta, 0.0));
-    vec4 peak = s_inv * 0.5 * (max(adjusted_size.x, adjusted_size.y) - 0.5 * radii);
+    vec4 peak = s_inv * 0.5 * (max(adjusted_size.x, adjusted_size.y) - 0.5 * r);
 
     PreparedBlurredRoundedRect prepared;
     prepared.shape = vec4(0.5 * adjusted_size, s_inv, min_edge);
     prepared.r1 = r1;
-    prepared.exponent = 2.0 * r1 / r0;
+    prepared.exponent = 2.0 * r1 / max(r0, vec4(1e-6));
     prepared.scale = 0.5 * vec4(erf7(peak.x), erf7(peak.y), erf7(peak.z), erf7(peak.w));
     return prepared;
 }
@@ -174,6 +179,7 @@ PreparedBlurredRoundedRect prepare_blurred_rounded_rect(
 float blurred_rounded_rect(
     vec2 centre_to_point, vec2 size, vec4 radii, float sigma
 ) {
+    if (min(size.x, size.y) <= 0.0) return 0.0;
     PreparedBlurredRoundedRect prepared =
         prepare_blurred_rounded_rect(size, radii, sigma);
 
@@ -250,7 +256,7 @@ float dither_threshold(vec2 position) {
     ivec2 cell = ivec2(position) & 3;
     int z = cell.x ^ cell.y;
     int threshold = ((z & 1) << 3) | ((cell.y & 1) << 2) | (z & 2) | ((cell.y & 2) >> 1);
-    return (float(threshold) + 0.5) * (1.0 / 8.0) - 1.0;
+    return (float(threshold) + 0.5) * (1.0 / 16.0) - 0.5;
 }
 
 vec4 image_layer(float coverage) {
@@ -340,13 +346,18 @@ float sd_triangle(vec2 p, vec2 p0, vec2 p1, vec2 p2) {
     vec2 pq0 = v0 - e0 * clamp(dot(v0, e0) / max(dot(e0, e0), 1e-8), 0.0, 1.0);
     vec2 pq1 = v1 - e1 * clamp(dot(v1, e1) / max(dot(e1, e1), 1e-8), 0.0, 1.0);
     vec2 pq2 = v2 - e2 * clamp(dot(v2, e2) / max(dot(e2, e2), 1e-8), 0.0, 1.0);
-    float s = sign(e0.x * e2.y - e0.y * e2.x);
-    vec2 d = min(
-        min(vec2(dot(pq0, pq0), s * (v0.x * e0.y - v0.y * e0.x)),
-            vec2(dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))),
-        vec2(dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x))
+    float area2 = e0.x * e2.y - e0.y * e2.x;
+    float d2 = min(dot(pq0, pq0), min(dot(pq1, pq1), dot(pq2, pq2)));
+    if (abs(area2) <= 1e-8) {
+        return sqrt(d2);
+    }
+    float s = sign(area2);
+    float side = min(
+        min(s * (v0.x * e0.y - v0.y * e0.x),
+            s * (v1.x * e1.y - v1.y * e1.x)),
+        s * (v2.x * e2.y - v2.y * e2.x)
     );
-    return -sqrt(d.x) * sign(d.y);
+    return -sqrt(d2) * sign(side);
 }
 
 float sd_arc(vec2 p, vec2 sc, float ra, float rb) {
@@ -378,10 +389,13 @@ void main() {
             : sd_segment(in_position, in_radii.xy, in_radii.zw) - half_t;
         coverage = clamp(0.5 - d, 0.0, 1.0);
     } else if (in_kind == KIND_POLYLINE) {
-        float d = min(
-            sd_segment(in_position, in_radii.xy, in_radii.zw),
-            sd_segment(in_position, in_radii.zw, in_border_width.xy)
-        ) - in_border_width.z;
+        uint start = uint(in_effect.x + 0.5);
+        uint count = uint(in_effect.y + 0.5);
+        float d = 1e30;
+        for (uint i = 0u; i + 1u < count; i += 1u) {
+            d = min(d, sd_segment(in_screen_position, polylines.points[start + i], polylines.points[start + i + 1u]));
+        }
+        d -= in_border_width.z;
         coverage = clamp(0.5 - d, 0.0, 1.0);
     } else if (in_kind == KIND_TRIANGLE) {
         float d = sd_triangle(in_position, in_radii.xy, in_radii.zw, in_border_width.xy) - in_border_width.w;
