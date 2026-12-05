@@ -1,5 +1,6 @@
 package sati
 
+import "core:math"
 import "core:testing"
 import layout_engine "layout"
 
@@ -934,32 +935,32 @@ tab_follows_declaration_order_and_activates_button :: proc(test: ^testing.T) {
 	first_id := get_element_id("first", &ctx)
 	second_id := get_element_id("second", &ctx)
 
-	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare_focusables(&ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect_value(test, get_focus(&ctx), ID(first_id))
 
-	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare_focusables(&ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect_value(test, get_focus(&ctx), ID(second_id))
 
-	input_push(&state.interaction, {kind = .Key_Down, scancode = .RETURN})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	f_ret, s_ret := declare_focusables(&ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, !f_ret && s_ret)
 
-	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare_focusables(&ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect_value(test, get_focus(&ctx), ID(first_id))
 
-	input_push(&state.interaction, {kind = .Key_Down, scancode = .SPACE})
-	input_push(&state.interaction, {kind = .Key_Up, scancode = .SPACE})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Space})
+	input_push(&state.interaction, {kind = .Key_Up, key = .Space})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	f_space, s_space := declare_focusables(&ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
@@ -1081,14 +1082,14 @@ checkbox_and_toggle_mutate_caller_state_via_pointer_and_keyboard :: proc(test: ^
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, c1 && checked)
 
-	input_push(&state.interaction, {kind = .Key_Down, scancode = .SPACE})
-	input_push(&state.interaction, {kind = .Key_Up, scancode = .SPACE})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Space})
+	input_push(&state.interaction, {kind = .Key_Up, key = .Space})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	c2, _, _ := declare(&checked, &toggled, &disabled_val, &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, c2 && !checked)
 
-	input_push(&state.interaction, {kind = .Key_Down, scancode = .RETURN})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	c3, _, _ := declare(&checked, &toggled, &disabled_val, &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
@@ -1183,24 +1184,16 @@ slider_thumb_grab_track_jump_overshoot_step_and_keyboard :: proc(test: ^testing.
 	val = 50
 	set_focus("s", ctx = &ctx)
 	Key_Check :: struct {
-		key:      SDL_Key_Probe,
+		key:      Key,
 		expected: f32,
 	}
-	SDL_Key_Probe :: enum { Right, Left, End, Home }
 	for step_case in ([4]Key_Check{
 		{.Right, 60},
 		{.Left, 50},
 		{.End, 100},
 		{.Home, 0},
 	}) {
-		code := Key.Right
-		switch step_case.key {
-		case .Right: code = .Right
-		case .Left:  code = .Left
-		case .End:   code = .End
-		case .Home:  code = .Home
-		}
-		input_push(&state.interaction, {kind = .Key_Down, scancode = key_scancode(code)})
+		input_push(&state.interaction, {kind = .Key_Down, key = step_case.key})
 		if !testing.expect(test, begin_frame(&ctx)) {return}
 		testing.expect(test, slider(&val, 0, 100, 10, cfg, "s", &ctx))
 		if !testing.expect(test, end_frame(&ctx)) {return}
@@ -1405,7 +1398,7 @@ popover_anchors_consumes_outside_click_and_dismisses_on_escape :: proc(test: ^te
 	{declare(&open, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
-	input_push(&state.interaction, {kind = .Key_Down, scancode = .ESCAPE})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Escape})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare(&open, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
@@ -1445,14 +1438,14 @@ modal_traps_focus_blocks_background_and_restores_focus_on_close :: proc(test: ^t
 	testing.expect_value(test, get_focus(&ctx), ID(ok_id))
 
 	// Tab inside modal moves to "cancel".
-	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare(&open, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect_value(test, get_focus(&ctx), ID(cancel_id))
 
 	// Tab again wraps inside modal back to "ok" (never escapes to "outside").
-	input_push(&state.interaction, {kind = .Key_Down, scancode = .TAB})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare(&open, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
@@ -1478,7 +1471,7 @@ modal_traps_focus_blocks_background_and_restores_focus_on_close :: proc(test: ^t
 	{declare(&open, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
-	input_push(&state.interaction, {kind = .Key_Down, scancode = .ESCAPE})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Escape})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare(&open, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
@@ -1488,4 +1481,237 @@ modal_traps_focus_blocks_background_and_restores_focus_on_close :: proc(test: ^t
 	{declare(&open, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect_value(test, get_focus(&ctx), ID(outside_id))
+}
+
+@(test)
+motion_animate_f32_and_ondemand_timer_settle_to_idle :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 100, {fps = Frame_Mode.OnDemand}, &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	// Warmup the 2 initial frames so OnDemand settles to idle.
+	for _ in 0 ..< 2 {
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		{box({width = fixed(40), height = fixed(40)}, "anim", &ctx)}
+		_ = animate_f32("anim", 100, 14, &ctx)
+		if !testing.expect(test, end_frame(&ctx)) {return}
+	}
+	_, idle := get_frame_deadline(state)
+	testing.expect(test, !idle)
+
+	// Retarget to 200 -> requests frame until settled, then returns to 0% CPU idle.
+	previous := f32(100)
+	settled := false
+	for _ in 0 ..< 80 {
+		advance_time(0.02, &ctx)
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		{
+			box({width = fixed(40), height = fixed(40)}, "anim", &ctx)
+			val := animate_f32("anim", 200, 14, &ctx)
+			testing.expect(test, val >= previous && val <= 200)
+			previous = val
+			if val == 200 {settled = true}
+		}
+		if !testing.expect(test, end_frame(&ctx)) {return}
+		if settled {break}
+	}
+	testing.expect(test, settled)
+	// One extra frame clears any final request_frame edge -> back to idle.
+	if state.redraw_frames != 0 {
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		{box({width = fixed(40), height = fixed(40)}, "anim", &ctx); _ = animate_f32("anim", 200, 14, &ctx)}
+		if !testing.expect(test, end_frame(&ctx)) {return}
+	}
+	_, after_settle_scheduled := get_frame_deadline(state)
+	testing.expect(test, !after_settle_scheduled)
+
+	// One-shot timer schedules at exact frame_time + delay.
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	schedule_frame_in(0.25, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	deadline, scheduled := get_frame_deadline(state)
+	testing.expect(test, scheduled)
+	testing.expect_value(test, deadline, state.frame_time_ns + 250_000_000)
+}
+
+@(test)
+platform_input_shortcuts_secondary_click_cursor_and_clipboard :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 100, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = button("Target", {width = fixed(100), height = fixed(40)}, "btn", &ctx)
+	set_cursor(.Resize_Horizontal, &ctx)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Resize_Horizontal)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Cursor resets to Default each frame and button hover applies Pointer.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {20, 20}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Default)
+	_ = button("Target", {width = fixed(100), height = fixed(40)}, "btn", &ctx)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Pointer)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Secondary (right) press and click + Middle click + Ctrl+R shortcut.
+	input_push(&state.interaction, {kind = .Pointer_Down, button = .Right, position = {20, 20}, click_count = 1})
+	input_push(&state.interaction, {kind = .Key_Down, key = .R, modifiers = {.Ctrl}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	left_down := button("Target", {width = fixed(100), height = fixed(40)}, "btn", &ctx)
+	resp_down := get_response("btn", &ctx)
+	ctrl_r := shortcut_pressed(.R, {.Ctrl}, &ctx)
+	ctrl_r_twice := shortcut_pressed(.R, {.Ctrl}, &ctx)
+	plain_r := shortcut_pressed(.R, {}, &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, !left_down && resp_down.secondary_pressed && !resp_down.secondary_clicked)
+	testing.expect(test, ctrl_r && !ctrl_r_twice && !plain_r)
+
+	input_push(&state.interaction, {kind = .Pointer_Up, button = .Right, position = {20, 20}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Down, button = .Middle, position = {20, 20}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, button = .Middle, position = {20, 20}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = button("Target", {width = fixed(100), height = fixed(40)}, "btn", &ctx)
+	resp_up := get_response("btn", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, resp_up.secondary_clicked && resp_up.middle_pressed && resp_up.middle_clicked)
+
+	// Headless clipboard roundtrip (0 leaks).
+	testing.expect(test, set_clipboard_text("hello sati", &ctx))
+	testing.expect(test, set_clipboard_text("updated clipboard", &ctx))
+	clip, clip_ok := get_clipboard_text(ctx = &ctx)
+	defer delete(clip)
+	testing.expect(test, clip_ok && clip == "updated clipboard")
+}
+
+@(test)
+draggable_cursor_and_sdl_grab_fallback :: proc(test: ^testing.T) {
+	// SDL 3.4.20 has no GRAB/GRABBING system cursor; verify it never maps to MOVE.
+	testing.expect(test, sdl_system_cursor(.Grab) == .DEFAULT)
+	testing.expect(test, sdl_system_cursor(.Grabbing) == .DEFAULT)
+
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 100, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	cfg := DEFAULT_SLIDER
+	cfg.width = fixed(112)
+	cfg.height = fixed(24)
+	cfg.thumb_width = 12
+	val: f32 = 50
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = slider(&val, 0, 100, 0, cfg, "sld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Hovering a draggable slider requests Grab.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {60, 12}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = slider(&val, 0, 100, 0, cfg, "sld", &ctx)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Grab)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Pressing/dragging requests Grabbing.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {60, 12}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = slider(&val, 0, 100, 0, cfg, "sld", &ctx)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Grabbing)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+}
+
+@(test)
+sdf_vector_primitives_emit_paint_commands :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{
+		box({width = fixed(100), height = fixed(80)}, "canvas", &ctx)
+		draw_line({0, 0}, {1, 1}, GRUVBOX.dark.color_accent, 2, true, .Normalized, &ctx)
+		draw_checkmark(GRUVBOX.dark.color_text, 2, &ctx)
+		draw_triangle({10, 10}, {30, 10}, {20, 30}, GRUVBOX.dark.color_primary, 1.5, 2, .Local, &ctx)
+		draw_arc({50, 40}, 20, 0, math.PI, GRUVBOX.dark.color_accent, 3, .Local, &ctx)
+	}
+	if !testing.expect(test, prepaint(state)) {return}
+	testing.expect(test, build_paint_frame(&state.layout.building, &state.images, {}, &state.paint_frame, &state.paint_scratch))
+
+	saw_line, saw_poly, saw_tri, saw_arc: bool
+	for cmd in state.paint_frame.commands {
+		#partial switch d in cmd.data {
+		case Paint_Line:
+			saw_line = d.a == {0, 0} && d.b == {100, 80} && d.thickness == 2
+		case Paint_Polyline:
+			pts := state.paint_frame.polyline_points[d.start:d.start + d.count]
+			saw_poly = len(pts) == 3 && abs(pts[0].x - 22) < 0.01 && abs(pts[1].y - 57.6) < 0.01
+		case Paint_Triangle:
+			saw_tri = d.p0 == {10, 10} && d.p1 == {30, 10} && d.p2 == {20, 30} && d.stroke_width == 1.5 && d.corner_radius == 2
+		case Paint_Arc:
+			saw_arc = d.center == {50, 40} && d.radius == 20 && abs(d.sweep_angle - math.PI) < 0.001
+		}
+	}
+	testing.expect(test, saw_line && saw_poly && saw_tri && saw_arc)
+	_ = end_frame(&ctx)
+}
+
+@(test)
+tooltip_waits_for_delay_and_flips_on_overflow :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(200, 120, {fps = Frame_Mode.OnDemand}, &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	declare :: proc(ctx: ^Context) -> Element_ID {
+		box({width = grow(), height = grow(), layout_direction = .TopToBottom}, "col", ctx)
+		{box({width = fixed(80), height = fixed(85)}, "spacer", ctx)}
+		_ = button("Hover", {width = fixed(80), height = fixed(30)}, "btn", ctx)
+		btn_id := get_element_id("btn", ctx)
+		tooltip("btn", "Quick tip", DEFAULT_TOOLTIP, ctx = ctx)
+		return btn_id
+	}
+
+	// Warmup initial 2 frames so OnDemand redraw budget hits 0.
+	btn_id: Element_ID
+	for _ in 0 ..< 2 {
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		btn_id = declare(&ctx)
+		if !testing.expect(test, end_frame(&ctx)) {return}
+	}
+
+	// Enter button at t = 0 -> tooltip stays hidden, then settle hover redraw and confirm wake at t = 0.4s.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {20, 95}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	if state.redraw_frames != 0 {
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		{declare(&ctx)}
+		if !testing.expect(test, end_frame(&ctx)) {return}
+	}
+	_, shown0 := previous_bounds(child_id("col", "__tooltip", btn_id.id, ctx = &ctx), &ctx)
+	testing.expect(test, !shown0)
+	deadline, scheduled := get_frame_deadline(state)
+	testing.expect(test, scheduled && deadline == 400_000_000)
+
+	// At t = 0.2s still hidden.
+	advance_time(0.2, &ctx)
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	_, shown2 := previous_bounds(child_id("col", "__tooltip", btn_id.id, ctx = &ctx), &ctx)
+	testing.expect(test, !shown2)
+
+	// At t = 0.4s visible AND flipped above button (since below 85+30+6 would overflow 120px).
+	advance_time(0.2, &ctx)
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	btn_bounds, btn_ok := previous_bounds(child_id("col", "btn", ctx = &ctx), &ctx)
+	tip_bounds, shown4 := previous_bounds(child_id("col", "__tooltip", btn_id.id, ctx = &ctx), &ctx)
+	testing.expect(test, btn_ok && shown4)
+	testing.expect(test, tip_bounds.y >= 0 && tip_bounds.y + tip_bounds.height <= btn_bounds.y)
 }

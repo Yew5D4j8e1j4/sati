@@ -3,7 +3,7 @@ package layout
 import "core:math"
 
 Axis :: enum {X, Y}
-Axis_Alignment :: enum {Start, Center, End}
+Axis_Alignment :: enum {Start, Center, End, Space_Between}
 Alignment :: struct {x, y: Axis_Alignment}
 Sizing_Mode :: enum {Fit, Grow, Fixed, Percent}
 
@@ -23,10 +23,12 @@ Intrinsic :: struct {
 }
 
 Attachment :: struct {
-	active: bool,
-	target: int,
+	active:                           bool,
+	target:                           int,
 	target_alignment, node_alignment: Alignment,
-	offset: [Axis]f32,
+	offset:                           [Axis]f32,
+	clamp_to_viewport:                bool,
+	flip_on_overflow:                 bool,
 }
 
 Layout_Rules :: struct {
@@ -210,75 +212,131 @@ axis_sizing :: proc(node: ^Layout_Rules, axis: Axis) -> Axis_Sizing {
 @(private)
 distribute :: proc(elements: []$Element, first: int, axis: Axis, spare: f32) {
 	epsilon :: 0.0001
+	level_eps :: 0.00001
 	growing := spare > 0
-	direction: f32 = growing ? 1 : -1
 	remaining := abs(spare)
 	for remaining > epsilon {
-		level: f32 = math.F32_MAX
-		next_level: f32 = math.F32_MAX
-		count := 0
+		min_level: f32 = math.F32_MAX
+		found := false
 		for child := first; child != 0; child = flow_element(elements, elements[child].next_sibling) {
 			item := &elements[child].geometry
-			size, room := distribution_room(axis_sizing(&elements[child].rules, axis), item, axis, growing)
+			lvl, room, _ := distribution_room(axis_sizing(&elements[child].rules, axis), item, axis, growing)
 			if room <= epsilon {continue}
-			if size < level {
-				next_level = level
-				level = size
-				count = 1
-			} else if size == level {
-				count += 1
+			min_level = min(min_level, lvl)
+			found = true
+		}
+		if !found {break}
+
+		next_level: f32 = math.F32_MAX
+		min_room_level: f32 = math.F32_MAX
+		weight_sum: f32
+		for child := first; child != 0; child = flow_element(elements, elements[child].next_sibling) {
+			item := &elements[child].geometry
+			lvl, room, weight := distribution_room(axis_sizing(&elements[child].rules, axis), item, axis, growing)
+			if room <= epsilon {continue}
+			if lvl <= min_level + level_eps {
+				weight_sum += weight
+				min_room_level = min(min_room_level, room / weight)
 			} else {
-				next_level = min(next_level, size)
+				next_level = min(next_level, lvl)
 			}
 		}
-		if count == 0 {break}
-		step := min(remaining / f32(count), next_level - level)
+		if weight_sum <= 0 {break}
+		step_level := min(remaining / weight_sum, min(next_level - min_level, min_room_level))
+		if step_level <= 0 {break}
+
 		applied: f32
 		for child := first; child != 0; child = flow_element(elements, elements[child].next_sibling) {
 			item := &elements[child].geometry
-			size, room := distribution_room(axis_sizing(&elements[child].rules, axis), item, axis, growing)
-			if size != level || room <= epsilon {continue}
-			before := item.size[axis]
-			item.size[axis] += direction * min(step, room)
-			applied += abs(item.size[axis] - before)
+			lvl, room, weight := distribution_room(axis_sizing(&elements[child].rules, axis), item, axis, growing)
+			if room <= epsilon || lvl > min_level + level_eps {continue}
+			delta := min(step_level * weight, room)
+			if growing {
+				item.size[axis] += delta
+			} else {
+				item.size[axis] -= delta
+			}
+			applied += delta
 		}
-		if applied == 0 {break}
+		if applied <= 0 {break}
 		remaining -= applied
 	}
 }
 
 @(private)
-distribution_room :: proc(sizing: Axis_Sizing, item: ^Layout_Result, axis: Axis, growing: bool) -> (level, room: f32) {
-	size := item.size[axis]
-	if growing {
-		if sizing.mode != .Grow {return size, 0}
-		limit := sizing.max > 0 ? sizing.max : math.F32_MAX
-		return size, limit - size
-	}
-	if sizing.mode != .Grow && sizing.mode != .Fit {return -size, 0}
-	return -size, size - item.minimum[axis]
+grow_weight :: proc(sizing: Axis_Sizing) -> f32 {
+	return sizing.value > 0 ? sizing.value : 1
 }
 
 @(private)
-aligned_offset :: proc(alignment: Alignment, axis: Axis, space: f32) -> f32 {
-	switch axis == .X ? alignment.x : alignment.y {
-	case .Start: return 0
-	case .Center: return space / 2
-	case .End: return space
+distribution_room :: proc(sizing: Axis_Sizing, item: ^Layout_Result, axis: Axis, growing: bool) -> (level, room, weight: f32) {
+	size := item.size[axis]
+	if growing {
+		if sizing.mode != .Grow {return size, 0, 0}
+		w := grow_weight(sizing)
+		limit := sizing.max > 0 ? sizing.max : math.F32_MAX
+		return size / w, max(limit - size, 0), w
+	}
+	if sizing.mode != .Grow && sizing.mode != .Fit {return -size, 0, 1}
+	return -size, max(size - item.minimum[axis], 0), 1
+}
+
+@(private)
+aligned_offset_axis :: proc(align: Axis_Alignment, space: f32) -> f32 {
+	switch align {
+	case .Start, .Space_Between: return 0
+	case .Center:                return space / 2
+	case .End:                   return space
 	}
 	unreachable()
 }
 
+@(private)
+mirror_alignment :: proc(align: Axis_Alignment) -> Axis_Alignment {
+	switch align {
+	case .Start:         return .End
+	case .End:           return .Start
+	case .Center:        return .Center
+	case .Space_Between: return .Space_Between
+	}
+	unreachable()
+}
+
+@(private)
+aligned_offset :: proc(alignment: Alignment, axis: Axis, space: f32) -> f32 {
+	return aligned_offset_axis(axis == .X ? alignment.x : alignment.y, space)
+}
+
+@(private)
+attachment_axis_overflow :: proc(origin, size, viewport: f32) -> f32 {
+	return max(-origin, 0) + max(origin + size - viewport, 0)
+}
+
 position_nodes :: proc(elements: []$Element) {
+	viewport := elements[0].geometry.size
 	for &element in elements {
 		node := &element.rules
 		result := &element.geometry
 		if attachment := node.attachment; attachment.active {
 			target := &elements[attachment.target].geometry
 			for axis in Axis {
-				result.origin[axis] = target.origin[axis] + attachment.offset[axis] +
-					aligned_offset(attachment.target_alignment, axis, target.size[axis]) -
-					aligned_offset(attachment.node_alignment, axis, result.size[axis])
+				target_align := axis == .X ? attachment.target_alignment.x : attachment.target_alignment.y
+				self_align := axis == .X ? attachment.node_alignment.x : attachment.node_alignment.y
+				pos := target.origin[axis] + attachment.offset[axis] +
+					aligned_offset_axis(target_align, target.size[axis]) -
+					aligned_offset_axis(self_align, result.size[axis])
+				if attachment.flip_on_overflow && (pos < 0 || pos + result.size[axis] > viewport[axis]) {
+					alt := target.origin[axis] - attachment.offset[axis] +
+						aligned_offset_axis(mirror_alignment(target_align), target.size[axis]) -
+						aligned_offset_axis(mirror_alignment(self_align), result.size[axis])
+					if attachment_axis_overflow(alt, result.size[axis], viewport[axis]) < attachment_axis_overflow(pos, result.size[axis], viewport[axis]) {
+						pos = alt
+					}
+				}
+				if attachment.clamp_to_viewport {
+					pos = clamp(pos, 0, max(viewport[axis] - result.size[axis], 0))
+				}
+				result.origin[axis] = pos
 			}
 		}
 		result.bounds = {result.origin[.X], result.origin[.Y], result.size[.X], result.size[.Y]}
@@ -295,12 +353,17 @@ position_nodes :: proc(elements: []$Element) {
 		result.content_size = content
 		inner := result.size - node.start - node.end
 		start := result.origin + node.start + node.child_offset
+		main_align := main == .X ? node.alignment.x : node.alignment.y
+		extra_gap: f32
+		if main_align == .Space_Between && result.flow_child_count > 1 {
+			extra_gap = max(inner[main] - content[main], 0) / f32(result.flow_child_count - 1)
+		}
 		cursor := start[main] + aligned_offset(node.alignment, main, max(inner[main] - content[main], 0))
 		for child := first_child; child != 0; child = flow_element(elements, elements[child].next_sibling) {
 			item := &elements[child].geometry
 			item.origin[main] = cursor
 			item.origin[cross] = start[cross] + aligned_offset(node.alignment, cross, inner[cross] - item.size[cross])
-			cursor += item.size[main] + node.gap
+			cursor += item.size[main] + node.gap + extra_gap
 		}
 	}
 }

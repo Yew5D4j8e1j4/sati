@@ -41,12 +41,44 @@ Paint_Border :: struct {
 	color: Paint_Color,
 }
 
+Paint_Line :: struct {
+	a, b:      [2]f32,
+	thickness: f32,
+	round_cap: bool,
+	color:     Paint_Color,
+}
+
+Paint_Polyline :: struct {
+	start, count: u32,
+	thickness:    f32,
+	color:        Paint_Color,
+}
+
+Paint_Triangle :: struct {
+	p0, p1, p2:    [2]f32,
+	stroke_width:  f32,
+	corner_radius: f32,
+	color:         Paint_Color,
+}
+
+Paint_Arc :: struct {
+	center:                   [2]f32,
+	radius:                   f32,
+	start_angle, sweep_angle: f32,
+	thickness:                f32,
+	color:                    Paint_Color,
+}
+
 Paint_Data :: union {
 	Paint_Rect,
 	Paint_Text,
 	Paint_Image,
 	Paint_Shadow,
 	Paint_Border,
+	Paint_Line,
+	Paint_Polyline,
+	Paint_Triangle,
+	Paint_Arc,
 }
 
 Render_Command :: struct {
@@ -65,12 +97,13 @@ Paint_Overlay_Node :: struct {
 }
 
 Paint_Frame :: struct {
-	commands:      [dynamic]Render_Command,
-	gradients:     [dynamic]Paint_Gradient,
-	overlay_nodes: [dynamic]Paint_Overlay_Node,
-	viewport:      [2]f32,
-	pixel_density: f32,
-	clear_color:   RGBA,
+	commands:        [dynamic]Render_Command,
+	gradients:       [dynamic]Paint_Gradient,
+	overlay_nodes:   [dynamic]Paint_Overlay_Node,
+	polyline_points: [dynamic][2]f32,
+	viewport:        [2]f32,
+	pixel_density:   f32,
+	clear_color:     RGBA,
 }
 
 Paint_Scratch :: struct {
@@ -299,6 +332,82 @@ emit_box_commands :: proc(build: ^Paint_Build, images: ^Images, element: ^Elemen
 			return false
 		}
 	}
+	for shape in element.shapes {
+		if !emit_box_shape(build, box, shape) {return false}
+	}
+	return true
+}
+
+@(private)
+resolve_shape_point :: proc(box: Bounds, point: [2]f32, space: Shape_Space) -> [2]f32 {
+	if space == .Normalized {
+		return {box.x + point.x * box.width, box.y + point.y * box.height}
+	}
+	return {box.x + point.x, box.y + point.y}
+}
+
+@(private)
+emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
+	if box.width <= 0 || box.height <= 0 {return true}
+	switch item in shape {
+	case Shape_Line:
+		color := paint_color(build, item.color, box)
+		if build.failed {return false}
+		if !paint_color_visible(color) || item.thickness <= 0 {return true}
+		return paint_append(build, render_command(box, {}, Paint_Line{
+			a         = resolve_shape_point(box, item.a, item.space),
+			b         = resolve_shape_point(box, item.b, item.space),
+			thickness = item.thickness,
+			round_cap = item.round_cap,
+			color     = color,
+		}))
+
+	case Shape_Polyline:
+		color := paint_color(build, item.color, box)
+		if build.failed {return false}
+		if !paint_color_visible(color) || item.thickness <= 0 || len(item.points) < 2 {return true}
+		start := u32(len(build.frame.polyline_points))
+		for pt in item.points {
+			if _, err := append(&build.frame.polyline_points, resolve_shape_point(box, pt, item.space)); err != nil {
+				log_error("Paint: could not allocate polyline points", "frame rejected", "")
+				return false
+			}
+		}
+		return paint_append(build, render_command(box, {}, Paint_Polyline{
+			start     = start,
+			count     = u32(len(item.points)),
+			thickness = item.thickness,
+			color     = color,
+		}))
+
+	case Shape_Triangle:
+		color := paint_color(build, item.color, box)
+		if build.failed {return false}
+		if !paint_color_visible(color) {return true}
+		return paint_append(build, render_command(box, {}, Paint_Triangle{
+			p0            = resolve_shape_point(box, item.p0, item.space),
+			p1            = resolve_shape_point(box, item.p1, item.space),
+			p2            = resolve_shape_point(box, item.p2, item.space),
+			stroke_width  = item.stroke_width,
+			corner_radius = item.corner_radius,
+			color         = color,
+		}))
+
+	case Shape_Arc:
+		color := paint_color(build, item.color, box)
+		if build.failed {return false}
+		if !paint_color_visible(color) || item.thickness <= 0 {return true}
+		radius := item.space == .Normalized ? item.radius * min(box.width, box.height) : item.radius
+		if radius <= 0 {return true}
+		return paint_append(build, render_command(box, {}, Paint_Arc{
+			center      = resolve_shape_point(box, item.center, item.space),
+			radius      = radius,
+			start_angle = item.start_angle,
+			sweep_angle = item.sweep_angle,
+			thickness   = item.thickness,
+			color       = color,
+		}))
+	}
 	return true
 }
 
@@ -313,6 +422,7 @@ build_paint_frame :: proc(
 	clear(&out.commands)
 	clear(&out.gradients)
 	clear(&out.overlay_nodes)
+	clear(&out.polyline_points)
 	clear(&scratch.overlay_stack)
 	defer clear(&scratch.overlay_stack)
 	out.viewport = layout.viewport

@@ -116,3 +116,103 @@ failed_submission_does_not_leak_focus_scope :: proc(t: ^testing.T) {
 	testing.expect_value(t, state.interaction.active_scope_id, Element_ID{})
 	testing.expect_value(t, get_focus(&ctx), ID(outside_id))
 }
+
+@(test)
+start_hidden_only_when_not_explicitly_hidden_or_minimized :: proc(t: ^testing.T) {
+	testing.expect(t, start_hidden(DEFAULT_WINDOW.window_flags))
+	testing.expect(t, start_hidden({}))
+	testing.expect(t, !start_hidden(DEFAULT_WINDOW.window_flags + {.HIDDEN}))
+	testing.expect(t, !start_hidden(DEFAULT_WINDOW.window_flags + {.MINIMIZED}))
+
+	ctx: Context
+	if !testing.expect(t, init_headless(ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	testing.expect(t, !get_context_state(&ctx).show_on_first_frame)
+}
+
+@(test)
+element_state_persists_gcs_and_survives_failed_frame :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(200, 100, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	Probe :: struct {
+		count: int,
+	}
+
+	// Frame 1: create state on "keep" and "drop", and verify same-frame lookup reuses the slot.
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	{
+		if open_box({width = fixed(40), height = fixed(20)}, "keep", &ctx) {
+			p, created := element_state(Probe, {}, &ctx)
+			testing.expect(t, created && p != nil)
+			p.count = 42
+			p2, created2 := element_state(Probe, {}, &ctx)
+			testing.expect(t, !created2 && p2 == p && p2.count == 42)
+			close_box(&ctx)
+		}
+		if open_box({width = fixed(40), height = fixed(20)}, "drop", &ctx) {
+			p, created := element_state(Probe, {}, &ctx)
+			testing.expect(t, created && p != nil)
+			p.count = 7
+			close_box(&ctx)
+		}
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+
+	// Frame 2 omits "drop", mutates "keep", and fails presentation ->
+	// failed mutation rolls back and "drop" survives from prev.
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	if open_box({width = fixed(40), height = fixed(20)}, "keep", &ctx) {
+		p, created := element_state(Probe, {}, &ctx)
+		testing.expect(t, !created && p != nil && p.count == 42)
+		p.count = 99
+		close_box(&ctx)
+	}
+	reject :: proc(_: ^State, _: ^Element_Frame) -> bool {return false}
+	testing.expect(t, !end_frame_with_present(&ctx, reject))
+
+	// Frame 3 succeeds: verify rollback on "keep", survival of "drop".
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	if open_box({width = fixed(40), height = fixed(20)}, "keep", &ctx) {
+		p, created := element_state(Probe, {}, &ctx)
+		testing.expect(t, !created && p != nil && p.count == 42)
+		close_box(&ctx)
+	}
+	if open_box({width = fixed(40), height = fixed(20)}, "drop", &ctx) {
+		p, created := element_state(Probe, {}, &ctx)
+		testing.expect(t, !created && p != nil && p.count == 7)
+		close_box(&ctx)
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+
+	// Frame 4 omits "drop" cleanly so publish swaps prev <- curr and resets untouched entries.
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	if open_box({width = fixed(40), height = fixed(20)}, "keep", &ctx) {
+		p, created := element_state(Probe, {}, &ctx)
+		testing.expect(t, !created && p != nil && p.count == 42)
+		close_box(&ctx)
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+
+	// Frame 5: "drop" was evicted, "keep" remains, and explicit remove resets immediately.
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	if open_box({width = fixed(40), height = fixed(20)}, "keep", &ctx) {
+		p, created := element_state(Probe, {}, &ctx)
+		testing.expect(t, !created && p != nil && p.count == 42)
+		close_box(&ctx)
+	}
+	if open_box({width = fixed(40), height = fixed(20)}, "drop", &ctx) {
+		p, created := element_state(Probe, {}, &ctx)
+		testing.expect(t, created && p != nil && p.count == 0)
+		p.count = 13
+		element_state_remove(Probe, {}, &ctx)
+		p2, created2 := element_state(Probe, {}, &ctx)
+		testing.expect(t, created2 && p2 != nil && p2.count == 0)
+		close_box(&ctx)
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect_value(t, len(state.element_states.prev.arena.blocks), 1)
+	testing.expect_value(t, len(state.element_states.curr.arena.blocks), 1)
+}

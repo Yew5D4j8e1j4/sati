@@ -37,12 +37,16 @@ layout(location = 15) flat in uint in_overlay_index;
 
 layout(location = 0) out vec4 out_color;
 
-const uint KIND_RECT = 0u;
-const uint KIND_GLYPH = 1u;
-const uint KIND_IMAGE = 2u;
-const uint KIND_SHADOW = 3u;
-const uint KIND_RING = 4u;
+const uint KIND_RECT        = 0u;
+const uint KIND_GLYPH       = 1u;
+const uint KIND_IMAGE       = 2u;
+const uint KIND_SHADOW      = 3u;
+const uint KIND_RING        = 4u;
 const uint KIND_COLOR_GLYPH = 5u;
+const uint KIND_LINE        = 6u;
+const uint KIND_POLYLINE    = 7u;
+const uint KIND_TRIANGLE    = 8u;
+const uint KIND_ARC         = 9u;
 
 const int GRADIENT_STOP_MAX = 4;
 
@@ -310,6 +314,46 @@ float border_mask(
     return max(outer_coverage - inner_coverage, 0.0);
 }
 
+float sd_segment(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float denom = dot(ba, ba);
+    float h = denom > 1e-8 ? clamp(dot(pa, ba) / denom, 0.0, 1.0) : 0.0;
+    return length(pa - ba * h);
+}
+
+float sd_oriented_box(vec2 p, vec2 a, vec2 b, float thickness) {
+    float l = length(b - a);
+    if (l <= 1e-6) {
+        return length(p - a) - thickness * 0.5;
+    }
+    vec2 d = (b - a) / l;
+    vec2 q = p - (a + b) * 0.5;
+    vec2 r = vec2(dot(q, d), dot(q, vec2(-d.y, d.x)));
+    r = abs(r) - vec2(l * 0.5, thickness * 0.5);
+    return length(max(r, 0.0)) + min(max(r.x, r.y), 0.0);
+}
+
+float sd_triangle(vec2 p, vec2 p0, vec2 p1, vec2 p2) {
+    vec2 e0 = p1 - p0, e1 = p2 - p1, e2 = p0 - p2;
+    vec2 v0 = p  - p0, v1 = p  - p1, v2 = p  - p2;
+    vec2 pq0 = v0 - e0 * clamp(dot(v0, e0) / max(dot(e0, e0), 1e-8), 0.0, 1.0);
+    vec2 pq1 = v1 - e1 * clamp(dot(v1, e1) / max(dot(e1, e1), 1e-8), 0.0, 1.0);
+    vec2 pq2 = v2 - e2 * clamp(dot(v2, e2) / max(dot(e2, e2), 1e-8), 0.0, 1.0);
+    float s = sign(e0.x * e2.y - e0.y * e2.x);
+    vec2 d = min(
+        min(vec2(dot(pq0, pq0), s * (v0.x * e0.y - v0.y * e0.x)),
+            vec2(dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))),
+        vec2(dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x))
+    );
+    return -sqrt(d.x) * sign(d.y);
+}
+
+float sd_arc(vec2 p, vec2 sc, float ra, float rb) {
+    p.x = abs(p.x);
+    return ((sc.y * p.x > sc.x * p.y) ? length(p - sc * ra) : abs(length(p) - ra)) - rb;
+}
+
 void main() {
     if (in_position.x < in_clip.x || in_position.y < in_clip.y ||
         in_position.x >= in_clip.z || in_position.y >= in_clip.w) {
@@ -327,6 +371,36 @@ void main() {
         coverage = shadow_mask();
     } else if (in_kind == KIND_GLYPH) {
         coverage = sample_image().r;
+    } else if (in_kind == KIND_LINE) {
+        float half_t = in_effect.x;
+        float d = in_effect.y > 0.5
+            ? sd_oriented_box(in_position, in_radii.xy, in_radii.zw, half_t * 2.0)
+            : sd_segment(in_position, in_radii.xy, in_radii.zw) - half_t;
+        coverage = clamp(0.5 - d, 0.0, 1.0);
+    } else if (in_kind == KIND_POLYLINE) {
+        float d = min(
+            sd_segment(in_position, in_radii.xy, in_radii.zw),
+            sd_segment(in_position, in_radii.zw, in_border_width.xy)
+        ) - in_border_width.z;
+        coverage = clamp(0.5 - d, 0.0, 1.0);
+    } else if (in_kind == KIND_TRIANGLE) {
+        float d = sd_triangle(in_position, in_radii.xy, in_radii.zw, in_border_width.xy) - in_border_width.w;
+        if (in_border_width.z > 0.0) {
+            d = abs(d) - in_border_width.z * 0.5;
+        }
+        coverage = clamp(0.5 - d, 0.0, 1.0);
+    } else if (in_kind == KIND_ARC) {
+        vec2 p = in_position - in_radii.zw;
+        float d;
+        if (in_effect.x > 0.5) {
+            d = abs(length(p) - in_border_width.z) - in_border_width.w;
+        } else {
+            vec2 u = in_radii.xy;
+            vec2 v = vec2(-u.y, u.x);
+            vec2 q = vec2(dot(p, v), dot(p, u));
+            d = sd_arc(q, in_border_width.xy, in_border_width.z, in_border_width.w);
+        }
+        coverage = clamp(0.5 - d, 0.0, 1.0);
     } else {
         vec2 half_size = in_size * 0.5;
         vec2 centre_to_point = in_position - half_size;

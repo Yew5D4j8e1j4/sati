@@ -103,6 +103,8 @@ Floating_Config :: struct {
 	offset, expand:                   [2]f32,
 	z_index:                          i16,
 	inherit_clip:                     bool,
+	clamp_to_viewport:                bool,
+	flip_on_overflow:                 bool,
 }
 
 Sizing :: struct {
@@ -113,8 +115,8 @@ fit :: proc(min: f32 = 0, max: f32 = 0) -> Axis_Sizing {
 	return Axis_Sizing{mode = .Fit, min = min, max = max}
 }
 
-grow :: proc(min: f32 = 0, max: f32 = 0) -> Axis_Sizing {
-	return Axis_Sizing{mode = .Grow, min = min, max = max}
+grow :: proc(min: f32 = 0, max: f32 = 0, weight: f32 = 0) -> Axis_Sizing {
+	return Axis_Sizing{mode = .Grow, min = min, max = max, value = weight}
 }
 
 fixed :: proc(size: f32) -> Axis_Sizing {
@@ -229,6 +231,8 @@ configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
 			target_alignment = floating.target_alignment,
 			node_alignment = floating.self_alignment,
 			offset = {.X = floating.offset.x, .Y = floating.offset.y},
+			clamp_to_viewport = floating.clamp_to_viewport,
+			flip_on_overflow = floating.flip_on_overflow,
 		}
 		element.floating = {
 			expand = floating.expand,
@@ -390,6 +394,121 @@ Border :: struct {
 	color: Color,
 }
 
+Shape_Space :: enum u8 {
+	Local,
+	Normalized,
+}
+
+Shape_Direction :: enum u8 {
+	Up,
+	Down,
+	Left,
+	Right,
+}
+
+Shape_Line :: struct {
+	a, b:      [2]f32,
+	color:     Color,
+	thickness: f32,
+	round_cap: bool,
+	space:     Shape_Space,
+}
+
+Shape_Polyline :: struct {
+	points:    [][2]f32,
+	color:     Color,
+	thickness: f32,
+	space:     Shape_Space,
+}
+
+Shape_Triangle :: struct {
+	p0, p1, p2:    [2]f32,
+	color:         Color,
+	stroke_width:  f32,
+	corner_radius: f32,
+	space:         Shape_Space,
+}
+
+Shape_Arc :: struct {
+	center:                   [2]f32,
+	radius:                   f32,
+	start_angle, sweep_angle: f32,
+	color:                    Color,
+	thickness:                f32,
+	space:                    Shape_Space,
+}
+
+Shape :: union {
+	Shape_Line,
+	Shape_Polyline,
+	Shape_Triangle,
+	Shape_Arc,
+}
+
+@(private)
+append_open_shape :: proc(state: ^State, shape: Shape) {
+	if state == nil || !state.is_frame_open || state.layout.layout_failed || state.layout.open == 0 {return}
+	element := &state.layout.building.elements[state.layout.open]
+	if element.shapes.allocator.procedure == nil {
+		element.shapes.allocator = scratch_allocator(&state.scratch)
+	}
+	if _, err := append(&element.shapes, shape); err != nil {
+		layout_submit_failed(state, "could not record element shape")
+	}
+}
+
+draw_line :: proc(a, b: [2]f32, color: Color, thickness: f32 = 1, cap: bool = true, space: Shape_Space = .Local, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	append_open_shape(state, Shape_Line{a = a, b = b, color = color, thickness = thickness, round_cap = cap, space = space})
+}
+
+draw_polyline :: proc(points: [][2]f32, color: Color, thickness: f32 = 1, space: Shape_Space = .Local, ctx: ^Context = nil) {
+	if len(points) < 2 {return}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed || state.layout.open == 0 {return}
+	cloned, err := slice.clone(points, scratch_allocator(&state.scratch))
+	if err != nil {
+		layout_submit_failed(state, "could not copy polyline points")
+		return
+	}
+	append_open_shape(state, Shape_Polyline{points = cloned, color = color, thickness = thickness, space = space})
+}
+
+draw_triangle :: proc(p0, p1, p2: [2]f32, color: Color, stroke_width: f32 = 0, corner_radius: f32 = 0, space: Shape_Space = .Local, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	append_open_shape(state, Shape_Triangle{
+		p0 = p0, p1 = p1, p2 = p2, color = color, stroke_width = stroke_width, corner_radius = corner_radius, space = space,
+	})
+}
+
+draw_arc :: proc(center: [2]f32, radius: f32, start_angle, sweep_angle: f32, color: Color, thickness: f32 = 2, space: Shape_Space = .Local, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	append_open_shape(state, Shape_Arc{
+		center = center, radius = radius, start_angle = start_angle, sweep_angle = sweep_angle, color = color, thickness = thickness, space = space,
+	})
+}
+
+draw_checkmark :: proc(color: Color, thickness: f32 = 2, ctx: ^Context = nil) {
+	pts := [3][2]f32{{0.22, 0.52}, {0.42, 0.72}, {0.78, 0.30}}
+	draw_polyline(pts[:], color, thickness, .Normalized, ctx)
+}
+
+draw_chevron :: proc(direction: Shape_Direction, color: Color, thickness: f32 = 1.75, ctx: ^Context = nil) {
+	pts: [3][2]f32
+	switch direction {
+	case .Up:    pts = {{0.25, 0.62}, {0.50, 0.37}, {0.75, 0.62}}
+	case .Down:  pts = {{0.25, 0.38}, {0.50, 0.63}, {0.75, 0.38}}
+	case .Left:  pts = {{0.62, 0.25}, {0.37, 0.50}, {0.62, 0.75}}
+	case .Right: pts = {{0.38, 0.25}, {0.63, 0.50}, {0.38, 0.75}}
+	}
+	draw_polyline(pts[:], color, thickness, .Normalized, ctx)
+}
+
+draw_cross :: proc(color: Color, thickness: f32 = 1.75, ctx: ^Context = nil) {
+	draw_line({0.28, 0.28}, {0.72, 0.72}, color, thickness, true, .Normalized, ctx)
+	draw_line({0.72, 0.28}, {0.28, 0.72}, color, thickness, true, .Normalized, ctx)
+}
+
 Image_Fit :: enum u8 {
 	Stretch,
 	Cover,
@@ -406,6 +525,7 @@ Element :: struct {
 	color, overlay_color: Color,
 	borders:              []Border,
 	shadows:              []Shadow,
+	shapes:               [dynamic]Shape,
 	image:                Image_Handle,
 	image_fit:            Image_Fit,
 	image_focus:          [2]f32,

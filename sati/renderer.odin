@@ -52,8 +52,10 @@ Renderer :: struct {
 
 Render_Warning :: enum { Device_Lost, Frame_Skipped }
 
-GPU_RECOVERY_RETRY_MS :: 1000
-GPU_STORAGE_BUFFER_BYTES_MAX :: 128 * 1024 * 1024
+GPU_RECOVERY_RETRY_MS           :: 1000
+GPU_STORAGE_BUFFER_BYTES_MAX      :: 128 * 1024 * 1024
+GPU_INSTANCE_BUFFER_INITIAL_BYTES :: 256 * 1024
+GPU_STORAGE_BUFFER_INITIAL_BYTES  :: 4096
 
 gpu_create_selected_device :: proc(renderer: ^Renderer, properties: SDL.PropertiesID) -> ^SDL.GPUDevice {
 	names := [2]cstring{"VK_DRIVER_FILES", "VK_LOADER_DRIVERS_SELECT"}
@@ -172,14 +174,6 @@ gpu_init :: proc(renderer: ^Renderer, window: ^SDL.Window, prefer_low_power := t
 		return false
 	}
 
-	fmt.eprintln(
-		"SDL_GPU:", SDL.GetGPUDeviceDriver(renderer.gpu.device),
-		"| device:", SDL.GetStringProperty(
-			SDL.GetGPUDeviceProperties(renderer.gpu.device), SDL.PROP_GPU_DEVICE_NAME_STRING, "unknown",
-		),
-		"| swapchain:", renderer.gpu.swapchain_format,
-		"| blending: linear, scene target R8G8B8A8_UNORM_SRGB",
-	)
 	return true
 }
 
@@ -206,7 +200,6 @@ gpu_recover_device :: proc(renderer: ^Renderer) -> bool {
 	renderer.gpu.device_lost = false
 	renderer.acquire_failures = 0
 	renderer.warnings -= {.Device_Lost}
-	log_note("SDL_GPU: device rebuilt")
 	return true
 }
 
@@ -327,12 +320,75 @@ ensure_gpu_device :: proc(renderer: ^Renderer) -> bool {
 	return true
 }
 
+sdl_gpu_render_backend :: proc(renderer: ^Renderer) -> Render_Backend {
+	return {
+		data             = renderer,
+		render           = sdl_gpu_backend_render,
+		set_present_mode = sdl_gpu_backend_set_present_mode,
+		ensure_ready     = sdl_gpu_backend_ensure_ready,
+		device_lost      = sdl_gpu_backend_device_lost,
+		shutdown         = sdl_gpu_backend_shutdown,
+	}
+}
+
+sdl_gpu_backend_render :: proc(
+	data: rawptr,
+	paint_frame: ^Paint_Frame,
+	fonts: ^Fonts,
+	reveal_window: bool,
+) -> bool {
+	renderer := cast(^Renderer)data
+	if renderer == nil {return false}
+	return gpu_render(renderer, paint_frame, fonts, reveal_window)
+}
+
+sdl_gpu_backend_set_present_mode :: proc(data: rawptr, frame_mode: Frame_Mode, capped: bool) -> bool {
+	renderer := cast(^Renderer)data
+	if renderer == nil || !gpu_available(renderer) {return false}
+	mode := SDL.GPUPresentMode.VSYNC
+	if frame_mode == .Uncapped || capped {
+		if SDL.WindowSupportsGPUPresentMode(renderer.gpu.device, renderer.gpu.window, .IMMEDIATE) {
+			mode = .IMMEDIATE
+		} else if !capped {
+			log_warning("Sati: uncapped presentation unavailable", "IMMEDIATE is unsupported", "keeping the current mode")
+			return false
+		}
+	} else if frame_mode == .Mailbox {
+		if SDL.WindowSupportsGPUPresentMode(renderer.gpu.device, renderer.gpu.window, .MAILBOX) {
+			mode = .MAILBOX
+		} else {
+			log_warning("Sati: mailbox presentation unavailable", "MAILBOX is unsupported", "using VSYNC")
+		}
+	}
+	return gpu_present_mode_set(renderer, mode)
+}
+
+sdl_gpu_backend_ensure_ready :: proc(data: rawptr) -> (ready: bool, recovered: bool) {
+	renderer := cast(^Renderer)data
+	if renderer == nil {return false, false}
+	was_lost := renderer.gpu.device_lost
+	if !ensure_gpu_device(renderer) {return false, false}
+	return true, was_lost
+}
+
+sdl_gpu_backend_device_lost :: proc(data: rawptr) -> (lost: bool, retry_not_before_ns: u64) {
+	renderer := cast(^Renderer)data
+	if renderer == nil || !renderer.gpu.device_lost {return false, 0}
+	return true, renderer.gpu_recovery_not_before_ms * 1_000_000
+}
+
+sdl_gpu_backend_shutdown :: proc(data: rawptr) {
+	renderer := cast(^Renderer)data
+	if renderer != nil {gpu_shutdown(renderer)}
+}
+
 PRESENT_VERTEX_COUNT :: 3
 
 gpu_render :: proc(
 	renderer: ^Renderer,
 	paint_frame: ^Paint_Frame,
 	fonts: ^Fonts,
+	reveal_window := false,
 ) -> bool {
 	scale := paint_frame.pixel_density
 	clear_color := SDL.FColor(paint_frame.clear_color)
@@ -376,6 +432,11 @@ gpu_render :: proc(
 			&viewport_size_px, u32(size_of(viewport_size_px)))
 	}
 	if !gpu_draw_scene(renderer, command_buffer, clear_color) {return false}
+
+	if reveal_window && .HIDDEN in SDL.GetWindowFlags(renderer.gpu.window) && !SDL.ShowWindow(renderer.gpu.window) {
+		log_error("SDL: failed to show the first frame", sdl_error(), "check the window and video driver")
+		return false
+	}
 
 	swapchain_texture: ^SDL.GPUTexture
 	if !SDL.WaitAndAcquireGPUSwapchainTexture(command_buffer, renderer.gpu.window, &swapchain_texture, nil, nil) {
@@ -786,7 +847,8 @@ gpu_upload_stream :: proc(renderer: ^Renderer, copy_pass: ^SDL.GPUCopyPass, kind
 	device := renderer.gpu.device
 	stream := &renderer.gpu.streams[kind]
 	if required > stream.capacity_bytes {
-		capacity := u32(min(limit, max(u64(required), max(u64(stream.capacity_bytes) * 2, 4096))))
+		min_capacity := u64(kind == .Instances ? GPU_INSTANCE_BUFFER_INITIAL_BYTES : GPU_STORAGE_BUFFER_INITIAL_BYTES)
+		capacity := u32(min(limit, max(u64(required), max(u64(stream.capacity_bytes) * 2, min_capacity))))
 		usage: SDL.GPUBufferUsageFlags = kind == .Instances ? {.VERTEX} : {.GRAPHICS_STORAGE_READ}
 		buffer := SDL.CreateGPUBuffer(device, {usage = usage, size = capacity})
 		if buffer == nil {
@@ -802,7 +864,6 @@ gpu_upload_stream :: proc(renderer: ^Renderer, copy_pass: ^SDL.GPUCopyPass, kind
 		if stream.buffer != nil {
 			SDL.ReleaseGPUBuffer(device, stream.buffer)
 			SDL.ReleaseGPUTransferBuffer(device, stream.transfer)
-			log_note(fmt.tprintf("SDL_GPU: %v buffers grew from %v to %v bytes", kind, stream.capacity_bytes, capacity))
 		}
 		stream^ = {buffer = buffer, transfer = transfer, capacity_bytes = capacity}
 	}
@@ -848,12 +909,16 @@ Quad_Instance :: struct {
 	overlay_index: u32,
 }
 
-KIND_RECT     :: 0
-KIND_GLYPH    :: 1
-KIND_IMAGE    :: 2
-KIND_SHADOW   :: 3
-KIND_RING     :: 4
+KIND_RECT        :: 0
+KIND_GLYPH       :: 1
+KIND_IMAGE       :: 2
+KIND_SHADOW      :: 3
+KIND_RING        :: 4
 KIND_COLOR_GLYPH :: 5
+KIND_LINE        :: 6
+KIND_POLYLINE    :: 7
+KIND_TRIANGLE    :: 8
+KIND_ARC         :: 9
 
 SAMPLER_SLOT_CAPACITY :: 16
 
@@ -893,13 +958,13 @@ gpu_collect_instances :: proc(
             min(viewport.bottom, math.round(command.clip.bottom * scale)),
         }
         if clip.right <= clip.left || clip.bottom <= clip.top {continue}
-        if !gpu_collect_primitive(renderer, &command, clip, scale, fonts) {return false}
+        if !gpu_collect_primitive(renderer, frame, &command, clip, scale, fonts) {return false}
     }
     return true
 }
 
 gpu_collect_primitive :: proc(
-    renderer: ^Renderer, command: ^Render_Command, clip: Clip_Rect, scale: f32, fonts: ^Fonts,
+    renderer: ^Renderer, frame: ^Paint_Frame, command: ^Render_Command, clip: Clip_Rect, scale: f32, fonts: ^Fonts,
 ) -> bool {
     element_bounds := device_pixel_rect(command.bounds, scale)
     instance: Quad_Instance
@@ -927,6 +992,32 @@ gpu_collect_primitive :: proc(
     case Paint_Border:
         instance, visible = quad_instance_from_ring(
             element_bounds, command.radii, data, clip, scale, command.overlay)
+    case Paint_Line:
+        instance, visible = quad_instance_from_line(
+            data.a, data.b, data.thickness, data.round_cap, data.color, clip, scale, command.overlay, command.overlay_index)
+    case Paint_Polyline:
+        if int(data.start + data.count) <= len(frame.polyline_points) && data.count >= 2 {
+            pts := frame.polyline_points[data.start:data.start + data.count]
+            if len(pts) == 3 {
+                instance, visible = quad_instance_from_polyline_triple(
+                    {pts[0], pts[1], pts[2]}, data.thickness, data.color, clip, scale, command.overlay, command.overlay_index)
+            } else {
+                for i in 0 ..< len(pts) - 1 {
+                    seg, seg_ok := quad_instance_from_line(
+                        pts[i], pts[i + 1], data.thickness, true, data.color, clip, scale, command.overlay, command.overlay_index)
+                    if seg_ok && !gpu_append_instance(renderer, seg) {return false}
+                }
+                return true
+            }
+        } else {
+            visible = false
+        }
+    case Paint_Triangle:
+        instance, visible = quad_instance_from_triangle(
+            data, clip, scale, command.overlay, command.overlay_index)
+    case Paint_Arc:
+        instance, visible = quad_instance_from_arc(
+            data, clip, scale, command.overlay, command.overlay_index)
     }
     if visible {
         instance.overlay_index = command.overlay_index
@@ -1084,6 +1175,161 @@ quad_instance_from_inset_shadow :: proc(
 		kind         = KIND_SHADOW,
 		overlay      = overlay,
 		effect       = {sigma, hole.w, hole.h, 1},
+	}, true
+}
+
+sdf_bounds :: proc(points: [][2]f32, pad: f32) -> SDL.FRect {
+	if len(points) == 0 {return {}}
+	min_x, min_y := points[0].x, points[0].y
+	max_x, max_y := points[0].x, points[0].y
+	for p in points[1:] {
+		min_x = min(min_x, p.x)
+		min_y = min(min_y, p.y)
+		max_x = max(max_x, p.x)
+		max_y = max(max_y, p.y)
+	}
+	left   := math.floor(min_x - pad)
+	top    := math.floor(min_y - pad)
+	right  := math.ceil(max_x + pad)
+	bottom := math.ceil(max_y + pad)
+	return {x = left, y = top, w = right - left, h = bottom - top}
+}
+
+quad_instance_from_line :: proc(
+	a, b: [2]f32,
+	thickness: f32,
+	round_cap: bool,
+	color: Paint_Color,
+	clip: Clip_Rect,
+	scale: f32,
+	overlay: [4]f32,
+	overlay_index: u32,
+) -> (Quad_Instance, bool) {
+	if !paint_color_visible(color) || thickness <= 0 {return {}, false}
+	p0 := a * scale
+	p1 := b * scale
+	half_t := max(thickness * scale * 0.5, 0.25)
+	pts := [2][2]f32{p0, p1}
+	bounds := sdf_bounds(pts[:], math.ceil(half_t) + 2)
+	if bounds.w <= 0 || bounds.h <= 0 {return {}, false}
+	origin := [2]f32{bounds.x, bounds.y}
+	l0 := p0 - origin
+	l1 := p1 - origin
+	return {
+		bounds         = bounds,
+		radii          = {l0.x, l0.y, l1.x, l1.y},
+		color0         = SDL.FColor(color.solid),
+		gradient_index = color.gradient,
+		clip           = clip,
+		kind           = KIND_LINE,
+		overlay        = overlay,
+		effect         = {half_t, round_cap ? 0 : 1, 0, 0},
+		overlay_index  = overlay_index,
+	}, true
+}
+
+quad_instance_from_polyline_triple :: proc(
+	points: [3][2]f32,
+	thickness: f32,
+	color: Paint_Color,
+	clip: Clip_Rect,
+	scale: f32,
+	overlay: [4]f32,
+	overlay_index: u32,
+) -> (Quad_Instance, bool) {
+	if !paint_color_visible(color) || thickness <= 0 {return {}, false}
+	p0 := points[0] * scale
+	p1 := points[1] * scale
+	p2 := points[2] * scale
+	half_t := max(thickness * scale * 0.5, 0.25)
+	pts := [3][2]f32{p0, p1, p2}
+	bounds := sdf_bounds(pts[:], math.ceil(half_t) + 2)
+	if bounds.w <= 0 || bounds.h <= 0 {return {}, false}
+	origin := [2]f32{bounds.x, bounds.y}
+	l0 := p0 - origin
+	l1 := p1 - origin
+	l2 := p2 - origin
+	return {
+		bounds         = bounds,
+		radii          = {l0.x, l0.y, l1.x, l1.y},
+		border_width   = {l2.x, l2.y, half_t, 0},
+		color0         = SDL.FColor(color.solid),
+		gradient_index = color.gradient,
+		clip           = clip,
+		kind           = KIND_POLYLINE,
+		overlay        = overlay,
+		overlay_index  = overlay_index,
+	}, true
+}
+
+quad_instance_from_triangle :: proc(
+	data: Paint_Triangle,
+	clip: Clip_Rect,
+	scale: f32,
+	overlay: [4]f32,
+	overlay_index: u32,
+) -> (Quad_Instance, bool) {
+	if !paint_color_visible(data.color) {return {}, false}
+	p0 := data.p0 * scale
+	p1 := data.p1 * scale
+	p2 := data.p2 * scale
+	stroke_px := max(data.stroke_width * scale, 0)
+	radius_px := max(data.corner_radius * scale, 0)
+	pts := [3][2]f32{p0, p1, p2}
+	bounds := sdf_bounds(pts[:], math.ceil(stroke_px * 0.5 + radius_px) + 2)
+	if bounds.w <= 0 || bounds.h <= 0 {return {}, false}
+	origin := [2]f32{bounds.x, bounds.y}
+	l0 := p0 - origin
+	l1 := p1 - origin
+	l2 := p2 - origin
+	return {
+		bounds         = bounds,
+		radii          = {l0.x, l0.y, l1.x, l1.y},
+		border_width   = {l2.x, l2.y, stroke_px, radius_px},
+		color0         = SDL.FColor(data.color.solid),
+		gradient_index = data.color.gradient,
+		clip           = clip,
+		kind           = KIND_TRIANGLE,
+		overlay        = overlay,
+		overlay_index  = overlay_index,
+	}, true
+}
+
+quad_instance_from_arc :: proc(
+	data: Paint_Arc,
+	clip: Clip_Rect,
+	scale: f32,
+	overlay: [4]f32,
+	overlay_index: u32,
+) -> (Quad_Instance, bool) {
+	if !paint_color_visible(data.color) || data.thickness <= 0 || data.radius <= 0 {return {}, false}
+	sweep := min(abs(data.sweep_angle), 2 * math.PI)
+	if sweep <= 1e-4 {return {}, false}
+	mid := data.start_angle + data.sweep_angle * 0.5
+	c := data.center * scale
+	r_px := data.radius * scale
+	half_t := max(data.thickness * scale * 0.5, 0.25)
+	pad := math.ceil(r_px + half_t) + 2
+	left   := math.floor(c.x - pad)
+	top    := math.floor(c.y - pad)
+	right  := math.ceil(c.x + pad)
+	bottom := math.ceil(c.y + pad)
+	bounds := SDL.FRect{x = left, y = top, w = right - left, h = bottom - top}
+	if bounds.w <= 0 || bounds.h <= 0 {return {}, false}
+	center_local := [2]f32{c.x - left, c.y - top}
+	half_ap := sweep * 0.5
+	full_circle := sweep >= 2 * math.PI - 1e-4
+	return {
+		bounds         = bounds,
+		radii          = {math.cos_f32(mid), math.sin_f32(mid), center_local.x, center_local.y},
+		border_width   = {math.sin_f32(half_ap), math.cos_f32(half_ap), r_px, half_t},
+		color0         = SDL.FColor(data.color.solid),
+		gradient_index = data.color.gradient,
+		clip           = clip,
+		kind           = KIND_ARC,
+		overlay        = overlay,
+		effect         = {full_circle ? 1 : 0, 0, 0, 0},
+		overlay_index  = overlay_index,
 	}, true
 }
 
@@ -1339,7 +1585,6 @@ atlas_upload :: proc(renderer: ^Renderer, copy_pass: ^SDL.GPUCopyPass) -> bool {
 		}
 		if atlas.transfer_buffer != nil {
 			SDL.ReleaseGPUTransferBuffer(renderer.gpu.device, atlas.transfer_buffer)
-			log_note(fmt.tprintf("SDL_GPU: glyph upload buffer grew from %v to %v bytes", atlas.transfer_bytes, capacity))
 		}
 		atlas.transfer_buffer, atlas.transfer_bytes = transfer, capacity
 	}

@@ -34,9 +34,6 @@ scratch_grow :: proc(scratch: ^Frame_Scratch, bytes: int) -> mem.Allocator_Error
 		delete(memory, allocator)
 		return error
 	}
-	if len(scratch.blocks) > 1 || bytes > scratch.initial_bytes && scratch.initial_bytes > 0 {
-		log_note(fmt.tprintf("Sati: frame scratch added a %v-byte block", bytes))
-	}
 	return nil
 }
 
@@ -103,6 +100,15 @@ Context :: struct {
 	internal: rawptr,
 }
 
+Render_Backend :: struct {
+	data:             rawptr,
+	render:           proc(data: rawptr, paint_frame: ^Paint_Frame, fonts: ^Fonts, reveal_window: bool) -> bool,
+	set_present_mode: proc(data: rawptr, mode: Frame_Mode, capped: bool) -> bool,
+	ensure_ready:     proc(data: rawptr) -> (ready: bool, recovered: bool),
+	device_lost:      proc(data: rawptr) -> (lost: bool, retry_not_before_ns: u64),
+	shutdown:         proc(data: rawptr),
+}
+
 @(private)
 State :: struct {
 	ctx:          ^Context,
@@ -125,15 +131,24 @@ State :: struct {
 	frame_wake_at_ns:    u64,
 	frame_retry_at_ns:   u64,
 	frame_failures:      u32,
+	show_on_first_frame: bool,
 	sdl_acquired:        bool,
 	fonts:               Fonts,
 	layout:              Layout,
 	theme:               Theme,
 	theme_mode:          Theme_Mode,
 	last_frame_at_ns:    u64,
+	frame_time_ns:       u64,
+	headless_time_ns:    u64,
+	frame_dt:            f32,
 	interaction:         Interaction,
 	spare_registrations: Input_Registrations,
 	focus_before_build:  Focus,
+	element_states:      Element_State_Store,
+	platform_output:     Platform_Output,
+	cursors:             Platform_Cursors,
+	headless_clipboard:  string,
+	render_backend:      Render_Backend,
 	renderer:            Renderer,
 	images:              Images,
 	paint_frame:         Paint_Frame,
@@ -270,6 +285,7 @@ init_context :: proc(title: cstring,
 	state.allocator  = allocator
 	state.interaction.input.events.allocator = allocator
 	state.interaction.results = make(map[Element_ID]Interaction_Result, allocator)
+	element_state_store_init(&state.element_states, allocator)
 	for regs in ([2]^Input_Registrations{&state.interaction.registrations, &state.spare_registrations}) {
 		regs.targets.allocator = allocator
 		regs.target_index_by_id = make(map[Element_ID]int, allocator)
@@ -281,15 +297,17 @@ init_context :: proc(title: cstring,
 		frame.indices = make(map[u64]int, allocator)
 	}
 	state.layout.roots.allocator = allocator
-	state.paint_frame.commands.allocator      = allocator
-	state.paint_frame.gradients.allocator     = allocator
-	state.paint_frame.overlay_nodes.allocator = allocator
+	state.paint_frame.commands.allocator        = allocator
+	state.paint_frame.gradients.allocator       = allocator
+	state.paint_frame.overlay_nodes.allocator   = allocator
+	state.paint_frame.polyline_points.allocator = allocator
 	state.paint_scratch.clip_rects.allocator    = allocator
 	state.paint_scratch.overlay_stack.allocator = allocator
 	state.state_memory = memory
 	state.theme = GRUVBOX
 	state.headless = headless
 	state.fps = -1
+	state.frame_time_ns = headless ? 0 : SDL.GetTicksNS()
 	state.layout.pixel_density = 1
 
 	state.fonts.fonts.allocator = allocator
@@ -360,6 +378,7 @@ init_context :: proc(title: cstring,
 			}
 			if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {return .Renderer_Init}
 		}
+		state.render_backend = sdl_gpu_render_backend(&state.renderer)
 	}
 	if !set_fps(options.fps, target) {
 		log_error("Sati: failed to configure presentation",
@@ -394,6 +413,11 @@ gpu_preference_filter :: proc(preference: GPU_Preference) -> cstring {
 		}
 	}
 	return nil
+}
+
+@(private)
+start_hidden :: proc(flags: SDL.WindowFlags) -> bool {
+	return .HIDDEN not_in flags && .MINIMIZED not_in flags
 }
 
 @(private)
@@ -442,7 +466,11 @@ init_platform :: proc(state: ^State, title: cstring, width, height: i32, options
 	title := title != nil ? title : cstring("Sati")
 	width := width > 0 ? width : i32(900)
 	height := height > 0 ? height : i32(600)
-	flags := options.window_flags + {.HIDDEN}
+	flags := options.window_flags
+	if start_hidden(flags) {
+		flags += {.HIDDEN}
+		state.show_on_first_frame = true
+	}
 	state.platform_window = SDL.CreateWindow(title, c.int(width), c.int(height), flags)
 	if state.platform_window == nil {
 		log_error(
@@ -469,6 +497,7 @@ deinit_platform :: proc(state: ^State) {
 	if !state.headless && state.interaction.input.pointer.down {
 		_ = SDL.CaptureMouse(false)
 	}
+	platform_cursors_destroy(&state.cursors)
 	if state.platform_window != nil {
 		SDL.DestroyWindow(state.platform_window)
 		state.platform_window = nil
@@ -546,11 +575,21 @@ deinit :: proc(ctx: ^Context = nil) {
 	delete(state.paint_frame.commands)
 	delete(state.paint_frame.gradients)
 	delete(state.paint_frame.overlay_nodes)
+	delete(state.paint_frame.polyline_points)
 	delete(state.paint_scratch.clip_rects)
 	delete(state.paint_scratch.overlay_stack)
 	images_shutdown(&state.images)
-	gpu_shutdown(&state.renderer)
+	if state.render_backend.shutdown != nil {
+		state.render_backend.shutdown(state.render_backend.data)
+	} else {
+		gpu_shutdown(&state.renderer)
+	}
 	font_shutdown(&state.fonts)
+	element_state_store_destroy(&state.element_states)
+	if state.headless_clipboard != "" {
+		delete(state.headless_clipboard, state.allocator)
+		state.headless_clipboard = ""
+	}
 	allocator := state.allocator
 	memory := state.state_memory
 	scratch_destroy(&state.scratch)
@@ -755,13 +794,16 @@ set_window_position :: proc(position: [2]i32, ctx: ^Context = nil) -> bool {
 show_window :: proc(ctx: ^Context = nil) -> bool {
 	state := window_state(ctx)
 	if state == nil || !SDL.ShowWindow(state.platform_window) {return false}
+	state.show_on_first_frame = false
 	request_frame(ctx)
 	return true
 }
 
 hide_window :: proc(ctx: ^Context = nil) -> bool {
 	state := window_state(ctx)
-	return state != nil && SDL.HideWindow(state.platform_window)
+	if state == nil || !SDL.HideWindow(state.platform_window) {return false}
+	state.show_on_first_frame = false
+	return true
 }
 
 raise_window :: proc(ctx: ^Context = nil) -> bool {
@@ -829,24 +871,9 @@ set_fps :: proc(fps: Frame_Rate, ctx: ^Context = nil) -> bool {
 	if capped && (!(cap > 0) || math.is_inf(cap)) {return false}
 	if !state.headless {
 		if !SDL.IsMainThread() {return false}
-		renderer := &state.renderer
-		if !gpu_available(renderer) {return false}
-		mode := SDL.GPUPresentMode.VSYNC
-		if rate == Frame_Mode.Uncapped || capped {
-			if SDL.WindowSupportsGPUPresentMode(renderer.gpu.device, renderer.gpu.window, .IMMEDIATE) {
-				mode = .IMMEDIATE
-			} else if !capped {
-				log_warning("Sati: uncapped presentation unavailable", "IMMEDIATE is unsupported", "keeping the current mode")
-				return false
-			}
-		} else if rate == Frame_Mode.Mailbox {
-			if SDL.WindowSupportsGPUPresentMode(renderer.gpu.device, renderer.gpu.window, .MAILBOX) {
-				mode = .MAILBOX
-			} else {
-				log_warning("Sati: mailbox presentation unavailable", "MAILBOX is unsupported", "using VSYNC")
-			}
-		}
-		if !gpu_present_mode_set(renderer, mode) {return false}
+		mode, _ := rate.(Frame_Mode)
+		if state.render_backend.set_present_mode == nil ||
+		   !state.render_backend.set_present_mode(state.render_backend.data, mode, capped) {return false}
 	}
 	if state.fps != rate {
 		state.fps = rate
@@ -858,22 +885,26 @@ set_fps :: proc(fps: Frame_Rate, ctx: ^Context = nil) -> bool {
 
 @(private)
 get_frame_deadline :: proc(state: ^State) -> (deadline_ns: u64, scheduled: bool) {
-	now := SDL.GetTicksNS()
+	now := state.headless ? state.headless_time_ns : SDL.GetTicksNS()
 	input := &state.interaction.input
 	if state.close_requested {return now, true}
 	if !state.headless {
-		if SDL.GetWindowFlags(state.platform_window) & {.HIDDEN, .MINIMIZED} != {} {return}
+		flags := SDL.GetWindowFlags(state.platform_window)
+		if .MINIMIZED in flags || (!state.show_on_first_frame && .HIDDEN in flags) {return}
+	}
+	lost, retry_not_before_ns := false, u64(0)
+	if state.render_backend.device_lost != nil {
+		lost, retry_not_before_ns = state.render_backend.device_lost(state.render_backend.data)
 	}
 	if state.fps != Frame_Mode.OnDemand && !state.layout.layout_failed {
 		deadline := state.fps_deadline_ns == 0 ? now : state.fps_deadline_ns
-		if state.renderer.gpu.device_lost {
-			deadline = max(deadline, state.renderer.gpu_recovery_not_before_ms * 1_000_000)
+		if lost {
+			deadline = max(deadline, retry_not_before_ns)
 		}
 		return max(deadline, state.frame_retry_at_ns), true
 	}
-	if state.renderer.gpu.device_lost {
-		retry := state.renderer.gpu_recovery_not_before_ms * 1_000_000
-		return max(now, max(retry, state.frame_retry_at_ns)), true
+	if lost {
+		return max(now, max(retry_not_before_ns, state.frame_retry_at_ns)), true
 	}
 	if state.frame_retry_at_ns > now {return state.frame_retry_at_ns, true}
 	if len(input.events) != 0 || input.cancel_pending {return now, true}
@@ -898,9 +929,10 @@ begin_frame :: proc(ctx: ^Context = nil) -> bool {
 	if !begin_layout(state) {
 		discard_candidate(state)
 		input_reset_batch(&state.interaction.input)
-		schedule_frame_retry(state, 100_000_000, SDL.GetTicksNS())
+		schedule_frame_retry(state, 100_000_000, state.headless ? state.headless_time_ns : SDL.GetTicksNS())
 		return false
 	}
+	state.platform_output = {}
 	state.is_frame_open = true
 	state.fonts.measure_cache_dirty = false
 	return true
@@ -910,7 +942,7 @@ begin_frame :: proc(ctx: ^Context = nil) -> bool {
 prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if state.close_requested {return false}
 	defer if !state.is_frame_prepared {
-		if !state.close_requested {schedule_frame_retry(state, 100_000_000, ticks_ns())}
+		if !state.close_requested {schedule_frame_retry(state, 100_000_000, state.headless ? state.headless_time_ns : ticks_ns())}
 		if state.platform_window != nil && SDL.GetMouseFocus() == state.platform_window {
 			state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position)
 		}
@@ -956,7 +988,14 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if images_sync(&state.images, &state.renderer) {
 		state.redraw_frames = max(state.redraw_frames, 1)
 	}
-	frame_ticks_ns := ticks_ns()
+	frame_ticks_ns := state.headless ? state.headless_time_ns : ticks_ns()
+	prev_time_ns := state.frame_time_ns
+	state.frame_time_ns = frame_ticks_ns
+	if state.frame_sequence > 0 && frame_ticks_ns > prev_time_ns {
+		state.frame_dt = min(f32(f64(frame_ticks_ns - prev_time_ns) / 1e9), FRAME_DT_MAX)
+	} else {
+		state.frame_dt = 0
+	}
 	state.last_frame_at_ns = frame_ticks_ns
 	if cap, capped := state.fps.(f32); capped {
 		interval_ns := u64(clamp(math.ceil(1e9 / f64(cap)), 1, f64(max(i64))))
@@ -993,6 +1032,7 @@ discard_candidate :: proc(state: ^State) {
 	interaction.registrations, state.spare_registrations = state.spare_registrations, interaction.registrations
 	interaction.focus = state.focus_before_build
 	interaction.registration_scope_id = {}
+	element_state_store_discard(&state.element_states)
 }
 
 end_frame :: proc(ctx: ^Context = nil) -> bool {
@@ -1015,7 +1055,7 @@ end_frame_with_present :: proc(ctx: ^Context, present: proc(^State, ^Element_Fra
 	}
 	prepare_hit_geometry(&layout.building, interaction)
 	if !present(state, &layout.building) {
-		schedule_frame_retry(state, 32_000_000, SDL.GetTicksNS())
+		schedule_frame_retry(state, 32_000_000, state.headless ? state.headless_time_ns : SDL.GetTicksNS())
 		return false
 	}
 	layout.completed, layout.building = layout.building, layout.completed
@@ -1023,15 +1063,19 @@ end_frame_with_present :: proc(ctx: ^Context, present: proc(^State, ^Element_Fra
 	state.frame_failures = 0
 	input_targets_reconcile(interaction, state.spare_registrations.active_scope_id)
 	interaction.hovered_target_id, _ = get_target_at_pointer(state, interaction.input.pointer.position)
+	element_state_store_publish(&state.element_states)
+	platform_apply_output(state)
 	return true
 }
 
 present_frame :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
 	if state.headless {return true}
-	if SDL.GetWindowFlags(state.platform_window) & {.HIDDEN, .MINIMIZED} != {} {return false}
-	was_lost := state.renderer.gpu.device_lost
-	if !ensure_gpu_device(&state.renderer) {return false}
-	if was_lost {
+	flags := SDL.GetWindowFlags(state.platform_window)
+	if .MINIMIZED in flags || (!state.show_on_first_frame && .HIDDEN in flags) {return false}
+	if state.render_backend.ensure_ready == nil || state.render_backend.render == nil {return false}
+	ready, recovered := state.render_backend.ensure_ready(state.render_backend.data)
+	if !ready {return false}
+	if recovered {
 		images_sync(&state.images, &state.renderer)
 		images_recover(&state.images, &state.renderer)
 	}
@@ -1042,10 +1086,12 @@ present_frame :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
 		return false
 	}
 	clear_color := RGBA{0, 0, 0, 1}
-	if .TRANSPARENT in SDL.GetWindowFlags(state.platform_window) {clear_color.a = 0}
+	if .TRANSPARENT in flags {clear_color.a = 0}
 	defer clear(&state.paint_frame.commands)
 	if !build_paint_frame(candidate, &state.images, clear_color, &state.paint_frame, &state.paint_scratch) {return false}
-	return gpu_render(&state.renderer, &state.paint_frame, &state.fonts)
+	rendered := state.render_backend.render(state.render_backend.data, &state.paint_frame, &state.fonts, state.show_on_first_frame)
+	if rendered {state.show_on_first_frame = false}
+	return rendered
 }
 
 @(private)
@@ -1073,10 +1119,4 @@ log_warning :: proc(operation, detail, help: string) {
 	if len(help) > 0 {
 		fmt.eprintln("  help:", help)
 	}
-}
-
-@(private)
-log_note :: proc(values: ..any) {
-	fmt.eprint("  note: ")
-	fmt.eprintln(..values)
 }

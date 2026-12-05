@@ -29,7 +29,28 @@ button :: proc(label: string, config: Button_Config = DEFAULT_BUTTON, id: ID = {
 	if len(style.border) == 0 {style.border = border[:]}
 	if !configure_open_element(state, style) {return false}
 	if label != "" {text(label, {color = foreground, font_size = 12}, ctx)}
+	apply_control_cursor(config.disabled, response, ctx)
 	return response.activated
+}
+
+@(private)
+apply_control_cursor :: proc(disabled: bool, response: Response, ctx: ^Context) {
+	if response.hovered {
+		set_cursor(disabled ? .Not_Allowed : .Pointer, ctx)
+	}
+}
+
+@(private)
+apply_draggable_cursor :: proc(disabled: bool, response: Response, ctx: ^Context) {
+	if disabled {
+		if response.hovered {set_cursor(.Not_Allowed, ctx)}
+		return
+	}
+	if response.captured || response.dragging {
+		set_cursor(.Grabbing, ctx)
+	} else if response.hovered {
+		set_cursor(.Grab, ctx)
+	}
 }
 
 @(private)
@@ -138,23 +159,26 @@ checkbox :: proc(
 	track_color: Color = config.disabled ? palette.color_sidebar : palette.color_input
 
 	{
+		box_fill: Color = track_color
+		if checked {
+			box_fill = config.disabled ? Color(palette.color_sidebar) : (config.color_checked != nil ? config.color_checked : Color(palette.color_accent))
+		}
 		box({
-			width   = fixed(box_size),
-			height  = fixed(box_size),
-			padding = insets(3),
-			color   = track_color,
-			border  = border[:],
+			width  = fixed(box_size),
+			height = fixed(box_size),
+			color  = box_fill,
+			border = border[:],
 		}, nil, ctx)
 		if checked {
-			fill: Color = config.color_checked != nil ? config.color_checked : Color(palette.color_accent)
-			if config.disabled {fill = palette.color_text_disabled}
-			{box({width = grow(), height = grow(), color = fill}, nil, ctx)}
+			mark_color: Color = config.disabled ? palette.color_text_disabled : palette.color_background
+			draw_checkmark(mark_color, 2, ctx)
 		}
 	}
 
 	if label != "" {
 		text(label, {color = control_label_color(palette, config.disabled, response.hovered), font_size = 12}, ctx)
 	}
+	apply_control_cursor(config.disabled, response, ctx)
 	return changed
 }
 
@@ -233,6 +257,7 @@ toggle :: proc(
 	if label != "" {
 		text(label, {color = control_label_color(palette, config.disabled, response.hovered), font_size = 12}, ctx)
 	}
+	apply_control_cursor(config.disabled, response, ctx)
 	return changed
 }
 
@@ -381,6 +406,7 @@ slider :: proc(
 	{box({width = left_width, height = fixed(track_height), color = fill_color}, nil, ctx)}
 	{box({width = fixed(thumb_width), height = grow(), color = thumb_color, border = thumb_border[:]}, nil, ctx)}
 	{box({width = right_width, height = fixed(track_height), color = track_color}, nil, ctx)}
+	apply_draggable_cursor(config.disabled, response, ctx)
 	return changed
 }
 
@@ -503,6 +529,7 @@ scrollbar :: proc(
 			{box({width = fixed(thumb_len), height = grow(), color = thumb_color}, nil, ctx)}
 		}
 	}
+	apply_draggable_cursor(false, response, ctx)
 	return changed
 }
 
@@ -689,12 +716,14 @@ open_popover :: proc(
 	if len(panel.border) == 0 {panel.border = panel_border[:]}
 	panel.pointer_blocker = true
 	panel.floating = {
-		anchor           = .Element,
-		target           = anchor_id,
-		target_alignment = config.target_alignment,
-		self_alignment   = config.self_alignment,
-		offset           = config.offset,
-		z_index          = config.z_index + 1,
+		anchor            = .Element,
+		target            = anchor_id,
+		target_alignment  = config.target_alignment,
+		self_alignment    = config.self_alignment,
+		offset            = config.offset,
+		z_index           = config.z_index + 1,
+		clamp_to_viewport = true,
+		flip_on_overflow  = true,
 	}
 	if !open_box(panel, nil, ctx) {
 		end_focus_scope(scope, ctx)
@@ -786,4 +815,92 @@ close_modal :: proc(handle: Overlay_Scope, ctx: ^Context = nil) {
 	end_focus_scope(handle.focus_scope, ctx)
 	close_box(ctx)
 	close_box(ctx)
+}
+
+Tooltip_Config :: struct {
+	using box:        Box_Config,
+	target_alignment: Alignment,
+	self_alignment:   Alignment,
+	offset:           [2]f32,
+	z_index:          i16,
+	delay_seconds:    f32,
+	color_text:       Color,
+}
+
+DEFAULT_TOOLTIP :: Tooltip_Config{
+	padding          = {6, 4, 6, 4},
+	target_alignment = {x = .Center, y = .End},
+	self_alignment   = {x = .Center, y = .Start},
+	offset           = {0, 6},
+	z_index          = 150,
+	delay_seconds    = 0.4,
+}
+
+@(private)
+Tooltip_State :: struct {
+	hovered:       bool,
+	entered_at_ns: u64,
+	visible:       bool,
+}
+
+tooltip :: proc(
+	target: ID,
+	label: string,
+	config: Tooltip_Config = DEFAULT_TOOLTIP,
+	id: ID = {},
+	ctx: ^Context = nil,
+) {
+	if label == "" {return}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
+	target_id := resolve_element_id(state, target)
+	if target_id.id == 0 {return}
+	tip, _ := element_state(Tooltip_State, target_id, ctx = ctx)
+	if tip == nil {return}
+	response := get_response(target_id, ctx)
+	hovered := response.hovered && !response.held && !response.dragging
+	if !hovered {
+		tip.hovered = false
+		tip.visible = false
+		return
+	}
+	now_ns := state.frame_time_ns
+	delay_ns := seconds_to_ns(config.delay_seconds)
+	if !tip.hovered {
+		tip.hovered = true
+		tip.entered_at_ns = now_ns
+		tip.visible = delay_ns == 0
+	}
+	if !tip.visible {
+		wake_ns := tip.entered_at_ns + delay_ns
+		if now_ns >= wake_ns {
+			tip.visible = true
+		} else {
+			request_frame_at(state, wake_ns)
+			return
+		}
+	}
+
+	palette := get_palette(ctx)
+	panel := config.box
+	if panel.color == nil {panel.color = palette.color_menu}
+	panel_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+	if len(panel.border) == 0 {panel.border = panel_border[:]}
+	panel.pointer_blocker = false
+	panel.floating = {
+		anchor            = .Element,
+		target            = target_id,
+		target_alignment  = config.target_alignment,
+		self_alignment    = config.self_alignment,
+		offset            = config.offset,
+		z_index           = config.z_index,
+		clamp_to_viewport = true,
+		flip_on_overflow  = true,
+	}
+	panel_id: ID = id != nil ? id : Element_Key{name = "__tooltip", index = target_id.id}
+	if open_box(panel, panel_id, ctx) {
+		text_color := config.color_text != nil ? config.color_text : Color(palette.color_text)
+		text(label, {font_size = 12, color = text_color}, ctx)
+		close_box(ctx)
+	}
 }

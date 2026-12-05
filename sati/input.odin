@@ -1,6 +1,37 @@
 package sati
 
-import SDL "vendor/sdl3"
+Mouse_Button :: enum u8 {
+	Left,
+	Middle,
+	Right,
+	X1,
+	X2,
+}
+
+Modifier :: enum u8 {
+	Shift,
+	Ctrl,
+	Alt,
+	Super,
+}
+
+Modifiers :: bit_set[Modifier; u8]
+
+Cursor_Kind :: enum u8 {
+	Default,
+	Pointer,
+	Text,
+	Resize_Horizontal,
+	Resize_Vertical,
+	Grab,
+	Grabbing,
+	Not_Allowed,
+}
+
+Platform_Output :: struct {
+	cursor:          Cursor_Kind,
+	capture_pointer: bool,
+}
 
 Input_Event_Kind :: enum u8 {
 	Pointer_Move,
@@ -15,8 +46,9 @@ Input_Event_Kind :: enum u8 {
 Input_Event :: struct {
 	kind:        Input_Event_Kind,
 	position:    [2]f32,
-	scancode:    SDL.Scancode,
-	modifiers:   SDL.Keymod,
+	button:      Mouse_Button,
+	key:         Key,
+	modifiers:   Modifiers,
 	repeat:      bool,
 	click_count: u8,
 	focused:     bool,
@@ -25,28 +57,39 @@ Input_Event :: struct {
 	consumed:    bool,
 }
 
-Key :: enum u8 {
+Key :: enum u16 {
+	None,
+	A, B, C, D, E, F, G, H, I, J, K, L, M,
+	N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+	Num_0, Num_1, Num_2, Num_3, Num_4, Num_5, Num_6, Num_7, Num_8, Num_9,
+	F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+	Enter,
+	Keypad_Enter,
+	Escape,
+	Backspace,
+	Tab,
+	Space,
+	Delete,
+	Insert,
 	Left,
 	Right,
 	Up,
 	Down,
 	Home,
 	End,
-	Escape,
-}
-
-@(private)
-key_scancode :: proc(key: Key) -> SDL.Scancode {
-	switch key {
-	case .Left:   return .LEFT
-	case .Right:  return .RIGHT
-	case .Up:     return .UP
-	case .Down:   return .DOWN
-	case .Home:   return .HOME
-	case .End:    return .END
-	case .Escape: return .ESCAPE
-	}
-	unreachable()
+	Page_Up,
+	Page_Down,
+	Minus,
+	Equal,
+	Left_Bracket,
+	Right_Bracket,
+	Backslash,
+	Semicolon,
+	Apostrophe,
+	Grave,
+	Comma,
+	Period,
+	Slash,
 }
 
 Element_ID :: struct {
@@ -128,6 +171,7 @@ Focus :: struct {
 @(private)
 Pointer_Gesture :: struct {
 	captured_target_id:             Element_ID,
+	button_press_targets:           [Mouse_Button]Element_ID,
 	origin:                         [2]f32,
 	anchor:                         [2]f32,
 	cancelled, activate_on_release: bool,
@@ -138,17 +182,21 @@ Pointer_Gesture :: struct {
 
 @(private)
 Interaction_Result :: struct {
-	press_count, click_count: u8,
-	activated:                bool,
-	capture_active:           bool,
-	press_origin:             [2]f32,
-	capture_position:         [2]f32,
-	capture_anchor:           [2]f32,
+	press_count, click_count:                          u8,
+	activated:                                         bool,
+	capture_active:                                    bool,
+	press_origin:                                      [2]f32,
+	capture_position:                                  [2]f32,
+	capture_anchor:                                    [2]f32,
+	secondary_pressed, secondary_clicked:              bool,
+	middle_pressed, middle_clicked:                    bool,
 }
 
 Response :: struct {
 	hovered, pressed, held, activated, focused, captured: bool,
 	dragging:                                             bool,
+	secondary_pressed, secondary_clicked:                 bool,
+	middle_pressed, middle_clicked:                       bool,
 	press_count, click_count:                             u8,
 	press_origin:                                         [2]f32,
 	pointer_position:                                     [2]f32,
@@ -256,141 +304,6 @@ get_target_at_pointer :: proc(state: ^State, position: [2]f32) -> (Element_ID, ^
 	return {}, nil
 }
 
-route_window_event :: proc(event: ^SDL.Event) {
-	#partial switch event.type {
-	case .QUIT:
-		for state := native_windows; state != nil; state = state.next_native_window {
-			if !state.close_requested {handle_event(event, state.ctx)}
-		}
-		return
-	}
-	window := SDL.GetWindowFromEvent(event^)
-	if window == nil {return}
-	for state := native_windows; state != nil; state = state.next_native_window {
-		if state.platform_window == window {
-			if !state.close_requested {handle_event(event, state.ctx)}
-			return
-		}
-	}
-}
-
-handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
-	state := get_context_state(ctx)
-	if state == nil ||
-	   state.is_frame_open ||
-	   state.is_frame_prepared ||
-	   event == nil ||
-	   !state.headless && !SDL.IsMainThread() {
-		log_error(
-			"Sati: cannot feed event",
-			"missing event or context, or a frame is prepared or open",
-			"feed events between frames",
-		)
-		return
-	}
-	if !state.headless &&
-	   frame_wake_event != 0 &&
-	   u32(event.type) == frame_wake_event &&
-	   event.user.data1 == &frame_wake_event {
-		if event.user.windowID == state.window_id {state.redraw_frames = max(state.redraw_frames, 1)}
-		return
-	}
-	if !state.headless &&
-	   event.type >= .WINDOW_FIRST &&
-	   event.type <= .WINDOW_LAST &&
-	   event.window.windowID == state.window_id {
-		request_frame(ctx)
-		pointer := &state.interaction.input.pointer
-		if event.type == .WINDOW_MOUSE_LEAVE && !pointer.down {
-			pointer.position = {-1, -1}
-		} else if event.type == .WINDOW_MOUSE_ENTER && SDL.GetMouseFocus() == state.platform_window {
-			_ = SDL.GetMouseState(&pointer.position.x, &pointer.position.y)
-		}
-	}
-	if !state.headless && event.type != .QUIT {
-		window_id: SDL.WindowID
-		#partial switch event.type {
-		case .KEY_DOWN, .KEY_UP:
-			window_id = event.key.windowID
-		case .MOUSE_MOTION:
-			window_id = event.motion.windowID
-		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-			window_id = event.button.windowID
-		case .MOUSE_WHEEL:
-			window_id = event.wheel.windowID
-		case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST, .WINDOW_CLOSE_REQUESTED:
-			window_id = event.window.windowID
-		case:
-			return
-		}
-		if window_id != state.window_id {return}
-	}
-	#partial switch event.type {
-	case .QUIT, .WINDOW_CLOSE_REQUESTED:
-		state.close_requested = true
-
-	case .KEY_DOWN:
-		input_push(&state.interaction, {
-			kind      = .Key_Down,
-			scancode  = event.key.scancode,
-			modifiers = event.key.mod,
-			repeat    = event.key.repeat,
-		})
-
-	case .KEY_UP:
-		if activation_key(event.key.scancode) != .None {
-			input_push(&state.interaction, {kind = .Key_Up, scancode = event.key.scancode})
-		}
-
-	case .MOUSE_MOTION:
-		if event.motion.which == SDL.TOUCH_MOUSEID {return}
-		state.interaction.input.pointer.position = {event.motion.x, event.motion.y}
-		input_push(&state.interaction, {
-			kind     = .Pointer_Move,
-			position = state.interaction.input.pointer.position,
-		})
-
-	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-		if event.button.which == SDL.TOUCH_MOUSEID {return}
-		if event.button.button != SDL.BUTTON_LEFT {return}
-		state.interaction.input.pointer.position = {event.button.x, event.button.y}
-		kind: Input_Event_Kind = event.type == .MOUSE_BUTTON_DOWN ? .Pointer_Down : .Pointer_Up
-		state.interaction.input.pointer.down = kind == .Pointer_Down
-		if !state.headless {
-			_ = SDL.CaptureMouse(kind == .Pointer_Down)
-		}
-		input_push(&state.interaction, {
-			kind        = kind,
-			position    = state.interaction.input.pointer.position,
-			click_count = event.button.clicks,
-		})
-
-	case .MOUSE_WHEEL:
-		if event.wheel.which == SDL.TOUCH_MOUSEID {return}
-		direction: f32 = event.wheel.direction == .FLIPPED ? -1 : 1
-		delta := [2]f32{event.wheel.x, event.wheel.y} * direction
-		if delta != {} {
-			input_push(&state.interaction, {
-				kind        = .Wheel,
-				wheel_delta = delta,
-				position    = {event.wheel.mouse_x, event.wheel.mouse_y},
-			})
-		}
-
-	case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST:
-		if event.type == .WINDOW_FOCUS_LOST {
-			state.interaction.input.pointer.down = false
-			if !state.headless {
-				_ = SDL.CaptureMouse(false)
-			}
-		}
-		input_push(&state.interaction, {
-			kind    = .Window_Focus,
-			focused = event.type == .WINDOW_FOCUS_GAINED,
-		})
-	}
-}
-
 input_reset_batch :: proc(input: ^Input) {
 	clear(&input.events)
 }
@@ -457,7 +370,7 @@ route_input_events :: proc(state: ^State) -> bool {
 			route_key_down(interaction, event, focused_target(interaction))
 
 		case .Key_Up:
-			if key := activation_key(event.scancode); key != .None {
+			if key := activation_key(event.key); key != .None {
 				owner := interaction.focus.release_owners[key]
 				interaction.focus.release_owners[key] = {}
 				if owner.id != 0 && owner == interaction.focus.id {
@@ -469,9 +382,22 @@ route_input_events :: proc(state: ^State) -> bool {
 
 		case .Pointer_Down:
 			interaction.input.pointer.position = event.position
-			interaction.input.pointer.down = true
 			target, entry := get_target_at_pointer(state, event.position)
-			route_pointer_down(interaction, target, entry, event.position, event.click_count)
+			if event.button == .Left {
+				interaction.input.pointer.down = true
+				route_pointer_down(interaction, target, entry, event.position, event.click_count)
+			} else if event.button == .Right || event.button == .Middle {
+				gesture.button_press_targets[event.button] = target
+				if entry != nil {
+					if result := get_or_add_result(interaction, entry.id); result != nil {
+						if event.button == .Right {
+							result.secondary_pressed = true
+						} else {
+							result.middle_pressed = true
+						}
+					}
+				}
+			}
 
 		case .Pointer_Move:
 			interaction.input.pointer.position = event.position
@@ -486,25 +412,41 @@ route_input_events :: proc(state: ^State) -> bool {
 
 		case .Pointer_Up:
 			interaction.input.pointer.position = event.position
-			interaction.input.pointer.down = false
-			if gesture.captured_target_id.id != 0 && !gesture.cancelled {
-				if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
-					result.capture_active = true
-					result.press_origin = gesture.origin
-					result.capture_position = event.position
-					result.capture_anchor = gesture.anchor
+			if event.button == .Left {
+				interaction.input.pointer.down = false
+				if gesture.captured_target_id.id != 0 && !gesture.cancelled {
+					if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
+						result.capture_active = true
+						result.press_origin = gesture.origin
+						result.capture_position = event.position
+						result.capture_anchor = gesture.anchor
+					}
+				}
+				target: Element_ID
+				if gesture.captured_target_id.id != 0 && !gesture.cancelled {
+					target, _ = get_target_at_pointer(state, event.position)
+				}
+				route_pointer_up(interaction, target)
+			} else if event.button == .Right || event.button == .Middle {
+				owner := gesture.button_press_targets[event.button]
+				gesture.button_press_targets[event.button] = {}
+				target, _ := get_target_at_pointer(state, event.position)
+				if owner.id != 0 && owner == target {
+					if result := get_or_add_result(interaction, owner); result != nil {
+						if event.button == .Right {
+							result.secondary_clicked = true
+						} else {
+							result.middle_clicked = true
+						}
+					}
 				}
 			}
-			target: Element_ID
-			if gesture.captured_target_id.id != 0 && !gesture.cancelled {
-				target, _ = get_target_at_pointer(state, event.position)
-			}
-			route_pointer_up(interaction, target)
 
 		case .Window_Focus:
 			if !event.focused {
 				interaction.focus.release_owners = {}
 				gesture.captured_target_id = {}
+				gesture.button_press_targets = {}
 				gesture.anchor = {}
 				gesture.last_clicked = {}
 			}
@@ -520,16 +462,16 @@ route_input_events :: proc(state: ^State) -> bool {
 }
 
 @(private)
-KEY_SHORTCUT_MODIFIERS :: SDL.KMOD_CTRL | SDL.KMOD_ALT | SDL.KMOD_GUI
+KEY_SHORTCUT_MODIFIERS :: Modifiers{.Ctrl, .Alt, .Super}
 
 @(private)
-activation_key :: proc(scancode: SDL.Scancode) -> Activation_Key {
-	#partial switch scancode {
-	case .RETURN:
+activation_key :: proc(key: Key) -> Activation_Key {
+	#partial switch key {
+	case .Enter:
 		return .Enter
-	case .KP_ENTER:
+	case .Keypad_Enter:
 		return .Keypad_Enter
-	case .SPACE:
+	case .Space:
 		return .Space
 	}
 	return .None
@@ -541,11 +483,12 @@ route_key_down :: proc(
 	event: ^Input_Event,
 	target: ^Interaction_Target,
 ) {
-	if event.scancode == .TAB && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
+	if event.key == .None {return}
+	if event.key == .Tab && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
 		if !event.repeat {focus_step(interaction, event.modifiers)}
 		return
 	}
-	if event.scancode == .ESCAPE && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
+	if event.key == .Escape && event.modifiers == {} {
 		if interaction.active_scope_id.id != 0 {
 			event.target = interaction.active_scope_id
 			return
@@ -555,16 +498,16 @@ route_key_down :: proc(
 		}
 		return
 	}
-	if target == nil || target.pointer_only || event.modifiers & KEY_SHORTCUT_MODIFIERS != {} {return}
-	#partial switch event.scancode {
-	case .LEFT, .RIGHT, .UP, .DOWN, .HOME, .END:
-		event.target = interaction.focus.id
+	if target == nil || target.pointer_only {return}
+	event.target = interaction.focus.id
+	if event.modifiers & KEY_SHORTCUT_MODIFIERS != {} {return}
+	#partial switch event.key {
+	case .Left, .Right, .Up, .Down, .Home, .End:
 		interaction.focus.visible = true
 		return
 	}
-	key := activation_key(event.scancode)
+	key := activation_key(event.key)
 	if key == .None {return}
-	event.target = interaction.focus.id
 	interaction.focus.visible = true
 	if event.repeat {return}
 	trigger := target.activate_on
@@ -575,7 +518,7 @@ route_key_down :: proc(
 	}
 }
 
-key_pressed :: proc(key: Key, id: ID = {}, ctx: ^Context = nil) -> bool {
+key_pressed :: proc(key: Key, id: ID = {}, ctx: ^Context = nil, modifiers: Modifiers = {}) -> bool {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return false}
 	element := resolve_element_id(state, id)
@@ -583,13 +526,27 @@ key_pressed :: proc(key: Key, id: ID = {}, ctx: ^Context = nil) -> bool {
 	if index := get_target_index(&state.interaction, element); index >= 0 && state.interaction.targets[index].disabled {
 		return false
 	}
-	scancode := key_scancode(key)
 	for &event in state.interaction.input.events {
 		if event.kind == .Key_Down &&
 		   !event.consumed &&
 		   event.target == element &&
-		   event.scancode == scancode &&
-		   event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
+		   event.key == key &&
+		   event.modifiers == modifiers {
+			event.consumed = true
+			return true
+		}
+	}
+	return false
+}
+
+shortcut_pressed :: proc(key: Key, modifiers: Modifiers, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return false}
+	for &event in state.interaction.input.events {
+		if event.kind == .Key_Down &&
+		   !event.consumed &&
+		   event.key == key &&
+		   event.modifiers == modifiers {
 			event.consumed = true
 			return true
 		}
@@ -686,10 +643,10 @@ focused_target :: proc(interaction: ^Interaction) -> ^Interaction_Target {
 }
 
 @(private)
-focus_step :: proc(interaction: ^Interaction, modifiers: SDL.Keymod) {
+focus_step :: proc(interaction: ^Interaction, modifiers: Modifiers) {
 	if len(interaction.targets) == 0 {return}
 	candidate_count := len(interaction.targets)
-	step := (modifiers & SDL.KMOD_SHIFT) != SDL.KMOD_NONE ? -1 : 1
+	step := .Shift in modifiers ? -1 : 1
 	previous := interaction.focus.id
 	index := get_target_index(interaction, previous)
 	if index < 0 && step < 0 {index = 0}
@@ -811,6 +768,14 @@ input_targets_reconcile :: proc(interaction: ^Interaction, previous_scope: Eleme
 			gesture.cancelled = true
 		}
 	}
+	for btn in Mouse_Button {
+		held_id := gesture.button_press_targets[btn]
+		if held_id.id == 0 {continue}
+		index := get_target_index(interaction, held_id)
+		if index < 0 || interaction.targets[index].disabled || !is_target_in_scope(interaction, &interaction.targets[index]) {
+			gesture.button_press_targets[btn] = {}
+		}
+	}
 }
 
 @(private)
@@ -831,17 +796,21 @@ get_resolved_response :: proc(interaction: ^Interaction, id: Element_ID) -> Resp
 	pointer_pos := result.capture_active ? result.capture_position : interaction.input.pointer.position
 	origin := result.capture_active ? result.press_origin : (captured ? interaction.pointer_gesture.origin : [2]f32{})
 	return {
-		hovered          = interaction.hovered_target_id == id,
-		pressed          = result.press_count != 0,
-		activated        = result.activated,
-		held             = captured && !interaction.pointer_gesture.cancelled || keyboard_activation_held(&interaction.focus, id),
-		focused          = interaction.focus.visible && interaction.focus.id == id,
-		captured         = captured,
-		dragging         = dragging,
-		press_count      = result.press_count,
-		click_count      = result.click_count,
-		press_origin     = origin,
-		pointer_position = pointer_pos,
+		hovered           = interaction.hovered_target_id == id,
+		pressed           = result.press_count != 0,
+		activated         = result.activated,
+		held              = captured && !interaction.pointer_gesture.cancelled || keyboard_activation_held(&interaction.focus, id),
+		focused           = interaction.focus.visible && interaction.focus.id == id,
+		captured          = captured,
+		dragging          = dragging,
+		secondary_pressed = result.secondary_pressed,
+		secondary_clicked = result.secondary_clicked,
+		middle_pressed    = result.middle_pressed,
+		middle_clicked    = result.middle_clicked,
+		press_count       = result.press_count,
+		click_count       = result.click_count,
+		press_origin      = origin,
+		pointer_position  = pointer_pos,
 	}
 }
 
@@ -910,4 +879,15 @@ get_focus :: proc(ctx: ^Context = nil) -> ID {
 get_pointer_position :: proc(ctx: ^Context = nil) -> [2]f32 {
 	state := get_context_state(ctx)
 	return state != nil ? state.interaction.input.pointer.position : {}
+}
+
+set_cursor :: proc(cursor: Cursor_Kind, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
+	state.platform_output.cursor = cursor
+}
+
+get_cursor :: proc(ctx: ^Context = nil) -> Cursor_Kind {
+	state := get_context_state(ctx)
+	return state != nil ? state.platform_output.cursor : .Default
 }
