@@ -4,15 +4,40 @@ import sati "../sati"
 import "core:fmt"
 import "core:math"
 
-window_opacity: f32 = 0.85
-stepped_value:  f32 = 50
-dark_theme         := true
-show_scroll_bar    := true
-show_popover       := false
-show_modal         := false
-counter: int
+window_opacity: f32  = 0.85
+stepped_value:  f32  = 50
+dark_theme          := true
+show_scroll_bar     := true
+show_popover        := false
+show_modal          := false
+counter: 			int
+text_single: 		[dynamic]u8
+text_multi: 		[dynamic]u8
+submitted_text: 	[dynamic]u8
+demo_text_ready     := false
+
+demo_init_text :: proc() {
+	if demo_text_ready {return}
+	demo_text_ready = true
+	text_single.allocator = context.allocator
+	text_multi.allocator  = context.allocator
+	submitted_text.allocator = context.allocator
+	append(&text_single, ..transmute([]u8)string("Sati Phoenix"))
+	append(&text_multi, ..transmute([]u8)string("Line one\nLine two"))
+}
+
+demo_deinit :: proc() {
+	delete(text_single)
+	delete(text_multi)
+	delete(submitted_text)
+	text_single     = nil
+	text_multi      = nil
+	submitted_text  = nil
+	demo_text_ready = false
+}
 
 render_frame :: proc(ctx: ^sati.Context) {
+	demo_init_text()
 	if sati.shortcut_pressed(.R, {.Ctrl}, ctx) {
 		counter = 0
 	}
@@ -38,7 +63,7 @@ render_frame :: proc(ctx: ^sati.Context) {
 				alignment        = {x = .Space_Between, y = .Center},
 			}, "header", ctx)
 			sati.text(
-				"Sati Phoenix Milestone 4 — Platform I/O, retained state, timers/motion, weighted grow, SDF shapes, and tooltips.",
+				"Sati Phoenix Milestone 5 — Text editing, cluster hit-testing, undo/redo, and IME-ready platform seam.",
 				{font_size = 15, wrap_mode = .Words, color = palette.color_text},
 				ctx,
 			)
@@ -70,8 +95,8 @@ render_frame :: proc(ctx: ^sati.Context) {
 			sati.slider(&stepped_value, 0, 100, 10, id = "step_slider", ctx = ctx)
 
 			{
-				sati.box({width = sati.grow(), height = sati.fixed(6), layout_direction = .LeftToRight, child_gap = 6}, "weight_ratio", ctx)
-				{sati.box({width = sati.grow(weight = 1), height = sati.grow(), color = palette.color_primary, border = {{width = sati.insets(1), color = palette.color_accent_border}}}, "w1", ctx)}
+				 sati.box({width = sati.grow(), height = sati.fixed(6), layout_direction = .LeftToRight, child_gap = 6}, "weight_ratio", ctx)
+				{sati.box({width = sati.grow(weight = 1), height = sati.grow(), color = palette.color_primary,  border = {{width = sati.insets(1), color = palette.color_accent_border}}}, "w1", ctx)}
 				{sati.box({width = sati.grow(weight = 2), height = sati.grow(), color = palette.color_recessed, border = {{width = sati.insets(1), color = palette.color_border}}}, "w2", ctx)}
 			}
 
@@ -86,6 +111,31 @@ render_frame :: proc(ctx: ^sati.Context) {
 					sati.set_theme(dark_theme ? .Dark : .Light, ctx = ctx)
 				}
 				sati.checkbox("Show scrollbar", &show_scroll_bar, id = "scrollbar_toggle", ctx = ctx)
+			}
+
+			{
+				sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 6}, "editor_section", ctx)
+				single_cfg := sati.DEFAULT_TEXT_INPUT
+				single_cfg.width = sati.grow()
+				single_cfg.placeholder = "Type here and press Enter..."
+				res := sati.text_input(&text_single, single_cfg, "demo_single", ctx)
+				if res.submitted {
+					clear(&submitted_text)
+					append(&submitted_text, ..text_single[:])
+				}
+				sub_label := len(submitted_text) > 0 ? string(submitted_text[:]) : "(none)"
+				sati.text(
+					fmt.tprintf("Single-line (%d B) · submitted: %s", len(text_single), sub_label),
+					{font_size = 11, color = palette.color_text_secondary},
+					ctx,
+				)
+
+				multi_cfg := sati.DEFAULT_TEXT_INPUT
+				multi_cfg.width = sati.grow()
+				multi_cfg.height = sati.fixed(72)
+				multi_cfg.multiline = true
+				multi_cfg.placeholder = "Multiline notes (Ctrl+Enter submits)..."
+				_ = sati.text_input(&text_multi, multi_cfg, "demo_multi", ctx)
 			}
 
 			{

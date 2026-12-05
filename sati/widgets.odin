@@ -290,7 +290,8 @@ slider_snap :: proc(raw, value_min, value_max, value_step: f32) -> f32 {
 
 slider :: proc(
 	value: ^f32,
-	value_min, value_max: f32,
+	value_min: f32 = 0, 
+	value_max: f32,
 	value_step: f32 = 0,
 	config: Slider_Config = DEFAULT_SLIDER,
 	id: ID = {},
@@ -561,17 +562,24 @@ scroll_pane_end :: proc(config: Scroll_Pane_Config, _: ID, ctx: ^Context, opened
 	if opened {close_scroll_pane(config, ctx)}
 }
 
+scroll_pane_viewport_id :: proc(id: ID, ctx: ^Context = nil) -> Element_ID {
+	state := get_context_state(ctx)
+	if state == nil {return {}}
+	outer := resolve_element_id(state, id)
+	if outer.id == 0 {return {}}
+	row := resolve_element_id(state, Scoped_Element_Key{parent = outer, key = {name = "row"}})
+	if row.id == 0 {return {}}
+	return resolve_element_id(state, Scoped_Element_Key{parent = row, key = {name = "viewport"}})
+}
+
 open_scroll_pane :: proc(
 	config: Scroll_Pane_Config = DEFAULT_SCROLL_PANE,
 	id: ID = {},
 	ctx: ^Context = nil,
 ) -> bool {
-	if !config.scroll_bar || (!config.scroll.vertical && !config.scroll.horizontal) {
-		return open_box(config.box, id, ctx)
-	}
 	outer := Box_Config{
 		sizing           = config.sizing,
-		layout_direction = config.scroll.horizontal ? .TopToBottom : .LeftToRight,
+		layout_direction = .TopToBottom,
 		color            = config.color,
 		overlay_color    = config.overlay_color,
 		corner_radius    = config.corner_radius,
@@ -582,15 +590,10 @@ open_scroll_pane :: proc(
 		pointer_blocker  = config.pointer_blocker,
 	}
 	if !open_box(outer, id, ctx) {return false}
-
-	has_row := config.scroll.vertical && config.scroll.horizontal
-	if has_row {
-		if !open_box({width = grow(), height = grow(), layout_direction = .LeftToRight}, "row", ctx) {
-			close_box(ctx)
-			return false
-		}
+	if !open_box({width = grow(), height = grow(), layout_direction = .LeftToRight}, "row", ctx) {
+		close_box(ctx)
+		return false
 	}
-
 	viewport := Box_Config{
 		width            = grow(),
 		height           = grow(),
@@ -602,7 +605,7 @@ open_scroll_pane :: proc(
 		scroll           = config.scroll,
 	}
 	if !open_box(viewport, "viewport", ctx) {
-		if has_row {close_box(ctx)}
+		close_box(ctx)
 		close_box(ctx)
 		return false
 	}
@@ -610,19 +613,13 @@ open_scroll_pane :: proc(
 }
 
 close_scroll_pane :: proc(config: Scroll_Pane_Config = DEFAULT_SCROLL_PANE, ctx: ^Context = nil) {
-	if !config.scroll_bar || (!config.scroll.vertical && !config.scroll.horizontal) {
-		close_box(ctx)
-		return
-	}
 	viewport_id := get_element_id({}, ctx)
 	close_box(ctx)
-	if config.scroll.vertical {
+	if config.scroll_bar && config.scroll.vertical {
 		scrollbar(viewport_id, .Vertical, config.scroll_bar_config, "vbar", ctx)
 	}
-	if config.scroll.vertical && config.scroll.horizontal {
-		close_box(ctx)
-	}
-	if config.scroll.horizontal {
+	close_box(ctx)
+	if config.scroll_bar && config.scroll.horizontal {
 		scrollbar(viewport_id, .Horizontal, config.scroll_bar_config, "hbar", ctx)
 	}
 	close_box(ctx)

@@ -17,6 +17,9 @@ Modifier :: enum u8 {
 
 Modifiers :: bit_set[Modifier; u8]
 
+PRIMARY_MODIFIER :: Modifier.Super when ODIN_OS == .Darwin else Modifier.Ctrl
+WORD_MODIFIER    :: Modifier.Alt   when ODIN_OS == .Darwin else Modifier.Ctrl
+
 Cursor_Kind :: enum u8 {
 	Default,
 	Pointer,
@@ -28,9 +31,16 @@ Cursor_Kind :: enum u8 {
 	Not_Allowed,
 }
 
+Text_Input_Area :: struct {
+	active:   bool,
+	bounds:   Bounds,
+	cursor_x: f32,
+}
+
 Platform_Output :: struct {
 	cursor:          Cursor_Kind,
 	capture_pointer: bool,
+	text_input:      Text_Input_Area,
 }
 
 Input_Event_Kind :: enum u8 {
@@ -39,6 +49,7 @@ Input_Event_Kind :: enum u8 {
 	Pointer_Up,
 	Key_Down,
 	Key_Up,
+	Text_Input,
 	Wheel,
 	Window_Focus,
 }
@@ -53,6 +64,8 @@ Input_Event :: struct {
 	click_count: u8,
 	focused:     bool,
 	wheel_delta: [2]f32,
+	text_start:  u32,
+	text_len:    u32,
 	target:      Element_ID,
 	consumed:    bool,
 }
@@ -104,6 +117,7 @@ Pointer_State :: struct {
 
 Input :: struct {
 	events:         [dynamic]Input_Event,
+	text_buffer:    [dynamic]u8,
 	window_focused: bool,
 	cancel_pending: bool,
 	pointer:        Pointer_State,
@@ -144,6 +158,7 @@ Interaction_Config :: struct {
 	keep_focus:   bool,
 	disabled:     bool,
 	pointer_only: bool,
+	text_input:   bool,
 }
 
 @(private)
@@ -188,6 +203,7 @@ Interaction_Result :: struct {
 	press_origin:                                      [2]f32,
 	capture_position:                                  [2]f32,
 	capture_anchor:                                    [2]f32,
+	press_modifiers:                                   Modifiers,
 	secondary_pressed, secondary_clicked:              bool,
 	middle_pressed, middle_clicked:                    bool,
 }
@@ -198,6 +214,7 @@ Response :: struct {
 	secondary_pressed, secondary_clicked:                 bool,
 	middle_pressed, middle_clicked:                       bool,
 	press_count, click_count:                             u8,
+	press_modifiers:                                      Modifiers,
 	press_origin:                                         [2]f32,
 	pointer_position:                                     [2]f32,
 }
@@ -306,6 +323,7 @@ get_target_at_pointer :: proc(state: ^State, position: [2]f32) -> (Element_ID, ^
 
 input_reset_batch :: proc(input: ^Input) {
 	clear(&input.events)
+	clear(&input.text_buffer)
 }
 
 @(private)
@@ -329,6 +347,34 @@ input_push :: proc(interaction: ^Interaction, event: Input_Event) {
 	if _, err := append(&input.events, event); err != nil {
 		input_cancel_batch(input)
 	}
+}
+
+input_push_text :: proc(interaction: ^Interaction, text: string) {
+	input := &interaction.input
+	if input.cancel_pending || text == "" {return}
+	if len(text) > int(max(u32)) - len(input.text_buffer) {
+		input_cancel_batch(input)
+		return
+	}
+	start := u32(len(input.text_buffer))
+	if _, err := append(&input.text_buffer, ..transmute([]u8)text); err != nil {
+		input_cancel_batch(input)
+		return
+	}
+	input_push(interaction, {
+		kind       = .Text_Input,
+		text_start = start,
+		text_len   = u32(len(text)),
+	})
+}
+
+@(private)
+input_event_text :: proc(input: ^Input, event: Input_Event) -> string {
+	if event.kind != .Text_Input || event.text_len == 0 {return ""}
+	start := int(event.text_start)
+	end := start + int(event.text_len)
+	if start < 0 || end > len(input.text_buffer) {return ""}
+	return string(input.text_buffer[start:end])
 }
 
 input_discard_pointer :: proc(interaction: ^Interaction) {
@@ -385,7 +431,7 @@ route_input_events :: proc(state: ^State) -> bool {
 			target, entry := get_target_at_pointer(state, event.position)
 			if event.button == .Left {
 				interaction.input.pointer.down = true
-				route_pointer_down(interaction, target, entry, event.position, event.click_count)
+				route_pointer_down(interaction, target, entry, event.position, event.click_count, event.modifiers)
 			} else if event.button == .Right || event.button == .Middle {
 				gesture.button_press_targets[event.button] = target
 				if entry != nil {
@@ -443,12 +489,18 @@ route_input_events :: proc(state: ^State) -> bool {
 			}
 
 		case .Window_Focus:
+			interaction.input.window_focused = event.focused
 			if !event.focused {
 				interaction.focus.release_owners = {}
 				gesture.captured_target_id = {}
 				gesture.button_press_targets = {}
 				gesture.anchor = {}
 				gesture.last_clicked = {}
+			}
+
+		case .Text_Input:
+			if target := focused_target(interaction); target != nil && target.text_input {
+				event.target = interaction.focus.id
 			}
 
 		case .Wheel:
@@ -500,6 +552,10 @@ route_key_down :: proc(
 	}
 	if target == nil || target.pointer_only {return}
 	event.target = interaction.focus.id
+	if target.text_input {
+		interaction.focus.visible = true
+		return
+	}
 	if event.modifiers & KEY_SHORTCUT_MODIFIERS != {} {return}
 	#partial switch event.key {
 	case .Left, .Right, .Up, .Down, .Home, .End:
@@ -561,9 +617,10 @@ route_pointer_down :: proc(
 	target: ^Interaction_Target,
 	position: [2]f32,
 	raw_click_count: u8,
+	modifiers: Modifiers = {},
 ) {
 	if target == nil || (!target.keep_focus && (interaction.active_scope_id.id == 0 || !target.pointer_only)) {
-		interaction.focus = {id = target_id}
+		interaction.focus = {id = target_id, visible = target != nil && target.text_input}
 	}
 	gesture := &interaction.pointer_gesture
 	gesture.captured_target_id = target_id
@@ -582,6 +639,7 @@ route_pointer_down :: proc(
 		result.press_origin = position
 		result.capture_position = position
 		result.capture_anchor = {}
+		result.press_modifiers = modifiers
 		if gesture.click_count % max(target.click_count, 1) == 0 {
 			if target.activate_on == .Press {
 				result.activated = true
@@ -809,6 +867,7 @@ get_resolved_response :: proc(interaction: ^Interaction, id: Element_ID) -> Resp
 		middle_clicked    = result.middle_clicked,
 		press_count       = result.press_count,
 		click_count       = result.click_count,
+		press_modifiers   = result.press_modifiers,
 		press_origin      = origin,
 		pointer_position  = pointer_pos,
 	}
@@ -890,4 +949,14 @@ set_cursor :: proc(cursor: Cursor_Kind, ctx: ^Context = nil) {
 get_cursor :: proc(ctx: ^Context = nil) -> Cursor_Kind {
 	state := get_context_state(ctx)
 	return state != nil ? state.platform_output.cursor : .Default
+}
+
+set_text_input_area :: proc(bounds: Bounds, cursor_x: f32, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
+	state.platform_output.text_input = {
+		active   = true,
+		bounds   = bounds,
+		cursor_x = cursor_x,
+	}
 }

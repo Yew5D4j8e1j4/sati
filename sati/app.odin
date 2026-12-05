@@ -145,8 +145,10 @@ State :: struct {
 	spare_registrations: Input_Registrations,
 	focus_before_build:  Focus,
 	element_states:      Element_State_Store,
+	text_edit:           Text_Edit_State,
 	platform_output:     Platform_Output,
 	cursors:             Platform_Cursors,
+	text_input_platform: Platform_Text_Input,
 	headless_clipboard:  string,
 	render_backend:      Render_Backend,
 	renderer:            Renderer,
@@ -284,8 +286,11 @@ init_context :: proc(title: cstring,
 	state.build_ui = build_ui
 	state.allocator  = allocator
 	state.interaction.input.events.allocator = allocator
+	state.interaction.input.text_buffer.allocator = allocator
+	state.interaction.input.window_focused = headless
 	state.interaction.results = make(map[Element_ID]Interaction_Result, allocator)
 	element_state_store_init(&state.element_states, allocator)
+	text_edit_state_init(&state.text_edit, allocator)
 	for regs in ([2]^Input_Registrations{&state.interaction.registrations, &state.spare_registrations}) {
 		regs.targets.allocator = allocator
 		regs.target_index_by_id = make(map[Element_ID]int, allocator)
@@ -498,6 +503,10 @@ deinit_platform :: proc(state: ^State) {
 		_ = SDL.CaptureMouse(false)
 	}
 	platform_cursors_destroy(&state.cursors)
+	if !state.headless && state.text_input_platform.active && state.platform_window != nil {
+		_ = SDL.StopTextInput(state.platform_window)
+		state.text_input_platform = {}
+	}
 	if state.platform_window != nil {
 		SDL.DestroyWindow(state.platform_window)
 		state.platform_window = nil
@@ -560,6 +569,7 @@ deinit :: proc(ctx: ^Context = nil) {
 		}
 	}
 	delete(state.interaction.input.events)
+	delete(state.interaction.input.text_buffer)
 	delete(state.interaction.results)
 	for regs in ([2]^Input_Registrations{&state.interaction.registrations, &state.spare_registrations}) {
 		delete(regs.target_index_by_id)
@@ -585,6 +595,7 @@ deinit :: proc(ctx: ^Context = nil) {
 		gpu_shutdown(&state.renderer)
 	}
 	font_shutdown(&state.fonts)
+	text_edit_state_destroy(&state.text_edit)
 	element_state_store_destroy(&state.element_states)
 	if state.headless_clipboard != "" {
 		delete(state.headless_clipboard, state.allocator)
@@ -970,7 +981,9 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 			state.layout.pixel_density = pixel_density
 		}
 	}
-	state.interaction.input.window_focused = state.headless || SDL.GetKeyboardFocus() == state.platform_window
+	if !state.headless {
+		state.interaction.input.window_focused = SDL.GetKeyboardFocus() == state.platform_window
+	}
 	state.layout.geometry_stale = state.layout.viewport != state.layout.completed.viewport ||
 		state.layout.pixel_density != state.layout.completed.pixel_density
 	if state.layout.geometry_stale {

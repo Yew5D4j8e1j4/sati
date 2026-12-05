@@ -1,5 +1,7 @@
 package sati
 
+import "core:c"
+import "core:math"
 import "core:strings"
 import SDL "vendor/sdl3"
 
@@ -7,6 +9,12 @@ Platform_Cursors :: struct {
 	handles:     [Cursor_Kind]^SDL.Cursor,
 	applied:     Cursor_Kind,
 	has_applied: bool,
+}
+
+Platform_Text_Input :: struct {
+	active: bool,
+	area:   SDL.Rect,
+	cursor: c.int,
 }
 @(private)
 platform_cursors_destroy :: proc(cursors: ^Platform_Cursors) {
@@ -39,16 +47,42 @@ sdl_system_cursor :: proc(cursor: Cursor_Kind) -> SDL.SystemCursor {
 platform_apply_output :: proc(state: ^State) {
 	if state == nil || state.headless || state.platform_window == nil {return}
 	desired := state.platform_output.cursor
-	if state.cursors.has_applied && state.cursors.applied == desired {return}
-	handle := state.cursors.handles[desired]
-	if handle == nil {
-		handle = SDL.CreateSystemCursor(sdl_system_cursor(desired))
-		if handle == nil {return}
-		state.cursors.handles[desired] = handle
+	if !state.cursors.has_applied || state.cursors.applied != desired {
+		handle := state.cursors.handles[desired]
+		if handle == nil {
+			handle = SDL.CreateSystemCursor(sdl_system_cursor(desired))
+			if handle != nil {state.cursors.handles[desired] = handle}
+		}
+		if handle != nil && SDL.SetCursor(handle) {
+			state.cursors.applied = desired
+			state.cursors.has_applied = true
+		}
 	}
-	if SDL.SetCursor(handle) {
-		state.cursors.applied = desired
-		state.cursors.has_applied = true
+
+	desired_input := state.platform_output.text_input
+	if desired_input.active {
+		if !state.text_input_platform.active {
+			if SDL.StartTextInput(state.platform_window) {
+				state.text_input_platform.active = true
+			}
+		}
+		if state.text_input_platform.active {
+			rect := SDL.Rect{
+				x = c.int(math.floor(desired_input.bounds.x)),
+				y = c.int(math.floor(desired_input.bounds.y)),
+				w = max(c.int(math.ceil(desired_input.bounds.width)), 1),
+				h = max(c.int(math.ceil(desired_input.bounds.height)), 1),
+			}
+			cursor := c.int(math.round(desired_input.cursor_x))
+			if rect != state.text_input_platform.area || cursor != state.text_input_platform.cursor {
+				_ = SDL.SetTextInputArea(state.platform_window, &rect, cursor)
+				state.text_input_platform.area = rect
+				state.text_input_platform.cursor = cursor
+			}
+		}
+	} else if state.text_input_platform.active {
+		_ = SDL.StopTextInput(state.platform_window)
+		state.text_input_platform = {}
 	}
 }
 
@@ -212,6 +246,8 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 		#partial switch event.type {
 		case .KEY_DOWN, .KEY_UP:
 			window_id = event.key.windowID
+		case .TEXT_INPUT:
+			window_id = event.text.windowID
 		case .MOUSE_MOTION:
 			window_id = event.motion.windowID
 		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
@@ -245,6 +281,11 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 			input_push(&state.interaction, {kind = .Key_Up, key = key})
 		}
 
+	case .TEXT_INPUT:
+		if event.text.text != nil {
+			input_push_text(&state.interaction, string(event.text.text))
+		}
+
 	case .MOUSE_MOTION:
 		if event.motion.which == SDL.TOUCH_MOUSEID {return}
 		state.interaction.input.pointer.position = {event.motion.x, event.motion.y}
@@ -269,6 +310,7 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 			kind        = kind,
 			position    = state.interaction.input.pointer.position,
 			button      = btn,
+			modifiers   = sdl_keymod_to_modifiers(SDL.GetModState()),
 			click_count = event.button.clicks,
 		})
 

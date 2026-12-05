@@ -48,7 +48,7 @@ prepaint :: proc(state: ^State) -> bool {
 	elements := frame.building.elements[:]
 	if !layout_engine.compute_layout(elements, {.X = frame.viewport.x, .Y = frame.viewport.y}, frame_text_reflow) {return false}
 	for &element in elements {
-		if element.text == nil {continue}
+		if element.text == nil || element.text.pre_shaped {continue}
 		if _, ok := wrap_text(element.text, element.geometry.bounds.width, &element.text.lines); !ok {return false}
 	}
 	scroll_changed := false

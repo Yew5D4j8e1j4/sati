@@ -438,23 +438,53 @@ Shape_Arc :: struct {
 	space:                    Shape_Space,
 }
 
+Shape_Layer :: enum u8 {
+	Background,
+	Foreground,
+}
+
+Shape_Rect :: struct {
+	bounds: Bounds,
+	color:  Color,
+	radii:  Corner_Radius,
+	space:  Shape_Space,
+}
+
 Shape :: union {
+	Shape_Rect,
 	Shape_Line,
 	Shape_Polyline,
 	Shape_Triangle,
 	Shape_Arc,
 }
 
+Element_Shape :: struct {
+	shape: Shape,
+	layer: Shape_Layer,
+}
+
 @(private)
-append_open_shape :: proc(state: ^State, shape: Shape) {
+append_open_shape :: proc(state: ^State, shape: Shape, layer: Shape_Layer = .Background) {
 	if state == nil || !state.is_frame_open || state.layout.layout_failed || state.layout.open == 0 {return}
 	element := &state.layout.building.elements[state.layout.open]
 	if element.shapes.allocator.procedure == nil {
 		element.shapes.allocator = scratch_allocator(&state.scratch)
 	}
-	if _, err := append(&element.shapes, shape); err != nil {
+	if _, err := append(&element.shapes, Element_Shape{shape = shape, layer = layer}); err != nil {
 		layout_submit_failed(state, "could not record element shape")
 	}
+}
+
+draw_rect :: proc(
+	bounds: Bounds,
+	color: Color,
+	radii: Corner_Radius = {},
+	space: Shape_Space = .Local,
+	layer: Shape_Layer = .Background,
+	ctx: ^Context = nil,
+) {
+	state := get_context_state(ctx)
+	append_open_shape(state, Shape_Rect{bounds = bounds, color = color, radii = radii, space = space}, layer)
 }
 
 draw_line :: proc(a, b: [2]f32, color: Color, thickness: f32 = 1, cap: bool = true, space: Shape_Space = .Local, ctx: ^Context = nil) {
@@ -525,7 +555,7 @@ Element :: struct {
 	color, overlay_color: Color,
 	borders:              []Border,
 	shadows:              []Shadow,
-	shapes:               [dynamic]Shape,
+	shapes:               [dynamic]Element_Shape,
 	image:                Image_Handle,
 	image_fit:            Image_Fit,
 	image_focus:          [2]f32,
@@ -548,10 +578,12 @@ Floating_Layer :: struct {
 }
 
 Frame_Text :: struct {
-	state:  ^State,
-	value:  string,
-	config: Text_Config,
-	lines:  [dynamic]Text_Run,
+	state:      ^State,
+	value:      string,
+	config:     Text_Config,
+	lines:      [dynamic]Text_Run,
+	pre_shaped: bool,
+	offset:     [2]f32,
 }
 
 @(private)

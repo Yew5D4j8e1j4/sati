@@ -1304,27 +1304,29 @@ scroll_pane_toggles_scrollbar_and_scrolls_content :: proc(test: ^testing.T) {
 		{box({width = grow(), height = fixed(500)}, "content", ctx)}
 	}
 
-	// scroll_bar = false: no vbar, wheel still scrolls "pane".
+	// scroll_bar = false: no vbar, wheel still scrolls viewport.
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare(false, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
-	testing.expect_value(test, get_element_id(child_id("pane", "vbar", ctx = &ctx), &ctx), Element_ID{})
+	testing.expect_value(test, get_element_id(child_id(child_id("pane", "row", ctx = &ctx), "vbar", ctx = &ctx), &ctx), Element_ID{})
 
 	input_push(&state.interaction, {kind = .Wheel, position = {50, 50}, wheel_delta = {0, -3}})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare(false, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
-	testing.expect(test, get_scroll_info("pane", &ctx).offset.y > 0)
+	wheel_offset := get_scroll_info(scroll_pane_viewport_id("pane", &ctx), &ctx).offset.y
+	testing.expect(test, wheel_offset > 0)
 
-	// scroll_bar = true: vbar renders beside viewport and drags content.
+	// Toggling scroll_bar = true must preserve scroll offset (not reset to 0!).
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare(true, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_scroll_info(scroll_pane_viewport_id("pane", &ctx), &ctx).offset.y, wheel_offset)
+
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare(true, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
-
-	vbar_id := get_element_id(child_id("pane", "vbar", ctx = &ctx), &ctx)
+	vbar_id := get_element_id(child_id(child_id("pane", "row", ctx = &ctx), "vbar", ctx = &ctx), &ctx)
 	testing.expect(test, vbar_id.id != 0)
 
 	// Track is 100px tall, thumb is 20px tall (travel_max=80). Click at y=50 -> center 40 -> offset 200.
@@ -1333,8 +1335,18 @@ scroll_pane_toggles_scrollbar_and_scrolls_content :: proc(test: ^testing.T) {
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare(true, &ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
-	vp_info := get_scroll_info(child_id("pane", "viewport", ctx = &ctx), &ctx)
-	testing.expect_value(test, vp_info.offset.y, f32(200))
+	testing.expect_value(test, get_scroll_info(scroll_pane_viewport_id("pane", &ctx), &ctx).offset.y, f32(200))
+
+	// Hiding and re-showing scrollbar keeps scroll offset at 200.
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(false, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_scroll_info(scroll_pane_viewport_id("pane", &ctx), &ctx).offset.y, f32(200))
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(true, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, get_scroll_info(scroll_pane_viewport_id("pane", &ctx), &ctx).offset.y, f32(200))
 }
 
 @(test)
@@ -1714,4 +1726,475 @@ tooltip_waits_for_delay_and_flips_on_overflow :: proc(test: ^testing.T) {
 	tip_bounds, shown4 := previous_bounds(child_id("col", "__tooltip", btn_id.id, ctx = &ctx), &ctx)
 	testing.expect(test, btn_ok && shown4)
 	testing.expect(test, tip_bounds.y >= 0 && tip_bounds.y + tip_bounds.height <= btn_bounds.y)
+}
+
+@(test)
+text_edit_single_line_typing_utf8_max_bytes_navigation_and_submit :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(320, 140, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	buf: [dynamic]u8
+	buf.allocator = context.allocator
+	defer delete(buf)
+
+	cfg := DEFAULT_TEXT_INPUT
+	cfg.width = fixed(200)
+	cfg.height = fixed(30)
+	cfg.max_bytes = 8
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r0 := text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, !r0.focused && !r0.gained_focus)
+
+	// Hover checks .Text cursor; focus gain via Tab selects all; typing UTF-8 respects max_bytes without splitting.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {20, 15}})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
+	input_push_text(&state.interaction, "hi café🚀")
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r1 := text_input(&buf, cfg, "fld", &ctx)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Text)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	// "hi café" is 8 UTF-8 bytes ('é' = 2 bytes), so "🚀" (4 bytes) must be truncated cleanly on rune boundary.
+	testing.expect(test, r1.focused && r1.gained_focus && r1.changed && !r1.submitted)
+	testing.expect_value(test, string(buf[:]), "hi café")
+	testing.expect_value(test, r1.selection, (Text_Selection{8, 8}))
+
+	// Word navigation + Backspace + Delete + Shift+Left + Home + Select All + Enter submit.
+	input_push(&state.interaction, {kind = .Key_Down, key = .Left, modifiers = {WORD_MODIFIER}})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Right, modifiers = {.Shift}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r2 := text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	// WORD_MODIFIER+Left from end moves to start of "café" (offset 3); Shift+Right selects 'c' (3..4).
+	testing.expect_value(test, r2.selection, (Text_Selection{3, 4}))
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Backspace})
+	input_push(&state.interaction, {kind = .Key_Down, key = .End})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Backspace, modifiers = {WORD_MODIFIER}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r3 := text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	// Backspace removes 'c' ("hi afé"), End jumps to end, WORD_MODIFIER+Backspace removes "afé" -> "hi ".
+	testing.expect(test, r3.changed)
+	testing.expect_value(test, string(buf[:]), "hi ")
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Home})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Delete})
+	input_push(&state.interaction, {kind = .Key_Down, key = .A, modifiers = {PRIMARY_MODIFIER}})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r4 := text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r4.changed && r4.submitted)
+	testing.expect_value(test, string(buf[:]), "i ")
+	testing.expect_value(test, r4.selection, (Text_Selection{0, 2}))
+}
+
+@(test)
+text_edit_clipboard_read_only_and_password_mask :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(320, 140, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	buf: [dynamic]u8
+	buf.allocator = context.allocator
+	defer delete(buf)
+	append(&buf, ..transmute([]u8)string("secret"))
+
+	// Password field: must block Copy/Cut while still editing underlying buffer.
+	pw_cfg := DEFAULT_TEXT_INPUT
+	pw_cfg.password = true
+	testing.expect(test, set_clipboard_text("keep_me", &ctx))
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, pw_cfg, "pw", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	set_focus("pw", ctx = &ctx)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .A, modifiers = {PRIMARY_MODIFIER}})
+	input_push(&state.interaction, {kind = .Key_Down, key = .C, modifiers = {PRIMARY_MODIFIER}})
+	input_push(&state.interaction, {kind = .Key_Down, key = .X, modifiers = {PRIMARY_MODIFIER}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, pw_cfg, "pw", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	clip, clip_ok := get_clipboard_text(ctx = &ctx)
+	defer delete(clip)
+	testing.expect(test, clip_ok && clip == "keep_me")
+	testing.expect_value(test, string(buf[:]), "secret")
+
+	// Normal read-only field: Copy allowed, Cut/Paste/Text blocked.
+	ro_cfg := DEFAULT_TEXT_INPUT
+	ro_cfg.read_only = true
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, ro_cfg, "ro", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	set_focus("ro", ctx = &ctx)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .A, modifiers = {PRIMARY_MODIFIER}})
+	input_push(&state.interaction, {kind = .Key_Down, key = .C, modifiers = {PRIMARY_MODIFIER}})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Backspace})
+	input_push_text(&state.interaction, "ignored")
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_ro := text_input(&buf, ro_cfg, "ro", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, !r_ro.changed)
+	testing.expect_value(test, string(buf[:]), "secret")
+	clip2, clip2_ok := get_clipboard_text(ctx = &ctx)
+	defer delete(clip2)
+	testing.expect(test, clip2_ok && clip2 == "secret")
+
+	// Mutable Copy/Cut/Paste on normal field.
+	rw_cfg := DEFAULT_TEXT_INPUT
+	input_push(&state.interaction, {kind = .Key_Down, key = .A, modifiers = {PRIMARY_MODIFIER}})
+	input_push(&state.interaction, {kind = .Key_Down, key = .X, modifiers = {PRIMARY_MODIFIER}})
+	input_push(&state.interaction, {kind = .Key_Down, key = .V, modifiers = {PRIMARY_MODIFIER}})
+	input_push(&state.interaction, {kind = .Key_Down, key = .V, modifiers = {PRIMARY_MODIFIER}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_rw := text_input(&buf, rw_cfg, "ro", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r_rw.changed)
+	testing.expect_value(test, string(buf[:]), "secretsecret")
+}
+
+@(test)
+text_edit_undo_redo_coalescing_and_external_revision :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(320, 140, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	buf: [dynamic]u8
+	buf.allocator = context.allocator
+	defer delete(buf)
+
+	cfg := DEFAULT_TEXT_INPUT
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	set_focus("fld", ctx = &ctx)
+
+	// Frame 1: type "foo" then " bar" -> space starts next word group ("", "foo", "foo bar").
+	input_push_text(&state.interaction, "f")
+	input_push_text(&state.interaction, "o")
+	input_push_text(&state.interaction, "o")
+	input_push_text(&state.interaction, " ")
+	input_push_text(&state.interaction, "b")
+	input_push_text(&state.interaction, "a")
+	input_push_text(&state.interaction, "r")
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, string(buf[:]), "foo bar")
+
+	// Pause past TEXT_UNDO_COALESCE_NS (0.8s) -> "!" starts a separate undo group.
+	advance_time(0.9, &ctx)
+	input_push_text(&state.interaction, "!")
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, string(buf[:]), "foo bar!")
+
+	// Undo once removes "!", undo twice removes " bar", undo thrice removes "foo".
+	input_push(&state.interaction, {kind = .Key_Down, key = .Z, modifiers = {PRIMARY_MODIFIER}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, string(buf[:]), "foo bar")
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Z, modifiers = {PRIMARY_MODIFIER}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, string(buf[:]), "foo")
+
+	// Redo restores "foo bar".
+	input_push(&state.interaction, {kind = .Key_Down, key = .Z, modifiers = {PRIMARY_MODIFIER, .Shift}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, string(buf[:]), "foo bar")
+
+	// External buffer shrink clamps selection cleanly without out-of-bounds.
+	resize(&buf, 2)
+	copy(buf[:], transmute([]u8)string("hi"))
+	cfg.revision += 1
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_ext := text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, r_ext.selection, (Text_Selection{2, 2}))
+}
+
+@(test)
+text_edit_pointer_drag_word_triple_click_and_horizontal_scroll :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(260, 100, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	buf: [dynamic]u8
+	buf.allocator = context.allocator
+	defer delete(buf)
+	append(&buf, ..transmute([]u8)string("alpha beta gamma"))
+
+	// Padding left=8, font_size=10 -> fallback char width=6px per rune!
+	// Viewport x starts at 8. "alpha " is 0..6 (36px), "beta" is 6..10 (36..60px), "gamma" is 11..16 (66..96px).
+	cfg := DEFAULT_TEXT_INPUT
+	cfg.width = fixed(90)
+	cfg.height = fixed(28)
+	cfg.font_size = 10
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Single click near 'b' of "beta" (local_x ≈ 36 -> viewport_x ≈ 44).
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {44, 14}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {44, 14}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_click := text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, r_click.selection, (Text_Selection{6, 6}))
+
+	// Shift+Click onto "gamma" (~local 72 -> x=80 -> offset 12) extends selection preserving anchor=6.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {80, 14}, modifiers = {.Shift}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {80, 14}, modifiers = {.Shift}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_shift := text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, r_shift.selection, (Text_Selection{6, 12}))
+
+	// Double-click "beta" (anchor word 6..10), then drag backwards into "alpha" -> keeps "beta" selected!
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {56, 14}, click_count = 2})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_dbl := text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, r_dbl.selection, (Text_Selection{6, 10}))
+
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {14, 14}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_drag_back := text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, r_drag_back.selection, (Text_Selection{10, 0}))
+
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {14, 14}, click_count = 2})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Triple-click selects whole line.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {50, 14}, click_count = 3})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {50, 14}, click_count = 3})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_triple := text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, r_triple.selection, (Text_Selection{0, 16}))
+
+	// Move to end -> horizontal scroll must keep end caret inside 74px inner viewport (96 + 2 - 74 = 24).
+	input_push(&state.interaction, {kind = .Key_Down, key = .End})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	view, _ := element_state(Text_Input_View_State, "fld", &ctx)
+	testing.expect(test, view != nil && abs(view.scroll.x - 24) < 0.01)
+}
+
+@(test)
+text_edit_grow_stays_constrained_and_ignores_unrelated_modifiers :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(260, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	buf: [dynamic]u8
+	buf.allocator = context.allocator
+	defer delete(buf)
+	for _ in 0 ..< 100 {append(&buf, u8('x'))}
+
+	declare :: proc(buf: ^[dynamic]u8, ctx: ^Context) {
+		box({width = fixed(160), layout_direction = .LeftToRight}, "row", ctx)
+		cfg := DEFAULT_TEXT_INPUT
+		cfg.width = grow()
+		_ = text_input(buf, cfg, "ti", ctx)
+		{box({width = fixed(40), height = fixed(30)}, "sib", ctx)}
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{declare(&buf, &ctx)}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	ti_bounds, ti_ok := previous_bounds(child_id("row", "ti", ctx = &ctx), &ctx)
+	sib_bounds, sib_ok := previous_bounds(child_id("row", "sib", ctx = &ctx), &ctx)
+	testing.expect(test, ti_ok && sib_ok)
+	testing.expect(test, ti_bounds.width == 120 && sib_bounds.x == 120 && sib_bounds.width == 40)
+
+	when ODIN_OS != .Darwin {
+		set_focus(child_id("row", "ti", ctx = &ctx), ctx = &ctx)
+		input_push(&state.interaction, {kind = .Key_Down, key = .Left, modifiers = {.Alt}})
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		alt_left_available: bool
+		{
+			declare(&buf, &ctx)
+			alt_left_available = shortcut_pressed(.Left, {.Alt}, &ctx)
+		}
+		if !testing.expect(test, end_frame(&ctx)) {return}
+		testing.expect(test, alt_left_available)
+	}
+}
+
+@(test)
+text_edit_multiline_newline_preferred_x_and_vertical_scroll :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(260, 140, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	buf: [dynamic]u8
+	buf.allocator = context.allocator
+	defer delete(buf)
+
+	cfg := DEFAULT_TEXT_INPUT
+	cfg.width = fixed(180)
+	cfg.height = fixed(36) // inner height = 26 -> 2 lines visible at font_size=10
+	cfg.font_size = 10
+	cfg.multiline = true
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "ml", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	set_focus("ml", ctx = &ctx)
+
+	// Build 3 lines with Enter: "abcdef\n\nxyz123"
+	input_push_text(&state.interaction, "abcdef")
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	input_push_text(&state.interaction, "xyz123")
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_type := text_input(&buf, cfg, "ml", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r_type.changed && !r_type.submitted)
+	testing.expect_value(test, string(buf[:]), "abcdef\n\nxyz123")
+
+	// Test vertical scroll kept line 3 (y=20..30) visible in 26px viewport -> scroll.y == 4.
+	view, _ := element_state(Text_Input_View_State, "ml", &ctx)
+	testing.expect(test, view != nil && abs(view.scroll.y - 4) < 0.01)
+
+	// Wheel scroll up must NOT snap back to caret on line 3 across subsequent idle frames.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {20, 15}})
+	input_push(&state.interaction, {kind = .Wheel, position = {20, 15}, wheel_delta = {0, 1}})
+	for _ in 0 ..< 2 {
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		_ = text_input(&buf, cfg, "ml", &ctx)
+		if !testing.expect(test, end_frame(&ctx)) {return}
+	}
+	view_wheel, _ := element_state(Text_Input_View_State, "ml", &ctx)
+	testing.expect(test, view_wheel != nil && abs(view_wheel.scroll.y) < 0.01)
+
+	// Move to col 4 on line 2 ("xyz1|23" = offset 12), press Up onto empty line 1 (offset 7),
+	// then press Up onto line 0 -> preferred_x must land at col 4 ("abcd|ef" = offset 4)!
+	input_push(&state.interaction, {kind = .Key_Down, key = .Left})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Left})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_nav := text_input(&buf, cfg, "ml", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, r_nav.selection, (Text_Selection{4, 4}))
+
+	// PRIMARY_MODIFIER+Enter submits multiline field without inserting newline.
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter, modifiers = {PRIMARY_MODIFIER}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	r_sub := text_input(&buf, cfg, "ml", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, r_sub.submitted && !r_sub.changed)
+	testing.expect_value(test, string(buf[:]), "abcdef\n\nxyz123")
+}
+
+@(test)
+text_edit_inter_font_cluster_geometry_and_selection_rects :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(320, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	font, font_err := load_font_data(BUILTIN_FONT_DATA, ctx = &ctx)
+	if !testing.expect_value(test, font_err, Error.None) {return}
+	state := get_context_state(&ctx)
+
+	buf: [dynamic]u8
+	buf.allocator = context.allocator
+	defer delete(buf)
+	append(&buf, ..transmute([]u8)string("Hello, Café!"))
+
+	cfg := DEFAULT_TEXT_INPUT
+	cfg.font = font
+	cfg.font_size = 16
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "real", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	set_focus("real", ctx = &ctx)
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "real", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Verify cluster-backed run metrics, round-trip hit-testing, and merged selection rects.
+	scratch := scratch_allocator(&state.scratch)
+	run := text_edit_shape_line(state, string(buf[:]), font, 16, 0, &state.text_edit.run_buffer, scratch)
+	testing.expect(test, run.width > 0 && run.height > 0 && len(run.clusters) == 12)
+	x_comma := text_run_x_for_offset(run, 5)
+	x_cafe := text_run_x_for_offset(run, 10)
+	testing.expect(test, x_comma > 0 && x_cafe > x_comma && x_cafe < run.width)
+	testing.expect_value(test, text_run_offset_for_x(run, len(buf), x_comma + 0.1), 5)
+
+	sel_rects := make([dynamic]Bounds, 0, 4, scratch)
+	text_run_selection_rects(run, 0, len(buf), 2, 7, 0, run.height, &sel_rects)
+	testing.expect(test, len(sel_rects) == 1 && sel_rects[0].width > 0)
+}
+
+@(test)
+text_edit_platform_text_input_area_and_ondemand_blink :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(260, 100, {fps = Frame_Mode.OnDemand}, &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	buf: [dynamic]u8
+	buf.allocator = context.allocator
+	defer delete(buf)
+	append(&buf, ..transmute([]u8)string("abc"))
+	cfg := DEFAULT_TEXT_INPUT
+
+	// Warmup unfocused frames: text input must stay inactive and idle.
+	for _ in 0 ..< 2 {
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		_ = text_input(&buf, cfg, "fld", &ctx)
+		if !testing.expect(test, end_frame(&ctx)) {return}
+	}
+	testing.expect(test, !state.platform_output.text_input.active)
+	_, sched0 := get_frame_deadline(state)
+	testing.expect(test, !sched0)
+
+	// Gain focus: text_input platform area activates and schedules caret blink wake timer.
+	set_focus("fld", ctx = &ctx)
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, state.platform_output.text_input.active)
+	deadline, sched1 := get_frame_deadline(state)
+	testing.expect(test, sched1 && deadline == CARET_BLINK_PERIOD_NS)
+
+	// Window loses focus -> text input area deactivates and blink stops scheduling wakes.
+	input_push(&state.interaction, {kind = .Window_Focus, focused = false})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = text_input(&buf, cfg, "fld", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	if state.redraw_frames != 0 {
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		_ = text_input(&buf, cfg, "fld", &ctx)
+		if !testing.expect(test, end_frame(&ctx)) {return}
+	}
+	testing.expect(test, !state.platform_output.text_input.active)
+	_, sched2 := get_frame_deadline(state)
+	testing.expect(test, !sched2)
 }

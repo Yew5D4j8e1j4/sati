@@ -332,8 +332,18 @@ emit_box_commands :: proc(build: ^Paint_Build, images: ^Images, element: ^Elemen
 			return false
 		}
 	}
-	for shape in element.shapes {
-		if !emit_box_shape(build, box, shape) {return false}
+	for item in element.shapes {
+		if item.layer != .Background {continue}
+		if !emit_box_shape(build, box, item.shape) {return false}
+	}
+	return true
+}
+
+@(private)
+emit_box_foreground_shapes :: proc(build: ^Paint_Build, element: ^Element, box: Bounds) -> bool {
+	for item in element.shapes {
+		if item.layer != .Foreground {continue}
+		if !emit_box_shape(build, box, item.shape) {return false}
 	}
 	return true
 }
@@ -350,6 +360,24 @@ resolve_shape_point :: proc(box: Bounds, point: [2]f32, space: Shape_Space) -> [
 emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 	if box.width <= 0 || box.height <= 0 {return true}
 	switch item in shape {
+	case Shape_Rect:
+		color := paint_color(build, item.color, box)
+		if build.failed {return false}
+		if !paint_color_visible(color) || item.bounds.width <= 0 || item.bounds.height <= 0 {return true}
+		resolved := item.bounds
+		if item.space == .Normalized {
+			resolved = {
+				box.x + resolved.x * box.width,
+				box.y + resolved.y * box.height,
+				resolved.width * box.width,
+				resolved.height * box.height,
+			}
+		} else {
+			resolved.x += box.x
+			resolved.y += box.y
+		}
+		return paint_append(build, render_command(resolved, item.radii, Paint_Rect{fill = color}))
+
 	case Shape_Line:
 		color := paint_color(build, item.color, box)
 		if build.failed {return false}
@@ -458,10 +486,10 @@ build_paint_frame :: proc(
 		if !emit_box_commands(&build, images, element, bounds) {return false}
 		if text := element.text; text != nil {
 			color := paint_color(&build, text.config.color, bounds)
-			y := bounds.y
+			y := bounds.y + text.offset.y
 			for run in text.lines {
 				height := text_line_height(text, run)
-				x := bounds.x
+				x := bounds.x + text.offset.x
 				switch text.config.alignment {
 				case .Left:
 				case .Center: x += (bounds.width - run.width) / 2
@@ -475,6 +503,7 @@ build_paint_frame :: proc(
 				y += height
 			}
 		}
+		if !emit_box_foreground_shapes(&build, element, bounds) {return false}
 	}
 	return !build.failed
 }
