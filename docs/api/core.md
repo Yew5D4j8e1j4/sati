@@ -22,7 +22,7 @@
 
 ### Transparent Vulkan windows
 
-`DEFAULT_WINDOW` includes `{.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}` with `gpu = .Integrated`. Leave root areas unpainted or set background alpha `< 1` (`color.a = 0.85`). Sati bundles SDL3/Vulkan transparency support under [vendor/sdl3](../../vendor/sdl3/README.md).
+`DEFAULT_WINDOW` includes `{.RESIZABLE, .HIGH_PIXEL_DENSITY}` with `gpu = .Integrated`. It also includes `.TRANSPARENT` on desktop. For transparent desktop windows, leave root areas unpainted or set background alpha `< 1` (`color.a = 0.85`). Sati bundles SDL3/Vulkan transparency support under [vendor/sdl3](../../vendor/sdl3/README.md).
 
 ## Layout and geometry
 

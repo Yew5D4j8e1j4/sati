@@ -2,6 +2,7 @@
 package main
 
 import sati "../../src"
+import SDL "../../vendor/sdl3"
 import "core:fmt"
 import "core:slice"
 
@@ -132,6 +133,24 @@ demo_deinit :: proc() {
 	demo_text_ready  = false
 }
 
+demo_content_padding :: proc(ctx: ^sati.Context) -> sati.Insets {
+	padding := sati.insets(20)
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		window := SDL.GetWindowFromID(sati.get_window_id(ctx))
+		size, ok := sati.get_window_size(ctx)
+		safe: SDL.Rect
+		if ok && window != nil && SDL.GetWindowSafeArea(window, &safe) {
+			scale := SDL.GetDisplayContentScale(SDL.GetDisplayForWindow(window))
+			if !(scale > 0) {scale = 1}
+			padding.left += f32(max(0, safe.x)) / scale
+			padding.top += f32(max(0, safe.y)) / scale
+			padding.right += f32(max(0, size.x - safe.x - safe.w)) / scale
+			padding.bottom += f32(max(0, size.y - safe.y - safe.h)) / scale
+		}
+	}
+	return padding
+}
+
 render_frame :: proc(ctx: ^sati.Context) {
 	demo_init_text()
 	if sati.shortcut_pressed(.R, {.Ctrl}, ctx) {
@@ -139,13 +158,15 @@ render_frame :: proc(ctx: ^sati.Context) {
 	}
 	palette := sati.get_palette(ctx)
 	bg := palette.color_background
-	bg.a = window_opacity
+	when ODIN_PLATFORM_SUBTARGET != .Android {
+		bg.a = window_opacity
+	}
 
 	{
 		sati.box({
 			width            = sati.grow(),
 			height           = sati.grow(),
-			padding          = sati.insets(20),
+			padding          = demo_content_padding(ctx),
 			child_gap        = 12,
 			layout_direction = .TopToBottom,
 			color            = bg,
@@ -189,8 +210,10 @@ render_frame :: proc(ctx: ^sati.Context) {
 				border           = {{width = sati.insets(1), color = palette.color_border}},
 			}, "controls", ctx)
 
-			sati.text(fmt.tprintf("Window opacity: %d%%", int(window_opacity * 100 + 0.5)), {font_size = 12, color = palette.color_text_secondary}, ctx)
-			sati.slider(&window_opacity, 0, 1, 0, id = "opacity_slider", ctx = ctx)
+			when ODIN_PLATFORM_SUBTARGET != .Android {
+				sati.text(fmt.tprintf("Window opacity: %d%%", int(window_opacity * 100 + 0.5)), {font_size = 12, color = palette.color_text_secondary}, ctx)
+				sati.slider(&window_opacity, 0, 1, 0, id = "opacity_slider", ctx = ctx)
+			}
 
 			sati.text(fmt.tprintf("Stepped value (step 10): %d", int(stepped_value + 0.5)), {font_size = 12, color = palette.color_text_secondary}, ctx)
 			sati.slider(&stepped_value, 0, 100, 10, id = "step_slider", ctx = ctx)

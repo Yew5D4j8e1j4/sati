@@ -106,6 +106,16 @@ gpu_create_device :: proc(renderer: ^Renderer, window: ^SDL.Window) -> bool {
 		log_error("SDL_GPU: failed to set device properties", sdl_error(), "")
 		return false
 	}
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		// Sati doesn't use these optional Vulkan features, which some mobile GPUs lack.
+		if !SDL.SetBooleanProperty(device_properties, SDL.PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false) ||
+		   !SDL.SetBooleanProperty(device_properties, SDL.PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false) ||
+		   !SDL.SetBooleanProperty(device_properties, SDL.PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false) ||
+		   !SDL.SetBooleanProperty(device_properties, SDL.PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, false) {
+			log_error("SDL_GPU: failed to configure Android device features", sdl_error(), "")
+			return false
+		}
+	}
 	renderer.gpu.device = gpu_create_selected_device(renderer, device_properties)
 	if renderer.gpu.device == nil {
 		log_error(

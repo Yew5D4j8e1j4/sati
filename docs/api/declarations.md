@@ -32,7 +32,11 @@ Window_Options :: struct {
 	vulkan_driver:        cstring,
 	vulkan_driver_filter: cstring,
 }
-DEFAULT_WINDOW :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}, gpu = .Integrated}
+when ODIN_PLATFORM_SUBTARGET == .Android {
+	DEFAULT_WINDOW :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY}, gpu = .Integrated}
+} else {
+	DEFAULT_WINDOW :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}, gpu = .Integrated}
+}
 Headless_Options :: struct {
 	allocator:     mem.Allocator,
 	scratch_bytes: u32,

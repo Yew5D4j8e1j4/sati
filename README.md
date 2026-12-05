@@ -18,3 +18,5 @@ odin test src -linker:lld
 ```
 
 See [Getting started](docs/01-getting-started.md) for platform requirements, build flags, and a complete first program.
+
+See [Android demo](docs/android.md) to build and install the APK.

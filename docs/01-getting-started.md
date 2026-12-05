@@ -4,6 +4,8 @@
 
 You need [Odin](https://odin-lang.org/) and [Nushell](https://www.nushell.sh/). The repository includes compiled SPIR-V shaders and bundles SDL3, SDL3_ttf, and SDL3_image for Linux and Windows x86-64. See the [SDL bundle README](../vendor/sdl3/README.md) for runtime dependencies and system linkage notes.
 
+For mobile builds, see [Android demo](android.md).
+
 Run commands from the repository root (`build.nu` switches into its own directory automatically):
 
 | Command | Result |

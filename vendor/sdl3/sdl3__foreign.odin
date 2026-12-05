@@ -1,7 +1,10 @@
 package sdl3
 
 SDL3_WASM_LIB :: #config(SDL3_WASM_LIB, "env.o")
-SDL3_BUNDLED :: ODIN_ARCH == .amd64 && (ODIN_OS == .Linux || ODIN_OS == .Windows) && !#config(SATI_SYSTEM_SDL, false)
+SDL3_BUNDLED :: ODIN_ARCH == .amd64 &&
+	ODIN_PLATFORM_SUBTARGET != .Android &&
+	(ODIN_OS == .Linux || ODIN_OS == .Windows) &&
+	!#config(SATI_SYSTEM_SDL, false)
 
 when ODIN_ARCH == .wasm32 || ODIN_ARCH == .wasm64p32 {
 	@(export) foreign import lib { SDL3_WASM_LIB }

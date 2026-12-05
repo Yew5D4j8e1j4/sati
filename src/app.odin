@@ -200,7 +200,11 @@ Window_Options :: struct {
 	vulkan_driver_filter: cstring,
 }
 
-DEFAULT_WINDOW :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}, gpu = .Integrated}
+when ODIN_PLATFORM_SUBTARGET == .Android {
+	DEFAULT_WINDOW :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY}, gpu = .Integrated}
+} else {
+	DEFAULT_WINDOW :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}, gpu = .Integrated}
+}
 
 Headless_Options :: struct {
 	allocator: mem.Allocator,
@@ -445,7 +449,9 @@ gpu_preference_filter :: proc(preference: GPU_Preference) -> cstring {
 	case .Default:
 		return nil
 	case .Integrated:
-		when ODIN_OS == .Linux {
+		when ODIN_PLATFORM_SUBTARGET == .Android {
+			return nil
+		} else when ODIN_OS == .Linux {
 			return "*radeon*,*intel*"
 		} else when ODIN_OS == .Windows {
 			return "*amd*,*igvk*,*igx*"
@@ -471,7 +477,7 @@ init_sdl_video :: proc() -> bool {
 		if SDL.GetHint(SDL.HINT_IME_IMPLEMENTED_UI) == nil {
 			if !SDL.SetHint(SDL.HINT_IME_IMPLEMENTED_UI, "composition") {log_warning("SDL: could not request inline composition", sdl_error(), "")}
 		}
-		when ODIN_OS == .Linux {
+		when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 			if SDL.GetHint(SDL.HINT_VIDEO_DRIVER) == nil &&
 			   (string(SDL.getenv("WAYLAND_DISPLAY")) != "" || string(SDL.getenv("XDG_SESSION_TYPE")) == "wayland") {
 				if SDL.SetHint(SDL.HINT_VIDEO_DRIVER, "wayland") {
@@ -571,8 +577,8 @@ init_layout :: proc(state: ^State, layout_size: [2]f32) -> Error {
 			size = {320, 200}
 		}
 	} else {
-		width, height: c.int
-		if !SDL.GetWindowSize(state.platform_window, &width, &height) {
+		viewport, pixel_density, ok := platform_layout_metrics(state.platform_window)
+		if !ok {
 			log_error(
 				"SDL: failed to get the initial window size",
 				sdl_error(),
@@ -580,7 +586,8 @@ init_layout :: proc(state: ^State, layout_size: [2]f32) -> Error {
 			)
 			return .Window_Size
 		}
-		size = {f32(width), f32(height)}
+		size = viewport
+		state.layout.pixel_density = pixel_density
 	}
 	if !(size.x > 0 && size.y > 0) || math.is_inf(size.x) || math.is_inf(size.y) {
 		log_error(
@@ -1017,8 +1024,8 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 		state.redraw_frames = max(state.redraw_frames, 1)
 	}
 	if !state.headless {
-		window_width_units, window_height_units: c.int
-		if !SDL.GetWindowSize(state.platform_window, &window_width_units, &window_height_units) {
+		viewport, pixel_density, ok := platform_layout_metrics(state.platform_window)
+		if !ok {
 			log_error(
 				"SDL: failed to get the window size for a frame",
 				sdl_error(),
@@ -1026,14 +1033,8 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 			)
 			return false
 		}
-		state.layout.viewport = {f32(window_width_units), f32(window_height_units)}
-		pixel_density := SDL.GetWindowPixelDensity(state.platform_window)
-		if !(pixel_density > 0) || math.is_inf(pixel_density) {
-			pixel_density = 1
-		}
-		if pixel_density != state.layout.pixel_density {
-			state.layout.pixel_density = pixel_density
-		}
+		state.layout.viewport = viewport
+		state.layout.pixel_density = pixel_density
 	}
 	if !state.headless {
 		state.interaction.input.window_focused = SDL.GetKeyboardFocus() == state.platform_window
@@ -1156,11 +1157,9 @@ present_frame :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
 		images_sync(&state.images, &state.renderer)
 		images_recover(&state.images, &state.renderer)
 	}
-	width, height: c.int
-	if !SDL.GetWindowSize(state.platform_window, &width, &height) {return false}
-	pixel_density := SDL.GetWindowPixelDensity(state.platform_window)
-	if !(pixel_density > 0) || math.is_inf(pixel_density) {pixel_density = 1}
-	if candidate.viewport != ([2]f32{f32(width), f32(height)}) || candidate.pixel_density != pixel_density {
+	viewport, pixel_density, ok := platform_layout_metrics(state.platform_window)
+	if !ok {return false}
+	if candidate.viewport != viewport || candidate.pixel_density != pixel_density {
 		state.layout.geometry_stale = true
 		state.present_skip_transient = true
 		state.redraw_frames = max(state.redraw_frames, 1)

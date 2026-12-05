@@ -7,6 +7,28 @@ import "core:strings"
 import SDL "../vendor/sdl3"
 
 @(private)
+platform_ui_scale :: proc(window: ^SDL.Window) -> f32 {
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		// Android reports window and pointer coordinates in pixels. Use density-independent UI units.
+		if window != nil {
+			scale := SDL.GetDisplayContentScale(SDL.GetDisplayForWindow(window))
+			if scale > 0 && !math.is_inf(scale) {return scale}
+		}
+	}
+	return 1
+}
+
+@(private)
+platform_layout_metrics :: proc(window: ^SDL.Window) -> (size: [2]f32, pixel_density: f32, ok: bool) {
+	width, height: c.int
+	if !SDL.GetWindowSize(window, &width, &height) {return {}, 0, false}
+	ui_scale := platform_ui_scale(window)
+	pixel_density = SDL.GetWindowPixelDensity(window)
+	if !(pixel_density > 0) || math.is_inf(pixel_density) {pixel_density = 1}
+	return [2]f32{f32(width), f32(height)} / ui_scale, pixel_density * ui_scale, true
+}
+
+@(private)
 Platform_Cursors :: struct {
 	handles:     [Cursor_Kind]^SDL.Cursor,
 	applied:     Cursor_Kind,
@@ -74,13 +96,14 @@ platform_apply_output :: proc(state: ^State) {
 		}
 		if state.text_input_platform.active {
 			state.text_input_platform.owner = desired_input.owner
+			scale := platform_ui_scale(state.platform_window)
 			rect := SDL.Rect{
-				x = c.int(math.floor(desired_input.bounds.x)),
-				y = c.int(math.floor(desired_input.bounds.y)),
-				w = max(c.int(math.ceil(desired_input.bounds.width)), 1),
-				h = max(c.int(math.ceil(desired_input.bounds.height)), 1),
+				x = c.int(math.floor(desired_input.bounds.x * scale)),
+				y = c.int(math.floor(desired_input.bounds.y * scale)),
+				w = max(c.int(math.ceil(desired_input.bounds.width * scale)), 1),
+				h = max(c.int(math.ceil(desired_input.bounds.height * scale)), 1),
 			}
-			cursor := c.int(math.round(desired_input.cursor_x))
+			cursor := c.int(math.round(desired_input.cursor_x * scale))
 			if rect != state.text_input_platform.area || cursor != state.text_input_platform.cursor {
 				_ = SDL.SetTextInputArea(state.platform_window, &rect, cursor)
 				state.text_input_platform.area = rect
@@ -289,6 +312,7 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 			pointer.position = {-1, -1}
 		} else if event.type == .WINDOW_MOUSE_ENTER && SDL.GetMouseFocus() == state.platform_window {
 			_ = SDL.GetMouseState(&pointer.position.x, &pointer.position.y)
+			pointer.position /= platform_ui_scale(state.platform_window)
 		} else if event.type == .WINDOW_MINIMIZED && pointer.down {
 			pointer.down = false
 			_ = SDL.CaptureMouse(false)
@@ -349,7 +373,7 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 
 	case .MOUSE_MOTION:
 		if event.motion.which == SDL.TOUCH_MOUSEID {return}
-		state.interaction.input.pointer.position = {event.motion.x, event.motion.y}
+		state.interaction.input.pointer.position = [2]f32{event.motion.x, event.motion.y} / platform_ui_scale(state.platform_window)
 		input_push(&state.interaction, {
 			kind     = .Pointer_Move,
 			position = state.interaction.input.pointer.position,
@@ -359,7 +383,7 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 		if event.button.which == SDL.TOUCH_MOUSEID {return}
 		btn, valid := sdl_button_to_mouse_button(event.button.button)
 		if !valid {return}
-		state.interaction.input.pointer.position = {event.button.x, event.button.y}
+		state.interaction.input.pointer.position = [2]f32{event.button.x, event.button.y} / platform_ui_scale(state.platform_window)
 		kind: Input_Event_Kind = event.type == .MOUSE_BUTTON_DOWN ? .Pointer_Down : .Pointer_Up
 		if btn == .Left {
 			state.interaction.input.pointer.down = kind == .Pointer_Down
@@ -383,7 +407,7 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 			input_push(&state.interaction, {
 				kind        = .Wheel,
 				wheel_delta = delta,
-				position    = {event.wheel.mouse_x, event.wheel.mouse_y},
+				position    = [2]f32{event.wheel.mouse_x, event.wheel.mouse_y} / platform_ui_scale(state.platform_window),
 			})
 		}
 
@@ -409,7 +433,8 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 		case .DROP_COMPLETE: kind = .Complete
 		}
 		data := event.drop.data != nil ? string(event.drop.data) : ""
-		input_push_external_drop(&state.interaction, kind, {event.drop.x, event.drop.y}, data)
+		position := [2]f32{event.drop.x, event.drop.y} / platform_ui_scale(state.platform_window)
+		input_push_external_drop(&state.interaction, kind, position, data)
 	}
 }
 
