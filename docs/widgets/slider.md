@@ -3,6 +3,7 @@
 ## 1. Overview & Sati API
 
 Horizontal continuous or stepped numeric range control with thumb grab, track click-jump, overshoot-safe drag capture, and keyboard stepping. Implemented in [widgets.odin](../../src/widgets.odin).
+Set `config.orientation = .Vertical` for a vertical control; its minimum is at the bottom and maximum at the top. The default remains horizontal.
 
 ```odin
 Slider_Config :: struct {
@@ -12,9 +13,12 @@ Slider_Config :: struct {
 	color_track:       Color,
 	color_fill:        Color,
 	color_thumb:       Color,
+	orientation:       Slider_Orientation,
 	track_height:      f32,
 	thumb_width:       f32,
 }
+
+Slider_Orientation :: enum u8 { Horizontal, Vertical }
 
 DEFAULT_SLIDER :: Slider_Config{
 	width        = {mode = .Grow},
@@ -54,6 +58,7 @@ stateDiagram-v2
 
 ### Pointer Paths
 - **Thumb hit**: Pressing inside the thumb rectangle stores `grab_offset = press_x - thumb_start` so the thumb does **not** jump on mouse down.
+- **Vertical thumb hit**: Uses the Y-axis grab offset; minimum is at the bottom. Vertical `Up`/`Down` increase/decrease, while horizontal `Left`/`Right` increase/decrease. `Home`/`End` remain minimum/maximum.
 - **Track hit (outside thumb)**: Immediately moves thumb center to click X, anchors drag from the thumb center (`pointer - new_thumb_start`), and continues tracking drag in the same gesture without requiring a second press.
 - **Overshoot & re-entry**: Dragging past `[track_start, track_start + travel_max]` clamps `value^` to `[min, max]` while keeping the original `grab_offset` fixed, so reversing while outside travel bounds does not move the thumb until the pointer crosses back past the boundary.
 - **Single-frame fast swipe**: A `Pointer_Down + Pointer_Move + Pointer_Up` arriving in one input batch still applies the drag endpoint before releasing.
@@ -100,5 +105,5 @@ stateDiagram-v2
 4. **Bug — Custom `border` suppresses focus ring**: `if response.focused && len(style.border) == 0` hides focus borders when caller provides `config.border`.
 5. **Missing standard controls**:
    - No **`PageUp` / `PageDown`** coarse stepping (and `input.odin` `route_key_down` omits `.Page_Up`/`.Page_Down` from setting `focus.visible = true`).
-   - No **`Shift` fine stepping** (`key_pressed` passes `modifiers = {}`), no **vertical slider** orientation, and no **Escape drag-cancel**.
+   - No **`Shift` fine stepping** (`key_pressed` passes `modifiers = {}`), or **Escape drag-cancel**.
    - **Shared engine gaps**: disabled `.Not_Allowed` cursor dead code & click-through; focus ring visible when OS window unfocused.

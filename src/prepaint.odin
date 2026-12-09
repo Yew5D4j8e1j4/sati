@@ -332,7 +332,7 @@ get_window_hit_region :: proc(position: [2]f32, ctx: ^Context = nil) -> Window_H
 }
 
 @(private)
-focus_bounds_reveal :: proc(layout: ^Layout, target: Element_ID, clip_index: u32) {
+focus_bounds_reveal :: proc(layout: ^Layout, target: Element_ID, clip_index: u32, keyboard_inset: f32 = 0) {
 	data := completed_element(layout, target.id)
 	if data == nil {return}
 	bounds := frame_element_bounds(data)
@@ -341,6 +341,12 @@ focus_bounds_reveal :: proc(layout: ^Layout, target: Element_ID, clip_index: u32
 		entry := layout.completed.clips[clip]
 		position, limit := scroll_geometry(completed_element(layout, entry.element_id))
 		parent := entry.bounds
+		if keyboard_inset > 0 && entry.axes.vertical {
+			visible_bottom := layout.viewport.y - keyboard_inset - 8.0
+			if visible_bottom < parent.y + parent.height {
+				parent.height = max(visible_bottom - parent.y, 0)
+			}
+		}
 		if position != nil {
 			move: [2]f32
 			if entry.axes.horizontal {

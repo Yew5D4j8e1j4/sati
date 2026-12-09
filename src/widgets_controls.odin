@@ -79,6 +79,8 @@ search_input :: proc(
 
 	transparent_border := [1]Border{{width = insets(0), color = RGBA{}}}
 	inner_cfg := config.input
+	if inner_cfg.input_kind == .Text {inner_cfg.input_kind = .Search}
+	if inner_cfg.return_key == .Default {inner_cfg.return_key = .Search}
 	inner_cfg.box = {
 		width   = grow(),
 		height  = grow(),
@@ -313,6 +315,8 @@ number_input :: proc(
 	inner_cfg.font_size = config.font_size > 0 ? config.font_size : 13
 	inner_cfg.read_only = config.read_only
 	inner_cfg.disabled = config.disabled
+	inner_cfg.input_kind = .Number
+	inner_cfg.autocorrect = false
 
 	inner_res := text_input(&edit_state.draft, inner_cfg, "input", ctx)
 	if inner_res.changed {
@@ -423,7 +427,7 @@ splitter :: proc(
 	if element.id == 0 {return false}
 	defer close_element(state)
 
-	response := interact(element, {disabled = config.disabled}, ctx)
+	response := interact(element, {disabled = config.disabled, captures_touch_drag = true}, ctx)
 	thick := config.thickness > 0 ? config.thickness : 6
 	cfg := Box_Config{
 		width  = axis == .Horizontal ? fixed(thick) : grow(),
@@ -614,7 +618,7 @@ dropdown :: proc(
 					set_focus(list.focus_id, visible = false, ctx = ctx)
 					dd.just_opened = false
 				}
-				if shortcut_pressed(.Escape, {}, ctx) {
+				if !dd.open || shortcut_pressed(.Escape, {}, ctx) {
 					dd.open = false
 					set_focus(trig_id, visible = false, ctx = ctx)
 					request_frame(ctx)
@@ -642,6 +646,194 @@ dropdown :: proc(
 	return changed
 }
 
+// Searchable picker. The caller draws the trigger, owns the query buffer and
+// applies the returned option index (-1 means no choice this frame).
+Picker_Option :: struct {
+	key:              u64, // Unique, stable across filtering and reordering.
+	label, detail:    string,
+	disabled:         bool,
+}
+
+Picker_Config :: struct {
+	popup:           Popover_Config,
+	input:           Text_Input_Config,
+	row:             Box_Config,
+	highlight:       Color,
+	row_height:      f32,
+	max_list_height: f32,
+	empty_message:   string,
+	draw_option:     proc(index: int, ctx: ^Context),
+}
+
+DEFAULT_PICKER :: Picker_Config{
+	popup = DEFAULT_POPOVER,
+	input = {
+		box = {width = {mode = .Grow}, height = {mode = .Fixed, value = 32}, padding = {8, 3, 8, 3}},
+		font_size = 13,
+		input_kind = .Search,
+		return_key = .Search,
+		placeholder = "Search...",
+	},
+	row = {layout_direction = .LeftToRight, alignment = {y = .Center}, padding = {8, 0, 8, 0}, child_gap = 8},
+	row_height = 28,
+	max_list_height = 192,
+	empty_message = "No results",
+}
+
+@(private)
+Picker_State :: struct {
+	active:  Maybe(u64),
+	pointer: [2]f32,
+	reveal:  bool,
+}
+
+searchable_picker :: proc(
+	open: ^bool, query: ^[dynamic]u8, target: ID, options: []Picker_Option,
+	current: int = -1, config: Picker_Config = DEFAULT_PICKER, id: ID = {}, ctx: ^Context = nil,
+) -> int {
+	if open == nil || query == nil || !open^ {return -1}
+	state := get_context_state(ctx)
+	if state == nil {return -1}
+	pop_cfg := config.popup
+	// Escape goes to the editor first so it can cancel preedit without closing.
+	pop_cfg.dismiss_on_escape = false
+	handle := popover(open, target, pop_cfg, id, ctx)
+	if !handle.opened || !open^ {return -1}
+	picker, opened := element_state(Picker_State, ctx = ctx)
+	if picker == nil {return -1}
+	pointer := get_pointer_position(ctx)
+	pointer_moved := !opened && pointer != picker.pointer
+	picker.pointer = pointer
+	if opened {
+		clear(query)
+		picker.reveal = true
+		if current >= 0 && current < len(options) && !options[current].disabled {
+			picker.active = options[current].key
+		}
+	}
+
+	input_id := get_element_id("query", ctx)
+	for &event in state.interaction.input.events {
+		if event.kind == .Key_Down && event.target == handle.focus_scope.id && event.key == .Escape {
+			event.target = input_id
+		}
+	}
+	editor := text_input(query, config.input, "query", ctx)
+	if opened {
+		set_focus("query", ctx = ctx)
+		request_frame(ctx)
+	}
+	dismiss := false
+	if config.popup.dismiss_on_escape {
+		dismiss = dismiss || navigation_back_targeted(handle.focus_scope.id, ctx)
+		for &event in state.interaction.input.events {
+			if event.kind == .Key_Down && !event.consumed && event.target == input_id && event.key == .Escape && event.modifiers == {} {
+				event.consumed = true
+				dismiss = dismiss || !event.repeat
+			}
+		}
+	}
+	if dismiss {
+		open^ = false
+		request_frame(ctx)
+		return -1
+	}
+
+	scratch := scratch_allocator(&state.scratch)
+	needle := strings.to_lower(strings.trim_space(string(query^[:])), scratch)
+	matches := make([dynamic]int, 0, len(options), scratch)
+	enabled := make([dynamic]int, 0, len(options), scratch)
+	active := -1
+	active_key, has_active := picker.active.?
+	for option, index in options {
+		if needle != "" &&
+		   !strings.contains(strings.to_lower(option.label, scratch), needle) &&
+		   !strings.contains(strings.to_lower(option.detail, scratch), needle) {continue}
+		if !option.disabled {
+			if has_active && !editor.changed && active_key == option.key {active = len(enabled)}
+			append(&enabled, len(matches))
+		}
+		append(&matches, index)
+	}
+	if active < 0 {
+		if len(enabled) > 0 {active = 0}
+		picker.reveal = true
+	}
+	if active >= 0 && !editor.composing {
+		delta := 0
+		if key_pressed(.Up, input_id, ctx = ctx) {delta -= 1}
+		if key_pressed(.Down, input_id, ctx = ctx) {delta += 1}
+		if delta != 0 {
+			active = (active + delta + len(enabled)) % len(enabled)
+			picker.reveal = true
+		}
+	}
+	active_row := active >= 0 ? enabled[active] : -1
+	picker.active = active_row >= 0 ? Maybe(u64)(options[matches[active_row]].key) : nil
+	if editor.submitted {
+		open^ = false
+		request_frame(ctx)
+		return active_row >= 0 ? matches[active_row] : -1
+	}
+
+	palette := get_palette(ctx)
+	row_h := config.row_height > 0 ? config.row_height : DEFAULT_PICKER.row_height
+	max_h := config.max_list_height > 0 ? config.max_list_height : DEFAULT_PICKER.max_list_height
+	pane := DEFAULT_SCROLL_PANE
+	pane.width = grow()
+	pane.height = fixed(min(f32(max(1, len(matches))) * row_h, max(row_h, max_h)))
+	pane.layout_direction = .TopToBottom
+	pane.scroll_bar_config.auto_hide = true
+	viewport_id := scroll_pane_viewport_id("results", ctx)
+	if picker.reveal && get_scroll_info(viewport_id, ctx).found {
+		virtual_scroll_to_row(viewport_id, f32(max(0, active_row)) * row_h, row_h, .Nearest, ctx)
+		picker.reveal = false
+	}
+	if !open_scroll_pane(pane, "results", ctx) {return -1}
+	defer close_scroll_pane(pane, ctx)
+	if len(matches) == 0 {
+		text(config.empty_message, {font_size = 13, color = palette.color_text_secondary}, ctx)
+	}
+	if pointer_moved && !editor.changed {
+		for index, row_index in matches {
+			option := options[index]
+			if !option.disabled && get_response(Element_Key{name = "option", index = option.key}, ctx).hovered {
+				picker.active = option.key
+				active_row = row_index
+				break
+			}
+		}
+	}
+	for index, row_index in matches {
+		option := options[index]
+		row_cfg := config.row
+		row_cfg.width = grow()
+		row_cfg.height = fixed(row_h)
+		row_id := Element_Key{name = "option", index = option.key}
+		if row_index == active_row {
+			row_cfg.color = config.highlight != nil ? config.highlight : Color(palette.color_hovered)
+		}
+		if !open_box(row_cfg, row_id, ctx) {continue}
+		defer close_box(ctx)
+		response := interact({}, {disabled = option.disabled, pointer_only = true, keep_focus = true}, ctx)
+		if response.hovered && !option.disabled {set_cursor(.Pointer, ctx)}
+		if config.draw_option != nil {
+			config.draw_option(index, ctx)
+		} else {
+			text(option.label, {font_size = 13, color = option.disabled ? palette.color_text_disabled : palette.color_text}, ctx)
+			if option.detail != "" {
+				text(option.detail, {font_size = 12, color = option.disabled ? palette.color_text_disabled : palette.color_text_secondary}, ctx)
+			}
+		}
+		if response.activated {
+			open^ = false
+			request_frame(ctx)
+			return index
+		}
+	}
+	return -1
+}
+
 // ----------------------------------------------------------------------------
 // Context Menu (composed on floating backdrop + Focus_Scope + clamp_to_viewport)
 // ----------------------------------------------------------------------------
@@ -651,12 +843,14 @@ Menu_Item :: struct {
 	shortcut:  string,
 	disabled:  bool,
 	separator: bool,
+	checked:   Maybe(bool),
 }
 
 Context_Menu_Config :: struct {
 	width:       f32,
 	item_height: f32,
 	z_index:     i16,
+	draw_leading, draw_trailing: proc(index: int, ink: RGBA, ctx: ^Context),
 }
 
 DEFAULT_CONTEXT_MENU :: Context_Menu_Config{
@@ -698,25 +892,32 @@ context_menu :: proc(
 
 	cm, _ := element_state(Context_Menu_State, target_id, ctx)
 	if cm == nil {return -1, false}
-	if get_response(target_id, ctx).secondary_pressed {
+	keyboard := key_pressed(.F10, target_id, {.Shift}, ctx)
+	if get_response(target_id, ctx).secondary_pressed || keyboard {
 		cm.open = true
 		cm.position = get_pointer_position(ctx)
 		cm.active_index = -1
+		if keyboard {
+			if bounds, ok := previous_bounds(target_id, ctx); ok {cm.position = {bounds.x, bounds.y + bounds.height}}
+			cm.active_index = menu_step_enabled(items, -1, 1)
+		}
 		request_frame(ctx)
 	}
 	if !cm.open {return -1, false}
 
 	z := config.z_index != 0 ? config.z_index : 220
+	z = i16(min(i32(z), i32(max(i16))))
+	effective_z := max(i32(z), state.interaction.active_scope_z + 1)
 	if !open_box({
 		width           = grow(),
 		height          = grow(),
-		floating        = {anchor = .Viewport, z_index = z},
+		floating        = {anchor = .Viewport, z_index = i16(min(effective_z, i32(max(i16))))},
 		pointer_blocker = true,
 	}, id != nil ? id : Element_Key{name = "__menu_bg", index = target_id.id}, ctx) {return -1, false}
 	backdrop_id := get_element_id({}, ctx)
-	scope := begin_focus_scope(backdrop_id, ctx)
+	scope := begin_focus_scope(backdrop_id, ctx, effective_z)
 	backdrop_resp := interact(backdrop_id, {pointer_only = true, keep_focus = true}, ctx)
-	if backdrop_resp.activated || key_pressed(.Escape, backdrop_id, ctx = ctx) || shortcut_pressed(.Escape, {}, ctx) {
+	if backdrop_resp.activated || key_pressed(.Escape, backdrop_id, ctx = ctx) || shortcut_pressed(.Escape, {}, ctx) || navigation_back_targeted(backdrop_id, ctx) {
 		cm.open = false
 		end_focus_scope(scope, ctx)
 		close_box(ctx)
@@ -726,22 +927,29 @@ context_menu :: proc(
 	close_box(ctx)
 
 	palette := get_palette(ctx)
-	w := config.width > 0 ? config.width : 180
+	viewport := get_viewport_size(ctx)
+	w := min(config.width > 0 ? config.width : 180, max(1, viewport.x - 16))
 	item_h := config.item_height > 0 ? config.item_height : 26
+	menu_h: f32 = 8
+	for item in items {menu_h += (item.separator ? 5 : item_h) + 2}
+	menu_h = max(menu_h - 2, 8)
+	x := clamp(cm.position.x, 8, max(8, viewport.x - w - 8))
+	y := cm.position.y
+	if y + menu_h > viewport.y - 8 && y - menu_h >= 8 {y -= menu_h}
+	y = clamp(y, 8, max(8, viewport.y - menu_h - 8))
 	menu_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
 	clicked_index = -1
 
 	if open_box({
 		width            = fixed(w),
-		padding          = insets(4),
-		child_gap        = 2,
+		height           = fixed(min(menu_h, max(8, viewport.y - 16))),
 		layout_direction = .TopToBottom,
 		color            = palette.color_menu,
 		border           = menu_border[:],
 		pointer_blocker  = true,
 		floating = {
 			anchor            = .Viewport,
-			offset            = cm.position,
+			offset            = {x, y},
 			z_index           = z + 1,
 			clamp_to_viewport = true,
 		},
@@ -751,11 +959,14 @@ context_menu :: proc(
 		if state.interaction.focus.id != panel_id {
 			set_focus(panel_id, visible = false, ctx = ctx)
 		}
+		nav_changed := false
 		if key_pressed(.Down, panel_id, ctx = ctx) {
 			cm.active_index = menu_step_enabled(items, cm.active_index < 0 ? -1 : cm.active_index, 1)
+			nav_changed = true
 			request_frame(ctx)
 		} else if key_pressed(.Up, panel_id, ctx = ctx) {
 			cm.active_index = menu_step_enabled(items, cm.active_index < 0 ? 0 : cm.active_index, -1)
+			nav_changed = true
 			request_frame(ctx)
 		} else if key_pressed(.Enter, panel_id, ctx = ctx) || key_pressed(.Keypad_Enter, panel_id, ctx = ctx) || key_pressed(.Space, panel_id, ctx = ctx) {
 			if cm.active_index >= 0 && cm.active_index < len(items) && !items[cm.active_index].separator && !items[cm.active_index].disabled {
@@ -766,6 +977,21 @@ context_menu :: proc(
 			}
 		}
 
+		pane := Scroll_Pane_Config{
+			width = grow(), height = grow(), padding = insets(4), child_gap = 2,
+			layout_direction = .TopToBottom, scroll = {vertical = true},
+		}
+		list_id := scroll_pane_viewport_id("items", ctx)
+		if cm.active_index >= 0 && cm.active_index < len(items) && !clicked &&
+		   get_focus(ctx) == panel_id && get_response(panel_id, ctx).focused {
+			// Only reveal when keys move the highlight; wheel scrolling can explore the rest.
+			if nav_changed {
+				top: f32 = 4
+				for item in items[:cm.active_index] {top += (item.separator ? 5 : item_h) + 2}
+				virtual_scroll_to_row(list_id, top, item_h, ctx = ctx)
+			}
+		}
+		if open_scroll_pane(pane, "items", ctx) {
 		for item, idx in items {
 			if item.separator {
 				if open_box({width = grow(), height = fixed(5), alignment = {y = .Center}}, Element_Key{name = "sep", index = u64(idx)}, ctx) {
@@ -799,13 +1025,26 @@ context_menu :: proc(
 					request_frame(ctx)
 				}
 				lcol := item.disabled ? palette.color_text_disabled : ((iresp.hovered || cm.active_index == idx) ? palette.color_text_bright : palette.color_text)
-				text(item.label, {font_size = 12, color = lcol}, ctx)
+				if checked, has_check := item.checked.?; has_check {
+					if open_box({width = fixed(14), height = fixed(14)}, "check", ctx) {
+						if checked {draw_checkmark(lcol, 1.5, ctx)}
+						close_box(ctx)
+					}
+				}
+				if config.draw_leading != nil {config.draw_leading(idx, lcol, ctx)}
+				if open_box({width = grow(), clip = {horizontal = true}}, "label", ctx) {
+					text(item.label, {font_size = 12, color = lcol}, ctx)
+					close_box(ctx)
+				}
 				if item.shortcut != "" {
 					scol := item.disabled ? palette.color_text_disabled : palette.color_text_secondary
 					text(item.shortcut, {font_size = 11, color = scol}, ctx)
 				}
+				if config.draw_trailing != nil {config.draw_trailing(idx, lcol, ctx)}
 				close_box(ctx)
 			}
+		}
+		close_scroll_pane(pane, ctx)
 		}
 		close_box(ctx)
 	}
@@ -823,6 +1062,8 @@ Tabs_Config :: struct {
 	tab_height:     f32,
 	color_selected: Color,
 	disabled:       bool,
+	scroll_overflow: bool,
+	draw_label: proc(index: int, ink: RGBA, ctx: ^Context),
 }
 
 DEFAULT_TABS :: Tabs_Config{
@@ -854,7 +1095,13 @@ tabs :: proc(
 
 	changed := false
 	if !config.disabled && state.interaction.focus.id == tabs_id {
-		if key_pressed(.Left, tabs_id, ctx = ctx) && selected^ > 0 {
+		if key_pressed(.Home, tabs_id, ctx = ctx) {
+			changed = selected^ != 0
+			selected^ = 0
+		} else if key_pressed(.End, tabs_id, ctx = ctx) {
+			changed = selected^ != len(labels)-1
+			selected^ = len(labels)-1
+		} else if key_pressed(.Left, tabs_id, ctx = ctx) && selected^ > 0 {
 			selected^ -= 1
 			changed = true
 			request_frame(ctx)
@@ -868,6 +1115,15 @@ tabs :: proc(
 	palette := get_palette(ctx)
 	tab_h := config.tab_height > 0 ? config.tab_height : 28
 	sel_fill := config.color_selected != nil ? config.color_selected : Color(palette.color_selected)
+	if config.scroll_overflow && changed {
+		bounds, has_view := previous_bounds(tabs_id, ctx)
+		tab, has_tab := previous_bounds(Element_Key{name = "tab", index = u64(selected^)}, ctx)
+		info := get_scroll_info(tabs_id, ctx)
+		if has_view && has_tab && info.found {
+			x := info.offset.x + min(0, tab.x - bounds.x) + max(0, tab.x + tab.width - bounds.x - bounds.width)
+			set_scroll_offset({clamp(x, 0, max(0, info.content.x - info.viewport.x)), info.offset.y}, tabs_id, ctx)
+		}
+	}
 
 	for label, idx in labels {
 		bcfg := DEFAULT_BUTTON
@@ -878,7 +1134,14 @@ tabs :: proc(
 			bcfg.color = sel_fill
 			bcfg.border = {{width = insets(1), color = palette.color_selected_border}}
 		}
-		if button(label, bcfg, Element_Key{name = "tab", index = u64(idx)}, ctx) {
+		tab := button_content(bcfg, Element_Key{name = "tab", index = u64(idx)}, ctx)
+		if !tab.opened {continue}
+		if config.draw_label != nil {
+			config.draw_label(idx, tab.ink, ctx)
+		} else {
+			text(label, {font_size = 12, color = tab.ink}, ctx)
+		}
+		if tab.response.activated {
 			set_focus(tabs_id, visible = false, ctx = ctx)
 			if selected^ != idx {
 				selected^ = idx
@@ -1090,4 +1353,234 @@ progress_circle :: proc(
 		}
 		close_box(ctx)
 	}
+}
+
+// ----------------------------------------------------------------------------
+// Badge, Spinner, and Toast Stack
+// ----------------------------------------------------------------------------
+
+Badge_Config :: struct {
+	using box:  Box_Config,
+	font_size:  u16,
+	text_color: Color,
+}
+
+DEFAULT_BADGE :: Badge_Config{
+	box = {
+		padding       = {left = 7, right = 7, top = 2, bottom = 2},
+		alignment     = {x = .Center, y = .Center},
+		corner_radius = {999, 999, 999, 999},
+	},
+	font_size = 11,
+}
+
+badge :: proc(label: string, config: Badge_Config = DEFAULT_BADGE, id: ID = {}, ctx: ^Context = nil) {
+	palette := get_palette(ctx)
+	style := config.box
+	if style.color == nil {style.color = palette.color_accent}
+	if open_box(style, id, ctx) {
+		ink := palette.color_text_bright
+		if c, ok := config.text_color.(RGBA); ok {ink = c}
+		text(label, {font_size = config.font_size > 0 ? config.font_size : 11, color = ink}, ctx)
+		close_box(ctx)
+	}
+}
+
+Spinner_Config :: struct {
+	size:        f32,
+	thickness:   f32,
+	speed:       f32, // Radians per second.
+	color_track: Color,
+	color_fill:  Color,
+}
+
+DEFAULT_SPINNER :: Spinner_Config{
+	size      = 18,
+	thickness = 2.2,
+	speed     = 5.0,
+}
+
+spinner :: proc(config: Spinner_Config = DEFAULT_SPINNER, id: ID = {}, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
+	palette := get_palette(ctx)
+	size := config.size > 0 ? config.size : 18
+	thick := config.thickness > 0 ? config.thickness : 2.2
+	speed := config.speed > 0 ? config.speed : 5.0
+	if open_box({width = fixed(size), height = fixed(size)}, id, ctx) {
+		center := [2]f32{size * 0.5, size * 0.5}
+		radius := max(size * 0.5 - thick * 0.5 - 1, 1)
+		track := config.color_track != nil ? config.color_track : Color(palette.color_line)
+		fill := config.color_fill != nil ? config.color_fill : Color(palette.color_accent)
+		angle := f32(math.mod(get_frame_time(ctx) * f64(speed), 2 * math.PI))
+		draw_arc(center, radius, 0, 2 * math.PI, track, thick, .Local, ctx)
+		draw_arc(center, radius, angle, math.PI * 0.75, fill, thick, .Local, ctx)
+		request_frame(ctx)
+		close_box(ctx)
+	}
+}
+
+Toast_Item :: struct {
+	id:           u64,
+	message:      string,
+	action_label: string,
+	expires_at:   f64, // 0 means persistent until dismissed.
+}
+
+Toast_Queue :: struct {
+	items:   [dynamic]Toast_Item,
+	next_id: u64,
+}
+
+Toast_Stack_Config :: struct {
+	width:       f32,
+	margin:      f32,
+	max_visible: int,
+	z_index:     i16,
+}
+
+DEFAULT_TOAST_STACK :: Toast_Stack_Config{
+	width       = 320,
+	margin      = 16,
+	max_visible = 4,
+	z_index     = 140,
+}
+
+Toast_Result :: struct {
+	action_id:    u64,
+	dismissed_id: u64,
+}
+
+toast_push :: proc(
+	queue: ^Toast_Queue,
+	message: string,
+	action_label: string = "",
+	duration_seconds: f64 = 4.0,
+	ctx: ^Context = nil,
+) -> u64 {
+	if queue == nil {return 0}
+	if queue.items.allocator.procedure == nil {queue.items.allocator = context.allocator}
+	queue.next_id += 1
+	id := queue.next_id
+	expires := duration_seconds > 0 ? get_frame_time(ctx) + duration_seconds : 0
+	append(&queue.items, Toast_Item{
+		id           = id,
+		message      = message,
+		action_label = action_label,
+		expires_at   = expires,
+	})
+	request_frame(ctx)
+	return id
+}
+
+toast_dismiss :: proc(queue: ^Toast_Queue, id: u64) -> bool {
+	if queue == nil {return false}
+	for item, i in queue.items {
+		if item.id == id {
+			ordered_remove(&queue.items, i)
+			return true
+		}
+	}
+	return false
+}
+
+toast_stack :: proc(
+	queue: ^Toast_Queue,
+	config: Toast_Stack_Config = DEFAULT_TOAST_STACK,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Toast_Result {
+	res: Toast_Result
+	if queue == nil || len(queue.items) == 0 {return res}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return res}
+
+	now := get_frame_time(ctx)
+	next_expiry: f64 = 0
+	for i := len(queue.items) - 1; i >= 0; i -= 1 {
+		exp := queue.items[i].expires_at
+		if exp > 0 {
+			if now >= exp {
+				ordered_remove(&queue.items, i)
+			} else if next_expiry == 0 || exp < next_expiry {
+				next_expiry = exp
+			}
+		}
+	}
+	if len(queue.items) == 0 {return res}
+	if next_expiry > now {
+		schedule_frame_in(f32(next_expiry - now), ctx)
+	}
+
+	palette := get_palette(ctx)
+	viewport := get_viewport_size(ctx)
+	margin := config.margin > 0 ? config.margin : 16
+	w := min(config.width > 0 ? config.width : 320, max(120, viewport.x - margin * 2))
+	max_vis := config.max_visible > 0 ? config.max_visible : 4
+	start := max(0, len(queue.items) - max_vis)
+	z := config.z_index != 0 ? config.z_index : 140
+	border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+
+	// Bottom-left stack (Gmail snackbar style).
+	stack_h := f32(len(queue.items) - start) * 44
+	y := max(margin, viewport.y - margin - stack_h)
+	if open_box({
+		width            = fixed(w),
+		layout_direction = .TopToBottom,
+		child_gap        = 8,
+		floating = {
+			anchor            = .Viewport,
+			offset            = {margin, y},
+			z_index           = z,
+			clamp_to_viewport = true,
+		},
+	}, id != nil ? id : ID("__toast_stack"), ctx) {
+		for idx := start; idx < len(queue.items); idx += 1 {
+			item := queue.items[idx]
+			if open_box({
+				width            = grow(),
+				padding          = {left = 14, right = 10, top = 8, bottom = 8},
+				child_gap        = 8,
+				layout_direction = .LeftToRight,
+				alignment        = {y = .Center},
+				color            = palette.color_menu,
+				border           = border[:],
+				corner_radius    = corners(6),
+				pointer_blocker  = true,
+			}, Element_Key{name = "toast", index = item.id}, ctx) {
+				if open_box({width = grow()}, "msg", ctx) {
+					text(item.message, {font_size = 13, color = palette.color_text_bright}, ctx)
+					close_box(ctx)
+				}
+				if item.action_label != "" {
+					if button(item.action_label, {
+						height        = fixed(24),
+						padding       = {left = 8, right = 8},
+						corner_radius = corners(4),
+						color         = palette.color_accent,
+					}, "action", ctx) {
+						res.action_id = item.id
+					}
+				}
+				if button("×", {
+					width         = fixed(24),
+					height        = fixed(24),
+					padding       = insets(0),
+					corner_radius = corners(4),
+				}, "close", ctx) {
+					res.dismissed_id = item.id
+				}
+				close_box(ctx)
+			}
+		}
+		close_box(ctx)
+	}
+	if res.action_id != 0 {
+		_ = toast_dismiss(queue, res.action_id)
+		request_frame(ctx)
+	} else if res.dismissed_id != 0 {
+		_ = toast_dismiss(queue, res.dismissed_id)
+		request_frame(ctx)
+	}
+	return res
 }

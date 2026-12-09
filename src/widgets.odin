@@ -18,19 +18,49 @@ DEFAULT_BUTTON :: Button_Config{
 	alignment = {x = .Center, y = .Center},
 }
 
-button :: proc(label: string, config: Button_Config = DEFAULT_BUTTON, id: ID = {}, ctx: ^Context = nil) -> bool {
+Button_Scope :: struct {
+	opened:   bool,
+	response: Response,
+	ink:      RGBA,
+}
+
+// Draw the contents of a single button inside this scope. Its children share the
+// button's activation; use sibling buttons for independently clickable content.
+@(deferred_in_out = button_content_end)
+button_content :: proc(config: Button_Config = DEFAULT_BUTTON, id: ID = {}, ctx: ^Context = nil) -> Button_Scope {
+	return open_button(config, id, ctx)
+}
+
+@(private)
+button_content_end :: proc(_: Button_Config, _: ID, ctx: ^Context, scope: Button_Scope) {
+	close_button(scope, ctx)
+}
+
+open_button :: proc(config: Button_Config = DEFAULT_BUTTON, id: ID = {}, ctx: ^Context = nil) -> Button_Scope {
 	state := get_context_state(ctx)
 	element := open_element(state, id, .Control)
-	if element.id == 0 {return false}
-	defer close_element(state)
+	if element.id == 0 {return {}}
 	response := interact(element, config.interaction, ctx)
 	style, foreground, border_color := resolve_button_style(config, get_palette(ctx), response)
 	border := [1]Border{{width = insets(1), color = border_color}}
 	if len(style.border) == 0 {style.border = border[:]}
-	if !configure_open_element(state, style) {return false}
-	if label != "" {text(label, {color = foreground, font_size = 12}, ctx)}
+	if !configure_open_element(state, style) {
+		close_element(state)
+		return {}
+	}
 	apply_control_cursor(config.disabled, response, ctx)
-	return response.activated
+	return {opened = true, response = response, ink = foreground}
+}
+
+close_button :: proc(scope: Button_Scope, ctx: ^Context = nil) {
+	if scope.opened {close_element(get_context_state(ctx))}
+}
+
+button :: proc(label: string, config: Button_Config = DEFAULT_BUTTON, id: ID = {}, ctx: ^Context = nil) -> bool {
+	scope := button_content(config, id, ctx)
+	if !scope.opened {return false}
+	if label != "" {text(label, {color = scope.ink, font_size = 12}, ctx)}
+	return scope.response.activated
 }
 
 @(private)
@@ -261,6 +291,11 @@ toggle :: proc(
 	return changed
 }
 
+Slider_Orientation :: enum u8 {
+	Horizontal,
+	Vertical,
+}
+
 Slider_Config :: struct {
 	using box:         Box_Config,
 	using interaction: Interaction_Config,
@@ -268,6 +303,7 @@ Slider_Config :: struct {
 	color_track:       Color,
 	color_fill:        Color,
 	color_thumb:       Color,
+	orientation:       Slider_Orientation,
 	track_height:      f32,
 	thumb_width:       f32,
 }
@@ -277,6 +313,7 @@ DEFAULT_SLIDER :: Slider_Config{
 	height       = {mode = .Fixed, value = 24},
 	track_height = 6,
 	thumb_width  = 12,
+	orientation  = .Horizontal,
 }
 
 @(private)
@@ -303,14 +340,16 @@ slider :: proc(
 	if element.id == 0 {return false}
 	defer close_element(state)
 
-	response := interact(element, config.interaction, ctx)
+	slider_interact := config.interaction
+	slider_interact.captures_touch_drag = true
+	response := interact(element, slider_interact, ctx)
 	thumb_width := config.thumb_width > 0 ? config.thumb_width : 12
 	track_height := config.track_height > 0 ? config.track_height : 6
 
 	palette := get_palette(ctx)
 	style := config.box
-	style.layout_direction = .LeftToRight
-	style.alignment = {y = .Center}
+	style.layout_direction = config.orientation == .Vertical ? .TopToBottom : .LeftToRight
+	style.alignment = config.orientation == .Vertical ? Alignment{x = .Center} : Alignment{y = .Center}
 	style.padding = {}
 	focus_border: [1]Border
 	if response.focused && len(style.border) == 0 {
@@ -327,23 +366,30 @@ slider :: proc(
 	changed := false
 
 	if !config.disabled && has_bounds && (response.pressed || response.dragging) {
-		travel_max := max(bounds.width - thumb_width, 0)
-		thumb_start := bounds.x + fraction * travel_max
+		axis := config.orientation == .Vertical ? 1 : 0
+		track_start := axis == 0 ? bounds.x : bounds.y
+		track_len := axis == 0 ? bounds.width : bounds.height
+		travel_max := max(track_len - thumb_width, 0)
+		thumb_start := track_start + (config.orientation == .Vertical ? (1 - fraction) : fraction) * travel_max
 		grab_offset: f32
 		if response.pressed {
-			if response.press_origin.x >= thumb_start && response.press_origin.x <= thumb_start + thumb_width {
-				grab_offset = response.press_origin.x - thumb_start
+			origin_axis := response.press_origin[axis]
+			if origin_axis >= thumb_start && origin_axis <= thumb_start + thumb_width {
+				grab_offset = origin_axis - thumb_start
 			} else {
 				grab_offset = thumb_width * 0.5
 			}
-			set_capture_anchor({grab_offset, 0}, element, ctx)
+			anchor := [2]f32{}
+			anchor[axis] = grab_offset
+			set_capture_anchor(anchor, element, ctx)
 		} else {
-			grab_offset = get_capture_anchor(element, ctx).x
+			grab_offset = get_capture_anchor(element, ctx)[axis]
 		}
 		if travel_max > 0 {
-			thumb_desired := response.pointer_position.x - grab_offset
-			thumb_clamped := clamp(thumb_desired, bounds.x, bounds.x + travel_max)
-			t := (thumb_clamped - bounds.x) / travel_max
+			thumb_desired := response.pointer_position[axis] - grab_offset
+			thumb_clamped := clamp(thumb_desired, track_start, track_start + travel_max)
+			t := (thumb_clamped - track_start) / travel_max
+			if config.orientation == .Vertical {t = 1 - t}
 			value_next := slider_snap(value_min + t * value_range, value_min, value_max, value_step)
 			if value_next != value^ {
 				value^ = value_next
@@ -358,10 +404,12 @@ slider :: proc(
 		key_step := value_step > 0 ? value_step : value_range / 20
 		value_next := value^
 		key_acted := false
-		if key_pressed(.Left, element, ctx = ctx) || key_pressed(.Down, element, ctx = ctx) {
+		decrement := config.orientation == .Vertical ? key_pressed(.Down, element, ctx = ctx) : key_pressed(.Left, element, ctx = ctx)
+		increment := config.orientation == .Vertical ? key_pressed(.Up, element, ctx = ctx) : key_pressed(.Right, element, ctx = ctx)
+		if decrement || (config.orientation == .Horizontal && key_pressed(.Down, element, ctx = ctx)) {
 			value_next = slider_snap(current - key_step, value_min, value_max, value_step)
 			key_acted = true
-		} else if key_pressed(.Right, element, ctx = ctx) || key_pressed(.Up, element, ctx = ctx) {
+		} else if increment || (config.orientation == .Horizontal && key_pressed(.Up, element, ctx = ctx)) {
 			value_next = slider_snap(current + key_step, value_min, value_max, value_step)
 			key_acted = true
 		} else if key_pressed(.Home, element, ctx = ctx) {
@@ -393,20 +441,29 @@ slider :: proc(
 	}
 	thumb_border := [1]Border{{width = insets(1), color = control_border_color(palette, config.colors, config.disabled, response)}}
 
-	left_width: Axis_Sizing
-	right_width := grow()
-	if has_bounds {
-		left_width = fixed(fraction * max(bounds.width - thumb_width, 0))
-	} else if fraction >= 1 {
-		left_width = grow()
-		right_width = fixed(0)
+	if config.orientation == .Vertical {
+		thumb_h := has_bounds ? min(thumb_width, bounds.height) : thumb_width
+		travel := has_bounds ? max(bounds.height - thumb_h, 0) : 0
+		top_h: Axis_Sizing
+		bottom_h: Axis_Sizing
+		if has_bounds {
+			top_h = fixed((1 - fraction) * travel)
+			bottom_h = fixed(fraction * travel)
+		} else {
+			top_h = percent((1 - fraction) * 0.85)
+			bottom_h = percent(fraction * 0.85)
+		}
+		{box({width = fixed(track_height), height = top_h, color = track_color}, nil, ctx)}
+		{box({width = fixed(thumb_width), height = fixed(thumb_h), color = thumb_color, border = thumb_border[:]}, nil, ctx)}
+		{box({width = fixed(track_height), height = bottom_h, color = fill_color}, nil, ctx)}
 	} else {
-		left_width = percent(fraction * 0.85)
+		left_width: Axis_Sizing
+		right_width := grow()
+		if has_bounds {left_width = fixed(fraction * max(bounds.width - thumb_width, 0))} else if fraction >= 1 {left_width = grow(); right_width = fixed(0)} else {left_width = percent(fraction * 0.85)}
+		{box({width = left_width, height = fixed(track_height), color = fill_color}, nil, ctx)}
+		{box({width = fixed(thumb_width), height = grow(), color = thumb_color, border = thumb_border[:]}, nil, ctx)}
+		{box({width = right_width, height = fixed(track_height), color = track_color}, nil, ctx)}
 	}
-
-	{box({width = left_width, height = fixed(track_height), color = fill_color}, nil, ctx)}
-	{box({width = fixed(thumb_width), height = grow(), color = thumb_color, border = thumb_border[:]}, nil, ctx)}
-	{box({width = right_width, height = fixed(track_height), color = track_color}, nil, ctx)}
 	apply_draggable_cursor(config.disabled, response, ctx)
 	return changed
 }
@@ -424,6 +481,8 @@ Scrollbar_Config :: struct {
 	color_thumb_pressed: Color,
 	thickness:           f32,
 	thumb_min:           f32,
+	thumb_inset:         f32, // Cross-axis margin; the entire track remains interactive.
+	thumb_radius:        f32,
 	auto_hide:           bool,
 }
 
@@ -525,7 +584,7 @@ scrollbar :: proc(
 	if element.id == 0 {return false}
 	defer close_element(state)
 
-	response := interact(element, {pointer_only = true, keep_focus = true}, ctx)
+	response := interact(element, {pointer_only = true, keep_focus = true, captures_touch_drag = true}, ctx)
 	changed := scrollbar_apply_input(element, target_id, axis, config, ctx)
 	if changed {
 		info = get_scroll_info(target_id, ctx)
@@ -563,6 +622,8 @@ scrollbar :: proc(
 
 	if has_bounds && offset_max > 0 && thumb_len > 0 {
 		spacer_len := travel_max > 0 ? (offset_current / offset_max) * travel_max : 0
+		inset := clamp(config.thumb_inset, 0, thickness * 0.5)
+		radius := corners(max(0, config.thumb_radius))
 		thumb_color := config.color_thumb != nil ? config.color_thumb : Color(palette.color_scroll_thumb)
 		if response.held || response.dragging {
 			thumb_color = config.color_thumb_pressed != nil ? config.color_thumb_pressed : Color(palette.color_border_hovered)
@@ -571,10 +632,16 @@ scrollbar :: proc(
 		}
 		if axis == .Vertical {
 			{box({width = grow(), height = fixed(spacer_len)}, nil, ctx)}
-			{box({width = grow(), height = fixed(thumb_len), color = thumb_color}, nil, ctx)}
+			{
+				box({width = grow(), height = fixed(thumb_len), padding = {left = inset, right = inset}}, nil, ctx)
+				box({width = grow(), height = grow(), color = thumb_color, corner_radius = radius}, nil, ctx)
+			}
 		} else {
 			{box({width = fixed(spacer_len), height = grow()}, nil, ctx)}
-			{box({width = fixed(thumb_len), height = grow(), color = thumb_color}, nil, ctx)}
+			{
+				box({width = fixed(thumb_len), height = grow(), padding = {top = inset, bottom = inset}}, nil, ctx)
+				box({width = grow(), height = grow(), color = thumb_color, corner_radius = radius}, nil, ctx)
+			}
 		}
 	}
 	apply_draggable_cursor(false, response, ctx)
@@ -748,15 +815,16 @@ open_popover :: proc(
 		layout_submit_failed(state, "popover target does not exist")
 		return {}
 	}
+	effective_z := max(i32(config.z_index), state.interaction.active_scope_z + 1)
 	if !open_box({
 		width           = grow(),
 		height          = grow(),
-		floating        = {anchor = .Viewport, z_index = config.z_index},
+		floating        = {anchor = .Viewport, z_index = i16(min(effective_z, i32(max(i16))))},
 		pointer_blocker = config.block_outside,
 	}, id, ctx) {return {}}
 
 	backdrop_id := get_element_id({}, ctx)
-	scope := begin_focus_scope(backdrop_id, ctx)
+	scope := begin_focus_scope(backdrop_id, ctx, effective_z)
 	if config.dismiss_on_outside_click || config.block_outside {
 		backdrop_resp := interact(backdrop_id, {pointer_only = true, keep_focus = true}, ctx)
 		if open != nil && config.dismiss_on_outside_click && backdrop_resp.activated {
@@ -764,7 +832,8 @@ open_popover :: proc(
 			request_frame(ctx)
 		}
 	}
-	if open != nil && config.dismiss_on_escape && key_pressed(.Escape, backdrop_id, ctx = ctx) {
+	if open != nil && config.dismiss_on_escape &&
+	   (key_pressed(.Escape, backdrop_id, ctx = ctx) || navigation_back_targeted(backdrop_id, ctx)) {
 		open^ = false
 		request_frame(ctx)
 	}
@@ -782,7 +851,7 @@ open_popover :: proc(
 		target_alignment  = config.target_alignment,
 		self_alignment    = config.self_alignment,
 		offset            = config.offset,
-		z_index           = config.z_index + 1,
+		z_index           = i16(min(effective_z + 1, i32(max(i16)))),
 		clamp_to_viewport = true,
 		flip_on_overflow  = true,
 	}
@@ -838,6 +907,9 @@ open_modal :: proc(
 	id: ID = {},
 	ctx: ^Context = nil,
 ) -> Overlay_Scope {
+	state := get_context_state(ctx)
+	if state == nil {return {}}
+	effective_z := max(i32(config.z_index), state.interaction.active_scope_z + 1)
 	backdrop_color := config.color_backdrop != nil ? config.color_backdrop : Color(RGBA{0, 0, 0, 0.55})
 	if !open_box({
 		width           = grow(),
@@ -845,14 +917,14 @@ open_modal :: proc(
 		alignment       = {x = .Center, y = .Center},
 		color           = backdrop_color,
 		pointer_blocker = true,
-		floating        = {anchor = .Viewport, z_index = config.z_index},
+		floating        = {anchor = .Viewport, z_index = i16(min(effective_z, i32(max(i16))))},
 	}, id, ctx) {return {}}
 
 	backdrop_id := get_element_id({}, ctx)
-	scope := begin_focus_scope(backdrop_id, ctx)
+	scope := begin_focus_scope(backdrop_id, ctx, effective_z)
 	backdrop_resp := interact(backdrop_id, {pointer_only = true, keep_focus = true}, ctx)
 	if open != nil && ((config.dismiss_on_outside_click && backdrop_resp.activated) ||
-	   (config.dismiss_on_escape && key_pressed(.Escape, backdrop_id, ctx = ctx))) {
+	   (config.dismiss_on_escape && (key_pressed(.Escape, backdrop_id, ctx = ctx) || navigation_back_targeted(backdrop_id, ctx)))) {
 		open^ = false
 		request_frame(ctx)
 	}

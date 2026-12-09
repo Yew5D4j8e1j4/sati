@@ -31,6 +31,7 @@ GPU_Renderer :: struct {
 	offscreen_width_px : u32,
 	offscreen_height_px: u32,
 	device_lost        : bool,
+	surface_suspended  : bool,
 	prefer_low_power   : bool,
 }
 
@@ -284,7 +285,7 @@ gpu_release_device :: proc(renderer: ^Renderer, wait_for_idle: bool) {
 	if renderer.gpu.present_pipeline != nil {
 		SDL.ReleaseGPUGraphicsPipeline(renderer.gpu.device, renderer.gpu.present_pipeline)
 	}
-	if renderer.gpu.window != nil {
+	if renderer.gpu.window != nil && !renderer.gpu.surface_suspended {
 		SDL.ReleaseWindowFromGPUDevice(renderer.gpu.device, renderer.gpu.window)
 	}
 	SDL.DestroyGPUDevice(renderer.gpu.device)
@@ -359,6 +360,61 @@ ensure_gpu_device :: proc(renderer: ^Renderer) -> bool {
 	return true
 }
 
+gpu_suspend_surface :: proc(renderer: ^Renderer) {
+	if renderer == nil || renderer.gpu.device == nil || renderer.gpu.window == nil || renderer.gpu.surface_suspended {
+		return
+	}
+	_ = SDL.WaitForGPUIdle(renderer.gpu.device)
+	SDL.ReleaseWindowFromGPUDevice(renderer.gpu.device, renderer.gpu.window)
+	renderer.gpu.surface_suspended = true
+}
+
+gpu_resume_surface :: proc(renderer: ^Renderer) -> bool {
+	if renderer == nil || renderer.gpu.window == nil {return false}
+	if renderer.gpu.device == nil || renderer.gpu.device_lost {
+		return gpu_recover_device(renderer)
+	}
+	if !renderer.gpu.surface_suspended {return true}
+	if !SDL.ClaimWindowForGPUDevice(renderer.gpu.device, renderer.gpu.window) {
+		renderer.gpu.surface_suspended = false
+		return gpu_recover_device(renderer)
+	}
+	renderer.gpu.surface_suspended = false
+	if renderer.present_mode != .VSYNC &&
+	   !SDL.SetGPUSwapchainParameters(renderer.gpu.device, renderer.gpu.window, .SDR, renderer.present_mode) {
+		log_warning("Sati: could not restore presentation mode", sdl_error(), "using VSYNC")
+		renderer.present_mode = .VSYNC
+	}
+	next_format := SDL.GetGPUSwapchainTextureFormat(renderer.gpu.device, renderer.gpu.window)
+	if next_format != renderer.gpu.swapchain_format {
+		renderer.gpu.swapchain_format = next_format
+		if !gpu_create_present_pipeline(renderer) {
+			return gpu_recover_device(renderer)
+		}
+	}
+	return true
+}
+
+gpu_trim_memory :: proc(renderer: ^Renderer, fonts: ^Fonts) {
+	if renderer != nil {
+		if renderer.gpu.device != nil && !renderer.gpu.device_lost {
+			_ = SDL.WaitForGPUIdle(renderer.gpu.device)
+			if renderer.gpu.offscreen_texture != nil {
+				SDL.ReleaseGPUTexture(renderer.gpu.device, renderer.gpu.offscreen_texture)
+				renderer.gpu.offscreen_texture = nil
+				renderer.gpu.offscreen_width_px = 0
+				renderer.gpu.offscreen_height_px = 0
+			}
+		}
+		delete(renderer.atlas.raster_pixels)
+		renderer.atlas.raster_pixels = {}
+		renderer.atlas.raster_pixels.allocator = renderer.allocator
+	}
+	if fonts != nil {
+		font_runs_prune(fonts, release_all = true)
+	}
+}
+
 sdl_gpu_render_backend :: proc(renderer: ^Renderer) -> Render_Backend {
 	return {
 		data             = renderer,
@@ -366,6 +422,9 @@ sdl_gpu_render_backend :: proc(renderer: ^Renderer) -> Render_Backend {
 		set_present_mode = sdl_gpu_backend_set_present_mode,
 		ensure_ready     = sdl_gpu_backend_ensure_ready,
 		device_lost      = sdl_gpu_backend_device_lost,
+		suspend_surface  = sdl_gpu_backend_suspend_surface,
+		resume_surface   = sdl_gpu_backend_resume_surface,
+		trim_memory      = sdl_gpu_backend_trim_memory,
 		shutdown         = sdl_gpu_backend_shutdown,
 	}
 }
@@ -392,7 +451,7 @@ sdl_gpu_backend_set_present_mode :: proc(data: rawptr, frame_mode: Frame_Mode, c
 			log_warning("Sati: uncapped presentation unavailable", "IMMEDIATE is unsupported", "keeping the current mode")
 			return false
 		}
-	} else if frame_mode == .Mailbox {
+	} else if frame_mode == .Adaptive {
 		if SDL.WindowSupportsGPUPresentMode(renderer.gpu.device, renderer.gpu.window, .MAILBOX) {
 			mode = .MAILBOX
 		} else {
@@ -414,6 +473,21 @@ sdl_gpu_backend_device_lost :: proc(data: rawptr) -> (lost: bool, retry_not_befo
 	renderer := cast(^Renderer)data
 	if renderer == nil || !renderer.gpu.device_lost {return false, 0}
 	return true, renderer.gpu_recovery_not_before_ms * 1_000_000
+}
+
+sdl_gpu_backend_suspend_surface :: proc(data: rawptr) {
+	renderer := cast(^Renderer)data
+	gpu_suspend_surface(renderer)
+}
+
+sdl_gpu_backend_resume_surface :: proc(data: rawptr) -> bool {
+	renderer := cast(^Renderer)data
+	return gpu_resume_surface(renderer)
+}
+
+sdl_gpu_backend_trim_memory :: proc(data: rawptr, fonts: ^Fonts) {
+	renderer := cast(^Renderer)data
+	gpu_trim_memory(renderer, fonts)
 }
 
 sdl_gpu_backend_shutdown :: proc(data: rawptr) {
@@ -662,10 +736,10 @@ GPU_TEXTURE_SAMPLER_SLOT    :: 0
 
 SCENE_COLOR_FORMAT :: SDL.GPUTextureFormat.R8G8B8A8_UNORM_SRGB
 
-QUAD_VERTEX_SPIRV      :: #load("../shaders/quad.vert.spv")
-QUAD_FRAGMENT_SPIRV    :: #load("../shaders/quad.frag.spv")
-PRESENT_VERTEX_SPIRV   :: #load("../shaders/present.vert.spv")
-PRESENT_FRAGMENT_SPIRV :: #load("../shaders/present.frag.spv")
+QUAD_VERTEX_SPIRV      :: #load("shaders/quad.vert.spv")
+QUAD_FRAGMENT_SPIRV    :: #load("shaders/quad.frag.spv")
+PRESENT_VERTEX_SPIRV   :: #load("shaders/present.vert.spv")
+PRESENT_FRAGMENT_SPIRV :: #load("shaders/present.frag.spv")
 
 gpu_create_quad_pipeline :: proc(renderer: ^Renderer) -> bool {
 	vertex_shader := SDL.CreateGPUShader(renderer.gpu.device, {
@@ -1564,6 +1638,7 @@ ATLAS_GAP_PX :: 1
 
 Glyph :: struct {
 	x, y, page_index : int,
+	width, height: int,
 }
 
 Atlas_Page :: struct {
@@ -1609,11 +1684,20 @@ gpu_append_text :: proc(renderer: ^Renderer, command: ^Render_Command,
 		slot, bound := gpu_sampler_slot(renderer, page.texture, renderer.atlas.sampler)
 		if !bound {return false}
 		source := placed.source
+		if placed.key.style != {} && !page.color {
+			// Synthetic styles can overhang the unstyled advance without changing caret positions.
+			pixel_bounds.w *= f32(glyph.width) / max(source.width, 1)
+			pixel_bounds.h *= f32(glyph.height) / max(source.height, 1)
+			source.width = f32(glyph.width)
+			source.height = f32(glyph.height)
+		}
+		color := data.color
+		if ink, set := placed.ink.?; set {color = {solid = ink}}
 		width, height := f32(page.width_px), f32(page.height_px)
 		if !gpu_append_instance(renderer, {
 			bounds = pixel_bounds,
-			color0 = SDL.FColor(data.color.solid), clip = clip, kind = page.color ? KIND_COLOR_GLYPH : KIND_GLYPH,
-			gradient_index = data.color.gradient,
+			color0 = SDL.FColor(color.solid), clip = clip, kind = page.color ? KIND_COLOR_GLYPH : KIND_GLYPH,
+			gradient_index = color.gradient,
 			overlay_index = command.overlay_index,
 			texture_slot = slot, overlay = command.overlay,
 			uv_rect = {
@@ -1865,6 +1949,6 @@ atlas_add_glyph :: proc(renderer: ^Renderer, fonts: ^Fonts, key: Glyph_Key) -> (
 		destination := ((y + row_index) * page.width_px + x) * stride
 		copy(page.pixels[destination:][:row_bytes], bitmap.pixels[row_index * row_bytes:][:row_bytes])
 	}
-	slot^ = {x, y, page_index}
+	slot^ = {x, y, page_index, bitmap.width, bitmap.height}
 	return slot^, true
 }

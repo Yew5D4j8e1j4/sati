@@ -33,12 +33,51 @@ Cursor_Kind :: enum u8 {
 	Not_Allowed,
 }
 
+Pointer_Kind :: enum u8 {
+	Mouse,
+	Touch,
+	Pen,
+}
+
+Text_Input_Kind :: enum u8 {
+	Text,
+	Name,
+	Email,
+	Username,
+	Password,
+	Number,
+	Search,
+	URL,
+}
+
+Text_Capitalization :: enum u8 {
+	Default,
+	None,
+	Sentences,
+	Words,
+	Characters,
+}
+
+Text_Return_Key :: enum u8 {
+	Default,
+	Done,
+	Search,
+	Next,
+	Send,
+	Go,
+}
+
 @(private)
 Text_Input_Area :: struct {
-	active:   bool,
-	bounds:   Bounds,
-	cursor_x: f32,
-	owner:    Element_ID,
+	active:         bool,
+	bounds:         Bounds,
+	cursor_x:       f32,
+	owner:          Element_ID,
+	input_kind:     Text_Input_Kind,
+	capitalization: Text_Capitalization,
+	autocorrect:    Maybe(bool),
+	multiline:      bool,
+	return_key:     Text_Return_Key,
 }
 
 @(private)
@@ -53,31 +92,41 @@ Input_Event_Kind :: enum u8 {
 	Pointer_Move,
 	Pointer_Down,
 	Pointer_Up,
+	Touch_Down,
+	Touch_Move,
+	Touch_Up,
+	Touch_Cancel,
+	Pinch,
 	Key_Down,
 	Key_Up,
 	Text_Input,
 	Text_Edit,
 	Wheel,
 	Window_Focus,
+	Navigation_Back,
 }
 
 @(private)
 Input_Event :: struct {
-	kind:        Input_Event_Kind,
-	position:    [2]f32,
-	button:      Mouse_Button,
-	key:         Key,
-	modifiers:   Modifiers,
-	repeat:      bool,
-	click_count: u8,
-	focused:     bool,
-	wheel_delta: [2]f32,
-	text_start:  u32,
-	text_len:    u32,
-	edit_start:  i32,
-	edit_length: i32,
-	target:      Element_ID,
-	consumed:    bool,
+	kind:         Input_Event_Kind,
+	position:     [2]f32,
+	button:       Mouse_Button,
+	pointer_kind: Pointer_Kind,
+	pointer_id:   u64,
+	pinch_scale:  f32,
+	timestamp_ns: u64,
+	key:          Key,
+	modifiers:    Modifiers,
+	repeat:       bool,
+	click_count:  u8,
+	focused:      bool,
+	wheel_delta:  [2]f32,
+	text_start:   u32,
+	text_len:     u32,
+	edit_start:   i32,
+	edit_length:  i32,
+	target:       Element_ID,
+	consumed:     bool,
 }
 
 Key :: enum u16 {
@@ -121,8 +170,9 @@ Element_ID :: struct {
 
 @(private)
 Pointer_State :: struct {
-	position: [2]f32,
-	down:     bool,
+	position:  [2]f32,
+	down:      bool,
+	last_kind: Pointer_Kind,
 }
 
 @(private)
@@ -164,6 +214,7 @@ Input_Registrations :: struct {
 	targets:            [dynamic]Interaction_Target,
 	target_index_by_id: map[Element_ID]int,
 	active_scope_id:    Element_ID,
+	active_scope_z:     i32,
 }
 
 @(private)
@@ -173,15 +224,22 @@ Interaction :: struct {
 	focus:                 Focus,
 	registration_failed:   bool,
 	hovered_target_id:     Element_ID,
+	touch_held_target_id:  Element_ID,
 	results:               map[Element_ID]Interaction_Result,
 	results_failed:        bool,
 	pointer_gesture:       Pointer_Gesture,
 	registration_scope_id: Element_ID,
 	focus_before_scope:    Element_ID,
+	focus_scope_returns:   [32]Focus_Scope_Return,
+	focus_scope_return_count: int,
 }
 
+@(private)
+Focus_Scope_Return :: struct { id, parent, focus: Element_ID }
+
 Focus_Scope :: struct {
-	previous, id: Element_ID,
+	previous, previous_active, id: Element_ID,
+	previous_z, z: i32,
 }
 
 Activation_Trigger :: enum u8 {
@@ -191,12 +249,13 @@ Activation_Trigger :: enum u8 {
 }
 
 Interaction_Config :: struct {
-	activate_on:  Activation_Trigger,
-	click_count:  u8,
-	keep_focus:   bool,
-	disabled:     bool,
-	pointer_only: bool,
-	text_input:   bool,
+	activate_on:         Activation_Trigger,
+	click_count:         u8,
+	keep_focus:          bool,
+	disabled:            bool,
+	pointer_only:        bool,
+	text_input:          bool,
+	captures_touch_drag: bool,
 }
 
 @(private)
@@ -238,22 +297,27 @@ Pointer_Gesture :: struct {
 Interaction_Result :: struct {
 	press_count, click_count:                          u8,
 	activated:                                         bool,
+	long_pressed:                                      bool,
 	capture_active:                                    bool,
 	press_origin:                                      [2]f32,
 	capture_position:                                  [2]f32,
 	capture_anchor:                                    [2]f32,
 	press_modifiers:                                   Modifiers,
+	press_pointer_kind:                                Pointer_Kind,
+	pinch_scale:                                       f32,
 	secondary_pressed, secondary_clicked:              bool,
 	middle_pressed, middle_clicked:                    bool,
 }
 
 Response :: struct {
 	hovered, pressed, held, activated, focused, captured: bool,
-	dragging:                                             bool,
+	dragging, long_pressed:                               bool,
 	secondary_pressed, secondary_clicked:                 bool,
 	middle_pressed, middle_clicked:                       bool,
 	press_count, click_count:                             u8,
 	press_modifiers:                                      Modifiers,
+	press_pointer_kind:                                   Pointer_Kind,
+	pinch_scale:                                          f32,
 	press_origin:                                         [2]f32,
 	pointer_position:                                     [2]f32,
 }
@@ -508,7 +572,8 @@ input_discard_pointer :: proc(interaction: ^Interaction) {
 	write := 0
 	for event in input.events {
 		#partial switch event.kind {
-		case .Pointer_Down, .Pointer_Up, .Pointer_Move, .Wheel:
+		case .Pointer_Down, .Pointer_Up, .Pointer_Move, .Wheel,
+		     .Touch_Down, .Touch_Move, .Touch_Up, .Touch_Cancel, .Pinch:
 			continue
 		}
 		input.events[write] = event
@@ -516,6 +581,7 @@ input_discard_pointer :: proc(interaction: ^Interaction) {
 	}
 	resize(&input.events, write)
 	interaction.pointer_gesture = {}
+	interaction.touch_held_target_id = {}
 	input.pointer.down = false
 }
 
@@ -528,6 +594,7 @@ route_input_events :: proc(state: ^State) -> bool {
 	if interaction.input.cancel_pending {
 		interaction.focus.release_owners = {}
 		gesture^ = {}
+		interaction.touch_held_target_id = {}
 		interaction.input.pointer.down = false
 		interaction.input.cancel_pending = false
 	}
@@ -554,6 +621,7 @@ route_input_events :: proc(state: ^State) -> bool {
 			}
 
 		case .Pointer_Down:
+			interaction.input.pointer.last_kind = .Mouse
 			interaction.input.pointer.position = event.position
 			target, entry := get_target_at_pointer(state, event.position)
 			if event.button == .Left {
@@ -573,6 +641,7 @@ route_input_events :: proc(state: ^State) -> bool {
 			}
 
 		case .Pointer_Move:
+			interaction.input.pointer.last_kind = .Mouse
 			interaction.input.pointer.position = event.position
 			if gesture.captured_target_id.id != 0 && !gesture.cancelled {
 				if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
@@ -584,6 +653,7 @@ route_input_events :: proc(state: ^State) -> bool {
 			}
 
 		case .Pointer_Up:
+			interaction.input.pointer.last_kind = .Mouse
 			interaction.input.pointer.position = event.position
 			if event.button == .Left {
 				interaction.input.pointer.down = false
@@ -615,10 +685,29 @@ route_input_events :: proc(state: ^State) -> bool {
 				}
 			}
 
+		case .Touch_Down:
+			ts := event.timestamp_ns != 0 ? event.timestamp_ns : state.frame_time_ns
+			touch_handle_down(state, event.pointer_id, event.position, ts)
+
+		case .Touch_Move:
+			ts := event.timestamp_ns != 0 ? event.timestamp_ns : state.frame_time_ns
+			touch_handle_move(state, event.pointer_id, event.position, ts)
+
+		case .Touch_Up:
+			ts := event.timestamp_ns != 0 ? event.timestamp_ns : state.frame_time_ns
+			touch_handle_up(state, event.pointer_id, event.position, ts)
+
+		case .Touch_Cancel:
+			touch_handle_cancel(state, event.pointer_id)
+
+		case .Pinch:
+			touch_handle_pinch(state, event.position, event.pinch_scale)
+
 		case .Window_Focus:
 			interaction.input.window_focused = event.focused
 			if !event.focused {
 				interaction.focus.release_owners = {}
+				interaction.touch_held_target_id = {}
 				gesture.captured_target_id = {}
 				gesture.button_press_targets = {}
 				gesture.anchor = {}
@@ -631,6 +720,15 @@ route_input_events :: proc(state: ^State) -> bool {
 			}
 
 		case .Wheel:
+
+		case .Navigation_Back:
+			if state.text_edit.composition.active {
+				text_composition_clear(&state.text_edit)
+				event.consumed = true
+				request_frame(state.ctx)
+			} else if interaction.active_scope_id.id != 0 {
+				event.target = interaction.active_scope_id
+			}
 		}
 		if interaction.results_failed {
 			input_cancel_batch(&interaction.input)
@@ -712,6 +810,7 @@ key_pressed :: proc(key: Key, id: ID = {}, modifiers: Modifiers = {}, ctx: ^Cont
 	for &event in state.interaction.input.events {
 		if event.kind == .Key_Down &&
 		   !event.consumed &&
+		   (key != .Escape || !event.repeat) &&
 		   event.target == element &&
 		   event.key == key &&
 		   event.modifiers == modifiers {
@@ -730,6 +829,19 @@ shortcut_pressed :: proc(key: Key, modifiers: Modifiers, ctx: ^Context = nil) ->
 		   !event.consumed &&
 		   event.key == key &&
 		   event.modifiers == modifiers {
+			event.consumed = true
+			return true
+		}
+	}
+	return false
+}
+
+@(private)
+navigation_back_targeted :: proc(id: Element_ID, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed || id.id == 0 {return false}
+	for &event in state.interaction.input.events {
+		if event.kind == .Navigation_Back && !event.consumed && event.target == id {
 			event.consumed = true
 			return true
 		}
@@ -798,17 +910,34 @@ is_target_in_scope :: proc(interaction: ^Interaction, target: ^Interaction_Targe
 	return interaction.active_scope_id.id == 0 || target.scope == interaction.active_scope_id
 }
 
-begin_focus_scope :: proc(id: ID, ctx: ^Context = nil) -> Focus_Scope {
+begin_focus_scope :: proc(id: ID, ctx: ^Context = nil, z_index: i32 = 0) -> Focus_Scope {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
+	if state.interaction.active_scope_id.id == 0 && state.interaction.focus_before_scope.id == 0 {
+		state.interaction.focus_before_scope = state.interaction.focus.id
+	}
 	scope := Focus_Scope{
-		previous = state.interaction.registration_scope_id,
-		id       = element,
+		previous        = state.interaction.registration_scope_id,
+		previous_active = state.interaction.active_scope_id,
+		previous_z      = state.interaction.active_scope_z,
+		id              = element,
+		z               = z_index,
+	}
+	found := false
+	for &entry in state.interaction.focus_scope_returns[:state.interaction.focus_scope_return_count] {
+		if entry.id == element {found = true; break}
+	}
+	if !found && state.interaction.focus_scope_return_count < len(state.interaction.focus_scope_returns) {
+		state.interaction.focus_scope_returns[state.interaction.focus_scope_return_count] = {element, scope.previous_active, state.interaction.focus.id}
+		state.interaction.focus_scope_return_count += 1
 	}
 	state.interaction.registration_scope_id = element
-	state.interaction.active_scope_id = element
+	if state.interaction.active_scope_id.id == 0 || z_index >= state.interaction.active_scope_z {
+		state.interaction.active_scope_id = element
+		state.interaction.active_scope_z = z_index
+	}
 	return scope
 }
 
@@ -902,7 +1031,7 @@ get_target_index :: proc(interaction: ^Interaction, id: Element_ID) -> int {
 
 @(private)
 input_targets_reconcile :: proc(interaction: ^Interaction, previous_scope: Element_ID = {}) {
-	if previous_scope.id == 0 && interaction.active_scope_id.id != 0 {
+	if previous_scope.id == 0 && interaction.active_scope_id.id != 0 && interaction.focus_before_scope.id == 0 {
 		interaction.focus_before_scope = interaction.focus.id
 	}
 
@@ -927,15 +1056,19 @@ input_targets_reconcile :: proc(interaction: ^Interaction, previous_scope: Eleme
 			}
 		}
 	} else if previous_scope.id != 0 {
-		if interaction.focus_before_scope.id != 0 {
-			index := get_target_index(interaction, interaction.focus_before_scope)
+		restore := interaction.focus_before_scope
+		for entry in interaction.focus_scope_returns[:interaction.focus_scope_return_count] {
+			if entry.id == previous_scope {restore = entry.focus; break}
+		}
+		if restore.id != 0 {
+			index := get_target_index(interaction, restore)
 			if index >= 0 {
 				target := &interaction.targets[index]
 				if !target.disabled && !target.pointer_only {
-					focus^ = {id = interaction.focus_before_scope, visible = focus.visible}
+					focus^ = {id = restore, visible = focus.visible}
 				}
 			}
-			interaction.focus_before_scope = {}
+			if previous_scope == interaction.focus_before_scope {interaction.focus_before_scope = {}}
 		}
 	}
 
@@ -984,22 +1117,27 @@ get_resolved_response :: proc(interaction: ^Interaction, id: Element_ID) -> Resp
 	pointer_pos := result.capture_active ? result.capture_position : interaction.input.pointer.position
 	origin := result.capture_active ? result.press_origin : (captured ? interaction.pointer_gesture.origin : [2]f32{})
 	return {
-		hovered           = interaction.hovered_target_id == id,
-		pressed           = result.press_count != 0,
-		activated         = result.activated,
-		held              = captured && !interaction.pointer_gesture.cancelled || keyboard_activation_held(&interaction.focus, id),
-		focused           = interaction.focus.visible && interaction.focus.id == id,
-		captured          = captured,
-		dragging          = dragging,
-		secondary_pressed = result.secondary_pressed,
-		secondary_clicked = result.secondary_clicked,
-		middle_pressed    = result.middle_pressed,
-		middle_clicked    = result.middle_clicked,
-		press_count       = result.press_count,
-		click_count       = result.click_count,
-		press_modifiers   = result.press_modifiers,
-		press_origin      = origin,
-		pointer_position  = pointer_pos,
+		hovered            = interaction.hovered_target_id == id,
+		pressed            = result.press_count != 0,
+		activated          = result.activated,
+		held               = (captured && !interaction.pointer_gesture.cancelled) ||
+			interaction.touch_held_target_id == id ||
+			keyboard_activation_held(&interaction.focus, id),
+		focused            = interaction.focus.visible && interaction.focus.id == id,
+		captured           = captured,
+		dragging           = dragging,
+		long_pressed       = result.long_pressed,
+		secondary_pressed  = result.secondary_pressed,
+		secondary_clicked  = result.secondary_clicked,
+		middle_pressed     = result.middle_pressed,
+		middle_clicked     = result.middle_clicked,
+		press_count        = result.press_count,
+		click_count        = result.click_count,
+		press_modifiers    = result.press_modifiers,
+		press_pointer_kind = result.press_pointer_kind,
+		pinch_scale        = result.pinch_scale,
+		press_origin       = origin,
+		pointer_position   = pointer_pos,
 	}
 }
 
@@ -1081,13 +1219,28 @@ get_cursor :: proc(ctx: ^Context = nil) -> Cursor_Kind {
 	return state != nil ? state.platform_output.cursor : .Default
 }
 
-set_text_input_area :: proc(bounds: Bounds, cursor_x: f32, owner: Element_ID = {}, ctx: ^Context = nil) {
+set_text_input_area :: proc(
+	bounds: Bounds,
+	cursor_x: f32,
+	owner: Element_ID = {},
+	ctx: ^Context = nil,
+	input_kind: Text_Input_Kind = .Text,
+	capitalization: Text_Capitalization = .Default,
+	autocorrect: Maybe(bool) = nil,
+	multiline := false,
+	return_key: Text_Return_Key = .Default,
+) {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
 	state.platform_output.text_input = {
-		active   = true,
-		bounds   = bounds,
-		cursor_x = cursor_x,
-		owner    = owner,
+		active         = true,
+		bounds         = bounds,
+		cursor_x       = cursor_x,
+		owner          = owner,
+		input_kind     = input_kind,
+		capitalization = capitalization,
+		autocorrect    = autocorrect,
+		multiline      = multiline,
+		return_key     = return_key,
 	}
 }

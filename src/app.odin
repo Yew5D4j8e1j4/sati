@@ -114,6 +114,9 @@ Render_Backend :: struct {
 	set_present_mode: proc(data: rawptr, mode: Frame_Mode, capped: bool) -> bool,
 	ensure_ready:     proc(data: rawptr) -> (ready: bool, recovered: bool),
 	device_lost:      proc(data: rawptr) -> (lost: bool, retry_not_before_ns: u64),
+	suspend_surface:  proc(data: rawptr),
+	resume_surface:   proc(data: rawptr) -> bool,
+	trim_memory:      proc(data: rawptr, fonts: ^Fonts),
 	shutdown:         proc(data: rawptr),
 }
 
@@ -157,11 +160,21 @@ State :: struct {
 	scroll_step:         f32,
 	element_states:      Element_State_Store,
 	text_edit:           Text_Edit_State,
+	text_bridge:         Text_Bridge_State,
 	dnd:                 Drag_State,
+	touch:               Touch_State,
+	dialogs:             Dialog_Manager,
+	menus:               Menu_Manager,
 	platform_output:     Platform_Output,
 	cursors:             Platform_Cursors,
 	text_input_platform: Platform_Text_Input,
-	headless_clipboard:  string,
+	platform:            Platform_Services,
+	headless_platform:   Headless_Platform_State,
+	sdl_platform:        SDL_Platform_State,
+	metrics:             Platform_Metrics,
+	app_backgrounded:    bool,
+	surface_suspended:   bool,
+	app_handles_back:    bool,
 	render_backend:      Render_Backend,
 	renderer:            Renderer,
 	images:              Images,
@@ -187,7 +200,7 @@ GPU_Preference :: enum {
 	Discrete,
 }
 
-Frame_Mode :: enum {Vsync, Mailbox, Uncapped, OnDemand}
+Frame_Mode :: enum {Vsync, Adaptive, Uncapped, OnDemand}
 Frame_Rate :: union {f32, Frame_Mode}
 
 Window_Options :: struct {
@@ -195,16 +208,12 @@ Window_Options :: struct {
 	allocator:     mem.Allocator,
 	scratch_bytes: u32,
 	fps:           Frame_Rate,
-	gpu: GPU_Preference,
+	gpu:           GPU_Preference,
 	vulkan_driver: cstring,
 	vulkan_driver_filter: cstring,
 }
 
-when ODIN_PLATFORM_SUBTARGET == .Android {
-	DEFAULT_WINDOW :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY}, gpu = .Integrated}
-} else {
-	DEFAULT_WINDOW :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}, gpu = .Integrated}
-}
+DEFAULT_WINDOW :: Window_Options{window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT}, gpu = .Integrated, fps = .Vsync}
 
 Headless_Options :: struct {
 	allocator: mem.Allocator,
@@ -284,7 +293,9 @@ init_context :: proc(title: cstring,
 	layout_size: [2]f32,
 	options: Window_Options,
 	build_ui: proc(ctx: ^Context) = nil,
-	ctx: ^Context) -> Error {
+	ctx: ^Context,
+	parent_window: ^SDL.Window = nil,
+	popup_offset: [2]i32 = {}) -> Error {
 	target := ctx != nil ? ctx : &default_ui_context
 	if target.internal != nil {
 		log_error("Sati: cannot initialize context", "the context is already initialized",
@@ -331,7 +342,10 @@ init_context :: proc(title: cstring,
 	state.interaction.results = make(map[Element_ID]Interaction_Result, allocator)
 	element_state_store_init(&state.element_states, allocator)
 	text_edit_state_init(&state.text_edit, allocator)
+	text_bridge_init(&state.text_bridge, allocator)
 	dnd_state_init(&state.dnd, allocator)
+	dialog_manager_init(&state.dialogs, allocator)
+	menu_manager_init(&state.menus, allocator)
 	for regs in ([2]^Input_Registrations{&state.interaction.registrations, &state.spare_registrations}) {
 		regs.targets.allocator = allocator
 		regs.target_index_by_id = make(map[Element_ID]int, allocator)
@@ -375,7 +389,7 @@ init_context :: proc(title: cstring,
 	defer if !succeeded {
 		deinit(target)
 	}
-	if error := init_platform(state, title, width, height, options); error != .None {
+	if error := init_platform(state, title, width, height, options, parent_window, popup_offset); error != .None {
 		return error
 	}
 	scratch_bytes := options.scratch_bytes > 0 ? options.scratch_bytes : u32(2 * 1024 * 1024)
@@ -418,15 +432,40 @@ init_context :: proc(title: cstring,
 			state.renderer.vulkan_environment[index] = owned
 		}
 		prefer_low_power := options.gpu == .Integrated
-		if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {
-			if options.vulkan_driver == nil && filter == nil {return .Renderer_Init}
+		gpu_ok := gpu_init(&state.renderer, state.platform_window, prefer_low_power)
+		if !gpu_ok && (options.vulkan_driver != nil || filter != nil) {
 			log_warning("Sati: GPU initialization failed with the requested Vulkan selection", "retrying with the application environment", "")
 			for &value in state.renderer.vulkan_environment {
 				if value != nil {delete(value, state.allocator)}
 				value = nil
 			}
-			if !gpu_init(&state.renderer, state.platform_window, prefer_low_power) {return .Renderer_Init}
+			gpu_ok = gpu_init(&state.renderer, state.platform_window, prefer_low_power)
 		}
+		if !gpu_ok && .TRANSPARENT in options.window_flags {
+			log_warning("Sati: transparent GPU window unsupported on this backend", "retrying with an opaque window", "")
+			if state.hit_test_installed {
+				_ = SDL.SetWindowHitTest(state.platform_window, nil, nil)
+				state.hit_test_installed = false
+			}
+			SDL.DestroyWindow(state.platform_window)
+			opaque_flags := options.window_flags - {.TRANSPARENT}
+			if state.show_on_first_frame {opaque_flags += {.HIDDEN}}
+			win_title := title != nil ? title : cstring("Sati")
+			win_w := width > 0 ? width : i32(900)
+			win_h := height > 0 ? height : i32(600)
+			if parent_window != nil {
+				state.platform_window = SDL.CreatePopupWindow(parent_window, c.int(popup_offset.x), c.int(popup_offset.y), c.int(win_w), c.int(win_h), opaque_flags)
+			} else {
+				state.platform_window = SDL.CreateWindow(win_title, c.int(win_w), c.int(win_h), opaque_flags)
+			}
+			if state.platform_window == nil {return .Window_Create}
+			state.window_id = SDL.GetWindowID(state.platform_window)
+			state.images.loader.window_id = state.window_id
+			if state.window_id == 0 {return .Window_Create}
+			sdl_refresh_metrics(state)
+			gpu_ok = gpu_init(&state.renderer, state.platform_window, prefer_low_power)
+		}
+		if !gpu_ok {return .Renderer_Init}
 		state.render_backend = sdl_gpu_render_backend(&state.renderer)
 	}
 	if !set_fps(options.fps, target) {
@@ -477,6 +516,14 @@ init_sdl_video :: proc() -> bool {
 		if SDL.GetHint(SDL.HINT_IME_IMPLEMENTED_UI) == nil {
 			if !SDL.SetHint(SDL.HINT_IME_IMPLEMENTED_UI, "composition") {log_warning("SDL: could not request inline composition", sdl_error(), "")}
 		}
+		if SDL.GetHint(SDL.HINT_TOUCH_MOUSE_EVENTS) == nil {
+			_ = SDL.SetHint(SDL.HINT_TOUCH_MOUSE_EVENTS, "0")
+		}
+		when ODIN_PLATFORM_SUBTARGET == .Android {
+			if SDL.GetHint(SDL.HINT_ANDROID_TRAP_BACK_BUTTON) == nil {
+				_ = SDL.SetHint(SDL.HINT_ANDROID_TRAP_BACK_BUTTON, "1")
+			}
+		}
 		when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 			if SDL.GetHint(SDL.HINT_VIDEO_DRIVER) == nil &&
 			   (string(SDL.getenv("WAYLAND_DISPLAY")) != "" || string(SDL.getenv("XDG_SESSION_TYPE")) == "wayland") {
@@ -492,9 +539,18 @@ init_sdl_video :: proc() -> bool {
 }
 
 @(private)
-init_platform :: proc(state: ^State, title: cstring, width, height: i32, options: Window_Options) -> Error {
+init_platform :: proc(
+	state: ^State,
+	title: cstring,
+	width, height: i32,
+	options: Window_Options,
+	parent_window: ^SDL.Window = nil,
+	popup_offset: [2]i32 = {},
+) -> Error {
 	if state.platform_window != nil || state.sdl_acquired {return .Already_Initialized}
 	if state.headless {
+		state.platform = headless_platform_init(&state.headless_platform, state.allocator)
+		state.metrics = state.headless_platform.metrics
 		return .None
 	}
 	if width < 0 || height < 0 {
@@ -522,7 +578,11 @@ init_platform :: proc(state: ^State, title: cstring, width, height: i32, options
 		flags += {.HIDDEN}
 		state.show_on_first_frame = true
 	}
-	state.platform_window = SDL.CreateWindow(title, c.int(width), c.int(height), flags)
+	if parent_window != nil {
+		state.platform_window = SDL.CreatePopupWindow(parent_window, c.int(popup_offset.x), c.int(popup_offset.y), c.int(width), c.int(height), flags)
+	} else {
+		state.platform_window = SDL.CreateWindow(title, c.int(width), c.int(height), flags)
+	}
 	if state.platform_window == nil {
 		log_error(
 			"SDL: failed to create the window",
@@ -539,6 +599,7 @@ init_platform :: proc(state: ^State, title: cstring, width, height: i32, options
 			"check the SDL window and video driver")
 		return .Window_Create
 	}
+	sdl_platform_init(state)
 	return .None
 }
 
@@ -649,11 +710,13 @@ deinit :: proc(ctx: ^Context = nil) {
 	}
 	font_shutdown(&state.fonts)
 	dnd_state_destroy(&state.dnd)
+	text_bridge_destroy(&state.text_bridge)
 	text_edit_state_destroy(&state.text_edit)
 	element_state_store_destroy(&state.element_states)
-	if state.headless_clipboard != "" {
-		delete(state.headless_clipboard, state.allocator)
-		state.headless_clipboard = ""
+	menu_manager_destroy(&state.menus, state)
+	dialog_manager_destroy(&state.dialogs)
+	if state.platform.shutdown != nil {
+		state.platform.shutdown(state.platform.data)
 	}
 	allocator := state.allocator
 	memory := state.state_memory
@@ -702,6 +765,9 @@ next_frame :: proc(ctx: ^Context = nil) -> bool {
 	for {
 		event: SDL.Event
 		for SDL.PollEvent(&event) {handle_event(&event, ctx)}
+		if state.platform.drain_async != nil {
+			_ = state.platform.drain_async(state)
+		}
 		if state.close_requested {return false}
 		now := SDL.GetTicksNS()
 		deadline, scheduled := get_frame_deadline_at(state, now)
@@ -771,6 +837,11 @@ next_window_frame_internal :: proc(require_ui: bool) -> ^Context {
 	for {
 		event: SDL.Event
 		for SDL.PollEvent(&event) {route_window_event(&event)}
+		for state := native_windows; state != nil; state = state.next_native_window {
+			if state.platform.drain_async != nil {
+				_ = state.platform.drain_async(state)
+			}
+		}
 		ready: ^State
 		deadline: u64
 		scheduled := false
@@ -958,6 +1029,7 @@ get_frame_deadline :: proc(state: ^State) -> (deadline_ns: u64, scheduled: bool)
 get_frame_deadline_at :: proc(state: ^State, now: u64) -> (deadline_ns: u64, scheduled: bool) {
 	input := &state.interaction.input
 	if state.close_requested {return now, true}
+	if state.app_backgrounded || state.surface_suspended {return 0, false}
 	if !state.headless {
 		flags := SDL.GetWindowFlags(state.platform_window)
 		if .MINIMIZED in flags || (!state.show_on_first_frame && .HIDDEN in flags) {return}
@@ -978,6 +1050,7 @@ get_frame_deadline_at :: proc(state: ^State, now: u64) -> (deadline_ns: u64, sch
 	}
 	if state.frame_retry_at_ns > now {return state.frame_retry_at_ns, true}
 	if len(input.events) != 0 || len(input.external_drops) != 0 || input.cancel_pending {return now, true}
+	if text_bridge_has_pending_commands(&state.text_bridge) {return now, true}
 	if state.redraw_frames != 0 || state.frame_retry_at_ns != 0 || state.fonts.measure_cache_dirty {return now, true}
 	deadline_ns = state.frame_wake_at_ns
 	results, decoding := image_loader_pending(&state.images.loader)
@@ -1010,6 +1083,9 @@ begin_frame :: proc(ctx: ^Context = nil) -> bool {
 
 @(private)
 prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
+	if state.platform.drain_async != nil {
+		_ = state.platform.drain_async(state)
+	}
 	if state.close_requested {return false}
 	defer if !state.is_frame_prepared {
 		if !state.close_requested {schedule_frame_retry(state, 100_000_000, state.headless ? state.headless_time_ns : ticks_ns())}
@@ -1045,12 +1121,16 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 		input_discard_pointer(&state.interaction)
 	}
 	previous_focus := state.interaction.focus.id
+	text_bridge_drain_commands(state)
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		android_accessibility_begin_frame(state)
+	}
 	if !route_input_events(state) {return false}
 	dnd_prepare_frame(state)
 	focus := &state.interaction.focus
 	if focus.id != previous_focus && focus.visible {
 		if index := get_target_index(&state.interaction, focus.id); index >= 0 {
-			focus_bounds_reveal(&state.layout, focus.id, state.interaction.targets[index].clip_index)
+			focus_bounds_reveal(&state.layout, focus.id, state.interaction.targets[index].clip_index, state.metrics.keyboard_inset)
 		}
 	}
 	if state.close_requested {input_reset_batch(&state.interaction.input); return false}
@@ -1078,11 +1158,19 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 	if !state.layout.geometry_stale {
 		wheel_route_scroll(state)
 	}
-	state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position)
+	touch_tick(state, frame_ticks_ns, state.frame_dt)
+	if state.interaction.input.pointer.last_kind != .Touch {
+		state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.interaction.input.pointer.position)
+	} else if state.touch.phase == .Pending_Tap || state.touch.phase == .Long_Pressed || state.touch.phase == .Touch_Track {
+		state.interaction.hovered_target_id, _ = get_target_at_pointer(state, state.touch.last_pos)
+	} else {
+		state.interaction.hovered_target_id = {}
+	}
 	state.focus_before_build = state.interaction.focus
 	state.interaction.registrations, state.spare_registrations = state.spare_registrations, state.interaction.registrations
 	state.interaction.registration_scope_id = {}
 	state.interaction.active_scope_id = {}
+	state.interaction.active_scope_z = 0
 	clear(&state.interaction.targets)
 	clear(&state.interaction.target_index_by_id)
 	state.interaction.registration_failed = false
@@ -1115,6 +1203,7 @@ end_frame_with_present :: proc(ctx: ^Context, present: proc(^State, ^Element_Fra
 	if state == nil || !state.is_frame_open || !state.headless && !SDL.IsMainThread() {return false}
 	defer if state.close_after_frame {deinit(state.ctx)}
 	defer input_reset_batch(&state.interaction.input)
+	defer text_bridge_clear_frame_commands(&state.text_bridge)
 	defer if !published {discard_candidate(state)}
 	state.is_frame_open = false
 	layout := &state.layout
@@ -1136,14 +1225,78 @@ end_frame_with_present :: proc(ctx: ^Context, present: proc(^State, ^Element_Fra
 	layout.geometry_stale = false
 	state.frame_failures = 0
 	input_targets_reconcile(interaction, state.spare_registrations.active_scope_id)
-	interaction.hovered_target_id, _ = get_target_at_pointer(state, interaction.input.pointer.position)
+	if interaction.input.pointer.last_kind != .Touch {
+		interaction.hovered_target_id, _ = get_target_at_pointer(state, interaction.input.pointer.position)
+	} else if state.touch.phase == .Pending_Tap || state.touch.phase == .Long_Pressed || state.touch.phase == .Touch_Track {
+		interaction.hovered_target_id, _ = get_target_at_pointer(state, state.touch.last_pos)
+	} else {
+		interaction.hovered_target_id = {}
+	}
 	element_state_store_publish(&state.element_states)
-	platform_apply_output(state)
+	text_bridge_publish(state)
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		android_accessibility_publish(state, &layout.completed)
+	}
+	if state.platform.apply_output != nil {
+		state.platform.apply_output(state)
+	}
+	for &event in state.interaction.input.events {
+		if event.kind == .Navigation_Back && !event.consumed {
+			event.consumed = true
+			if state.platform.send_system_back != nil {
+				state.platform.send_system_back(state)
+			}
+			break
+		}
+	}
+	if state.platform.set_back_intercept != nil {
+		intercept := state.interaction.active_scope_id.id != 0 || state.app_handles_back
+		state.platform.set_back_intercept(state, intercept)
+	}
 	return true
 }
 
 @(private)
+platform_lifecycle_suspend :: proc(state: ^State) {
+	if state == nil {return}
+	state.app_backgrounded = true
+	if state.render_backend.suspend_surface != nil {
+		state.render_backend.suspend_surface(state.render_backend.data)
+	}
+	state.surface_suspended = true
+}
+
+@(private)
+platform_lifecycle_resume :: proc(state: ^State) {
+	if state == nil {return}
+	if state.render_backend.resume_surface != nil {
+		if state.render_backend.resume_surface(state.render_backend.data) {
+			state.surface_suspended = false
+		}
+	} else {
+		state.surface_suspended = false
+	}
+	state.app_backgrounded = false
+	state.redraw_frames = 2
+	request_frame(state.ctx)
+}
+
+@(private)
+platform_handle_low_memory :: proc(state: ^State) {
+	if state == nil {return}
+	if state.render_backend.trim_memory != nil {
+		state.render_backend.trim_memory(state.render_backend.data, &state.fonts)
+	} else {
+		gpu_trim_memory(&state.renderer, &state.fonts)
+	}
+}
+
+@(private)
 present_frame :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
+	if state.app_backgrounded || state.surface_suspended {
+		state.present_skip_transient = true
+		return false
+	}
 	if state.headless {return true}
 	flags := SDL.GetWindowFlags(state.platform_window)
 	if .MINIMIZED in flags || (!state.show_on_first_frame && .HIDDEN in flags) {

@@ -232,6 +232,25 @@ Virtual_List_Config :: struct {
 	row_padding:         Insets,
 	has_row_padding:     bool,
 	focus_id:            Element_ID,
+	row_keys:            []u64, // Optional stable IDs per display row for selection & scroll anchoring.
+	anchor_scroll:       bool,  // Keep the top visible row anchored when rows are inserted/removed/reordered.
+}
+
+@(private)
+Virtual_List_State :: struct {
+	selected_key:  Maybe(u64),
+	anchor_key:    Maybe(u64),
+	anchor_top:    f32,
+	anchor_offset: f32,
+}
+
+@(private)
+virtual_find_key :: proc(keys: []u64, count: int, target: u64) -> int {
+	limit := min(count, len(keys))
+	for i in 0 ..< limit {
+		if keys[i] == target {return i}
+	}
+	return -1
 }
 
 DEFAULT_VIRTUAL_LIST :: Virtual_List_Config{
@@ -375,6 +394,36 @@ open_virtual_list :: proc(
 	fallback_h := config.pane.height.mode == .Fixed && config.pane.height.value > 0 ? config.pane.height.value : 240
 	vp_h := scroll_info.found && scroll_info.viewport.y > 0 ? scroll_info.viewport.y : fallback_h
 
+	has_keys := len(config.row_keys) >= eff_count && eff_count > 0
+	vstate, _ := element_state(Virtual_List_State, list_id, ctx)
+	if has_keys && vstate != nil {
+		// Stable-ID selection across filtering/sorting.
+		if selected != nil {
+			if skey, has_skey := vstate.selected_key.?; has_skey {
+				if selected^ < 0 || selected^ >= eff_count || config.row_keys[selected^] != skey {
+					selected^ = virtual_find_key(config.row_keys, eff_count, skey)
+				}
+			} else if selected^ >= 0 && selected^ < eff_count {
+				vstate.selected_key = config.row_keys[selected^]
+			}
+		}
+		// Scroll anchoring when rows are inserted/removed/reordered above the viewport.
+		if config.anchor_scroll && scroll_info.found {
+			if akey, has_akey := vstate.anchor_key.?; has_akey {
+				if arow := virtual_find_key(config.row_keys, eff_count, akey); arow >= 0 {
+					new_top, _ := virtual_row_span(arow, eff_count, row_h, config.row_offsets)
+					if math.abs(new_top - vstate.anchor_top) > 0.5 {
+						desired_y := clamp(new_top + vstate.anchor_offset, 0, max(total_h - vp_h, 0))
+						if math.abs(desired_y - scroll_y) > 0.5 {
+							set_scroll_offset({scroll_info.offset.x, desired_y}, viewport_id, ctx)
+							scroll_y = desired_y
+						}
+					}
+				}
+			}
+		}
+	}
+
 	first, last := virtual_visible_range(eff_count, row_h, config.row_offsets, scroll_y, vp_h, config.overscan)
 
 	res := Virtual_List_Result{
@@ -492,6 +541,24 @@ open_virtual_list :: proc(
 		   key_pressed(.Space, focus_target, ctx = ctx) {
 			res.activated = true
 			request_frame(ctx)
+		}
+	}
+
+	if has_keys && vstate != nil {
+		if selected != nil {
+			if selected^ >= 0 && selected^ < eff_count {
+				vstate.selected_key = config.row_keys[selected^]
+			} else if res.changed {
+				vstate.selected_key = nil
+			}
+		}
+		if config.anchor_scroll && eff_count > 0 {
+			top_row, _ := virtual_visible_range(eff_count, row_h, config.row_offsets, scroll_y, vp_h, 0)
+			top_row = clamp(top_row, 0, eff_count - 1)
+			top_y, _ := virtual_row_span(top_row, eff_count, row_h, config.row_offsets)
+			vstate.anchor_key = config.row_keys[top_row]
+			vstate.anchor_top = top_y
+			vstate.anchor_offset = scroll_y - top_y
 		}
 	}
 
@@ -1376,4 +1443,38 @@ open_tree_row :: proc(scope: ^Tree_Scope, row: int, ink: ^RGBA = nil) -> bool {
 
 close_tree_row :: proc(scope: ^Tree_Scope) {
 	if scope != nil {close_list_row(&scope.list)}
+}
+
+// Single-line text clipped to its container that only shows a tooltip when the
+// text actually overflows its available width.
+truncated_text :: proc(
+	content: string,
+	config: Text_Config = {},
+	tip_config: Tooltip_Config = DEFAULT_TOOLTIP,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	overflowed := false
+	if open_box({width = grow(), clip = {horizontal = true}}, id, ctx) {
+		box_id := get_element_id({}, ctx)
+		_ = interact(box_id, {pointer_only = true, keep_focus = true}, ctx)
+		tcfg := config
+		tcfg.wrap_mode = .None
+		text(content, tcfg, ctx)
+		if box_bounds, ok := previous_bounds(box_id, ctx); ok {
+			state := get_context_state(ctx)
+			if state != nil {
+				font := tcfg.font != {} ? tcfg.font : DEFAULT_FONT
+				font_size := tcfg.font_size > 0 ? tcfg.font_size : 14
+				run := text_edit_shape_line(state, content, font, font_size, f32(tcfg.letter_spacing),
+					&state.text_edit.run_buffer, scratch_allocator(&state.scratch))
+				if run.width > box_bounds.width + 0.5 {
+					overflowed = true
+					tooltip(box_id, content, tip_config, ctx = ctx)
+				}
+			}
+		}
+		close_box(ctx)
+	}
+	return overflowed
 }

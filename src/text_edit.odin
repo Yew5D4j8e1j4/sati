@@ -45,6 +45,7 @@ Text_Edit_Kind :: enum u8 {
 Text_Undo_Entry :: struct {
 	text:      string,
 	selection: Text_Selection,
+	spans:     []Rich_Span,
 }
 
 @(private)
@@ -75,6 +76,15 @@ Text_Edit_State :: struct {
 	run_buffer:       Text_Run_Buffer,
 	preedit_text:     [dynamic]u8,
 	masked_scratch:   [dynamic]u8,
+	handle_drag_active:  bool,
+	long_press_dragging: bool,
+	handle_drag_kind:    Text_Handle_Kind,
+	handle_drag_pos_dp:  [2]f32,
+	rich:               ^Rich_Text,
+	rich_buffer:        ^[dynamic]u8,
+	rich_config:        Text_Input_Config,
+	typing_at:          int,
+	typing_marks:       Rich_Marks,
 }
 
 Text_Input_Config :: struct {
@@ -91,7 +101,12 @@ Text_Input_Config :: struct {
 	read_only:      bool,
 	disabled:       bool,
 	revision:       u64,
+	input_kind:     Text_Input_Kind,
+	capitalization: Text_Capitalization,
+	autocorrect:    Maybe(bool),
+	return_key:     Text_Return_Key,
 	colors:         Control_Colors,
+	rich:           ^Rich_Text,
 }
 
 DEFAULT_TEXT_INPUT :: Text_Input_Config{
@@ -136,6 +151,7 @@ text_edit_state_init :: proc(edit: ^Text_Edit_State, allocator: mem.Allocator) {
 text_undo_reset :: proc(edit: ^Text_Edit_State) {
 	for entry in edit.undo_entries {
 		if entry.text != "" {delete(entry.text, edit.allocator)}
+		delete(entry.spans, edit.allocator)
 	}
 	clear(&edit.undo_entries)
 	edit.undo_cursor = 0
@@ -519,25 +535,40 @@ text_edit_build_lines :: proc(
 	spacing: f32,
 	run_buffer: ^Text_Run_Buffer,
 	allocator: mem.Allocator,
+	wrap_width: f32 = 0,
 ) -> (lines: [dynamic]Text_Edit_Line, max_width, total_height: f32) {
 	lines.allocator = allocator
 	y: f32 = 0
 	start := 0
 	for i := 0; i <= len(text); i += 1 {
 		if i < len(text) && text[i] != '\n' {continue}
-		slice_str := text[start:i]
-		run := text_edit_shape_line(state, slice_str, font, font_size, spacing, run_buffer, allocator)
-		lh := line_height_cfg != 0 ? f32(line_height_cfg) : run.height
-		if lh <= 0 {lh = f32(font_size)}
-		append(&lines, Text_Edit_Line{
-			byte_start = start,
-			byte_end   = i,
-			y          = y,
-			height     = lh,
-			run        = run,
-		})
-		max_width = max(max_width, run.width)
-		y += lh
+		for {
+			part := text[start:i]
+			run := text_edit_shape_line(state, part, font, font_size, spacing, run_buffer, allocator)
+			line_end := i
+			if wrap_width > 0 && run.width > wrap_width {
+				used: f32
+				last_space, last_fit := 0, 0
+				for cluster in run.clusters {
+					used += cluster.right - cluster.left
+					if used > wrap_width && last_fit > 0 {break}
+					last_fit = cluster.last
+					if part[cluster.first] == ' ' {last_space = cluster.last}
+				}
+				take := last_space > 0 ? last_space : last_fit
+				if take > 0 && take < len(part) {
+					line_end = start + take
+					run = text_edit_shape_line(state, text[start:line_end], font, font_size, spacing, run_buffer, allocator)
+				}
+			}
+			lh := line_height_cfg != 0 ? f32(line_height_cfg) : run.height
+			if lh <= 0 {lh = f32(font_size)}
+			append(&lines, Text_Edit_Line{byte_start = start, byte_end = line_end, y = y, height = lh, run = run})
+			max_width = max(max_width, run.width)
+			y += lh
+			if line_end == i {break}
+			start = line_end
+		}
 		start = i + 1
 	}
 	return lines, max_width, y
@@ -623,7 +654,8 @@ text_run_selection_rects :: proc(
 @(private)
 text_line_index_for_offset :: proc(lines: []Text_Edit_Line, display_offset: int) -> int {
 	for line, idx in lines {
-		if display_offset <= line.byte_end || idx == len(lines) - 1 {
+		if idx == len(lines) - 1 || display_offset < line.byte_end ||
+		   (display_offset == line.byte_end && lines[idx+1].byte_start > line.byte_end) {
 			return idx
 		}
 	}
@@ -637,7 +669,13 @@ text_step_cluster_left :: proc(lines: []Text_Edit_Line, display_text: string, di
 	line_idx := text_line_index_for_offset(lines, pos)
 	line := lines[line_idx]
 	if pos == line.byte_start {
-		return max(pos - 1, 0)
+		if line_idx > 0 && lines[line_idx-1].byte_end == pos {
+			previous := lines[line_idx-1]
+			if len(previous.run.clusters) > 0 {
+				return previous.byte_start + previous.run.clusters[len(previous.run.clusters)-1].first
+			}
+		}
+		return text_rune_prev(display_text, pos)
 	}
 	local := pos - line.byte_start
 	if len(line.run.clusters) > 0 {
@@ -656,7 +694,7 @@ text_step_cluster_right :: proc(lines: []Text_Edit_Line, display_text: string, d
 	line_idx := text_line_index_for_offset(lines, pos)
 	line := lines[line_idx]
 	if pos == line.byte_end {
-		return min(pos + 1, len(display_text))
+		return text_rune_next(display_text, pos)
 	}
 	local := pos - line.byte_start
 	if len(line.run.clusters) > 0 {
@@ -793,16 +831,27 @@ text_undo_push_snapshot :: proc(edit: ^Text_Edit_State, text: string, sel: Text_
 	for i := len(edit.undo_entries) - 1; i > edit.undo_cursor && i >= 0; i -= 1 {
 		evicted := pop(&edit.undo_entries)
 		if evicted.text != "" {delete(evicted.text, edit.allocator)}
+		delete(evicted.spans, edit.allocator)
 	}
 	cloned, err := strings.clone(text, edit.allocator)
 	if err != nil {return}
+	spans: []Rich_Span
+	if edit.rich != nil && len(edit.rich.spans) > 0 {
+		spans, err = slice.clone(edit.rich.spans[:], edit.allocator)
+		if err != nil {
+			delete(cloned, edit.allocator)
+			return
+		}
+	}
 	if len(edit.undo_entries) >= TEXT_UNDO_MAX {
 		oldest := edit.undo_entries[0]
 		if oldest.text != "" {delete(oldest.text, edit.allocator)}
+		delete(oldest.spans, edit.allocator)
 		ordered_remove(&edit.undo_entries, 0)
 	}
-	if _, aerr := append(&edit.undo_entries, Text_Undo_Entry{text = cloned, selection = sel}); aerr != nil {
+	if _, aerr := append(&edit.undo_entries, Text_Undo_Entry{text = cloned, selection = sel, spans = spans}); aerr != nil {
 		if cloned != "" {delete(cloned, edit.allocator)}
+		delete(spans, edit.allocator)
 		return
 	}
 	edit.undo_cursor = len(edit.undo_entries) - 1
@@ -830,7 +879,7 @@ text_undo_commit :: proc(
 		edit.last_edit_ns = now_ns
 		return
 	}
-	should_coalesce := coalesce_candidate &&
+	should_coalesce := edit.rich == nil && coalesce_candidate &&
 		kind == .Insert &&
 		edit.last_edit_kind == .Insert &&
 		edit.undo_cursor == len(edit.undo_entries) - 1 &&
@@ -869,6 +918,8 @@ text_undo_apply :: proc(edit: ^Text_Edit_State, buffer: ^[dynamic]u8, max_bytes:
 	edit.undo_cursor -= 1
 	entry := edit.undo_entries[edit.undo_cursor]
 	if !text_buffer_apply_snapshot(buffer, entry.text, max_bytes) {return false}
+	_ = rich_text_assign(edit.rich, entry.spans)
+	edit.typing_at = -1
 	edit.selection = text_clamp_selection(entry.selection, string(buffer[:]))
 	edit.last_edit_kind = .None
 	edit.has_preferred_x = false
@@ -881,6 +932,8 @@ text_redo_apply :: proc(edit: ^Text_Edit_State, buffer: ^[dynamic]u8, max_bytes:
 	edit.undo_cursor += 1
 	entry := edit.undo_entries[edit.undo_cursor]
 	if !text_buffer_apply_snapshot(buffer, entry.text, max_bytes) {return false}
+	_ = rich_text_assign(edit.rich, entry.spans)
+	edit.typing_at = -1
 	edit.selection = text_clamp_selection(entry.selection, string(buffer[:]))
 	edit.last_edit_kind = .None
 	edit.has_preferred_x = false
@@ -906,12 +959,37 @@ text_apply_edit :: proc(
 	config: Text_Input_Config,
 	now_ns: u64,
 	scratch: mem.Allocator,
+	pasted_spans: []Rich_Span = nil,
+	force_plain := false,
 ) -> bool {
+	marks: Rich_Marks
+	if edit.rich != nil && !force_plain {
+		if edit.typing_at == start {
+			marks = edit.typing_marks
+		} else if start < end {
+			marks = rich_marks_at(edit.rich.spans[:], start, start + 1)
+		} else {
+			marks = rich_marks_at(edit.rich.spans[:], start, start, true)
+		}
+	}
 	if !config.password {
 		text_undo_ensure_baseline(edit, string(buffer[:]), edit.selection)
 	}
 	next_cursor, changed := text_buffer_replace(buffer, start, end, replacement, config.max_bytes, config.multiline, scratch)
 	if !changed {return false}
+	formatted_paste := edit.rich != nil && len(pasted_spans) > 0 && string(buffer^[start:next_cursor]) == replacement
+	rich_replace(edit.rich, start, end, next_cursor - start, formatted_paste ? {} : marks, scratch)
+	if formatted_paste {
+		for span in pasted_spans {
+			rich_append(&edit.rich.spans, start + span.start, start + span.end, span.mark)
+		}
+		rich_normalize(&edit.rich.spans)
+	}
+	if edit.typing_at == start && next_cursor > start {
+		edit.typing_at = next_cursor
+	} else {
+		edit.typing_at = -1
+	}
 	edit.selection = {next_cursor, next_cursor}
 	edit.has_preferred_x = false
 	edit.last_activity_ns = now_ns
@@ -921,6 +999,529 @@ text_apply_edit :: proc(
 	return true
 }
 
+@(private)
+text_shape_display_lines :: proc(
+	state: ^State,
+	edit: ^Text_Edit_State,
+	real: string,
+	cfg: Text_Input_Config,
+	fs: u16,
+	sp: f32,
+	alloc: mem.Allocator,
+) -> (src, disp: string, lines: [dynamic]Text_Edit_Line, max_w, total_h: f32) {
+	src = text_compose_display_source(real, edit, alloc)
+	disp = cfg.password ? text_mask_password(src, &edit.masked_scratch) : src
+	wrap_width: f32
+	if cfg.rich != nil && cfg.multiline && !cfg.password {
+		if bounds, found := previous_bounds("viewport", state.ctx); found {
+			wrap_width = bounds.width
+		}
+	}
+	lines, max_w, total_h = text_edit_build_lines(state, disp, cfg.font, fs, cfg.line_height, sp, &edit.run_buffer, alloc, wrap_width)
+	return
+}
+
+@(private)
+text_execute_command :: proc(
+	state: ^State,
+	edit: ^Text_Edit_State,
+	buffer: ^[dynamic]u8,
+	config: Text_Input_Config,
+	cmd: Text_Command,
+	real_text_ptr: ^string,
+	source_text_ptr: ^string,
+	display_text_ptr: ^string,
+	lines_ptr: ^[dynamic]Text_Edit_Line,
+	max_width_ptr: ^f32,
+	total_height_ptr: ^f32,
+	origin: [2]f32,
+	scroll: [2]f32,
+	font_size: u16,
+	spacing: f32,
+	now_ns: u64,
+	scratch: mem.Allocator,
+	ctx: ^Context,
+) -> (changed, submitted, reveal: bool) {
+	real_text := real_text_ptr^
+	sel_start, sel_end, sel_empty := text_selection_bounds(edit.selection)
+
+	reshape :: proc(
+		state: ^State,
+		edit: ^Text_Edit_State,
+		buffer: ^[dynamic]u8,
+		config: Text_Input_Config,
+		real_text_ptr: ^string,
+		source_text_ptr: ^string,
+		display_text_ptr: ^string,
+		lines_ptr: ^[dynamic]Text_Edit_Line,
+		max_width_ptr: ^f32,
+		total_height_ptr: ^f32,
+		font_size: u16, spacing: f32,
+		scratch: mem.Allocator,
+	) {
+		real_text_ptr^ = string(buffer[:])
+		source_text_ptr^, display_text_ptr^, lines_ptr^, max_width_ptr^, total_height_ptr^ = text_shape_display_lines(
+			state, edit, real_text_ptr^, config, font_size, spacing, scratch,
+		)
+	}
+
+	switch cmd.kind {
+	case .Commit_Text:
+		if config.read_only {return}
+		c_start, c_end := sel_start, sel_end
+		if edit.composition.active {
+			c_start = text_snap_utf8(real_text, clamp(edit.composition.start, 0, len(real_text)))
+			c_end = text_snap_utf8(real_text, clamp(edit.composition.end, c_start, len(real_text)))
+			text_composition_clear(edit)
+		}
+		if cmd.text == "" && c_start == c_end {
+			reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+			return false, false, true
+		}
+		kind: Text_Edit_Kind = c_start == c_end ? .Insert : .Replace
+		if text_apply_edit(edit, buffer, c_start, c_end, cmd.text, kind, true, config, now_ns, scratch) {
+			changed = true
+			reveal = true
+			state.text_bridge.show_handles = false
+			state.text_bridge.show_edit_menu = false
+			reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+			if cmd.has_cursor_pos {
+				new_real := real_text_ptr^
+				end_pos := edit.selection.cursor
+				if cmd.cursor_pos_u16 > 0 {
+					target := utf16_advance_units(new_real, end_pos, int(cmd.cursor_pos_u16) - 1)
+					edit.selection = {target, target}
+				} else {
+					anchor := clamp(c_start, 0, len(new_real))
+					target := utf16_advance_units(new_real, anchor, int(cmd.cursor_pos_u16))
+					edit.selection = {target, target}
+				}
+			}
+		}
+
+	case .Set_Composition:
+		if config.read_only {return}
+		state.text_bridge.show_handles = false
+		state.text_bridge.show_edit_menu = false
+		if cmd.text == "" {
+			if edit.composition.active {
+				text_composition_clear(edit)
+				edit.last_activity_ns = now_ns
+				reveal = true
+				reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+			}
+			return
+		}
+		if !edit.composition.active {
+			edit.composition.active = true
+			edit.composition.start = sel_start
+			edit.composition.end = sel_end
+		}
+		text_set_preedit(edit, cmd.text, config.multiline)
+		pre_str := string(edit.preedit_text[:])
+		if len(pre_str) == 0 {
+			text_composition_clear(edit)
+		} else if cmd.has_cursor_pos {
+			if cmd.cursor_pos_u16 <= 0 {
+				edit.composition.clause_start = 0
+				edit.composition.clause_end = 0
+			} else {
+				edit.composition.clause_start = 0
+				edit.composition.clause_end = len(pre_str)
+			}
+		} else if cmd.start_u16 < 0 {
+			edit.composition.clause_start = len(pre_str)
+			edit.composition.clause_end = len(pre_str)
+		} else {
+			cs := utf16_unit_to_utf8_byte(pre_str, int(cmd.start_u16))
+			ce := cmd.end_u16 >= cmd.start_u16 ? utf16_unit_to_utf8_byte(pre_str, int(cmd.end_u16), snap_forward = true) : cs
+			edit.composition.clause_start = clamp(cs, 0, len(pre_str))
+			edit.composition.clause_end = clamp(ce, edit.composition.clause_start, len(pre_str))
+		}
+		edit.has_preferred_x = false
+		edit.last_activity_ns = now_ns
+		reveal = true
+		reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+
+	case .Finish_Composition:
+		if config.read_only || !edit.composition.active {return}
+		c_start := text_snap_utf8(real_text, clamp(edit.composition.start, 0, len(real_text)))
+		c_end := text_snap_utf8(real_text, clamp(edit.composition.end, c_start, len(real_text)))
+		pre_copy, _ := strings.clone(string(edit.preedit_text[:]), scratch)
+		text_composition_clear(edit)
+		kind: Text_Edit_Kind = c_start == c_end ? .Insert : .Replace
+		if text_apply_edit(edit, buffer, c_start, c_end, pre_copy, kind, true, config, now_ns, scratch) {
+			changed = true
+			reveal = true
+			reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+		}
+
+	case .Replace_Range_UTF16:
+		if config.read_only {return}
+		text_composition_clear(edit)
+		r_start := utf16_unit_to_utf8_byte(real_text, int(cmd.start_u16), snap_forward = false)
+		r_end := utf16_unit_to_utf8_byte(real_text, int(cmd.end_u16), snap_forward = true)
+		if r_end < r_start {r_start, r_end = r_end, r_start}
+		kind: Text_Edit_Kind = len(cmd.text) == 0 ? .Delete : (r_start == r_end ? .Insert : .Replace)
+		if text_apply_edit(edit, buffer, r_start, r_end, cmd.text, kind, false, config, now_ns, scratch) {
+			changed = true
+			reveal = true
+			reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+		}
+
+	case .Delete_Surrounding_UTF16:
+		if config.read_only {return}
+		if edit.composition.active {
+			c_start := text_snap_utf8(real_text, clamp(edit.composition.start, 0, len(real_text)))
+			c_end := text_snap_utf8(real_text, clamp(edit.composition.end, c_start, len(real_text)))
+			pre_copy, _ := strings.clone(string(edit.preedit_text[:]), scratch)
+			text_composition_clear(edit)
+			if len(pre_copy) > 0 || c_start != c_end {
+				if text_apply_edit(edit, buffer, c_start, c_end, pre_copy, c_start == c_end ? .Insert : .Replace, true, config, now_ns, scratch) {
+					changed = true
+					real_text = string(buffer[:])
+					sel_start, sel_end, sel_empty = text_selection_bounds(edit.selection)
+				}
+			}
+		}
+		before_count := max(int(cmd.start_u16), 0)
+		after_count := max(int(cmd.end_u16), 0)
+		if after_count > 0 {
+			del_after_end := cmd.in_codepoints ? utf16_advance_codepoints(real_text, sel_end, after_count) : utf16_advance_units(real_text, sel_end, after_count)
+			if del_after_end > sel_end {
+				if text_apply_edit(edit, buffer, sel_end, del_after_end, "", .Delete, false, config, now_ns, scratch) {
+					changed = true
+					real_text = string(buffer[:])
+				}
+			}
+		}
+		if before_count > 0 {
+			cur_start, cur_end, _ := text_selection_bounds(edit.selection)
+			del_before_start := cmd.in_codepoints ? utf16_advance_codepoints(real_text, cur_start, -before_count) : utf16_advance_units(real_text, cur_start, -before_count)
+			if del_before_start < cur_start {
+				if text_apply_edit(edit, buffer, del_before_start, cur_start, "", .Delete, false, config, now_ns, scratch) {
+					changed = true
+					edit.selection = {del_before_start, del_before_start + (cur_end - cur_start)}
+				}
+			}
+		}
+		if changed {
+			reveal = true
+			reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+		}
+
+	case .Set_Selection_UTF16:
+		text_composition_clear(edit)
+		a := utf16_unit_to_utf8_byte(real_text, int(cmd.start_u16), snap_forward = false)
+		b := utf16_unit_to_utf8_byte(real_text, int(cmd.end_u16), snap_forward = false)
+		edit.selection = {a, b}
+		edit.granularity = .Char
+		edit.has_preferred_x = false
+		edit.last_activity_ns = now_ns
+		reveal = true
+		reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+
+	case .Set_Composing_Region_UTF16:
+		if config.read_only {return}
+		c_start := utf16_unit_to_utf8_byte(real_text, int(cmd.start_u16), snap_forward = false)
+		c_end := utf16_unit_to_utf8_byte(real_text, int(cmd.end_u16), snap_forward = true)
+		if c_end < c_start {c_start, c_end = c_end, c_start}
+		if c_start == c_end {
+			text_composition_clear(edit)
+		} else {
+			edit.composition.active = true
+			edit.composition.start = c_start
+			edit.composition.end = c_end
+			text_set_preedit(edit, real_text[c_start:c_end], config.multiline)
+			edit.composition.clause_start = 0
+			edit.composition.clause_end = len(edit.preedit_text)
+		}
+		edit.last_activity_ns = now_ns
+		reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+
+	case .Drag_Handle:
+		edit.handle_drag_active = !cmd.drag_done
+		edit.handle_drag_kind = cmd.handle_kind
+		edit.handle_drag_pos_dp = cmd.pos_dp
+		hit := text_hit_test(lines_ptr^[:], real_text, display_text_ptr^, config.password, origin, scroll, cmd.pos_dp)
+		switch cmd.handle_kind {
+		case .Caret:
+			edit.selection = {hit, hit}
+		case .Start:
+			if hit != edit.selection.cursor || len(real_text) == 0 {
+				edit.selection.anchor = hit
+			}
+		case .End:
+			if hit != edit.selection.anchor || len(real_text) == 0 {
+				edit.selection.cursor = hit
+			}
+		}
+		edit.granularity = .Char
+		edit.has_preferred_x = false
+		edit.last_activity_ns = now_ns
+		state.text_bridge.show_handles = true
+		state.text_bridge.show_edit_menu = cmd.drag_done
+		reveal = true
+
+	case .Cut:
+		if !config.password && !sel_empty {
+			rich_copy(real_text, sel_start, sel_end, config.rich, scratch, ctx)
+			if !config.read_only && text_apply_edit(edit, buffer, sel_start, sel_end, "", .Delete, false, config, now_ns, scratch) {
+				changed = true
+				reveal = true
+				reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+			}
+		}
+		state.text_bridge.show_handles = false
+		state.text_bridge.show_edit_menu = false
+
+	case .Copy:
+		if !config.password && !sel_empty {
+			rich_copy(real_text, sel_start, sel_end, config.rich, scratch, ctx)
+		}
+		state.text_bridge.show_handles = false
+		state.text_bridge.show_edit_menu = false
+
+	case .Paste, .Paste_Plain:
+		if !config.read_only {
+			pasted := cmd.text
+			ok := pasted != ""
+			if !ok {
+				pasted, ok = get_clipboard_text(scratch, ctx)
+			}
+			if ok && pasted != "" {
+				c_start, c_end := sel_start, sel_end
+				if edit.composition.active {
+					c_start = text_snap_utf8(real_text, clamp(edit.composition.start, 0, len(real_text)))
+					c_end = text_snap_utf8(real_text, clamp(edit.composition.end, c_start, len(real_text)))
+					text_composition_clear(edit)
+				}
+				spans := edit.rich != nil && cmd.kind == .Paste ? rich_clipboard_spans(pasted, scratch, ctx) : nil
+				if text_apply_edit(edit, buffer, c_start, c_end, pasted, .Replace, false, config, now_ns, scratch, spans, cmd.kind == .Paste_Plain) {
+					changed = true
+					reveal = true
+					reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+				}
+			}
+		}
+		state.text_bridge.show_handles = false
+		state.text_bridge.show_edit_menu = false
+
+	case .Select_All:
+		edit.selection = {0, len(real_text)}
+		edit.granularity = .Char
+		edit.has_preferred_x = false
+		edit.last_activity_ns = now_ns
+		if state.text_bridge.show_edit_menu {
+			state.text_bridge.show_handles = len(real_text) > 0
+		}
+		reveal = true
+
+	case .Undo:
+		if !config.read_only && !config.password && text_undo_apply(edit, buffer, config.max_bytes) {
+			changed = true
+			edit.last_activity_ns = now_ns
+			reveal = true
+			reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+		}
+
+	case .Redo:
+		if !config.read_only && !config.password && text_redo_apply(edit, buffer, config.max_bytes) {
+			changed = true
+			edit.last_activity_ns = now_ns
+			reveal = true
+			reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+		}
+
+	case .Submit:
+		submitted = true
+
+	case .Dismiss_Edit_Menu:
+		state.text_bridge.show_edit_menu = false
+
+	case .Key_Left, .Key_Right, .Key_Up, .Key_Down, .Key_Home, .Key_End, .Backspace, .Delete_Forward:
+		if edit.composition.active {
+			c_start := text_snap_utf8(real_text, clamp(edit.composition.start, 0, len(real_text)))
+			c_end := text_snap_utf8(real_text, clamp(edit.composition.end, c_start, len(real_text)))
+			pre_copy, _ := strings.clone(string(edit.preedit_text[:]), scratch)
+			text_composition_clear(edit)
+			if !config.read_only && (len(pre_copy) > 0 || c_start != c_end) {
+				if text_apply_edit(edit, buffer, c_start, c_end, pre_copy, c_start == c_end ? .Insert : .Replace, true, config, now_ns, scratch) {
+					changed = true
+					reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+					real_text = real_text_ptr^
+					sel_start, sel_end, sel_empty = text_selection_bounds(edit.selection)
+				}
+			}
+		}
+		shift := (cmd.start_u16 & 1) != 0
+		word := (cmd.start_u16 & 2) != 0
+		state.text_bridge.show_handles = false
+		state.text_bridge.show_edit_menu = false
+		#partial switch cmd.kind {
+		case .Backspace:
+			if !config.read_only {
+				del_start, del_end := sel_start, sel_end
+				if sel_empty && del_start > 0 {
+					if word {
+						del_start = text_word_prev(real_text, del_end)
+					} else if config.password {
+						del_start = text_rune_prev(real_text, del_end)
+					} else {
+						disp_off := text_real_to_display_offset(real_text, display_text_ptr^, del_end, config.password)
+						prev_disp := text_step_cluster_left(lines_ptr^[:], display_text_ptr^, disp_off)
+						del_start = text_display_to_real_offset(real_text, display_text_ptr^, prev_disp, config.password)
+					}
+				}
+				if del_start < del_end && text_apply_edit(edit, buffer, del_start, del_end, "", .Delete, false, config, now_ns, scratch) {
+					changed = true
+					reveal = true
+					reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+				}
+			}
+		case .Delete_Forward:
+			if !config.read_only {
+				del_start, del_end := sel_start, sel_end
+				if sel_empty && del_end < len(real_text) {
+					if word {
+						del_end = text_word_next(real_text, del_start)
+					} else if config.password {
+						del_end = text_rune_next(real_text, del_start)
+					} else {
+						disp_off := text_real_to_display_offset(real_text, display_text_ptr^, del_start, config.password)
+						next_disp := text_step_cluster_right(lines_ptr^[:], display_text_ptr^, disp_off)
+						del_end = text_display_to_real_offset(real_text, display_text_ptr^, next_disp, config.password)
+					}
+				}
+				if del_start < del_end && text_apply_edit(edit, buffer, del_start, del_end, "", .Delete, false, config, now_ns, scratch) {
+					changed = true
+					reveal = true
+					reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+				}
+			}
+		case .Key_Left:
+			if !shift && !sel_empty {
+				edit.selection = {sel_start, sel_start}
+			} else {
+				next: int
+				if word && !config.password {
+					next = text_word_prev(real_text, edit.selection.cursor)
+				} else if word && config.password {
+					next = 0
+				} else if config.password {
+					next = text_rune_prev(real_text, edit.selection.cursor)
+				} else {
+					disp_off := text_real_to_display_offset(real_text, display_text_ptr^, edit.selection.cursor, config.password)
+					prev_disp := text_step_cluster_left(lines_ptr^[:], display_text_ptr^, disp_off)
+					next = text_display_to_real_offset(real_text, display_text_ptr^, prev_disp, config.password)
+				}
+				edit.selection.cursor = next
+				if !shift {edit.selection.anchor = next}
+			}
+			edit.granularity = .Char
+			edit.has_preferred_x = false
+			edit.last_activity_ns = now_ns
+			reveal = true
+		case .Key_Right:
+			if !shift && !sel_empty {
+				edit.selection = {sel_end, sel_end}
+			} else {
+				next: int
+				if word && !config.password {
+					next = text_word_next(real_text, edit.selection.cursor)
+				} else if word && config.password {
+					next = len(real_text)
+				} else if config.password {
+					next = text_rune_next(real_text, edit.selection.cursor)
+				} else {
+					disp_off := text_real_to_display_offset(real_text, display_text_ptr^, edit.selection.cursor, config.password)
+					next_disp := text_step_cluster_right(lines_ptr^[:], display_text_ptr^, disp_off)
+					next = text_display_to_real_offset(real_text, display_text_ptr^, next_disp, config.password)
+				}
+				edit.selection.cursor = next
+				if !shift {edit.selection.anchor = next}
+			}
+			edit.granularity = .Char
+			edit.has_preferred_x = false
+			edit.last_activity_ns = now_ns
+			reveal = true
+		case .Key_Home:
+			next := 0
+			if !word && config.multiline {
+				next, _ = text_line_span_at(real_text, edit.selection.cursor)
+			}
+			edit.selection.cursor = next
+			if !shift {edit.selection.anchor = next}
+			edit.granularity = .Char
+			edit.has_preferred_x = false
+			edit.last_activity_ns = now_ns
+			reveal = true
+		case .Key_End:
+			next: int
+			if word || !config.multiline {
+				next = len(real_text)
+			} else {
+				_, next = text_line_span_at(real_text, edit.selection.cursor)
+			}
+			edit.selection.cursor = next
+			if !shift {edit.selection.anchor = next}
+			edit.granularity = .Char
+			edit.has_preferred_x = false
+			edit.last_activity_ns = now_ns
+			reveal = true
+		case .Key_Up:
+			if config.multiline && len(lines_ptr^) > 0 {
+				base_real := (!shift && !sel_empty) ? sel_start : edit.selection.cursor
+				disp_off := text_real_to_display_offset(real_text, display_text_ptr^, base_real, config.password)
+				li, cx, _, _ := text_caret_coords(lines_ptr^[:], disp_off)
+				if !edit.has_preferred_x {
+					edit.preferred_x = cx
+					edit.has_preferred_x = true
+				}
+				target_disp: int
+				if li == 0 {
+					target_disp = lines_ptr^[0].byte_start
+				} else {
+					prev_line := lines_ptr^[li - 1]
+					local_off := text_run_offset_for_x(prev_line.run, prev_line.byte_end - prev_line.byte_start, edit.preferred_x)
+					target_disp = prev_line.byte_start + local_off
+				}
+				next := text_display_to_real_offset(real_text, display_text_ptr^, target_disp, config.password)
+				edit.selection.cursor = next
+				if !shift {edit.selection.anchor = next}
+				edit.granularity = .Char
+				edit.last_activity_ns = now_ns
+				reveal = true
+			}
+		case .Key_Down:
+			if config.multiline && len(lines_ptr^) > 0 {
+				base_real := (!shift && !sel_empty) ? sel_end : edit.selection.cursor
+				disp_off := text_real_to_display_offset(real_text, display_text_ptr^, base_real, config.password)
+				li, cx, _, _ := text_caret_coords(lines_ptr^[:], disp_off)
+				if !edit.has_preferred_x {
+					edit.preferred_x = cx
+					edit.has_preferred_x = true
+				}
+				target_disp: int
+				if li >= len(lines_ptr^) - 1 {
+					target_disp = lines_ptr^[len(lines_ptr^) - 1].byte_end
+				} else {
+					next_line := lines_ptr^[li + 1]
+					local_off := text_run_offset_for_x(next_line.run, next_line.byte_end - next_line.byte_start, edit.preferred_x)
+					target_disp = next_line.byte_start + local_off
+				}
+				next := text_display_to_real_offset(real_text, display_text_ptr^, target_disp, config.password)
+				edit.selection.cursor = next
+				if !shift {edit.selection.anchor = next}
+				edit.granularity = .Char
+				edit.last_activity_ns = now_ns
+				reveal = true
+			}
+		}
+	}
+	return
+}
+
 text_input :: proc(
 	buffer: ^[dynamic]u8,
 	config: Text_Input_Config = DEFAULT_TEXT_INPUT,
@@ -928,105 +1529,119 @@ text_input :: proc(
 	ctx: ^Context = nil,
 ) -> Text_Input_Result {
 	if buffer == nil {return {}}
+	cfg := config
+	// Password is a semantic input kind as well as a display/config flag. Normalize
+	// before editing, clipboard, accessibility snapshot, and rich-text decisions.
+	if cfg.input_kind == .Password {cfg.password = true}
 	if buffer.allocator.procedure == nil {buffer.allocator = context.allocator}
 	state := get_context_state(ctx)
 	element := open_element(state, id, .Control)
 	if element.id == 0 {return {}}
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		android_accessibility_register_field(state, element, cfg, string(buffer[:]))
+	}
 	defer close_element(state)
 
-	response := interact(element, {text_input = true, disabled = config.disabled}, ctx)
+	response := interact(element, {text_input = true, disabled = cfg.disabled}, ctx)
 	if response.hovered {
-		set_cursor(config.disabled ? .Not_Allowed : .Text, ctx)
-	} else if !config.disabled && (response.captured || response.dragging) {
+		set_cursor(cfg.disabled ? .Not_Allowed : .Text, ctx)
+	} else if !cfg.disabled && (response.captured || response.dragging) {
 		set_cursor(.Text, ctx)
 	}
 
 	palette := get_palette(ctx)
-	style := config.box
+	style := cfg.box
 	if style.color == nil {
-		style.color = config.disabled ? Color(palette.color_sidebar) : Color(palette.color_input)
+		style.color = cfg.disabled ? Color(palette.color_sidebar) : Color(palette.color_input)
 	}
-	border_color := control_border_color(palette, config.colors, config.disabled, response)
+	border_color := control_border_color(palette, cfg.colors, cfg.disabled, response)
 	border := [1]Border{{width = insets(1), color = border_color}}
 	if len(style.border) == 0 {style.border = border[:]}
 	if !configure_open_element(state, style) {return {}}
 
-	font_size := config.font_size > 0 ? config.font_size : 13
-	spacing := f32(config.letter_spacing)
+	font_size := cfg.font_size > 0 ? cfg.font_size : 13
+	spacing := f32(cfg.letter_spacing)
 	scratch := scratch_allocator(&state.scratch)
 	edit := &state.text_edit
 	now_ns := state.frame_time_ns
 
 	view, _ := element_state(Text_Input_View_State, element, ctx)
-	has_focus := state.interaction.focus.id == element && !config.disabled
+	has_focus := state.interaction.focus.id == element && !cfg.disabled
 	prev_had_focus := view != nil && view.had_focus
 	gained_focus := has_focus && !prev_had_focus
 	lost_focus := !has_focus && prev_had_focus
 	if view != nil {view.had_focus = has_focus}
 
+	viewport_bounds, has_bounds := previous_bounds("viewport", ctx)
+	if !has_focus && response.long_pressed && has_bounds && !cfg.disabled {
+		set_focus(element, visible = true, ctx = ctx)
+		has_focus = true
+		gained_focus = true
+		if view != nil {view.had_focus = true}
+	}
+
 	real_text := string(buffer[:])
 	if has_focus {
+		rich := (!cfg.password && !cfg.read_only) ? cfg.rich : nil
+		rich_changed := edit.rich != rich
+		edit.rich = rich
+		edit.rich_buffer = rich != nil ? buffer : nil
+		edit.rich_config = {multiline = cfg.multiline, max_bytes = cfg.max_bytes}
 		if edit.owner != element {
 			edit.owner = element
+			edit.handle_drag_active = false
 			text_composition_clear(edit)
 			edit.has_preferred_x = false
 			edit.granularity = .Char
 			edit.drag_anchor = {}
 			edit.last_activity_ns = now_ns
 			text_undo_reset(edit)
-			if !config.multiline && !response.pressed && gained_focus && state.interaction.focus.visible {
+			edit.typing_at = -1
+			if !cfg.multiline && !response.pressed && gained_focus && state.interaction.focus.visible {
 				edit.selection = {0, len(real_text)}
 			} else {
 				edit.selection = {len(real_text), len(real_text)}
 			}
-			edit.revision = config.revision
+			edit.revision = cfg.revision
 			edit.tracked_len = len(real_text)
 			edit.tracked_hash = text_hash(real_text)
-			if !config.password {
+			if !cfg.password {
 				text_undo_ensure_baseline(edit, real_text, edit.selection)
 			}
 		} else {
 			cur_hash := text_hash(real_text)
-			if config.revision != edit.revision || len(real_text) != edit.tracked_len || cur_hash != edit.tracked_hash {
+			if rich_changed || cfg.revision != edit.revision || len(real_text) != edit.tracked_len || cur_hash != edit.tracked_hash {
 				text_composition_clear(edit)
 				edit.selection = text_clamp_selection(edit.selection, real_text)
 				edit.granularity = .Char
 				edit.drag_anchor = {}
 				edit.has_preferred_x = false
-				edit.revision = config.revision
+				edit.revision = cfg.revision
 				edit.tracked_len = len(real_text)
 				edit.tracked_hash = cur_hash
 				text_undo_reset(edit)
-				if !config.password {
+				edit.typing_at = -1
+				if !cfg.password {
 					text_undo_ensure_baseline(edit, real_text, edit.selection)
 				}
 			}
 		}
 	} else if edit.owner == element {
-		edit.owner = {}
+		edit.handle_drag_active = false
+		edit.long_press_dragging = false
 		text_composition_clear(edit)
-		text_undo_reset(edit)
+		if state.interaction.active_scope_id.id == 0 && state.spare_registrations.active_scope_id.id == 0 {
+			edit.owner = {}
+			edit.rich = nil
+			edit.rich_buffer = nil
+			text_undo_reset(edit)
+		}
 	}
 
-	viewport_bounds, has_bounds := previous_bounds("viewport", ctx)
 	scroll := view != nil ? view.scroll : [2]f32{}
 
-	shape_display_lines :: proc(
-		state: ^State,
-		edit: ^Text_Edit_State,
-		real: string,
-		cfg: Text_Input_Config,
-		fs: u16,
-		sp: f32,
-		alloc: mem.Allocator,
-	) -> (src, disp: string, lines: [dynamic]Text_Edit_Line, max_w, total_h: f32) {
-		src = text_compose_display_source(real, edit, alloc)
-		disp = cfg.password ? text_mask_password(src, &edit.masked_scratch) : src
-		lines, max_w, total_h = text_edit_build_lines(state, disp, cfg.font, fs, cfg.line_height, sp, &edit.run_buffer, alloc)
-		return
-	}
-
-	source_text, display_text, lines, max_width, total_height := shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
+	shape_display_lines :: text_shape_display_lines
+	source_text, display_text, lines, max_width, total_height := shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 
 	content_y_offset :: proc(cfg: Text_Input_Config, vp: Bounds, has_vp: bool, total_h: f32) -> f32 {
 		if cfg.multiline {return 0}
@@ -1041,15 +1656,44 @@ text_input :: proc(
 		return max((vp_h - total_h) * 0.5, 0)
 	}
 
-	y_pad := content_y_offset(config, viewport_bounds, has_bounds, total_height)
+	y_pad := content_y_offset(cfg, viewport_bounds, has_bounds, total_height)
 	origin := [2]f32{viewport_bounds.x, viewport_bounds.y + y_pad}
 
 	changed := false
 	submitted := false
 	reveal_caret := gained_focus
+	prev_selection := edit.selection
+
+	// Middle-click Primary Selection paste on Linux.
+	if response.middle_pressed && has_bounds && !cfg.disabled && !cfg.read_only &&
+	   .Primary_Selection in get_platform_capabilities(ctx) {
+		if !has_focus {
+			set_focus(element, visible = true, ctx = ctx)
+			has_focus = true
+			gained_focus = true
+		}
+		if edit.composition.active {
+			text_composition_clear(edit)
+			source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
+		}
+		click_real := text_hit_test(lines[:], real_text, display_text, cfg.password, origin, scroll, response.pointer_position)
+		edit.selection = {click_real, click_real}
+		pasted, ok := get_primary_selection(scratch, ctx)
+		if ok && pasted != "" {
+			if text_apply_edit(edit, buffer, click_real, click_real, pasted, .Replace, false, cfg, now_ns, scratch) {
+				changed = true
+				real_text = string(buffer[:])
+				source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
+			}
+		}
+		edit.has_preferred_x = false
+		edit.last_activity_ns = now_ns
+		reveal_caret = true
+		request_frame(ctx)
+	}
 
 	// Mouse wheel scrolling on hovered multiline field.
-	if config.multiline && response.hovered && has_bounds && total_height > viewport_bounds.height {
+	if cfg.multiline && response.hovered && has_bounds && total_height > viewport_bounds.height {
 		for &event in state.interaction.input.events {
 			if event.kind == .Wheel && !event.consumed {
 				scroll.y = clamp(scroll.y - event.wheel_delta.y * state.scroll_step, 0, max(total_height - viewport_bounds.height, 0))
@@ -1060,13 +1704,17 @@ text_input :: proc(
 	}
 
 	// Pointer press & granular drag selection.
-	if has_focus && has_bounds && !config.disabled {
+	if has_focus && has_bounds && !cfg.disabled {
 		if response.pressed {
+			if response.press_pointer_kind == .Touch && !cfg.read_only {
+				state.text_bridge.ime_show_seq += 1
+			}
+			edit.long_press_dragging = false
 			if edit.composition.active {
 				text_composition_clear(edit)
-				source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
+				source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 			}
-			press_real := text_hit_test(lines[:], real_text, display_text, config.password, origin, scroll, response.press_origin)
+			press_real := text_hit_test(lines[:], real_text, display_text, cfg.password, origin, scroll, response.press_origin)
 			is_shift := .Shift in response.press_modifiers
 			gran := Text_Select_Granularity.Char
 			if response.press_count == 2 {gran = .Word} else if response.press_count >= 3 {gran = .Line}
@@ -1099,20 +1747,61 @@ text_input :: proc(
 				edit.selection = edit.drag_anchor
 			}
 			if (response.captured || response.dragging) && response.pointer_position != response.press_origin {
-				drag_real := text_hit_test(lines[:], real_text, display_text, config.password, origin, scroll, response.pointer_position)
+				drag_real := text_hit_test(lines[:], real_text, display_text, cfg.password, origin, scroll, response.pointer_position)
 				if edit.granularity != .Char {
 					edit.selection = text_extend_granular_select(edit.granularity, edit.drag_anchor, real_text, drag_real)
 				} else {
 					edit.selection.cursor = drag_real
 				}
 			}
+			if response.press_pointer_kind == .Touch && (response.press_count >= 2 || response.long_pressed) {
+				if response.long_pressed && edit.selection.anchor == edit.selection.cursor && len(real_text) > 0 {
+					edit.selection = text_select_unit_at(.Word, real_text, press_real)
+				}
+				state.text_bridge.show_handles = len(real_text) > 0
+				state.text_bridge.show_edit_menu = true
+			} else if response.press_pointer_kind == .Touch && response.press_count == 1 && !gained_focus && len(real_text) > 0 {
+				state.text_bridge.show_handles = true
+				state.text_bridge.show_edit_menu = false
+			} else {
+				state.text_bridge.show_handles = false
+				state.text_bridge.show_edit_menu = false
+			}
+			edit.has_preferred_x = false
+			edit.last_activity_ns = now_ns
+			reveal_caret = true
+			request_frame(ctx)
+		} else if response.long_pressed {
+			if edit.composition.active {
+				text_composition_clear(edit)
+				source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
+			}
+			if len(real_text) > 0 {
+				press_real := text_hit_test(lines[:], real_text, display_text, cfg.password, origin, scroll, response.pointer_position)
+				edit.granularity = .Word
+				edit.drag_anchor = text_select_unit_at(.Word, real_text, press_real)
+				edit.selection = edit.drag_anchor
+				edit.long_press_dragging = true
+				state.text_bridge.show_handles = false
+				state.text_bridge.show_edit_menu = false
+				edit.handle_drag_pos_dp = response.pointer_position
+			} else {
+				edit.long_press_dragging = false
+				state.text_bridge.show_handles = false
+				state.text_bridge.show_edit_menu = true
+			}
 			edit.has_preferred_x = false
 			edit.last_activity_ns = now_ns
 			reveal_caret = true
 			request_frame(ctx)
 		} else if response.captured || response.dragging {
-			drag_real := text_hit_test(lines[:], real_text, display_text, config.password, origin, scroll, response.pointer_position)
-			if edit.granularity != .Char {
+			drag_real := text_hit_test(lines[:], real_text, display_text, cfg.password, origin, scroll, response.pointer_position)
+			if edit.long_press_dragging {
+				edit.selection = text_extend_granular_select(.Word, edit.drag_anchor, real_text, drag_real)
+				edit.handle_drag_pos_dp = response.pointer_position
+				state.text_bridge.show_handles = false
+				state.text_bridge.show_edit_menu = false
+			} else if edit.granularity != .Char {
 				edit.selection = text_extend_granular_select(edit.granularity, edit.drag_anchor, real_text, drag_real)
 			} else {
 				edit.selection.cursor = drag_real
@@ -1120,6 +1809,12 @@ text_input :: proc(
 			edit.has_preferred_x = false
 			edit.last_activity_ns = now_ns
 			reveal_caret = true
+			request_frame(ctx)
+		} else if edit.long_press_dragging {
+			edit.long_press_dragging = false
+			state.text_bridge.show_handles = len(real_text) > 0
+			state.text_bridge.show_edit_menu = true
+			edit.last_activity_ns = now_ns
 			request_frame(ctx)
 		}
 	}
@@ -1131,7 +1826,7 @@ text_input :: proc(
 			if event.consumed || event.target != element {continue}
 			if event.kind == .Text_Edit {
 				event.consumed = true
-				if config.read_only {continue}
+				if cfg.read_only {continue}
 				preedit := input_event_text(&state.interaction.input, event)
 				if preedit == "" {
 					if edit.composition.active {
@@ -1139,7 +1834,7 @@ text_input :: proc(
 						edit.last_activity_ns = now_ns
 						reveal_caret = true
 						request_frame(ctx)
-						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
+						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 					}
 					continue
 				}
@@ -1149,7 +1844,7 @@ text_input :: proc(
 					edit.composition.start = sel_start
 					edit.composition.end = sel_end
 				}
-				text_set_preedit(edit, preedit, config.multiline)
+				text_set_preedit(edit, preedit, cfg.multiline)
 				pre_str := string(edit.preedit_text[:])
 				if len(pre_str) == 0 {
 					text_composition_clear(edit)
@@ -1167,12 +1862,12 @@ text_input :: proc(
 				edit.last_activity_ns = now_ns
 				reveal_caret = true
 				request_frame(ctx)
-				source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
+				source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 				continue
 			}
 			if event.kind == .Text_Input {
 				event.consumed = true
-				if config.read_only {continue}
+				if cfg.read_only {continue}
 				text_in := input_event_text(&state.interaction.input, event)
 				if text_in == "" {
 					if edit.composition.active {
@@ -1180,7 +1875,7 @@ text_input :: proc(
 						edit.last_activity_ns = now_ns
 						reveal_caret = true
 						request_frame(ctx)
-						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
+						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 					}
 					continue
 				}
@@ -1191,28 +1886,33 @@ text_input :: proc(
 					text_composition_clear(edit)
 				}
 				kind: Text_Edit_Kind = sel_start == sel_end ? .Insert : .Replace
-				if text_apply_edit(edit, buffer, sel_start, sel_end, text_in, kind, true, config, now_ns, scratch) {
+				if text_apply_edit(edit, buffer, sel_start, sel_end, text_in, kind, true, cfg, now_ns, scratch) {
 					changed = true
 					reveal_caret = true
 					request_frame(ctx)
 					real_text = string(buffer[:])
 				}
-				source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
+				source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 				continue
 			}
 			if event.kind != .Key_Down {continue}
 			if edit.composition.active {
+				if event.key == .Enter || event.key == .Keypad_Enter {
+					// The input method owns Return until it commits or cancels preedit.
+					event.consumed = true
+					continue
+				}
 				if event.modifiers == {} && event.key == .Escape {
 					text_composition_clear(edit)
 					edit.last_activity_ns = now_ns
 					reveal_caret = true
 					event.consumed = true
 					request_frame(ctx)
-					source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
+					source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 					continue
 				}
 				text_composition_clear(edit)
-				source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
+				source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 			}
 
 			mods := event.modifiers
@@ -1228,106 +1928,84 @@ text_input :: proc(
 
 			switch {
 			case mods == {PRIMARY_MODIFIER} && event.key == .A:
-				edit.selection = {0, len(real_text)}
-				edit.granularity = .Char
-				edit.has_preferred_x = false
-				edit.last_activity_ns = now_ns
+				_, _, rv := text_execute_command(state, edit, buffer, cfg, {kind = .Select_All}, &real_text, &source_text, &display_text, &lines, &max_width, &total_height, origin, scroll, font_size, spacing, now_ns, scratch, ctx)
+				move_or_edit = rv
 
 			case mods == {PRIMARY_MODIFIER} && event.key == .C:
 				move_or_edit = false
-				if !config.password && !sel_empty {
-					_ = set_clipboard_text(real_text[sel_start:sel_end], ctx)
-				}
+				_, _, _ = text_execute_command(state, edit, buffer, cfg, {kind = .Copy}, &real_text, &source_text, &display_text, &lines, &max_width, &total_height, origin, scroll, font_size, spacing, now_ns, scratch, ctx)
 
 			case mods == {PRIMARY_MODIFIER} && event.key == .X:
-				if !config.password && !sel_empty {
-					_ = set_clipboard_text(real_text[sel_start:sel_end], ctx)
-					if !config.read_only && text_apply_edit(edit, buffer, sel_start, sel_end, "", .Delete, false, config, now_ns, scratch) {
-						changed = true
-						real_text = string(buffer[:])
-						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
-					}
-				}
+				ch, _, rv := text_execute_command(state, edit, buffer, cfg, {kind = .Cut}, &real_text, &source_text, &display_text, &lines, &max_width, &total_height, origin, scroll, font_size, spacing, now_ns, scratch, ctx)
+				if ch {changed = true}
+				move_or_edit = rv
 
 			case mods == {PRIMARY_MODIFIER} && event.key == .V:
-				if !config.read_only {
-					pasted, ok := get_clipboard_text(scratch, ctx)
-					if ok && pasted != "" {
-						if text_apply_edit(edit, buffer, sel_start, sel_end, pasted, .Replace, false, config, now_ns, scratch) {
-							changed = true
-							real_text = string(buffer[:])
-							source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
-						}
-					}
-				}
+				ch, _, rv := text_execute_command(state, edit, buffer, cfg, {kind = .Paste}, &real_text, &source_text, &display_text, &lines, &max_width, &total_height, origin, scroll, font_size, spacing, now_ns, scratch, ctx)
+				if ch {changed = true}
+				move_or_edit = rv
 
 			case mods == {PRIMARY_MODIFIER} && event.key == .Z:
-				if !config.read_only && !config.password && text_undo_apply(edit, buffer, config.max_bytes) {
-					changed = true
-					edit.last_activity_ns = now_ns
-					real_text = string(buffer[:])
-					source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
-				}
+				ch, _, rv := text_execute_command(state, edit, buffer, cfg, {kind = .Undo}, &real_text, &source_text, &display_text, &lines, &max_width, &total_height, origin, scroll, font_size, spacing, now_ns, scratch, ctx)
+				if ch {changed = true}
+				move_or_edit = rv
 
 			case mods == ({PRIMARY_MODIFIER, .Shift}) && event.key == .Z || (mods == {.Ctrl} && event.key == .Y):
-				if !config.read_only && !config.password && text_redo_apply(edit, buffer, config.max_bytes) {
-					changed = true
-					edit.last_activity_ns = now_ns
-					real_text = string(buffer[:])
-					source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
-				}
+				ch, _, rv := text_execute_command(state, edit, buffer, cfg, {kind = .Redo}, &real_text, &source_text, &display_text, &lines, &max_width, &total_height, origin, scroll, font_size, spacing, now_ns, scratch, ctx)
+				if ch {changed = true}
+				move_or_edit = rv
 
 			case del_mods_ok && event.key == .Backspace:
-				if !config.read_only {
+				if !cfg.read_only {
 					del_start, del_end := sel_start, sel_end
 					if sel_empty && del_start > 0 {
 						if word {
 							del_start = text_word_prev(real_text, del_end)
-						} else if config.password {
+						} else if cfg.password {
 							del_start = text_rune_prev(real_text, del_end)
 						} else {
-							disp_off := text_real_to_display_offset(real_text, display_text, del_end, config.password)
+							disp_off := text_real_to_display_offset(real_text, display_text, del_end, cfg.password)
 							prev_disp := text_step_cluster_left(lines[:], display_text, disp_off)
-							del_start = text_display_to_real_offset(real_text, display_text, prev_disp, config.password)
+							del_start = text_display_to_real_offset(real_text, display_text, prev_disp, cfg.password)
 						}
 					}
-					if del_start < del_end && text_apply_edit(edit, buffer, del_start, del_end, "", .Delete, false, config, now_ns, scratch) {
+					if del_start < del_end && text_apply_edit(edit, buffer, del_start, del_end, "", .Delete, false, cfg, now_ns, scratch) {
 						changed = true
 						real_text = string(buffer[:])
-						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
+						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 					}
 				}
 
 			case del_mods_ok && event.key == .Delete:
-				if !config.read_only {
+				if !cfg.read_only {
 					del_start, del_end := sel_start, sel_end
 					if sel_empty && del_end < len(real_text) {
 						if word {
 							del_end = text_word_next(real_text, del_start)
-						} else if config.password {
+						} else if cfg.password {
 							del_end = text_rune_next(real_text, del_start)
 						} else {
-							disp_off := text_real_to_display_offset(real_text, display_text, del_start, config.password)
+							disp_off := text_real_to_display_offset(real_text, display_text, del_start, cfg.password)
 							next_disp := text_step_cluster_right(lines[:], display_text, disp_off)
-							del_end = text_display_to_real_offset(real_text, display_text, next_disp, config.password)
+							del_end = text_display_to_real_offset(real_text, display_text, next_disp, cfg.password)
 						}
 					}
-					if del_start < del_end && text_apply_edit(edit, buffer, del_start, del_end, "", .Delete, false, config, now_ns, scratch) {
+					if del_start < del_end && text_apply_edit(edit, buffer, del_start, del_end, "", .Delete, false, cfg, now_ns, scratch) {
 						changed = true
 						real_text = string(buffer[:])
-						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
+						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 					}
 				}
 
 			case enter_mods_ok && (event.key == .Enter || event.key == .Keypad_Enter):
-				if !config.multiline || primary {
-					submitted = true
+				if !cfg.multiline || primary {
+					submitted = submitted || !event.repeat
 					move_or_edit = false
-				} else if !config.read_only {
-					if text_apply_edit(edit, buffer, sel_start, sel_end, "\n", .Insert, false, config, now_ns, scratch) {
+				} else if !cfg.read_only {
+					if text_apply_edit(edit, buffer, sel_start, sel_end, "\n", .Insert, false, cfg, now_ns, scratch) {
 						changed = true
 						real_text = string(buffer[:])
-						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, config, font_size, spacing, scratch)
+						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 					}
 				}
 
@@ -1336,19 +2014,19 @@ text_input :: proc(
 					edit.selection = {sel_start, sel_start}
 				} else {
 					next: int
-					if word && !config.password {
+					if word && !cfg.password {
 						next = text_word_prev(real_text, edit.selection.cursor)
 					} else if primary && WORD_MODIFIER != PRIMARY_MODIFIER {
 						ls, _ := text_line_span_at(real_text, edit.selection.cursor)
 						next = ls
-					} else if word && config.password {
+					} else if word && cfg.password {
 						next = 0
-					} else if config.password {
+					} else if cfg.password {
 						next = text_rune_prev(real_text, edit.selection.cursor)
 					} else {
-						disp_off := text_real_to_display_offset(real_text, display_text, edit.selection.cursor, config.password)
+						disp_off := text_real_to_display_offset(real_text, display_text, edit.selection.cursor, cfg.password)
 						prev_disp := text_step_cluster_left(lines[:], display_text, disp_off)
-						next = text_display_to_real_offset(real_text, display_text, prev_disp, config.password)
+						next = text_display_to_real_offset(real_text, display_text, prev_disp, cfg.password)
 					}
 					edit.selection.cursor = next
 					if !shift {edit.selection.anchor = next}
@@ -1362,19 +2040,19 @@ text_input :: proc(
 					edit.selection = {sel_end, sel_end}
 				} else {
 					next: int
-					if word && !config.password {
+					if word && !cfg.password {
 						next = text_word_next(real_text, edit.selection.cursor)
 					} else if primary && WORD_MODIFIER != PRIMARY_MODIFIER {
 						_, le := text_line_span_at(real_text, edit.selection.cursor)
 						next = le
-					} else if word && config.password {
+					} else if word && cfg.password {
 						next = len(real_text)
-					} else if config.password {
+					} else if cfg.password {
 						next = text_rune_next(real_text, edit.selection.cursor)
 					} else {
-						disp_off := text_real_to_display_offset(real_text, display_text, edit.selection.cursor, config.password)
+						disp_off := text_real_to_display_offset(real_text, display_text, edit.selection.cursor, cfg.password)
 						next_disp := text_step_cluster_right(lines[:], display_text, disp_off)
-						next = text_display_to_real_offset(real_text, display_text, next_disp, config.password)
+						next = text_display_to_real_offset(real_text, display_text, next_disp, cfg.password)
 					}
 					edit.selection.cursor = next
 					if !shift {edit.selection.anchor = next}
@@ -1385,7 +2063,7 @@ text_input :: proc(
 
 			case nav_mods_ok && event.key == .Home:
 				next := 0
-				if !primary && config.multiline {
+				if !primary && cfg.multiline {
 					next, _ = text_line_span_at(real_text, edit.selection.cursor)
 				}
 				edit.selection.cursor = next
@@ -1396,7 +2074,7 @@ text_input :: proc(
 
 			case nav_mods_ok && event.key == .End:
 				next: int
-				if primary || !config.multiline {
+				if primary || !cfg.multiline {
 					next = len(real_text)
 				} else {
 					_, next = text_line_span_at(real_text, edit.selection.cursor)
@@ -1407,9 +2085,9 @@ text_input :: proc(
 				edit.has_preferred_x = false
 				edit.last_activity_ns = now_ns
 
-			case config.multiline && nav_mods_ok && event.key == .Up:
+			case cfg.multiline && nav_mods_ok && event.key == .Up:
 				base_real := (!shift && !sel_empty) ? sel_start : edit.selection.cursor
-				disp_off := text_real_to_display_offset(real_text, display_text, base_real, config.password)
+				disp_off := text_real_to_display_offset(real_text, display_text, base_real, cfg.password)
 				li, cx, _, _ := text_caret_coords(lines[:], disp_off)
 				if !edit.has_preferred_x {
 					edit.preferred_x = cx
@@ -1423,15 +2101,15 @@ text_input :: proc(
 					local_off := text_run_offset_for_x(prev_line.run, prev_line.byte_end - prev_line.byte_start, edit.preferred_x)
 					target_disp = prev_line.byte_start + local_off
 				}
-				next := text_display_to_real_offset(real_text, display_text, target_disp, config.password)
+				next := text_display_to_real_offset(real_text, display_text, target_disp, cfg.password)
 				edit.selection.cursor = next
 				if !shift {edit.selection.anchor = next}
 				edit.granularity = .Char
 				edit.last_activity_ns = now_ns
 
-			case config.multiline && nav_mods_ok && event.key == .Down:
+			case cfg.multiline && nav_mods_ok && event.key == .Down:
 				base_real := (!shift && !sel_empty) ? sel_end : edit.selection.cursor
-				disp_off := text_real_to_display_offset(real_text, display_text, base_real, config.password)
+				disp_off := text_real_to_display_offset(real_text, display_text, base_real, cfg.password)
 				li, cx, _, _ := text_caret_coords(lines[:], disp_off)
 				if !edit.has_preferred_x {
 					edit.preferred_x = cx
@@ -1445,7 +2123,7 @@ text_input :: proc(
 					local_off := text_run_offset_for_x(next_line.run, next_line.byte_end - next_line.byte_start, edit.preferred_x)
 					target_disp = next_line.byte_start + local_off
 				}
-				next := text_display_to_real_offset(real_text, display_text, target_disp, config.password)
+				next := text_display_to_real_offset(real_text, display_text, target_disp, cfg.password)
 				edit.selection.cursor = next
 				if !shift {edit.selection.anchor = next}
 				edit.granularity = .Char
@@ -1457,8 +2135,103 @@ text_input :: proc(
 
 			if handled {
 				event.consumed = true
+				state.text_bridge.show_handles = false
+				state.text_bridge.show_edit_menu = false
 				if move_or_edit {reveal_caret = true}
 				request_frame(ctx)
+			}
+		}
+
+		// Drain async OS / Text_Bridge commands targeting this field.
+		for cmd in state.text_bridge.frame_commands {
+			if cmd.seq > state.text_bridge.last_applied_seq {
+				state.text_bridge.last_applied_seq = cmd.seq
+			}
+			if cmd.target_owner.id != 0 && cmd.target_owner != element {continue}
+			if text_bridge_command_is_stale(cmd, state.text_bridge.revision) {continue}
+			ch, sub, rv := text_execute_command(state, edit, buffer, cfg, cmd, &real_text, &source_text, &display_text, &lines, &max_width, &total_height, origin, scroll, font_size, spacing, now_ns, scratch, ctx)
+			if ch {changed = true}
+			if sub {submitted = true}
+			if rv {reveal_caret = true}
+			request_frame(ctx)
+		}
+	}
+
+	// Desktop Edit Context Menu (right-click on text_input or selectable_text).
+	if !cfg.disabled {
+		if response.secondary_pressed && !has_focus {
+			set_focus(element, visible = true, ctx = ctx)
+			has_focus = true
+		}
+		sel_s, sel_e, sel_emp := text_selection_bounds(edit.selection)
+		_ = sel_s; _ = sel_e
+		can_undo := !cfg.read_only && !cfg.password && edit.undo_cursor > 0
+		can_redo := !cfg.read_only && !cfg.password && edit.undo_cursor + 1 < len(edit.undo_entries)
+		can_cut := !cfg.read_only && !cfg.password && !sel_emp
+		can_copy := !cfg.password && !sel_emp
+		can_paste := !cfg.read_only && has_clipboard_text(ctx)
+		can_select_all := len(real_text) > 0
+
+		caps := get_platform_capabilities(ctx)
+		if .Native_Edit_Menu in caps || .Native_Context_Menu in caps {
+			if response.secondary_pressed {
+				native_items := [?]Menu_Entry{
+					{id = 1, kind = .Item, label = "Undo", shortcut = "Ctrl+Z", disabled = !can_undo},
+					{id = 2, kind = .Item, label = "Redo", shortcut = "Ctrl+Y", disabled = !can_redo},
+					{kind = .Separator},
+					{id = 3, kind = .Item, label = "Cut", shortcut = "Ctrl+X", disabled = !can_cut},
+					{id = 4, kind = .Item, label = "Copy", shortcut = "Ctrl+C", disabled = !can_copy},
+					{id = 5, kind = .Item, label = "Paste", shortcut = "Ctrl+V", disabled = !can_paste},
+					{kind = .Separator},
+					{id = 6, kind = .Item, label = "Select All", shortcut = "Ctrl+A", disabled = !can_select_all},
+				}
+				if clicked_id, ok := show_native_context_menu(native_items[:], response.pointer_position, ctx = ctx); ok {
+					cmd_kind: Text_Command_Kind = .Dismiss_Edit_Menu
+					switch clicked_id {
+					case 1: cmd_kind = .Undo
+					case 2: cmd_kind = .Redo
+					case 3: cmd_kind = .Cut
+					case 4: cmd_kind = .Copy
+					case 5: cmd_kind = .Paste
+					case 6: cmd_kind = .Select_All
+					}
+					if cmd_kind != .Dismiss_Edit_Menu {
+						ch, sub, rv := text_execute_command(state, edit, buffer, cfg, {kind = cmd_kind}, &real_text, &source_text, &display_text, &lines, &max_width, &total_height, origin, scroll, font_size, spacing, now_ns, scratch, ctx)
+						if ch {changed = true}
+						if sub {submitted = true}
+						if rv {reveal_caret = true}
+						request_frame(ctx)
+					}
+				}
+			}
+		} else {
+			menu_items := [?]Menu_Item{
+				{label = "Undo", shortcut = "Ctrl+Z", disabled = !can_undo},
+				{label = "Redo", shortcut = "Ctrl+Y", disabled = !can_redo},
+				{separator = true},
+				{label = "Cut", shortcut = "Ctrl+X", disabled = !can_cut},
+				{label = "Copy", shortcut = "Ctrl+C", disabled = !can_copy},
+				{label = "Paste", shortcut = "Ctrl+V", disabled = !can_paste},
+				{separator = true},
+				{label = "Select All", shortcut = "Ctrl+A", disabled = !can_select_all},
+			}
+			if idx, clicked := context_menu(element, menu_items[:], ctx = ctx); clicked {
+				cmd_kind: Text_Command_Kind = .Dismiss_Edit_Menu
+				switch idx {
+				case 0: cmd_kind = .Undo
+				case 1: cmd_kind = .Redo
+				case 3: cmd_kind = .Cut
+				case 4: cmd_kind = .Copy
+				case 5: cmd_kind = .Paste
+				case 7: cmd_kind = .Select_All
+				}
+				if cmd_kind != .Dismiss_Edit_Menu {
+					ch, sub, rv := text_execute_command(state, edit, buffer, cfg, {kind = cmd_kind}, &real_text, &source_text, &display_text, &lines, &max_width, &total_height, origin, scroll, font_size, spacing, now_ns, scratch, ctx)
+					if ch {changed = true}
+					if sub {submitted = true}
+					if rv {reveal_caret = true}
+					request_frame(ctx)
+				}
 			}
 		}
 	}
@@ -1468,10 +2241,74 @@ text_input :: proc(
 		edit.selection = text_clamp_selection(edit.selection, real_text)
 		edit.tracked_len = len(real_text)
 		edit.tracked_hash = text_hash(real_text)
-		edit.revision = config.revision
+		edit.revision = cfg.revision
+		if !cfg.password && edit.selection != prev_selection &&
+		   edit.selection.anchor != edit.selection.cursor &&
+		   .Primary_Selection in get_platform_capabilities(ctx) {
+			sel_min, sel_max, _ := text_selection_bounds(edit.selection)
+			if sel_max <= len(real_text) && sel_min < sel_max {
+				_ = set_primary_selection(real_text[sel_min:sel_max], ctx)
+			}
+		}
 	}
 
-	y_pad = content_y_offset(config, viewport_bounds, has_bounds, total_height)
+	// Edge auto-scroll during pointer or handle drag selection.
+	auto_scrolled := false
+	if has_focus && has_bounds && !cfg.disabled && (edit.handle_drag_active || edit.long_press_dragging || response.captured || response.dragging) {
+		EDGE_ZONE_DP :: f32(20.0)
+		AUTO_SCROLL_BASE_SPEED :: f32(180.0)
+		drag_pos := (edit.handle_drag_active || edit.long_press_dragging) ? edit.handle_drag_pos_dp : response.pointer_position
+		max_sx := max(max_width + 2 - viewport_bounds.width, 0)
+		max_sy := cfg.multiline ? max(total_height - viewport_bounds.height, 0) : 0
+
+		vx: f32
+		left_over := (viewport_bounds.x + EDGE_ZONE_DP) - drag_pos.x
+		right_over := drag_pos.x - (viewport_bounds.x + viewport_bounds.width - EDGE_ZONE_DP)
+		if left_over > 0 && scroll.x > 0 {
+			vx = -clamp(left_over / EDGE_ZONE_DP, 0.25, 4.0) * AUTO_SCROLL_BASE_SPEED
+		} else if right_over > 0 && scroll.x < max_sx {
+			vx = clamp(right_over / EDGE_ZONE_DP, 0.25, 4.0) * AUTO_SCROLL_BASE_SPEED
+		}
+
+		vy: f32
+		if cfg.multiline && max_sy > 0 {
+			top_over := (viewport_bounds.y + EDGE_ZONE_DP) - drag_pos.y
+			bottom_over := drag_pos.y - (viewport_bounds.y + viewport_bounds.height - EDGE_ZONE_DP)
+			if top_over > 0 && scroll.y > 0 {
+				vy = -clamp(top_over / EDGE_ZONE_DP, 0.25, 4.0) * AUTO_SCROLL_BASE_SPEED
+			} else if bottom_over > 0 && scroll.y < max_sy {
+				vy = clamp(bottom_over / EDGE_ZONE_DP, 0.25, 4.0) * AUTO_SCROLL_BASE_SPEED
+			}
+		}
+
+		if vx != 0 || vy != 0 {
+			dt := state.frame_dt > 0 ? state.frame_dt : f32(1.0 / 60.0)
+			scroll.x = clamp(scroll.x + vx * dt, 0, max_sx)
+			scroll.y = cfg.multiline ? clamp(scroll.y + vy * dt, 0, max_sy) : 0
+			clamped_hit := [2]f32{
+				clamp(drag_pos.x, viewport_bounds.x, viewport_bounds.x + viewport_bounds.width),
+				clamp(drag_pos.y, viewport_bounds.y, viewport_bounds.y + viewport_bounds.height),
+			}
+			hit := text_hit_test(lines[:], real_text, display_text, cfg.password, origin, scroll, clamped_hit)
+			if edit.handle_drag_active && !edit.long_press_dragging {
+				switch edit.handle_drag_kind {
+				case .Caret: edit.selection = {hit, hit}
+				case .Start: edit.selection.anchor = hit
+				case .End:   edit.selection.cursor = hit
+				}
+			} else if edit.granularity != .Char {
+				edit.selection = text_extend_granular_select(edit.granularity, edit.drag_anchor, real_text, hit)
+			} else {
+				edit.selection.cursor = hit
+			}
+			edit.last_activity_ns = now_ns
+			auto_scrolled = true
+			request_frame_at(state, now_ns + 16_000_000)
+			request_frame(ctx)
+		}
+	}
+
+	y_pad = content_y_offset(cfg, viewport_bounds, has_bounds, total_height)
 
 	is_composing := has_focus && edit.composition.active && len(edit.preedit_text) > 0
 	caret_src := edit.selection.cursor
@@ -1479,33 +2316,36 @@ text_input :: proc(
 		c_start := text_snap_utf8(real_text, clamp(edit.composition.start, 0, len(real_text)))
 		caret_src = clamp(c_start + edit.composition.clause_end, c_start, len(source_text))
 	}
-	disp_caret := text_real_to_display_offset(source_text, display_text, caret_src, config.password)
+	disp_caret := text_real_to_display_offset(source_text, display_text, caret_src, cfg.password)
 	_, caret_x, caret_y, caret_h := text_caret_coords(lines[:], disp_caret)
 
 	if has_bounds {
-		if has_focus && reveal_caret {
+		if has_focus && reveal_caret && !auto_scrolled {
+			rev_src := (edit.handle_drag_active && edit.handle_drag_kind == .Start) ? edit.selection.anchor : caret_src
+			rev_disp := text_real_to_display_offset(source_text, display_text, rev_src, cfg.password)
+			_, rev_x, rev_y, rev_h := text_caret_coords(lines[:], rev_disp)
 			caret_margin: f32 = 2
-			if caret_x < scroll.x {
-				scroll.x = caret_x
-			} else if caret_x + caret_margin > scroll.x + viewport_bounds.width {
-				scroll.x = caret_x + caret_margin - viewport_bounds.width
+			if rev_x < scroll.x {
+				scroll.x = rev_x
+			} else if rev_x + caret_margin > scroll.x + viewport_bounds.width {
+				scroll.x = rev_x + caret_margin - viewport_bounds.width
 			}
-			if config.multiline {
-				if caret_y < scroll.y {
-					scroll.y = caret_y
-				} else if caret_y + caret_h > scroll.y + viewport_bounds.height {
-					scroll.y = caret_y + caret_h - viewport_bounds.height
+			if cfg.multiline {
+				if rev_y < scroll.y {
+					scroll.y = rev_y
+				} else if rev_y + rev_h > scroll.y + viewport_bounds.height {
+					scroll.y = rev_y + rev_h - viewport_bounds.height
 				}
 			}
 		}
 		scroll.x = clamp(scroll.x, 0, max(max_width + 2 - viewport_bounds.width, 0))
-		scroll.y = config.multiline ? clamp(scroll.y, 0, max(total_height - viewport_bounds.height, 0)) : 0
+		scroll.y = cfg.multiline ? clamp(scroll.y, 0, max(total_height - viewport_bounds.height, 0)) : 0
 		if view != nil {view.scroll = scroll}
 	}
 
 	window_focused := state.interaction.input.window_focused
 	blink_visible := false
-	if has_focus && !config.read_only && window_focused {
+	if has_focus && !cfg.read_only && window_focused {
 		elapsed := now_ns >= edit.last_activity_ns ? now_ns - edit.last_activity_ns : 0
 		phase := elapsed / CARET_BLINK_PERIOD_NS
 		blink_visible = phase % 2 == 0
@@ -1521,7 +2361,19 @@ text_input :: proc(
 				height = caret_h,
 			}
 		}
-		set_text_input_area(area, caret_x - scroll.x, element, ctx)
+		effective_kind := cfg.input_kind
+		if cfg.password && effective_kind == .Text {effective_kind = .Password}
+		set_text_input_area(
+			area,
+			caret_x - scroll.x,
+			element,
+			ctx,
+			input_kind = effective_kind,
+			capitalization = cfg.capitalization,
+			autocorrect = cfg.autocorrect,
+			multiline = cfg.multiline,
+			return_key = cfg.return_key,
+		)
 	}
 
 	// Build visual subtree: viewport -> canvas (selection + pre-shaped text + caret).
@@ -1534,8 +2386,8 @@ text_input :: proc(
 		if open_box({width = grow(), height = grow()}, "canvas", ctx) {
 			defer close_box(ctx)
 			canvas_elem := &state.layout.building.elements[state.layout.open]
-			fit_w := config.box.width.mode == .Fit ? max_width + 2 : 0
-			fit_h := config.box.height.mode == .Fit ? max(total_height, f32(font_size)) : f32(font_size)
+			fit_w := cfg.box.width.mode == .Fit ? max_width + 2 : 0
+			fit_h := cfg.box.height.mode == .Fit ? max(total_height, f32(font_size)) : f32(font_size)
 			canvas_elem.rules.intrinsic = {
 				size          = {.X = fit_w, .Y = fit_h},
 				minimum       = {.X = 0, .Y = f32(font_size)},
@@ -1545,8 +2397,8 @@ text_input :: proc(
 			if is_composing {
 				c_start := text_snap_utf8(real_text, clamp(edit.composition.start, 0, len(real_text)))
 				c_end := clamp(c_start + len(edit.preedit_text), c_start, len(source_text))
-				disp_s := text_real_to_display_offset(source_text, display_text, c_start, config.password)
-				disp_e := text_real_to_display_offset(source_text, display_text, c_end, config.password)
+				disp_s := text_real_to_display_offset(source_text, display_text, c_start, cfg.password)
+				disp_e := text_real_to_display_offset(source_text, display_text, c_end, cfg.password)
 				pre_rects := make([dynamic]Bounds, 0, len(lines), scratch)
 				for line in lines {
 					text_run_selection_rects(line.run, line.byte_start, line.byte_end, disp_s, disp_e, line.y, line.height, &pre_rects)
@@ -1555,8 +2407,8 @@ text_input :: proc(
 					draw_rect({r.x - scroll.x, y_pad + r.y + r.height - 1.5 - scroll.y, r.width, 1}, palette.color_text_secondary, layer = .Foreground, ctx = ctx)
 				}
 				if edit.composition.clause_end > edit.composition.clause_start {
-					cl_s := text_real_to_display_offset(source_text, display_text, c_start + edit.composition.clause_start, config.password)
-					cl_e := text_real_to_display_offset(source_text, display_text, c_start + edit.composition.clause_end, config.password)
+					cl_s := text_real_to_display_offset(source_text, display_text, c_start + edit.composition.clause_start, cfg.password)
+					cl_e := text_real_to_display_offset(source_text, display_text, c_start + edit.composition.clause_end, cfg.password)
 					clause_rects := make([dynamic]Bounds, 0, len(lines), scratch)
 					for line in lines {
 						text_run_selection_rects(line.run, line.byte_start, line.byte_end, cl_s, cl_e, line.y, line.height, &clause_rects)
@@ -1568,8 +2420,8 @@ text_input :: proc(
 			} else if has_focus {
 				sel_start, sel_end, sel_empty := text_selection_bounds(edit.selection)
 				if !sel_empty {
-					disp_s := text_real_to_display_offset(source_text, display_text, sel_start, config.password)
-					disp_e := text_real_to_display_offset(source_text, display_text, sel_end, config.password)
+					disp_s := text_real_to_display_offset(source_text, display_text, sel_start, cfg.password)
+					disp_e := text_real_to_display_offset(source_text, display_text, sel_end, cfg.password)
 					rects := make([dynamic]Bounds, 0, len(lines), scratch)
 					for line in lines {
 						text_run_selection_rects(line.run, line.byte_start, line.byte_end, disp_s, disp_e, line.y, line.height, &rects)
@@ -1590,31 +2442,37 @@ text_input :: proc(
 			if frame_text != nil {
 				text_runs := make([dynamic]Text_Run, len(lines), scratch)
 				for line, i in lines {
+					if cfg.rich != nil && !cfg.password && len(cfg.rich.spans) > 0 {
+						ink, _ := cfg.text_color.(RGBA)
+						if ink == {} {ink = palette.color_text}
+						rich_paint_line(line, cfg.rich.spans[:], edit, is_composing, scroll, y_pad,
+						                ink, palette.color_accent, scratch, ctx)
+					}
 					if i < len(text_runs) {text_runs[i] = line.run}
 				}
-				is_placeholder := len(display_text) == 0 && config.placeholder != ""
+				is_placeholder := len(display_text) == 0 && cfg.placeholder != ""
 				if is_placeholder {
-					ph_run := text_edit_shape_line(state, config.placeholder, config.font, font_size, spacing, &edit.run_buffer, scratch)
+					ph_run := text_edit_shape_line(state, cfg.placeholder, cfg.font, font_size, spacing, &edit.run_buffer, scratch)
 					clear(&text_runs)
 					append(&text_runs, ph_run)
 				}
-				text_color: Color = config.text_color != nil ? config.text_color : Color(palette.color_text)
-				if config.disabled {
+				text_color: Color = cfg.text_color != nil ? cfg.text_color : Color(palette.color_text)
+				if cfg.disabled {
 					text_color = palette.color_text_disabled
 				} else if is_placeholder {
 					text_color = palette.color_text_secondary
 				}
 				frame_text^ = {
 					state      = state,
-					value      = is_placeholder ? config.placeholder : display_text,
+					value      = is_placeholder ? cfg.placeholder : display_text,
 					pre_shaped = true,
 					offset     = {-scroll.x, y_pad - scroll.y},
 					lines      = text_runs,
 					config     = {
-						font           = config.font,
+						font           = cfg.font,
 						font_size      = font_size,
-						letter_spacing = config.letter_spacing,
-						line_height    = config.line_height,
+						letter_spacing = cfg.letter_spacing,
+						line_height    = cfg.line_height,
 						color          = text_color,
 					},
 				}
@@ -1631,6 +2489,103 @@ text_input :: proc(
 				)
 			}
 		}
+	}
+
+	// Stage immutable Text_Bridge_Snapshot for IME / Android handles / ActionMode.
+	if has_focus {
+		scale := get_pixel_density(ctx)
+		if !(scale > 0) {scale = 1}
+		effective_kind := cfg.input_kind
+		if cfg.password && effective_kind == .Text {effective_kind = .Password}
+		auto := effective_kind != .Password && effective_kind != .Number
+		if cfg_auto, has_auto := cfg.autocorrect.?; has_auto {
+			auto = cfg_auto
+		}
+		if effective_kind == .Password {auto = false}
+
+		sel_min_b, sel_max_b, sel_empty := text_selection_bounds(edit.selection)
+		snap_text := is_composing ? source_text : real_text
+		sel_start_u16: i32
+		sel_end_u16: i32
+		comp_start_u16: i32 = -1
+		comp_end_u16: i32 = -1
+		if is_composing {
+			c_s := text_snap_utf8(real_text, clamp(edit.composition.start, 0, len(real_text)))
+			comp_start_u16 = i32(utf8_byte_to_utf16_unit(source_text, c_s))
+			comp_end_u16 = i32(utf8_byte_to_utf16_unit(source_text, c_s + len(edit.preedit_text)))
+			caret_u16 := i32(utf8_byte_to_utf16_unit(source_text, caret_src))
+			sel_start_u16 = caret_u16
+			sel_end_u16 = caret_u16
+		} else {
+			sel_start_u16 = i32(utf8_byte_to_utf16_unit(real_text, edit.selection.anchor))
+			sel_end_u16 = i32(utf8_byte_to_utf16_unit(real_text, edit.selection.cursor))
+		}
+
+		disp_a := text_real_to_display_offset(source_text, display_text, sel_min_b, cfg.password)
+		disp_b := text_real_to_display_offset(source_text, display_text, sel_max_b, cfg.password)
+		_, ax, ay, ah := text_caret_coords(lines[:], disp_a)
+		_, bx, by, bh := text_caret_coords(lines[:], disp_b)
+
+		field_px := [4]f32{
+			viewport_bounds.x * scale,
+			viewport_bounds.y * scale,
+			viewport_bounds.width * scale,
+			viewport_bounds.height * scale,
+		}
+		caret_px := [4]f32{
+			(viewport_bounds.x + caret_x - scroll.x) * scale,
+			(viewport_bounds.y + y_pad + caret_y - scroll.y) * scale,
+			1.5 * scale,
+			caret_h * scale,
+		}
+		start_h_px := [4]f32{
+			(viewport_bounds.x + ax - scroll.x) * scale,
+			(viewport_bounds.y + y_pad + ay - scroll.y) * scale,
+			2.0 * scale,
+			ah * scale,
+		}
+		end_h_px := [4]f32{
+			(viewport_bounds.x + bx - scroll.x) * scale,
+			(viewport_bounds.y + y_pad + by - scroll.y) * scale,
+			2.0 * scale,
+			bh * scale,
+		}
+		ux0 := min(start_h_px[0], end_h_px[0])
+		uy0 := min(start_h_px[1], end_h_px[1])
+		ux1 := max(start_h_px[0] + start_h_px[2], end_h_px[0] + end_h_px[2])
+		uy1 := max(start_h_px[1] + start_h_px[3], end_h_px[1] + end_h_px[3])
+
+		text_bridge_stage_snapshot(state, {
+			owner               = element,
+			active              = true,
+			editable            = !cfg.read_only && !cfg.disabled,
+			password            = cfg.password,
+			multiline           = cfg.multiline,
+			input_kind          = effective_kind,
+			capitalization      = cfg.capitalization,
+			autocorrect         = auto,
+			return_key          = cfg.return_key,
+			text_utf8           = snap_text,
+			sel_start_u16       = sel_start_u16,
+			sel_end_u16         = sel_end_u16,
+			comp_start_u16      = comp_start_u16,
+			comp_end_u16        = comp_end_u16,
+			can_cut             = !cfg.read_only && !cfg.password && !sel_empty,
+			can_copy            = !cfg.password && !sel_empty,
+			can_paste           = !cfg.read_only && has_clipboard_text(ctx),
+			can_select_all      = len(real_text) > 0,
+			field_bounds_px     = field_px,
+			caret_rect_px       = caret_px,
+			sel_start_handle_px = start_h_px,
+			sel_end_handle_px   = end_h_px,
+			sel_union_rect_px   = {ux0, uy0, max(ux1 - ux0, 1), max(uy1 - uy0, 1)},
+			show_handles        = state.text_bridge.show_handles,
+			show_edit_menu      = state.text_bridge.show_edit_menu,
+		})
+	}
+
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		android_accessibility_finish_field(state, element, string(buffer[:]))
 	}
 
 	return {

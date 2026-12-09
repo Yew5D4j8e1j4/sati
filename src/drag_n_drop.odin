@@ -89,6 +89,9 @@ drag_source :: proc(kind: u32, payload: []u8, id: ID = {}, ctx: ^Context = nil) 
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
 
+	if idx := get_target_index(&state.interaction, element); idx >= 0 {
+		state.interaction.targets[idx].captures_touch_drag = true
+	}
 	resp := get_response(element, ctx)
 	dnd := &state.dnd
 	if dnd.active && dnd.source == element {

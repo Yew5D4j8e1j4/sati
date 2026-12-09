@@ -3,6 +3,7 @@ package sati
 Theme_Mode :: enum {
 	Dark,
 	Light,
+	System,
 	Unchanged,
 }
 
@@ -158,5 +159,10 @@ get_palette :: proc(ctx: ^Context = nil) -> Theme_Palette {
 		log_error("Sati: cannot get theme", "the context is unavailable", "")
 		return {}
 	}
-	return state.theme_mode == .Dark ? state.theme.dark : state.theme.light
+	mode := state.theme_mode
+	if mode == .System {
+		sys := get_platform_metrics(ctx).system_theme
+		mode = sys == .Light ? .Light : .Dark
+	}
+	return mode == .Light ? state.theme.light : state.theme.dark
 }
