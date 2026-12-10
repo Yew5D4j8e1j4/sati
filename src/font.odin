@@ -16,7 +16,7 @@ Font :: render.Font
 DEFAULT_FONT :: 0
 INVALID_FONT :: max(u16)
 @(private)
-SYSTEM_EMOJI_FONT :: Font(max(u16) - 1)
+SYSTEM_EMOJI_FONT :: max(u16) - 1
 
 DEFAULT_FONT_POINT_SIZE :: 20
 

@@ -109,7 +109,7 @@ stateDiagram-v2
 
 ### Concrete Bugs & Gaps
 1. **Bug — Cursor movement & pointer clicks do NOT break undo coalescing**: `Left`/`Right`/`Up`/`Down`/`Home`/`End`, `Select All`, and pointer clicks never clear `edit.last_edit_kind`. Typing `"abc"`, moving Left, and typing `"X"` within 800ms merges non-contiguous edits into one undo step.
-2. **Bug — Deletes never coalesce & undo history wipes on blur**: `Backspace`/`Delete` pass `coalesce = false`, and single global `state.text_edit` calls `text_undo_reset` on focus change — losing all undo history whenever focus leaves.
+2. **Bug — Deletes never coalesce**: `Backspace`/`Delete` pass `coalesce = false`. Undo and redo history survive focus changes while the field remains mounted; an external buffer change or revision invalidates the old history.
 3. **Bug — `WORD_MODIFIER` / `PRIMARY+Left/Right` only collapse selection**: `if !shift && !sel_empty` executes *before* checking `word` or `primary` modifiers, so `Ctrl+Left` on a selection collapses to start instead of jumping to word/line boundary.
 4. **Bug — Password mode leaks word structure & enables IME**: Double-click word selection and `WORD_MODIFIER+Backspace/Delete` inspect `real_text` punctuation boundaries without checking `config.password`, and `password = true` still accepts `.Text_Edit` IME preedit without setting SDL password hint.
 5. **Bug — Non-Escape `Key_Down` breaks IME & window blur leaves stale preedit**: Any non-Escape `Key_Down` clears composition AND still executes the key action (risking accidental Enter submit or Backspace deletion), window blur calls `SDL.StopTextInput` without clearing/committing `preedit_text`, and caret still draws over active non-empty IME clauses.

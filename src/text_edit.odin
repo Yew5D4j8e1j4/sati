@@ -8,13 +8,14 @@ import "core:slice"
 import "core:strings"
 import "core:unicode"
 import "core:unicode/utf8"
+import SDL "../vendor/sdl3"
 
 @(private)
-CARET_BLINK_PERIOD_NS :: u64(530_000_000)
+CARET_BLINK_PERIOD_NS :: 530_000_000
 @(private)
 TEXT_UNDO_MAX         :: 64
 @(private)
-TEXT_UNDO_COALESCE_NS :: u64(800_000_000)
+TEXT_UNDO_COALESCE_NS :: 800_000_000
 
 Text_Selection :: struct {
 	anchor, cursor: int,
@@ -56,6 +57,18 @@ Text_Input_View_State :: struct {
 }
 
 @(private)
+Text_Undo_History :: struct {
+	revision:       u64,
+	tracked_len:    int,
+	tracked_hash:   u64,
+	undo_entries:   [dynamic]Text_Undo_Entry,
+	undo_cursor:    int,
+	last_edit_kind: Text_Edit_Kind,
+	last_edit_ns:   u64,
+	undo_rich:      ^Rich_Text,
+}
+
+@(private)
 Text_Edit_State :: struct {
 	allocator:        mem.Allocator,
 	owner:            Element_ID,
@@ -66,13 +79,8 @@ Text_Edit_State :: struct {
 	granularity:      Text_Select_Granularity,
 	drag_anchor:      Text_Selection,
 	last_activity_ns: u64,
-	revision:         u64,
-	tracked_len:      int,
-	tracked_hash:     u64,
-	undo_entries:     [dynamic]Text_Undo_Entry,
-	undo_cursor:      int,
-	last_edit_kind:   Text_Edit_Kind,
-	last_edit_ns:     u64,
+	using history:    Text_Undo_History,
+	suspended_undo:   map[Element_ID]Text_Undo_History,
 	edit_start, edit_length: int,
 	run_buffer:       Text_Run_Buffer,
 	preedit_text:     [dynamic]u8,
@@ -141,6 +149,7 @@ Text_Edit_Line :: struct {
 @(private)
 text_edit_state_init :: proc(edit: ^Text_Edit_State, allocator: mem.Allocator) {
 	edit.allocator = allocator
+	edit.suspended_undo.allocator = allocator
 	edit.undo_entries.allocator = allocator
 	edit.preedit_text.allocator = allocator
 	edit.masked_scratch.allocator = allocator
@@ -151,10 +160,7 @@ text_edit_state_init :: proc(edit: ^Text_Edit_State, allocator: mem.Allocator) {
 
 @(private)
 text_undo_reset :: proc(edit: ^Text_Edit_State) {
-	for entry in edit.undo_entries {
-		if entry.text != "" {delete(entry.text, edit.allocator)}
-		delete(entry.spans, edit.allocator)
-	}
+	for entry in edit.undo_entries {text_undo_entry_destroy(entry, edit.allocator)}
 	clear(&edit.undo_entries)
 	edit.undo_cursor = 0
 	edit.last_edit_kind = .None
@@ -162,9 +168,56 @@ text_undo_reset :: proc(edit: ^Text_Edit_State) {
 }
 
 @(private)
+text_undo_entry_destroy :: proc(entry: Text_Undo_Entry, allocator: mem.Allocator) {
+	if entry.text != "" {delete(entry.text, allocator)}
+	delete(entry.spans, allocator)
+}
+
+@(private)
+text_undo_suspend :: proc(edit: ^Text_Edit_State) {
+	if edit.owner.id == 0 || len(edit.undo_entries) == 0 {return}
+	_, slot, _, err := map_entry(&edit.suspended_undo, edit.owner)
+	if err != nil {
+		text_undo_reset(edit)
+		return
+	}
+	edit.last_edit_kind = .None
+	edit.last_edit_ns = 0
+	slot^ = edit.history
+	edit.history = {}
+	edit.undo_entries.allocator = edit.allocator
+}
+
+@(private)
+text_undo_prune :: proc(state: ^State) {
+	edit := &state.text_edit
+	views := state.element_states.prev.entries
+	active_key := Element_State_Key{id = edit.owner, type = Text_Input_View_State}
+	if edit.owner.id != 0 && active_key not_in views {
+		edit.owner = {}
+		edit.rich = nil
+		edit.rich_buffer = nil
+		text_composition_clear(edit)
+		text_undo_reset(edit)
+	}
+	for owner, history in edit.suspended_undo {
+		key := Element_State_Key{id = owner, type = Text_Input_View_State}
+		if key in views {continue}
+		for entry in history.undo_entries {text_undo_entry_destroy(entry, edit.allocator)}
+		delete(history.undo_entries)
+		delete_key(&edit.suspended_undo, owner)
+	}
+}
+
+@(private)
 text_edit_state_destroy :: proc(edit: ^Text_Edit_State) {
 	text_undo_reset(edit)
 	delete(edit.undo_entries)
+	for _, history in edit.suspended_undo {
+		for entry in history.undo_entries {text_undo_entry_destroy(entry, edit.allocator)}
+		delete(history.undo_entries)
+	}
+	delete(edit.suspended_undo)
 	delete(edit.preedit_text)
 	delete(edit.masked_scratch)
 	delete(edit.run_buffer.glyphs)
@@ -1600,11 +1653,16 @@ text_input_impl :: proc(
 	real_text := string(buffer[:])
 	if has_focus {
 		rich := (!cfg.password && !cfg.read_only) ? cfg.rich : nil
-		rich_changed := edit.rich != rich
 		edit.rich = rich
 		edit.rich_buffer = rich != nil ? rich_edit_buffer : nil
 		edit.rich_config = {multiline = cfg.multiline, max_bytes = cfg.max_bytes}
 		if edit.owner != element {
+			text_undo_suspend(edit)
+			if history, found := edit.suspended_undo[element]; found {
+				delete(edit.undo_entries)
+				edit.history = history
+				delete_key(&edit.suspended_undo, element)
+			}
 			edit.owner = element
 			edit.handle_drag_active = false
 			text_composition_clear(edit)
@@ -1612,46 +1670,35 @@ text_input_impl :: proc(
 			edit.granularity = .Char
 			edit.drag_anchor = {}
 			edit.last_activity_ns = now_ns
-			text_undo_reset(edit)
 			edit.typing_at = -1
 			if !cfg.multiline && !response.pressed && gained_focus && state.interaction.focus.visible {
 				edit.selection = {0, len(real_text)}
 			} else {
 				edit.selection = {len(real_text), len(real_text)}
 			}
-			edit.revision = cfg.revision
-			edit.tracked_len = len(real_text)
-			edit.tracked_hash = text_hash(real_text)
-			if !cfg.password {
-				text_undo_ensure_baseline(edit, real_text, edit.selection)
-			}
-		} else {
-			cur_hash := text_hash(real_text)
-			if rich_changed || cfg.revision != edit.revision || len(real_text) != edit.tracked_len || cur_hash != edit.tracked_hash {
-				text_composition_clear(edit)
-				edit.selection = text_clamp_selection(edit.selection, real_text)
-				edit.granularity = .Char
-				edit.drag_anchor = {}
-				edit.has_preferred_x = false
-				edit.revision = cfg.revision
-				edit.tracked_len = len(real_text)
-				edit.tracked_hash = cur_hash
-				text_undo_reset(edit)
-				edit.typing_at = -1
-				if !cfg.password {
-					text_undo_ensure_baseline(edit, real_text, edit.selection)
-				}
-			}
 		}
+		cur_hash := text_hash(real_text)
+		if edit.undo_rich != rich || cfg.revision != edit.revision || len(real_text) != edit.tracked_len ||
+		   cur_hash != edit.tracked_hash || (cfg.password && len(edit.undo_entries) > 0) {
+			text_composition_clear(edit)
+			edit.selection = text_clamp_selection(edit.selection, real_text)
+			edit.granularity = .Char
+			edit.drag_anchor = {}
+			edit.has_preferred_x = false
+			text_undo_reset(edit)
+			edit.typing_at = -1
+		}
+		edit.undo_rich = rich
+		if !cfg.password {text_undo_ensure_baseline(edit, real_text, edit.selection)}
 	} else if edit.owner == element {
 		edit.handle_drag_active = false
 		edit.long_press_dragging = false
 		text_composition_clear(edit)
 		if state.interaction.active_scope_id.id == 0 && state.spare_registrations.active_scope_id.id == 0 {
+			text_undo_suspend(edit)
 			edit.owner = {}
 			edit.rich = nil
 			edit.rich_buffer = nil
-			text_undo_reset(edit)
 		}
 	}
 
@@ -1913,19 +1960,24 @@ text_input_impl :: proc(
 				continue
 			}
 			if event.kind != .Key_Down {continue}
+			if event.ime_escape || (edit.composition.active && event.modifiers == {} && event.key == .Escape) {
+				when ODIN_PLATFORM_SUBTARGET != .Android {
+					if !state.headless && state.platform_window != nil {
+						_ = SDL.ClearComposition(state.platform_window)
+					}
+				}
+				text_composition_clear(edit)
+				edit.last_activity_ns = now_ns
+				reveal_caret = true
+				event.consumed = true
+				request_frame(ctx)
+				source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
+				continue
+			}
 			if edit.composition.active {
 				if event.key == .Enter || event.key == .Keypad_Enter {
 					// The input method owns Return until it commits or cancels preedit.
 					event.consumed = true
-					continue
-				}
-				if event.modifiers == {} && event.key == .Escape {
-					text_composition_clear(edit)
-					edit.last_activity_ns = now_ns
-					reveal_caret = true
-					event.consumed = true
-					request_frame(ctx)
-					source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
 					continue
 				}
 				text_composition_clear(edit)
@@ -2272,8 +2324,8 @@ text_input_impl :: proc(
 	// Edge auto-scroll during pointer or handle drag selection.
 	auto_scrolled := false
 	if has_focus && has_bounds && !cfg.disabled && (edit.handle_drag_active || edit.long_press_dragging || response.captured || response.dragging) {
-		EDGE_ZONE_DP :: f32(20.0)
-		AUTO_SCROLL_BASE_SPEED :: f32(180.0)
+		EDGE_ZONE_DP :: 20.0
+		AUTO_SCROLL_BASE_SPEED :: 180.0
 		drag_pos := (edit.handle_drag_active || edit.long_press_dragging) ? edit.handle_drag_pos_dp : response.pointer_position
 		max_sx := max(max_width + 2 - viewport_bounds.width, 0)
 		max_sy := cfg.multiline ? max(total_height - viewport_bounds.height, 0) : 0

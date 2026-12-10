@@ -85,7 +85,7 @@ stateDiagram-v2
 - Outer border highlights cleanly across both `"input"` and `"clear"` hover/held/focused states.
 
 ### Concrete Bugs & Gaps
-1. **Critical IME Bug — `Escape` during active IME composition wipes the entire search query**: `key_pressed(.Escape, input_id, ctx = ctx)` executes at [widgets_controls.odin:71](../../src/widgets_controls.odin#L71) *before* `text_input(...)` at line 89 without checking `state.text_edit.composition.active`, destroying both composition and committed query text!
+1. **IME Escape**: During composition the editor consumes Escape before the search clear action or an enclosing overlay can use it.
 2. **Bug — Clear activates on mouse-down (`clear_resp.pressed`) instead of release (`activated`)**: Pressing `×` and dragging off cannot cancel.
 3. **Bug — Clearing wipes undo history**: Direct `clear(buffer)` before `text_input` triggers external-mutation reset (`text_undo_reset`), preventing `Mod+Z` from restoring a cleared search.
 4. **Bug — `Escape`-to-clear disabled when `show_clear = false`**: `can_clear` couples `Escape` clearing to the visual `show_clear` button.

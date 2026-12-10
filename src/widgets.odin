@@ -783,6 +783,14 @@ scroll_pane_viewport_id :: proc(id: ID, ctx: ^Context = nil) -> Element_ID {
 	return resolve_element_id(state, Scoped_Element_Key{parent = row, key = {name = "viewport"}})
 }
 
+@(private)
+scroll_pane_hbar_id :: proc(state: ^State, pane_id: Element_ID) -> Element_ID {
+	if pane_id.id == 0 {return {}}
+	footer_id := resolve_element_id(state, Scoped_Element_Key{parent = pane_id, key = {name = "footer"}})
+	if footer_id.id == 0 {return {}}
+	return resolve_element_id(state, Scoped_Element_Key{parent = footer_id, key = {name = "hbar"}})
+}
+
 open_scroll_pane :: proc(
 	config: Scroll_Pane_Config = DEFAULT_SCROLL_PANE,
 	id: ID = {},
@@ -831,7 +839,7 @@ open_scroll_pane :: proc(
 			}
 		}
 		if config.scroll.horizontal {
-			hbar_id := resolve_element_id(state, Scoped_Element_Key{parent = pane_id, key = {name = "hbar"}})
+			hbar_id := scroll_pane_hbar_id(state, pane_id)
 			if hbar_id.id != 0 {
 				scrollbar_apply_input(hbar_id, viewport_id, .Horizontal, config.scroll_bar_config, ctx)
 			}
@@ -842,13 +850,29 @@ open_scroll_pane :: proc(
 
 close_scroll_pane :: proc(config: Scroll_Pane_Config = DEFAULT_SCROLL_PANE, ctx: ^Context = nil) {
 	viewport_id := get_element_id({}, ctx)
+	info := get_scroll_info(viewport_id, ctx)
+	bar_config := config.scroll_bar_config
+	show_vertical := config.scroll_bar && config.scroll.vertical &&
+		(!bar_config.auto_hide || (info.found && info.content.y > info.viewport.y))
+	show_horizontal := config.scroll_bar && config.scroll.horizontal &&
+		(!bar_config.auto_hide || (info.found && info.content.x > info.viewport.x))
 	close_box(ctx)
-	if config.scroll_bar && config.scroll.vertical {
-		scrollbar(viewport_id, .Vertical, config.scroll_bar_config, "vbar", ctx)
+	if show_vertical {
+		scrollbar(viewport_id, .Vertical, bar_config, "vbar", ctx)
 	}
 	close_box(ctx)
-	if config.scroll_bar && config.scroll.horizontal {
-		scrollbar(viewport_id, .Horizontal, config.scroll_bar_config, "hbar", ctx)
+	if show_horizontal {
+		if open_box({width = grow(), layout_direction = .LeftToRight}, "footer", ctx) {
+			scrollbar(viewport_id, .Horizontal, bar_config, "hbar", ctx)
+			if show_vertical {
+				corner_width := bar_config.width
+				if corner_width.mode == .Fit {
+					corner_width = fixed(bar_config.thickness > 0 ? bar_config.thickness : DEFAULT_SCROLLBAR.thickness)
+				}
+				box({width = corner_width}, "corner", ctx)
+			}
+			close_box(ctx)
+		}
 	}
 	close_box(ctx)
 }
@@ -1537,6 +1561,7 @@ Splitter_Config :: struct {
 	color_hovered: Color,
 	color_pressed: Color,
 	disabled:      bool,
+	resize_target: ID, // Optional earlier sibling to resize on the movement axis.
 }
 
 DEFAULT_SPLITTER :: Splitter_Config{
@@ -1554,6 +1579,9 @@ splitter :: proc(
 ) -> bool {
 	if value == nil || !(max_value >= min_value) {return false}
 	state := get_context_state(ctx)
+	if state == nil {return false}
+	resize_target: Element_ID
+	if config.resize_target != nil {resize_target = resolve_element_id(state, config.resize_target)}
 	element := open_element(state, id, .Control)
 	if element.id == 0 {return false}
 	defer close_element(state)
@@ -1600,6 +1628,14 @@ splitter :: proc(
 				changed = true
 				request_frame(ctx)
 			}
+		}
+	}
+
+	if changed && resize_target.id != 0 {
+		index := state.layout.building.indices[resize_target.id]
+		if index > 0 && state.layout.building.elements[index].parent == state.layout.building.elements[state.layout.open].parent {
+			sizing := &state.layout.building.elements[index].rules.sizing
+			if axis == .Horizontal {sizing[.X] = fixed(value^)} else {sizing[.Y] = fixed(value^)}
 		}
 	}
 
@@ -1653,6 +1689,8 @@ Dropdown_State :: struct {
 	open:        bool,
 	highlighted: int,
 	just_opened: bool,
+	reveal:      bool,
+	pointer:     [2]f32,
 }
 
 dropdown :: proc(
@@ -1676,6 +1714,20 @@ dropdown :: proc(
 	defer close_box(ctx)
 	dd_id := get_element_id({}, ctx)
 	dd, _ := element_state(Dropdown_State, dd_id, ctx)
+	disabled := config.disabled || len(options) == 0
+	if dd != nil && disabled {dd.open = false}
+	if dd != nil && dd.open {
+		popup_id := get_element_id("popup", ctx)
+		if popup_id.id != 0 {
+			for &event in state.interaction.input.events {
+				if event.consumed || event.target != popup_id || event.resume_tab_from.id == 0 {continue}
+				event.consumed = true
+				dd.open = false
+				request_frame(ctx)
+				break
+			}
+		}
+	}
 
 	changed := false
 	trig_id: Element_ID
@@ -1688,14 +1740,15 @@ dropdown :: proc(
 		child_gap        = 8,
 	}, "trigger", ctx) {
 		trig_id = get_element_id({}, ctx)
-		resp := interact(trig_id, {disabled = config.disabled}, ctx)
-		if resp.hovered {set_cursor(config.disabled ? .Not_Allowed : .Pointer, ctx)}
-		if !config.disabled && dd != nil {
+		resp := interact(trig_id, {disabled = disabled}, ctx)
+		if resp.hovered {set_cursor(disabled ? .Not_Allowed : .Pointer, ctx)}
+		if !disabled && dd != nil {
 			if resp.activated || (resp.focused && (key_pressed(.Down, trig_id, ctx = ctx) || key_pressed(.Up, trig_id, ctx = ctx))) {
 				if !dd.open {
 					dd.open = true
-					dd.highlighted = selected^ >= 0 && selected^ < len(options) ? selected^ : (len(options) > 0 ? 0 : -1)
+					dd.highlighted = selected^ >= 0 && selected^ < len(options) ? selected^ : 0
 					dd.just_opened = true
+					dd.reveal = true
 				} else {
 					dd.open = false
 				}
@@ -1704,7 +1757,7 @@ dropdown :: proc(
 		}
 
 		trig_elem := &state.layout.building.elements[state.layout.open]
-		fill, border_col, _ := button_colors(palette, config.disabled, resp.hovered, resp.held)
+		fill, border_col, _ := button_colors(palette, disabled, resp.hovered, resp.held)
 		trig_elem.color = fill
 		b := [1]Border{{width = insets(1), color = resp.focused ? palette.color_focus_border : border_col}}
 		if cloned, err := slice.clone(b[:], scratch_allocator(&state.scratch)); err == nil {
@@ -1713,7 +1766,7 @@ dropdown :: proc(
 
 		has_sel := selected^ >= 0 && selected^ < len(options)
 		label := has_sel ? options[selected^] : config.placeholder
-		label_color := config.disabled ? palette.color_text_disabled : (has_sel ? palette.color_text : palette.color_text_secondary)
+		label_color := disabled ? palette.color_text_disabled : (has_sel ? palette.color_text : palette.color_text_secondary)
 		text(label, {font_size = 12, color = label_color}, ctx)
 
 		if open_box({width = fixed(14), height = fixed(14)}, nil, ctx) {
@@ -1724,12 +1777,13 @@ dropdown :: proc(
 		close_box(ctx)
 	}
 
-	if dd != nil && dd.open && !config.disabled && trig_id.id != 0 {
+	if dd != nil && dd.open && trig_id.id != 0 {
+		dd.highlighted = clamp(dd.highlighted, 0, len(options) - 1)
 		trig_b, has_tb := previous_bounds(trig_id, ctx)
 		pop_w := has_tb ? max(trig_b.width, 120) : (config.width.mode == .Fixed && config.width.value > 0 ? config.width.value : 200)
 		row_h := config.row_height > 0 ? config.row_height : 26
 		max_h := config.max_list_height > 0 ? config.max_list_height : 200
-		list_h := clamp(f32(max(len(options), 1)) * row_h + 2, row_h + 2, max_h)
+		list_h := min(f32(len(options)) * row_h + 2, max(row_h + 2, max_h))
 
 		pop_cfg := DEFAULT_POPOVER
 		pop_cfg.width = fixed(pop_w)
@@ -1737,39 +1791,52 @@ dropdown :: proc(
 		pop_cfg.child_gap = 0
 		if handle := open_popover(&dd.open, trig_id, pop_cfg, "popup", ctx); handle.opened {
 			defer close_popover(handle, ctx)
+			if !dd.open {return false}
+			if index := get_target_index(&state.interaction, handle.focus_scope.id); index >= 0 {
+				state.interaction.targets[index].tab_exit_anchor = trig_id
+			}
 			list_cfg := DEFAULT_VIRTUAL_LIST
 			list_cfg.width = grow()
 			list_cfg.height = fixed(list_h)
 			list_cfg.row_height = row_h
 			list_cfg.scroll_bar_config.auto_hide = true
+			if dd.reveal {
+				list_id := get_element_id("list", ctx)
+				if list_id.id != 0 {
+					viewport := scroll_pane_viewport_id(child_id(list_id, "pane", ctx = ctx), ctx)
+					virtual_scroll_to_row(viewport, f32(dd.highlighted) * row_h, row_h, .Nearest, ctx)
+					dd.reveal = false
+				} else {
+					request_frame(ctx)
+				}
+			}
+			pointer := get_pointer_position(ctx)
+			pointer_moved := !dd.just_opened && pointer != dd.pointer &&
+				state.interaction.input.pointer.last_kind != .Touch
+			dd.pointer = pointer
 			list: Virtual_List_Scope
-			{
-				vres := virtual_list(&list, len(options), &dd.highlighted, list_cfg, "list", ctx)
-				if dd.just_opened && list.focus_id.id != 0 {
-					set_focus(list.focus_id, visible = false, ctx = ctx)
-					dd.just_opened = false
+			vres, opened := open_virtual_list_internal(&list, len(options), &dd.highlighted,
+				list_cfg, "list", ctx, popup_options = true, pointer_moved = pointer_moved)
+			if !opened {return false}
+			defer close_virtual_list(&list)
+			if dd.just_opened && list.focus_id.id != 0 {
+				set_focus(list.focus_id, visible = state.interaction.focus.visible, ctx = ctx)
+				dd.just_opened = false
+			}
+			for r in vres.first ..< vres.last {
+				ink: RGBA
+				if list_row(&list, r, &ink) {
+					text(options[r], {font_size = 12, color = ink}, ctx)
 				}
-				if !dd.open || shortcut_pressed(.Escape, {}, ctx) {
-					dd.open = false
-					set_focus(trig_id, visible = false, ctx = ctx)
-					request_frame(ctx)
+			}
+			chosen := vres.clicked_row >= 0 ? vres.clicked_row : dd.highlighted
+			if (vres.clicked_row >= 0 || vres.activated) && chosen >= 0 && chosen < len(options) {
+				if selected^ != chosen {
+					selected^ = chosen
+					changed = true
 				}
-				for r in vres.first ..< vres.last {
-					ink: RGBA
-					if list_row(&list, r, &ink) {
-						text(options[r], {font_size = 12, color = ink}, ctx)
-					}
-				}
-				chosen := vres.clicked_row >= 0 ? vres.clicked_row : dd.highlighted
-				if (vres.clicked_row >= 0 || vres.activated) && chosen >= 0 && chosen < len(options) {
-					if selected^ != chosen {
-						selected^ = chosen
-						changed = true
-					}
-					dd.open = false
-					set_focus(trig_id, visible = false, ctx = ctx)
-					request_frame(ctx)
-				}
+				dd.open = false
+				request_frame(ctx)
 			}
 		}
 	}
@@ -2219,51 +2286,50 @@ tabs :: proc(
 
 	style := config.box
 	style.layout_direction = .LeftToRight
+	if config.scroll_overflow {style.scroll.horizontal = true}
 	if !open_box(style, id, ctx) {return false}
 	defer close_box(ctx)
 	tabs_id := get_element_id({}, ctx)
 	_ = interact(tabs_id, {disabled = config.disabled}, ctx)
 
-	changed := false
-	if !config.disabled && state.interaction.focus.id == tabs_id {
-		if key_pressed(.Home, tabs_id, ctx = ctx) {
-			changed = selected^ != 0
-			selected^ = 0
-		} else if key_pressed(.End, tabs_id, ctx = ctx) {
-			changed = selected^ != len(labels)-1
-			selected^ = len(labels)-1
-		} else if key_pressed(.Left, tabs_id, ctx = ctx) && selected^ > 0 {
-			selected^ -= 1
-			changed = true
-			request_frame(ctx)
-		} else if key_pressed(.Right, tabs_id, ctx = ctx) && selected^ + 1 < len(labels) {
-			selected^ += 1
-			changed = true
-			request_frame(ctx)
+	previous := selected^
+	last := len(labels) - 1
+	if !config.disabled {
+		selected^ = clamp(previous, 0, last)
+		if state.interaction.focus.id == tabs_id {
+			if key_pressed(.Home, tabs_id, ctx = ctx) {
+				selected^ = 0
+			} else if key_pressed(.End, tabs_id, ctx = ctx) {
+				selected^ = last
+			} else if key_pressed(.Left, tabs_id, ctx = ctx) && previous == selected^ {
+				selected^ = previous == 0 ? last : previous - 1
+			} else if key_pressed(.Right, tabs_id, ctx = ctx) && previous == selected^ {
+				selected^ = previous == last ? 0 : previous + 1
+			}
+		}
+		for idx in 0 ..< len(labels) {
+			if get_response(Element_Key{name = "tab", index = u64(idx)}, ctx).activated {
+				set_focus(tabs_id, visible = false, ctx = ctx)
+				selected^ = idx
+				break
+			}
 		}
 	}
 
+	focused := get_response(tabs_id, ctx).focused
 	palette := get_palette(ctx)
 	tab_h := config.tab_height > 0 ? config.tab_height : 28
 	sel_fill := config.color_selected != nil ? config.color_selected : Color(palette.color_selected)
-	if config.scroll_overflow && changed {
-		bounds, has_view := previous_bounds(tabs_id, ctx)
-		tab, has_tab := previous_bounds(Element_Key{name = "tab", index = u64(selected^)}, ctx)
-		info := get_scroll_info(tabs_id, ctx)
-		if has_view && has_tab && info.found {
-			x := info.offset.x + min(0, tab.x - bounds.x) + max(0, tab.x + tab.width - bounds.x - bounds.width)
-			set_scroll_offset({clamp(x, 0, max(0, info.content.x - info.viewport.x)), info.offset.y}, tabs_id, ctx)
-		}
-	}
-
 	for label, idx in labels {
 		bcfg := DEFAULT_BUTTON
 		bcfg.height = fixed(tab_h)
 		bcfg.disabled = config.disabled
 		bcfg.keep_focus = true
+		bcfg.pointer_only = true
 		if selected^ == idx {
 			bcfg.color = sel_fill
-			bcfg.border = {{width = insets(1), color = palette.color_selected_border}}
+			border := focused ? palette.color_focus_border : palette.color_selected_border
+			bcfg.border = {{width = insets(1), color = border}}
 		}
 		tab := button_content(bcfg, Element_Key{name = "tab", index = u64(idx)}, ctx)
 		if !tab.opened {continue}
@@ -2272,11 +2338,19 @@ tabs :: proc(
 		} else {
 			text(label, {font_size = 12, color = tab.ink}, ctx)
 		}
-		if tab.response.activated {
-			set_focus(tabs_id, visible = false, ctx = ctx)
-			if selected^ != idx {
-				selected^ = idx
-				changed = true
+	}
+	changed := selected^ != previous
+	if changed {
+		request_frame(ctx)
+		if config.scroll_overflow {
+			bounds, has_view := previous_bounds(tabs_id, ctx)
+			tab, has_tab := previous_bounds(Element_Key{name = "tab", index = u64(selected^)}, ctx)
+			info := get_scroll_info(tabs_id, ctx)
+			if has_view && has_tab && info.found {
+				left := tab.x - bounds.x
+				right := left + tab.width - bounds.width
+				delta := left < 0 || tab.width > bounds.width ? left : max(0, right)
+				set_scroll_offset({info.offset.x + delta, info.offset.y}, tabs_id, ctx)
 			}
 		}
 	}
@@ -2820,7 +2894,7 @@ multi_selection_select_range :: proc(
 	sel.anchor = start_item
 }
 
-DEFAULT_VIRTUAL_ROW_HEIGHT :: f32(28)
+DEFAULT_VIRTUAL_ROW_HEIGHT :: 28.0
 
 @(private)
 virtual_use_offsets :: proc(count: int, row_offsets: []f32) -> bool {
@@ -2954,6 +3028,7 @@ Virtual_List_Config :: struct {
 @(private)
 Virtual_List_State :: struct {
 	selected_key:  Maybe(u64),
+	last_selection: int,
 	anchor_key:    Maybe(u64),
 	anchor_top:    f32,
 	anchor_offset: f32,
@@ -2999,6 +3074,7 @@ Virtual_List_Scope :: struct {
 	scroll_y:     f32,
 	viewport_h:   f32,
 	focused:      bool,
+	popup_options: bool,
 	ctx:          ^Context,
 }
 
@@ -3046,6 +3122,14 @@ open_virtual_list :: proc(
 	config: Virtual_List_Config = DEFAULT_VIRTUAL_LIST,
 	id: ID = {},
 	ctx: ^Context = nil,
+) -> (Virtual_List_Result, bool) {
+	return open_virtual_list_internal(scope, count, selected, config, id, ctx)
+}
+
+@(private)
+open_virtual_list_internal :: proc(
+	scope: ^Virtual_List_Scope, count: int, selected: ^int, config: Virtual_List_Config,
+	id: ID, ctx: ^Context, popup_options := false, pointer_moved := false,
 ) -> (Virtual_List_Result, bool) {
 	if scope == nil {return {}, false}
 	scope^ = {ctx = ctx}
@@ -3111,19 +3195,23 @@ open_virtual_list :: proc(
 
 	has_keys := len(config.row_keys) >= eff_count && eff_count > 0
 	vstate, _ := element_state(Virtual_List_State, list_id, ctx)
-	if has_keys && vstate != nil {
+	selection_remapped := false
+	if vstate != nil {
 		// Stable-ID selection across filtering/sorting.
-		if selected != nil {
-			if skey, has_skey := vstate.selected_key.?; has_skey {
-				if selected^ < 0 || selected^ >= eff_count || config.row_keys[selected^] != skey {
-					selected^ = virtual_find_key(config.row_keys, eff_count, skey)
+		if selected != nil && (has_keys || eff_count == 0) {
+			if selected^ != vstate.last_selection {vstate.selected_key = nil}
+			if key, remembered := vstate.selected_key.?; remembered {
+				current := selected^
+				if !has_keys || current < 0 || current >= eff_count || config.row_keys[current] != key {
+					selected^ = virtual_find_key(config.row_keys, eff_count, key)
+					selection_remapped = selected^ != current
 				}
-			} else if selected^ >= 0 && selected^ < eff_count {
-				vstate.selected_key = config.row_keys[selected^]
 			}
+		} else {
+			vstate.selected_key = nil
 		}
 		// Scroll anchoring when rows are inserted/removed/reordered above the viewport.
-		if config.anchor_scroll && scroll_info.found {
+		if has_keys && config.anchor_scroll && scroll_info.found {
 			if akey, has_akey := vstate.anchor_key.?; has_akey {
 				if arow := virtual_find_key(config.row_keys, eff_count, akey); arow >= 0 {
 					new_top, _ := virtual_row_span(arow, eff_count, row_h, config.row_offsets)
@@ -3143,6 +3231,7 @@ open_virtual_list :: proc(
 
 	res := Virtual_List_Result{
 		clicked_row = -1,
+		changed     = selection_remapped,
 	}
 
 	// Check clicks across previously rendered rows for 0-frame lag selection.
@@ -3150,7 +3239,7 @@ open_virtual_list :: proc(
 		for row in first ..< last {
 			row_key := Scoped_Element_Key{parent = viewport_id, key = {name = "row", index = u64(row)}}
 			row_resp := get_response(row_key, ctx)
-			if row_resp.pressed {
+			if popup_options ? row_resp.activated : row_resp.pressed {
 				set_focus(focus_target, visible = false, ctx = ctx)
 				src := virtual_source_index(config.source_rows, row)
 				prev_sel := selected != nil ? selected^ : -1
@@ -3176,6 +3265,10 @@ open_virtual_list :: proc(
 				}
 				request_frame(ctx)
 				break
+			}
+			if popup_options && pointer_moved && row_resp.hovered && selected != nil && selected^ != row {
+				selected^ = row
+				res.changed = true
 			}
 		}
 	}
@@ -3259,15 +3352,14 @@ open_virtual_list :: proc(
 		}
 	}
 
-	if has_keys && vstate != nil {
+	if vstate != nil {
 		if selected != nil {
-			if selected^ >= 0 && selected^ < eff_count {
+			vstate.last_selection = selected^
+			if has_keys && selected^ >= 0 && selected^ < eff_count {
 				vstate.selected_key = config.row_keys[selected^]
-			} else if res.changed {
-				vstate.selected_key = nil
 			}
 		}
-		if config.anchor_scroll && eff_count > 0 {
+		if has_keys && config.anchor_scroll {
 			top_row, _ := virtual_visible_range(eff_count, row_h, config.row_offsets, scroll_y, vp_h, 0)
 			top_row = clamp(top_row, 0, eff_count - 1)
 			top_y, _ := virtual_row_span(top_row, eff_count, row_h, config.row_offsets)
@@ -3309,6 +3401,7 @@ open_virtual_list :: proc(
 		scroll_y     = scroll_y,
 		viewport_h   = vp_h,
 		focused      = has_focus,
+		popup_options = popup_options,
 		ctx          = ctx,
 	}
 	res.first = first
@@ -3376,7 +3469,7 @@ open_list_row :: proc(scope: ^Virtual_List_Scope, row: int, ink: ^RGBA = nil) ->
 		: (scope.config.color_row_odd != nil ? scope.config.color_row_odd : Color(palette.color_recessed))
 	if is_selected {
 		fill = scope.config.color_row_selected != nil ? scope.config.color_row_selected : Color(palette.color_selected)
-	} else if resp.hovered {
+	} else if resp.hovered && !scope.popup_options {
 		fill = scope.config.color_row_hovered != nil ? scope.config.color_row_hovered : Color(palette.color_hovered)
 	}
 
@@ -3394,7 +3487,7 @@ open_list_row :: proc(scope: ^Virtual_List_Scope, row: int, ink: ^RGBA = nil) ->
 		return false
 	}
 	if ink != nil {
-		ink^ = (is_selected || resp.hovered) ? palette.color_text_bright : palette.color_text
+		ink^ = (is_selected || (resp.hovered && !scope.popup_options)) ? palette.color_text_bright : palette.color_text
 	}
 	return true
 }
@@ -3418,6 +3511,7 @@ Table_Config :: struct {
 	columns:             []Table_Column,
 	column_widths:       []f32,
 	source_rows:         []int,
+	row_keys:            []u64, // Stable IDs per display row; source_rows supplies the IDs when omitted.
 	header_height:       f32,
 	row_height:          f32,
 	row_offsets:         []f32,
@@ -3551,7 +3645,7 @@ open_table :: proc(
 		if sb_bounds, ok := previous_bounds(vbar_id, ctx); ok {vbar_w = sb_bounds.width}
 	}
 	body_vp_id := pane_row_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = pane_row_id, key = {name = "viewport"}}) : Element_ID{}
-	hbar_id := pane_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = pane_id, key = {name = "hbar"}}) : Element_ID{}
+	hbar_id := scroll_pane_hbar_id(state, pane_id)
 	if config.scroll_bar && hbar_id.id != 0 && body_vp_id.id != 0 {
 		scrollbar_apply_input(hbar_id, body_vp_id, .Horizontal, config.scroll_bar_config, ctx)
 	}
@@ -3700,6 +3794,11 @@ open_table :: proc(
 	}
 
 	need_hscroll := config.horizontal_scroll || (all_fixed && body_scroll.found && sum_min > body_scroll.viewport.x)
+	row_keys := config.row_keys
+	if selected != nil && count > 0 && len(row_keys) == 0 && len(config.source_rows) >= count {
+		row_keys = make([]u64, count, scratch_allocator(&state.scratch))
+		for source, index in config.source_rows[:count] {row_keys[index] = u64(source)}
+	}
 	body_cfg := Virtual_List_Config{
 		pane = {
 			box = {
@@ -3717,6 +3816,7 @@ open_table :: proc(
 		load_more_threshold = config.load_more_threshold,
 		multi_selection     = config.multi_selection,
 		source_rows         = config.source_rows,
+		row_keys            = row_keys,
 		has_row_padding     = true,
 		row_padding         = {},
 		focus_id            = table_id,
@@ -4160,8 +4260,7 @@ close_tree_row :: proc(scope: ^Tree_Scope) {
 	if scope != nil {close_list_row(&scope.list)}
 }
 
-// Single-line text clipped to its container that only shows a tooltip when the
-// text actually overflows its available width.
+// Single-line text that adds an ellipsis and a full-label tooltip when needed.
 truncated_text :: proc(
 	content: string,
 	config: Text_Config = {},
@@ -4175,115 +4274,15 @@ truncated_text :: proc(
 		_ = interact(box_id, {pointer_only = true, keep_focus = true}, ctx)
 		tcfg := config
 		tcfg.wrap_mode = .None
-		text(content, tcfg, ctx)
-		if box_bounds, ok := previous_bounds(box_id, ctx); ok {
+		index := add_text(content, tcfg, ctx, ellipsis = true)
+		if box_bounds, ok := previous_bounds(box_id, ctx); ok && index != 0 {
 			state := get_context_state(ctx)
-			if state != nil {
-				font := tcfg.font != {} ? tcfg.font : DEFAULT_FONT
-				font_size := tcfg.font_size > 0 ? tcfg.font_size : 14
-				run := text_edit_shape_line(state, content, font, font_size, f32(tcfg.letter_spacing),
-					&state.text_edit.run_buffer, scratch_allocator(&state.scratch))
-				if run.width > box_bounds.width + 0.5 {
-					overflowed = true
-					tooltip(box_id, content, tip_config, ctx = ctx)
-				}
+			if state.layout.building.elements[index].rules.intrinsic.size[.X] > box_bounds.width {
+				overflowed = true
+				tooltip(box_id, content, tip_config, ctx = ctx)
 			}
 		}
 		close_box(ctx)
 	}
 	return overflowed
-}
-
-// Canvas
-
-// Opens a clipped drawing surface. Draw with the local-space draw_* procedures.
-@(deferred_in_out = canvas_end)
-canvas :: proc(config: Box_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool {
-	cfg := config
-	cfg.clip = {horizontal = true, vertical = true}
-	if !open_box(cfg, id, ctx) {return false}
-	if !open_box({width = grow(), height = grow()}, ctx = ctx) {
-		close_box(ctx)
-		return false
-	}
-	return true
-}
-
-@(private)
-canvas_end :: proc(_: Box_Config, _: ID, ctx: ^Context, opened: bool) {
-	if opened {
-		close_box(ctx)
-		close_box(ctx)
-	}
-}
-
-// Canvas_Camera maps integer card coordinates into a logical screen rectangle.
-// The integer origin retains precision for large worlds; fractions remain in
-// [0, 1) and cell_pixels is the current logical pixel size of one card.
-Canvas_Camera :: struct {
-	center_x, center_y: i64,
-	fraction_x, fraction_y: f64,
-	cell_pixels: f64,
-	target_log_pixels: f64,
-}
-
-canvas_camera_normalize :: proc(camera: ^Canvas_Camera) {
-	if camera == nil {return}
-	dx, dy := math.floor(camera.fraction_x), math.floor(camera.fraction_y)
-	camera.center_x += i64(dx)
-	camera.center_y += i64(dy)
-	camera.fraction_x -= dx
-	camera.fraction_y -= dy
-}
-
-// canvas_screen_to_world is the shared logical screen-to-card transform used
-// for drawing coordinates and identifying a card under the pointer.
-canvas_screen_to_world :: proc(camera: Canvas_Camera, screen: [2]f64, viewport: Bounds) -> [2]f64 {
-	if !(camera.cell_pixels > 0) || math.is_inf(camera.cell_pixels) ||
-	   !(viewport.width > 0) || !(viewport.height > 0) {return {0, 0}}
-	return {
-		f64(camera.center_x) + camera.fraction_x + (screen.x-f64(viewport.x+viewport.width*0.5))/camera.cell_pixels,
-		f64(camera.center_y) + camera.fraction_y + (screen.y-f64(viewport.y+viewport.height*0.5))/camera.cell_pixels,
-	}
-}
-
-canvas_world_to_screen :: proc(camera: Canvas_Camera, world: [2]f64, viewport: Bounds) -> [2]f64 {
-	return {
-		f64(viewport.x+viewport.width*0.5) + (world.x-f64(camera.center_x)-camera.fraction_x)*camera.cell_pixels,
-		f64(viewport.y+viewport.height*0.5) + (world.y-f64(camera.center_y)-camera.fraction_y)*camera.cell_pixels,
-	}
-}
-
-// Zoom targets a pointer-anchored scale. Call canvas_camera_update each frame
-// to ease toward it while preserving the world coordinate under the pointer.
-canvas_camera_zoom :: proc(camera: ^Canvas_Camera, wheel: f64, min_pixels, max_pixels: f64) {
-	if camera == nil || !(min_pixels > 0) || !(max_pixels >= min_pixels) {return}
-	current := camera.target_log_pixels
-	if math.is_inf(current) || math.is_nan(current) {current = math.ln(camera.cell_pixels)}
-	camera.target_log_pixels = clamp(current + wheel*0.12, math.ln(min_pixels), math.ln(max_pixels))
-}
-
-canvas_camera_update :: proc(camera: ^Canvas_Camera, pointer: [2]f64, viewport: Bounds, dt: f64) {
-	if camera == nil || !(camera.cell_pixels > 0) || !(viewport.width > 0) || !(viewport.height > 0) {return}
-	before := canvas_screen_to_world(camera^, pointer, viewport)
-	alpha := 1.0 - math.exp_f64(-12.0 * clamp(dt, 0.0, 0.1))
-	log_size := math.ln(camera.cell_pixels) + (camera.target_log_pixels-math.ln(camera.cell_pixels))*alpha
-	camera.cell_pixels = math.exp_f64(log_size)
-	after := canvas_screen_to_world(camera^, pointer, viewport)
-	camera.fraction_x += before.x-after.x
-	camera.fraction_y += before.y-after.y
-	canvas_camera_normalize(camera)
-}
-
-canvas_camera_pan :: proc(camera: ^Canvas_Camera, delta_screen: [2]f64) {
-	if camera == nil || !(camera.cell_pixels > 0) {return}
-	camera.fraction_x -= delta_screen.x/camera.cell_pixels
-	camera.fraction_y -= delta_screen.y/camera.cell_pixels
-	canvas_camera_normalize(camera)
-}
-
-// canvas_card_at returns the integral card identity at a logical screen point.
-canvas_card_at :: proc(camera: Canvas_Camera, screen: [2]f64, viewport: Bounds) -> [2]i64 {
-	world := canvas_screen_to_world(camera, screen, viewport)
-	return {i64(math.floor(world.x)), i64(math.floor(world.y))}
 }

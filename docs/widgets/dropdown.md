@@ -44,6 +44,7 @@ stateDiagram-v2
     Open --> Open : "Up/Down/PgUp/PgDn/Home/End move highlighted / Hover syncs highlighted"
     Open --> Closed : "Enter/Space/Click commits highlighted -> selected^ (changed=true, restore focus)"
     Open --> Closed : "Escape / Outside click / Disabled (discard highlighted, restore focus)"
+    Open --> Closed : "Tab / Shift+Tab (discard highlighted, continue focus traversal)"
 ```
 
 ## 3. Standard Expected Control Flow & Control Paths
@@ -56,7 +57,7 @@ stateDiagram-v2
 ### Unified Highlight, Commit & Dismiss Paths
 - **Single highlight invariant**: Hovering an option row with the mouse and navigating with `Up`/`Down` must drive the **same** highlight (`highlighted`), never showing two distinct highlighted rows simultaneously (`hover` color on row A + `selected` color on row B), and pointer hover must only sync highlight when the pointer actually moves.
 - **Click release commit**: Clicking an option highlights on press and commits + closes on **release inside** (dragging off cancels selection).
-- **Dismiss & focus return**: `Escape`, `Tab`, or outside click closes WITHOUT changing `selected^` and **returns focus to the trigger** (non-visible if pointer-opened, visible if keyboard-opened) cleanly after ending the popup focus scope.
+- **Dismiss & focus return**: `Escape` or an outside click closes without changing `selected^` and returns focus to the trigger. `Tab`/ `Shift+Tab` also discard the highlight, but continue from the trigger to the next/previous control in the surrounding scope.
 - **Typeahead**: Typing prefix characters jumps highlight to next matching option cleanly.
 
 ## 4. Reference Implementation Patterns
@@ -76,15 +77,9 @@ stateDiagram-v2
 
 ## 6. Sati Phoenix Current Behavior & Gap Audit
 
-### Matches Standard
-- Composes `open_popover` + `virtual_list`, cleanly separating uncommitted `dd.highlighted` from committed `selected^` ([widgets.odin](../../src/widgets.odin)).
-- Trigger flips `.Up`/`.Down` chevron, displays `placeholder` when `selected^` out of range, opens via click / `Up` / `Down`, and virtualizes huge option lists cleanly (`dropdown_and_context_menu_open_select_escape_and_clamp`).
-
-### Concrete Bugs & Gaps
-1. **Bug — Broken focus restoration & dead Escape block**: `open_popover` runs *before* `dropdown`'s line 617 and consumes `.Escape`, making `shortcut_pressed(.Escape)` dead code; meanwhile `set_focus(trig_id, ...)` calls run **inside** `open_popover`'s still-active `Focus_Scope`, which silently rejects external `trig_id` (`is_target_in_scope == false`), losing trigger focus on Escape/select!
-2. **Bug — Does NOT scroll initial `selected^` into view on open**: Opening a long list with row 40 selected leaves scroll at `0`, hiding the active option.
-3. **Bug — Dual highlight & hover/keyboard disconnect**: Mouse hover paints `color_row_hovered` while `dd.highlighted` simultaneously paints `color_row_selected` on a different row; moving mouse over row B doesn't update `dd.highlighted`, so `Enter` selects row A instead of B.
-4. **Bug — Commits on pointer DOWN instead of RELEASE**: `open_virtual_list` selects on `row_resp.pressed`, preventing drag-off cancellation.
-5. **Bug — 1-frame linger on selection/Escape & stale `dd.open` when disabled**: Setting `dd.open = false` mid-frame renders the popup 1 extra frame, and becoming `disabled = true` leaves `dd.open = true` hidden until re-enabled.
-6. **Bug — Empty `options` opens blank 28px box**: No empty-options guard or `"No options"` placeholder.
-7. **Other gaps**: Inside a `modal`, `popover` z-index (`100`) renders behind modal (`200`); `pop_w` fixed to `max(trig_b.width, 120)` clipping wider labels; no typeahead search; no per-option disabled/separator flags; `Tab` traps inside popup instead of closing; disabled `.Not_Allowed` cursor is unreachable.
+- Pointer movement and keyboard navigation update the same highlight without committing. A stationary pointer does not override keyboard navigation. Opening a long list reveals the current selection once the popup layout is available.
+- A pointer press alone does not select an option; release inside the pressed row commits it. Dragging off cancels the click.
+- Escape closes the popup without changing the selection. Dismissal and selection return focus to the trigger, including when the dropdown is inside a modal.
+- Disabled or empty dropdowns close and cannot be opened.
+- Tab and Shift+Tab dismiss without committing and continue focus traversal, including inside a modal.
+- Remaining gaps: wide labels can clip, and there is no typeahead or per-option disabled flag.

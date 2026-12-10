@@ -13,22 +13,22 @@ Each document in this directory specifies the **standard expected behavior, stat
 | **Core Controls** | [Disclosure](disclosure.md) | [widgets.odin](../../src/widgets.odin) | Zero focus ring visual; no `Control_Colors`/`Interaction_Config` embedding; no collapse animation. |
 | **Core Controls** | [Progress & Progress Circle](progress.md) | [widgets.odin](../../src/widgets.odin) | No indeterminate/spinner mode; no explicit `NaN` guard; `progress` overrides caller `padding`; tiny circle `radius` overflow. |
 | **Core Controls** | [Drag and Drop](drag_n_drop.md) | [input.odin](../../src/input.odin) | Escape while mouse held restarts drag in same frame; source click still fires; outermost-wins nested drops; unrouted external drops. |
-| **Text & Numeric** | [Text Input](text_input.md) | [text_edit.odin](../../src/text_edit.odin) | Cursor moves don't break undo coalescing; deletes don't coalesce; undo lost on blur; `WORD_MOD` on selection collapses; non-Escape keys break IME. |
+| **Text & Numeric** | [Text Input](text_input.md) | [text_edit.odin](../../src/text_edit.odin) | Cursor moves don't break undo coalescing; deletes don't coalesce; `WORD_MOD` on selection collapses; non-Escape keys break IME. |
 | **Text & Numeric** | [Selectable Text](selectable_text.md) | [text_edit.odin](../../src/text_edit.odin) | Pollutes Tab order + selects all on Tab; `Enter` sets `submitted`; Escape doesn't clear selection; no word wrap. |
-| **Text & Numeric** | [Search Input](search_input.md) | [widgets.odin](../../src/widgets.odin) | Escape during IME wipes buffer; clear runs on press instead of release; direct `clear()` wipes undo history; padding blur gap. |
-| **Text & Numeric** | [Number Input](number_input.md) | [widgets.odin](../../src/widgets.odin) | External `NaN` infinite resync loop; out-of-range reverts on blur instead of clamping; valid non-canonical drafts never reformat; IME Escape wipe. |
-| **Navigation & Layout** | [Tabs](tabs.md) | [widgets.odin](../../src/widgets.odin) | Child buttons steal Tab stops & break `Left`/`Right`; no group focus ring; OOB `selected^` decrement bug; no Home/End/wrap. |
+| **Text & Numeric** | [Search Input](search_input.md) | [widgets.odin](../../src/widgets.odin) | clear runs on press instead of release; direct `clear()` wipes undo history; padding blur gap. |
+| **Text & Numeric** | [Number Input](number_input.md) | [widgets.odin](../../src/widgets.odin) | External `NaN` infinite resync loop; out-of-range reverts on blur instead of clamping; valid non-canonical drafts never reformat. |
+| **Navigation & Layout** | [Tabs](tabs.md) | [widgets.odin](../../src/widgets.odin) | No manual activation, vertical/RTL navigation, or per-tab disabled states. |
 | **Navigation & Layout** | [Radio Group](radio_group.md) | [widgets.odin](../../src/widgets.odin) | Zero focus ring visual; clamps instead of wrapping; `Space` ignores `selected == -1`; OOB index arithmetic bug; no per-item disabled. |
 | **Navigation & Layout** | [Splitter](splitter.md) | [widgets.odin](../../src/widgets.odin) | No passive clamp when bounds shrink; `NaN` value loop; no double-click reset or Escape cancel; subtle focus visual. |
 | **Overlays** | [Popover](popover.md) | [widgets.odin](../../src/widgets.odin) | Missing anchor fails whole frame; 1-frame linger on dismiss; `block_outside=false` still blocks input; no viewport height constrain. |
 | **Overlays** | [Modal](modal.md) | [widgets.odin](../../src/widgets.odin) | 1-frame linger on dismiss; single-slot `Focus_Scope` (nested modals lose focus restore); no repeat filter on Escape; no tall clamp. |
 | **Overlays** | [Tooltip](tooltip.md) | [widgets.odin](../../src/widgets.odin) | No warm-group skip-delay; click-and-rest re-triggers tooltip; broken on disabled targets; `z_index` 150 < Modal 200. |
-| **Overlays** | [Dropdown](dropdown.md) | [widgets.odin](../../src/widgets.odin) | Opening doesn't scroll selected row into view; dual hover/kb highlight; commits on mouse-down; broken `set_focus` back to trigger. |
+| **Overlays** | [Dropdown](dropdown.md) | [widgets.odin](../../src/widgets.odin) | No typeahead or per-option disabled state; wide labels can clip. |
 | **Overlays** | [Context Menu](context_menu.md) | [widgets.odin](../../src/widgets.odin) | Stationary mouse overwrites arrow nav every frame; clamps under cursor instead of flipping; right-click outside ignored; no Shift+F10. |
 | **Scrolling & Collections** | [Scrollbar](scrollbar.md) | [widgets.odin](../../src/widgets.odin) | Whole-track hover instead of thumb-only; no track paging/repeat; no overlay/fade mode; hard `auto_hide` layout jump. |
-| **Scrolling & Collections** | [Scroll Pane](scroll_pane.md) | [widgets.odin](../../src/widgets.odin) | H+V bars overlap at bottom-right corner (`hbar` extends under `vbar`); no Shift+wheel horizontal scroll; no stick-to-end. |
+| **Scrolling & Collections** | [Scroll Pane](scroll_pane.md) | [widgets.odin](../../src/widgets.odin) | No stick-to-end; auto-hidden scrollbars can resize the viewport on the next frame. |
 | **Scrolling & Collections** | [Virtual List](virtual_list.md) | [widgets.odin](../../src/widgets.odin) | Ctrl-click can't visually deselect cursor row; $O(N^2)$ range select with `source_rows`; OOB `selected^` on Up; key-repeat activation; `f32` limit. |
-| **Scrolling & Collections** | [Table](table.md) | [widgets.odin](../../src/widgets.odin) | Single `selected^` is display-indexed (shifts on sort); resize min-width mismatch (`40` vs `48`); hscroll skipped with flex columns; 1-frame vbar header lag. |
+| **Scrolling & Collections** | [Table](table.md) | [widgets.odin](../../src/widgets.odin) | resize min-width mismatch (`40` vs `48`); hscroll skipped with flex columns; 1-frame vbar header lag. |
 | **Scrolling & Collections** | [Tree](tree.md) | [widgets.odin](../../src/widgets.odin) | Collapsed ancestor ghost `selected_node` breaks `Left`/`Right`; branch double-click fires both toggle and `activated`; Enter/Space ignores toggle. |
 
 ## Cross-Cutting Interaction & Overlay Engine Invariants
@@ -46,7 +46,7 @@ Several gaps observed across individual widgets stem from shared infrastructure 
 5. **Single-slot `Focus_Scope` instead of a stack** ([input.odin](../../src/input.odin)):
    - `Interaction.active_scope_id` is a single `Element_ID` overwritten in declaration order regardless of `z_index`, and `focus_before_scope` stores only one previous focus ID. Nested overlays (dropdown/popover/context menu inside a modal, or stacked modals) lose intermediate focus return targets and can have focus or Escape hijacked by declaration order.
 6. **Global `Escape` routing & key repeat** ([input.odin](../../src/input.odin)):
-   - `route_key_down` routes `.Escape` unconditionally to `active_scope_id`, bypassing focused inner controls (`search_input`, `number_input`, active IME preedit), and `key_pressed` does not distinguish key-repeat events.
+   - Unclaimed Escape goes to the active scope. An Escape reserved for IME composition is routed to the focused editor first.
 7. **Overlay z-index inversion** ([widgets.odin](../../src/widgets.odin), [widgets.odin](../../src/widgets.odin)):
    - `DEFAULT_POPOVER (100) < DEFAULT_TOOLTIP (150) < DEFAULT_MODAL (200) < DEFAULT_CONTEXT_MENU (220)`, causing tooltips and popovers anchored inside a modal to render behind the modal backdrop.
 8. **Missing floating target aborts the entire frame** ([ui.odin](../../src/ui.odin), [widgets.odin](../../src/widgets.odin)):

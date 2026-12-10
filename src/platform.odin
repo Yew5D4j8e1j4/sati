@@ -1065,9 +1065,9 @@ Menu_Manager :: struct {
 }
 
 @(private)
-FNV64_OFFSET_BASIS :: u64(14695981039346656037)
+FNV64_OFFSET_BASIS :: 14695981039346656037
 @(private)
-FNV64_PRIME :: u64(1099511628211)
+FNV64_PRIME :: 1099511628211
 
 @(private)
 fnv64_bytes :: proc(h: u64, data: []u8) -> u64 {
@@ -1598,7 +1598,7 @@ text_bridge_stage_snapshot :: proc(state: ^State, snap: Text_Bridge_Snapshot) {
 
 @(private)
 text_bridge_hash_content :: proc(snap: ^Text_Bridge_Snapshot) -> u64 {
-	h := FNV64_OFFSET_BASIS
+	h: u64 = FNV64_OFFSET_BASIS
 	h = fnv64_u32(h, u32(snap.owner.id))
 	h = fnv64_u32(h, u32(snap.owner.id >> 32))
 	flags := (u32(snap.active) << 0) |
@@ -2504,15 +2504,40 @@ platform_cursors_destroy :: proc(cursors: ^Platform_Cursors) {
 @(private)
 sdl_system_cursor :: proc(cursor: Cursor_Kind) -> SDL.SystemCursor {
 	switch cursor {
-	case .Default:           return .DEFAULT
-	case .Pointer:           return .POINTER
-	case .Text:              return .TEXT
-	case .Resize_Horizontal: return .EW_RESIZE
-	case .Resize_Vertical:   return .NS_RESIZE
-	// SDL 3.4.20 lacks SDL_SYSTEM_CURSOR_GRAB/GRABBING (added in SDL 3.6.0);
-	// fall back to DEFAULT rather than the misleading 4-way MOVE cursor.
-	case .Grab, .Grabbing:   return .DEFAULT
-	case .Not_Allowed:       return .NOT_ALLOWED
+	case .Default:                      return .DEFAULT
+	case .Pointer:                      return .POINTER
+	case .Text:                         return .TEXT
+	case .Resize_Horizontal:            return .EW_RESIZE
+	case .Resize_Vertical:              return .NS_RESIZE
+	case .Grab:                         return .GRAB
+	case .Grabbing:                     return .GRABBING
+	case .Not_Allowed:                  return .NOT_ALLOWED
+	case .Wait:                         return .WAIT
+	case .Crosshair:                    return .CROSSHAIR
+	case .Progress:                     return .PROGRESS
+	case .Resize_Northwest_Southeast:   return .NWSE_RESIZE
+	case .Resize_Northeast_Southwest:   return .NESW_RESIZE
+	case .Move:                         return .MOVE
+	case .Resize_Northwest:             return .NW_RESIZE
+	case .Resize_North:                 return .N_RESIZE
+	case .Resize_Northeast:             return .NE_RESIZE
+	case .Resize_East:                  return .E_RESIZE
+	case .Resize_Southeast:             return .SE_RESIZE
+	case .Resize_South:                 return .S_RESIZE
+	case .Resize_Southwest:             return .SW_RESIZE
+	case .Resize_West:                  return .W_RESIZE
+	case .Context_Menu:                 return .CONTEXT_MENU
+	case .Help:                         return .HELP
+	case .Cell:                         return .CELL
+	case .Vertical_Text:                return .VERTICAL_TEXT
+	case .Alias:                        return .ALIAS
+	case .Copy:                         return .COPY
+	case .No_Drop:                      return .NO_DROP
+	case .Resize_Column:                return .COL_RESIZE
+	case .Resize_Row:                   return .ROW_RESIZE
+	case .All_Scroll:                   return .ALL_SCROLL
+	case .Zoom_In:                      return .ZOOM_IN
+	case .Zoom_Out:                     return .ZOOM_OUT
 	}
 	return .DEFAULT
 }
@@ -2524,6 +2549,9 @@ platform_apply_output :: proc(state: ^State) {
 		handle := state.cursors.handles[desired]
 		if handle == nil {
 			handle = SDL.CreateSystemCursor(sdl_system_cursor(desired))
+			if handle == nil && desired != .Default {
+				handle = SDL.CreateSystemCursor(.DEFAULT)
+			}
 			if handle != nil {state.cursors.handles[desired] = handle}
 		}
 		if handle != nil && SDL.SetCursor(handle) {
@@ -2930,6 +2958,7 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 			input_push(&state.interaction, {
 				kind        = .Wheel,
 				wheel_delta = delta,
+				modifiers   = sdl_keymod_to_modifiers(SDL.GetModState()),
 				position    = [2]f32{event.wheel.mouse_x, event.wheel.mouse_y} / platform_ui_scale(state.platform_window),
 			})
 		}
@@ -3129,9 +3158,9 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 		table: [232]rawptr,
 	}
 
-	@(private) JNI_VERSION_1_6 :: jint(0x00010006)
-	@(private) JNI_OK :: jint(0)
-	@(private) JNI_EDETACHED :: jint(-2)
+	@(private) JNI_VERSION_1_6 :: 0x00010006
+	@(private) JNI_OK :: 0
+	@(private) JNI_EDETACHED :: -2
 
 	@(private)
 	jni_find_class :: proc "c" (env: ^JNIEnv, name: cstring) -> jclass {

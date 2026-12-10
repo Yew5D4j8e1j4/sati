@@ -27,6 +27,20 @@ SystemCursor :: enum c.int {
 	S_RESIZE,     /**< Window resize bottom. May be NS_RESIZE. */
 	SW_RESIZE,    /**< Window resize bottom-left. May be NESW_RESIZE. */
 	W_RESIZE,     /**< Window resize left. May be EW_RESIZE. */
+	CONTEXT_MENU,
+	HELP,
+	CELL,
+	VERTICAL_TEXT,
+	ALIAS,
+	COPY,
+	NO_DROP,
+	GRAB,
+	GRABBING,
+	COL_RESIZE,
+	ROW_RESIZE,
+	ALL_SCROLL,
+	ZOOM_IN,
+	ZOOM_OUT,
 }
 
 MouseWheelDirection :: enum c.int {

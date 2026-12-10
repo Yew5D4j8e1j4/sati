@@ -1223,6 +1223,7 @@ end_frame_with_present :: proc(ctx: ^Context, present: proc(^State, ^Element_Fra
 		interaction.hovered_target_id = {}
 	}
 	element_state_store_publish(&state.element_states)
+	text_undo_prune(state)
 	text_bridge_publish(state)
 	when ODIN_PLATFORM_SUBTARGET == .Android {
 		android_accessibility_publish(state, &layout.completed)

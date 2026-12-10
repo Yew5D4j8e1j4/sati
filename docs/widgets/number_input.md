@@ -107,7 +107,7 @@ stateDiagram-v2
    - Typing `"999"` in `[0, 100]` and blurring reverts to old value instead of clamping to `100`.
    - `" 0012.500 "` never reformats to `"12.5"` on `Enter` or blur.
    - Pressing `Enter` on `"abc"` returns `submitted = true` AND `invalid = true`.
-4. **Critical IME Bug — `Escape` wipes composition**: `key_pressed(.Escape, input_id, ctx = ctx)` executes *before* `text_input` without checking active IME composition; also sets `draft_changed = true` unconditionally and cannot revert valid edits live-committed during the focus session.
+4. **Draft revert**: IME Escape cancels composition. Outside composition, Escape restores the draft to the current committed value; it cannot revert valid edits already committed during the focus session.
 5. **Bug — False `changed = true` when stepping at bound from invalid draft**: `if next != value^ || is_invalid` reports `changed = true` even when `next == value^` (only `draft_changed` occurred).
 6. **Bug — Float precision drift & `precision = 0` / inverted bounds / hex parsing**:
    - Stepping `value^ + f64(dir) * step` accumulates binary FP noise (no decimal quantization).

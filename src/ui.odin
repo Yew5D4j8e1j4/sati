@@ -6,6 +6,7 @@ import "core:slice"
 import "core:strings"
 import "core:hash"
 import "core:mem"
+import "core:unicode/utf8"
 import layout_engine "layout"
 
 RGBA :: render.RGBA
@@ -322,16 +323,21 @@ layout_submit_failed :: proc(state: ^State, cause: string) {
 }
 
 text :: proc(value: string, config: Text_Config = {}, ctx: ^Context = nil) {
-	if value == "" {return}
+	_ = add_text(value, config, ctx)
+}
+
+@(private)
+add_text :: proc(value: string, config: Text_Config, ctx: ^Context, ellipsis := false) -> int {
+	if value == "" {return 0}
 	state := get_context_state(ctx)
 	index := add_element(state, nil)
-	if index == 0 {return}
+	if index == 0 {return 0}
 	allocator := scratch_allocator(&state.scratch)
 	text := new(Frame_Text, allocator)
-	if text == nil {layout_submit_failed(state, "could not allocate text"); return}
+	if text == nil {layout_submit_failed(state, "could not allocate text"); return 0}
 	owned, err := strings.clone(value, allocator)
-	if err != nil {layout_submit_failed(state, "could not copy text"); return}
-	text^ = {state = state, value = owned, config = config}
+	if err != nil {layout_submit_failed(state, "could not copy text"); return 0}
+	text^ = {state = state, value = owned, config = config, ellipsis = ellipsis}
 	text.lines.allocator = allocator
 	if text.config.color == nil {text.config.color = get_palette(ctx).color_text}
 	if text.config.font_size == 0 {text.config.font_size = 18}
@@ -340,10 +346,11 @@ text :: proc(value: string, config: Text_Config = {}, ctx: ^Context = nil) {
 		text.config.line_height = scaled_text_size(text.config.line_height, ctx)
 	}
 	intrinsic, shaped := frame_text_intrinsic(text)
-	if !shaped {layout_submit_failed(state, "text measurement failed"); return}
+	if !shaped {layout_submit_failed(state, "text measurement failed"); return 0}
 	element := &state.layout.building.elements[index]
 	element.text = text
 	element.rules.intrinsic = intrinsic
+	return index
 }
 
 Shadow :: struct {
@@ -635,6 +642,7 @@ Frame_Text :: struct {
 	config:     Text_Config,
 	lines:      [dynamic]Text_Run,
 	pre_shaped: bool,
+	ellipsis:   bool,
 	offset:     [2]f32,
 }
 
@@ -676,7 +684,7 @@ frame_text_intrinsic :: proc(text: ^Frame_Text) -> (intrinsic: layout_engine.Int
 		if !more {break}
 		remaining = rest
 	}
-	if text.config.wrap_mode != .Words {intrinsic.minimum[.X] = intrinsic.size[.X]}
+	if text.config.wrap_mode != .Words && !text.ellipsis {intrinsic.minimum[.X] = intrinsic.size[.X]}
 	intrinsic.minimum[.Y] = intrinsic.size[.Y]
 	return intrinsic, true
 }
@@ -770,6 +778,41 @@ frame_shape :: proc(text: ^Frame_Text, value: string, glyphs: bool) -> (Text_Run
 }
 
 @(private)
+ellipsize_line :: proc(text: ^Frame_Text, line: string, width: f32) -> (string, bool) {
+	suffix :: "…"
+	mark, ok := frame_shape(text, suffix, false)
+	if !ok {return "", false}
+	if mark.width > width {return "", true}
+
+	scratch := scratch_allocator(&text.state.scratch)
+	ends: [dynamic]int
+	ends.allocator = scratch
+	iterator := utf8.decode_grapheme_iterator_make(line)
+	for value, grapheme in utf8.decode_grapheme_iterate(&iterator) {
+		end := grapheme.byte_index + len(value)
+		if end < len(line) {
+			if _, err := append(&ends, end); err != nil {return "", false}
+		}
+	}
+	best := suffix
+	low, high := 0, len(ends)
+	for low < high {
+		mid := low + (high - low) / 2
+		candidate, err := strings.concatenate({line[:ends[mid]], suffix}, scratch)
+		if err != nil {return "", false}
+		run, shaped := frame_shape(text, candidate, false)
+		if !shaped {return "", false}
+		if run.width <= width {
+			best = candidate
+			low = mid + 1
+		} else {
+			high = mid
+		}
+	}
+	return best, true
+}
+
+@(private)
 wrap_text :: proc(text: ^Frame_Text, width: f32, out_lines: ^[dynamic]Text_Run = nil) -> (height: f32, ok: bool) {
 	if out_lines != nil {clear(out_lines)}
 	remaining := text.value
@@ -803,6 +846,10 @@ wrap_text :: proc(text: ^Frame_Text, width: f32, out_lines: ^[dynamic]Text_Run =
 			run: Text_Run
 			if out_lines != nil {
 				shaped: bool
+				if text.ellipsis && measure.width > width {
+					visible, shaped = ellipsize_line(text, line, width)
+					if !shaped {return 0, false}
+				}
 				run, shaped = frame_shape(text, visible, true)
 				if !shaped {return 0, false}
 				if _, err := append(out_lines, run); err != nil {return 0, false}

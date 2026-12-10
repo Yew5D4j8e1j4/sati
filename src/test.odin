@@ -1330,6 +1330,58 @@ scrollbar_anchored_drag_overshoot_reentry_and_zero_lag :: proc(test: ^testing.T)
 }
 
 @(test)
+scroll_pane_bars_align_and_shift_wheel_scrolls_horizontally :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(300, 240, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	draw :: proc(ctx: ^Context, content_height: f32) -> bool {
+		if !begin_frame(ctx) {return false}
+		{
+			cfg := DEFAULT_SCROLL_PANE
+			cfg.width = fixed(150)
+			cfg.height = fixed(120)
+			cfg.scroll = {horizontal = true, vertical = true}
+			cfg.scroll_bar_config.thickness = 14
+			if scroll_pane(cfg, "pane", ctx) {
+				{box({width = fixed(300), height = fixed(content_height)}, "content", ctx)}
+			}
+		}
+		return end_frame(ctx)
+	}
+	// Auto-hide needs one completed layout to know which axes overflow.
+	if !testing.expect(test, draw(&ctx, 300) && draw(&ctx, 300)) {return}
+	pane := get_element_id("pane", &ctx)
+	viewport := scroll_pane_viewport_id(pane, &ctx)
+	vertical := child_id(child_id(pane, "row", ctx = &ctx), "vbar", ctx = &ctx)
+	horizontal := scroll_pane_hbar_id(state, pane)
+	view, view_ok := previous_bounds(viewport, &ctx)
+	vbar, vbar_ok := previous_bounds(vertical, &ctx)
+	hbar, hbar_ok := previous_bounds(horizontal, &ctx)
+	if !testing.expect(test, view_ok && vbar_ok && hbar_ok) {return}
+	testing.expect_value(test, hbar.width, view.width)
+	testing.expect_value(test, hbar.x + hbar.width, vbar.x)
+	testing.expect_value(test, vbar.y + vbar.height, hbar.y)
+
+	point := [2]f32{view.x + 10, view.y + 10}
+	input_push(&state.interaction, {kind = .Wheel, position = point, wheel_delta = {0, -2}, modifiers = {.Shift}})
+	if !testing.expect(test, draw(&ctx, 300)) {return}
+	testing.expect_value(test, get_scroll_info(viewport, &ctx).offset, [2]f32{20, 0})
+	input_push(&state.interaction, {kind = .Wheel, position = point, wheel_delta = {0, -3}})
+	if !testing.expect(test, draw(&ctx, 300)) {return}
+	testing.expect_value(test, get_scroll_info(viewport, &ctx).offset, [2]f32{20, 30})
+	input_push(&state.interaction, {kind = .Wheel, position = point, wheel_delta = {1, 0}, modifiers = {.Shift}})
+	if !testing.expect(test, draw(&ctx, 300)) {return}
+	testing.expect_value(test, get_scroll_info(viewport, &ctx).offset, [2]f32{30, 30})
+
+	if !testing.expect(test, draw(&ctx, 40) && draw(&ctx, 40)) {return}
+	_, vbar_ok = previous_bounds(vertical, &ctx)
+	hbar, hbar_ok = previous_bounds(horizontal, &ctx)
+	testing.expect(test, !vbar_ok && hbar_ok)
+	testing.expect_value(test, hbar.width, f32(150))
+}
+
+@(test)
 scroll_pane_toggles_scrollbar_and_scrolls_content :: proc(test: ^testing.T) {
 	ctx: Context
 	if !testing.expect(test, init_headless(200, 120, ctx = &ctx) == .None, "headless initialization failed") {return}
@@ -1663,10 +1715,9 @@ platform_input_shortcuts_secondary_click_cursor_and_clipboard :: proc(test: ^tes
 }
 
 @(test)
-draggable_cursor_and_sdl_grab_fallback :: proc(test: ^testing.T) {
-	// SDL 3.4.20 has no GRAB/GRABBING system cursor; verify it never maps to MOVE.
-	testing.expect(test, sdl_system_cursor(.Grab) == .DEFAULT)
-	testing.expect(test, sdl_system_cursor(.Grabbing) == .DEFAULT)
+draggable_cursor_and_sdl_mapping :: proc(test: ^testing.T) {
+	testing.expect(test, sdl_system_cursor(.Grab) == .GRAB)
+	testing.expect(test, sdl_system_cursor(.Grabbing) == .GRABBING)
 
 	ctx: Context
 	if !testing.expect(test, init_headless(200, 100, ctx = &ctx) == .None) {return}
@@ -1921,6 +1972,77 @@ text_edit_clipboard_read_only_and_password_mask :: proc(test: ^testing.T) {
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, r_rw.changed)
 	testing.expect_value(test, string(buf[:]), "secretsecret")
+}
+
+@(test)
+text_input_undo_survives_focus_switch :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(320, 160, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	first, second: [dynamic]u8
+	defer delete(first)
+	defer delete(second)
+	frame :: proc(test: ^testing.T, a, b: ^[dynamic]u8, ctx: ^Context) {
+		if !testing.expect(test, begin_frame(ctx)) {return}
+		_ = text_input(a, id = "first", ctx = ctx)
+		_ = text_input(b, id = "second", ctx = ctx)
+		testing.expect(test, end_frame(ctx))
+	}
+	frame(test, &first, &second, &ctx)
+	set_focus("first", ctx = &ctx)
+	input_push_text(&state.interaction, "first edit")
+	frame(test, &first, &second, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
+	frame(test, &first, &second, &ctx)
+	testing.expect_value(test, get_focus(&ctx), get_element_id("second", &ctx))
+	input_push_text(&state.interaction, "second edit")
+	frame(test, &first, &second, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab, modifiers = {.Shift}})
+	frame(test, &first, &second, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Z, modifiers = {PRIMARY_MODIFIER}})
+	frame(test, &first, &second, &ctx)
+	testing.expect_value(test, string(first[:]), "")
+	testing.expect_value(test, string(second[:]), "second edit")
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
+	frame(test, &first, &second, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Z, modifiers = {PRIMARY_MODIFIER}})
+	frame(test, &first, &second, &ctx)
+	testing.expect_value(test, string(second[:]), "")
+}
+
+@(test)
+search_ime_escape_does_not_clear_or_close_modal :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(320, 180, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	query: [dynamic]u8
+	append(&query, "keep this")
+	defer delete(query)
+	open := true
+
+	frame :: proc(test: ^testing.T, open: ^bool, query: ^[dynamic]u8, ctx: ^Context) {
+		if !testing.expect(test, begin_frame(ctx)) {return}
+		if open^ {
+			if dialog := modal(open, DEFAULT_MODAL, "overlay", ctx); dialog.opened {
+				_ = search_input(query, id = "search", ctx = ctx)
+			}
+		}
+		testing.expect(test, end_frame(ctx))
+	}
+	frame(test, &open, &query, &ctx)
+	dialog := child_id("overlay", "dialog", ctx = &ctx)
+	search := child_id(dialog, "search", ctx = &ctx)
+	set_focus(child_id(search, "input", ctx = &ctx), ctx = &ctx)
+	input_push_text_edit(&state.interaction, "に", 0, 0)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Escape})
+	frame(test, &open, &query, &ctx)
+	testing.expect(test, open && !state.text_edit.composition.active)
+	testing.expect_value(test, string(query[:]), "keep this")
+	input_push(&state.interaction, {kind = .Key_Down, key = .Escape})
+	frame(test, &open, &query, &ctx)
+	testing.expect(test, !open)
 }
 
 @(test)
@@ -2668,7 +2790,7 @@ dnd_internal_deadzone_hover_drop_order_independence_and_escape_cancel :: proc(te
 	defer deinit(&ctx)
 	state := get_context_state(&ctx)
 
-	PAYLOAD_KIND :: u32(7)
+	PAYLOAD_KIND :: 7
 	drop_first := false
 	modal_open := false
 	dropped_copy: string
@@ -2921,7 +3043,9 @@ splitter_anchored_overshoot_safe_drag_and_keyboard :: proc(test: ^testing.T) {
 		if !open_box({width = grow(), height = grow(), layout_direction = .LeftToRight}, "row", ctx) {return false}
 		defer close_box(ctx)
 		{box({width = fixed(w^), height = grow()}, "left", ctx)}
-		changed := splitter(w, .Horizontal, 50, 200, DEFAULT_SPLITTER, "spl", ctx)
+		cfg := DEFAULT_SPLITTER
+		cfg.resize_target = "left"
+		changed := splitter(w, .Horizontal, 50, 200, cfg, "spl", ctx)
 		{box({width = grow(), height = grow()}, "right", ctx)}
 		return changed
 	}
@@ -2944,6 +3068,8 @@ splitter_anchored_overshoot_safe_drag_and_keyboard :: proc(test: ^testing.T) {
 	c1 := declare(&split_w, &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, c1 && split_w == 200)
+	left, found := previous_bounds(child_id("row", "left", ctx = &ctx), &ctx)
+	testing.expect(test, found && left.width == 200)
 
 	input_push(&state.interaction, {kind = .Pointer_Move, position = {240, 40}})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
@@ -2957,6 +3083,8 @@ splitter_anchored_overshoot_safe_drag_and_keyboard :: proc(test: ^testing.T) {
 	c3 := declare(&split_w, &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, c3 && split_w == 180)
+	left, found = previous_bounds(child_id("row", "left", ctx = &ctx), &ctx)
+	testing.expect(test, found && left.width == 180)
 
 	// Keyboard Left step (-16).
 	set_focus(child_id("row", "spl", ctx = &ctx), ctx = &ctx)
@@ -2965,6 +3093,132 @@ splitter_anchored_overshoot_safe_drag_and_keyboard :: proc(test: ^testing.T) {
 	c4 := declare(&split_w, &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, c4 && split_w == 164)
+}
+
+@(test)
+dropdown_modal_focus_reveal_and_release :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(320, 320, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	options: [30]string
+	for &label in options {label = "Option"}
+	selected := 25
+	dialog_open := true
+
+	frame :: proc(test: ^testing.T, dialog_open: ^bool, options: []string, selected: ^int, ctx: ^Context) -> bool {
+		if !testing.expect(test, begin_frame(ctx)) {return false}
+		changed := false
+		if dialog_open^ {
+			if dialog := modal(dialog_open, DEFAULT_MODAL, "dialog_overlay", ctx); dialog.opened {
+				_ = button("Other control", id = "other", ctx = ctx)
+				cfg := DEFAULT_DROPDOWN
+				cfg.max_list_height = 80
+				changed = dropdown(selected, options, cfg, "choices", ctx)
+				_ = button("Following control", id = "following", ctx = ctx)
+			}
+		}
+		testing.expect(test, end_frame(ctx))
+		return changed
+	}
+	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+	dialog := child_id("dialog_overlay", "dialog", ctx = &ctx)
+	choices := child_id(dialog, "choices", ctx = &ctx)
+	trigger := get_element_id(child_id(choices, "trigger", ctx = &ctx), &ctx)
+	element := get_element_id(choices, &ctx)
+	panel := Element_ID{scoped_hash(element.id, .Box, {index = 0})}
+	set_focus(trigger, ctx = &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	testing.expect(test, !frame(test, &dialog_open, options[:], &selected, &ctx))
+	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+	list := child_id(panel, "list", ctx = &ctx)
+	viewport := scroll_pane_viewport_id(child_id(list, "pane", ctx = &ctx), &ctx)
+	info := get_scroll_info(viewport, &ctx)
+	testing.expect(test, info.found && info.offset.y > 0)
+	testing.expect(test, info.offset.y <= 25 * 26 && info.offset.y + info.viewport.y >= 26 * 26)
+
+	row_24 := get_element_id(child_id(viewport, "row", 24, &ctx), &ctx)
+	row_25 := get_element_id(child_id(viewport, "row", 25, &ctx), &ctx)
+	hover, found_hover := previous_bounds(row_24, &ctx)
+	if !testing.expect(test, found_hover) {return}
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {hover.x + 12, hover.y + hover.height * 0.5}})
+	testing.expect(test, !frame(test, &dialog_open, options[:], &selected, &ctx))
+	highlight := Color(get_palette(&ctx).color_selected)
+	hovered := completed_element(&state.layout, row_24.id)
+	previous := completed_element(&state.layout, row_25.id)
+	if !testing.expect(test, hovered != nil && previous != nil) {return}
+	testing.expect_value(test, hovered.color, highlight)
+	testing.expect(test, previous.color != highlight)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	testing.expect(test, !frame(test, &dialog_open, options[:], &selected, &ctx))
+	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+	hovered = completed_element(&state.layout, row_24.id)
+	current := completed_element(&state.layout, row_25.id)
+	if !testing.expect(test, hovered != nil && current != nil) {return}
+	testing.expect(test, hovered.color != highlight)
+	testing.expect_value(test, current.color, highlight)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+	testing.expect(test, !frame(test, &dialog_open, options[:], &selected, &ctx))
+	testing.expect_value(test, selected, 25)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Escape})
+	testing.expect(test, !frame(test, &dialog_open, options[:], &selected, &ctx))
+	testing.expect(test, dialog_open && selected == 25)
+	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+	testing.expect_value(test, get_focus(&ctx), trigger)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+	row, found := previous_bounds(child_id(viewport, "row", 24, &ctx), &ctx)
+	if !testing.expect(test, found) {return}
+	pos := [2]f32{row.x + 12, row.y + row.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = pos, click_count = 1})
+	testing.expect(test, !frame(test, &dialog_open, options[:], &selected, &ctx))
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {0, 0}})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {0, 0}, click_count = 1})
+	testing.expect(test, !frame(test, &dialog_open, options[:], &selected, &ctx))
+	testing.expect_value(test, selected, 25)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	testing.expect(test, frame(test, &dialog_open, options[:], &selected, &ctx))
+	testing.expect_value(test, selected, 24)
+	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+	testing.expect_value(test, get_focus(&ctx), trigger)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+	// Scroll the next row fully into view before pointing at it.
+	virtual_scroll_to_row(viewport, 25 * 26, 26, .Nearest, &ctx)
+	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+	below, found_below := previous_bounds(row_25, &ctx)
+	if !testing.expect(test, found_below) {return}
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {below.x + 12, below.y + below.height * 0.5}})
+	testing.expect(test, !frame(test, &dialog_open, options[:], &selected, &ctx))
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	testing.expect(test, frame(test, &dialog_open, options[:], &selected, &ctx))
+	testing.expect_value(test, selected, 25)
+
+	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+	directions := [?]bool{false, true}
+	for backwards in directions {
+		set_focus(trigger, ctx = &ctx)
+		input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+		_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+		input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+		_ = frame(test, &dialog_open, options[:], &selected, &ctx)
+		mods: Modifiers = backwards ? {.Shift} : {}
+		input_push(&state.interaction, {kind = .Key_Down, key = .Tab, modifiers = mods})
+		testing.expect(test, !frame(test, &dialog_open, options[:], &selected, &ctx))
+		_, popup_still_open := previous_bounds(panel, &ctx)
+		testing.expect(test, dialog_open && !popup_still_open)
+		testing.expect_value(test, selected, 25)
+		neighbor := child_id(dialog, backwards ? "other" : "following", ctx = &ctx)
+		testing.expect_value(test, get_focus(&ctx), get_element_id(neighbor, &ctx))
+	}
 }
 
 @(test)
@@ -4227,7 +4481,7 @@ touch_long_press_schedules_wake_and_triggers_haptic :: proc(t: ^testing.T) {
 	if !testing.expect(t, begin_frame(&ctx)) {return}
 	_ = button("Hold", {width = fixed(120), height = fixed(40)}, "hold", ctx = &ctx)
 	if !testing.expect(t, end_frame(&ctx)) {return}
-	testing.expect_value(t, state.frame_wake_at_ns, u64(1_000_000_000) + LONG_PRESS_NS)
+	testing.expect_value(t, state.frame_wake_at_ns, 1_000_000_000 + LONG_PRESS_NS)
 
 	state.headless_time_ns = 1_000_000_000 + LONG_PRESS_NS
 	if !testing.expect(t, begin_frame(&ctx)) {return}
@@ -5677,7 +5931,7 @@ context_menu_keyboard_invocation_and_checked_items :: proc(test: ^testing.T) {
 }
 
 @(test)
-tabs_home_end_and_custom_label :: proc(test: ^testing.T) {
+tabs_focus_navigation_and_overflow :: proc(test: ^testing.T) {
 	ctx: Context
 	if !testing.expect(test, init_headless(300, 120, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
@@ -5686,27 +5940,113 @@ tabs_home_end_and_custom_label :: proc(test: ^testing.T) {
 	labels := [?]string{"One", "Two", "Three"}
 	selected := 0
 	cfg := DEFAULT_TABS
+	cfg.width = fixed(82)
 	cfg.scroll_overflow = true
 	cfg.draw_label = proc(index: int, ink: RGBA, ctx: ^Context) {
 		text("Custom", {font_size = 12, color = ink}, ctx)
 	}
 
-	if !testing.expect(test, begin_frame(&ctx)) {return}
-	_ = tabs(&selected, labels[:], cfg, "tabs", &ctx)
-	set_focus(get_element_id("tabs", &ctx), ctx = &ctx)
-	if !testing.expect(test, end_frame(&ctx)) {return}
+	frame :: proc(test: ^testing.T, selected: ^int, labels: []string, cfg: Tabs_Config, ctx: ^Context) -> bool {
+		if !testing.expect(test, begin_frame(ctx)) {return false}
+		_ = button("Before", id = "before", ctx = ctx)
+		changed := tabs(selected, labels, cfg, "tabs", ctx)
+		_ = button("After", id = "after", ctx = ctx)
+		testing.expect(test, end_frame(ctx))
+		return changed
+	}
+	_ = frame(test, &selected, labels[:], cfg, &ctx)
+	strip := get_element_id("tabs", &ctx)
+	before := get_element_id("before", &ctx)
+	after := get_element_id("after", &ctx)
+	set_focus(before, ctx = &ctx)
 
-	input_push(&state.interaction, {kind = .Key_Down, key = .End})
-	if !testing.expect(test, begin_frame(&ctx)) {return}
-	changed := tabs(&selected, labels[:], cfg, "tabs", &ctx)
-	if !testing.expect(test, end_frame(&ctx)) {return}
-	testing.expect(test, changed && selected == 2)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
+	_ = frame(test, &selected, labels[:], cfg, &ctx)
+	testing.expect_value(test, get_focus(&ctx), strip)
 
-	input_push(&state.interaction, {kind = .Key_Down, key = .Home})
-	if !testing.expect(test, begin_frame(&ctx)) {return}
-	changed = tabs(&selected, labels[:], cfg, "tabs", &ctx)
-	if !testing.expect(test, end_frame(&ctx)) {return}
-	testing.expect(test, changed && selected == 0)
+	steps := [?]struct {key: Key, selected: int}{{.Left, 2}, {.Right, 0}, {.End, 2}, {.Home, 0}}
+	for step in steps {
+		input_push(&state.interaction, {kind = .Key_Down, key = step.key})
+		testing.expect(test, frame(test, &selected, labels[:], cfg, &ctx))
+		testing.expect_value(test, selected, step.selected)
+		info := get_scroll_info(strip, &ctx)
+		testing.expect(test, info.found && info.content.x > info.viewport.x)
+		testing.expect(test, (info.offset.x > 0) == (step.selected == 2))
+	}
+	active := get_element_id(child_id(strip, "tab", ctx = &ctx), &ctx)
+	element := completed_element(&state.layout, active.id)
+	if !testing.expect(test, element != nil && len(element.borders) == 1) {return}
+	testing.expect_value(test, element.borders[0].color, Color(get_palette(&ctx).color_focus_border))
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
+	_ = frame(test, &selected, labels[:], cfg, &ctx)
+	testing.expect_value(test, get_focus(&ctx), after)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab, modifiers = {.Shift}})
+	_ = frame(test, &selected, labels[:], cfg, &ctx)
+	testing.expect_value(test, get_focus(&ctx), strip)
+
+	selected = max(int)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Left})
+	testing.expect(test, frame(test, &selected, labels[:], cfg, &ctx))
+	testing.expect_value(test, selected, 2)
+
+	last := child_id(strip, "tab", 2, &ctx)
+	bounds, found := previous_bounds(last, &ctx)
+	if !testing.expect(test, found) {return}
+	position := [2]f32{bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5}
+	set_focus(after, ctx = &ctx)
+	selected = 1
+	input_push(&state.interaction, {kind = .Pointer_Down, position = position, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = position, click_count = 1})
+	testing.expect(test, frame(test, &selected, labels[:], cfg, &ctx))
+	testing.expect_value(test, selected, 2)
+	testing.expect_value(test, get_focus(&ctx), strip)
+
+	cfg.disabled = true
+	_ = frame(test, &selected, labels[:], cfg, &ctx)
+	set_focus(before, ctx = &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
+	testing.expect(test, !frame(test, &selected, labels[:], cfg, &ctx))
+	testing.expect_value(test, get_focus(&ctx), after)
+}
+
+@(test)
+table_selection_follows_source_row_through_sort_and_filter :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(300, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	selected := 1
+	frame :: proc(test: ^testing.T, rows: []int, selected: ^int, ctx: ^Context) -> bool {
+		if !testing.expect(test, begin_frame(ctx)) {return false}
+		changed := false
+		{
+			cfg := DEFAULT_TABLE
+			cfg.source_rows = rows
+			scope: Table_Scope
+			result := table(&scope, len(rows), selected, config = cfg, id = "table", ctx = ctx)
+			changed = result.changed
+			for row in result.first ..< result.last {
+				if table_row(&scope, row) {text("Row", ctx = ctx)}
+			}
+		}
+		testing.expect(test, end_frame(ctx))
+		return changed
+	}
+	original := [?]int{4, 9, 2}
+	sorted := [?]int{9, 4, 2}
+	filtered := [?]int{4, 2}
+	_ = frame(test, original[:], &selected, &ctx)
+	testing.expect(test, frame(test, sorted[:], &selected, &ctx))
+	testing.expect_value(test, selected, 0)
+	testing.expect(test, frame(test, filtered[:], &selected, &ctx))
+	testing.expect_value(test, selected, -1)
+	_ = frame(test, nil, &selected, &ctx)
+	testing.expect(test, frame(test, original[:], &selected, &ctx))
+	testing.expect_value(test, selected, 1)
+	selected = 2
+	_ = frame(test, original[:], &selected, &ctx)
+	testing.expect(test, frame(test, filtered[:], &selected, &ctx))
+	testing.expect_value(test, selected, 1)
 }
 
 @(test)
@@ -5762,6 +6102,9 @@ toast_stack_badge_spinner_and_truncated_text :: proc(test: ^testing.T) {
 	ctx: Context
 	if !testing.expect(test, init_headless(360, 240, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
+	font, font_error := load_test_font(&ctx)
+	if !testing.expect(test, font_error == .None) {return}
+	label := Text_Config{font = font}
 
 	queue: Toast_Queue
 	queue.items.allocator = context.allocator
@@ -5774,11 +6117,11 @@ toast_stack_badge_spinner_and_truncated_text :: proc(test: ^testing.T) {
 	badge("3", ctx = &ctx)
 	spinner(ctx = &ctx)
 	if open_box({width = fixed(40), height = fixed(24)}, "narrow", &ctx) {
-		_ = truncated_text("This text is definitely wider than forty pixels", id = "tt_long", ctx = &ctx)
+		_ = truncated_text("This text is definitely wider than forty pixels", label, id = "tt_long", ctx = &ctx)
 		close_box(&ctx)
 	}
 	if open_box({width = fixed(200), height = fixed(24)}, "wide", &ctx) {
-		_ = truncated_text("Hi", id = "tt_short", ctx = &ctx)
+		_ = truncated_text("Hi", label, id = "tt_short", ctx = &ctx)
 		close_box(&ctx)
 	}
 	_ = toast_stack(&queue, ctx = &ctx)
@@ -5788,40 +6131,25 @@ toast_stack_badge_spinner_and_truncated_text :: proc(test: ^testing.T) {
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	long_ov, short_ov: bool
 	if open_box({width = fixed(40), height = fixed(24)}, "narrow", &ctx) {
-		long_ov = truncated_text("This text is definitely wider than forty pixels", id = "tt_long", ctx = &ctx)
+		long_ov = truncated_text("This text is definitely wider than forty pixels", label, id = "tt_long", ctx = &ctx)
 		close_box(&ctx)
 	}
 	if open_box({width = fixed(200), height = fixed(24)}, "wide", &ctx) {
-		short_ov = truncated_text("Hi", id = "tt_short", ctx = &ctx)
+		short_ov = truncated_text("Hi", label, id = "tt_short", ctx = &ctx)
 		close_box(&ctx)
 	}
 	_ = toast_stack(&queue, ctx = &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, long_ov && !short_ov)
+	state := get_context_state(&ctx)
+	wrapper := get_element_id(child_id("narrow", "tt_long", ctx = &ctx), &ctx)
+	element := completed_element(&state.layout, wrapper.id)
+	if !testing.expect(test, element != nil && element.first_child != 0) {return}
+	leaf := state.layout.completed.elements[element.first_child].text
+	if !testing.expect(test, leaf != nil && len(leaf.lines) == 1) {return}
+	testing.expect(test, leaf.ellipsis && leaf.lines[0].width <= 40)
 
 	// Dismissing removes the toast.
 	testing.expect(test, toast_dismiss(&queue, id1))
 	testing.expect_value(test, len(queue.items), 0)
-}
-
-@(test)
-canvas_clips_drawing_to_its_viewport :: proc(t: ^testing.T) {
-	ctx: Context
-	if !testing.expect(t, init_headless(200, 200, ctx = &ctx) == .None) {return}
-	defer deinit(&ctx)
-
-	if !testing.expect(t, begin_frame(&ctx)) {return}
-	if canvas({width = fixed(100), height = fixed(80)}, "canvas", &ctx) {
-		draw_rect({90, 70, 30, 30}, RGBA{1, 0, 0, 1}, ctx = &ctx)
-	}
-	if !testing.expect(t, end_frame(&ctx)) {return}
-
-	state := get_context_state(&ctx)
-	if !testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch)) {return}
-	for command in state.paint_frame.commands {
-		if _, is_rect := command.data.(render.Paint_Rect); !is_rect {continue}
-		testing.expect_value(t, command.clip, render.Clip_Rect{0, 0, 100, 80})
-		return
-	}
-	testing.expect(t, false, "canvas drawing should appear in the paint frame")
 }

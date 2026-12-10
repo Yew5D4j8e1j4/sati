@@ -16,13 +16,24 @@ text input, selection actions and accessibility for apps that use `SatiActivity`
 
 ## Maintaining Sati
 
-Nushell is only needed for the optional source-check and shader shortcut.
-`glslc` is required only when regenerating shaders.
+Run the interactive [widget gallery](examples/widgets/main.odin) from the
+repository root:
+
+```sh
+odin run examples/widgets -linker:lld
+```
+
+The gallery has Controls, Text, Collections, and Overlays tabs. Try selecting
+a table row and sorting a column, or opening a dropdown inside the modal and
+using Tab, Shift+Tab, and Escape.
+
+Source checks and tests run directly with Odin. Regenerating shaders requires
+Nushell and `glslc`.
 
 ```sh
 odin check src -no-entry-point
-./build.nu
-./build.nu --shaders
+odin check src -no-entry-point -define:SATI_SYSTEM_SDL=true
+nu shaders.nu
 odin test src -linker:lld
 odin test src/layout -linker:lld
 odin test src/renderer -linker:lld

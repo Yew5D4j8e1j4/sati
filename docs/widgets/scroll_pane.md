@@ -72,6 +72,5 @@ stateDiagram-v2
 - `prepaint` clamps overflowing offsets immediately when content shrinks and re-runs `position_nodes`; `set_scroll_offset` rejects `NaN`/`Inf` and mirrors `building` `child_offset`; `focus_bounds_reveal` scrolls ancestor panes on keyboard focus; `handoff` toggles parent wheel bubbling cleanly (`input.odin`, `prepaint.odin`).
 
 ### Concrete Bugs & Gaps
-1. **Bug — H+V corner overlap (`widgets.odin`)**: `vbar` sits inside `row(LeftToRight)`, while `hbar` is a sibling of `row` directly inside `outer(TopToBottom)`. When both scrollbars appear, `hbar` spans `viewport.width + vbar.width` and runs straight **underneath `vbar`** at the bottom-right corner with no corner spacer!
-2. **Missing — `Shift+Wheel` horizontal scroll**: `platform_sdl.odin` does not store modifier state on `.Wheel` events, and `wheel_route_scroll` never maps Shift+vertical ticks to horizontal scrolling (nor single-axis horizontal fallback).
-3. **Other gaps**: No stick-to-bottom/tail mode (needed for logs/chat), no touch/drag-to-scroll or kinetic inertia/rubber-banding, no keyboard scrolling (`Up`/`Down`/`PgUp`/`PgDn`/`Home`/`End`) on a focused `scroll_pane` itself, no edge fade shadows, and toggling solid `auto_hide` bars shifts viewport width/height by `10px` 1 frame late.
+- No stick-to-bottom/tail mode or keyboard scrolling on the pane itself.
+- Solid auto-hide bars can resize the viewport by their thickness on the next frame.

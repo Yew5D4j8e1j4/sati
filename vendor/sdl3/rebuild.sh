@@ -39,11 +39,11 @@ compile() {
 	cmake --build "$tmp/$build"
 }
 
-sdl_source=$1
+cp -R "$1" "$tmp/SDL"
+sdl_source="$tmp/SDL"
+patch --batch --fuzz=0 -s -d "$sdl_source" -p1 < "$here/system-cursors.patch"
 if [ -z "${SATI_WINDOWS_TOOLCHAIN:-}" ]; then
-	cp -R "$sdl_source" "$tmp/SDL"
-	sdl_source="$tmp/SDL"
-	patch -s -d "$sdl_source" -p1 < "$here/transparent-vulkan.patch"
+	patch --batch --fuzz=0 -s -d "$sdl_source" -p1 < "$here/transparent-vulkan.patch"
 fi
 compile "$sdl_source" sdl-build -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF
 

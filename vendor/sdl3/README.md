@@ -12,7 +12,7 @@ The Odin bindings were copied from the local Odin checkout at [`e28f5d1`](https:
 
 The archives in `linux-amd64/` link SDL3, SDL3_ttf, and SDL3_image into the executable. No SDL `.so` files need to be distributed with it. The build still links against the system C library, FreeType, and HarfBuzz; SDL uses the system graphics driver, desktop libraries, and optional image codecs.
 
-The Linux SDL3 archive already includes [`transparent-vulkan.patch`](transparent-vulkan.patch). The patch is used only when rebuilding SDL. It enables SDL_GPU transparency on Vulkan surfaces that support premultiplied alpha.
+The Linux SDL3 archive includes [`system-cursors.patch`](system-cursors.patch), a backport of the SDL 3.6 system cursor names and implementations from [SDL commit `e50faf4`](https://github.com/libsdl-org/SDL/commit/e50faf4e6aa48d2684818420201260e0c4caf957), and [`transparent-vulkan.patch`](transparent-vulkan.patch), which enables SDL_GPU transparency on Vulkan surfaces with premultiplied alpha.
 
 To rebuild the Linux bundle, unpack the three releases above and run the following from the Sati root. The rebuild uses CMake, a C compiler, `patch`, `strip`, and the development libraries for the desired desktop, font, and image backends. It patches a copy of the SDL source tree and writes the finished libraries into `linux-amd64/`.
 
@@ -31,4 +31,4 @@ SATI_WINDOWS_TOOLCHAIN=/path/to/x64-msvc.cmake \
     sh vendor/sdl3/rebuild.sh /path/to/SDL /path/to/SDL_ttf /path/to/SDL_image
 ```
 
-Static SDL is the default on the bundled targets. `./build.nu --shared-sdl` checks the package under the system-SDL configuration. For an application built with Odin directly, import Sati from `src/` and pass `-define:SATI_SYSTEM_SDL=true`. Shared mode needs the matching development libraries at build time and the shared libraries at runtime. Stock SDL does not include Sati’s Linux transparency fix. Other platforms use system SDL by default.
+Static SDL is the default on the bundled targets. `odin check src -no-entry-point -define:SATI_SYSTEM_SDL=true` checks the package under the system-SDL configuration. For an application built with Odin directly, import Sati from `src/` and pass `-define:SATI_SYSTEM_SDL=true`. Shared mode needs the matching development libraries at build time and the shared libraries at runtime. Stock SDL does not include Sati’s Linux transparency fix. Other platforms use system SDL by default. The checked-in Windows archive and older system SDL builds fall back to the default cursor for unsupported shapes. The rebuild script applies the cursor backport to both bundled targets.

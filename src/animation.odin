@@ -2,7 +2,7 @@ package sati
 
 import "core:math"
 
-FRAME_DT_MAX :: f32(0.05)
+FRAME_DT_MAX :: 0.05
 
 get_frame_dt :: proc(ctx: ^Context = nil) -> f32 {
 	state := get_context_state(ctx)

@@ -203,7 +203,13 @@ Modifier     :: enum u8 {Shift, Ctrl, Alt, Super}
 Modifiers    :: bit_set[Modifier; u8]
 PRIMARY_MODIFIER :: Modifier.Super when ODIN_OS == .Darwin else Modifier.Ctrl
 WORD_MODIFIER    :: Modifier.Alt   when ODIN_OS == .Darwin else Modifier.Ctrl
-Cursor_Kind :: enum u8 {Default, Pointer, Text, Resize_Horizontal, Resize_Vertical, Grab, Grabbing, Not_Allowed}
+Cursor_Kind :: enum u8 {
+	Default, Pointer, Text, Resize_Horizontal, Resize_Vertical, Grab, Grabbing, Not_Allowed,
+	Wait, Crosshair, Progress, Resize_Northwest_Southeast, Resize_Northeast_Southwest, Move,
+	Resize_Northwest, Resize_North, Resize_Northeast, Resize_East, Resize_Southeast, Resize_South,
+	Resize_Southwest, Resize_West, Context_Menu, Help, Cell, Vertical_Text, Alias, Copy, No_Drop,
+	Resize_Column, Resize_Row, All_Scroll, Zoom_In, Zoom_Out,
+}
 Key :: enum u16 {
 	None, A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
 	Num_0, Num_1, Num_2, Num_3, Num_4, Num_5, Num_6, Num_7, Num_8, Num_9,
@@ -260,8 +266,6 @@ is_dragging :: proc(kind: u32 = 0, ctx: ^Context = nil) -> (active: bool, positi
 [Widgets](../../src/widgets.odin)
 
 ```odin
-canvas :: proc(config: Box_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool
-
 Control_Colors  :: struct {color_hovered, color_pressed, color_focused, color_focus_border: Color}
 Button_Config   :: struct {using box: Box_Config, using interaction: Interaction_Config, using colors: Control_Colors}
 DEFAULT_BUTTON  :: Button_Config{height = {mode = .Fixed, value = 32}, padding = {left = 13, right = 13, top = 1, bottom = 1}, alignment = {x = .Center, y = .Center}}
@@ -309,7 +313,7 @@ DEFAULT_TOOLTIP :: Tooltip_Config{padding = {6, 4, 6, 4}, target_alignment = {x 
 tooltip :: proc(target: ID, label: string, config: Tooltip_Config = DEFAULT_TOOLTIP, id: ID = {}, ctx: ^Context = nil)
 
 Splitter_Axis    :: enum u8 {Horizontal, Vertical}
-Splitter_Config  :: struct {thickness, step: f32, color, color_hovered, color_pressed: Color, disabled: bool}
+Splitter_Config  :: struct {thickness, step: f32, color, color_hovered, color_pressed: Color, disabled: bool, resize_target: ID}
 DEFAULT_SPLITTER :: Splitter_Config{thickness = 6, step = 16}
 splitter :: proc(value: ^f32, axis: Splitter_Axis, min_value, max_value: f32, config: Splitter_Config = DEFAULT_SPLITTER, id: ID = {}, ctx: ^Context = nil) -> bool
 
@@ -322,7 +326,7 @@ Context_Menu_Config :: struct {width, item_height: f32, z_index: i16}
 DEFAULT_CONTEXT_MENU :: Context_Menu_Config{width = 180, item_height = 26, z_index = 220}
 context_menu :: proc(target: ID, items: []Menu_Item, config: Context_Menu_Config = DEFAULT_CONTEXT_MENU, id: ID = {}, ctx: ^Context = nil) -> (clicked_index: int, clicked: bool)
 
-Tabs_Config        :: struct {using box: Box_Config, tab_height: f32, color_selected: Color, disabled: bool}
+Tabs_Config        :: struct {using box: Box_Config, tab_height: f32, color_selected: Color, disabled, scroll_overflow: bool, draw_label: proc(index: int, ink: RGBA, ctx: ^Context)}
 DEFAULT_TABS       :: Tabs_Config{box = {child_gap = 6, layout_direction = .LeftToRight, alignment = {y = .Center}}, tab_height = 28}
 tabs :: proc(selected: ^int, labels: []string, config: Tabs_Config = DEFAULT_TABS, id: ID = {}, ctx: ^Context = nil) -> bool
 
@@ -416,7 +420,7 @@ open_list_row :: proc(scope: ^Virtual_List_Scope, row: int, ink: ^RGBA = nil) ->
 close_list_row :: proc(scope: ^Virtual_List_Scope)
 
 Table_Column  :: struct {title: string, width, min_width, weight: f32, sortable, resizable: bool, alignment: Text_Alignment}
-Table_Config  :: struct {using box: Box_Config, columns: []Table_Column, column_widths: []f32, source_rows: []int, header_height, row_height: f32, row_offsets: []f32, overscan: int, scroll_bar: bool, scroll_bar_config: Scrollbar_Config, horizontal_scroll: bool, multi_selection: ^Multi_Selection, load_more_threshold: int}
+Table_Config  :: struct {using box: Box_Config, columns: []Table_Column, column_widths: []f32, source_rows: []int, row_keys: []u64, header_height, row_height: f32, row_offsets: []f32, overscan: int, scroll_bar: bool, scroll_bar_config: Scrollbar_Config, horizontal_scroll: bool, multi_selection: ^Multi_Selection, load_more_threshold: int}
 DEFAULT_TABLE :: Table_Config{box = {width = {mode = .Grow}, height = {mode = .Fixed, value = 260}}, header_height = 28, row_height = 26, overscan = 2, scroll_bar = true, scroll_bar_config = DEFAULT_SCROLLBAR}
 Table_Scope   :: struct {...}
 Table_Result  :: struct {first, last: int, changed, activated, sort_changed, column_resized, near_end, focused: bool}

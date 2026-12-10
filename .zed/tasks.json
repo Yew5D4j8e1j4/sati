@@ -11,8 +11,8 @@
 
 {
   "label": "Check Sati",
-   "command": "./build.nu",
-  //"args": ["run", "$ZED_DIRNAME"],
+  "command": "odin",
+  "args": ["check", "src", "-no-entry-point"],
   "cwd": "$ZED_WORKTREE_ROOT",
   //"tags": ["odin-main"],
   "reveal": "no_focus",
@@ -20,8 +20,18 @@
 },
 
 {
-  "label": "Rebuild Shaders && Check",
-   "command": "./build.nu --shaders",
+  "label": "Check Sati (shared SDL)",
+  "command": "odin",
+  "args": ["check", "src", "-no-entry-point", "-define:SATI_SYSTEM_SDL=true"],
+  "cwd": "$ZED_WORKTREE_ROOT",
+  "reveal": "no_focus",
+  "hide": "on_success"
+},
+
+{
+  "label": "Rebuild Shaders",
+  "command": "nu",
+  "args": ["shaders.nu"],
   "cwd": "$ZED_WORKTREE_ROOT",
   "reveal": "no_focus",
   "hide": "on_success"

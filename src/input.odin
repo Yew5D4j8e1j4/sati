@@ -32,6 +32,32 @@ Cursor_Kind :: enum u8 {
 	Grab,
 	Grabbing,
 	Not_Allowed,
+	Wait,
+	Crosshair,
+	Progress,
+	Resize_Northwest_Southeast,
+	Resize_Northeast_Southwest,
+	Move,
+	Resize_Northwest,
+	Resize_North,
+	Resize_Northeast,
+	Resize_East,
+	Resize_Southeast,
+	Resize_South,
+	Resize_Southwest,
+	Resize_West,
+	Context_Menu,
+	Help,
+	Cell,
+	Vertical_Text,
+	Alias,
+	Copy,
+	No_Drop,
+	Resize_Column,
+	Resize_Row,
+	All_Scroll,
+	Zoom_In,
+	Zoom_Out,
 }
 
 Pointer_Kind :: enum u8 {
@@ -128,6 +154,8 @@ Input_Event :: struct {
 	edit_length:  i32,
 	target:       Element_ID,
 	consumed:     bool,
+	ime_escape:   bool,
+	resume_tab_from: Element_ID,
 }
 
 Key :: enum u16 {
@@ -268,6 +296,7 @@ Interaction_Target :: struct {
 	id:           Element_ID,
 	clip_index:   u32,
 	scope:        Element_ID,
+	tab_exit_anchor: Element_ID,
 }
 
 @(private)
@@ -333,7 +362,7 @@ Response :: struct {
 	pointer_position:                                     [2]f32,
 }
 
-DEFAULT_SCROLL_STEP :: f32(10)
+DEFAULT_SCROLL_STEP :: 10.0
 
 set_scroll_step :: proc(step: f32, ctx: ^Context = nil) {
 	state := get_context_state(ctx)
@@ -359,6 +388,9 @@ wheel_route_scroll :: proc(state: ^State) {
 		if event.kind != .Wheel {continue}
 		clip := scroll_target_clip(state, event.position)
 		wheel := event.wheel_delta
+		if .Shift in event.modifiers && wheel.x == 0 {
+			wheel = {-wheel.y, 0}
+		}
 		_ = scroll_dispatch(&state.layout, clip, event.position,
 			{-wheel_delta_units(wheel.x, 0, state.scroll_step), -wheel_delta_units(wheel.y, 1, state.scroll_step)}, .Wheel)
 	}
@@ -612,11 +644,21 @@ route_input_events :: proc(state: ^State) -> bool {
 		interaction.focus.release_owners = {}
 	}
 
+	composing: Element_ID
+	if state.text_edit.composition.active {composing = state.text_edit.owner}
 	for event_index in 0 ..< len(interaction.input.events) {
 		event := &interaction.input.events[event_index]
 		switch event.kind {
 		case .Key_Down:
-			route_key_down(interaction, event, focused_target(interaction))
+			target := focused_target(interaction)
+			if event.key == .Escape && event.modifiers == {} && composing.id != 0 &&
+			   composing == interaction.focus.id && target != nil && target.text_input {
+				event.target = composing
+				event.ime_escape = true
+				composing = {}
+			} else {
+				route_key_down(interaction, event, target)
+			}
 
 		case .Key_Up:
 			if key := activation_key(event.key); key != .None {
@@ -731,6 +773,11 @@ route_input_events :: proc(state: ^State) -> bool {
 		case .Text_Input, .Text_Edit:
 			if target := focused_target(interaction); target != nil && target.text_input {
 				event.target = interaction.focus.id
+				if event.kind == .Text_Edit && event.text_len != 0 {
+					composing = event.target
+				} else {
+					composing = {}
+				}
 			}
 
 		case .Wheel:
@@ -776,7 +823,17 @@ route_key_down :: proc(
 ) {
 	if event.key == .None {return}
 	if event.key == .Tab && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
-		if !event.repeat {focus_step(interaction, event.modifiers)}
+		if event.repeat {return}
+		scope_index := get_target_index(interaction, interaction.active_scope_id)
+		if scope_index >= 0 {
+			anchor := interaction.targets[scope_index].tab_exit_anchor
+			if anchor.id != 0 {
+				event.target = interaction.active_scope_id
+				event.resume_tab_from = anchor
+				return
+			}
+		}
+		focus_step(interaction, event.modifiers)
 		return
 	}
 	if event.key == .Escape && event.modifiers == {} {
@@ -824,6 +881,7 @@ key_pressed :: proc(key: Key, id: ID = {}, modifiers: Modifiers = {}, ctx: ^Cont
 	for &event in state.interaction.input.events {
 		if event.kind == .Key_Down &&
 		   !event.consumed &&
+		   !event.ime_escape &&
 		   (key != .Escape || !event.repeat) &&
 		   event.target == element &&
 		   event.key == key &&
@@ -841,6 +899,7 @@ shortcut_pressed :: proc(key: Key, modifiers: Modifiers, ctx: ^Context = nil) ->
 	for &event in state.interaction.input.events {
 		if event.kind == .Key_Down &&
 		   !event.consumed &&
+		   !event.ime_escape &&
 		   event.key == key &&
 		   event.modifiers == modifiers {
 			event.consumed = true
@@ -995,12 +1054,12 @@ focused_target :: proc(interaction: ^Interaction) -> ^Interaction_Target {
 }
 
 @(private)
-focus_step :: proc(interaction: ^Interaction, modifiers: Modifiers) {
+focus_step :: proc(interaction: ^Interaction, modifiers: Modifiers, anchor: Element_ID = {}) {
 	if len(interaction.targets) == 0 {return}
 	candidate_count := len(interaction.targets)
 	step := .Shift in modifiers ? -1 : 1
 	previous := interaction.focus.id
-	index := get_target_index(interaction, previous)
+	index := get_target_index(interaction, anchor.id != 0 ? anchor : previous)
 	if index < 0 && step < 0 {index = 0}
 	for _ in 0 ..< candidate_count {
 		index = (index + step + candidate_count) % candidate_count
@@ -1074,6 +1133,23 @@ input_targets_reconcile :: proc(interaction: ^Interaction, previous_scope: Eleme
 	}
 
 	focus := &interaction.focus
+	if previous_scope.id != 0 && previous_scope != interaction.active_scope_id {
+		for entry, idx in interaction.focus_scope_returns[:interaction.focus_scope_return_count] {
+			if entry.id != previous_scope || entry.parent != interaction.active_scope_id {continue}
+			index := get_target_index(interaction, entry.focus)
+			if index >= 0 {
+				target := &interaction.targets[index]
+				if !target.disabled && !target.pointer_only && is_target_in_scope(interaction, target) {
+					focus^ = {id = entry.focus, visible = focus.visible}
+				}
+			}
+			last := interaction.focus_scope_return_count - 1
+			interaction.focus_scope_returns[idx] = interaction.focus_scope_returns[last]
+			interaction.focus_scope_return_count = last
+			if interaction.active_scope_id.id == 0 {interaction.focus_before_scope = {}}
+			break
+		}
+	}
 	if interaction.active_scope_id.id != 0 {
 		valid := false
 		if focus.id.id != 0 {
@@ -1114,6 +1190,17 @@ input_targets_reconcile :: proc(interaction: ^Interaction, previous_scope: Eleme
 		index := get_target_index(interaction, focus.id)
 		if index < 0 || interaction.targets[index].disabled || !is_target_in_scope(interaction, &interaction.targets[index]) {
 			focus^ = {}
+		}
+	}
+
+	if previous_scope != interaction.active_scope_id {
+		for event in interaction.input.events {
+			if !event.consumed || event.target != previous_scope || event.resume_tab_from.id == 0 {continue}
+			index := get_target_index(interaction, event.resume_tab_from)
+			if index >= 0 && is_target_in_scope(interaction, &interaction.targets[index]) {
+				focus_step(interaction, event.modifiers, event.resume_tab_from)
+			}
+			break
 		}
 	}
 
@@ -1287,16 +1374,16 @@ set_text_input_area :: proc(
 
 // Touch gestures and momentum
 
-TOUCH_SLOP_DP      :: f32(8.0)
-LONG_PRESS_NS      :: u64(450_000_000)
-DOUBLE_TAP_NS      :: u64(300_000_000)
-DOUBLE_TAP_MIN_NS  :: u64(40_000_000)
-DOUBLE_TAP_SLOP_DP :: f32(24.0)
-FLING_MIN_VELOCITY :: f32(60.0)
-FLING_MAX_VELOCITY :: f32(6000.0)
-FLING_FRICTION     :: f32(4.2)
-FLING_STOP_SPEED   :: f32(10.0)
-TOUCH_VEL_WINDOW_NS :: u64(100_000_000)
+TOUCH_SLOP_DP      :: 8.0
+LONG_PRESS_NS      :: 450_000_000
+DOUBLE_TAP_NS      :: 300_000_000
+DOUBLE_TAP_MIN_NS  :: 40_000_000
+DOUBLE_TAP_SLOP_DP :: 24.0
+FLING_MIN_VELOCITY :: 60.0
+FLING_MAX_VELOCITY :: 6000.0
+FLING_FRICTION     :: 4.2
+FLING_STOP_SPEED   :: 10.0
+TOUCH_VEL_WINDOW_NS :: 100_000_000
 TOUCH_VEL_SAMPLES  :: 8
 
 Touch_Gesture_Phase :: enum u8 {
@@ -1982,7 +2069,7 @@ scroll_dispatch :: proc(
 
 // Drag and drop
 
-DRAG_START_DISTANCE :: f32(5)
+DRAG_START_DISTANCE :: 5.0
 
 @(private)
 Drag_State :: struct {

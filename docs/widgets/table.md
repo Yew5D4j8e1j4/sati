@@ -20,6 +20,7 @@ Table_Config :: struct {
 	columns:             []Table_Column,
 	column_widths:       []f32,
 	source_rows:         []int,
+	row_keys:            []u64,
 	header_height:       f32,
 	row_height:          f32,
 	row_offsets:         []f32,
@@ -90,7 +91,7 @@ stateDiagram-v2
 - Composed cleanly on `virtual_list` (`focus_id = table_id`), sticky horizontally clipped header pre-syncing `hbar` in `open_table` for **0-frame horizontal sync**, `no_capture` guard suppressing sort hover during divider drag, `previous_bounds(cell_id)` flex origin lookup, 2-state sort chevron, and `table_source_row` / `Multi_Selection` source preservation (`table_virtualized_sorting_column_resize_and_source_rows`).
 
 ### Concrete Bugs & Gaps
-1. **UX Divergence — Single `selected: ^int` is display-indexed, NOT source-indexed**: `multi_selection` maps through `source_rows`, surviving re-sorts, whereas `selected^` stores raw display index `0..<count` — re-sorting silently moves the active selection to a different record unless caller remaps manually!
+1. **Stable single selection**: Supply unique `row_keys` per displayed row, or a complete `source_rows` mapping with stable source indices. `selected^` remains a display index; it updates after a reorder, becomes `-1` while the selected item is filtered out, and is restored when that item returns. Without a mapping it is positional.
 2. **Bug — Resize `min_width` mismatch (`40` vs `48`) & no `max_width`**: `table_col_sizing` defaults `min_width = 48`, while resize divider clamps at `max(..., 40)` — creating a dead zone (`40..48`) where dragging between 40 and 48 alters `column_widths` with zero visual movement!
 3. **Bug — Horizontal auto-scroll only engages when ALL columns are fixed (`has_fixed_only`)**: Flex/weighted tables whose `sum_min > viewport.x` won't horizontally scroll unless `config.horizontal_scroll = true` is explicitly set.
 4. **Bug — Resizing silently ignored if `column_widths` is nil/short**: Caller must pre-allocate `[]f32` matching `len(columns)`.
