@@ -172,6 +172,7 @@ State :: struct {
 	headless_platform:   Headless_Platform_State,
 	sdl_platform:        SDL_Platform_State,
 	metrics:             Platform_Metrics,
+	text_size_curve:     [101]f32,
 	app_backgrounded:    bool,
 	surface_suspended:   bool,
 	app_handles_back:    bool,

@@ -5,7 +5,10 @@ import "core:testing"
 import layout_engine "layout"
 
 @(private)
-TEST_FONT_DATA :: #load("testdata/Inter-Latin.ttf")
+load_test_font :: proc(ctx: ^Context) -> (Font, Error) {
+	font, ok := init_system_fonts(get_context_state(ctx))
+	return font, ok ? .None : .Font_Load
+}
 
 @(test)
 declarations_require_an_open_frame :: proc(test: ^testing.T) {
@@ -30,7 +33,7 @@ wrapped_font_lines_match_painted_runs :: proc(test: ^testing.T) {
 	ctx: Context
 	if !testing.expect(test, init_headless(180, 140, ctx = &ctx) == .None, "headless initialization failed") {return}
 	defer deinit(&ctx)
-	font, font_error := load_font("src/testdata/Inter-Latin.ttf", ctx = &ctx)
+	font, font_error := load_test_font(&ctx)
 	if !testing.expect(test, font_error == .None, "real font should load for headless layout") {return}
 	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
 	{
@@ -710,7 +713,7 @@ narrowing_viewport_wraps_text_and_moves_sibling :: proc(test: ^testing.T) {
 	ctx: Context
 	if !testing.expect(test, init_headless(400, 240, ctx = &ctx) == .None, "headless initialization failed") {return}
 	defer deinit(&ctx)
-	font, font_error := load_font_data(TEST_FONT_DATA, ctx = &ctx)
+	font, font_error := load_test_font(&ctx)
 	if !testing.expect(test, font_error == .None, "test font data should load") {return}
 	state := get_context_state(&ctx)
 
@@ -991,8 +994,9 @@ builtin_font_fallback_and_override :: proc(test: ^testing.T) {
 
 	testing.expect_value(test, destroy_font(state.fonts.builtin_font, &ctx), Error.Invalid_Options)
 
-	custom, err := load_font_data(TEST_FONT_DATA, ctx = &ctx)
+	custom, err := load_test_font(&ctx)
 	if !testing.expect_value(test, err, Error.None) {return}
+	testing.expect_value(test, set_default_font(custom, &ctx), Error.None)
 	testing.expect_value(test, get_default_font(&ctx), custom)
 	testing.expect_value(test, destroy_font(custom, &ctx), Error.None)
 	testing.expect_value(test, get_default_font(&ctx), Font(DEFAULT_FONT))
@@ -2167,11 +2171,11 @@ text_edit_multiline_newline_preferred_x_and_vertical_scroll :: proc(test: ^testi
 }
 
 @(test)
-text_edit_inter_font_cluster_geometry_and_selection_rects :: proc(test: ^testing.T) {
+text_edit_font_cluster_geometry_and_selection_rects :: proc(test: ^testing.T) {
 	ctx: Context
 	if !testing.expect(test, init_headless(320, 120, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
-	font, font_err := load_font_data(TEST_FONT_DATA, ctx = &ctx)
+	font, font_err := load_test_font(&ctx)
 	if !testing.expect_value(test, font_err, Error.None) {return}
 	state := get_context_state(&ctx)
 
@@ -3322,7 +3326,7 @@ paint_culls_offscreen_elements_shapes_text_and_empty_clip_subtrees :: proc(test:
 	ctx: Context
 	if !testing.expect(test, init_headless(200, 200, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
-	font, font_err := load_font_data(TEST_FONT_DATA, ctx = &ctx)
+	font, font_err := load_test_font(&ctx)
 	if !testing.expect(test, font_err == .None) {return}
 	state := get_context_state(&ctx)
 
@@ -3399,7 +3403,7 @@ dpi_and_viewport_transitions_reflow_and_update_paint_density :: proc(test: ^test
 	ctx: Context
 	if !testing.expect(test, init_headless(160, 120, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
-	font, font_err := load_font_data(TEST_FONT_DATA, ctx = &ctx)
+	font, font_err := load_test_font(&ctx)
 	if !testing.expect(test, font_err == .None) {return}
 	state := get_context_state(&ctx)
 
@@ -3524,7 +3528,7 @@ window_hit_region_titlebar_buttons_modals_and_resize_edges :: proc(test: ^testin
 	ctx: Context
 	if !testing.expect(test, init_headless(300, 200, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
-	font, font_err := load_font_data(TEST_FONT_DATA, ctx = &ctx)
+	font, font_err := load_test_font(&ctx)
 	if !testing.expect(test, font_err == .None) {return}
 
 	declare :: proc(font: Font, modal_open: bool, ctx: ^Context) {
@@ -3592,7 +3596,7 @@ text_input_ime_composition_preedit_clause_commit_and_cancel :: proc(test: ^testi
 	ctx: Context
 	if !testing.expect(test, init_headless(360, 120, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
-	font, font_err := load_font_data(TEST_FONT_DATA, ctx = &ctx)
+	font, font_err := load_test_font(&ctx)
 	if !testing.expect(test, font_err == .None) {return}
 	state := get_context_state(&ctx)
 
@@ -3695,7 +3699,7 @@ selectable_text_selects_and_copies_without_mutating :: proc(test: ^testing.T) {
 	ctx: Context
 	if !testing.expect(test, init_headless(360, 120, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
-	font, font_err := load_font_data(TEST_FONT_DATA, ctx = &ctx)
+	font, font_err := load_test_font(&ctx)
 	if !testing.expect(test, font_err == .None) {return}
 	state := get_context_state(&ctx)
 

@@ -92,6 +92,8 @@ Scroll_Config :: struct {
 	horizontal, vertical: bool,
 	child_offset:         [2]f32,
 	handoff:              bool,
+	elastic:              bool, // Rubber-band at a touch scroll boundary.
+	nested:               Nested_Scroll_Connection,
 }
 
 Floating_Anchor :: enum {None, Parent, Viewport, Element}
@@ -137,6 +139,7 @@ Text_Config :: struct {
 	line_height:    u16,
 	wrap_mode:      Text_Wrap_Mode,
 	alignment:      Text_Alignment,
+	unscaled_text:  bool, // Use logical units rather than the user's text size.
 }
 
 Window_Hit_Region :: enum {
@@ -254,6 +257,8 @@ configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
 		}
 	}
 	element.scroll_handoff = config.scroll.handoff
+	element.scroll_elastic = config.scroll.elastic
+	element.nested_scroll = config.scroll.nested
 	offset := config.scroll.child_offset
 	if node.overflow != {} {
 		if previous_index := frame.completed.indices[element.id]; previous_index != 0 {
@@ -306,6 +311,10 @@ text :: proc(value: string, config: Text_Config = {}, ctx: ^Context = nil) {
 	text.lines.allocator = allocator
 	if text.config.color == nil {text.config.color = get_palette(ctx).color_text}
 	if text.config.font_size == 0 {text.config.font_size = 18}
+	if !config.unscaled_text {
+		text.config.font_size = scaled_text_size(text.config.font_size, ctx)
+		text.config.line_height = scaled_text_size(text.config.line_height, ctx)
+	}
 	intrinsic, shaped := frame_text_intrinsic(text)
 	if !shaped {layout_submit_failed(state, "text measurement failed"); return}
 	element := &state.layout.building.elements[index]
@@ -592,6 +601,8 @@ Element :: struct {
 	clip_index:           u32,
 	parent_clip:          u32,
 	scroll_handoff:       bool,
+	scroll_elastic:       bool,
+	nested_scroll:        Nested_Scroll_Connection,
 	floating:             Floating_Layer,
 	paint_root:           int,
 	subtree_end:          int,

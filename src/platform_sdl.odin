@@ -133,6 +133,9 @@ sdl_platform_has_pending_async :: proc(data: rawptr) -> bool {
 @(private)
 sdl_platform_drain_async :: proc(state: ^State) -> (woke: bool) {
 	if state == nil {return false}
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		woke = android_sync_text_preferences(state)
+	}
 	plat := &state.sdl_platform
 	will_bg, did_bg, will_fg, did_fg, low_mem, term: bool
 	{
@@ -641,7 +644,7 @@ sdl_refresh_metrics :: proc(state: ^State) {
 	state.metrics.safe_area = safe_insets
 	state.metrics.system_theme = sys_theme
 	state.metrics.ui_scale = ui_scale
-	state.metrics.font_scale = 1.0
+	if state.metrics.font_scale <= 0 {state.metrics.font_scale = 1}
 }
 
 @(private)
@@ -1154,6 +1157,7 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 		input_push(&state.interaction, {
 			kind     = .Pointer_Move,
 			position = state.interaction.input.pointer.position,
+			timestamp_ns = event.motion.timestamp,
 		})
 
 	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
@@ -1174,6 +1178,7 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 			button      = btn,
 			modifiers   = sdl_keymod_to_modifiers(SDL.GetModState()),
 			click_count = event.button.clicks,
+			timestamp_ns = event.button.timestamp,
 		})
 
 	case .MOUSE_WHEEL:

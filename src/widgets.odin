@@ -220,6 +220,7 @@ Toggle_Config :: struct {
 	color_thumb:       Color,
 	track_width:       f32,
 	track_height:      f32,
+	drag_to_toggle:    bool,
 }
 
 DEFAULT_TOGGLE :: Toggle_Config{
@@ -228,6 +229,14 @@ DEFAULT_TOGGLE :: Toggle_Config{
 	padding      = {top = 2, bottom = 2},
 	track_width  = 32,
 	track_height = 16,
+	drag_to_toggle = true,
+}
+
+@(private)
+Toggle_Drag :: struct {
+	motion: Spring_F32,
+	origin_fraction: f32,
+	armed, moved: bool,
 }
 
 toggle :: proc(
@@ -242,22 +251,74 @@ toggle :: proc(
 	if element.id == 0 {return false}
 	defer close_element(state)
 
-	response := interact(element, config.interaction, ctx)
+	can_drag := config.drag_to_toggle && config.activate_on != .Press && value != nil && !config.disabled
+	interaction := config.interaction
+	if can_drag {
+		interaction.captures_touch_drag = true
+		interaction.touch_drag_axis = .Horizontal
+	}
+	response := interact(element, interaction, ctx)
 	style := config.box
 	style.layout_direction = .LeftToRight
 	if !configure_open_element(state, style) {return false}
-
-	changed := false
-	if value != nil && response.activated && !config.disabled {
-		value^ = !value^
-		changed = true
-		request_frame(ctx)
-	}
 
 	palette := get_palette(ctx)
 	track_w := config.track_width > 0 ? config.track_width : 32
 	track_h := config.track_height > 0 ? config.track_height : 16
 	thumb_size := max(track_h - 4, 4)
+	travel := max(track_w - 4 - thumb_size, 0)
+	track_id := child_id(element, "track", ctx = ctx)
+	next := value != nil && value^
+	fraction: f32 = next ? 1 : 0
+	drag: ^Toggle_Drag
+	if can_drag && travel > 0 {
+		created: bool
+		drag, created = element_state(Toggle_Drag, element, ctx = ctx)
+		if drag != nil && created {drag.motion.value = fraction}
+	}
+	if drag != nil {
+		if response.pressed {
+			track, found := previous_bounds(track_id, ctx)
+			p := response.press_origin
+			drag.armed = found && p.x >= track.x && p.x < track.x + track.width &&
+				p.y >= track.y && p.y < track.y + track.height
+			drag.moved = false
+			drag.origin_fraction = clamp(drag.motion.value, 0, 1)
+		}
+		if drag.armed && response.dragging {
+			delta := response.pointer_position.x - response.press_origin.x
+			drag.moved |= abs(delta) >= 4
+			if drag.moved {
+				drag.motion = {value = clamp(drag.origin_fraction + delta / travel, 0, 1)}
+			}
+		}
+		if drag.armed && drag.moved && response.released {
+			velocity := response.release_velocity.x
+			next = abs(velocity) >= 250 ? velocity > 0 : drag.motion.value >= 0.5
+		} else if response.activated && !drag.moved {
+			next = !next
+		}
+		if !response.captured {drag.armed, drag.moved = false, false}
+	} else if value != nil && response.activated && !config.disabled {
+		next = !next
+	}
+
+	changed := value != nil && value^ != next
+	if changed {
+		value^ = next
+		request_frame(ctx)
+	}
+	fraction = next ? 1 : 0
+	grabbed := drag != nil && drag.armed && drag.moved
+	reduced := get_platform_metrics(ctx).reduced_motion
+	if drag != nil {
+		if reduced && !grabbed {
+			drag^ = {motion = {value = fraction}}
+		} else if !grabbed && !step_spring(&drag.motion, fraction, get_frame_dt(ctx), {duration = 0.3, bounce = 0.2}) {
+			request_frame(ctx)
+		}
+		fraction = clamp(drag.motion.value, 0, 1)
+	}
 	checked := value != nil && value^
 	border_color := control_border_color(palette, config.colors, config.disabled, response)
 	border := [1]Border{{width = insets(1), color = border_color}}
@@ -277,11 +338,15 @@ toggle :: proc(
 			width     = fixed(track_w),
 			height    = fixed(track_h),
 			padding   = insets(2),
-			alignment = {x = checked ? .End : .Start, y = .Center},
+			alignment = {y = .Center},
+			layout_direction = .LeftToRight,
+			corner_radius = corners(track_h * 0.5),
 			color     = track_fill,
 			border    = border[:],
-		}, nil, ctx)
-		{box({width = fixed(thumb_size), height = fixed(thumb_size), color = thumb_fill}, nil, ctx)}
+		}, track_id, ctx)
+		thumb_w := grabbed && !reduced ? min(thumb_size + 3, track_w - 4) : thumb_size
+		{box({width = fixed(fraction * max(track_w - 4 - thumb_w, 0))}, nil, ctx)}
+		{box({width = fixed(thumb_w), height = fixed(thumb_size), corner_radius = corners(thumb_size * 0.5), color = thumb_fill}, nil, ctx)}
 	}
 
 	if label != "" {
@@ -306,6 +371,8 @@ Slider_Config :: struct {
 	orientation:       Slider_Orientation,
 	track_height:      f32,
 	thumb_width:       f32,
+	precision_scrubbing: bool,
+	haptic_steps:        bool,
 }
 
 DEFAULT_SLIDER :: Slider_Config{
@@ -325,6 +392,12 @@ slider_snap :: proc(raw, value_min, value_max, value_step: f32) -> f32 {
 	return clamp(raw, value_min, value_max)
 }
 
+@(private)
+Slider_Scrub :: struct {
+	position: [2]f32,
+	fraction: f32,
+}
+
 slider :: proc(
 	value: ^f32,
 	value_min: f32 = 0,
@@ -342,6 +415,7 @@ slider :: proc(
 
 	slider_interact := config.interaction
 	slider_interact.captures_touch_drag = true
+	slider_interact.touch_drag_axis = config.orientation == .Vertical ? .Vertical : .Horizontal
 	response := interact(element, slider_interact, ctx)
 	thumb_width := config.thumb_width > 0 ? config.thumb_width : 12
 	track_height := config.track_height > 0 ? config.track_height : 6
@@ -389,11 +463,32 @@ slider :: proc(
 			thumb_desired := response.pointer_position[axis] - grab_offset
 			thumb_clamped := clamp(thumb_desired, track_start, track_start + travel_max)
 			t := (thumb_clamped - track_start) / travel_max
+			if config.precision_scrubbing {
+				scrub, created := element_state(Slider_Scrub, element, ctx = ctx)
+				if scrub != nil {
+					point := response.pointer_position
+					if response.pressed || created {
+						scrub^ = {position = response.press_origin, fraction = clamp((response.press_origin[axis] - grab_offset - track_start) / travel_max, 0, 1)}
+					}
+					cross := 1 - axis
+					cross_start := cross == 0 ? bounds.x : bounds.y
+					cross_end := cross_start + (cross == 0 ? bounds.width : bounds.height)
+					previous_distance := max(cross_start - scrub.position[cross], scrub.position[cross] - cross_end, 0)
+					distance := max(cross_start - point[cross], point[cross] - cross_end, 0)
+					gain := 48 / (48 + (distance + previous_distance) * 0.5)
+					scrub.fraction = clamp(scrub.fraction + (point[axis] - scrub.position[axis]) / travel_max * gain, 0, 1)
+					scrub.position = point
+					t = scrub.fraction
+				}
+			}
 			if config.orientation == .Vertical {t = 1 - t}
 			value_next := slider_snap(value_min + t * value_range, value_min, value_max, value_step)
 			if value_next != value^ {
 				value^ = value_next
 				changed = true
+				if config.haptic_steps && value_step > 0 && response.press_pointer_kind == .Touch {
+					_ = trigger_haptic(.Selection_Tick, ctx)
+				}
 				request_frame(ctx)
 			}
 		}

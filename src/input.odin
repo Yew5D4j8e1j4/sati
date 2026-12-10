@@ -248,6 +248,8 @@ Activation_Trigger :: enum u8 {
 	Release,
 }
 
+Touch_Drag_Axis :: enum u8 {Any, Horizontal, Vertical}
+
 Interaction_Config :: struct {
 	activate_on:         Activation_Trigger,
 	click_count:         u8,
@@ -256,6 +258,7 @@ Interaction_Config :: struct {
 	pointer_only:        bool,
 	text_input:          bool,
 	captures_touch_drag: bool,
+	touch_drag_axis:     Touch_Drag_Axis,
 }
 
 @(private)
@@ -291,12 +294,17 @@ Pointer_Gesture :: struct {
 	click_count:                    u8,
 	last_clicked:                   Element_ID,
 	last_click_count:               u8,
+	last_sample:                    [2]f32,
+	last_sample_ns:                 u64,
+	velocity:                       [2]f32,
 }
 
 @(private)
 Interaction_Result :: struct {
 	press_count, click_count:                          u8,
 	activated:                                         bool,
+	released:                                          bool,
+	release_velocity:                                  [2]f32,
 	long_pressed:                                      bool,
 	capture_active:                                    bool,
 	press_origin:                                      [2]f32,
@@ -311,6 +319,8 @@ Interaction_Result :: struct {
 
 Response :: struct {
 	hovered, pressed, held, activated, focused, captured: bool,
+	released:                                             bool,
+	release_velocity:                                     [2]f32,
 	dragging, long_pressed:                               bool,
 	secondary_pressed, secondary_clicked:                 bool,
 	middle_pressed, middle_clicked:                       bool,
@@ -347,11 +357,9 @@ wheel_route_scroll :: proc(state: ^State) {
 	for event in input.events {
 		if event.kind != .Wheel {continue}
 		clip := scroll_target_clip(state, event.position)
-		for ticks, axis in event.wheel_delta {
-			if ticks != 0 {
-				scroll_axis(&state.layout, clip, event.position, axis, wheel_delta_units(ticks, axis, state.scroll_step))
-			}
-		}
+		wheel := event.wheel_delta
+		_ = scroll_dispatch(&state.layout, clip, event.position,
+			{-wheel_delta_units(wheel.x, 0, state.scroll_step), -wheel_delta_units(wheel.y, 1, state.scroll_step)}, .Wheel)
 	}
 }
 
@@ -627,6 +635,7 @@ route_input_events :: proc(state: ^State) -> bool {
 			if event.button == .Left {
 				interaction.input.pointer.down = true
 				route_pointer_down(interaction, target, entry, event.position, event.click_count, event.modifiers)
+				pointer_sample(gesture, event.position, event.timestamp_ns)
 			} else if event.button == .Right || event.button == .Middle {
 				gesture.button_press_targets[event.button] = target
 				if entry != nil {
@@ -644,6 +653,7 @@ route_input_events :: proc(state: ^State) -> bool {
 			interaction.input.pointer.last_kind = .Mouse
 			interaction.input.pointer.position = event.position
 			if gesture.captured_target_id.id != 0 && !gesture.cancelled {
+				pointer_sample(gesture, event.position, event.timestamp_ns)
 				if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
 					result.capture_active = true
 					result.press_origin = gesture.origin
@@ -657,6 +667,7 @@ route_input_events :: proc(state: ^State) -> bool {
 			interaction.input.pointer.position = event.position
 			if event.button == .Left {
 				interaction.input.pointer.down = false
+				pointer_sample(gesture, event.position, event.timestamp_ns)
 				if gesture.captured_target_id.id != 0 && !gesture.cancelled {
 					if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
 						result.capture_active = true
@@ -706,6 +717,8 @@ route_input_events :: proc(state: ^State) -> bool {
 		case .Window_Focus:
 			interaction.input.window_focused = event.focused
 			if !event.focused {
+				touch_handle_cancel(state, 0)
+				state.touch.momentum = {}
 				interaction.focus.release_owners = {}
 				interaction.touch_held_target_id = {}
 				gesture.captured_target_id = {}
@@ -865,6 +878,8 @@ route_pointer_down :: proc(
 	gesture.captured_target_id = target_id
 	gesture.origin = position
 	gesture.anchor = {}
+	gesture.last_sample_ns = 0
+	gesture.velocity = {}
 	gesture.cancelled = false
 	gesture.activate_on_release = false
 	gesture.click_count = 1
@@ -890,16 +905,38 @@ route_pointer_down :: proc(
 }
 
 @(private)
+pointer_sample :: proc(gesture: ^Pointer_Gesture, position: [2]f32, timestamp: u64) {
+	if timestamp == 0 {return}
+	if gesture.last_sample_ns != 0 && timestamp > gesture.last_sample_ns {
+		elapsed := timestamp - gesture.last_sample_ns
+		if elapsed >= TOUCH_VEL_WINDOW_NS {
+			gesture.velocity = {}
+		} else if position != gesture.last_sample && elapsed >= 1_000_000 {
+			gesture.velocity = (position - gesture.last_sample) * (1e9 / f32(elapsed))
+		}
+	}
+	if gesture.last_sample_ns == 0 || position != gesture.last_sample || gesture.velocity == {} {
+		gesture.last_sample, gesture.last_sample_ns = position, timestamp
+	}
+}
+
+@(private)
 route_pointer_up :: proc(interaction: ^Interaction, target_id: Element_ID) {
 	gesture := &interaction.pointer_gesture
 	gesture.last_clicked = {}
-	if gesture.captured_target_id.id != 0 && !gesture.cancelled && gesture.captured_target_id == target_id {
+	if gesture.captured_target_id.id != 0 && !gesture.cancelled {
 		if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
-			result.click_count = max(result.click_count, gesture.click_count)
-			if gesture.activate_on_release {result.activated = true}
+			result.released = true
+			result.release_velocity = gesture.velocity
+			if gesture.captured_target_id == target_id {
+				result.click_count = max(result.click_count, gesture.click_count)
+				if gesture.activate_on_release {result.activated = true}
+			}
 		}
-		gesture.last_clicked = gesture.captured_target_id
-		gesture.last_click_count = gesture.click_count
+		if gesture.captured_target_id == target_id {
+			gesture.last_clicked = gesture.captured_target_id
+			gesture.last_click_count = gesture.click_count
+		}
 	}
 	gesture.captured_target_id = {}
 	gesture.anchor = {}
@@ -1120,6 +1157,8 @@ get_resolved_response :: proc(interaction: ^Interaction, id: Element_ID) -> Resp
 		hovered            = interaction.hovered_target_id == id,
 		pressed            = result.press_count != 0,
 		activated          = result.activated,
+		released           = result.released,
+		release_velocity   = result.release_velocity,
 		held               = (captured && !interaction.pointer_gesture.cancelled) ||
 			interaction.touch_held_target_id == id ||
 			keyboard_activation_held(&interaction.focus, id),

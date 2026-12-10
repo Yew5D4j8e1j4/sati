@@ -10,8 +10,8 @@
   },
 
 {
-  "label": "Build && Run",
-   "command": "./build.nu run --gmail_demo",
+  "label": "Check Sati",
+   "command": "./build.nu",
   //"args": ["run", "$ZED_DIRNAME"],
   "cwd": "$ZED_WORKTREE_ROOT",
   //"tags": ["odin-main"],
@@ -20,8 +20,8 @@
 },
 
 {
-  "label": "Shaders && Run",
-   "command": "./build.nu run --gmail_demo --shaders",
+  "label": "Rebuild Shaders && Check",
+   "command": "./build.nu --shaders",
   "cwd": "$ZED_WORKTREE_ROOT",
   "reveal": "no_focus",
   "hide": "on_success"

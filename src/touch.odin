@@ -5,6 +5,7 @@ import "core:math"
 TOUCH_SLOP_DP      :: f32(8.0)
 LONG_PRESS_NS      :: u64(450_000_000)
 DOUBLE_TAP_NS      :: u64(300_000_000)
+DOUBLE_TAP_MIN_NS  :: u64(40_000_000)
 DOUBLE_TAP_SLOP_DP :: f32(24.0)
 FLING_MIN_VELOCITY :: f32(60.0)
 FLING_MAX_VELOCITY :: f32(6000.0)
@@ -31,9 +32,17 @@ Touch_Velocity_Sample :: struct {
 @(private)
 Touch_Momentum :: struct {
 	active:   bool,
-	clip:     u32,
+	owner:    Element_ID,
 	position: [2]f32,
 	velocity: [2]f32,
+}
+
+@(private)
+Touch_Elastic :: struct {
+	owner: Element_ID,
+	raw: [2]f32,
+	motion: [2]Spring_F32,
+	held: bool,
 }
 
 @(private)
@@ -45,7 +54,8 @@ Touch_State :: struct {
 	down_ns:              u64,
 	target_id:            Element_ID,
 	target_captures_drag: bool,
-	scroll_clip:          u32,
+	target_drag_axis:     Touch_Drag_Axis,
+	scroll_owner:         Element_ID,
 	stopped_fling:        bool,
 	last_tap_target:      Element_ID,
 	last_tap_pos:         [2]f32,
@@ -55,6 +65,7 @@ Touch_State :: struct {
 	sample_count:         int,
 	sample_head:          int,
 	momentum:             Touch_Momentum,
+	elastic:              Touch_Elastic,
 }
 
 @(private)
@@ -63,7 +74,8 @@ touch_reset :: proc(touch: ^Touch_State) {
 	touch.active_finger = 0
 	touch.target_id = {}
 	touch.target_captures_drag = false
-	touch.scroll_clip = 0
+	touch.target_drag_axis = .Any
+	touch.scroll_owner = {}
 	touch.stopped_fling = false
 	touch.sample_count = 0
 	touch.sample_head = 0
@@ -135,7 +147,20 @@ touch_handle_down :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u6
 	touch.down_ns = now_ns
 	touch.target_id = target_id
 	touch.target_captures_drag = entry != nil && entry.captures_touch_drag
-	touch.scroll_clip = scroll_target_clip(state, pos)
+	if entry != nil {touch.target_drag_axis = entry.touch_drag_axis}
+	if clip := scroll_target_clip(state, pos); clip != 0 {
+		touch.scroll_owner = {state.layout.completed.clips[clip].element_id}
+	}
+	if touch.elastic.owner == touch.scroll_owner && touch.scroll_owner.id != 0 {
+		if element := completed_element(&state.layout, touch.scroll_owner.id); element != nil && element.scroll_elastic {
+			for &spring, axis in touch.elastic.motion {
+				touch.elastic.raw[axis] = rubber_inverse(spring.value, element.scroll.viewport[axis])
+				spring.velocity = 0
+			}
+			touch.elastic.held = true
+			stopped_fling = true
+		}
+	}
 	touch.stopped_fling = stopped_fling
 	if !stopped_fling && target_id.id != 0 {
 		interaction.touch_held_target_id = target_id
@@ -178,7 +203,8 @@ touch_handle_move :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u6
 			state.redraw_frames = max(state.redraw_frames, 1)
 			return
 		}
-		if touch.target_captures_drag && touch.target_id.id != 0 {
+		touch.last_tap_target = {}
+		if touch_control_claims_drag(state, delta) {
 			touch.phase = .Control_Drag
 			interaction.touch_held_target_id = {}
 			interaction.hovered_target_id = {}
@@ -193,15 +219,11 @@ touch_handle_move :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u6
 				result.capture_position = pos
 				result.capture_anchor = interaction.pointer_gesture.anchor
 			}
-		} else if touch.scroll_clip != 0 {
+		} else if touch.scroll_owner.id != 0 {
 			touch.phase = .Scroll_Drag
 			interaction.touch_held_target_id = {}
 			interaction.hovered_target_id = {}
-			for axis in 0 ..< 2 {
-				if delta[axis] != 0 {
-					scroll_axis(&state.layout, touch.scroll_clip, touch.origin, axis, delta[axis])
-				}
-			}
+			touch_scroll_drag(state, -delta)
 			state.redraw_frames = max(state.redraw_frames, 1)
 		} else {
 			touch.phase = .Touch_Track
@@ -238,12 +260,7 @@ touch_handle_move :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u6
 		}
 
 	case .Scroll_Drag:
-		delta := pos - touch.last_pos
-		for axis in 0 ..< 2 {
-			if delta[axis] != 0 {
-				scroll_axis(&state.layout, touch.scroll_clip, touch.origin, axis, delta[axis])
-			}
-		}
+		touch_scroll_drag(state, touch.last_pos - pos)
 		state.redraw_frames = max(state.redraw_frames, 1)
 
 	case .Long_Pressed:
@@ -278,6 +295,23 @@ touch_handle_move :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u6
 }
 
 @(private)
+touch_control_claims_drag :: proc(state: ^State, delta: [2]f32) -> bool {
+	touch := &state.touch
+	if !touch.target_captures_drag || touch.target_id.id == 0 {return false}
+	axis := abs(delta.x) >= abs(delta.y) ? Touch_Drag_Axis.Horizontal : .Vertical
+	if touch.target_drag_axis == .Any || touch.target_drag_axis == axis {return true}
+	clip := scroll_clip_for_owner(&state.layout, touch.scroll_owner)
+	clips := state.layout.completed.clips
+	for clip != 0 && u64(clip) < u64(len(clips)) {
+		_, limit := scroll_geometry(completed_element(&state.layout, clips[clip].element_id))
+		if (axis == .Horizontal ? limit.x : limit.y) > 0 {return false}
+		if clips[clip].parent_index >= clip {break}
+		clip = clips[clip].parent_index
+	}
+	return true
+}
+
+@(private)
 touch_handle_up :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u64) {
 	if state == nil {return}
 	touch := &state.touch
@@ -295,14 +329,15 @@ touch_handle_up :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u64)
 	case .Pending_Tap, .Touch_Track:
 		if !touch.stopped_fling {
 			target_id, entry := get_target_at_pointer(state, pos)
-			if touch.phase == .Pending_Tap || (target_id == touch.target_id && target_id.id != 0) {
+			if target_id == touch.target_id && target_id.id != 0 {
 				click_count: u8 = 1
 				if touch.target_id.id != 0 &&
 				   touch.target_id == touch.last_tap_target &&
-				   now_ns >= touch.last_tap_ns &&
-				   now_ns - touch.last_tap_ns <= DOUBLE_TAP_NS &&
+				   touch.down_ns >= touch.last_tap_ns &&
+				   touch.down_ns - touch.last_tap_ns >= DOUBLE_TAP_MIN_NS &&
+				   touch.down_ns - touch.last_tap_ns <= DOUBLE_TAP_NS &&
 				   math.hypot(pos.x - touch.last_tap_pos.x, pos.y - touch.last_tap_pos.y) <= DOUBLE_TAP_SLOP_DP {
-					click_count = touch.last_tap_count + 1
+					click_count = min(touch.last_tap_count + 1, 3)
 				}
 				route_pointer_down(interaction, target_id, entry, touch.origin, click_count)
 				if target_id.id != 0 {
@@ -335,14 +370,18 @@ touch_handle_up :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u64)
 			}
 		}
 		target_id, _ := get_target_at_pointer(state, pos)
+		gesture.velocity = touch_compute_velocity(touch, now_ns)
 		route_pointer_up(interaction, target_id)
 
 	case .Scroll_Drag:
-		vel := touch_compute_velocity(touch, now_ns)
-		if math.hypot(vel.x, vel.y) >= FLING_MIN_VELOCITY && touch.scroll_clip != 0 {
+		touch_scroll_drag(state, touch.last_pos - pos)
+		vel := -touch_compute_velocity(touch, now_ns)
+		clip := scroll_clip_for_owner(&state.layout, touch.scroll_owner)
+		if !touch.elastic.held && !state.metrics.reduced_motion && math.hypot(vel.x, vel.y) >= FLING_MIN_VELOCITY && clip != 0 {
+			vel = scroll_dispatch(&state.layout, clip, touch.origin, vel, .Momentum, .Pre_Fling)
 			touch.momentum = {
-				active   = true,
-				clip     = touch.scroll_clip,
+				active   = vel != {},
+				owner    = touch.scroll_owner,
 				position = touch.origin,
 				velocity = vel,
 			}
@@ -353,8 +392,81 @@ touch_handle_up :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u64)
 	}
 	interaction.touch_held_target_id = {}
 	interaction.hovered_target_id = {}
+	touch.elastic.held = false
 	touch_reset(touch)
 	state.redraw_frames = max(state.redraw_frames, 1)
+}
+
+@(private)
+touch_scroll_drag :: proc(state: ^State, delta: [2]f32) {
+	touch := &state.touch
+	clip := scroll_clip_for_owner(&state.layout, touch.scroll_owner)
+	if clip == 0 {return}
+	element := completed_element(&state.layout, touch.scroll_owner.id)
+	elastic := &touch.elastic
+	enabled := element.scroll_elastic && !state.metrics.reduced_motion
+	input := delta
+	if enabled && elastic.owner == touch.scroll_owner {
+		for raw, axis in elastic.raw {
+			if raw*input[axis] < 0 {
+				used := clamp(input[axis], min(0, -raw), max(0, -raw))
+				elastic.raw[axis] += used
+				input[axis] -= used
+			}
+		}
+	}
+	left := scroll_dispatch(&state.layout, clip, touch.origin, input, .Touch)
+	if !enabled {return}
+	if elastic.owner != touch.scroll_owner {
+		if left == {} {return}
+		elastic^ = {owner = touch.scroll_owner}
+	}
+	elastic.held = true
+	_, limit := scroll_geometry(element)
+	for &spring, axis in elastic.motion {
+		if limit[axis] <= 0 {
+			elastic.raw[axis] = 0
+		} else {
+			elastic.raw[axis] += left[axis]
+		}
+		spring = {value = rubber_distance(elastic.raw[axis], element.scroll.viewport[axis])}
+	}
+	if elastic.raw == {} {elastic^ = {}}
+}
+
+@(private)
+rubber_distance :: proc(raw, size: f32) -> f32 {
+	if size <= 0 {return 0}
+	x := abs(raw) * 0.55
+	return math.sign(raw) * size * (x / (size + x))
+}
+
+@(private)
+rubber_inverse :: proc(distance, size: f32) -> f32 {
+	if size <= 0 {return 0}
+	x := min(abs(distance), size * 0.999)
+	return math.sign(distance) * size * x / (0.55 * (size - x))
+}
+
+@(private)
+touch_elastic_tick :: proc(state: ^State, dt: f32) {
+	elastic := &state.touch.elastic
+	if elastic.owner.id == 0 {return}
+	element := completed_element(&state.layout, elastic.owner.id)
+	if element == nil || !element.scroll_elastic || state.metrics.reduced_motion {
+		elastic^ = {}
+		return
+	}
+	if elastic.held {return}
+	settled := true
+	for &motion in elastic.motion {
+		settled &= step_spring(&motion, 0, dt, {duration = 0.45, effect = true})
+	}
+	if settled {
+		elastic^ = {}
+	} else {
+		request_frame(state.ctx)
+	}
 }
 
 @(private)
@@ -373,20 +485,25 @@ touch_handle_cancel :: proc(state: ^State, finger_id: u64) {
 	}
 	state.text_edit.long_press_dragging = false
 	state.text_edit.handle_drag_active = false
+	touch.elastic.held = false
 	touch_reset(touch)
 	state.redraw_frames = max(state.redraw_frames, 1)
 }
 
 @(private)
 touch_handle_pinch :: proc(state: ^State, pos: [2]f32, scale: f32) {
-	if state == nil || !(scale > 0) {return}
+	if state == nil || !(scale > 0) || !is_finite_f32(scale) {return}
 	target_id, _ := get_target_at_pointer(state, pos)
 	if target_id.id == 0 {
 		target_id = state.interaction.focus.id
 	}
 	if target_id.id == 0 {return}
+	if state.touch.phase == .Pending_Tap || state.touch.phase == .Touch_Track {
+		touch_handle_cancel(state, 0)
+		state.touch.last_tap_target = {}
+	}
 	if result := get_or_add_result(&state.interaction, target_id); result != nil {
-		result.pinch_scale = scale
+		result.pinch_scale = result.pinch_scale > 0 ? result.pinch_scale * scale : scale
 		result.press_pointer_kind = .Touch
 	}
 }
@@ -394,6 +511,7 @@ touch_handle_pinch :: proc(state: ^State, pos: [2]f32, scale: f32) {
 @(private)
 touch_tick :: proc(state: ^State, now_ns: u64, dt: f32) {
 	if state == nil {return}
+	touch_elastic_tick(state, dt)
 	touch := &state.touch
 	if touch.phase == .Pending_Tap {
 		deadline := touch.down_ns + LONG_PRESS_NS
@@ -421,15 +539,24 @@ touch_tick :: proc(state: ^State, now_ns: u64, dt: f32) {
 	}
 
 	if touch.momentum.active {
+		clip := scroll_clip_for_owner(&state.layout, touch.momentum.owner)
+		if clip == 0 || state.metrics.reduced_motion {
+			touch.momentum = {}
+			return
+		}
 		if dt > 0 {
 			decay := math.exp(-FLING_FRICTION * dt)
 			disp := touch.momentum.velocity * ((1.0 - decay) / FLING_FRICTION)
 			touch.momentum.velocity *= decay
+			left := scroll_dispatch(&state.layout, clip, touch.momentum.position, disp, .Momentum)
+			left_velocity: [2]f32
 			for axis in 0 ..< 2 {
-				if disp[axis] != 0 {
-					scroll_axis(&state.layout, touch.momentum.clip, touch.momentum.position, axis, disp[axis])
+				if abs(left[axis]) > 0.0005 {
+					left_velocity[axis] = touch.momentum.velocity[axis]
+					touch.momentum.velocity[axis] = 0
 				}
 			}
+			_ = scroll_dispatch(&state.layout, clip, touch.momentum.position, left_velocity, .Momentum, .Post_Fling)
 		}
 		if math.hypot(touch.momentum.velocity.x, touch.momentum.velocity.y) < FLING_STOP_SPEED {
 			touch.momentum = {}

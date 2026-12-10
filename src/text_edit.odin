@@ -93,6 +93,7 @@ Text_Input_Config :: struct {
 	font_size:      u16,
 	letter_spacing: u16,
 	line_height:    u16,
+	unscaled_text:  bool,
 	placeholder:    string,
 	text_color:     Color,
 	max_bytes:      int,
@@ -1560,6 +1561,10 @@ text_input :: proc(
 	if !configure_open_element(state, style) {return {}}
 
 	font_size := cfg.font_size > 0 ? cfg.font_size : 13
+	if !cfg.unscaled_text {
+		font_size = scaled_text_size(font_size, ctx)
+		cfg.line_height = scaled_text_size(cfg.line_height, ctx)
+	}
 	spacing := f32(cfg.letter_spacing)
 	scratch := scratch_allocator(&state.scratch)
 	edit := &state.text_edit
@@ -2638,6 +2643,7 @@ selectable_text :: proc(
 		font_size      = config.font_size > 0 ? config.font_size : 13,
 		letter_spacing = config.letter_spacing,
 		line_height    = config.line_height,
+		unscaled_text  = config.unscaled_text,
 		text_color     = config.color,
 		multiline      = config.multiline,
 		read_only      = true,

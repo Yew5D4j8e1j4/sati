@@ -1,5 +1,6 @@
 package org.sati;
 
+import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -18,6 +19,7 @@ import android.widget.PopupMenu;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.text.Html;
 import android.text.Spanned;
 import android.text.SpannableStringBuilder;
@@ -25,6 +27,8 @@ import android.text.style.StrikethroughSpan;
 import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
 import android.graphics.Typeface;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.concurrent.FutureTask;
@@ -47,6 +51,7 @@ public class SatiActivity extends SDLActivity {
     public static native void nativeOnAlertResult(long handle, int buttonIndex);
     public static native void nativeOnPopupMenuResult(long handle, int index);
     public static native void nativeWakeFrame();
+    public static native void nativeOnTextPreferencesChanged();
     public static native boolean nativeOnAccessibilityAction(long targetId, int action, int a, int b, byte[] text);
 
     @Override
@@ -93,6 +98,30 @@ public class SatiActivity extends SDLActivity {
             });
             installInsetsListener(mLayout);
         }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        if (mLayout != null) nativeOnTextPreferencesChanged();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mLayout != null) nativeOnTextPreferencesChanged();
+    }
+
+    public float[] getTextPreferences() {
+        DisplayMetrics display = getResources().getDisplayMetrics();
+        float[] preferences = new float[102];
+        preferences[0] = getResources().getConfiguration().fontScale;
+        preferences[1] = ValueAnimator.areAnimatorsEnabled() ? 0 : 1;
+        for (int sp = 1; sp <= 100; sp++) {
+            preferences[sp + 1] = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, display)
+                / display.density;
+        }
+        return preferences;
     }
 
     public void publishAccessibility(byte[] semantics) {

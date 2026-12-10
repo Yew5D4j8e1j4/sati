@@ -93,7 +93,19 @@ Insets         :: struct {left, top, right, bottom: f32}
 Corner_Radius  :: struct {top_left, top_right, bottom_right, bottom_left: f32}
 Layout_Direction :: enum {LeftToRight, TopToBottom}
 Clip_Config      :: struct {horizontal, vertical: bool}
-Scroll_Config    :: struct {horizontal, vertical: bool, child_offset: [2]f32, handoff: bool}
+Scroll_Source :: enum {Wheel, Touch, Momentum}
+Nested_Scroll_Phase :: enum {Pre_Scroll, Post_Scroll, Pre_Fling, Post_Fling}
+Nested_Scroll_Event :: struct {phase: Nested_Scroll_Phase, source: Scroll_Source, available, consumed: [2]f32}
+Nested_Scroll_Connection :: struct {
+	consume: proc(event: Nested_Scroll_Event, user_data: rawptr) -> [2]f32,
+	user_data: rawptr,
+}
+Scroll_Config :: struct {
+	horizontal, vertical: bool,
+	child_offset: [2]f32,
+	handoff, elastic: bool,
+	nested: Nested_Scroll_Connection,
+}
 Floating_Anchor  :: enum {None, Parent, Viewport, Element}
 Floating_Config  :: struct {
 	anchor:                           Floating_Anchor,
@@ -255,11 +267,11 @@ Checkbox_Config  :: struct {using box: Box_Config, using interaction: Interactio
 DEFAULT_CHECKBOX :: Checkbox_Config{alignment = {y = .Center}, child_gap = 8, padding = {top = 2, bottom = 2}, box_size = 16}
 checkbox :: proc(label: string, value: ^bool, config: Checkbox_Config = DEFAULT_CHECKBOX, id: ID = {}, ctx: ^Context = nil) -> bool
 
-Toggle_Config  :: struct {using box: Box_Config, using interaction: Interaction_Config, using colors: Control_Colors, color_checked, color_thumb: Color, track_width, track_height: f32}
+Toggle_Config  :: struct {using box: Box_Config, using interaction: Interaction_Config, using colors: Control_Colors, color_checked, color_thumb: Color, track_width, track_height: f32, drag_to_toggle: bool}
 DEFAULT_TOGGLE :: Toggle_Config{alignment = {y = .Center}, child_gap = 8, padding = {top = 2, bottom = 2}, track_width = 32, track_height = 16}
 toggle :: proc(label: string, value: ^bool, config: Toggle_Config = DEFAULT_TOGGLE, id: ID = {}, ctx: ^Context = nil) -> bool
 
-Slider_Config  :: struct {using box: Box_Config, using interaction: Interaction_Config, using colors: Control_Colors, color_track, color_fill, color_thumb: Color, track_height, thumb_width: f32}
+Slider_Config  :: struct {using box: Box_Config, using interaction: Interaction_Config, using colors: Control_Colors, color_track, color_fill, color_thumb: Color, orientation: Slider_Orientation, track_height, thumb_width: f32, precision_scrubbing, haptic_steps: bool}
 DEFAULT_SLIDER :: Slider_Config{width = {mode = .Grow}, height = {mode = .Fixed, value = 24}, track_height = 6, thumb_width = 12}
 slider :: proc(value: ^f32, value_min: f32 = 0, value_max: f32 = 1, value_step: f32 = 0, config: Slider_Config = DEFAULT_SLIDER, id: ID = {}, ctx: ^Context = nil) -> bool
 
@@ -502,4 +514,9 @@ get_frame_time :: proc(ctx: ^Context = nil) -> f64
 advance_time :: proc(dt_seconds: f32, ctx: ^Context = nil)
 schedule_frame_in :: proc(delay_seconds: f32, ctx: ^Context = nil)
 animate_f32 :: proc(id: ID, target: f32, half_life_ms: f32 = 50, ctx: ^Context = nil) -> f32
+Spring_Config :: struct {duration, bounce: f32, effect: bool}
+Spring_F32 :: struct {value, velocity: f32}
+step_spring :: proc(spring: ^Spring_F32, target, dt: f32, config := DEFAULT_SPRING) -> (settled: bool)
+animate_spring_f32 :: proc(id: ID, target: f32, config := DEFAULT_SPRING, ctx: ^Context = nil) -> f32
+scaled_text_size :: proc(size: u16, ctx: ^Context = nil) -> u16
 ```

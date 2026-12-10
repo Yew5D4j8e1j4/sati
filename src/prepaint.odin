@@ -74,7 +74,20 @@ prepaint :: proc(state: ^State) -> bool {
 			node.child_offset[.Y] = offset
 		}
 	}
-	if scroll_changed {layout_engine.position_nodes(elements)}
+	// Keep the canonical scroll offset clamped for scrollbars, virtual lists
+	// and programmatic scrolling. Only the presented geometry rubber-bands.
+	elastic := &state.touch.elastic
+	elastic_index := frame.building.indices[elastic.owner.id]
+	if elastic_index != 0 && elements[elastic_index].scroll_elastic {
+		offset := &elements[elastic_index].rules.child_offset
+		canonical := offset^
+		offset[.X] -= elastic.motion.x.value
+		offset[.Y] -= elastic.motion.y.value
+		layout_engine.position_nodes(elements)
+		offset^ = canonical
+	} else if scroll_changed {
+		layout_engine.position_nodes(elements)
+	}
 	return prepare_geometry(&frame.building, &frame.roots)
 }
 
@@ -235,30 +248,6 @@ scroll_geometry :: proc(data: ^Element) -> (position: ^[2]f32, limit: [2]f32) {
 	if .X in data.rules.overflow {limit.x = max(data.scroll.content.x - data.scroll.viewport.x, 0)}
 	if .Y in data.rules.overflow {limit.y = max(data.scroll.content.y - data.scroll.viewport.y, 0)}
 	return
-}
-
-@(private)
-scroll_axis :: proc(layout: ^Layout, clip: u32, position: [2]f32, axis: int, delta: f32) {
-	clips := layout.completed.clips[:]
-	current := clip
-	remaining := delta
-	for current != 0 && u64(current) < u64(len(clips)) {
-		entry := clips[current]
-		axis_enabled := axis == 0 ? entry.axes.horizontal : entry.axes.vertical
-		if axis_enabled && scroll_viewport_contains(clips, current, position) {
-			element := completed_element(layout, entry.element_id)
-			offset, limit := scroll_geometry(element)
-			if offset != nil && limit[axis] > 0 {
-				requested := offset[axis] - remaining
-				next := clamp(requested, 0, limit[axis])
-				offset[axis] = next
-				if next == requested || !element.scroll_handoff {return}
-				remaining = next - requested
-			}
-		}
-		if entry.parent_index >= current {return}
-		current = entry.parent_index
-	}
 }
 
 previous_bounds :: proc(id: ID = {}, ctx: ^Context = nil) -> (Bounds, bool) {

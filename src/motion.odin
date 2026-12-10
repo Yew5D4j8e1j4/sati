@@ -45,10 +45,83 @@ Animated_F32 :: struct {
 	current, target: f32,
 }
 
+Spring_Config :: struct {
+	duration: f32,
+	bounce:   f32,
+	// Effects never overshoot, including when retargeted with existing velocity.
+	effect:   bool,
+}
+
+DEFAULT_SPRING :: Spring_Config{duration = 0.40}
+
+Spring_F32 :: struct {
+	value:    f32,
+	velocity: f32,
+}
+
+// Advance an analytical spring. Duration sets the natural period; zero bounce
+// is critical damping, positive bounce is underdamped and negative overdamped.
+// Change the target freely: the spatial spring retains its current velocity.
+step_spring :: proc(spring: ^Spring_F32, target: f32, dt: f32, config := DEFAULT_SPRING) -> (settled: bool) {
+	if spring == nil || !is_finite_f32(target) {return true}
+	if !is_finite_f32(config.duration) || config.duration <= 0 ||
+	   !is_finite_f32(spring.value) || !is_finite_f32(spring.velocity) {
+		spring^ = {value = target}
+		return true
+	}
+	if !is_finite_f32(dt) || dt <= 0 {return spring.value == target && spring.velocity == 0}
+
+	omega := 2 * math.PI / f64(max(config.duration, 0.001))
+	bounce := is_finite_f32(config.bounce) && !config.effect ? clamp(config.bounce, -0.95, 0.95) : 0
+	damping := 1 - f64(bounce)
+	x := f64(spring.value) - f64(target)
+	v := f64(spring.velocity)
+	if config.effect {
+		// The critically damped solution is monotone for these velocities.
+		v = clamp(v, min(0, -omega*x), max(0, -omega*x))
+	}
+	t := f64(dt)
+	gamma := damping * omega
+	if abs(damping - 1) < 1e-4 {
+		b := v + omega*x
+		e := math.exp_f64(-omega*t)
+		x, v = (x + b*t)*e, (v - omega*b*t)*e
+	} else if damping < 1 {
+		w := omega * math.sqrt(1 - damping*damping)
+		c, s := math.cos(w*t), math.sin(w*t)
+		e := math.exp_f64(-gamma*t)
+		x, v = e*(x*c + (v + gamma*x)/w*s), e*(v*c - (gamma*v + omega*omega*x)/w*s)
+	} else {
+		w := omega * math.sqrt(damping*damping - 1)
+		r1, r2 := -gamma+w, -gamma-w
+		a := (v-r2*x)/(r1-r2)
+		slow, fast := a*math.exp_f64(r1*t), (x-a)*math.exp_f64(r2*t)
+		x, v = slow+fast, r1*slow+r2*fast
+	}
+	if abs(x) <= 0.0005 && abs(v) <= 0.0005 || !is_finite_f32(f32(x + f64(target))) || !is_finite_f32(f32(v)) {
+		spring^ = {value = target}
+		return true
+	}
+	spring^ = {value = f32(x + f64(target)), velocity = f32(v)}
+	return false
+}
+
+animate_spring_f32 :: proc(id: ID, target: f32, config := DEFAULT_SPRING, ctx: ^Context = nil) -> f32 {
+	spring, created := element_state(Spring_F32, id, ctx = ctx)
+	if spring == nil {return target}
+	if !is_finite_f32(target) {return spring.value}
+	if created || get_platform_metrics(ctx).reduced_motion {
+		spring^ = {value = target}
+	} else if !step_spring(spring, target, get_frame_dt(ctx), config) {
+		request_frame(ctx)
+	}
+	return spring.value
+}
+
 animate_f32 :: proc(id: ID, target: f32, half_life_ms: f32 = 50, ctx: ^Context = nil) -> f32 {
 	anim, created := element_state(Animated_F32, id, ctx = ctx)
 	if anim == nil {return target}
-	if created || half_life_ms <= 0 || math.is_nan(half_life_ms) {
+	if created || get_platform_metrics(ctx).reduced_motion || half_life_ms <= 0 || math.is_nan(half_life_ms) {
 		anim.current = target
 		anim.target = target
 		return target

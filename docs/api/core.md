@@ -1,6 +1,6 @@
 # Core API
 
-[Reference index](README.md) · [Declarations](declarations.md) · [Book Ch. 2](../02-state-and-layout.md) · [Book Ch. 7](../07-integration.md)
+[Reference index](README.md) · [Declarations](declarations.md)
 
 ## Contexts and frames
 
@@ -41,6 +41,39 @@
 | `get_window_hit_region(position, ctx) -> Window_Hit_Region` | Queries non-interactive hit regions (`.Draggable`, `.Resize_*`) for borderless custom window chrome (interactive targets return `.Normal`). |
 
 `Box_Config` defaults to `{width = fit(), height = fit(), layout_direction = .LeftToRight, alignment = {.Start, .Start}}`. `alignment` axes accept `.Start`, `.Center`, `.End`, and `.Space_Between`. `Floating_Config` supports `anchor` (`.None`, `.Parent`, `.Viewport`, `.Element`), `target_alignment`, `self_alignment`, `offset`, `expand`, `z_index`, `inherit_clip`, `clamp_to_viewport`, and `flip_on_overflow`. Standalone geometry solver procs live in [layout/layout.odin](../../src/layout/layout.odin) (`compute_layout`, `position_nodes`, `flow_element`).
+
+### Nested scroll and elastic edges
+
+Set `scroll.handoff = true` on a child viewport to let the parent take
+unconsumed motion. Put a `Nested_Scroll_Connection` in the parent's
+`scroll.nested` to implement behavior such as a collapsing header. Its
+`consume` callback receives `.Pre_Scroll` from outermost to innermost before
+the child scrolls; `.Post_Scroll` offers the remainder in the opposite order.
+Touch release offers velocity through `.Pre_Fling`; momentum that reaches the
+end of its scroll route offers remaining velocity through `.Post_Fling`.
+Return only the amount consumed, in logical units or logical units per second,
+with positive values increasing scroll offsets. The callback and its data must
+outlive the published frame. Read or update application state in it; declare
+widgets in your normal frame callback.
+
+`scroll.elastic = true` enables resisted movement past an edge on touch drag.
+The content springs back without changing the canonical scroll offset outside
+its limits. A second touch on that viewport can catch the rebound. Reduced
+motion leaves scrolling direct and disables inertia and the elastic edge.
+
+## Motion and text size
+
+- `animate_spring_f32(id, target, config, ctx)` animates an element value and
+  keeps its velocity when retargeted. Use `Spring_Config{duration = 0.4, bounce = 0.2}`
+  for a spring with overshoot, or set `effect = true` for bounded interpolation
+  such as opacity. Duration sets the spring's natural period. The frame helper
+  respects reduced motion. Use `step_spring` for separately owned state.
+- `scaled_text_size(size, ctx)` converts a requested size into Sati's logical
+  units. Labels and text inputs use it while measuring and rendering. Set
+  `unscaled_text = true` for glyphs used as fixed-size icons. Prefer fit or
+  flexible heights for text that must grow. On Android, the bridge uses the
+  OS's nonlinear sp conversion; apps that handle configuration changes in
+  place should include `fontScale` in the activity's `configChanges`.
 
 ## Interaction and focus
 

@@ -205,6 +205,10 @@ when ODIN_PLATFORM_SUBTARGET == .Android {
 	g_mid_set_rich_clipboard: jmethodID
 	@(private)
 	g_mid_get_styled_clipboard_payload: jmethodID
+	@(private)
+	g_mid_text_preferences: jmethodID
+	@(private)
+	g_text_preferences_pending: bool
 
 	@(private)
 	android_with_env :: proc() -> (env: ^JNIEnv, attached: bool, ok: bool) {
@@ -267,6 +271,9 @@ when ODIN_PLATFORM_SUBTARGET == .Android {
 			if jni_exception_check(env) {jni_exception_clear(env); g_mid_set_rich_clipboard = nil}
 			g_mid_get_styled_clipboard_payload = jni_get_method_id(env, cls, "getStyledClipboardPayload", "()[B")
 			if jni_exception_check(env) {jni_exception_clear(env); g_mid_get_styled_clipboard_payload = nil}
+			g_mid_text_preferences = jni_get_method_id(env, cls, "getTextPreferences", "()[F")
+			if jni_exception_check(env) {jni_exception_clear(env); g_mid_text_preferences = nil}
+			g_text_preferences_pending = true
 		}
 		str_cls := jni_find_class(env, "java/lang/String")
 		if str_cls != nil {
@@ -300,6 +307,44 @@ when ODIN_PLATFORM_SUBTARGET == .Android {
 		g_mid_rasterize_emoji = nil
 		g_mid_set_rich_clipboard = nil
 		g_mid_get_styled_clipboard_payload = nil
+		g_mid_text_preferences = nil
+		g_text_preferences_pending = false
+	}
+
+	@(private)
+	android_sync_text_preferences :: proc(state: ^State) -> bool {
+		sync.mutex_guard(&g_android_mutex)
+		if state != g_android_state || !g_text_preferences_pending {return false}
+		g_text_preferences_pending = false
+		if g_android_activity == nil || g_mid_text_preferences == nil {return false}
+		env, attached, ok := android_with_env()
+		if !ok {return false}
+		defer if attached {g_android_vm^.DetachCurrentThread(g_android_vm)}
+		result := jni_call_object_method_a(env, g_android_activity, g_mid_text_preferences, nil)
+		if jni_exception_check(env) {jni_exception_clear(env); return false}
+		if result == nil {return false}
+		defer jni_delete_local_ref(env, result)
+		values: [102]jfloat
+		if jni_get_array_length(env, result) != len(values) {return false}
+		get_float_region := cast(proc "c" (^JNIEnv, jobject, jsize, jsize, [^]jfloat))env^.table[205]
+		get_float_region(env, result, 0, len(values), raw_data(values[:]))
+		if jni_exception_check(env) {jni_exception_clear(env); return false}
+		if !(values[0] > 0) || !is_finite_f32(values[0]) {return false}
+		for size in values[2:] {
+			if !(size > 0) || !is_finite_f32(size) {return false}
+		}
+		state.metrics.font_scale = values[0]
+		state.metrics.reduced_motion = values[1] != 0
+		copy(state.text_size_curve[1:], values[2:])
+		return true
+	}
+
+	@(export)
+	Java_org_sati_SatiActivity_nativeOnTextPreferencesChanged :: proc "c" (_: ^JNIEnv, _: jclass) {
+		context = runtime.default_context()
+		sync.mutex_guard(&g_android_mutex)
+		g_text_preferences_pending = true
+		if g_android_state != nil {request_frame(g_android_state.ctx)}
 	}
 
 	android_set_rich_clipboard :: proc(payload: string) -> bool {

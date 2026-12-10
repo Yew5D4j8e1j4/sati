@@ -16,6 +16,8 @@ Slider_Config :: struct {
 	orientation:       Slider_Orientation,
 	track_height:      f32,
 	thumb_width:       f32,
+	precision_scrubbing: bool,
+	haptic_steps:        bool,
 }
 
 Slider_Orientation :: enum u8 { Horizontal, Vertical }
@@ -60,7 +62,9 @@ stateDiagram-v2
 - **Thumb hit**: Pressing inside the thumb rectangle stores `grab_offset = press_x - thumb_start` so the thumb does **not** jump on mouse down.
 - **Vertical thumb hit**: Uses the Y-axis grab offset; minimum is at the bottom. Vertical `Up`/`Down` increase/decrease, while horizontal `Left`/`Right` increase/decrease. `Home`/`End` remain minimum/maximum.
 - **Track hit (outside thumb)**: Immediately moves thumb center to click X, anchors drag from the thumb center (`pointer - new_thumb_start`), and continues tracking drag in the same gesture without requiring a second press.
-- **Overshoot & re-entry**: Dragging past `[track_start, track_start + travel_max]` clamps `value^` to `[min, max]` while keeping the original `grab_offset` fixed, so reversing while outside travel bounds does not move the thumb until the pointer crosses back past the boundary.
+- **Overshoot & re-entry**: In direct mode, dragging past `[track_start, track_start + travel_max]` clamps `value^` to `[min, max]` while keeping the original `grab_offset` fixed, so reversing while outside travel bounds does not move the thumb until the pointer crosses back past the boundary.
+- **Precision scrubbing**: Set `precision_scrubbing = true` to reduce sensitivity as the pointer moves perpendicularly away from the slider. Returning toward the track restores sensitivity without jumping the value. This works on both orientations.
+- **Step feedback**: Set `haptic_steps = true` to request a selection tick when a touch drag changes the value of a stepped slider. Unsupported platforms remain silent.
 - **Single-frame fast swipe**: A `Pointer_Down + Pointer_Move + Pointer_Up` arriving in one input batch still applies the drag endpoint before releasing.
 - **Step snapping**: When `value_step > 0`, snaps `value_min + round((raw - value_min) / value_step) * value_step`, clamped to `[value_min, value_max]`.
 

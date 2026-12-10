@@ -13,6 +13,7 @@ Toggle_Config :: struct {
 	color_thumb:       Color,
 	track_width:       f32,
 	track_height:      f32,
+	drag_to_toggle:    bool,
 }
 
 DEFAULT_TOGGLE :: Toggle_Config{
@@ -21,6 +22,7 @@ DEFAULT_TOGGLE :: Toggle_Config{
 	padding      = {top = 2, bottom = 2},
 	track_width  = 32,
 	track_height = 16,
+	drag_to_toggle = true,
 }
 
 toggle :: proc(
@@ -54,7 +56,8 @@ stateDiagram-v2
 
 ### Pointer Paths
 - Clicking anywhere on the switch row (track or label) and releasing inside toggles `value^` and gives non-visible focus (`keep_focus` configurable).
-- Dragging off before release cancels the toggle.
+- A tap released off the control cancels. With `drag_to_toggle` enabled, a horizontal drag that starts on the track previews the thumb position; release commits at the midpoint or in the direction of a fast flick. Cancelling capture leaves the value unchanged.
+- The grabbed thumb stretches horizontally and springs into place on release. Reduced motion disables the stretch and spring. Press-activated switches retain tap-only behavior.
 - Hovering/pressing gives visual feedback on the track and/or thumb (e.g., brightens track or widens/stretches thumb slightly during press) and sets `.Pointer` cursor.
 
 ### Keyboard & Focus Paths (W3C ARIA APG Switch)
@@ -90,5 +93,4 @@ stateDiagram-v2
 1. **Bug — Thumb overflows track if `track_width < track_height`**: `thumb_size := max(track_h - 4, 4)` ignores `track_w` ([widgets.odin](../../src/widgets.odin)); narrow `track_width` causes thumb to protrude horizontally outside the bordered track.
 2. **UX Divergence — Sharp square corners & instant snap (no pill radius or slide animation)**: Track and thumb omit `corner_radius`, and position flips immediately via `alignment.x` (`Start`/`End`) without using `animate_f32`.
 3. **Unused `Control_Colors` overrides**: `color_hovered`, `color_pressed`, and `color_focused` are never applied to track or thumb fills.
-4. **No horizontal drag-to-toggle**: Only click toggle is supported.
 5. **Shared engine gaps** (see [README](README.md#cross-cutting-interaction--overlay-engine-invariants)): disabled `.Not_Allowed` cursor dead code & click-through; stuck `held` border when dragging off; focus ring visible when OS window unfocused.

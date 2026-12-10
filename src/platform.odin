@@ -502,6 +502,25 @@ get_platform_metrics :: proc(ctx: ^Context = nil) -> Platform_Metrics {
 	return state.metrics
 }
 
+// Converts an app's text size to the logical size used by layout and shaping.
+// Android supplies its nonlinear curve; other platforms use their font scale.
+scaled_text_size :: proc(size: u16, ctx: ^Context = nil) -> u16 {
+	if size == 0 {return 0}
+	state := get_context_state(ctx)
+	if state == nil {return size}
+	scale := get_platform_metrics(ctx).font_scale
+	target := f32(size)
+	if is_finite_f32(scale) && scale > 0 {target *= scale}
+	if state.text_size_curve[100] > 0 {
+		if size <= 100 {
+			target = state.text_size_curve[size]
+		} else {
+			target = f32(size) * state.text_size_curve[100] / 100
+		}
+	}
+	return u16(clamp(target + 0.5, 1, f32(max(u16))))
+}
+
 get_safe_area_insets :: proc(ctx: ^Context = nil) -> Insets {
 	return get_platform_metrics(ctx).safe_area
 }
