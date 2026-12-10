@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Expandable header trigger with directional chevron that toggles a caller-owned `expanded: ^bool` and returns `expanded^` so callers guard collapsible body declarations inside an `if disclosure(...) { ... }` block. Implemented in [widgets_controls.odin](../../src/widgets_controls.odin).
+Expandable header trigger with directional chevron that toggles a caller-owned `expanded: ^bool` and returns `expanded^` so callers guard collapsible body declarations inside an `if disclosure(...) { ... }` block. Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Disclosure_Config :: struct {
@@ -77,11 +77,11 @@ stateDiagram-v2
 ## 6. Sati Phoenix Current Behavior & Gap Audit
 
 ### Matches Standard
-- Full header row (`14×14` chevron + label) toggles on release inside, `Enter` KeyDown, and `Space` KeyUp; swaps `.Right`/`.Down` chevron; guards `expanded == nil` and `disabled` ([widgets_controls.odin](../../src/widgets_controls.odin)).
+- Full header row (`14×14` chevron + label) toggles on release inside, `Enter` KeyDown, and `Space` KeyUp; swaps `.Right`/`.Down` chevron; guards `expanded == nil` and `disabled` ([widgets.odin](../../src/widgets.odin)).
 - Returning `expanded^` lets callers wrap body elements cleanly; unmounted children cleanly drop focus via `input_targets_reconcile`.
 
 ### Concrete Bugs & Gaps
-1. **Bug — ZERO keyboard focus visual**: `resp.focused` is completely ignored ([widgets_controls.odin](../../src/widgets_controls.odin)) — Tab navigation onto a `disclosure` gives zero visual indication of focus!
+1. **Bug — ZERO keyboard focus visual**: `resp.focused` is completely ignored ([widgets.odin](../../src/widgets.odin)) — Tab navigation onto a `disclosure` gives zero visual indication of focus!
 2. **No `Interaction_Config` / `Control_Colors` embedding**: Unlike `button`, `checkbox`, `toggle`, and `slider`, `Disclosure_Config` exposes only `disabled: bool` — callers cannot configure `color_hovered`, `color_pressed`, `color_focus_border`, `keep_focus`, or `activate_on`.
 3. **No open/close animation or separate `changed` flag**: Collapses abruptly and returns `expanded^` only without signaling whether a toggle occurred on this frame.
 4. **Shared engine gaps** (see [README](README.md#cross-cutting-interaction--overlay-engine-invariants)): disabled `.Not_Allowed` cursor dead code & click-through; stuck `held` background when dragging off bounds.

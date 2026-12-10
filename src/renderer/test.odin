@@ -1,9 +1,8 @@
-package sati
+package renderer
 
 import "core:math"
 import "core:testing"
-import SDL "../vendor/sdl3"
-import SDL_TTF "../vendor/sdl3/ttf"
+import SDL "../../vendor/sdl3"
 
 @(test)
 renderer_image_atlas_tile_retirement_delays_reuse :: proc(t: ^testing.T) {
@@ -88,7 +87,7 @@ renderer_nan_inf_negative_radii_and_polyline_safety :: proc(t: ^testing.T) {
 	append(&frame.commands,
 		Render_Command{bounds = box, clip = {nan, 0, 200, 200}, data = Paint_Rect{fill = {solid = {1, 0, 0, 1}}}},
 		Render_Command{bounds = {0, 0, inf, 50}, clip = full_clip, data = Paint_Rect{fill = {solid = {1, 0, 0, 1}}}},
-		Render_Command{bounds = box, clip = full_clip, data = Paint_Border{inset = nan, width = insets(1), color = {solid = {1, 1, 1, 1}}}},
+		Render_Command{bounds = box, clip = full_clip, data = Paint_Border{inset = nan, width = {1, 1, 1, 1}, color = {solid = {1, 1, 1, 1}}}},
 		Render_Command{bounds = box, clip = full_clip, data = Paint_Shadow{blur = inf, inset = true, color = {solid = {0, 0, 0, 1}}}},
 		Render_Command{bounds = box, clip = full_clip, data = Paint_Arc{center = {20, 20}, radius = 10, thickness = 2, start_angle = 0, sweep_angle = nan, color = {solid = {1, 1, 1, 1}}}},
 		Render_Command{bounds = box, clip = full_clip, data = Paint_Polyline{start = max(u32) - 1, count = 4, thickness = 2, color = {solid = {1, 1, 1, 1}}}},
@@ -96,7 +95,7 @@ renderer_nan_inf_negative_radii_and_polyline_safety :: proc(t: ^testing.T) {
 	)
 
 	viewport := Clip_Rect{0, 0, 400, 400}
-	ok := gpu_collect_instances(&renderer, &frame, viewport, 2, nil)
+	ok := gpu_collect_instances(&renderer, &frame, viewport, 2, {})
 	testing.expect(t, ok)
 	testing.expect_value(t, len(renderer.instances), 1)
 	testing.expect_value(t, renderer.instances[0].kind, u32(KIND_POLYLINE))
@@ -136,101 +135,4 @@ renderer_empty_batch_avoided_for_culled_image :: proc(t: ^testing.T) {
 	testing.expect(t, gpu_append_image(&renderer, &subpixel, img, clip, 1))
 	testing.expect_value(t, len(renderer.batches), 1)
 	testing.expect_value(t, len(renderer.instances), 0)
-}
-
-@(test)
-paint_rounded_triangle_not_prematurely_culled :: proc(t: ^testing.T) {
-	ctx: Context
-	if !testing.expect(t, init_headless(200, 200, ctx = &ctx) == .None) {return}
-	defer deinit(&ctx)
-	state := get_context_state(&ctx)
-
-	if !testing.expect(t, begin_frame(&ctx)) {return}
-	if open_box({width = fixed(100), height = fixed(100)}, "tri_box", &ctx) {
-		draw_triangle(
-			{-5, 20}, {-15, 40}, {-5, 60},
-			Color(RGBA{1, 1, 1, 1}),
-			corner_radius = 10,
-			space = .Local,
-			ctx = &ctx,
-		)
-		close_box(&ctx)
-	}
-	if !testing.expect(t, end_frame(&ctx)) {return}
-
-	paint_frame: Paint_Frame
-	paint_scratch: Paint_Scratch
-	defer delete(paint_frame.commands)
-	defer delete(paint_frame.gradients)
-	defer delete(paint_frame.overlay_nodes)
-	defer delete(paint_frame.polyline_points)
-	defer delete(paint_scratch.clip_rects)
-	defer delete(paint_scratch.overlay_stack)
-
-	ok := build_paint_frame(&state.layout.completed, &state.images, {0, 0, 0, 1}, &paint_frame, &paint_scratch)
-	testing.expect(t, ok)
-	tri_count := 0
-	for cmd in paint_frame.commands {
-		if _, is_tri := cmd.data.(Paint_Triangle); is_tri {tri_count += 1}
-	}
-	testing.expect_value(t, tri_count, 1)
-}
-
-@(test)
-image_should_premultiply_handles_indexed_colorkey_and_high_bit_depth :: proc(t: ^testing.T) {
-	rgb := SDL.CreateSurface(2, 2, .RGB24)
-	if !testing.expect(t, rgb != nil) {return}
-	defer SDL.DestroySurface(rgb)
-	testing.expect(t, !image_should_premultiply(rgb))
-
-	rgb_key := SDL.CreateSurface(2, 2, .RGB24)
-	if !testing.expect(t, rgb_key != nil) {return}
-	defer SDL.DestroySurface(rgb_key)
-	testing.expect(t, SDL.SetSurfaceColorKey(rgb_key, true, 0))
-	testing.expect(t, image_should_premultiply(rgb_key))
-
-	indexed := SDL.CreateSurface(2, 2, .INDEX8)
-	if !testing.expect(t, indexed != nil) {return}
-	defer SDL.DestroySurface(indexed)
-	testing.expect(t, image_should_premultiply(indexed))
-
-	rgba32 := SDL.CreateSurface(2, 2, .RGBA32)
-	if !testing.expect(t, rgba32 != nil) {return}
-	defer SDL.DestroySurface(rgba32)
-	testing.expect(t, image_should_premultiply(rgba32))
-
-	rgba64 := SDL.CreateSurface(2, 2, .RGBA64)
-	if !testing.expect(t, rgba64 != nil) {return}
-	defer SDL.DestroySurface(rgba64)
-	testing.expect(t, image_should_premultiply(rgba64))
-}
-
-@(test)
-font_graphemes_skip_unmapped_zero_length_cluster :: proc(t: ^testing.T) {
-	line := "e\u0301"
-	clusters := [3]SDL_TTF.SubString{
-		{offset = 0, length = 1, rect = {x = 0}},
-		{offset = 1, length = 0, rect = {x = 10}},
-		{offset = 1, length = 2, rect = {x = 10}},
-	}
-	editable: Text_Run_Buffer
-	defer delete(editable.clusters)
-	defer delete(editable.visual_order)
-	defer delete(editable.glyphs)
-
-	run := Text_Run{width = 20}
-	ok := font_cluster_advances(&run, &editable, clusters[:], len(line), 1, 0)
-	testing.expect(t, ok)
-	testing.expect_value(t, editable.clusters[0].visual_index, 0)
-	testing.expect_value(t, editable.clusters[1].visual_index, -1)
-	testing.expect_value(t, editable.clusters[2].visual_index, 1)
-	testing.expect_value(t, len(run.visual_order), 2)
-
-	replacements: [3]Text_Cluster_Fallback
-	replacements[0].incomplete = true
-	replacements[2].incomplete = true
-	merged, added_ops, resolve_ok := font_graphemes_resolve(nil, nil, line, clusters[:], &run, replacements[:], 16, 1)
-	testing.expect(t, resolve_ok)
-	testing.expect_value(t, merged, 0)
-	testing.expect_value(t, added_ops, 0)
 }

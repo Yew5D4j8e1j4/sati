@@ -1,5 +1,6 @@
 package sati
 
+import render "renderer"
 import "core:c"
 import "core:fmt"
 import "core:mem"
@@ -11,12 +12,12 @@ import SDL "../vendor/sdl3"
 import SDL_IMG "../vendor/sdl3/image"
 
 @(private)
-IMAGE_CAPACITY :: 128
+IMAGE_CAPACITY :: render.IMAGE_CAPACITY
 @(private)
-IMAGE_INDEX_STRIDE :: 1 << (size_of(int) * 4)
+IMAGE_INDEX_STRIDE :: render.IMAGE_INDEX_STRIDE
 
-Image_Handle :: int
-INVALID_IMAGE_HANDLE :: 0
+Image_Handle :: render.Image_Handle
+INVALID_IMAGE_HANDLE :: render.INVALID_IMAGE_HANDLE
 
 Image_Status :: enum {
 	Invalid,
@@ -41,37 +42,6 @@ Images :: struct {
 	entries: []Image_Resource,
 	entry_count: int,
 	loader: Image_Loader,
-}
-
-@(private)
-Image_Pixels :: struct {
-	pixels: [^]u8,
-	width, height, row_pitch_bytes: int,
-}
-
-@(private)
-image_handle_index :: proc(handle: Image_Handle) -> int {
-	return handle > 0 ? (handle - 1) % IMAGE_INDEX_STRIDE : -1
-}
-
-@(private)
-image_grow :: proc(storage: ^[]$T, needed: int, allocator: mem.Allocator) -> bool {
-	if needed <= len(storage^) {return true}
-	if needed > max(int) / size_of(T) {return false}
-	capacity := max(IMAGE_CAPACITY, len(storage^))
-	for capacity < needed {
-		if capacity > max(int) / size_of(T) / 2 {
-			capacity = needed
-			break
-		}
-		capacity *= 2
-	}
-	next, error := make([]T, capacity, allocator)
-	if error != nil {return false}
-	copy(next, storage^)
-	delete(storage^, allocator)
-	storage^ = next
-	return true
 }
 
 image_fit :: proc(image: Image_Handle,
@@ -102,7 +72,7 @@ image_fit :: proc(image: Image_Handle,
 
 @(private)
 image_entry :: proc(images: ^Images, handle: Image_Handle) -> ^Image_Resource {
-	index := image_handle_index(handle)
+	index := render.image_handle_index(handle)
 	if index < 0 || index >= images.entry_count { return nil }
 	entry := &images.entries[index]
 	if entry.handle != handle || entry.path == nil { return nil }
@@ -130,7 +100,7 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 	}
 	if free_index < 0 {
 		if images.entry_count == IMAGE_INDEX_STRIDE ||
-		   !image_grow(&images.entries, images.entry_count + 1, images.allocator) {
+		   !render.image_grow(&images.entries, images.entry_count + 1, images.allocator) {
 			log_error("Image: could not grow the image registry", "out of memory or handle slots", string(path))
 			mem.free(rawptr(owned_path), images.allocator)
 			return INVALID_IMAGE_HANDLE
@@ -179,29 +149,11 @@ load_images :: proc(paths: []string, mipmaps := true, ctx: ^Context = nil) -> []
 	return handles
 }
 
-get_image_status :: proc(handle: Image_Handle, ctx: ^Context = nil) -> Image_Status {
-	state := get_context_state(ctx)
-	if state == nil {return .Invalid}
-	entry := image_entry(&state.images, handle)
-	if entry == nil {return .Invalid}
-	if entry.status == .Ready &&
-	   (!gpu_available(&state.renderer) || !gpu_image_ready(&state.renderer, handle)) {return .Loading}
-	return entry.status
-}
-
-destroy_image :: proc(handle: Image_Handle, ctx: ^Context = nil) {
-	state := get_context_state(ctx)
-	if state == nil || state.is_frame_open || state.is_frame_prepared || !state.headless && !SDL.IsMainThread() {
-		log_error("Image: cannot release the image", "release images between frames on a live context", "")
-		return
-	}
-	entry := image_entry(&state.images, handle)
-	if entry == nil { return }
-	gpu_forget_image(&state.renderer, handle)
-	mem.free(rawptr(entry.path), state.images.allocator)
+@(private)
+image_release :: proc(images: ^Images, entry: ^Image_Resource, handle: Image_Handle) {
+	mem.free(rawptr(entry.path), images.allocator)
 	entry^ = {handle = handle}
-	image_cancel(&state.images.loader, handle)
-	request_frame(ctx)
+	image_cancel(&images.loader, handle)
 }
 
 get_image_size :: proc(handle: Image_Handle, ctx: ^Context = nil) -> (f32, f32) {
@@ -391,7 +343,7 @@ queue_image_decode :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle
 	defer sync.mutex_unlock(&loader.mutex)
 	if loader.count == len(loader.jobs) {
 		fresh: []Image_Decode_Job
-		if !image_grow(&fresh, len(loader.jobs) + 1, allocator) {
+		if !render.image_grow(&fresh, len(loader.jobs) + 1, allocator) {
 			entry.status = .Failed
 			log_error("Image: could not grow the decode queue", "out of memory", "the image is not drawn")
 			return
@@ -400,7 +352,7 @@ queue_image_decode :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle
 		delete(loader.jobs, allocator)
 		loader.jobs, loader.head = fresh, 0
 	}
-	if !image_grow(&loader.results, loader.result_count + loader.active + loader.count + 1, loader.allocator) {
+	if !render.image_grow(&loader.results, loader.result_count + loader.active + loader.count + 1, loader.allocator) {
 		entry.status = .Failed
 		log_error("Image: could not grow the result queue", "out of memory", "the image is not drawn")
 		return
@@ -465,16 +417,6 @@ take_decoded_images :: proc(loader: ^Image_Loader, allocator: mem.Allocator) -> 
 }
 
 @(private)
-images_sync :: proc(images: ^Images, renderer: ^Renderer) -> bool {
-	if len(images.loader.threads) == 0 || !gpu_available(renderer) {return false}
-	results := take_decoded_images(&images.loader, images.allocator)
-	if results == nil {return false}
-	defer delete(results, images.allocator)
-	gpu_store_images(images, renderer, results)
-	return true
-}
-
-@(private)
 image_loader_pending :: proc(loader: ^Image_Loader) -> (ready, decoding: bool) {
 	if len(loader.threads) == 0 {return}
 	sync.mutex_lock(&loader.mutex)
@@ -482,17 +424,6 @@ image_loader_pending :: proc(loader: ^Image_Loader) -> (ready, decoding: bool) {
 	decoding = loader.active > 0 || loader.count != 0
 	sync.mutex_unlock(&loader.mutex)
 	return
-}
-
-@(private)
-images_recover :: proc(images: ^Images, renderer: ^Renderer) {
-	for &entry in images.entries[:images.entry_count] {
-		if entry.path == nil {continue}
-		if (entry.status == .Ready || entry.needs_recovery) && !gpu_image_ready(renderer, entry.handle) {
-			entry.needs_recovery = false
-			queue_image_decode(&images.loader, &entry, entry.handle, images.allocator)
-		}
-	}
 }
 
 @(private)
@@ -520,4 +451,4 @@ images_shutdown :: proc(images: ^Images) {
 }
 
 @(private)
-IMAGE_BYTES_PER_PIXEL :: 4
+IMAGE_BYTES_PER_PIXEL :: render.IMAGE_BYTES_PER_PIXEL

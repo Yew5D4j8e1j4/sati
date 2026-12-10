@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Single-line search field composed on [text_input](text_input.md) with an optional trailing `×` clear button and `Escape`-to-clear shortcut. Implemented in [widgets_controls.odin](../../src/widgets_controls.odin).
+Single-line search field composed on [text_input](text_input.md) with an optional trailing `×` clear button and `Escape`-to-clear shortcut. Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Search_Input_Config :: struct {
@@ -79,7 +79,7 @@ stateDiagram-v2
 ## 6. Sati Phoenix Current Behavior & Gap Audit
 
 ### Matches Standard
-- Composes outer bordered shell + `"input"` (`text_input`) + conditional `20×20` `"clear"` cross (`pointer_only = true, keep_focus = true`, `.Pointer` cursor) ([widgets_controls.odin](../../src/widgets_controls.odin)).
+- Composes outer bordered shell + `"input"` (`text_input`) + conditional `20×20` `"clear"` cross (`pointer_only = true, keep_focus = true`, `.Pointer` cursor) ([widgets.odin](../../src/widgets.odin)).
 - Hides `"clear"` when `disabled`, `read_only`, `!show_clear`, or empty.
 - Leaves `Escape` unconsumed when buffer is already empty (`search_and_number_inputs_clear_parse_step_and_revert`).
 - Outer border highlights cleanly across both `"input"` and `"clear"` hover/held/focused states.

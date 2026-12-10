@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Hierarchical expandable/collapsible virtualized tree view flattening preorder `[]Tree_Node` (`parent: int`, `has_children: bool`) over caller-owned `expanded: []bool` and `selected_node: ^int` (durable flat node index). Implemented in [widgets_collections.odin](../../src/widgets_collections.odin).
+Hierarchical expandable/collapsible virtualized tree view flattening preorder `[]Tree_Node` (`parent: int`, `has_children: bool`) over caller-owned `expanded: []bool` and `selected_node: ^int` (durable flat node index). Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Tree_Node :: struct {
@@ -78,7 +78,7 @@ stateDiagram-v2
 ## 6. Sati Phoenix Current Behavior & Gap Audit
 
 ### Matches Standard
-- O(N) preorder flattener safely guards `node.parent >= i`, cycles, and short `expanded` slices without crashing ([widgets_collections.odin](../../src/widgets_collections.odin)).
+- O(N) preorder flattener safely guards `node.parent >= i`, cycles, and short `expanded` slices without crashing ([widgets.odin](../../src/widgets.odin)).
 - Pre-applies twistie `"toggle"` clicks and branch double-click toggles via `Tree_View_Range` *before* `open_virtual_list` for 0-frame-lag re-flatten (`tree_virtualized_expand_collapse_chevron_and_keyboard`).
 - `Right` checks `nodes[next_node].parent == sel_node` safely (won't jump into sibling after empty branch); `Left` collapses or jumps to visible parent.
 

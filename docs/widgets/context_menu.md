@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Floating action menu opened on right-press (`secondary_pressed`) on `target: ID`, supporting keyboard navigation, disabled items, separators, shortcut hint labels, and outside-click/`Escape` dismissal. Implemented in [widgets_controls.odin](../../src/widgets_controls.odin).
+Floating action menu opened on right-press (`secondary_pressed`) on `target: ID`, supporting keyboard navigation, disabled items, separators, shortcut hint labels, and outside-click/`Escape` dismissal. Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Menu_Item :: struct {

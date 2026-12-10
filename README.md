@@ -20,8 +20,10 @@ Nushell is only needed for the optional source-check and shader shortcut.
 `glslc` is required only when regenerating shaders.
 
 ```sh
+odin check src -no-entry-point
 ./build.nu
 ./build.nu --shaders
 odin test src -linker:lld
 odin test src/layout -linker:lld
+odin test src/renderer -linker:lld
 ```

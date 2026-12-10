@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Single-choice mutually exclusive radio option group with a circular indicator dot + label per item over `selected: ^int`. Implemented in [widgets_controls.odin](../../src/widgets_controls.odin).
+Single-choice mutually exclusive radio option group with a circular indicator dot + label per item over `selected: ^int`. Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Radio_Group_Config :: struct {
@@ -72,7 +72,7 @@ stateDiagram-v2
 ## 6. Sati Phoenix Current Behavior & Gap Audit
 
 ### Matches Standard
-- Correct single-Tab-stop group wiring (`grp_id` interactive; item rows set `pointer_only = true, keep_focus = true`) ([widgets_controls.odin](../../src/widgets_controls.odin)).
+- Correct single-Tab-stop group wiring (`grp_id` interactive; item rows set `pointer_only = true, keep_focus = true`) ([widgets.odin](../../src/widgets.odin)).
 - Clicking circle or label selects `idx`, preserves `changed = false` on re-click, sets `visible = false` focus, and renders SDF ring + filled inner dot.
 - Supports all 4 arrow directions (`Up`/`Down`/`Left`/`Right`) cleanly regardless of horizontal/vertical layout.
 

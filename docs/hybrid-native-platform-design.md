@@ -46,7 +46,7 @@ Every phase or pull request implementing part of this architecture **must update
 Sati strictly separates **three distinct categories** of UI responsibility:
 
 1. **Tier 1 — Shared Toolkit Core (pure Odin, zero `vendor/sdl3` or OS imports):**
-   - Owns `Element_Frame` layout, flex/grid/floating geometry, GPU paint command construction, animation (`motion.odin`), focus scopes, tooltips, in-app modals/popovers, virtualized collections (`virtual_list`, `table`, `tree`), all built-in controls (`button`, `checkbox`, `toggle`, `slider`, `scrollbar`, `scroll_pane`, `tabs`, `radio_group`, `disclosure`, `dropdown`, `splitter`, `progress`, `progress_circle`), and the text model (`text_edit.odin`: buffer ownership, HarfBuzz/TTF shaping, selection offsets, undo/redo, composition display).
+   - Owns `Element_Frame` layout, flex/grid/floating geometry, GPU paint command construction, animation (`animation.odin`), focus scopes, tooltips, in-app modals/popovers, virtualized collections (`virtual_list`, `table`, `tree`), all built-in controls (`button`, `checkbox`, `toggle`, `slider`, `scrollbar`, `scroll_pane`, `tabs`, `radio_group`, `disclosure`, `dropdown`, `splitter`, `progress`, `progress_circle`), and the text model (`text_edit.odin`: buffer ownership, HarfBuzz/TTF shaping, selection offsets, undo/redo, composition display).
    - Owns **shared touch toolkit mechanics** (`touch.odin`): touch-vs-pointer disambiguation, tap-vs-drag slop, inertial scroll fling physics, nested scroll handoff, long-press recognition, soft-keyboard scroll avoidance, and Back-key dismissal routing.
 2. **Tier 2 — Platform Service Bridges (OS services driven by Sati's model):**
    - Bidirectional text/IME (`StartTextInputWithProperties` on Linux/Windows; `SatiTextBridge` / `SatiInputConnection` on Android).
@@ -65,20 +65,20 @@ flowchart TD
     subgraph CorePkg["Tier 1: Pure Odin Toolkit Core"]
         Core --> Input["input.odin / touch.odin"]
         Core --> Text["text_edit.odin / text_bridge.odin"]
-        Core --> Dialogs["native_dialogs.odin / native_menu.odin"]
+        Core --> Dialogs["platform.odin"]
         Core --> A11y["accessibility.odin"]
-        Core --> Prep["prepaint.odin / layout/ / widgets*.odin"]
+        Core --> Prep["ui.odin / layout/ / widgets.odin"]
     end
 
     PlatformSeam["src/platform.odin (Platform_Services vtable + Metrics + Mock)"]
     CorePkg <--> PlatformSeam
 
     PlatformSeam --> Headless["Headless Test Backend (deterministic mocks, 0 leaks)"]
-    PlatformSeam --> SDLBackend["src/platform_sdl.odin (SDL3 3.4.20 shared events, dialogs, tray, clipboard, IO)"]
+    PlatformSeam --> SDLBackend["src/platform.odin (SDL3 3.4.20 shared events, dialogs, tray, clipboard, IO)"]
 
-    SDLBackend --> Linux["src/platform_linux.odin (Primary Selection, CreatePopupWindow, AccessKit Unix)"]
+    SDLBackend --> Linux["src/platform.odin (Primary Selection, CreatePopupWindow, AccessKit Unix)"]
     SDLBackend --> Windows["src/platform_windows.odin (SetWindowSubclass, HMENU, UXTheme, TaskDialogIndirect, AccessKit Win32)"]
-    SDLBackend --> Android["src/platform_android.odin (JNI bridge, Surface pause/resume)"]
+    SDLBackend --> Android["src/platform.odin (JNI bridge, Surface pause/resume)"]
 
     Android <--> JavaShim["native/android/java/org/satiphoenix/ (SatiActivity, SatiTextBridge, SatiSelectionOverlay, SatiAccessibility)"]
     Linux <--> VendorAccessKit["vendor/accesskit/ (libaccesskit.a / accesskit.lib)"]
@@ -91,8 +91,8 @@ flowchart TD
 | Capability | Linux | Android | Windows | Backing Owner |
 | --- | --- | --- | --- | --- |
 | **Buttons, sliders, tabs, lists, tables, trees** | Sati core | Sati core | Sati core | Tier 1 (`widgets*.odin`) |
-| **Touch tap/slop, inertial fling, pinch** | Sati core | Sati core | Sati core | Tier 1 (`touch.odin`, `prepaint.odin`) |
-| **File & folder picker (Open / Save / Folder)** | **SDL3 native** (XDG Portal / Zenity) | **SDL3 native** (SAF `content://` + `SDL.IOFromFile`) | **SDL3 native** (`IFileDialog`) | Tier 3 (`platform_sdl.odin` -> `sdl3_dialog.odin`) |
+| **Touch tap/slop, inertial fling, pinch** | Sati core | Sati core | Sati core | Tier 1 (`input.odin`, `ui.odin`) |
+| **File & folder picker (Open / Save / Folder)** | **SDL3 native** (XDG Portal / Zenity) | **SDL3 native** (SAF `content://` + `SDL.IOFromFile`) | **SDL3 native** (`IFileDialog`) | Tier 3 (`platform.odin` -> `sdl3_dialog.odin`) |
 | **Text entry & IME** | **SDL3 native** (`text-input-v3` / IBus / Fcitx) | **Java 17 shim** (`SatiInputConnection` replacing `SDLDummyEdit`) | **SDL3 native** (IMM32 / TSF) | Tier 2 (`text_bridge.odin` + SDL3/Java) |
 | **Text selection handles & magnifier** | Mouse drag in Sati | **Java 17 shim** (system teardrop handles + `Magnifier` + haptics) | Mouse drag in Sati | Tier 3 on Android (`SatiSelectionOverlay.java`); Tier 1 selection state |
 | **Text edit context menu** | Sati popup (+ Primary middle-click paste) | **Java 17 shim** (`ActionMode.TYPE_FLOATING`) | **Win32 `HMENU`** (`TrackPopupMenuEx`) | Tier 3 (`HMENU` / `ActionMode`); Sati popup on Linux |
@@ -100,7 +100,7 @@ flowchart TD
 | **Alerts / message boxes** | Sati `modal()` fallback | **Java 17 shim** (async `AlertDialog.Builder`) | **Win32** (async `TaskDialogIndirect`) | Tier 3 on Android/Windows; Tier 1 fallback on Linux |
 | **Color picker** | Sati widget / app UI | Sati widget / app UI | Optional Win32 `ChooseColorW` | Tier 1 default; optional Win32 dialog |
 | **Accessibility (screen readers)** | **AccessKit C** (AT-SPI2 -> Orca) | **Java 17 shim** (`AccessibilityNodeProvider` -> TalkBack) | **AccessKit C** (UIA -> Narrator, NVDA) | Tier 2 (`accessibility.odin` + AccessKit/Java) |
-| **System tray / notification area** | **SDL3 native** (`SDL_Tray` / SNI) | N/A | **SDL3 native** (`SDL_Tray`) | Tier 3 (`native_menu.odin` -> `sdl3_tray.odin`) |
+| **System tray / notification area** | **SDL3 native** (`SDL_Tray` / SNI) | N/A | **SDL3 native** (`SDL_Tray`) | Tier 3 (`platform.odin` -> `sdl3_tray.odin`) |
 | **Clipboard** | **SDL3 native** (UTF-8 + MIME + Primary Selection) | **SDL3 native** (UTF-8 text) | **SDL3 native** (UTF-8 + MIME) | Tier 2 (`sdl3_clipboard.odin`) |
 | **Drag-and-drop** | Inbound: **SDL3** (`DROP_*`); Outbound: later Wayland/X11 | Inbound: **SDL3** (`onNativeDropFile`) | Inbound: **SDL3**; Outbound: Win32 COM `DoDragDrop` | Tier 2 (`drag_n_drop.odin` + OS) |
 | **Lifecycle, safe area, IME insets, Back, Dark mode** | **SDL3** (`GetSystemTheme`, `OpenURL`) | **SDL3 `AddEventWatch` + Java 17** (`WindowInsets`, `OnBackInvokedCallback`) | **SDL3** (`GetSystemTheme`, `OpenURL`) + Win32 `DWM` / `UXTheme` | Tier 2 (`platform.odin` + OS shims) |
@@ -113,26 +113,18 @@ src/
   app.odin                  # Platform_Services vtable, EventWatch lifecycle, async queue drain
   input.odin                # Pointer_Kind, Touch_*/Pinch/Navigation_Back/Text_Command/A11y_Action events, rich Platform_Output
   text_edit.odin            # Unified Text_Command pipeline, semantic Text_Input_Config, primary selection & edit menu hooks
-  prepaint.odin             # Scroll velocity/fling integration, keyboard-inset-aware focus_bounds_reveal
   ui.odin                   # Lightweight scratch accessibility metadata hooks on Element / Element_Frame
   theme.odin                # Theme_Mode.System resolving against Platform_Metrics.system_theme
   renderer.odin             # gpu_suspend_surface, gpu_resume_surface, gpu_trim_memory
   widgets.odin              # Back dismissal on overlays, popup-window support hooks, a11y annotations
-  widgets_controls.odin     # input_kind wiring (.Search/.Number), captures_touch_drag, a11y annotations
-  widgets_collections.odin  # Touch fling integration, a11y grid/tree/list semantics
-  platform_sdl.odin         # Implements SDL3 Platform_Services: touch/pinch/insets/theme events, dialogs, tray, MIME/primary clipboard
 
   # New Core Odin files (strictly zero vendor/sdl3 imports)
   platform.odin             # Platform_Services, Platform_Capabilities, Platform_Metrics, Haptic_Kind, headless mocks
   touch.odin                # Touch state machine, slop, velocity estimator, inertial fling, long press
   text_bridge.odin          # Text_Bridge_Snapshot, UTF-8 <-> UTF-16 conversion, Text_Command_Queue, line/cluster hit cache
-  native_dialogs.odin       # Immediate-mode Dialog_Handle + polling (open/save/folder/alert/color) + Platform_File (SDL_IOFromFile)
-  native_menu.odin          # Declarative Menu_Bar/Menu_Entry, structural FNV-64a diffing, Tray_Icon handle, popup menu API
   accessibility.odin        # Retained A11y_Tree, incremental node hashing/diffing, A11y_Action_Queue
 
   # New Platform-Specific Odin backends (only files besides renderer/fonts/image/platform_sdl allowed to touch OS/vendor)
-  platform_linux.odin       # #+build linux (ODIN_PLATFORM_SUBTARGET != .Android): AccessKit Unix, CreatePopupWindow, Primary Selection
-  platform_android.odin     # #+build linux (ODIN_PLATFORM_SUBTARGET == .Android): JNI bridge + cached jclass/jmethodID refs
   platform_windows.odin     # #+build windows: core:sys/windows SetWindowSubclass, HMENU, UXTheme/DWM dark mode, TaskDialogIndirect, AccessKit Win32
 
 native/
@@ -158,7 +150,7 @@ examples/demo/
 
 ### 3.1 Strict Isolation Invariant
 
-Core files in `src/` (`app.odin` API layer aside from backend wiring, `input.odin`, `touch.odin`, `text_edit.odin`, `text_bridge.odin`, `prepaint.odin`, `paint.odin`, `ui.odin`, `widgets*.odin`, `native_dialogs.odin`, `native_menu.odin`, `accessibility.odin`, `platform.odin`) **must never import `vendor/sdl3` or OS packages** (`core:sys/windows`, JNI, AccessKit). All OS interaction crosses `Platform_Services` so `odin test src -linker:lld` runs 100% deterministically in headless mode with Odin's tracking allocator catching leaks.
+Core files in `src/` (`app.odin` API layer aside from backend wiring, `input.odin`, `text_edit.odin`, `paint.odin`, `ui.odin`, `widgets.odin`, `accessibility.odin`) **must never import `vendor/sdl3` or OS packages** (`core:sys/windows`, JNI, AccessKit). All OS interaction crosses `Platform_Services` in `platform.odin` so `odin test src -linker:lld` runs 100% deterministically in headless mode with Odin's tracking allocator catching leaks.
 
 ### 3.2 Core Types (`src/platform.odin`)
 
@@ -223,7 +215,7 @@ Platform_Services :: struct {
 	set_clipboard_data:      proc(data: rawptr, mime_types: []string, payload_cb: Clipboard_Provide_Proc, user_data: rawptr) -> bool,
 	get_clipboard_data:      proc(data: rawptr, mime_type: string, allocator: mem.Allocator) -> ([]u8, bool),
 
-	// Native dialogs (async handles managed in native_dialogs.odin)
+	// Native dialogs (async handles managed in platform.odin)
 	show_file_dialog:        proc(state: ^State, req: File_Dialog_Request) -> bool,
 	show_alert:              proc(state: ^State, req: Alert_Request) -> bool,
 	show_color_picker:       proc(state: ^State, req: Color_Dialog_Request) -> bool,
@@ -285,7 +277,7 @@ stateDiagram-v2
 
 ### 3.4 Metrics, Safe Areas, System Theme & `Navigation_Back`
 
-- **Window & System Events handled in `src/platform_sdl.odin`:**
+- **Window & System Events handled in `src/platform.odin`:**
   - `.WINDOW_SAFE_AREA_CHANGED` -> update `state.metrics.safe_area` via `SDL.GetWindowSafeArea` normalized by `ui_scale`.
   - `.SCREEN_KEYBOARD_SHOWN` / `.SCREEN_KEYBOARD_HIDDEN` + Android `WindowInsets.Type.ime()` callback -> update `keyboard_inset` and `keyboard_visible`, trigger `request_frame`.
   - `.SYSTEM_THEME_CHANGED` -> query `SDL.GetSystemTheme()` (`.DARK` / `.LIGHT`), refresh `metrics.system_theme`, notify `platform_windows.odin` (UXTheme/DWM dark mode) if on Windows, and trigger `request_frame`.
@@ -294,7 +286,7 @@ stateDiagram-v2
   - Add `.System` to `Theme_Mode`. Update `get_palette(ctx)` to check `state.metrics.system_theme` when `state.theme_mode == .System` (defaulting to `.Dark` if `.UNKNOWN` / headless unless overridden in mock metrics).
 - **Back Navigation & Android Predictive Back (`API 33+`):**
   - Enable `SDL.SetHint(SDL.HINT_ANDROID_TRAP_BACK_BUTTON, "1")` on Android so `AC_BACK` arrives as an SDL key event rather than silently closing the Activity.
-  - Translate `SDL.Scancode.AC_BACK` `.KEY_DOWN` in `platform_sdl.odin` to `Input_Event{kind = .Navigation_Back}`.
+  - Translate `SDL.Scancode.AC_BACK` `.KEY_DOWN` in `platform.odin` to `Input_Event{kind = .Navigation_Back}`.
   - Dispatch order in `route_input_events`:
     1. If `text_edit.composition.active`, clear composition and mark consumed.
     2. Else if `interaction.active_scope_id.id != 0` (`modal`, `popover`, `dropdown`, `context_menu`), route `Navigation_Back` to `active_scope_id`.
@@ -319,10 +311,10 @@ stateDiagram-v2
 ### 4.1 SDL Input Cleanliness
 
 - Explicitly call `SDL.SetHint(SDL.HINT_TOUCH_MOUSE_EVENTS, "0")` in `init_sdl_video()` ([src/app.odin:475-492](../src/app.odin#L475-L492)) so Android/touchscreen devices emit clean `.FINGER_DOWN`, `.FINGER_MOTION`, `.FINGER_UP`, `.FINGER_CANCELED`, and `.PINCH_*` events rather than synthesizing fake mouse events. Keep ignoring `SDL.TOUCH_MOUSEID` in mouse branches as defense in depth.
-- In `platform_sdl.odin`, convert SDL normalized touch coordinates (`event.tfinger.x`, `event.tfinger.y` in `[0..1]`) to Sati logical UI coordinates using the window's logical viewport size (`[2]f32{event.tfinger.x * state.layout.viewport.x, event.tfinger.y * state.layout.viewport.y}` when active, or `SDL.GetWindowSize / ui_scale`).
+- In `platform.odin`, convert SDL normalized touch coordinates (`event.tfinger.x`, `event.tfinger.y` in `[0..1]`) to Sati logical UI coordinates using the window's logical viewport size (`[2]f32{event.tfinger.x * state.layout.viewport.x, event.tfinger.y * state.layout.viewport.y}` when active, or `SDL.GetWindowSize / ui_scale`).
 - Track active pointer device kind in `Interaction`: whenever the most recent pointer event came from `.Touch`, **clear `interaction.hovered_target_id = {}`** after press release so buttons do not stay visually stuck in a hover highlight on touchscreens.
 
-### 4.2 Core Data Model (`src/input.odin` & `src/touch.odin`)
+### 4.2 Core Data Model (`src/input.odin`)
 
 ```odin
 Pointer_Kind :: enum u8 {
@@ -339,7 +331,7 @@ Touch_Gesture_Phase :: enum u8 {
 	Long_Pressed,  // Long-press fired without exceeding slop
 }
 
-// Constants in src/touch.odin
+// Constants in src/input.odin
 TOUCH_SLOP_DP:      f32 : 8.0
 LONG_PRESS_NS:      u64 : 450_000_000
 DOUBLE_TAP_NS:      u64 : 300_000_000
@@ -376,9 +368,9 @@ stateDiagram-v2
 Crucial behavioral rules:
 1. **Tap-to-stop a flinging list:** If `Touch_Down` lands while `touch_momentum.active` is moving faster than `FLING_MIN_VELOCITY`, immediately stop momentum and mark `stopped_fling = true` so lifting the finger (`Touch_Up`) does **not** accidentally activate the row underneath!
 2. **Scroll vs. button tap arbitration:** Pressing a `button`, `checkbox`, or list item inside a `scroll_pane` / `virtual_list` holds press visually only after either release (if still within slop) or immediately cancels visual hold once drag moves `>= TOUCH_SLOP_DP` (`8.0` dp) and promotes to `Scroll_Drag`.
-3. **Exponential fling decay (`src/prepaint.odin` / `src/touch.odin`):** Velocity is sampled across the last `100ms` window (`Touch_Velocity_Sample` ring buffer) on `Touch_Up`. Every `prepare_frame` integrates `v *= math.exp(-FLING_FRICTION * state.frame_dt)` and calls `scroll_axis` (preserving nested `scroll_handoff` across parent scroll panes!), requesting another frame until `math.hypot(v.x, v.y) < FLING_STOP_SPEED`.
+3. **Exponential fling decay (`src/ui.odin` / `src/input.odin`):** Velocity is sampled across the last `100ms` window (`Touch_Velocity_Sample` ring buffer) on `Touch_Up`. Every `prepare_frame` integrates `v *= math.exp(-FLING_FRICTION * state.frame_dt)` and calls `scroll_axis` (preserving nested `scroll_handoff` across parent scroll panes!), requesting another frame until `math.hypot(v.x, v.y) < FLING_STOP_SPEED`.
 4. **Long-press timer:** On `Touch_Down` in `OnDemand` FPS mode, schedule `request_frame_at(state, down_ns + LONG_PRESS_NS)` so long-press wakes cleanly with zero CPU spin.
-5. **Keyboard-avoidance reveal (`src/prepaint.odin:335-365`):** Update `focus_bounds_reveal` so for scroll containers intersecting the bottom region `[viewport.y - metrics.keyboard_inset, viewport.y]`, the effective bottom edge is `min(parent.y + parent.height, layout.viewport.y - metrics.keyboard_inset - 8.0)`. Focused `text_input` fields automatically scroll cleanly above the soft keyboard without app boilerplate.
+5. **Keyboard-avoidance reveal (`src/ui.odin`):** Update `focus_bounds_reveal` so for scroll containers intersecting the bottom region `[viewport.y - metrics.keyboard_inset, viewport.y]`, the effective bottom edge is `min(parent.y + parent.height, layout.viewport.y - metrics.keyboard_inset - 8.0)`. Focused `text_input` fields automatically scroll cleanly above the soft keyboard without app boilerplate.
 
 ---
 
@@ -424,8 +416,8 @@ Text_Return_Key :: enum u8 {
 //   return_key:     Text_Return_Key,
 ```
 
-- `search_input` ([src/widgets_controls.odin](../src/widgets_controls.odin)) sets `input_kind = .Search` and `return_key = .Search` automatically; `number_input` sets `input_kind = .Number` (disabling autocorrect by default).
-- In `src/platform_sdl.odin`, replace `SDL.StartTextInput(window)` with `SDL.StartTextInputWithProperties(window, props)` setting `SDL.PROP_TEXTINPUT_TYPE_NUMBER`, `SDL.PROP_TEXTINPUT_CAPITALIZATION_NUMBER`, `SDL.PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN`, and `SDL.PROP_TEXTINPUT_MULTILINE_BOOLEAN`.
+- `search_input` ([src/widgets.odin](../src/widgets.odin)) sets `input_kind = .Search` and `return_key = .Search` automatically; `number_input` sets `input_kind = .Number` (disabling autocorrect by default).
+- In `src/platform.odin`, replace `SDL.StartTextInput(window)` with `SDL.StartTextInputWithProperties(window, props)` setting `SDL.PROP_TEXTINPUT_TYPE_NUMBER`, `SDL.PROP_TEXTINPUT_CAPITALIZATION_NUMBER`, `SDL.PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN`, and `SDL.PROP_TEXTINPUT_MULTILINE_BOOLEAN`.
 
 ```odin
 Text_Command_Kind :: enum u8 {
@@ -548,7 +540,7 @@ Zero Gradle, zero AndroidX—uses standard Android SDK API 29–36 classes prese
    - Handles touch hit-testing strictly within handle hitboxes (returning `false` outside handles so normal touches pass straight through to `SDLSurface`).
    - While dragging a handle: (a) temporarily calls `actionMode.hide(Long.MAX_VALUE)` so the floating toolbar hides cleanly while dragging, (b) drives **`android.widget.Magnifier`** (`new Magnifier.Builder(sdlContentView).build()`) centered over the active line coordinate, (c) fires `HapticFeedbackConstants.TEXT_HANDLE_MOVE` when cursor offset changes, and (d) sends `nativeTextHandleDrag(owner, handleKind, xPx, yPx)` to Sati (which clamps/snaps across UTF-8 clusters + word/line boundaries) and reveals the `ActionMode` again on `ACTION_UP`.
 
-#### Complete JNI Method Contract (`src/platform_android.odin`)
+#### Complete JNI Method Contract (`src/platform.odin`)
 
 - Cache `jclass` (`NewGlobalRef` inside `JNI_OnLoad` or init on `SDLThread` with `SDL.GetAndroidJNIEnv()` + `FindClass` **on attached thread before worker callbacks**—avoiding JNI's classic system-classloader trap on background threads!).
 - Store `JavaVM` globally via `env->GetJavaVM(&g_jvm)` so native callbacks attach/detach cleanly when needed.
@@ -572,7 +564,7 @@ Zero Gradle, zero AndroidX—uses standard Android SDK API 29–36 classes prese
 
 ## 6. Subsystem 4: Native Dialogs, Platform File I/O, Menus, Tray & Win32 `HMENU`
 
-### 6.1 Immediate-Mode Async Dialogs (`src/native_dialogs.odin`)
+### 6.1 Immediate-Mode Async Dialogs (`src/platform.odin`)
 
 Immediate-mode UI loops cannot block waiting on OS modal file panels or async `AlertDialog` sheets without freezing rendering and event pumping (especially XDG Desktop Portal over DBus on Linux!).
 
@@ -633,7 +625,7 @@ Procedures:
 
 #### Critical Lifetime & Thread-Safety Contract
 - Per [vendor/sdl3/include/SDL_dialog.h:89-91](../vendor/sdl3/include/SDL_dialog.h#L89-L91), `SDL_DialogFileCallback` may run on a worker thread and **SDL frees `filelist` immediately when the callback returns**. Also, SDL requires `filters` passed to `SDL_ShowFileDialogWithProperties` to remain valid until the callback runs.
-- Therefore, `native_dialogs.odin` allocates a mutex-protected `Dialog_Slot` holding cloned C filter strings for the request, deep-copies `filelist` strings into the slot inside the callback, frees request filters, marks `status`, and pushes `frame_wake_event` so `.OnDemand` apps wake immediately.
+- Therefore, `platform.odin` allocates a mutex-protected `Dialog_Slot` holding cloned C filter strings for the request, deep-copies `filelist` strings into the slot inside the callback, frees request filters, marks `status`, and pushes `frame_wake_event` so `.OnDemand` apps wake immediately.
 - **Alerts across platforms:**
   - **Android:** Async Java `AlertDialog` (`SatiActivity.showAlertAsync`).
   - **Windows:** Async Win32 `TaskDialogIndirect` (launched via SDL/Win32 owned thread or message-pumped wrapper keyed to parent `HWND`, falling back cleanly on failure).
@@ -641,11 +633,11 @@ Procedures:
 
 #### Platform File I/O (`Platform_File` over `SDL.IOFromFile`)
 
-Android SAF returns `content://...` URIs ([SDL_dialog.h:97-99](../vendor/sdl3/include/SDL_dialog.h#L97-L99)), which Odin's `os.open()` cannot open. Adding thin wrappers in `native_dialogs.odin` backed by `platform_sdl.odin`'s `SDL.IOFromFile` makes every path returned by `open_file_dialog` / `save_file_dialog` work uniformly on Linux, Windows, **and** Android:
+Android SAF returns `content://...` URIs ([SDL_dialog.h:97-99](../vendor/sdl3/include/SDL_dialog.h#L97-L99)), which Odin's `os.open()` cannot open. Adding thin wrappers in `platform.odin` backed by `platform.odin`'s `SDL.IOFromFile` makes every path returned by `open_file_dialog` / `save_file_dialog` work uniformly on Linux, Windows, **and** Android:
 - `platform_file_read_all(path_or_uri: string, allocator := context.allocator) -> ([]u8, bool)`
 - `platform_file_write_all(path_or_uri: string, data: []u8) -> bool`
 
-### 6.2 Declarative Native Menus, System Tray & Win32 `HMENU` (`src/native_menu.odin`)
+### 6.2 Declarative Native Menus, System Tray & Win32 `HMENU` (`src/platform.odin`)
 
 Immediate-mode UI runs 60–120+ times per second, whereas Win32 `HMENU` and `SDL_Tray` are **retained OS object graphs**. Rebuilding them every frame flickers menus and breaks open popups.
 
@@ -705,12 +697,12 @@ Menu_Bar_Spec :: struct {
    - Optional `ChooseColorW` in `commdlg.dll` for `open_color_picker`.
    - Inbound DnD via SDL3 `DROP_*`; outbound desktop file/text DnD via Odin COM `IDataObject` / `IDropSource` / `DoDragDrop` (later polish).
 
-### 6.4 Linux Native Backend (`src/platform_linux.odin`)
+### 6.4 Linux Native Backend (`src/platform.odin`)
 
 - **`SDL.CreatePopupWindow` backing for desktop popups:**
   - Today, floating overlays (`popover`, `dropdown`, `context_menu`, `tooltip`) are clamped to the parent window viewport ([src/ui.odin:98-107](../src/ui.odin#L98-L107)), clipping menus on compact tool windows.
   - On Linux (and as optional fallback on desktop), secondary Sati contexts backed by `SDL.CreatePopupWindow(parent, x, y, w, h, {.POPUP_MENU})` (or `.TOOLTIP` for non-focusable tooltips) let Sati-themed menus extend cleanly past parent window edges under both Wayland (`xdg_popup`) and X11!
-- **Primary Selection:** Wire `SDL.SetPrimarySelectionText` / `SDL.GetPrimarySelectionText` / `SDL.HasPrimarySelectionText` directly into `platform_linux.odin` (`Platform_Capability.Primary_Selection` enabled only on Linux non-Android).
+- **Primary Selection:** Wire `SDL.SetPrimarySelectionText` / `SDL.GetPrimarySelectionText` / `SDL.HasPrimarySelectionText` directly into `platform.odin` (`Platform_Capability.Primary_Selection` enabled only on Linux non-Android).
 
 ---
 
@@ -803,7 +795,7 @@ A11y_Action_Kind :: enum u8 {
 
 ### 7.2 Complete 25-Widget Accessibility Mapping Table
 
-Every widget in `src/text_edit.odin`, `src/ui.odin`, `src/widgets.odin`, `src/widgets_controls.odin`, and `src/widgets_collections.odin` maps deterministically:
+Every widget in `src/text_edit.odin`, `src/ui.odin`, `src/widgets.odin` maps deterministically:
 
 | Sati Widget / Primitive | `A11y_Role` | Label / Name Source | Value & Range | States | Supported Actions |
 | --- | --- | --- | --- | --- | --- |
@@ -845,7 +837,7 @@ vendor/accesskit/
   linux-amd64/libaccesskit.a
   windows-amd64/accesskit.lib
 ```
-- **Linux (`src/platform_linux.odin`):** Creates `accesskit_unix_adapter` (`accesskit_unix_adapter_new`), calls `accesskit_unix_adapter_set_root_window_bounds`, `accesskit_unix_adapter_update_window_focus_state`, and `accesskit_unix_adapter_update_if_active` after `end_frame()`.
+- **Linux (`src/platform.odin`):** Creates `accesskit_unix_adapter` (`accesskit_unix_adapter_new`), calls `accesskit_unix_adapter_set_root_window_bounds`, `accesskit_unix_adapter_update_window_focus_state`, and `accesskit_unix_adapter_update_if_active` after `end_frame()`.
 - **Windows (`src/platform_windows.odin`):** Creates `accesskit_windows_subclassing_adapter` (`accesskit_windows_subclassing_adapter_new(hwnd, true, activation_cb, action_cb, userdata)`) chained cleanly with Sati's `HMENU` `SetWindowSubclass` proc, updating via `accesskit_windows_subclassing_adapter_update_if_active`.
 - **Thread Safety:** AccessKit invokes `activation_handler` and `action_handler` on AT-SPI2 DBus or UIA RPC threads. Both handlers must **never** touch `State` directly: push into a mutex-protected `A11y_Action_Queue` / atomic `active` flag + post `frame_wake_event` to `SDLThread`.
 

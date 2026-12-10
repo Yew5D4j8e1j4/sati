@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Numeric editor separating caller-owned committed `value: ^f64` from editable text draft state (`^Number_Input_State`), with bounds clamping, integer/decimal formatting, optional chevron steppers, `Up`/`Down` stepping, and `Escape` revert. Implemented in [widgets_controls.odin](../../src/widgets_controls.odin).
+Numeric editor separating caller-owned committed `value: ^f64` from editable text draft state (`^Number_Input_State`), with bounds clamping, integer/decimal formatting, optional chevron steppers, `Up`/`Down` stepping, and `Escape` revert. Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Number_Input_State :: struct {
@@ -96,7 +96,7 @@ stateDiagram-v2
 ## 6. Sati Phoenix Current Behavior & Gap Audit
 
 ### Matches Standard
-- Separate `value: ^f64` and `edit_state.draft`, `Number_View_State.invalid`, `"-0"` -> `"0"` normalization, trailing-zero stripping, and `NaN`/`Inf` rejection in `number_parse_draft` ([widgets_controls.odin](../../src/widgets_controls.odin)).
+- Separate `value: ^f64` and `edit_state.draft`, `Number_View_State.invalid`, `"-0"` -> `"0"` normalization, trailing-zero stripping, and `NaN`/`Inf` rejection in `number_parse_draft` ([widgets.odin](../../src/widgets.odin)).
 - Keyboard `Up`/`Down` stepping (leaving `Left`/`Right` to `text_input`) + SDF chevron steppers cleanly inset inside outer 1px border (stepper hover doesn't change outer border).
 - Hides steppers and blocks edits/steps when `read_only` or `disabled`.
 

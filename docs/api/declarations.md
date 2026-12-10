@@ -16,7 +16,7 @@ Application-facing declarations in `package sati` (matching `odin doc sati -in-s
 
 ## Contexts and frames
 
-[Source](../../src/app.odin) · [Platform events](../../src/platform_sdl.odin)
+[Source](../../src/app.odin) · [Platform events](../../src/platform.odin)
 
 ```odin
 Context :: struct {internal: rawptr}
@@ -82,7 +82,7 @@ get_clipboard_text :: proc(allocator := context.allocator, ctx: ^Context = nil) 
 
 ## Layout and geometry
 
-[UI boxes & IDs](../../src/ui.odin) · [Prepaint queries](../../src/prepaint.odin) · [Element state](../../src/element_state.odin) · [Standalone solver](../../src/layout/layout.odin)
+[UI boxes, IDs & element state](../../src/ui.odin) · [Standalone solver](../../src/layout/layout.odin)
 
 ```odin
 Bounds         :: layout_engine.Bounds
@@ -142,8 +142,7 @@ Box_Config :: struct {
 	floating:          Floating_Config,
 	clip:              Clip_Config,
 	scroll:            Scroll_Config,
-	pointer_blocker:   bool,
-	window_hit_region: Window_Hit_Region,
+	consume_pointer:   bool,
 }
 
 insets :: proc(value: f32) -> Insets
@@ -155,6 +154,9 @@ percent :: proc(fraction: f32) -> Axis_Sizing
 box :: proc(config: Box_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool
 open_box :: proc(config: Box_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool
 close_box :: proc(ctx: ^Context = nil)
+Window_Resize_Edge :: enum {Top_Left, Top, Top_Right, Right, Bottom_Right, Bottom, Bottom_Left, Left}
+window_drag_region :: proc(ctx: ^Context = nil)
+window_resize_region :: proc(edge: Window_Resize_Edge, ctx: ^Context = nil)
 
 Element_Key        :: struct {name: string, index: u64}
 Scoped_Element_Key :: struct {parent: Element_ID, key: Element_Key}
@@ -193,7 +195,7 @@ flow_element :: proc(elements: []$Element, index: int) -> int
 
 ## Input, focus, and drag-and-drop
 
-[Input](../../src/input.odin) · [Drag and drop](../../src/drag_n_drop.odin)
+[Input and drag and drop](../../src/input.odin)
 
 ```odin
 Mouse_Button :: enum u8 {Left, Middle, Right, X1, X2}
@@ -255,9 +257,11 @@ is_dragging :: proc(kind: u32 = 0, ctx: ^Context = nil) -> (active: bool, positi
 
 ## Widget controls and overlays
 
-[Core widgets](../../src/widgets.odin) · [Composed controls](../../src/widgets_controls.odin)
+[Widgets](../../src/widgets.odin)
 
 ```odin
+canvas :: proc(config: Box_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool
+
 Control_Colors  :: struct {color_hovered, color_pressed, color_focused, color_focus_border: Color}
 Button_Config   :: struct {using box: Box_Config, using interaction: Interaction_Config, using colors: Control_Colors}
 DEFAULT_BUTTON  :: Button_Config{height = {mode = .Fixed, value = 32}, padding = {left = 13, right = 13, top = 1, bottom = 1}, alignment = {x = .Center, y = .Center}}
@@ -341,7 +345,7 @@ progress_circle :: proc(fraction: f32, config: Progress_Circle_Config = DEFAULT_
 
 ## Text editing and composed inputs
 
-[Text edit](../../src/text_edit.odin) · [Composed inputs](../../src/widgets_controls.odin)
+[Text edit](../../src/text_edit.odin) · [Composed inputs](../../src/widgets.odin)
 
 ```odin
 Text_Selection :: struct {anchor, cursor: int}
@@ -383,7 +387,7 @@ number_input :: proc(value: ^f64, edit_state: ^Number_Input_State, config: Numbe
 
 ## Virtual collections
 
-[Collections](../../src/widgets_collections.odin)
+[Collections](../../src/widgets.odin)
 
 ```odin
 Scroll_Strategy :: enum u8 {Nearest, Top, Center, Bottom}
@@ -444,7 +448,7 @@ close_tree_row :: proc(scope: ^Tree_Scope)
 
 ## Themes, shapes, fonts, images, and motion
 
-[Theme](../../src/theme.odin) · [UI & Shapes](../../src/ui.odin) · [Fonts](../../src/fonts.odin) · [Images](../../src/image.odin) · [Motion](../../src/motion.odin)
+[Theme](../../src/theme.odin) · [UI & Shapes](../../src/ui.odin) · [Fonts](../../src/fonts.odin) · [Images](../../src/image_loader.odin) · [Animation](../../src/animation.odin)
 
 ```odin
 RGBA  :: [4]f32

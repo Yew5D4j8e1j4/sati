@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Select trigger button with chevron opening a floating virtualized option list (`open_popover` + `virtual_list`) over `selected: ^int`. Implemented in [widgets_controls.odin](../../src/widgets_controls.odin).
+Select trigger button with chevron opening a floating virtualized option list (`open_popover` + `virtual_list`) over `selected: ^int`. Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Dropdown_Config :: struct {
@@ -77,7 +77,7 @@ stateDiagram-v2
 ## 6. Sati Phoenix Current Behavior & Gap Audit
 
 ### Matches Standard
-- Composes `open_popover` + `virtual_list`, cleanly separating uncommitted `dd.highlighted` from committed `selected^` ([widgets_controls.odin](../../src/widgets_controls.odin)).
+- Composes `open_popover` + `virtual_list`, cleanly separating uncommitted `dd.highlighted` from committed `selected^` ([widgets.odin](../../src/widgets.odin)).
 - Trigger flips `.Up`/`.Down` chevron, displays `placeholder` when `selected^` out of range, opens via click / `Up` / `Down`, and virtualizes huge option lists cleanly (`dropdown_and_context_menu_open_select_escape_and_clamp`).
 
 ### Concrete Bugs & Gaps

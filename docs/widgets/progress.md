@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Non-interactive determinate progress indicators: a horizontal linear bar (`progress`) and a 12-o'clock clockwise circular ring (`progress_circle`). Implemented in [widgets_controls.odin](../../src/widgets_controls.odin).
+Non-interactive determinate progress indicators: a horizontal linear bar (`progress`) and a 12-o'clock clockwise circular ring (`progress_circle`). Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Progress_Config :: struct {
@@ -74,7 +74,7 @@ Both controls are read-only status displays: non-focusable (`Tab` skips) and non
 ## 6. Sati Phoenix Current Behavior & Gap Audit
 
 ### Matches Standard
-- Both `progress` and `progress_circle` are non-interactive and excluded from Tab order ([widgets_controls.odin](../../src/widgets_controls.odin)).
+- Both `progress` and `progress_circle` are non-interactive and excluded from Tab order ([widgets.odin](../../src/widgets.odin)).
 - Linear bar clamps `[0, 1]` and omits the inner fill child at `<= 0`.
 - Circular ring draws full `2π` track + `-π/2` clockwise `f * 2π` fill (`test.odin`).
 

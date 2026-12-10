@@ -1,5 +1,6 @@
 package sati
 
+import render "renderer"
 import "base:runtime"
 import "core:c"
 import "core:fmt"
@@ -101,16 +102,12 @@ Context :: struct {
 }
 
 @(private)
-Render_Result :: enum {
-	Presented,
-	Skipped_Transient,
-	Failed,
-}
+Render_Result :: render.Render_Result
 
 @(private)
 Render_Backend :: struct {
 	data:             rawptr,
-	render:           proc(data: rawptr, paint_frame: ^Paint_Frame, fonts: ^Fonts, reveal_window: bool) -> Render_Result,
+	render:           proc(data: rawptr, paint_frame: ^render.Paint_Frame, fonts: ^Fonts, reveal_window: bool) -> Render_Result,
 	set_present_mode: proc(data: rawptr, mode: Frame_Mode, capped: bool) -> bool,
 	ensure_ready:     proc(data: rawptr) -> (ready: bool, recovered: bool),
 	device_lost:      proc(data: rawptr) -> (lost: bool, retry_not_before_ns: u64),
@@ -177,9 +174,9 @@ State :: struct {
 	surface_suspended:   bool,
 	app_handles_back:    bool,
 	render_backend:      Render_Backend,
-	renderer:            Renderer,
+	renderer:            render.Renderer,
 	images:              Images,
-	paint_frame:         Paint_Frame,
+	paint_frame:         render.Paint_Frame,
 	paint_scratch:       Paint_Scratch,
 }
 
@@ -374,15 +371,7 @@ init_context :: proc(title: cstring,
 
 	state.fonts.fonts.allocator = allocator
 	state.fonts.runs = make(map[Font_Run_Key]Font_Run_Entry, allocator)
-	state.renderer.allocator             = allocator
-	state.renderer.instances.allocator   = allocator
-	state.renderer.batches.allocator     = allocator
-	state.renderer.gradients.allocator   = allocator
-	state.renderer.polyline_points.allocator = allocator
-	state.renderer.retired_image_tiles.allocator = allocator
-	state.renderer.atlas.pages.allocator = allocator
-	state.renderer.atlas.raster_pixels.allocator = allocator
-	state.renderer.atlas.glyphs = make(map[Glyph_Key]Glyph, allocator)
+	render.init_storage(&state.renderer, allocator)
 	state.images.allocator = allocator
 	target.internal = state
 	state.redraw_frames = 2
@@ -433,14 +422,14 @@ init_context :: proc(title: cstring,
 			state.renderer.vulkan_environment[index] = owned
 		}
 		prefer_low_power := options.gpu == .Integrated
-		gpu_ok := gpu_init(&state.renderer, state.platform_window, prefer_low_power)
+		gpu_ok := render.gpu_init(&state.renderer, state.platform_window, prefer_low_power)
 		if !gpu_ok && (options.vulkan_driver != nil || filter != nil) {
 			log_warning("Sati: GPU initialization failed with the requested Vulkan selection", "retrying with the application environment", "")
 			for &value in state.renderer.vulkan_environment {
 				if value != nil {delete(value, state.allocator)}
 				value = nil
 			}
-			gpu_ok = gpu_init(&state.renderer, state.platform_window, prefer_low_power)
+			gpu_ok = render.gpu_init(&state.renderer, state.platform_window, prefer_low_power)
 		}
 		if !gpu_ok && .TRANSPARENT in options.window_flags {
 			log_warning("Sati: transparent GPU window unsupported on this backend", "retrying with an opaque window", "")
@@ -464,7 +453,7 @@ init_context :: proc(title: cstring,
 			state.images.loader.window_id = state.window_id
 			if state.window_id == 0 {return .Window_Create}
 			sdl_refresh_metrics(state)
-			gpu_ok = gpu_init(&state.renderer, state.platform_window, prefer_low_power)
+			gpu_ok = render.gpu_init(&state.renderer, state.platform_window, prefer_low_power)
 		}
 		if !gpu_ok {return .Renderer_Init}
 		state.render_backend = sdl_gpu_render_backend(&state.renderer)
@@ -707,7 +696,7 @@ deinit :: proc(ctx: ^Context = nil) {
 	if state.render_backend.shutdown != nil {
 		state.render_backend.shutdown(state.render_backend.data)
 	} else {
-		gpu_shutdown(&state.renderer)
+		render.gpu_shutdown(&state.renderer)
 	}
 	font_shutdown(&state.fonts)
 	dnd_state_destroy(&state.dnd)
@@ -1135,7 +1124,7 @@ prepare_frame :: proc(state: ^State, $ticks_ns: proc "c" () -> u64) -> bool {
 		}
 	}
 	if state.close_requested {input_reset_batch(&state.interaction.input); return false}
-	if images_sync(&state.images, &state.renderer) {
+	if sync_image_uploads(state) {
 		state.redraw_frames = max(state.redraw_frames, 1)
 	}
 	frame_ticks_ns := state.headless ? state.headless_time_ns : ticks_ns()
@@ -1288,7 +1277,7 @@ platform_handle_low_memory :: proc(state: ^State) {
 	if state.render_backend.trim_memory != nil {
 		state.render_backend.trim_memory(state.render_backend.data, &state.fonts)
 	} else {
-		gpu_trim_memory(&state.renderer, &state.fonts)
+		trim_renderer_memory(&state.renderer, &state.fonts)
 	}
 }
 
@@ -1308,8 +1297,8 @@ present_frame :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
 	ready, recovered := state.render_backend.ensure_ready(state.render_backend.data)
 	if !ready {return false}
 	if recovered {
-		images_sync(&state.images, &state.renderer)
-		images_recover(&state.images, &state.renderer)
+		sync_image_uploads(state)
+		recover_image_uploads(state)
 	}
 	viewport, pixel_density, ok := platform_layout_metrics(state.platform_window)
 	if !ok {return false}
@@ -1360,5 +1349,97 @@ log_warning :: proc(operation, detail, help: string) {
 	}
 	if len(help) > 0 {
 		fmt.eprintln("  help:", help)
+	}
+}
+
+
+get_image_status :: proc(handle: Image_Handle, ctx: ^Context = nil) -> Image_Status {
+	state := get_context_state(ctx)
+	if state == nil {return .Invalid}
+	entry := image_entry(&state.images, handle)
+	if entry == nil {return .Invalid}
+	if entry.status == .Ready &&
+	   (!render.gpu_available(&state.renderer) || !render.gpu_image_ready(&state.renderer, handle)) {return .Loading}
+	return entry.status
+}
+
+destroy_image :: proc(handle: Image_Handle, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || state.is_frame_open || state.is_frame_prepared || !state.headless && !SDL.IsMainThread() {
+		log_error("Image: cannot release the image", "release images between frames on a live context", "")
+		return
+	}
+	entry := image_entry(&state.images, handle)
+	if entry == nil { return }
+	render.gpu_forget_image(&state.renderer, handle)
+	image_release(&state.images, entry, handle)
+	request_frame(ctx)
+}
+
+@(private)
+sync_image_uploads :: proc(state: ^State) -> bool {
+	images := &state.images
+	if len(images.loader.threads) == 0 || !render.gpu_available(&state.renderer) {return false}
+	decoded := take_decoded_images(&images.loader, images.allocator)
+	if decoded == nil {return false}
+	defer delete(decoded, images.allocator)
+	defer for result in decoded {
+		if result.surface != nil {SDL.DestroySurface(result.surface)}
+	}
+	requests, err := make([]render.Image_Upload_Request, len(decoded), images.allocator)
+	if err != nil {
+		log_error("Image: could not allocate upload requests", "out of memory", "")
+		for result in decoded {
+			if entry := image_entry(images, result.handle); entry != nil {entry.status = .Failed}
+		}
+		return true
+	}
+	defer delete(requests, images.allocator)
+	for result, i in decoded {
+		entry := image_entry(images, result.handle)
+		if entry == nil {continue}
+		entry.status = .Failed
+		surface := result.surface
+		if surface == nil {continue}
+		if surface.w <= 0 || surface.h <= 0 || !SDL.LockSurface(surface) {
+			log_error("Image: could not access decoded pixels", sdl_error(), string(entry.path))
+			continue
+		}
+		requests[i] = {
+			handle = result.handle,
+			mipmaps = entry.mipmaps,
+			pixels = {cast([^]u8)surface.pixels, int(surface.w), int(surface.h), int(surface.pitch)},
+		}
+	}
+	defer for request, i in requests {
+		if request.handle != INVALID_IMAGE_HANDLE {SDL.UnlockSurface(decoded[i].surface)}
+	}
+	render.gpu_store_images(&state.renderer, requests)
+	for request in requests {
+		if request.result == .Failed {continue}
+		entry := image_entry(images, request.handle)
+		switch request.result {
+		case .Failed:
+		case .Retry_After_Recovery:
+			entry.status = .Loading
+			entry.needs_recovery = true
+		case .Uploaded:
+			entry.width, entry.height = u32(request.pixels.width), u32(request.pixels.height)
+			entry.needs_recovery = false
+			entry.status = .Ready
+		}
+	}
+	return true
+}
+
+@(private)
+recover_image_uploads :: proc(state: ^State) {
+	images := &state.images
+	for &entry in images.entries[:images.entry_count] {
+		if entry.path == nil {continue}
+		if (entry.status == .Ready || entry.needs_recovery) && !render.gpu_image_ready(&state.renderer, entry.handle) {
+			entry.needs_recovery = false
+			queue_image_decode(&images.loader, &entry, entry.handle, images.allocator)
+		}
 	}
 }

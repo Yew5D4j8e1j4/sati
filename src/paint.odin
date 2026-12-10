@@ -1,116 +1,11 @@
 #+private
 package sati
 
+import render "renderer"
 import "core:math"
 
-Clip_Rect :: struct {
-	left, top, right, bottom: f32,
-}
-
-Paint_Color :: struct {
-	solid:    RGBA,
-	gradient: u32,
-}
-
-Paint_Gradient :: struct {
-	value:  Gradient,
-	bounds: Bounds,
-}
-
-Paint_Shadow :: struct {
-	color:        Paint_Color,
-	offset:       [2]f32,
-	blur, spread: f32,
-	inset:        bool,
-}
-
-Paint_Rect :: struct {
-	fill: Paint_Color,
-}
-
-Paint_Text :: struct {
-	run:   Text_Run,
-	color: Paint_Color,
-}
-
-Paint_Image :: struct {
-	handle: Image_Handle,
-	uv:     [4]f32,
-}
-
-Paint_Border :: struct {
-	inset: f32,
-	width: Insets,
-	color: Paint_Color,
-}
-
-Paint_Line :: struct {
-	a, b:      [2]f32,
-	thickness: f32,
-	round_cap: bool,
-	color:     Paint_Color,
-}
-
-Paint_Polyline :: struct {
-	start, count: u32,
-	thickness:    f32,
-	color:        Paint_Color,
-}
-
-Paint_Triangle :: struct {
-	p0, p1, p2:    [2]f32,
-	stroke_width:  f32,
-	corner_radius: f32,
-	color:         Paint_Color,
-}
-
-Paint_Arc :: struct {
-	center:                   [2]f32,
-	radius:                   f32,
-	start_angle, sweep_angle: f32,
-	thickness:                f32,
-	color:                    Paint_Color,
-}
-
-Paint_Data :: union {
-	Paint_Rect,
-	Paint_Text,
-	Paint_Image,
-	Paint_Shadow,
-	Paint_Border,
-	Paint_Line,
-	Paint_Polyline,
-	Paint_Triangle,
-	Paint_Arc,
-}
-
-Render_Command :: struct {
-	bounds:        Bounds,
-	radii:         Corner_Radius,
-	clip:          Clip_Rect,
-	overlay:       [4]f32,
-	overlay_index: u32,
-	data:          Paint_Data,
-}
-
-Paint_Overlay_Node :: struct {
-	parent:   u32,
-	gradient: u32,
-	tint:     [4]f32,
-}
-
-Paint_Frame :: struct {
-	commands:        [dynamic]Render_Command,
-	gradients:       [dynamic]Paint_Gradient,
-	overlay_nodes:   [dynamic]Paint_Overlay_Node,
-	polyline_points: [dynamic][2]f32,
-	viewport:        [2]f32,
-	pixel_density:   f32,
-	clear_color:     RGBA,
-}
-
 Paint_Scratch :: struct {
-	clip_rects:    [dynamic]Clip_Rect,
+	clip_rects:    [dynamic]render.Clip_Rect,
 	overlay_stack: [dynamic]Paint_Overlay_State,
 }
 
@@ -125,16 +20,16 @@ Paint_Overlay_State :: struct {
 
 @(private)
 Paint_Build :: struct {
-	frame:   ^Paint_Frame,
+	frame:   ^render.Paint_Frame,
 	scratch: ^Paint_Scratch,
-	clip:    Clip_Rect,
+	clip:    render.Clip_Rect,
 	overlay: Paint_Overlay_State,
 	failed:  bool,
 }
 
 @(private)
-paint_clip_rect :: proc(box: Bounds, axes: Clip_Config, viewport: Clip_Rect) -> Clip_Rect {
-	rect := Clip_Rect{
+paint_clip_rect :: proc(box: Bounds, axes: Clip_Config, viewport: render.Clip_Rect) -> render.Clip_Rect {
+	rect := render.Clip_Rect{
 		left = box.x, top = box.y,
 		right = box.x + box.width, bottom = box.y + box.height,
 	}
@@ -158,33 +53,15 @@ is_finite_vec2 :: proc(point: [2]f32) -> bool {
 }
 
 @(private)
-is_finite_bounds :: proc(box: Bounds) -> bool {
-	return is_finite_f32(box.x) && is_finite_f32(box.y) &&
-		is_finite_f32(box.width) && is_finite_f32(box.height) &&
-		is_finite_f32(box.x + box.width) && is_finite_f32(box.y + box.height)
-}
-
-@(private)
-is_finite_clip :: proc(clip: Clip_Rect) -> bool {
-	return is_finite_f32(clip.left) && is_finite_f32(clip.top) &&
-		is_finite_f32(clip.right) && is_finite_f32(clip.bottom)
-}
-
-@(private)
-clip_rect_empty :: proc(clip: Clip_Rect) -> bool {
-	return !is_finite_clip(clip) || !(clip.right > clip.left && clip.bottom > clip.top)
-}
-
-@(private)
-clip_intersects_bounds :: proc(clip: Clip_Rect, box: Bounds) -> bool {
-	return is_finite_clip(clip) && is_finite_bounds(box) &&
+clip_intersects_bounds :: proc(clip: render.Clip_Rect, box: Bounds) -> bool {
+	return render.is_finite_clip(clip) && render.is_finite_bounds(box) &&
 		box.width > 0 && box.height > 0 &&
 		box.x < clip.right && box.x + box.width > clip.left &&
 		box.y < clip.bottom && box.y + box.height > clip.top
 }
 
 @(private)
-paint_color :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> Paint_Color {
+paint_color :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> render.Paint_Color {
 	if !validate_color(color) {
 		if !build.failed {log_error("Paint: invalid color", "frame discarded", "check gradient stops and RGBA values")}
 		build.failed = true
@@ -201,7 +78,7 @@ paint_color :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> Paint_
 			build.failed = true
 			return {}
 		}
-		if _, error := append(&frame.gradients, Paint_Gradient{value, bounds}); error != nil {
+		if _, error := append(&frame.gradients, render.Paint_Gradient{value, bounds}); error != nil {
 			log_error("Paint: could not allocate gradient paint", "frame rejected", "")
 			build.failed = true
 			return {}
@@ -211,12 +88,8 @@ paint_color :: proc(build: ^Paint_Build, color: Color, bounds: Bounds) -> Paint_
 	return {}
 }
 
-paint_color_visible :: proc(color: Paint_Color) -> bool {
-	return color.gradient != 0 || color.solid.a > 0
-}
-
 @(private)
-paint_append :: proc(build: ^Paint_Build, command: Render_Command) -> bool {
+paint_append :: proc(build: ^Paint_Build, command: render.Render_Command) -> bool {
 	frame := build.frame
 	if build.failed {return false}
 	resolved := command
@@ -231,7 +104,7 @@ paint_append :: proc(build: ^Paint_Build, command: Render_Command) -> bool {
 }
 
 @(private)
-paint_overlay_node :: proc(build: ^Paint_Build, node: Paint_Overlay_Node) -> (u32, bool) {
+paint_overlay_node :: proc(build: ^Paint_Build, node: render.Paint_Overlay_Node) -> (u32, bool) {
 	frame := build.frame
 	if u64(len(frame.overlay_nodes)) == u64(max(u32)) {
 		log_error("Paint: overlay index exceeds its representation", "frame rejected", "")
@@ -258,7 +131,7 @@ paint_overlay_start :: proc(build: ^Paint_Build, color: Color, bounds: Bounds, s
 	stack.end = subtree_end
 	switch value in color {
 	case RGBA:
-		tint := color_premultiply(value)
+		tint := render.color_premultiply(value)
 		if stack.index == 0 {
 			keep := 1 - tint.a
 			stack.value.rgb = stack.value.rgb * keep + tint.rgb
@@ -299,7 +172,7 @@ cover_image_uv :: proc(element: ^Element, width, height: f32, box: Bounds) -> [4
 }
 
 @(private)
-render_command :: proc(box: Bounds, radii: Corner_Radius, data: Paint_Data) -> Render_Command {
+render_command :: proc(box: Bounds, radii: Corner_Radius, data: render.Paint_Data) -> render.Render_Command {
 	return {
 		bounds = box,
 		radii  = radii,
@@ -327,7 +200,7 @@ emit_box_shadows :: proc(build: ^Paint_Build, element: ^Element, box: Bounds, in
 			if !clip_intersects_bounds(build.clip, shadow_box) {continue}
 		}
 		if !paint_append(build, render_command(box, element.radii,
-			Paint_Shadow{
+			render.Paint_Shadow{
 				color = paint_color(build, shadow.color, {
 					box.x + shadow.offset.x + (shadow.inset ? shadow.spread : -shadow.spread),
 					box.y + shadow.offset.y + (shadow.inset ? shadow.spread : -shadow.spread),
@@ -360,7 +233,7 @@ emit_box_image :: proc(build: ^Paint_Build, images: ^Images, element: ^Element, 
 	if element.image_fit == .Cover {
 		uv = cover_image_uv(element, f32(entry.width), f32(entry.height), box)
 	}
-	return paint_append(build, render_command(box, element.radii, Paint_Image{handle = element.image, uv = uv}))
+	return paint_append(build, render_command(box, element.radii, render.Paint_Image{handle = element.image, uv = uv}))
 }
 
 @(private)
@@ -368,8 +241,8 @@ emit_box_commands :: proc(build: ^Paint_Build, images: ^Images, element: ^Elemen
 	if !emit_box_shadows(build, element, box, false) {return false}
 	if element.color != nil && clip_intersects_bounds(build.clip, box) {
 		fill := paint_color(build, element.color, box)
-		if build.failed || (paint_color_visible(fill) &&
-		   !paint_append(build, render_command(box, element.radii, Paint_Rect{fill = fill}))) {
+		if build.failed || (render.paint_color_visible(fill) &&
+		   !paint_append(build, render_command(box, element.radii, render.Paint_Rect{fill = fill}))) {
 			return false
 		}
 	}
@@ -388,7 +261,7 @@ emit_box_commands :: proc(build: ^Paint_Build, images: ^Images, element: ^Elemen
 		}
 		if !clip_intersects_bounds(build.clip, border_box) {continue}
 		if !paint_append(build, render_command(box, element.radii,
-			Paint_Border{
+			render.Paint_Border{
 				inset = ring.inset,
 				width = ring.width,
 				color = paint_color(build, ring.color, box),
@@ -422,10 +295,10 @@ resolve_shape_point :: proc(box: Bounds, point: [2]f32, space: Shape_Space) -> [
 
 @(private)
 emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
-	if !is_finite_bounds(box) || !(box.width > 0 && box.height > 0) {return true}
+	if !render.is_finite_bounds(box) || !(box.width > 0 && box.height > 0) {return true}
 	switch item in shape {
 	case Shape_Rect:
-		if !is_finite_bounds(item.bounds) || !(item.bounds.width > 0 && item.bounds.height > 0) {return true}
+		if !render.is_finite_bounds(item.bounds) || !(item.bounds.width > 0 && item.bounds.height > 0) {return true}
 		resolved := item.bounds
 		if item.space == .Normalized {
 			resolved = {
@@ -441,8 +314,8 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 		if !clip_intersects_bounds(build.clip, resolved) {return true}
 		color := paint_color(build, item.color, box)
 		if build.failed {return false}
-		if !paint_color_visible(color) {return true}
-		return paint_append(build, render_command(resolved, item.radii, Paint_Rect{fill = color}))
+		if !render.paint_color_visible(color) {return true}
+		return paint_append(build, render_command(resolved, item.radii, render.Paint_Rect{fill = color}))
 
 	case Shape_Line:
 		if !is_finite_f32(item.thickness) || !(item.thickness > 0) ||
@@ -460,8 +333,8 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 		if !clip_intersects_bounds(build.clip, line_box) {return true}
 		color := paint_color(build, item.color, box)
 		if build.failed {return false}
-		if !paint_color_visible(color) {return true}
-		return paint_append(build, render_command(box, {}, Paint_Line{
+		if !render.paint_color_visible(color) {return true}
+		return paint_append(build, render_command(box, {}, render.Paint_Line{
 			a         = pa,
 			b         = pb,
 			thickness = item.thickness,
@@ -492,7 +365,7 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 		if !clip_intersects_bounds(build.clip, poly_box) {return true}
 		color := paint_color(build, item.color, box)
 		if build.failed {return false}
-		if !paint_color_visible(color) {return true}
+		if !render.paint_color_visible(color) {return true}
 		if u64(len(build.frame.polyline_points)) + u64(len(item.points)) > u64(max(u32)) {
 			log_error("Paint: polyline point buffer exceeds its representation", "frame rejected", "")
 			return false
@@ -504,7 +377,7 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 				return false
 			}
 		}
-		return paint_append(build, render_command(box, {}, Paint_Polyline{
+		return paint_append(build, render_command(box, {}, render.Paint_Polyline{
 			start     = start,
 			count     = u32(len(item.points)),
 			thickness = item.thickness,
@@ -527,8 +400,8 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 		if !clip_intersects_bounds(build.clip, tri_box) {return true}
 		color := paint_color(build, item.color, box)
 		if build.failed {return false}
-		if !paint_color_visible(color) {return true}
-		return paint_append(build, render_command(box, {}, Paint_Triangle{
+		if !render.paint_color_visible(color) {return true}
+		return paint_append(build, render_command(box, {}, render.Paint_Triangle{
 			p0            = p0,
 			p1            = p1,
 			p2            = p2,
@@ -550,8 +423,8 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 		if !clip_intersects_bounds(build.clip, arc_box) {return true}
 		color := paint_color(build, item.color, box)
 		if build.failed {return false}
-		if !paint_color_visible(color) {return true}
-		return paint_append(build, render_command(box, {}, Paint_Arc{
+		if !render.paint_color_visible(color) {return true}
+		return paint_append(build, render_command(box, {}, render.Paint_Arc{
 			center      = center,
 			radius      = radius,
 			start_angle = item.start_angle,
@@ -567,7 +440,7 @@ build_paint_frame :: proc(
 	layout: ^Element_Frame,
 	images: ^Images,
 	clear_color: RGBA,
-	out: ^Paint_Frame,
+	out: ^render.Paint_Frame,
 	scratch: ^Paint_Scratch,
 ) -> (built: bool) {
 	if layout == nil || out == nil || scratch == nil {return false}
@@ -580,13 +453,13 @@ build_paint_frame :: proc(
 	out.viewport = layout.viewport
 	out.pixel_density = layout.pixel_density
 	out.clear_color = clear_color
-	viewport := Clip_Rect{0, 0, layout.viewport.x, layout.viewport.y}
+	viewport := render.Clip_Rect{0, 0, layout.viewport.x, layout.viewport.y}
 	clip_count := max(len(layout.clips), 1)
 	if resize(&scratch.clip_rects, clip_count) != nil {return false}
 	scratch.clip_rects[0] = viewport
 	for index in 1 ..< len(layout.clips) {
 		clip := &layout.clips[index]
-		if !is_finite_bounds(clip.bounds) {
+		if !render.is_finite_bounds(clip.bounds) {
 			scratch.clip_rects[index] = {}
 			continue
 		}
@@ -612,9 +485,9 @@ build_paint_frame :: proc(
 		bounds := frame_element_bounds(element)
 		skip_subtree := element.clip_index != element.parent_clip &&
 			int(element.clip_index) < len(scratch.clip_rects) &&
-			clip_rect_empty(scratch.clip_rects[element.clip_index]) &&
+			render.clip_rect_empty(scratch.clip_rects[element.clip_index]) &&
 			element.subtree_end > order_index
-		if !clip_rect_empty(build.clip) {
+		if !render.clip_rect_empty(build.clip) {
 			if element.overlay_color != nil &&
 			   !paint_overlay_start(&build, element.overlay_color, bounds, element.subtree_end) {return false}
 			if !emit_box_commands(&build, images, element, bounds) {return false}
@@ -631,11 +504,11 @@ build_paint_frame :: proc(
 					case .Right: x += bounds.width - run.width
 					}
 					line_bounds := Bounds{x, y + (height - run.height) / 2, run.width, run.height}
-					if len(run.glyphs) != 0 && paint_color_visible(color) &&
+					if len(run.glyphs) != 0 && render.paint_color_visible(color) &&
 					   clip_intersects_bounds(build.clip, line_bounds) &&
 					   !paint_append(&build, render_command(
 							line_bounds, {},
-							Paint_Text{run = run, color = color},
+							render.Paint_Text{glyphs = run.glyphs, color = color},
 						)) {return false}
 					y += height
 				}

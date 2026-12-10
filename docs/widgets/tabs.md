@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Horizontal peer-view switcher rendering tab buttons from `labels: []string` over a single integer index `selected: ^int`. Implemented in [widgets_controls.odin](../../src/widgets_controls.odin).
+Horizontal peer-view switcher rendering tab buttons from `labels: []string` over a single integer index `selected: ^int`. Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Tabs_Config :: struct {
@@ -73,7 +73,7 @@ stateDiagram-v2
 ## 6. Sati Phoenix Current Behavior & Gap Audit
 
 ### Matches Standard
-- Guards `selected == nil || len(labels) == 0` ([widgets_controls.odin](../../src/widgets_controls.odin)).
+- Guards `selected == nil || len(labels) == 0` ([widgets.odin](../../src/widgets.odin)).
 - Highlights active tab with `color_selected` + `color_selected_border`; click sets `visible = false` focus on `tabs_id` and updates `selected^`.
 - Supports `Left`/`Right` switching when `focus.id == tabs_id`.
 

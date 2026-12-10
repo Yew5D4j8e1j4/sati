@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Draggable and keyboard-steppable pane divider adjusting a caller-owned `value: ^f32` within `[min_value, max_value]` along `.Horizontal` (vertical bar separating left/right panes) or `.Vertical` (horizontal bar separating top/bottom panes). Implemented in [widgets_controls.odin](../../src/widgets_controls.odin).
+Draggable and keyboard-steppable pane divider adjusting a caller-owned `value: ^f32` within `[min_value, max_value]` along `.Horizontal` (vertical bar separating left/right panes) or `.Vertical` (horizontal bar separating top/bottom panes). Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Splitter_Axis :: enum u8 {
@@ -83,7 +83,7 @@ stateDiagram-v2
 ## 6. Sati Phoenix Current Behavior & Gap Audit
 
 ### Matches Standard
-- Overshoot-safe anchored drag (`set_capture_anchor({current, origin}, element, ctx)`), `max_value >= min_value` and `value == nil` guards, 6px hit target + 1px centered line, `.Resize_Horizontal` / `.Resize_Vertical` cursors, and directional `Left`/`Right` or `Up`/`Down` stepping ([widgets_controls.odin](../../src/widgets_controls.odin), verified in `splitter_anchored_overshoot_safe_drag_and_keyboard`).
+- Overshoot-safe anchored drag (`set_capture_anchor({current, origin}, element, ctx)`), `max_value >= min_value` and `value == nil` guards, 6px hit target + 1px centered line, `.Resize_Horizontal` / `.Resize_Vertical` cursors, and directional `Left`/`Right` or `Up`/`Down` stepping ([widgets.odin](../../src/widgets.odin), verified in `splitter_anchored_overshoot_safe_drag_and_keyboard`).
 
 ### Concrete Bugs & Gaps
 1. **Bug — No passive clamping when `[min_value, max_value]` shrinks while idle**: If parent resizes so `max_value < value^`, `value^` remains out of range until user clicks or presses a key (and mere click without movement snaps `value^`).

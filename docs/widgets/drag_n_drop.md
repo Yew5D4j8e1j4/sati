@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Covers **internal payload drags** ([drag_n_drop.odin](../../src/drag_n_drop.odin)) and **external OS file/text drop polling** ([input.odin](../../src/input.odin), [platform_sdl.odin](../../src/platform_sdl.odin)).
+Covers **internal payload drags** and **external OS file/text drop polling** in [input.odin](../../src/input.odin), with OS events from [platform.odin](../../src/platform.odin).
 
 ```odin
 DRAG_START_DISTANCE :: f32(5)

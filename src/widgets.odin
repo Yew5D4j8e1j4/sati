@@ -1,6 +1,10 @@
 package sati
 
 import "core:math"
+import "core:fmt"
+import "core:slice"
+import "core:strconv"
+import "core:strings"
 
 Control_Colors :: struct {
 	color_hovered, color_pressed, color_focused, color_focus_border: Color,
@@ -24,8 +28,6 @@ Button_Scope :: struct {
 	ink:      RGBA,
 }
 
-// Draw the contents of a single button inside this scope. Its children share the
-// button's activation; use sibling buttons for independently clickable content.
 @(deferred_in_out = button_content_end)
 button_content :: proc(config: Button_Config = DEFAULT_BUTTON, id: ID = {}, ctx: ^Context = nil) -> Button_Scope {
 	return open_button(config, id, ctx)
@@ -796,7 +798,7 @@ open_scroll_pane :: proc(
 		shadow           = config.shadow,
 		aspect_ratio     = config.aspect_ratio,
 		floating         = config.floating,
-		pointer_blocker  = config.pointer_blocker,
+		consume_pointer  = config.consume_pointer,
 	}
 	if !open_box(outer, id, ctx) {return false}
 	pane_id := get_element_id({}, ctx)
@@ -915,7 +917,7 @@ open_popover :: proc(
 		width           = grow(),
 		height          = grow(),
 		floating        = {anchor = .Viewport, z_index = i16(min(effective_z, i32(max(i16))))},
-		pointer_blocker = config.block_outside,
+		consume_pointer = config.block_outside,
 	}, id, ctx) {return {}}
 
 	backdrop_id := get_element_id({}, ctx)
@@ -939,7 +941,7 @@ open_popover :: proc(
 	if panel.color == nil {panel.color = palette.color_menu}
 	panel_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
 	if len(panel.border) == 0 {panel.border = panel_border[:]}
-	panel.pointer_blocker = true
+	panel.consume_pointer = true
 	panel.floating = {
 		anchor            = .Element,
 		target            = anchor_id,
@@ -1011,7 +1013,7 @@ open_modal :: proc(
 		height          = grow(),
 		alignment       = {x = .Center, y = .Center},
 		color           = backdrop_color,
-		pointer_blocker = true,
+		consume_pointer = true,
 		floating        = {anchor = .Viewport, z_index = i16(min(effective_z, i32(max(i16))))},
 	}, id, ctx) {return {}}
 
@@ -1029,7 +1031,7 @@ open_modal :: proc(
 	if dialog.color == nil {dialog.color = palette.color_menu}
 	dialog_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
 	if len(dialog.border) == 0 {dialog.border = dialog_border[:]}
-	dialog.pointer_blocker = true
+	dialog.consume_pointer = true
 	if !open_box(dialog, "dialog", ctx) {
 		end_focus_scope(scope, ctx)
 		close_box(ctx)
@@ -1114,7 +1116,7 @@ tooltip :: proc(
 	if panel.color == nil {panel.color = palette.color_menu}
 	panel_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
 	if len(panel.border) == 0 {panel.border = panel_border[:]}
-	panel.pointer_blocker = false
+	panel.consume_pointer = false
 	panel.floating = {
 		anchor            = .Element,
 		target            = target_id,
@@ -1131,4 +1133,3157 @@ tooltip :: proc(
 		text(label, {font_size = 12, color = text_color}, ctx)
 		close_box(ctx)
 	}
+}
+
+// Composed controls
+
+// ----------------------------------------------------------------------------
+// Search Input (composed on text_input + SDF cross)
+// ----------------------------------------------------------------------------
+
+Search_Input_Config :: struct {
+	using input: Text_Input_Config,
+	show_clear:  bool,
+}
+
+DEFAULT_SEARCH_INPUT :: Search_Input_Config{
+	input = {
+		box = {
+			width   = {mode = .Fixed, value = 220},
+			height  = {mode = .Fixed, value = 30},
+			padding = {left = 8, right = 4, top = 5, bottom = 5},
+		},
+		font_size   = 13,
+		placeholder = "Search...",
+	},
+	show_clear = true,
+}
+
+Search_Input_Result :: struct {
+	using text: Text_Input_Result,
+	cleared:    bool,
+}
+
+search_input :: proc(
+	buffer: ^[dynamic]u8,
+	config: Search_Input_Config = DEFAULT_SEARCH_INPUT,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Search_Input_Result {
+	if buffer == nil {return {}}
+	if buffer.allocator.procedure == nil {buffer.allocator = context.allocator}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}}
+
+	palette := get_palette(ctx)
+	outer_cfg := Box_Config{
+		sizing           = config.sizing,
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+		padding          = {right = 4},
+		color            = config.disabled ? Color(palette.color_sidebar) : (config.color != nil ? config.color : Color(palette.color_input)),
+		corner_radius    = config.corner_radius,
+		shadow           = config.shadow,
+		floating         = config.floating,
+		consume_pointer  = config.consume_pointer,
+	}
+	if !open_box(outer_cfg, id, ctx) {return {}}
+	defer close_box(ctx)
+	outer_idx := state.layout.open
+	outer_id := Element_ID{state.layout.building.elements[outer_idx].id}
+
+	cleared := false
+	clear_key := Scoped_Element_Key{parent = outer_id, key = {name = "clear"}}
+	clear_resp := get_response(clear_key, ctx)
+	input_id := resolve_element_id(state, Scoped_Element_Key{parent = outer_id, key = {name = "input"}})
+
+	can_clear := config.show_clear && !config.disabled && !config.read_only
+	if can_clear && len(buffer^) > 0 {
+		esc_clear := input_id.id != 0 && key_pressed(.Escape, input_id, ctx = ctx)
+		if clear_resp.pressed || esc_clear {
+			clear(buffer)
+			cleared = true
+			if input_id.id != 0 {set_focus(input_id, visible = true, ctx = ctx)}
+			request_frame(ctx)
+		}
+	}
+
+	transparent_border := [1]Border{{width = insets(0), color = RGBA{}}}
+	inner_cfg := config.input
+	if inner_cfg.input_kind == .Text {inner_cfg.input_kind = .Search}
+	if inner_cfg.return_key == .Default {inner_cfg.return_key = .Search}
+	inner_cfg.box = {
+		width   = grow(),
+		height  = grow(),
+		padding = config.padding,
+		color   = RGBA{},
+		border  = transparent_border[:],
+	}
+	inner_res := text_input(buffer, inner_cfg, "input", ctx)
+	if cleared {inner_res.changed = true}
+
+	if can_clear && len(buffer^) > 0 {
+		if open_box({width = fixed(20), height = fixed(20)}, "clear", ctx) {
+			cid := get_element_id({}, ctx)
+			cresp := interact(cid, {pointer_only = true, keep_focus = true}, ctx)
+			if cresp.hovered {set_cursor(.Pointer, ctx)}
+			ccolor := cresp.hovered ? palette.color_text_bright : palette.color_text_secondary
+			draw_cross(ccolor, 1.5, ctx)
+			close_box(ctx)
+		}
+	}
+
+	border_color := control_border_color(palette, config.colors, config.disabled, {
+		focused = inner_res.focused,
+		hovered = inner_res.response.hovered || clear_resp.hovered,
+		held    = inner_res.response.held || clear_resp.held,
+	})
+	if len(config.box.border) != 0 {
+		if cloned, err := slice.clone(config.box.border, scratch_allocator(&state.scratch)); err == nil {
+			state.layout.building.elements[outer_idx].borders = cloned
+		}
+	} else {
+		outer_border := [1]Border{{width = insets(1), color = border_color}}
+		if cloned, err := slice.clone(outer_border[:], scratch_allocator(&state.scratch)); err == nil {
+			state.layout.building.elements[outer_idx].borders = cloned
+		}
+	}
+
+	return {text = inner_res, cleared = cleared}
+}
+
+// ----------------------------------------------------------------------------
+// Number Input (composed on text_input + SDF chevron steppers)
+// ----------------------------------------------------------------------------
+
+Number_Input_State :: struct {
+	draft:      [dynamic]u8,
+	synced:     bool,
+	last_value: f64,
+}
+
+Number_Input_Config :: struct {
+	using box:     Box_Config,
+	min_value:     Maybe(f64),
+	max_value:     Maybe(f64),
+	step:          f64,
+	precision:     int,
+	integer:       bool,
+	show_steppers: bool,
+	read_only:     bool,
+	disabled:      bool,
+	font:          Font,
+	font_size:     u16,
+}
+
+DEFAULT_NUMBER_INPUT :: Number_Input_Config{
+	box = {
+		width   = {mode = .Fixed, value = 140},
+		height  = {mode = .Fixed, value = 30},
+		padding = {left = 8, right = 4, top = 5, bottom = 5},
+	},
+	step          = 1,
+	precision     = 2,
+	show_steppers = true,
+	font_size     = 13,
+}
+
+Number_Input_Result :: struct {
+	changed:       bool,
+	draft_changed: bool,
+	submitted:     bool,
+	invalid:       bool,
+	focused:       bool,
+}
+
+@(private)
+Number_View_State :: struct {
+	invalid: bool,
+}
+
+@(private)
+number_clamp_bounds :: proc(val: f64, cfg: Number_Input_Config) -> f64 {
+	out := val
+	if cfg.integer {out = math.round(out)}
+	if lo, has_lo := cfg.min_value.(f64); has_lo {out = max(out, lo)}
+	if hi, has_hi := cfg.max_value.(f64); has_hi {out = min(out, hi)}
+	return out
+}
+
+@(private)
+number_format_into :: proc(dst: ^[dynamic]u8, val: f64, cfg: Number_Input_Config) {
+	if dst.allocator.procedure == nil {dst.allocator = context.allocator}
+	clear(dst)
+	text: string
+	if cfg.integer {
+		text = fmt.tprintf("%d", i64(math.round(val)))
+	} else {
+		prec := clamp(cfg.precision > 0 ? cfg.precision : 2, 0, 8)
+		text = fmt.tprintf("%.*f", prec, val)
+		if strings.contains(text, ".") {
+			for len(text) > 0 && text[len(text) - 1] == '0' {
+				text = text[:len(text) - 1]
+			}
+			if len(text) > 0 && text[len(text) - 1] == '.' {
+				text = text[:len(text) - 1]
+			}
+		}
+		if text == "-0" {text = "0"}
+	}
+	append(dst, ..transmute([]u8)text)
+}
+
+@(private)
+number_parse_draft :: proc(text: string, cfg: Number_Input_Config) -> (val: f64, ok: bool) {
+	trimmed := strings.trim_space(text)
+	if trimmed == "" {return 0, false}
+	if cfg.integer {
+		iv, iok := strconv.parse_i64(trimmed)
+		if !iok {return 0, false}
+		val = f64(iv)
+	} else {
+		fv, fok := strconv.parse_f64(trimmed)
+		if !fok || math.is_nan(fv) || math.is_inf(fv) {return 0, false}
+		val = fv
+	}
+	if lo, has_lo := cfg.min_value.(f64); has_lo && val < lo {return val, false}
+	if hi, has_hi := cfg.max_value.(f64); has_hi && val > hi {return val, false}
+	return val, true
+}
+
+number_input :: proc(
+	value: ^f64,
+	edit_state: ^Number_Input_State,
+	config: Number_Input_Config = DEFAULT_NUMBER_INPUT,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Number_Input_Result {
+	if value == nil || edit_state == nil {return {}}
+	if edit_state.draft.allocator.procedure == nil {edit_state.draft.allocator = context.allocator}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}}
+
+	palette := get_palette(ctx)
+	outer_cfg := Box_Config{
+		sizing           = config.sizing,
+		padding          = len(config.box.border) == 0 ? insets(1) : Insets{},
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+		color            = config.disabled ? Color(palette.color_sidebar) : (config.color != nil ? config.color : Color(palette.color_input)),
+		corner_radius    = config.corner_radius,
+		shadow           = config.shadow,
+		floating         = config.floating,
+		consume_pointer  = config.consume_pointer,
+	}
+	if !open_box(outer_cfg, id, ctx) {return {}}
+	defer close_box(ctx)
+	outer_idx := state.layout.open
+	outer_id := Element_ID{state.layout.building.elements[outer_idx].id}
+
+	view, _ := element_state(Number_View_State, outer_id, ctx)
+	is_invalid := view != nil && view.invalid
+
+	if !edit_state.synced || (value^ != edit_state.last_value && !is_invalid) {
+		clamped := number_clamp_bounds(value^, config)
+		value^ = clamped
+		edit_state.last_value = clamped
+		edit_state.synced = true
+		number_format_into(&edit_state.draft, clamped, config)
+		is_invalid = false
+	}
+
+	input_id := resolve_element_id(state, Scoped_Element_Key{parent = outer_id, key = {name = "input"}})
+	steppers_id := resolve_element_id(state, Scoped_Element_Key{parent = outer_id, key = {name = "steppers"}})
+	up_resp := steppers_id.id != 0 ? get_response(Scoped_Element_Key{parent = steppers_id, key = {name = "step_up"}}, ctx) : Response{}
+	down_resp := steppers_id.id != 0 ? get_response(Scoped_Element_Key{parent = steppers_id, key = {name = "step_down"}}, ctx) : Response{}
+
+	changed := false
+	draft_changed := false
+	step_dir := 0
+	if !config.disabled && !config.read_only {
+		if up_resp.activated || (input_id.id != 0 && key_pressed(.Up, input_id, ctx = ctx)) {
+			step_dir += 1
+		}
+		if down_resp.activated || (input_id.id != 0 && key_pressed(.Down, input_id, ctx = ctx)) {
+			step_dir -= 1
+		}
+	}
+	if step_dir != 0 {
+		step_amt := config.step > 0 ? config.step : 1
+		next := number_clamp_bounds(value^ + f64(step_dir) * step_amt, config)
+		if next != value^ || is_invalid {
+			value^ = next
+			edit_state.last_value = next
+			number_format_into(&edit_state.draft, next, config)
+			is_invalid = false
+			changed = true
+			draft_changed = true
+			request_frame(ctx)
+		}
+	}
+
+	if !config.disabled && !config.read_only && input_id.id != 0 && key_pressed(.Escape, input_id, ctx = ctx) {
+		number_format_into(&edit_state.draft, value^, config)
+		is_invalid = false
+		draft_changed = true
+		request_frame(ctx)
+	}
+
+	transparent_border := [1]Border{{width = insets(0), color = RGBA{}}}
+	pad := config.padding
+	if pad == {} {
+		pad = len(config.box.border) == 0 ? Insets{left = 7, right = 4, top = 4, bottom = 4} : Insets{left = 8, right = 4, top = 5, bottom = 5}
+	}
+	inner_cfg := DEFAULT_TEXT_INPUT
+	inner_cfg.box = {
+		width   = grow(),
+		height  = grow(),
+		padding = pad,
+		color   = RGBA{},
+		border  = transparent_border[:],
+	}
+	inner_cfg.font = config.font
+	inner_cfg.font_size = config.font_size > 0 ? config.font_size : 13
+	inner_cfg.read_only = config.read_only
+	inner_cfg.disabled = config.disabled
+	inner_cfg.input_kind = .Number
+	inner_cfg.autocorrect = false
+
+	inner_res := text_input(&edit_state.draft, inner_cfg, "input", ctx)
+	if inner_res.changed {
+		draft_changed = true
+		if parsed, ok := number_parse_draft(string(edit_state.draft[:]), config); ok {
+			is_invalid = false
+			if parsed != value^ {
+				value^ = parsed
+				edit_state.last_value = parsed
+				changed = true
+			}
+		} else {
+			is_invalid = true
+		}
+	}
+	if inner_res.lost_focus && is_invalid {
+		number_format_into(&edit_state.draft, value^, config)
+		is_invalid = false
+	}
+
+	if view != nil {view.invalid = is_invalid}
+
+	if config.show_steppers && !config.disabled && !config.read_only {
+		step_btn :: proc(state: ^State, id_name: string, dir: Shape_Direction, palette: Theme_Palette, ctx: ^Context) {
+			if open_box({
+				width  = grow(),
+				height = grow(),
+				border = {{width = {left = 1}, color = palette.color_line}},
+			}, id_name, ctx) {
+				sid := get_element_id({}, ctx)
+				sresp := interact(sid, {pointer_only = true, keep_focus = true}, ctx)
+				if sresp.hovered {set_cursor(.Pointer, ctx)}
+				elem := &state.layout.building.elements[state.layout.open]
+				if sresp.held {elem.color = palette.color_pressed} else if sresp.hovered {elem.color = palette.color_hovered}
+				draw_chevron(dir, sresp.hovered ? palette.color_text_bright : palette.color_text_secondary, 1.4, ctx)
+				close_box(ctx)
+			}
+		}
+		if open_box({width = fixed(20), height = grow(), layout_direction = .TopToBottom}, "steppers", ctx) {
+			step_btn(state, "step_up", .Up, palette, ctx)
+			step_btn(state, "step_down", .Down, palette, ctx)
+			close_box(ctx)
+		}
+	}
+
+	border_color := control_border_color(palette, {}, config.disabled, {
+		focused = inner_res.focused,
+		hovered = inner_res.response.hovered,
+		held    = inner_res.response.held,
+	})
+	if is_invalid && !config.disabled {
+		border_color = palette.color_danger_border
+	}
+	if len(config.box.border) != 0 {
+		if cloned, err := slice.clone(config.box.border, scratch_allocator(&state.scratch)); err == nil {
+			state.layout.building.elements[outer_idx].borders = cloned
+		}
+	} else {
+		outer_border := [1]Border{{width = insets(1), color = border_color}}
+		if cloned, err := slice.clone(outer_border[:], scratch_allocator(&state.scratch)); err == nil {
+			state.layout.building.elements[outer_idx].borders = cloned
+		}
+	}
+
+	return {
+		changed       = changed,
+		draft_changed = draft_changed,
+		submitted     = inner_res.submitted,
+		invalid       = is_invalid,
+		focused       = inner_res.focused,
+	}
+}
+
+// ----------------------------------------------------------------------------
+// Splitter (anchored overshoot-safe drag divider)
+// ----------------------------------------------------------------------------
+
+Splitter_Axis :: enum u8 {
+	Horizontal, // Vertical bar dividing left/right panes (.Resize_Horizontal cursor)
+	Vertical,   // Horizontal bar dividing top/bottom panes (.Resize_Vertical cursor)
+}
+
+Splitter_Config :: struct {
+	thickness:     f32,
+	step:          f32,
+	color:         Color,
+	color_hovered: Color,
+	color_pressed: Color,
+	disabled:      bool,
+}
+
+DEFAULT_SPLITTER :: Splitter_Config{
+	thickness = 6,
+	step      = 16,
+}
+
+splitter :: proc(
+	value: ^f32,
+	axis: Splitter_Axis,
+	min_value, max_value: f32,
+	config: Splitter_Config = DEFAULT_SPLITTER,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	if value == nil || !(max_value >= min_value) {return false}
+	state := get_context_state(ctx)
+	element := open_element(state, id, .Control)
+	if element.id == 0 {return false}
+	defer close_element(state)
+
+	response := interact(element, {disabled = config.disabled, captures_touch_drag = true}, ctx)
+	thick := config.thickness > 0 ? config.thickness : 6
+	cfg := Box_Config{
+		width  = axis == .Horizontal ? fixed(thick) : grow(),
+		height = axis == .Horizontal ? grow() : fixed(thick),
+	}
+	if !configure_open_element(state, cfg) {return false}
+
+	palette := get_palette(ctx)
+	changed := false
+	axis_idx := axis == .Horizontal ? 0 : 1
+
+	if !config.disabled && (response.pressed || response.dragging) {
+		current := clamp(value^, min_value, max_value)
+		anchor := get_capture_anchor(element, ctx)
+		if response.pressed {
+			set_capture_anchor({current, response.press_origin[axis_idx]}, element, ctx)
+			anchor = {current, response.press_origin[axis_idx]}
+		}
+		next := clamp(anchor.x + (response.pointer_position[axis_idx] - anchor.y), min_value, max_value)
+		if next != value^ {
+			value^ = next
+			changed = true
+			request_frame(ctx)
+		}
+	}
+
+	if !config.disabled {
+		step := config.step > 0 ? config.step : 16
+		delta := f32(0)
+		if axis == .Horizontal {
+			if key_pressed(.Left, element, ctx = ctx) {delta = -step} else if key_pressed(.Right, element, ctx = ctx) {delta = step}
+		} else {
+			if key_pressed(.Up, element, ctx = ctx) {delta = -step} else if key_pressed(.Down, element, ctx = ctx) {delta = step}
+		}
+		if delta != 0 {
+			next := clamp(value^ + delta, min_value, max_value)
+			if next != value^ {
+				value^ = next
+				changed = true
+				request_frame(ctx)
+			}
+		}
+	}
+
+	if config.disabled {
+		if response.hovered {set_cursor(.Not_Allowed, ctx)}
+	} else if response.hovered || response.captured || response.dragging {
+		set_cursor(axis == .Horizontal ? .Resize_Horizontal : .Resize_Vertical, ctx)
+	}
+
+	line_color := config.color != nil ? config.color : Color(palette.color_border)
+	if !config.disabled {
+		if response.held || response.dragging {
+			line_color = config.color_pressed != nil ? config.color_pressed : Color(palette.color_accent)
+		} else if response.hovered || response.focused {
+			line_color = config.color_hovered != nil ? config.color_hovered : Color(palette.color_border_hovered)
+		}
+	}
+	if axis == .Horizontal {
+		draw_line({0.5, 0}, {0.5, 1}, line_color, 1, false, .Normalized, ctx)
+	} else {
+		draw_line({0, 0.5}, {1, 0.5}, line_color, 1, false, .Normalized, ctx)
+	}
+	return changed
+}
+
+// ----------------------------------------------------------------------------
+// Dropdown (composed on popover + virtual_list + SDF chevron)
+// ----------------------------------------------------------------------------
+
+Dropdown_Config :: struct {
+	using box:       Box_Config,
+	placeholder:     string,
+	max_list_height: f32,
+	row_height:      f32,
+	disabled:        bool,
+}
+
+DEFAULT_DROPDOWN :: Dropdown_Config{
+	box = {
+		width   = {mode = .Fixed, value = 200},
+		height  = {mode = .Fixed, value = 30},
+		padding = {left = 8, right = 8},
+	},
+	placeholder     = "Select...",
+	max_list_height = 200,
+	row_height      = 26,
+}
+
+@(private)
+Dropdown_State :: struct {
+	open:        bool,
+	highlighted: int,
+	just_opened: bool,
+}
+
+dropdown :: proc(
+	selected: ^int,
+	options: []string,
+	config: Dropdown_Config = DEFAULT_DROPDOWN,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	if selected == nil {return false}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return false}
+
+	palette := get_palette(ctx)
+	outer_cfg := Box_Config{
+		sizing           = config.sizing,
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+	}
+	if !open_box(outer_cfg, id, ctx) {return false}
+	defer close_box(ctx)
+	dd_id := get_element_id({}, ctx)
+	dd, _ := element_state(Dropdown_State, dd_id, ctx)
+
+	changed := false
+	trig_id: Element_ID
+	if open_box({
+		width            = grow(),
+		height           = grow(),
+		padding          = config.padding,
+		layout_direction = .LeftToRight,
+		alignment        = {x = .Space_Between, y = .Center},
+		child_gap        = 8,
+	}, "trigger", ctx) {
+		trig_id = get_element_id({}, ctx)
+		resp := interact(trig_id, {disabled = config.disabled}, ctx)
+		if resp.hovered {set_cursor(config.disabled ? .Not_Allowed : .Pointer, ctx)}
+		if !config.disabled && dd != nil {
+			if resp.activated || (resp.focused && (key_pressed(.Down, trig_id, ctx = ctx) || key_pressed(.Up, trig_id, ctx = ctx))) {
+				if !dd.open {
+					dd.open = true
+					dd.highlighted = selected^ >= 0 && selected^ < len(options) ? selected^ : (len(options) > 0 ? 0 : -1)
+					dd.just_opened = true
+				} else {
+					dd.open = false
+				}
+				request_frame(ctx)
+			}
+		}
+
+		trig_elem := &state.layout.building.elements[state.layout.open]
+		fill, border_col, _ := button_colors(palette, config.disabled, resp.hovered, resp.held)
+		trig_elem.color = fill
+		b := [1]Border{{width = insets(1), color = resp.focused ? palette.color_focus_border : border_col}}
+		if cloned, err := slice.clone(b[:], scratch_allocator(&state.scratch)); err == nil {
+			trig_elem.borders = cloned
+		}
+
+		has_sel := selected^ >= 0 && selected^ < len(options)
+		label := has_sel ? options[selected^] : config.placeholder
+		label_color := config.disabled ? palette.color_text_disabled : (has_sel ? palette.color_text : palette.color_text_secondary)
+		text(label, {font_size = 12, color = label_color}, ctx)
+
+		if open_box({width = fixed(14), height = fixed(14)}, nil, ctx) {
+			is_open := dd != nil && dd.open
+			draw_chevron(is_open ? .Up : .Down, palette.color_text_secondary, 1.5, ctx)
+			close_box(ctx)
+		}
+		close_box(ctx)
+	}
+
+	if dd != nil && dd.open && !config.disabled && trig_id.id != 0 {
+		trig_b, has_tb := previous_bounds(trig_id, ctx)
+		pop_w := has_tb ? max(trig_b.width, 120) : (config.width.mode == .Fixed && config.width.value > 0 ? config.width.value : 200)
+		row_h := config.row_height > 0 ? config.row_height : 26
+		max_h := config.max_list_height > 0 ? config.max_list_height : 200
+		list_h := clamp(f32(max(len(options), 1)) * row_h + 2, row_h + 2, max_h)
+
+		pop_cfg := DEFAULT_POPOVER
+		pop_cfg.width = fixed(pop_w)
+		pop_cfg.padding = {}
+		pop_cfg.child_gap = 0
+		if handle := open_popover(&dd.open, trig_id, pop_cfg, "popup", ctx); handle.opened {
+			defer close_popover(handle, ctx)
+			list_cfg := DEFAULT_VIRTUAL_LIST
+			list_cfg.width = grow()
+			list_cfg.height = fixed(list_h)
+			list_cfg.row_height = row_h
+			list_cfg.scroll_bar_config.auto_hide = true
+			list: Virtual_List_Scope
+			{
+				vres := virtual_list(&list, len(options), &dd.highlighted, list_cfg, "list", ctx)
+				if dd.just_opened && list.focus_id.id != 0 {
+					set_focus(list.focus_id, visible = false, ctx = ctx)
+					dd.just_opened = false
+				}
+				if !dd.open || shortcut_pressed(.Escape, {}, ctx) {
+					dd.open = false
+					set_focus(trig_id, visible = false, ctx = ctx)
+					request_frame(ctx)
+				}
+				for r in vres.first ..< vres.last {
+					ink: RGBA
+					if list_row(&list, r, &ink) {
+						text(options[r], {font_size = 12, color = ink}, ctx)
+					}
+				}
+				chosen := vres.clicked_row >= 0 ? vres.clicked_row : dd.highlighted
+				if (vres.clicked_row >= 0 || vres.activated) && chosen >= 0 && chosen < len(options) {
+					if selected^ != chosen {
+						selected^ = chosen
+						changed = true
+					}
+					dd.open = false
+					set_focus(trig_id, visible = false, ctx = ctx)
+					request_frame(ctx)
+				}
+			}
+		}
+	}
+
+	return changed
+}
+
+// Searchable picker. The caller draws the trigger, owns the query buffer and
+// applies the returned option index (-1 means no choice this frame).
+Picker_Option :: struct {
+	key:              u64, // Unique, stable across filtering and reordering.
+	label, detail:    string,
+	disabled:         bool,
+}
+
+Picker_Config :: struct {
+	popup:           Popover_Config,
+	input:           Text_Input_Config,
+	row:             Box_Config,
+	highlight:       Color,
+	row_height:      f32,
+	max_list_height: f32,
+	empty_message:   string,
+	draw_option:     proc(index: int, ctx: ^Context),
+}
+
+DEFAULT_PICKER :: Picker_Config{
+	popup = DEFAULT_POPOVER,
+	input = {
+		box = {width = {mode = .Grow}, height = {mode = .Fixed, value = 32}, padding = {8, 3, 8, 3}},
+		font_size = 13,
+		input_kind = .Search,
+		return_key = .Search,
+		placeholder = "Search...",
+	},
+	//r = {layout_direction = .LeftToRight, alignment = {y = .Center}, padding = {8, 0, 8, 0}, child_gap = 8},
+	row_height = 28,
+	max_list_height = 192,
+	empty_message = "No results",
+}
+
+@(private)
+Picker_State :: struct {
+	active:  Maybe(u64),
+	pointer: [2]f32,
+	reveal:  bool,
+}
+
+searchable_picker :: proc(
+	open: ^bool, query: ^[dynamic]u8, target: ID, options: []Picker_Option,
+	current: int = -1, config: Picker_Config = DEFAULT_PICKER, id: ID = {}, ctx: ^Context = nil,
+) -> int {
+	if open == nil || query == nil || !open^ {return -1}
+	state := get_context_state(ctx)
+	if state == nil {return -1}
+	pop_cfg := config.popup
+	// Escape goes to the editor first so it can cancel preedit without closing.
+	pop_cfg.dismiss_on_escape = false
+	handle := popover(open, target, pop_cfg, id, ctx)
+	if !handle.opened || !open^ {return -1}
+	picker, opened := element_state(Picker_State, ctx = ctx)
+	if picker == nil {return -1}
+	pointer := get_pointer_position(ctx)
+	pointer_moved := !opened && pointer != picker.pointer
+	picker.pointer = pointer
+	if opened {
+		clear(query)
+		picker.reveal = true
+		if current >= 0 && current < len(options) && !options[current].disabled {
+			picker.active = options[current].key
+		}
+	}
+
+	input_id := get_element_id("query", ctx)
+	for &event in state.interaction.input.events {
+		if event.kind == .Key_Down && event.target == handle.focus_scope.id && event.key == .Escape {
+			event.target = input_id
+		}
+	}
+	editor := text_input(query, config.input, "query", ctx)
+	if opened {
+		set_focus("query", ctx = ctx)
+		request_frame(ctx)
+	}
+	dismiss := false
+	if config.popup.dismiss_on_escape {
+		dismiss = dismiss || navigation_back_targeted(handle.focus_scope.id, ctx)
+		for &event in state.interaction.input.events {
+			if event.kind == .Key_Down && !event.consumed && event.target == input_id && event.key == .Escape && event.modifiers == {} {
+				event.consumed = true
+				dismiss = dismiss || !event.repeat
+			}
+		}
+	}
+	if dismiss {
+		open^ = false
+		request_frame(ctx)
+		return -1
+	}
+
+	scratch := scratch_allocator(&state.scratch)
+	needle := strings.to_lower(strings.trim_space(string(query^[:])), scratch)
+	matches := make([dynamic]int, 0, len(options), scratch)
+	enabled := make([dynamic]int, 0, len(options), scratch)
+	active := -1
+	active_key, has_active := picker.active.?
+	for option, index in options {
+		if needle != "" &&
+		   !strings.contains(strings.to_lower(option.label, scratch), needle) &&
+		   !strings.contains(strings.to_lower(option.detail, scratch), needle) {continue}
+		if !option.disabled {
+			if has_active && !editor.changed && active_key == option.key {active = len(enabled)}
+			append(&enabled, len(matches))
+		}
+		append(&matches, index)
+	}
+	if active < 0 {
+		if len(enabled) > 0 {active = 0}
+		picker.reveal = true
+	}
+	if active >= 0 && !editor.composing {
+		delta := 0
+		if key_pressed(.Up, input_id, ctx = ctx) {delta -= 1}
+		if key_pressed(.Down, input_id, ctx = ctx) {delta += 1}
+		if delta != 0 {
+			active = (active + delta + len(enabled)) % len(enabled)
+			picker.reveal = true
+		}
+	}
+	active_row := active >= 0 ? enabled[active] : -1
+	picker.active = active_row >= 0 ? Maybe(u64)(options[matches[active_row]].key) : nil
+	if editor.submitted {
+		open^ = false
+		request_frame(ctx)
+		return active_row >= 0 ? matches[active_row] : -1
+	}
+
+	palette := get_palette(ctx)
+	row_h := config.row_height > 0 ? config.row_height : DEFAULT_PICKER.row_height
+	max_h := config.max_list_height > 0 ? config.max_list_height : DEFAULT_PICKER.max_list_height
+	pane := DEFAULT_SCROLL_PANE
+	pane.width = grow()
+	pane.height = fixed(min(f32(max(1, len(matches))) * row_h, max(row_h, max_h)))
+	pane.layout_direction = .TopToBottom
+	pane.scroll_bar_config.auto_hide = true
+	viewport_id := scroll_pane_viewport_id("results", ctx)
+	if picker.reveal && get_scroll_info(viewport_id, ctx).found {
+		virtual_scroll_to_row(viewport_id, f32(max(0, active_row)) * row_h, row_h, .Nearest, ctx)
+		picker.reveal = false
+	}
+	if !open_scroll_pane(pane, "results", ctx) {return -1}
+	defer close_scroll_pane(pane, ctx)
+	if len(matches) == 0 {
+		text(config.empty_message, {font_size = 13, color = palette.color_text_secondary}, ctx)
+	}
+	if pointer_moved && !editor.changed {
+		for index, row_index in matches {
+			option := options[index]
+			if !option.disabled && get_response(Element_Key{name = "option", index = option.key}, ctx).hovered {
+				picker.active = option.key
+				active_row = row_index
+				break
+			}
+		}
+	}
+	for index, row_index in matches {
+		option := options[index]
+		row_cfg := config.row
+		row_cfg.width = grow()
+		row_cfg.height = fixed(row_h)
+		row_id := Element_Key{name = "option", index = option.key}
+		if row_index == active_row {
+			row_cfg.color = config.highlight != nil ? config.highlight : Color(palette.color_hovered)
+		}
+		if !open_box(row_cfg, row_id, ctx) {continue}
+		defer close_box(ctx)
+		response := interact({}, {disabled = option.disabled, pointer_only = true, keep_focus = true}, ctx)
+		if response.hovered && !option.disabled {set_cursor(.Pointer, ctx)}
+		if config.draw_option != nil {
+			config.draw_option(index, ctx)
+		} else {
+			text(option.label, {font_size = 13, color = option.disabled ? palette.color_text_disabled : palette.color_text}, ctx)
+			if option.detail != "" {
+				text(option.detail, {font_size = 12, color = option.disabled ? palette.color_text_disabled : palette.color_text_secondary}, ctx)
+			}
+		}
+		if response.activated {
+			open^ = false
+			request_frame(ctx)
+			return index
+		}
+	}
+	return -1
+}
+
+// ----------------------------------------------------------------------------
+// Context Menu (composed on floating backdrop + Focus_Scope + clamp_to_viewport)
+// ----------------------------------------------------------------------------
+
+Menu_Item :: struct {
+	label:     string,
+	shortcut:  string,
+	disabled:  bool,
+	separator: bool,
+	checked:   Maybe(bool),
+}
+
+Context_Menu_Config :: struct {
+	width:       f32,
+	item_height: f32,
+	z_index:     i16,
+	draw_leading, draw_trailing: proc(index: int, ink: RGBA, ctx: ^Context),
+}
+
+DEFAULT_CONTEXT_MENU :: Context_Menu_Config{
+	width       = 180,
+	item_height = 26,
+	z_index     = 220,
+}
+
+@(private)
+Context_Menu_State :: struct {
+	open:         bool,
+	position:     [2]f32,
+	active_index: int,
+}
+
+@(private)
+menu_step_enabled :: proc(items: []Menu_Item, current, delta: int) -> int {
+	if len(items) == 0 {return -1}
+	idx := current
+	for _ in 0 ..< len(items) {
+		idx = (idx + delta + len(items)) % len(items)
+		item := items[idx]
+		if !item.separator && !item.disabled {return idx}
+	}
+	return -1
+}
+
+context_menu :: proc(
+	target: ID,
+	items: []Menu_Item,
+	config: Context_Menu_Config = DEFAULT_CONTEXT_MENU,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> (clicked_index: int, clicked: bool) {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return -1, false}
+	target_id := resolve_element_id(state, target)
+	if target_id.id == 0 {return -1, false}
+
+	cm, _ := element_state(Context_Menu_State, target_id, ctx)
+	if cm == nil {return -1, false}
+	keyboard := key_pressed(.F10, target_id, {.Shift}, ctx)
+	if get_response(target_id, ctx).secondary_pressed || keyboard {
+		cm.open = true
+		cm.position = get_pointer_position(ctx)
+		cm.active_index = -1
+		if keyboard {
+			if bounds, ok := previous_bounds(target_id, ctx); ok {cm.position = {bounds.x, bounds.y + bounds.height}}
+			cm.active_index = menu_step_enabled(items, -1, 1)
+		}
+		request_frame(ctx)
+	}
+	if !cm.open {return -1, false}
+
+	z := config.z_index != 0 ? config.z_index : 220
+	z = i16(min(i32(z), i32(max(i16))))
+	effective_z := max(i32(z), state.interaction.active_scope_z + 1)
+	if !open_box({
+		width           = grow(),
+		height          = grow(),
+		floating        = {anchor = .Viewport, z_index = i16(min(effective_z, i32(max(i16))))},
+		consume_pointer = true,
+	}, id != nil ? id : Element_Key{name = "__menu_bg", index = target_id.id}, ctx) {return -1, false}
+	backdrop_id := get_element_id({}, ctx)
+	scope := begin_focus_scope(backdrop_id, ctx, effective_z)
+	backdrop_resp := interact(backdrop_id, {pointer_only = true, keep_focus = true}, ctx)
+	if backdrop_resp.activated || key_pressed(.Escape, backdrop_id, ctx = ctx) || shortcut_pressed(.Escape, {}, ctx) || navigation_back_targeted(backdrop_id, ctx) {
+		cm.open = false
+		end_focus_scope(scope, ctx)
+		close_box(ctx)
+		request_frame(ctx)
+		return -1, false
+	}
+	close_box(ctx)
+
+	palette := get_palette(ctx)
+	viewport := get_viewport_size(ctx)
+	w := min(config.width > 0 ? config.width : 180, max(1, viewport.x - 16))
+	item_h := config.item_height > 0 ? config.item_height : 26
+	menu_h: f32 = 8
+	for item in items {menu_h += (item.separator ? 5 : item_h) + 2}
+	menu_h = max(menu_h - 2, 8)
+	x := clamp(cm.position.x, 8, max(8, viewport.x - w - 8))
+	y := cm.position.y
+	if y + menu_h > viewport.y - 8 && y - menu_h >= 8 {y -= menu_h}
+	y = clamp(y, 8, max(8, viewport.y - menu_h - 8))
+	menu_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+	clicked_index = -1
+
+	if open_box({
+		width            = fixed(w),
+		height           = fixed(min(menu_h, max(8, viewport.y - 16))),
+		layout_direction = .TopToBottom,
+		color            = palette.color_menu,
+		border           = menu_border[:],
+		consume_pointer  = true,
+		floating = {
+			anchor            = .Viewport,
+			offset            = {x, y},
+			z_index           = z + 1,
+			clamp_to_viewport = true,
+		},
+	}, Element_Key{name = "__menu_panel", index = target_id.id}, ctx) {
+		panel_id := get_element_id({}, ctx)
+		_ = interact(panel_id, {}, ctx)
+		if state.interaction.focus.id != panel_id {
+			set_focus(panel_id, visible = false, ctx = ctx)
+		}
+		nav_changed := false
+		if key_pressed(.Down, panel_id, ctx = ctx) {
+			cm.active_index = menu_step_enabled(items, cm.active_index < 0 ? -1 : cm.active_index, 1)
+			nav_changed = true
+			request_frame(ctx)
+		} else if key_pressed(.Up, panel_id, ctx = ctx) {
+			cm.active_index = menu_step_enabled(items, cm.active_index < 0 ? 0 : cm.active_index, -1)
+			nav_changed = true
+			request_frame(ctx)
+		} else if key_pressed(.Enter, panel_id, ctx = ctx) || key_pressed(.Keypad_Enter, panel_id, ctx = ctx) || key_pressed(.Space, panel_id, ctx = ctx) {
+			if cm.active_index >= 0 && cm.active_index < len(items) && !items[cm.active_index].separator && !items[cm.active_index].disabled {
+				clicked_index = cm.active_index
+				clicked = true
+				cm.open = false
+				request_frame(ctx)
+			}
+		}
+
+		pane := Scroll_Pane_Config{
+			width = grow(), height = grow(), padding = insets(4), child_gap = 2,
+			layout_direction = .TopToBottom, scroll = {vertical = true},
+		}
+		list_id := scroll_pane_viewport_id("items", ctx)
+		if cm.active_index >= 0 && cm.active_index < len(items) && !clicked &&
+		   get_focus(ctx) == panel_id && get_response(panel_id, ctx).focused {
+			// Only reveal when keys move the highlight; wheel scrolling can explore the rest.
+			if nav_changed {
+				top: f32 = 4
+				for item in items[:cm.active_index] {top += (item.separator ? 5 : item_h) + 2}
+				virtual_scroll_to_row(list_id, top, item_h, ctx = ctx)
+			}
+		}
+		if open_scroll_pane(pane, "items", ctx) {
+		for item, idx in items {
+			if item.separator {
+				if open_box({width = grow(), height = fixed(5), alignment = {y = .Center}}, Element_Key{name = "sep", index = u64(idx)}, ctx) {
+					draw_line({0, 0.5}, {1, 0.5}, palette.color_line, 1, false, .Normalized, ctx)
+					close_box(ctx)
+				}
+				continue
+			}
+			if open_box({
+				width            = grow(),
+				height           = fixed(item_h),
+				padding          = {left = 8, right = 8},
+				layout_direction = .LeftToRight,
+				alignment        = {x = .Space_Between, y = .Center},
+				child_gap        = 12,
+			}, Element_Key{name = "item", index = u64(idx)}, ctx) {
+				item_id := get_element_id({}, ctx)
+				iresp := interact(item_id, {disabled = item.disabled, pointer_only = true, keep_focus = true}, ctx)
+				if iresp.hovered {
+					set_cursor(item.disabled ? .Not_Allowed : .Pointer, ctx)
+					if !item.disabled {cm.active_index = idx}
+				}
+				if !item.disabled && (iresp.hovered || cm.active_index == idx) {
+					elem := &state.layout.building.elements[state.layout.open]
+					elem.color = iresp.held ? palette.color_pressed : palette.color_hovered
+				}
+				if !item.disabled && iresp.activated {
+					clicked_index = idx
+					clicked = true
+					cm.open = false
+					request_frame(ctx)
+				}
+				lcol := item.disabled ? palette.color_text_disabled : ((iresp.hovered || cm.active_index == idx) ? palette.color_text_bright : palette.color_text)
+				if checked, has_check := item.checked.?; has_check {
+					if open_box({width = fixed(14), height = fixed(14)}, "check", ctx) {
+						if checked {draw_checkmark(lcol, 1.5, ctx)}
+						close_box(ctx)
+					}
+				}
+				if config.draw_leading != nil {config.draw_leading(idx, lcol, ctx)}
+				if open_box({width = grow(), clip = {horizontal = true}}, "label", ctx) {
+					text(item.label, {font_size = 12, color = lcol}, ctx)
+					close_box(ctx)
+				}
+				if item.shortcut != "" {
+					scol := item.disabled ? palette.color_text_disabled : palette.color_text_secondary
+					text(item.shortcut, {font_size = 11, color = scol}, ctx)
+				}
+				if config.draw_trailing != nil {config.draw_trailing(idx, lcol, ctx)}
+				close_box(ctx)
+			}
+		}
+		close_scroll_pane(pane, ctx)
+		}
+		close_box(ctx)
+	}
+
+	end_focus_scope(scope, ctx)
+	return clicked_index, clicked
+}
+
+// ----------------------------------------------------------------------------
+// Lightweight Composed Primitives: Tabs, Radio Group, Disclosure, Progress
+// ----------------------------------------------------------------------------
+
+Tabs_Config :: struct {
+	using box:      Box_Config,
+	tab_height:     f32,
+	color_selected: Color,
+	disabled:       bool,
+	scroll_overflow: bool,
+	draw_label: proc(index: int, ink: RGBA, ctx: ^Context),
+}
+
+DEFAULT_TABS :: Tabs_Config{
+	box = {
+		child_gap        = 6,
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+	},
+	tab_height = 28,
+}
+
+tabs :: proc(
+	selected: ^int,
+	labels: []string,
+	config: Tabs_Config = DEFAULT_TABS,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	if selected == nil || len(labels) == 0 {return false}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return false}
+
+	style := config.box
+	style.layout_direction = .LeftToRight
+	if !open_box(style, id, ctx) {return false}
+	defer close_box(ctx)
+	tabs_id := get_element_id({}, ctx)
+	_ = interact(tabs_id, {disabled = config.disabled}, ctx)
+
+	changed := false
+	if !config.disabled && state.interaction.focus.id == tabs_id {
+		if key_pressed(.Home, tabs_id, ctx = ctx) {
+			changed = selected^ != 0
+			selected^ = 0
+		} else if key_pressed(.End, tabs_id, ctx = ctx) {
+			changed = selected^ != len(labels)-1
+			selected^ = len(labels)-1
+		} else if key_pressed(.Left, tabs_id, ctx = ctx) && selected^ > 0 {
+			selected^ -= 1
+			changed = true
+			request_frame(ctx)
+		} else if key_pressed(.Right, tabs_id, ctx = ctx) && selected^ + 1 < len(labels) {
+			selected^ += 1
+			changed = true
+			request_frame(ctx)
+		}
+	}
+
+	palette := get_palette(ctx)
+	tab_h := config.tab_height > 0 ? config.tab_height : 28
+	sel_fill := config.color_selected != nil ? config.color_selected : Color(palette.color_selected)
+	if config.scroll_overflow && changed {
+		bounds, has_view := previous_bounds(tabs_id, ctx)
+		tab, has_tab := previous_bounds(Element_Key{name = "tab", index = u64(selected^)}, ctx)
+		info := get_scroll_info(tabs_id, ctx)
+		if has_view && has_tab && info.found {
+			x := info.offset.x + min(0, tab.x - bounds.x) + max(0, tab.x + tab.width - bounds.x - bounds.width)
+			set_scroll_offset({clamp(x, 0, max(0, info.content.x - info.viewport.x)), info.offset.y}, tabs_id, ctx)
+		}
+	}
+
+	for label, idx in labels {
+		bcfg := DEFAULT_BUTTON
+		bcfg.height = fixed(tab_h)
+		bcfg.disabled = config.disabled
+		bcfg.keep_focus = true
+		if selected^ == idx {
+			bcfg.color = sel_fill
+			bcfg.border = {{width = insets(1), color = palette.color_selected_border}}
+		}
+		tab := button_content(bcfg, Element_Key{name = "tab", index = u64(idx)}, ctx)
+		if !tab.opened {continue}
+		if config.draw_label != nil {
+			config.draw_label(idx, tab.ink, ctx)
+		} else {
+			text(label, {font_size = 12, color = tab.ink}, ctx)
+		}
+		if tab.response.activated {
+			set_focus(tabs_id, visible = false, ctx = ctx)
+			if selected^ != idx {
+				selected^ = idx
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+Radio_Group_Config :: struct {
+	using box: Box_Config,
+	disabled:  bool,
+}
+
+DEFAULT_RADIO_GROUP :: Radio_Group_Config{
+	box = {
+		child_gap        = 6,
+		layout_direction = .TopToBottom,
+	},
+}
+
+radio_group :: proc(
+	selected: ^int,
+	labels: []string,
+	config: Radio_Group_Config = DEFAULT_RADIO_GROUP,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	if selected == nil || len(labels) == 0 {return false}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return false}
+
+	if !open_box(config.box, id, ctx) {return false}
+	defer close_box(ctx)
+	grp_id := get_element_id({}, ctx)
+	_ = interact(grp_id, {disabled = config.disabled}, ctx)
+
+	changed := false
+	if !config.disabled && state.interaction.focus.id == grp_id {
+		if (key_pressed(.Down, grp_id, ctx = ctx) || key_pressed(.Right, grp_id, ctx = ctx)) && selected^ + 1 < len(labels) {
+			selected^ += 1
+			changed = true
+			request_frame(ctx)
+		} else if (key_pressed(.Up, grp_id, ctx = ctx) || key_pressed(.Left, grp_id, ctx = ctx)) && selected^ > 0 {
+			selected^ -= 1
+			changed = true
+			request_frame(ctx)
+		}
+	}
+
+	palette := get_palette(ctx)
+	for label, idx in labels {
+		if open_box({
+			layout_direction = .LeftToRight,
+			alignment        = {y = .Center},
+			child_gap        = 8,
+			padding          = {top = 2, bottom = 2},
+		}, Element_Key{name = "item", index = u64(idx)}, ctx) {
+			iid := get_element_id({}, ctx)
+			resp := interact(iid, {disabled = config.disabled, pointer_only = true, keep_focus = true}, ctx)
+			if resp.hovered {set_cursor(config.disabled ? .Not_Allowed : .Pointer, ctx)}
+			if !config.disabled && resp.activated {
+				set_focus(grp_id, visible = false, ctx = ctx)
+				if selected^ != idx {
+					selected^ = idx
+					changed = true
+					request_frame(ctx)
+				}
+			}
+
+			checked := selected^ == idx
+			if open_box({width = fixed(16), height = fixed(16)}, nil, ctx) {
+				ring_col: Color = config.disabled ? palette.color_line : (checked ? palette.color_accent : (resp.hovered ? palette.color_border_hovered : palette.color_border))
+				draw_arc({8, 8}, 6.5, 0, 2 * math.PI, ring_col, 1.5, .Local, ctx)
+				if checked {
+					draw_rect({5, 5, 6, 6}, config.disabled ? palette.color_text_disabled : palette.color_accent, corners(3), .Local, .Foreground, ctx)
+				}
+				close_box(ctx)
+			}
+			text(label, {font_size = 12, color = control_label_color(palette, config.disabled, resp.hovered)}, ctx)
+			close_box(ctx)
+		}
+	}
+	return changed
+}
+
+Disclosure_Config :: struct {
+	using box: Box_Config,
+	disabled:  bool,
+}
+
+DEFAULT_DISCLOSURE :: Disclosure_Config{
+	box = {
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+		child_gap        = 6,
+		padding          = {top = 4, bottom = 4, left = 4, right = 4},
+	},
+}
+
+disclosure :: proc(
+	label: string,
+	expanded: ^bool,
+	config: Disclosure_Config = DEFAULT_DISCLOSURE,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	if expanded == nil {return false}
+	state := get_context_state(ctx)
+	element := open_element(state, id, .Control)
+	if element.id == 0 {return expanded^}
+	defer close_element(state)
+
+	resp := interact(element, {disabled = config.disabled}, ctx)
+	if resp.hovered {set_cursor(config.disabled ? .Not_Allowed : .Pointer, ctx)}
+	if !config.disabled && resp.activated {
+		expanded^ = !expanded^
+		request_frame(ctx)
+	}
+
+	palette := get_palette(ctx)
+	style := config.box
+	if style.color == nil && !config.disabled {
+		if resp.held {style.color = palette.color_pressed} else if resp.hovered {style.color = palette.color_hovered}
+	}
+	if !configure_open_element(state, style) {return expanded^}
+
+	if open_box({width = fixed(14), height = fixed(14)}, nil, ctx) {
+		draw_chevron(expanded^ ? .Down : .Right, config.disabled ? palette.color_text_disabled : palette.color_text_secondary, 1.5, ctx)
+		close_box(ctx)
+	}
+	if label != "" {
+		text(label, {font_size = 12, color = control_label_color(palette, config.disabled, resp.hovered)}, ctx)
+	}
+	return expanded^
+}
+
+Progress_Config :: struct {
+	using box:  Box_Config,
+	color_fill: Color,
+}
+
+DEFAULT_PROGRESS :: Progress_Config{
+	box = {
+		width  = {mode = .Fixed, value = 200},
+		height = {mode = .Fixed, value = 8},
+	},
+}
+
+progress :: proc(
+	fraction: f32,
+	config: Progress_Config = DEFAULT_PROGRESS,
+	id: ID = {},
+	ctx: ^Context = nil,
+) {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
+	palette := get_palette(ctx)
+	style := config.box
+	if style.color == nil {style.color = palette.color_input}
+	border := [1]Border{{width = insets(1), color = palette.color_border}}
+	if len(style.border) == 0 {style.border = border[:]}
+	style.padding = insets(1)
+	style.layout_direction = .LeftToRight
+	if open_box(style, id, ctx) {
+		f := clamp(fraction, 0, 1)
+		if f > 0 {
+			fill_col := config.color_fill != nil ? config.color_fill : Color(palette.color_accent)
+			open_box({width = percent(f), height = grow(), color = fill_col, corner_radius = style.corner_radius}, nil, ctx)
+			close_box(ctx)
+		}
+		close_box(ctx)
+	}
+}
+
+Progress_Circle_Config :: struct {
+	size:        f32,
+	thickness:   f32,
+	color_track: Color,
+	color_fill:  Color,
+}
+
+DEFAULT_PROGRESS_CIRCLE :: Progress_Circle_Config{
+	size      = 36,
+	thickness = 3,
+}
+
+progress_circle :: proc(
+	fraction: f32,
+	config: Progress_Circle_Config = DEFAULT_PROGRESS_CIRCLE,
+	id: ID = {},
+	ctx: ^Context = nil,
+) {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
+	palette := get_palette(ctx)
+	size := config.size > 0 ? config.size : 36
+	thick := config.thickness > 0 ? config.thickness : 3
+	if open_box({width = fixed(size), height = fixed(size)}, id, ctx) {
+		center := [2]f32{size * 0.5, size * 0.5}
+		radius := max(size * 0.5 - thick * 0.5 - 1, 1)
+		track := config.color_track != nil ? config.color_track : Color(palette.color_line)
+		fill := config.color_fill != nil ? config.color_fill : Color(palette.color_accent)
+		draw_arc(center, radius, 0, 2 * math.PI, track, thick, .Local, ctx)
+		f := clamp(fraction, 0, 1)
+		if f > 0 {
+			draw_arc(center, radius, -math.PI * 0.5, f * 2 * math.PI, fill, thick, .Local, ctx)
+		}
+		close_box(ctx)
+	}
+}
+
+// ----------------------------------------------------------------------------
+// Badge, Spinner, and Toast Stack
+// ----------------------------------------------------------------------------
+
+Badge_Config :: struct {
+	using box:  Box_Config,
+	font_size:  u16,
+	text_color: Color,
+}
+
+DEFAULT_BADGE :: Badge_Config{
+	box = {
+		padding       = {left = 7, right = 7, top = 2, bottom = 2},
+		alignment     = {x = .Center, y = .Center},
+		corner_radius = {999, 999, 999, 999},
+	},
+	font_size = 11,
+}
+
+badge :: proc(label: string, config: Badge_Config = DEFAULT_BADGE, id: ID = {}, ctx: ^Context = nil) {
+	palette := get_palette(ctx)
+	style := config.box
+	if style.color == nil {style.color = palette.color_accent}
+	if open_box(style, id, ctx) {
+		ink := palette.color_text_bright
+		if c, ok := config.text_color.(RGBA); ok {ink = c}
+		text(label, {font_size = config.font_size > 0 ? config.font_size : 11, color = ink}, ctx)
+		close_box(ctx)
+	}
+}
+
+Spinner_Config :: struct {
+	size:        f32,
+	thickness:   f32,
+	speed:       f32, // Radians per second.
+	color_track: Color,
+	color_fill:  Color,
+}
+
+DEFAULT_SPINNER :: Spinner_Config{
+	size      = 18,
+	thickness = 2.2,
+	speed     = 5.0,
+}
+
+spinner :: proc(config: Spinner_Config = DEFAULT_SPINNER, id: ID = {}, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
+	palette := get_palette(ctx)
+	size := config.size > 0 ? config.size : 18
+	thick := config.thickness > 0 ? config.thickness : 2.2
+	speed := config.speed > 0 ? config.speed : 5.0
+	if open_box({width = fixed(size), height = fixed(size)}, id, ctx) {
+		center := [2]f32{size * 0.5, size * 0.5}
+		radius := max(size * 0.5 - thick * 0.5 - 1, 1)
+		track := config.color_track != nil ? config.color_track : Color(palette.color_line)
+		fill := config.color_fill != nil ? config.color_fill : Color(palette.color_accent)
+		angle := f32(math.mod(get_frame_time(ctx) * f64(speed), 2 * math.PI))
+		draw_arc(center, radius, 0, 2 * math.PI, track, thick, .Local, ctx)
+		draw_arc(center, radius, angle, math.PI * 0.75, fill, thick, .Local, ctx)
+		request_frame(ctx)
+		close_box(ctx)
+	}
+}
+
+Toast_Item :: struct {
+	id:           u64,
+	message:      string,
+	action_label: string,
+	expires_at:   f64, // 0 means persistent until dismissed.
+}
+
+Toast_Queue :: struct {
+	items:   [dynamic]Toast_Item,
+	next_id: u64,
+}
+
+Toast_Stack_Config :: struct {
+	width:       f32,
+	margin:      f32,
+	max_visible: int,
+	z_index:     i16,
+}
+
+DEFAULT_TOAST_STACK :: Toast_Stack_Config{
+	width       = 320,
+	margin      = 16,
+	max_visible = 4,
+	z_index     = 140,
+}
+
+Toast_Result :: struct {
+	action_id:    u64,
+	dismissed_id: u64,
+}
+
+toast_push :: proc(
+	queue: ^Toast_Queue,
+	message: string,
+	action_label: string = "",
+	duration_seconds: f64 = 4.0,
+	ctx: ^Context = nil,
+) -> u64 {
+	if queue == nil {return 0}
+	if queue.items.allocator.procedure == nil {queue.items.allocator = context.allocator}
+	queue.next_id += 1
+	id := queue.next_id
+	expires := duration_seconds > 0 ? get_frame_time(ctx) + duration_seconds : 0
+	append(&queue.items, Toast_Item{
+		id           = id,
+		message      = message,
+		action_label = action_label,
+		expires_at   = expires,
+	})
+	request_frame(ctx)
+	return id
+}
+
+toast_dismiss :: proc(queue: ^Toast_Queue, id: u64) -> bool {
+	if queue == nil {return false}
+	for item, i in queue.items {
+		if item.id == id {
+			ordered_remove(&queue.items, i)
+			return true
+		}
+	}
+	return false
+}
+
+toast_stack :: proc(
+	queue: ^Toast_Queue,
+	config: Toast_Stack_Config = DEFAULT_TOAST_STACK,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Toast_Result {
+	res: Toast_Result
+	if queue == nil || len(queue.items) == 0 {return res}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return res}
+
+	now := get_frame_time(ctx)
+	next_expiry: f64 = 0
+	for i := len(queue.items) - 1; i >= 0; i -= 1 {
+		exp := queue.items[i].expires_at
+		if exp > 0 {
+			if now >= exp {
+				ordered_remove(&queue.items, i)
+			} else if next_expiry == 0 || exp < next_expiry {
+				next_expiry = exp
+			}
+		}
+	}
+	if len(queue.items) == 0 {return res}
+	if next_expiry > now {
+		schedule_frame_in(f32(next_expiry - now), ctx)
+	}
+
+	palette := get_palette(ctx)
+	viewport := get_viewport_size(ctx)
+	margin := config.margin > 0 ? config.margin : 16
+	w := min(config.width > 0 ? config.width : 320, max(120, viewport.x - margin * 2))
+	max_vis := config.max_visible > 0 ? config.max_visible : 4
+	start := max(0, len(queue.items) - max_vis)
+	z := config.z_index != 0 ? config.z_index : 140
+	border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+
+	// Bottom-left stack (Gmail snackbar style).
+	stack_h := f32(len(queue.items) - start) * 44
+	y := max(margin, viewport.y - margin - stack_h)
+	if open_box({
+		width            = fixed(w),
+		layout_direction = .TopToBottom,
+		child_gap        = 8,
+		floating = {
+			anchor            = .Viewport,
+			offset            = {margin, y},
+			z_index           = z,
+			clamp_to_viewport = true,
+		},
+	}, id != nil ? id : ID("__toast_stack"), ctx) {
+		for idx := start; idx < len(queue.items); idx += 1 {
+			item := queue.items[idx]
+			if open_box({
+				width            = grow(),
+				padding          = {left = 14, right = 10, top = 8, bottom = 8},
+				child_gap        = 8,
+				layout_direction = .LeftToRight,
+				alignment        = {y = .Center},
+				color            = palette.color_menu,
+				border           = border[:],
+				corner_radius    = corners(6),
+				consume_pointer  = true,
+			}, Element_Key{name = "toast", index = item.id}, ctx) {
+				if open_box({width = grow()}, "msg", ctx) {
+					text(item.message, {font_size = 13, color = palette.color_text_bright}, ctx)
+					close_box(ctx)
+				}
+				if item.action_label != "" {
+					if button(item.action_label, {
+						height        = fixed(24),
+						padding       = {left = 8, right = 8},
+						corner_radius = corners(4),
+						color         = palette.color_accent,
+					}, "action", ctx) {
+						res.action_id = item.id
+					}
+				}
+				if button("×", {
+					width         = fixed(24),
+					height        = fixed(24),
+					padding       = insets(0),
+					corner_radius = corners(4),
+				}, "close", ctx) {
+					res.dismissed_id = item.id
+				}
+				close_box(ctx)
+			}
+		}
+		close_box(ctx)
+	}
+	if res.action_id != 0 {
+		_ = toast_dismiss(queue, res.action_id)
+		request_frame(ctx)
+	} else if res.dismissed_id != 0 {
+		_ = toast_dismiss(queue, res.dismissed_id)
+		request_frame(ctx)
+	}
+	return res
+}
+
+// Collection widgets
+
+Scroll_Strategy :: enum u8 {
+	Nearest,
+	Top,
+	Center,
+	Bottom,
+}
+
+Multi_Selection :: struct {
+	items:  [dynamic]int,
+	anchor: int,
+}
+
+multi_selection_contains :: proc(sel: ^Multi_Selection, item: int) -> bool {
+	if sel == nil {return false}
+	for entry in sel.items {
+		if entry == item {return true}
+	}
+	return false
+}
+
+multi_selection_clear :: proc(sel: ^Multi_Selection) {
+	if sel == nil {return}
+	clear(&sel.items)
+	sel.anchor = -1
+}
+
+multi_selection_set_single :: proc(sel: ^Multi_Selection, item: int) {
+	if sel == nil {return}
+	if sel.items.allocator.procedure == nil {sel.items.allocator = context.allocator}
+	clear(&sel.items)
+	append(&sel.items, item)
+	sel.anchor = item
+}
+
+multi_selection_toggle :: proc(sel: ^Multi_Selection, item: int) {
+	if sel == nil {return}
+	if sel.items.allocator.procedure == nil {sel.items.allocator = context.allocator}
+	for entry, idx in sel.items {
+		if entry == item {
+			ordered_remove(&sel.items, idx)
+			return
+		}
+	}
+	append(&sel.items, item)
+	sel.anchor = item
+}
+
+@(private)
+virtual_source_index :: proc(source_rows: []int, display_row: int) -> int {
+	if display_row >= 0 && display_row < len(source_rows) {
+		return source_rows[display_row]
+	}
+	return display_row
+}
+
+@(private)
+virtual_display_index :: proc(source_item: int, count: int, source_rows: []int) -> int {
+	if len(source_rows) == 0 {
+		return source_item >= 0 && source_item < count ? source_item : -1
+	}
+	limit := min(count, len(source_rows))
+	for i in 0 ..< limit {
+		if source_rows[i] == source_item {return i}
+	}
+	return -1
+}
+
+multi_selection_select_range :: proc(
+	sel: ^Multi_Selection,
+	start_item, end_item: int,
+	count: int = 0,
+	source_rows: []int = nil,
+) {
+	if sel == nil {return}
+	if sel.items.allocator.procedure == nil {sel.items.allocator = context.allocator}
+	clear(&sel.items)
+	if len(source_rows) == 0 {
+		lo, hi := min(start_item, end_item), max(start_item, end_item)
+		for item in lo ..= hi {
+			append(&sel.items, item)
+		}
+		sel.anchor = start_item
+		return
+	}
+	eff_count := count > 0 ? min(count, len(source_rows)) : len(source_rows)
+	start_disp := virtual_display_index(start_item, eff_count, source_rows)
+	end_disp := virtual_display_index(end_item, eff_count, source_rows)
+	if start_disp < 0 || end_disp < 0 {
+		append(&sel.items, end_item)
+		sel.anchor = end_item
+		return
+	}
+	lo, hi := min(start_disp, end_disp), max(start_disp, end_disp)
+	for row in lo ..= hi {
+		item := source_rows[row]
+		if !multi_selection_contains(sel, item) {
+			append(&sel.items, item)
+		}
+	}
+	sel.anchor = start_item
+}
+
+DEFAULT_VIRTUAL_ROW_HEIGHT :: f32(28)
+
+@(private)
+virtual_use_offsets :: proc(count: int, row_offsets: []f32) -> bool {
+	return count > 0 && len(row_offsets) == count + 1
+}
+
+virtual_row_span :: proc(row, count: int, row_height: f32, row_offsets: []f32 = nil) -> (top, height: f32) {
+	if count <= 0 || row < 0 || row >= count {return 0, 0}
+	if virtual_use_offsets(count, row_offsets) {
+		base := row_offsets[0]
+		return max(row_offsets[row] - base, 0), max(row_offsets[row + 1] - row_offsets[row], 0)
+	}
+	h := row_height > 0 ? row_height : DEFAULT_VIRTUAL_ROW_HEIGHT
+	return f32(row) * h, h
+}
+
+virtual_total_height :: proc(count: int, row_height: f32, row_offsets: []f32 = nil) -> f32 {
+	if count <= 0 {return 0}
+	if virtual_use_offsets(count, row_offsets) {
+		return max(row_offsets[count] - row_offsets[0], 0)
+	}
+	h := row_height > 0 ? row_height : DEFAULT_VIRTUAL_ROW_HEIGHT
+	return f32(count) * h
+}
+
+virtual_visible_range :: proc(
+	count: int,
+	row_height: f32,
+	row_offsets: []f32,
+	scroll_y, viewport_h: f32,
+	overscan: int = 2,
+) -> (first, last: int) {
+	if count <= 0 {return 0, 0}
+	pad := max(overscan, 0)
+	eff_h := viewport_h > 0 ? viewport_h : 240
+	top_edge := max(scroll_y, 0)
+	bottom_edge := top_edge + eff_h
+
+	first_raw, last_raw: int
+	if virtual_use_offsets(count, row_offsets) {
+		base := row_offsets[0]
+		lo, hi := 0, count
+		for lo < hi {
+			mid := lo + (hi - lo) / 2
+			if row_offsets[mid + 1] - base > top_edge {
+				hi = mid
+			} else {
+				lo = mid + 1
+			}
+		}
+		first_raw = clamp(lo, 0, count)
+
+		lo = first_raw
+		hi = count
+		for lo < hi {
+			mid := lo + (hi - lo) / 2
+			if row_offsets[mid] - base >= bottom_edge {
+				hi = mid
+			} else {
+				lo = mid + 1
+			}
+		}
+		last_raw = clamp(lo, first_raw, count)
+		if first_raw < count && last_raw == first_raw {
+			last_raw = first_raw + 1
+		}
+	} else {
+		h := row_height > 0 ? row_height : DEFAULT_VIRTUAL_ROW_HEIGHT
+		first_raw = clamp(int(math.floor(top_edge / h)), 0, count)
+		last_raw = clamp(int(math.ceil(bottom_edge / h)), first_raw, count)
+		if first_raw < count && last_raw == first_raw {
+			last_raw = first_raw + 1
+		}
+	}
+
+	first = clamp(first_raw - pad, 0, count)
+	last = clamp(last_raw + pad, first, count)
+	return first, last
+}
+
+virtual_scroll_to_row :: proc(
+	viewport_id: Element_ID,
+	row_top, row_height: f32,
+	strategy: Scroll_Strategy = .Nearest,
+	ctx: ^Context = nil,
+) {
+	if viewport_id.id == 0 {return}
+	info := get_scroll_info(viewport_id, ctx)
+	if !info.found {return}
+	vp_h := info.viewport.y
+	cur_y := info.offset.y
+	max_y := max(info.content.y - vp_h, 0)
+
+	next_y := cur_y
+	switch strategy {
+	case .Top:
+		next_y = row_top
+	case .Bottom:
+		next_y = row_top + row_height - vp_h
+	case .Center:
+		next_y = row_top + row_height * 0.5 - vp_h * 0.5
+	case .Nearest:
+		if row_top < cur_y {
+			next_y = row_top
+		} else if row_top + row_height > cur_y + vp_h {
+			next_y = row_top + row_height - vp_h
+		}
+	}
+	set_scroll_offset({info.offset.x, clamp(next_y, 0, max_y)}, viewport_id, ctx)
+}
+
+Virtual_List_Config :: struct {
+	using pane:          Scroll_Pane_Config,
+	row_height:          f32,
+	row_offsets:         []f32,
+	overscan:            int,
+	load_more_threshold: int,
+	multi_selection:     ^Multi_Selection,
+	source_rows:         []int,
+	color_row_even:      Color,
+	color_row_odd:       Color,
+	color_row_hovered:   Color,
+	color_row_selected:  Color,
+	row_padding:         Insets,
+	has_row_padding:     bool,
+	focus_id:            Element_ID,
+	row_keys:            []u64, // Optional stable IDs per display row for selection & scroll anchoring.
+	anchor_scroll:       bool,  // Keep the top visible row anchored when rows are inserted/removed/reordered.
+}
+
+@(private)
+Virtual_List_State :: struct {
+	selected_key:  Maybe(u64),
+	anchor_key:    Maybe(u64),
+	anchor_top:    f32,
+	anchor_offset: f32,
+}
+
+@(private)
+virtual_find_key :: proc(keys: []u64, count: int, target: u64) -> int {
+	limit := min(count, len(keys))
+	for i in 0 ..< limit {
+		if keys[i] == target {return i}
+	}
+	return -1
+}
+
+DEFAULT_VIRTUAL_LIST :: Virtual_List_Config{
+	pane = {
+		box = {
+			width            = {mode = .Grow},
+			height           = {mode = .Fixed, value = 240},
+			layout_direction = .TopToBottom,
+		},
+		scroll            = {vertical = true},
+		scroll_bar        = true,
+		scroll_bar_config = DEFAULT_SCROLLBAR,
+	},
+	row_height = 28,
+	overscan   = 2,
+}
+
+Virtual_List_Scope :: struct {
+	opened:       bool,
+	config:       Virtual_List_Config,
+	pane_config:  Scroll_Pane_Config,
+	list_id:      Element_ID,
+	focus_id:     Element_ID,
+	viewport_id:  Element_ID,
+	count:        int,
+	first, last:  int,
+	selected:     ^int,
+	row_height:   f32,
+	row_offsets:  []f32,
+	total_height: f32,
+	scroll_y:     f32,
+	viewport_h:   f32,
+	focused:      bool,
+	ctx:          ^Context,
+}
+
+Virtual_List_Result :: struct {
+	first, last: int,
+	changed:     bool,
+	activated:   bool,
+	near_end:    bool,
+	focused:     bool,
+	clicked_row: int,
+}
+
+@(deferred_in_out = virtual_list_end)
+virtual_list :: proc(
+	scope: ^Virtual_List_Scope,
+	count: int,
+	selected: ^int,
+	config: Virtual_List_Config = DEFAULT_VIRTUAL_LIST,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Virtual_List_Result {
+	res, _ := open_virtual_list(scope, count, selected, config, id, ctx)
+	return res
+}
+
+@(private)
+virtual_list_end :: proc(
+	scope: ^Virtual_List_Scope,
+	_: int,
+	_: ^int,
+	_: Virtual_List_Config,
+	_: ID,
+	ctx: ^Context,
+	result: Virtual_List_Result,
+) {
+	if scope != nil && scope.opened {
+		close_virtual_list(scope)
+	}
+}
+
+open_virtual_list :: proc(
+	scope: ^Virtual_List_Scope,
+	count: int,
+	selected: ^int,
+	config: Virtual_List_Config = DEFAULT_VIRTUAL_LIST,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> (Virtual_List_Result, bool) {
+	if scope == nil {return {}, false}
+	scope^ = {ctx = ctx}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}, false}
+
+	palette := get_palette(ctx)
+	own_focus := config.focus_id.id == 0
+	outer_box := Box_Config{
+		sizing           = config.pane.sizing,
+		layout_direction = .TopToBottom,
+		color            = config.pane.color != nil ? config.pane.color : Color(palette.color_recessed),
+		overlay_color    = config.pane.overlay_color,
+		corner_radius    = config.pane.corner_radius,
+		border           = config.pane.border,
+		shadow           = config.pane.shadow,
+		aspect_ratio     = config.pane.aspect_ratio,
+		floating         = config.pane.floating,
+		consume_pointer  = config.pane.consume_pointer,
+	}
+	if !open_box(outer_box, id, ctx) {return {}, false}
+	list_id := get_element_id({}, ctx)
+	focus_target := own_focus ? list_id : config.focus_id
+
+	// Update container border if focusing own box.
+	if own_focus {
+		list_resp := interact(list_id, {}, ctx)
+		if len(config.pane.border) == 0 {
+			border := [1]Border{{width = insets(1), color = control_border_color(palette, {}, false, list_resp)}}
+			list_elem := &state.layout.building.elements[state.layout.open]
+			if cloned, err := slice.clone(border[:], scratch_allocator(&state.scratch)); err == nil {
+				list_elem.borders = cloned
+			}
+		}
+	}
+
+	pane_cfg := Scroll_Pane_Config{
+		box = {
+			width            = grow(),
+			height           = grow(),
+			layout_direction = .TopToBottom,
+		},
+		scroll            = config.pane.scroll,
+		scroll_bar        = config.pane.scroll_bar,
+		scroll_bar_config = config.pane.scroll_bar_config,
+	}
+	if !pane_cfg.scroll.vertical && !pane_cfg.scroll.horizontal {
+		pane_cfg.scroll.vertical = true
+	}
+	if !open_scroll_pane(pane_cfg, "pane", ctx) {
+		close_box(ctx)
+		return {}, false
+	}
+	viewport_id := get_element_id({}, ctx)
+
+	eff_count := max(count, 0)
+	row_h := config.row_height > 0 ? config.row_height : DEFAULT_VIRTUAL_ROW_HEIGHT
+	total_h := virtual_total_height(eff_count, row_h, config.row_offsets)
+	scroll_info := get_scroll_info(viewport_id, ctx)
+	scroll_y := scroll_info.found ? scroll_info.offset.y : 0
+	fallback_h := config.pane.height.mode == .Fixed && config.pane.height.value > 0 ? config.pane.height.value : 240
+	vp_h := scroll_info.found && scroll_info.viewport.y > 0 ? scroll_info.viewport.y : fallback_h
+
+	has_keys := len(config.row_keys) >= eff_count && eff_count > 0
+	vstate, _ := element_state(Virtual_List_State, list_id, ctx)
+	if has_keys && vstate != nil {
+		// Stable-ID selection across filtering/sorting.
+		if selected != nil {
+			if skey, has_skey := vstate.selected_key.?; has_skey {
+				if selected^ < 0 || selected^ >= eff_count || config.row_keys[selected^] != skey {
+					selected^ = virtual_find_key(config.row_keys, eff_count, skey)
+				}
+			} else if selected^ >= 0 && selected^ < eff_count {
+				vstate.selected_key = config.row_keys[selected^]
+			}
+		}
+		// Scroll anchoring when rows are inserted/removed/reordered above the viewport.
+		if config.anchor_scroll && scroll_info.found {
+			if akey, has_akey := vstate.anchor_key.?; has_akey {
+				if arow := virtual_find_key(config.row_keys, eff_count, akey); arow >= 0 {
+					new_top, _ := virtual_row_span(arow, eff_count, row_h, config.row_offsets)
+					if math.abs(new_top - vstate.anchor_top) > 0.5 {
+						desired_y := clamp(new_top + vstate.anchor_offset, 0, max(total_h - vp_h, 0))
+						if math.abs(desired_y - scroll_y) > 0.5 {
+							set_scroll_offset({scroll_info.offset.x, desired_y}, viewport_id, ctx)
+							scroll_y = desired_y
+						}
+					}
+				}
+			}
+		}
+	}
+
+	first, last := virtual_visible_range(eff_count, row_h, config.row_offsets, scroll_y, vp_h, config.overscan)
+
+	res := Virtual_List_Result{
+		clicked_row = -1,
+	}
+
+	// Check clicks across previously rendered rows for 0-frame lag selection.
+	if eff_count > 0 {
+		for row in first ..< last {
+			row_key := Scoped_Element_Key{parent = viewport_id, key = {name = "row", index = u64(row)}}
+			row_resp := get_response(row_key, ctx)
+			if row_resp.pressed {
+				set_focus(focus_target, visible = false, ctx = ctx)
+				src := virtual_source_index(config.source_rows, row)
+				prev_sel := selected != nil ? selected^ : -1
+				if selected != nil && selected^ != row {
+					selected^ = row
+				}
+				if config.multi_selection != nil {
+					if .Shift in row_resp.press_modifiers {
+						anchor := config.multi_selection.anchor >= 0 ? config.multi_selection.anchor : src
+						multi_selection_select_range(config.multi_selection, anchor, src, eff_count, config.source_rows)
+					} else if PRIMARY_MODIFIER in row_resp.press_modifiers {
+						multi_selection_toggle(config.multi_selection, src)
+					} else {
+						multi_selection_set_single(config.multi_selection, src)
+					}
+				}
+				if selected == nil || prev_sel != row || config.multi_selection != nil {
+					res.changed = true
+				}
+				res.clicked_row = row
+				if row_resp.press_count >= 2 {
+					res.activated = true
+				}
+				request_frame(ctx)
+				break
+			}
+		}
+	}
+
+	has_focus := state.interaction.focus.id == focus_target
+
+	// Keyboard navigation while focused.
+	if has_focus && eff_count > 0 {
+		cur := selected != nil ? selected^ : -1
+		page_rows := max(int(math.floor(vp_h / max(row_h, 1))) - 1, 1)
+		next := cur
+		nav_changed := false
+		extend_multi := false
+
+		if key_pressed(.Down, focus_target, ctx = ctx) {
+			next = cur < 0 ? 0 : min(cur + 1, eff_count - 1)
+			nav_changed = true
+		} else if key_pressed(.Up, focus_target, ctx = ctx) {
+			next = cur < 0 ? 0 : max(cur - 1, 0)
+			nav_changed = true
+		} else if key_pressed(.Down, focus_target, {.Shift}, ctx) && config.multi_selection != nil {
+			next = cur < 0 ? 0 : min(cur + 1, eff_count - 1)
+			nav_changed = true
+			extend_multi = true
+		} else if key_pressed(.Up, focus_target, {.Shift}, ctx) && config.multi_selection != nil {
+			next = cur < 0 ? 0 : max(cur - 1, 0)
+			nav_changed = true
+			extend_multi = true
+		} else if key_pressed(.Page_Down, focus_target, ctx = ctx) {
+			next = cur < 0 ? 0 : min(cur + page_rows, eff_count - 1)
+			nav_changed = true
+		} else if key_pressed(.Page_Up, focus_target, ctx = ctx) {
+			next = cur < 0 ? 0 : max(cur - page_rows, 0)
+			nav_changed = true
+		} else if key_pressed(.Home, focus_target, ctx = ctx) {
+			next = 0
+			nav_changed = true
+		} else if key_pressed(.End, focus_target, ctx = ctx) {
+			next = eff_count - 1
+			nav_changed = true
+		} else if config.multi_selection != nil && key_pressed(.A, focus_target, {PRIMARY_MODIFIER}, ctx) {
+			first_src := virtual_source_index(config.source_rows, 0)
+			last_src := virtual_source_index(config.source_rows, eff_count - 1)
+			multi_selection_select_range(config.multi_selection, first_src, last_src, eff_count, config.source_rows)
+			res.changed = true
+			request_frame(ctx)
+		}
+
+		if nav_changed {
+			if selected != nil && selected^ != next {
+				selected^ = next
+				res.changed = true
+			}
+			src := virtual_source_index(config.source_rows, next)
+			if config.multi_selection != nil {
+				if extend_multi {
+					anchor := config.multi_selection.anchor >= 0 ? config.multi_selection.anchor : src
+					multi_selection_select_range(config.multi_selection, anchor, src, eff_count, config.source_rows)
+				} else {
+					multi_selection_set_single(config.multi_selection, src)
+				}
+				res.changed = true
+			}
+			row_top, row_span_h := virtual_row_span(next, eff_count, row_h, config.row_offsets)
+			virtual_scroll_to_row(viewport_id, row_top, row_span_h, .Nearest, ctx)
+			// Recompute visible range immediately after scrolling so same-frame emission matches.
+			updated := get_scroll_info(viewport_id, ctx)
+			if updated.found {
+				scroll_y = updated.offset.y
+				if updated.viewport.y > 0 {vp_h = updated.viewport.y}
+				first, last = virtual_visible_range(eff_count, row_h, config.row_offsets, scroll_y, vp_h, config.overscan)
+			}
+			request_frame(ctx)
+		}
+
+		if key_pressed(.Enter, focus_target, ctx = ctx) ||
+		   key_pressed(.Keypad_Enter, focus_target, ctx = ctx) ||
+		   key_pressed(.Space, focus_target, ctx = ctx) {
+			res.activated = true
+			request_frame(ctx)
+		}
+	}
+
+	if has_keys && vstate != nil {
+		if selected != nil {
+			if selected^ >= 0 && selected^ < eff_count {
+				vstate.selected_key = config.row_keys[selected^]
+			} else if res.changed {
+				vstate.selected_key = nil
+			}
+		}
+		if config.anchor_scroll && eff_count > 0 {
+			top_row, _ := virtual_visible_range(eff_count, row_h, config.row_offsets, scroll_y, vp_h, 0)
+			top_row = clamp(top_row, 0, eff_count - 1)
+			top_y, _ := virtual_row_span(top_row, eff_count, row_h, config.row_offsets)
+			vstate.anchor_key = config.row_keys[top_row]
+			vstate.anchor_top = top_y
+			vstate.anchor_offset = scroll_y - top_y
+		}
+	}
+
+	// Emit top spacer so scrolled rows sit at exact y without child_gap drift.
+	top_spacer := f32(0)
+	if first > 0 {
+		top_spacer, _ = virtual_row_span(first, eff_count, row_h, config.row_offsets)
+		if top_spacer > 0 {
+			open_box({width = fixed(1), height = fixed(top_spacer)}, "top_spacer", ctx)
+			close_box(ctx)
+		}
+	}
+
+	near_end := false
+	if config.load_more_threshold > 0 && eff_count > 0 && last >= max(eff_count - config.load_more_threshold, 0) {
+		near_end = true
+	}
+
+	scope^ = {
+		opened       = true,
+		config       = config,
+		pane_config  = pane_cfg,
+		list_id      = list_id,
+		focus_id     = focus_target,
+		viewport_id  = viewport_id,
+		count        = eff_count,
+		first        = first,
+		last         = last,
+		selected     = selected,
+		row_height   = row_h,
+		row_offsets  = config.row_offsets,
+		total_height = total_h,
+		scroll_y     = scroll_y,
+		viewport_h   = vp_h,
+		focused      = has_focus,
+		ctx          = ctx,
+	}
+	res.first = first
+	res.last = last
+	res.near_end = near_end
+	res.focused = has_focus
+	return res, true
+}
+
+close_virtual_list :: proc(scope: ^Virtual_List_Scope) {
+	if scope == nil || !scope.opened {return}
+	defer scope.opened = false
+	ctx := scope.ctx
+	end_top: f32
+	if scope.last <= 0 {
+		end_top = 0
+	} else if scope.last >= scope.count {
+		end_top = scope.total_height
+	} else {
+		end_top, _ = virtual_row_span(scope.last, scope.count, scope.row_height, scope.row_offsets)
+	}
+	bottom_spacer := max(scope.total_height - end_top, 0)
+	if bottom_spacer > 0 {
+		open_box({width = fixed(1), height = fixed(bottom_spacer)}, "bottom_spacer", ctx)
+		close_box(ctx)
+	}
+	close_scroll_pane(scope.pane_config, ctx)
+	close_box(ctx)
+}
+
+@(deferred_in_out = list_row_end)
+list_row :: proc(scope: ^Virtual_List_Scope, row: int, ink: ^RGBA = nil) -> bool {
+	return open_list_row(scope, row, ink)
+}
+
+@(private)
+list_row_end :: proc(scope: ^Virtual_List_Scope, _: int, _: ^RGBA, opened: bool) {
+	if opened {close_list_row(scope)}
+}
+
+// Non-nil scoped close variant kept explicit for callers nesting multiple contexts.
+close_list_row :: proc(scope: ^Virtual_List_Scope) {
+	if scope != nil {close_box(scope.ctx)}
+}
+
+open_list_row :: proc(scope: ^Virtual_List_Scope, row: int, ink: ^RGBA = nil) -> bool {
+	if scope == nil || !scope.opened || row < 0 || row >= scope.count {return false}
+	ctx := scope.ctx
+	palette := get_palette(ctx)
+	_, h := virtual_row_span(row, scope.count, scope.row_height, scope.row_offsets)
+	row_key := Element_Key{name = "row", index = u64(row)}
+	if !open_box({}, row_key, ctx) {return false}
+	row_id := get_element_id({}, ctx)
+	resp := interact(row_id, {pointer_only = true, keep_focus = true}, ctx)
+	if resp.hovered {set_cursor(.Pointer, ctx)}
+
+	is_selected := scope.selected != nil && scope.selected^ == row
+	if !is_selected && scope.config.multi_selection != nil {
+		src := virtual_source_index(scope.config.source_rows, row)
+		is_selected = multi_selection_contains(scope.config.multi_selection, src)
+	}
+
+	fill: Color = row % 2 == 0 \
+		? (scope.config.color_row_even != nil ? scope.config.color_row_even : Color(palette.color_surface)) \
+		: (scope.config.color_row_odd != nil ? scope.config.color_row_odd : Color(palette.color_recessed))
+	if is_selected {
+		fill = scope.config.color_row_selected != nil ? scope.config.color_row_selected : Color(palette.color_selected)
+	} else if resp.hovered {
+		fill = scope.config.color_row_hovered != nil ? scope.config.color_row_hovered : Color(palette.color_hovered)
+	}
+
+	padding := scope.config.has_row_padding ? scope.config.row_padding : Insets{left = 8, right = 8}
+	box_cfg := Box_Config{
+		width            = grow(),
+		height           = fixed(h),
+		padding          = padding,
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+		color            = fill,
+	}
+	if !configure_open_element(get_context_state(ctx), box_cfg) {
+		close_box(ctx)
+		return false
+	}
+	if ink != nil {
+		ink^ = (is_selected || resp.hovered) ? palette.color_text_bright : palette.color_text
+	}
+	return true
+}
+
+// ----------------------------------------------------------------------------
+// Composable Table (built directly on virtual_list)
+// ----------------------------------------------------------------------------
+
+Table_Column :: struct {
+	title:     string,
+	width:     f32,
+	min_width: f32,
+	weight:    f32,
+	sortable:  bool,
+	resizable: bool,
+	alignment: Text_Alignment,
+}
+
+Table_Config :: struct {
+	using box:           Box_Config,
+	columns:             []Table_Column,
+	column_widths:       []f32,
+	source_rows:         []int,
+	header_height:       f32,
+	row_height:          f32,
+	row_offsets:         []f32,
+	overscan:            int,
+	scroll_bar:          bool,
+	scroll_bar_config:   Scrollbar_Config,
+	horizontal_scroll:   bool,
+	multi_selection:     ^Multi_Selection,
+	load_more_threshold: int,
+}
+
+DEFAULT_TABLE :: Table_Config{
+	box = {
+		width  = {mode = .Grow},
+		height = {mode = .Fixed, value = 260},
+	},
+	header_height     = 28,
+	row_height        = 26,
+	overscan          = 2,
+	scroll_bar        = true,
+	scroll_bar_config = DEFAULT_SCROLLBAR,
+}
+
+Table_Scope :: struct {
+	opened:         bool,
+	config:         Table_Config,
+	list:           Virtual_List_Scope,
+	table_id:       Element_ID,
+	row_min_width:  f32,
+	has_fixed_only: bool,
+	ctx:            ^Context,
+}
+
+Table_Result :: struct {
+	first, last:    int,
+	changed:        bool,
+	activated:      bool,
+	sort_changed:   bool,
+	column_resized: bool,
+	near_end:       bool,
+	focused:        bool,
+}
+
+@(private)
+table_col_override :: proc(widths: []f32, col_idx: int) -> f32 {
+	return col_idx >= 0 && col_idx < len(widths) ? widths[col_idx] : 0
+}
+
+@(private)
+table_col_sizing :: proc(col: Table_Column, override_w: f32) -> Axis_Sizing {
+	min_w := col.min_width > 0 ? col.min_width : 48
+	w := override_w > 0 ? override_w : col.width
+	if w > 0 {return fixed(max(w, min_w))}
+	return grow(min = min_w, weight = col.weight)
+}
+
+table_source_row :: proc(scope: ^Table_Scope, display_row: int) -> int {
+	if scope == nil {return display_row}
+	return virtual_source_index(scope.config.source_rows, display_row)
+}
+
+@(deferred_in_out = table_end)
+table :: proc(
+	scope: ^Table_Scope,
+	count: int,
+	selected: ^int,
+	sort_column: ^int = nil,
+	sort_descending: ^bool = nil,
+	config: Table_Config = DEFAULT_TABLE,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Table_Result {
+	res, _ := open_table(scope, count, selected, sort_column, sort_descending, config, id, ctx)
+	return res
+}
+
+@(private)
+table_end :: proc(
+	scope: ^Table_Scope,
+	_: int,
+	_: ^int,
+	_: ^int,
+	_: ^bool,
+	_: Table_Config,
+	_: ID,
+	_: ^Context,
+	_: Table_Result,
+) {
+	if scope != nil && scope.opened {
+		close_table(scope)
+	}
+}
+
+open_table :: proc(
+	scope: ^Table_Scope,
+	count: int,
+	selected: ^int,
+	sort_column: ^int = nil,
+	sort_descending: ^bool = nil,
+	config: Table_Config = DEFAULT_TABLE,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> (Table_Result, bool) {
+	if scope == nil {return {}, false}
+	scope^ = {ctx = ctx}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}, false}
+
+	palette := get_palette(ctx)
+	outer_cfg := config.box
+	outer_cfg.layout_direction = .TopToBottom
+	if outer_cfg.color == nil {outer_cfg.color = palette.color_recessed}
+	if !open_box(outer_cfg, id, ctx) {return {}, false}
+	table_id := get_element_id({}, ctx)
+	table_resp := interact(table_id, {}, ctx)
+	if len(config.box.border) == 0 {
+		border := [1]Border{{width = insets(1), color = control_border_color(palette, {}, false, table_resp)}}
+		table_elem := &state.layout.building.elements[state.layout.open]
+		if cloned, err := slice.clone(border[:], scratch_allocator(&state.scratch)); err == nil {
+			table_elem.borders = cloned
+		}
+	}
+
+	body_key := Scoped_Element_Key{parent = table_id, key = {name = "body"}}
+	body_id := resolve_element_id(state, body_key)
+	pane_id := body_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = body_id, key = {name = "pane"}}) : Element_ID{}
+	pane_row_id := pane_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = pane_id, key = {name = "row"}}) : Element_ID{}
+	vbar_id := pane_row_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = pane_row_id, key = {name = "vbar"}}) : Element_ID{}
+	vbar_w := f32(0)
+	if vbar_id.id != 0 {
+		if sb_bounds, ok := previous_bounds(vbar_id, ctx); ok {vbar_w = sb_bounds.width}
+	}
+	body_vp_id := pane_row_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = pane_row_id, key = {name = "viewport"}}) : Element_ID{}
+	hbar_id := pane_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = pane_id, key = {name = "hbar"}}) : Element_ID{}
+	if config.scroll_bar && hbar_id.id != 0 && body_vp_id.id != 0 {
+		scrollbar_apply_input(hbar_id, body_vp_id, .Horizontal, config.scroll_bar_config, ctx)
+	}
+	body_scroll := body_vp_id.id != 0 ? get_scroll_info(body_vp_id, ctx) : Scroll_Info{}
+	body_scroll_x := body_scroll.found ? body_scroll.offset.x : 0
+
+	res := Table_Result{}
+	header_h := config.header_height > 0 ? config.header_height : 28
+
+	// Compute total minimum/fixed width to align header and rows cleanly.
+	sum_min: f32 = 0
+	all_fixed := len(config.columns) > 0
+	for col, col_idx in config.columns {
+		ovr := table_col_override(config.column_widths, col_idx)
+		min_w := col.min_width > 0 ? col.min_width : 48
+		w := ovr > 0 ? ovr : col.width
+		if w > 0 {
+			sum_min += max(w, min_w)
+		} else {
+			all_fixed = false
+			sum_min += min_w
+		}
+	}
+
+	// Sticky header synced with body viewport width and horizontal scroll offset.
+	if len(config.columns) > 0 {
+		header_border := [1]Border{{width = {bottom = 1}, color = palette.color_border}}
+		if open_box({
+			width            = grow(),
+			height           = fixed(header_h),
+			layout_direction = .LeftToRight,
+			color            = palette.color_header,
+			border           = header_border[:],
+		}, "header", ctx) {
+			if open_box({
+				width            = grow(),
+				height           = grow(),
+				layout_direction = .LeftToRight,
+				clip             = {horizontal = true},
+				scroll           = {child_offset = {-body_scroll_x, 0}},
+			}, "strip", ctx) {
+				for col, col_idx in config.columns {
+					ovr := table_col_override(config.column_widths, col_idx)
+					cell_key := Element_Key{name = "col", index = u64(col_idx)}
+					if open_box({
+						width            = table_col_sizing(col, ovr),
+						height           = grow(),
+						layout_direction = .LeftToRight,
+						alignment        = {y = .Center},
+					}, cell_key, ctx) {
+						cell_id := get_element_id({}, ctx)
+						cell_resp := interact(cell_id, {pointer_only = true, keep_focus = true}, ctx)
+						no_capture := state.interaction.pointer_gesture.captured_target_id.id == 0
+						if col.sortable {
+							if cell_resp.hovered && no_capture {set_cursor(.Pointer, ctx)}
+							if (cell_resp.hovered && no_capture) || cell_resp.held {
+								cell_elem := &state.layout.building.elements[state.layout.open]
+								cell_elem.color = cell_resp.held ? palette.color_pressed : palette.color_hovered
+							}
+							if cell_resp.activated && sort_column != nil {
+								if sort_column^ == col_idx && sort_descending != nil {
+									sort_descending^ = !sort_descending^
+								} else {
+									sort_column^ = col_idx
+									if sort_descending != nil {sort_descending^ = false}
+								}
+								res.sort_changed = true
+								request_frame(ctx)
+							}
+						}
+
+						if open_box({
+							width            = grow(),
+							height           = grow(),
+							padding          = {left = 8, right = 4},
+							layout_direction = .LeftToRight,
+							alignment        = {y = .Center},
+							child_gap        = 4,
+							clip             = {horizontal = true},
+						}, nil, ctx) {
+							label_cfg := Text_Config{
+								font_size = 12,
+								color     = (col.sortable && cell_resp.hovered) ? palette.color_text_bright : palette.color_text,
+								alignment = col.alignment,
+							}
+							text(col.title, label_cfg, ctx)
+							if col.sortable && sort_column != nil && sort_column^ == col_idx {
+								desc := sort_descending != nil && sort_descending^
+								if open_box({width = fixed(12), height = fixed(12)}, nil, ctx) {
+									draw_chevron(desc ? .Down : .Up, palette.color_accent, 1.5, ctx)
+									close_box(ctx)
+								}
+							}
+							close_box(ctx)
+						}
+
+						can_resize := col.resizable && col_idx < len(config.column_widths)
+						div_border := [1]Border{{width = {right = 1}, color = palette.color_line}}
+						// Keep a 1px divider line; interactive resize handle spans 6px.
+						if can_resize {
+							if open_box({width = fixed(6), height = grow(), border = div_border[:]}, "resize", ctx) {
+								handle_id := get_element_id({}, ctx)
+								h_resp := interact(handle_id, {pointer_only = true, keep_focus = true}, ctx)
+								if h_resp.hovered || h_resp.captured || h_resp.dragging {
+									set_cursor(.Resize_Horizontal, ctx)
+								}
+								if h_resp.pressed {
+									prev_col_b, has_col_b := previous_bounds(cell_id, ctx)
+									start_w := ovr > 0 ? ovr : (has_col_b ? prev_col_b.width : (col.width > 0 ? col.width : 120))
+									set_capture_anchor({start_w, h_resp.press_origin.x}, handle_id, ctx)
+									delta := h_resp.pointer_position.x - h_resp.press_origin.x
+									min_w := max(col.min_width > 0 ? col.min_width : 40, 40)
+									next_w := max(start_w + delta, min_w)
+									if next_w != config.column_widths[col_idx] {
+										config.column_widths[col_idx] = next_w
+										res.column_resized = true
+										request_frame(ctx)
+									}
+								} else if h_resp.captured || h_resp.dragging {
+									anchor := get_capture_anchor(handle_id, ctx)
+									min_w := max(col.min_width > 0 ? col.min_width : 40, 40)
+									next_w := max(anchor.x + (h_resp.pointer_position.x - anchor.y), min_w)
+									if next_w != config.column_widths[col_idx] {
+										config.column_widths[col_idx] = next_w
+										res.column_resized = true
+										request_frame(ctx)
+									}
+								}
+								close_box(ctx)
+							}
+						} else if col_idx + 1 < len(config.columns) {
+							open_box({width = fixed(1), height = grow(), border = div_border[:]}, nil, ctx)
+							close_box(ctx)
+						}
+						close_box(ctx)
+					}
+				}
+				close_box(ctx)
+			}
+			if vbar_w > 0 {
+				open_box({width = fixed(vbar_w), height = grow(), color = palette.color_header}, nil, ctx)
+				close_box(ctx)
+			}
+			close_box(ctx)
+		}
+	}
+
+	need_hscroll := config.horizontal_scroll || (all_fixed && body_scroll.found && sum_min > body_scroll.viewport.x)
+	body_cfg := Virtual_List_Config{
+		pane = {
+			box = {
+				width  = grow(),
+				height = grow(),
+				color  = outer_cfg.color,
+			},
+			scroll            = {vertical = true, horizontal = need_hscroll},
+			scroll_bar        = config.scroll_bar,
+			scroll_bar_config = config.scroll_bar_config,
+		},
+		row_height          = config.row_height > 0 ? config.row_height : 26,
+		row_offsets         = config.row_offsets,
+		overscan            = config.overscan,
+		load_more_threshold = config.load_more_threshold,
+		multi_selection     = config.multi_selection,
+		source_rows         = config.source_rows,
+		has_row_padding     = true,
+		row_padding         = {},
+		focus_id            = table_id,
+	}
+	list_res, ok := open_virtual_list(&scope.list, count, selected, body_cfg, "body", ctx)
+	if !ok {
+		close_box(ctx)
+		return res, false
+	}
+
+	scope.opened = true
+	scope.config = config
+	scope.table_id = table_id
+	scope.row_min_width = sum_min
+	scope.has_fixed_only = all_fixed
+
+	res.first = list_res.first
+	res.last = list_res.last
+	res.changed = list_res.changed
+	res.activated = list_res.activated
+	res.near_end = list_res.near_end
+	res.focused = list_res.focused
+	return res, true
+}
+
+close_table :: proc(scope: ^Table_Scope) {
+	if scope == nil || !scope.opened {return}
+	defer scope.opened = false
+	close_virtual_list(&scope.list)
+	close_box(scope.ctx)
+}
+
+@(deferred_in_out = table_row_end)
+table_row :: proc(scope: ^Table_Scope, row: int, ink: ^RGBA = nil) -> bool {
+	return open_table_row(scope, row, ink)
+}
+
+@(private)
+table_row_end :: proc(scope: ^Table_Scope, _: int, _: ^RGBA, opened: bool) {
+	if opened {close_table_row(scope)}
+}
+
+open_table_row :: proc(scope: ^Table_Scope, row: int, ink: ^RGBA = nil) -> bool {
+	if scope == nil || !scope.opened {return false}
+	return open_list_row(&scope.list, row, ink)
+}
+
+close_table_row :: proc(scope: ^Table_Scope) {
+	if scope != nil {close_list_row(&scope.list)}
+}
+
+@(deferred_in_out = table_cell_end)
+table_cell :: proc(scope: ^Table_Scope, col: int) -> bool {
+	return open_table_cell(scope, col)
+}
+
+@(private)
+table_cell_end :: proc(scope: ^Table_Scope, _: int, opened: bool) {
+	if opened {close_table_cell(scope)}
+}
+
+open_table_cell :: proc(scope: ^Table_Scope, col: int) -> bool {
+	if scope == nil || !scope.opened || col < 0 || col >= len(scope.config.columns) {return false}
+	column := scope.config.columns[col]
+	ovr := table_col_override(scope.config.column_widths, col)
+	align := Alignment{x = .Start, y = .Center}
+	switch column.alignment {
+	case .Left:   align.x = .Start
+	case .Center: align.x = .Center
+	case .Right:  align.x = .End
+	}
+	return open_box({
+		width            = table_col_sizing(column, ovr),
+		height           = grow(),
+		padding          = {left = 8, right = 8},
+		layout_direction = .LeftToRight,
+		alignment        = align,
+		clip             = {horizontal = true},
+	}, nil, scope.ctx)
+}
+
+close_table_cell :: proc(scope: ^Table_Scope) {
+	if scope != nil {close_box(scope.ctx)}
+}
+
+// ----------------------------------------------------------------------------
+// Composable Tree (built directly on virtual_list)
+// ----------------------------------------------------------------------------
+
+Tree_Node :: struct {
+	parent:       int,
+	has_children: bool,
+}
+
+Tree_Config :: struct {
+	using box:         Box_Config,
+	row_height:        f32,
+	indent:            f32,
+	overscan:          int,
+	scroll_bar:        bool,
+	scroll_bar_config: Scrollbar_Config,
+}
+
+DEFAULT_TREE :: Tree_Config{
+	box = {
+		width  = {mode = .Grow},
+		height = {mode = .Fixed, value = 220},
+	},
+	row_height        = 26,
+	indent            = 16,
+	overscan          = 2,
+	scroll_bar        = true,
+	scroll_bar_config = DEFAULT_SCROLLBAR,
+}
+
+@(private)
+Tree_Visible_Row :: struct {
+	node:  int,
+	depth: int,
+}
+
+@(private)
+Tree_View_Range :: struct {
+	first, last: int,
+}
+
+Tree_Scope :: struct {
+	opened:           bool,
+	config:           Tree_Config,
+	nodes:            []Tree_Node,
+	expanded:         []bool,
+	visible:          []Tree_Visible_Row,
+	visible_selected: int,
+	list:             Virtual_List_Scope,
+	tree_id:          Element_ID,
+	ctx:              ^Context,
+}
+
+Tree_Result :: struct {
+	first, last:  int,
+	changed:      bool,
+	activated:    bool,
+	toggled_node: int,
+	focused:      bool,
+}
+
+tree_node_index :: proc(scope: ^Tree_Scope, visible_row: int) -> int {
+	if scope == nil || visible_row < 0 || visible_row >= len(scope.visible) {return -1}
+	return scope.visible[visible_row].node
+}
+
+tree_node_depth :: proc(scope: ^Tree_Scope, visible_row: int) -> int {
+	if scope == nil || visible_row < 0 || visible_row >= len(scope.visible) {return 0}
+	return scope.visible[visible_row].depth
+}
+
+@(private)
+tree_flatten_visible :: proc(
+	nodes: []Tree_Node,
+	expanded: []bool,
+	depths: []int,
+	vis_flags: []bool,
+	out: ^[dynamic]Tree_Visible_Row,
+) {
+	clear(out)
+	for node, i in nodes {
+		if node.parent < 0 {
+			depths[i] = 0
+			vis_flags[i] = true
+		} else if node.parent < i {
+			p := node.parent
+			depths[i] = depths[p] + 1
+			exp := p < len(expanded) && expanded[p]
+			vis_flags[i] = vis_flags[p] && exp
+		} else {
+			depths[i] = 0
+			vis_flags[i] = false
+		}
+		if vis_flags[i] {
+			append(out, Tree_Visible_Row{node = i, depth = depths[i]})
+		}
+	}
+}
+
+@(private)
+tree_find_visible_row :: proc(visible: []Tree_Visible_Row, node_idx: int) -> int {
+	if node_idx < 0 {return -1}
+	for entry, i in visible {
+		if entry.node == node_idx {return i}
+	}
+	return -1
+}
+
+@(deferred_in_out = tree_end)
+tree :: proc(
+	scope: ^Tree_Scope,
+	nodes: []Tree_Node,
+	expanded: []bool,
+	selected_node: ^int,
+	config: Tree_Config = DEFAULT_TREE,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Tree_Result {
+	res, _ := open_tree(scope, nodes, expanded, selected_node, config, id, ctx)
+	return res
+}
+
+@(private)
+tree_end :: proc(
+	scope: ^Tree_Scope,
+	_: []Tree_Node,
+	_: []bool,
+	_: ^int,
+	_: Tree_Config,
+	_: ID,
+	_: ^Context,
+	_: Tree_Result,
+) {
+	if scope != nil && scope.opened {
+		close_tree(scope)
+	}
+}
+
+open_tree :: proc(
+	scope: ^Tree_Scope,
+	nodes: []Tree_Node,
+	expanded: []bool,
+	selected_node: ^int,
+	config: Tree_Config = DEFAULT_TREE,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> (Tree_Result, bool) {
+	res := Tree_Result{toggled_node = -1}
+	if scope == nil {return res, false}
+	scope^ = {ctx = ctx}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return res, false}
+
+	palette := get_palette(ctx)
+	outer_cfg := config.box
+	outer_cfg.layout_direction = .TopToBottom
+	if outer_cfg.color == nil {outer_cfg.color = palette.color_recessed}
+	if !open_box(outer_cfg, id, ctx) {return res, false}
+	tree_id := get_element_id({}, ctx)
+	tree_resp := interact(tree_id, {}, ctx)
+	if len(config.box.border) == 0 {
+		border := [1]Border{{width = insets(1), color = control_border_color(palette, {}, false, tree_resp)}}
+		tree_elem := &state.layout.building.elements[state.layout.open]
+		if cloned, err := slice.clone(border[:], scratch_allocator(&state.scratch)); err == nil {
+			tree_elem.borders = cloned
+		}
+	}
+
+	scratch := scratch_allocator(&state.scratch)
+	depths, _ := make([]int, len(nodes), scratch)
+	vis_flags, _ := make([]bool, len(nodes), scratch)
+	visible := make([dynamic]Tree_Visible_Row, 0, len(nodes), scratch)
+	tree_flatten_visible(nodes, expanded, depths, vis_flags, &visible)
+
+	body_id := resolve_element_id(state, Scoped_Element_Key{parent = tree_id, key = {name = "body"}})
+	pane_id := body_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = body_id, key = {name = "pane"}}) : Element_ID{}
+	pane_row_id := pane_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = pane_id, key = {name = "row"}}) : Element_ID{}
+	vp_id := pane_row_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = pane_row_id, key = {name = "viewport"}}) : Element_ID{}
+
+	// Inspect chevron clicks from the previously rendered visible range (0-frame lag).
+	prev_range, prev_created := element_state(Tree_View_Range, tree_id, ctx)
+	if prev_range != nil && !prev_created && vp_id.id != 0 && len(nodes) > 0 {
+		lo := max(prev_range.first, 0)
+		hi := min(prev_range.last, len(visible))
+		for row in lo ..< hi {
+			row_id := resolve_element_id(state, Scoped_Element_Key{parent = vp_id, key = {name = "row", index = u64(row)}})
+			if row_id.id == 0 {continue}
+			row_resp := get_response(row_id, ctx)
+			tog_resp := get_response(Scoped_Element_Key{parent = row_id, key = {name = "toggle"}}, ctx)
+			double_clicked := row_resp.pressed && row_resp.press_count >= 2 && (row_resp.press_count % 2) == 0
+			if tog_resp.pressed || double_clicked {
+				node_idx := visible[row].node
+				if node_idx >= 0 && node_idx < len(expanded) && nodes[node_idx].has_children {
+					expanded[node_idx] = !expanded[node_idx]
+					res.toggled_node = node_idx
+					set_focus(tree_id, visible = false, ctx = ctx)
+					tree_flatten_visible(nodes, expanded, depths, vis_flags, &visible)
+					request_frame(ctx)
+				}
+				break
+			}
+		}
+	}
+
+	sel_node := selected_node != nil ? selected_node^ : -1
+	vis_sel := tree_find_visible_row(visible[:], sel_node)
+	sel_changed_by_tree := false
+
+	// Keyboard Left / Right handling on tree_id (expand/collapse + parent/first-child jump).
+	if state.interaction.focus.id == tree_id && sel_node >= 0 && sel_node < len(nodes) {
+		if key_pressed(.Right, tree_id, ctx = ctx) {
+			if nodes[sel_node].has_children && sel_node < len(expanded) {
+				if !expanded[sel_node] {
+					expanded[sel_node] = true
+					res.toggled_node = sel_node
+					tree_flatten_visible(nodes, expanded, depths, vis_flags, &visible)
+					vis_sel = tree_find_visible_row(visible[:], sel_node)
+					request_frame(ctx)
+				} else if vis_sel >= 0 && vis_sel + 1 < len(visible) {
+					next_node := visible[vis_sel + 1].node
+					if nodes[next_node].parent == sel_node {
+						vis_sel += 1
+						sel_node = next_node
+						sel_changed_by_tree = true
+						request_frame(ctx)
+					}
+				}
+			}
+		} else if key_pressed(.Left, tree_id, ctx = ctx) {
+			if nodes[sel_node].has_children && sel_node < len(expanded) && expanded[sel_node] {
+				expanded[sel_node] = false
+				res.toggled_node = sel_node
+				tree_flatten_visible(nodes, expanded, depths, vis_flags, &visible)
+				vis_sel = tree_find_visible_row(visible[:], sel_node)
+				request_frame(ctx)
+			} else if nodes[sel_node].parent >= 0 {
+				parent_node := nodes[sel_node].parent
+				if parent_vis := tree_find_visible_row(visible[:], parent_node); parent_vis >= 0 {
+					vis_sel = parent_vis
+					sel_node = parent_node
+					sel_changed_by_tree = true
+					request_frame(ctx)
+				}
+			}
+		}
+	}
+
+	row_h := config.row_height > 0 ? config.row_height : 26
+	if sel_changed_by_tree && vp_id.id != 0 {
+		top, h := virtual_row_span(vis_sel, len(visible), row_h)
+		virtual_scroll_to_row(vp_id, top, h, .Nearest, ctx)
+	}
+
+	body_cfg := Virtual_List_Config{
+		pane = {
+			box = {
+				width  = grow(),
+				height = grow(),
+				color  = outer_cfg.color,
+			},
+			scroll            = {vertical = true},
+			scroll_bar        = config.scroll_bar,
+			scroll_bar_config = config.scroll_bar_config,
+		},
+		row_height = row_h,
+		overscan   = config.overscan,
+		focus_id   = tree_id,
+	}
+
+	scope.visible_selected = vis_sel
+	list_res, ok := open_virtual_list(&scope.list, len(visible), &scope.visible_selected, body_cfg, "body", ctx)
+	if !ok {
+		close_box(ctx)
+		return res, false
+	}
+
+	if list_res.changed || sel_changed_by_tree {
+		if scope.visible_selected >= 0 && scope.visible_selected < len(visible) && selected_node != nil {
+			selected_node^ = visible[scope.visible_selected].node
+		}
+	}
+
+	if prev_range != nil {
+		prev_range.first = list_res.first
+		prev_range.last = list_res.last
+	}
+
+	scope.opened = true
+	scope.config = config
+	scope.nodes = nodes
+	scope.expanded = expanded
+	scope.visible = visible[:]
+	scope.tree_id = tree_id
+
+	res.first = list_res.first
+	res.last = list_res.last
+	res.changed = list_res.changed || sel_changed_by_tree
+	res.activated = list_res.activated
+	res.focused = list_res.focused
+	return res, true
+}
+
+close_tree :: proc(scope: ^Tree_Scope) {
+	if scope == nil || !scope.opened {return}
+	defer scope.opened = false
+	close_virtual_list(&scope.list)
+	close_box(scope.ctx)
+}
+
+@(deferred_in_out = tree_row_end)
+tree_row :: proc(scope: ^Tree_Scope, row: int, ink: ^RGBA = nil) -> bool {
+	return open_tree_row(scope, row, ink)
+}
+
+@(private)
+tree_row_end :: proc(scope: ^Tree_Scope, _: int, _: ^RGBA, opened: bool) {
+	if opened {close_tree_row(scope)}
+}
+
+open_tree_row :: proc(scope: ^Tree_Scope, row: int, ink: ^RGBA = nil) -> bool {
+	if scope == nil || !scope.opened || row < 0 || row >= len(scope.visible) {return false}
+	if !open_list_row(&scope.list, row, ink) {return false}
+	ctx := scope.ctx
+	palette := get_palette(ctx)
+	entry := scope.visible[row]
+	node := scope.nodes[entry.node]
+	indent := scope.config.indent > 0 ? scope.config.indent : 16
+
+	if entry.depth > 0 {
+		open_box({width = fixed(f32(entry.depth) * indent), height = fixed(1)}, nil, ctx)
+		close_box(ctx)
+	}
+
+	toggle_size := f32(16)
+	if node.has_children {
+		exp := entry.node < len(scope.expanded) && scope.expanded[entry.node]
+		if open_box({width = fixed(toggle_size), height = fixed(toggle_size)}, "toggle", ctx) {
+			t_id := get_element_id({}, ctx)
+			t_resp := interact(t_id, {pointer_only = true, keep_focus = true}, ctx)
+			if t_resp.hovered {set_cursor(.Pointer, ctx)}
+			chev_color := t_resp.hovered ? palette.color_text_bright : palette.color_text_secondary
+			draw_chevron(exp ? .Down : .Right, chev_color, 1.5, ctx)
+			close_box(ctx)
+		}
+	} else {
+		open_box({width = fixed(toggle_size), height = fixed(1)}, nil, ctx)
+		close_box(ctx)
+	}
+
+	open_box({width = fixed(4), height = fixed(1)}, nil, ctx)
+	close_box(ctx)
+	return true
+}
+
+close_tree_row :: proc(scope: ^Tree_Scope) {
+	if scope != nil {close_list_row(&scope.list)}
+}
+
+// Single-line text clipped to its container that only shows a tooltip when the
+// text actually overflows its available width.
+truncated_text :: proc(
+	content: string,
+	config: Text_Config = {},
+	tip_config: Tooltip_Config = DEFAULT_TOOLTIP,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	overflowed := false
+	if open_box({width = grow(), clip = {horizontal = true}}, id, ctx) {
+		box_id := get_element_id({}, ctx)
+		_ = interact(box_id, {pointer_only = true, keep_focus = true}, ctx)
+		tcfg := config
+		tcfg.wrap_mode = .None
+		text(content, tcfg, ctx)
+		if box_bounds, ok := previous_bounds(box_id, ctx); ok {
+			state := get_context_state(ctx)
+			if state != nil {
+				font := tcfg.font != {} ? tcfg.font : DEFAULT_FONT
+				font_size := tcfg.font_size > 0 ? tcfg.font_size : 14
+				run := text_edit_shape_line(state, content, font, font_size, f32(tcfg.letter_spacing),
+					&state.text_edit.run_buffer, scratch_allocator(&state.scratch))
+				if run.width > box_bounds.width + 0.5 {
+					overflowed = true
+					tooltip(box_id, content, tip_config, ctx = ctx)
+				}
+			}
+		}
+		close_box(ctx)
+	}
+	return overflowed
+}
+
+// Canvas
+
+// Opens a clipped drawing surface. Draw with the local-space draw_* procedures.
+@(deferred_in_out = canvas_end)
+canvas :: proc(config: Box_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool {
+	cfg := config
+	cfg.clip = {horizontal = true, vertical = true}
+	if !open_box(cfg, id, ctx) {return false}
+	if !open_box({width = grow(), height = grow()}, ctx = ctx) {
+		close_box(ctx)
+		return false
+	}
+	return true
+}
+
+@(private)
+canvas_end :: proc(_: Box_Config, _: ID, ctx: ^Context, opened: bool) {
+	if opened {
+		close_box(ctx)
+		close_box(ctx)
+	}
+}
+
+// Canvas_Camera maps integer card coordinates into a logical screen rectangle.
+// The integer origin retains precision for large worlds; fractions remain in
+// [0, 1) and cell_pixels is the current logical pixel size of one card.
+Canvas_Camera :: struct {
+	center_x, center_y: i64,
+	fraction_x, fraction_y: f64,
+	cell_pixels: f64,
+	target_log_pixels: f64,
+}
+
+canvas_camera_normalize :: proc(camera: ^Canvas_Camera) {
+	if camera == nil {return}
+	dx, dy := math.floor(camera.fraction_x), math.floor(camera.fraction_y)
+	camera.center_x += i64(dx)
+	camera.center_y += i64(dy)
+	camera.fraction_x -= dx
+	camera.fraction_y -= dy
+}
+
+// canvas_screen_to_world is the shared logical screen-to-card transform used
+// for drawing coordinates and identifying a card under the pointer.
+canvas_screen_to_world :: proc(camera: Canvas_Camera, screen: [2]f64, viewport: Bounds) -> [2]f64 {
+	if !(camera.cell_pixels > 0) || math.is_inf(camera.cell_pixels) ||
+	   !(viewport.width > 0) || !(viewport.height > 0) {return {0, 0}}
+	return {
+		f64(camera.center_x) + camera.fraction_x + (screen.x-f64(viewport.x+viewport.width*0.5))/camera.cell_pixels,
+		f64(camera.center_y) + camera.fraction_y + (screen.y-f64(viewport.y+viewport.height*0.5))/camera.cell_pixels,
+	}
+}
+
+canvas_world_to_screen :: proc(camera: Canvas_Camera, world: [2]f64, viewport: Bounds) -> [2]f64 {
+	return {
+		f64(viewport.x+viewport.width*0.5) + (world.x-f64(camera.center_x)-camera.fraction_x)*camera.cell_pixels,
+		f64(viewport.y+viewport.height*0.5) + (world.y-f64(camera.center_y)-camera.fraction_y)*camera.cell_pixels,
+	}
+}
+
+// Zoom targets a pointer-anchored scale. Call canvas_camera_update each frame
+// to ease toward it while preserving the world coordinate under the pointer.
+canvas_camera_zoom :: proc(camera: ^Canvas_Camera, wheel: f64, min_pixels, max_pixels: f64) {
+	if camera == nil || !(min_pixels > 0) || !(max_pixels >= min_pixels) {return}
+	current := camera.target_log_pixels
+	if math.is_inf(current) || math.is_nan(current) {current = math.ln(camera.cell_pixels)}
+	camera.target_log_pixels = clamp(current + wheel*0.12, math.ln(min_pixels), math.ln(max_pixels))
+}
+
+canvas_camera_update :: proc(camera: ^Canvas_Camera, pointer: [2]f64, viewport: Bounds, dt: f64) {
+	if camera == nil || !(camera.cell_pixels > 0) || !(viewport.width > 0) || !(viewport.height > 0) {return}
+	before := canvas_screen_to_world(camera^, pointer, viewport)
+	alpha := 1.0 - math.exp_f64(-12.0 * clamp(dt, 0.0, 0.1))
+	log_size := math.ln(camera.cell_pixels) + (camera.target_log_pixels-math.ln(camera.cell_pixels))*alpha
+	camera.cell_pixels = math.exp_f64(log_size)
+	after := canvas_screen_to_world(camera^, pointer, viewport)
+	camera.fraction_x += before.x-after.x
+	camera.fraction_y += before.y-after.y
+	canvas_camera_normalize(camera)
+}
+
+canvas_camera_pan :: proc(camera: ^Canvas_Camera, delta_screen: [2]f64) {
+	if camera == nil || !(camera.cell_pixels > 0) {return}
+	camera.fraction_x -= delta_screen.x/camera.cell_pixels
+	camera.fraction_y -= delta_screen.y/camera.cell_pixels
+	canvas_camera_normalize(camera)
+}
+
+// canvas_card_at returns the integral card identity at a logical screen point.
+canvas_card_at :: proc(camera: Canvas_Camera, screen: [2]f64, viewport: Bounds) -> [2]i64 {
+	world := canvas_screen_to_world(camera, screen, viewport)
+	return {i64(math.floor(world.x)), i64(math.floor(world.y))}
 }

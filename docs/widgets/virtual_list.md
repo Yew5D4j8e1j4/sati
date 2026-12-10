@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Windowed virtualized list emitting only `[first ..< last)` visible rows plus overscan over uniform (`row_height`) or variable (`row_offsets`) row heights, with `Multi_Selection`, `source_rows` mapping, `Scroll_Strategy`, keyboard navigation, and 0-frame-lag scrollbar sync. Implemented in [widgets_collections.odin](../../src/widgets_collections.odin).
+Windowed virtualized list emitting only `[first ..< last)` visible rows plus overscan over uniform (`row_height`) or variable (`row_offsets`) row heights, with `Multi_Selection`, `source_rows` mapping, `Scroll_Strategy`, keyboard navigation, and 0-frame-lag scrollbar sync. Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Scroll_Strategy :: enum u8 {Nearest, Top, Center, Bottom}

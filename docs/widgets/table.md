@@ -2,7 +2,7 @@
 
 ## 1. Overview & Sati API
 
-Composable multi-column data table composed on [virtual_list](virtual_list.md), providing a pinned horizontally synced header, clickable sort toggles, draggable column resize dividers, and automatic horizontal overflow scrolling. Implemented in [widgets_collections.odin](../../src/widgets_collections.odin).
+Composable multi-column data table composed on [virtual_list](virtual_list.md), providing a pinned horizontally synced header, clickable sort toggles, draggable column resize dividers, and automatic horizontal overflow scrolling. Implemented in [widgets.odin](../../src/widgets.odin).
 
 ```odin
 Table_Column :: struct {

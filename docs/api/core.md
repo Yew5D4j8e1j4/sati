@@ -38,6 +38,7 @@
 | `get_viewport_size(ctx) -> [2]f32`, `get_pixel_density(ctx) -> f32` | Returns current logical viewport size and display density scale factor. |
 | `get_scroll_info(id, ctx) -> Scroll_Info`, `set_scroll_offset(offset, id, ctx)` | Queries `{offset, viewport, content, found}` on `completed` geometry or clamps/sets scroll offset and updates active building `child_offset`. |
 | `set_scroll_step(step, ctx)`, `get_scroll_step(ctx) -> f32` | Sets or queries per-context wheel units per tick (defaults to `DEFAULT_SCROLL_STEP :: 10`). |
+| `window_drag_region(ctx)`, `window_resize_region(edge, ctx)` | Marks the currently open box as a native window drag or resize region. Call inside a successfully opened box during frame construction. |
 | `get_window_hit_region(position, ctx) -> Window_Hit_Region` | Queries non-interactive hit regions (`.Draggable`, `.Resize_*`) for borderless custom window chrome (interactive targets return `.Normal`). |
 
 `Box_Config` defaults to `{width = fit(), height = fit(), layout_direction = .LeftToRight, alignment = {.Start, .Start}}`. `alignment` axes accept `.Start`, `.Center`, `.End`, and `.Space_Between`. `Floating_Config` supports `anchor` (`.None`, `.Parent`, `.Viewport`, `.Element`), `target_alignment`, `self_alignment`, `offset`, `expand`, `z_index`, `inherit_clip`, `clamp_to_viewport`, and `flip_on_overflow`. Standalone geometry solver procs live in [layout/layout.odin](../../src/layout/layout.odin) (`compute_layout`, `position_nodes`, `flow_element`).
