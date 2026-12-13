@@ -6153,3 +6153,86 @@ toast_stack_badge_spinner_and_truncated_text :: proc(test: ^testing.T) {
 	testing.expect(test, toast_dismiss(&queue, id1))
 	testing.expect_value(test, len(queue.items), 0)
 }
+
+@(test)
+parent_tracks_hovered_within_and_focused_within_over_child :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(240, 140, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+
+	state := get_context_state(&ctx)
+	declare :: proc(ctx: ^Context) -> (parent_resp, child_resp: Response) {
+		if open_box({width = fixed(180), height = fixed(60), padding = insets(10)}, "parent", ctx) {
+			parent_resp = interact({}, {pointer_only = true}, ctx)
+			if open_box({width = fixed(80), height = fixed(32)}, "child", ctx) {
+				child_resp = interact({}, {}, ctx)
+				close_box(ctx)
+			}
+			close_box(ctx)
+		}
+		return
+	}
+
+	// Frame 1: publish geometry
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_, _ = declare(&ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	child_id := get_element_id(child_id("parent", "child", ctx = &ctx), &ctx)
+	child_bounds, found := previous_bounds(child_id, &ctx)
+	if !testing.expect(test, found) {return}
+
+	// Move pointer over child and focus child
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {child_bounds.x + 10, child_bounds.y + 10}})
+	set_focus(child_id, visible = true, ctx = &ctx)
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	parent_resp, child_resp := declare(&ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	testing.expect(test, child_resp.hovered && child_resp.hovered_within, "child should be hovered and hovered_within")
+	testing.expect(test, !parent_resp.hovered, "parent should not be topmost hovered when child is hovered")
+	testing.expect(test, parent_resp.hovered_within, "parent should stay hovered_within when child is hovered")
+	testing.expect(test, child_resp.focused && child_resp.focused_within, "child should be focused and focused_within")
+	testing.expect(test, !parent_resp.focused, "parent should not be directly focused")
+	testing.expect(test, parent_resp.focused_within, "parent should be focused_within when child is focused")
+}
+
+@(test)
+dropdown_menu_uses_single_uniform_background_without_inner_border :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(320, 260, ctx = &ctx) == .None, "headless initialization failed") {return}
+	defer deinit(&ctx)
+
+	state := get_context_state(&ctx)
+	options := [?]string{"One", "Two", "Three"}
+	selected := 0
+
+	frame := proc(test: ^testing.T, opts: []string, sel: ^int, ctx: ^Context) {
+		testing.expect(test, begin_frame(ctx))
+		_ = dropdown(sel, opts, DEFAULT_DROPDOWN, "dd", ctx)
+		testing.expect(test, end_frame(ctx))
+	}
+
+	frame(test, options[:], &selected, &ctx)
+	dd_id := get_element_id("dd", &ctx)
+	trigger := get_element_id(child_id(dd_id, "trigger", ctx = &ctx), &ctx)
+	set_focus(trigger, ctx = &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	frame(test, options[:], &selected, &ctx)
+	frame(test, options[:], &selected, &ctx)
+
+	panel := Element_ID{scoped_hash(dd_id.id, .Box, {index = 0})}
+	list_id := get_element_id(child_id(panel, "list", ctx = &ctx), &ctx)
+	list_elem := completed_element(&state.layout, list_id.id)
+	if !testing.expect(test, list_elem != nil) {return}
+	testing.expect_value(test, len(list_elem.borders), 0)
+
+	viewport := scroll_pane_viewport_id(child_id(list_id, "pane", ctx = &ctx), &ctx)
+	row1 := completed_element(&state.layout, get_element_id(child_id(viewport, "row", 1, &ctx), &ctx).id)
+	row2 := completed_element(&state.layout, get_element_id(child_id(viewport, "row", 2, &ctx), &ctx).id)
+	if !testing.expect(test, row1 != nil && row2 != nil) {return}
+	menu_bg := Color(get_palette(&ctx).color_menu)
+	testing.expect_value(test, row1.color, menu_bg)
+	testing.expect_value(test, row2.color, menu_bg)
+}

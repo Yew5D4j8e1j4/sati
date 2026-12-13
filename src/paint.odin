@@ -241,8 +241,23 @@ emit_box_commands :: proc(build: ^Paint_Build, images: ^Images, element: ^Elemen
 	if !emit_box_shadows(build, element, box, false) {return false}
 	if element.color != nil && clip_intersects_bounds(build.clip, box) {
 		fill := paint_color(build, element.color, box)
+		fill_inset: f32 = 0
+		rounded := element.radii.top_left > 0 || element.radii.top_right > 0 ||
+		           element.radii.bottom_right > 0 || element.radii.bottom_left > 0
+		if rounded && box.width > 2 && box.height > 2 {
+			for ring in element.borders {
+				if ring.inset == 0 &&
+				   ring.width.left >= 1 && ring.width.top >= 1 &&
+				   ring.width.right >= 1 && ring.width.bottom >= 1 {
+					if solid, is_solid := ring.color.(RGBA); is_solid && solid.a >= 0.99 {
+						fill_inset = 0.5
+						break
+					}
+				}
+			}
+		}
 		if build.failed || (render.paint_color_visible(fill) &&
-		   !paint_append(build, render_command(box, element.radii, render.Paint_Rect{fill = fill}))) {
+		   !paint_append(build, render_command(box, element.radii, render.Paint_Rect{fill = fill, inset = fill_inset}))) {
 			return false
 		}
 	}

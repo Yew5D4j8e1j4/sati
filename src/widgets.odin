@@ -267,8 +267,9 @@ toggle :: proc(
 	palette := get_palette(ctx)
 	track_w := config.track_width > 0 ? config.track_width : 32
 	track_h := config.track_height > 0 ? config.track_height : 16
-	thumb_size := max(track_h - 4, 4)
-	travel := max(track_w - 4 - thumb_size, 0)
+	pad := track_h >= 20 ? f32(3) : f32(2)
+	thumb_size := max(track_h - 2 * pad, 4)
+	travel := max(track_w - 2 * pad - thumb_size, 0)
 	track_id := child_id(element, "track", ctx = ctx)
 	next := value != nil && value^
 	fraction: f32 = next ? 1 : 0
@@ -335,19 +336,24 @@ toggle :: proc(
 	thumb_fill: Color = config.color_thumb != nil ? config.color_thumb : Color(palette.color_text_bright)
 	if config.disabled {thumb_fill = palette.color_text_disabled}
 
+	border_slice: []Border
+	if !checked || config.disabled || response.focused {
+		border_slice = border[:]
+	}
+
 	{
 		box({
 			width     = fixed(track_w),
 			height    = fixed(track_h),
-			padding   = insets(2),
+			padding   = insets(pad),
 			alignment = {y = .Center},
 			layout_direction = .LeftToRight,
 			corner_radius = corners(track_h * 0.5),
 			color     = track_fill,
-			border    = border[:],
+			border    = border_slice,
 		}, track_id, ctx)
-		thumb_w := grabbed && !reduced ? min(thumb_size + 3, track_w - 4) : thumb_size
-		{box({width = fixed(fraction * max(track_w - 4 - thumb_w, 0))}, nil, ctx)}
+		thumb_w := grabbed && !reduced ? min(thumb_size + 3, track_w - 2 * pad) : thumb_size
+		{box({width = fixed(fraction * max(track_w - 2 * pad - thumb_w, 0))}, nil, ctx)}
 		{box({width = fixed(thumb_w), height = fixed(thumb_size), corner_radius = corners(thumb_size * 0.5), color = thumb_fill}, nil, ctx)}
 	}
 
@@ -1759,6 +1765,9 @@ dropdown :: proc(
 		trig_elem := &state.layout.building.elements[state.layout.open]
 		fill, border_col, _ := button_colors(palette, disabled, resp.hovered, resp.held)
 		trig_elem.color = fill
+		has_custom_radii := config.corner_radius.top_left > 0 || config.corner_radius.top_right > 0 ||
+		                    config.corner_radius.bottom_right > 0 || config.corner_radius.bottom_left > 0
+		trig_elem.radii = config.corner_radius if has_custom_radii else corners(4)
 		b := [1]Border{{width = insets(1), color = resp.focused ? palette.color_focus_border : border_col}}
 		if cloned, err := slice.clone(b[:], scratch_allocator(&state.scratch)); err == nil {
 			trig_elem.borders = cloned
@@ -1783,11 +1792,11 @@ dropdown :: proc(
 		pop_w := has_tb ? max(trig_b.width, 120) : (config.width.mode == .Fixed && config.width.value > 0 ? config.width.value : 200)
 		row_h := config.row_height > 0 ? config.row_height : 26
 		max_h := config.max_list_height > 0 ? config.max_list_height : 200
-		list_h := min(f32(len(options)) * row_h + 2, max(row_h + 2, max_h))
+		list_h := min(f32(len(options)) * row_h, max(row_h, max_h))
 
 		pop_cfg := DEFAULT_POPOVER
 		pop_cfg.width = fixed(pop_w)
-		pop_cfg.padding = {}
+		pop_cfg.padding = insets(4)
 		pop_cfg.child_gap = 0
 		if handle := open_popover(&dd.open, trig_id, pop_cfg, "popup", ctx); handle.opened {
 			defer close_popover(handle, ctx)
@@ -1799,6 +1808,11 @@ dropdown :: proc(
 			list_cfg.width = grow()
 			list_cfg.height = fixed(list_h)
 			list_cfg.row_height = row_h
+			list_cfg.pane.color = palette.color_menu
+			list_cfg.color_row_even = palette.color_menu
+			list_cfg.color_row_odd = palette.color_menu
+			list_cfg.color_row_selected = palette.color_selected
+			list_cfg.color_row_hovered = palette.color_hovered
 			list_cfg.scroll_bar_config.auto_hide = true
 			if dd.reveal {
 				list_id := get_element_id("list", ctx)
@@ -2758,21 +2772,21 @@ toast_stack :: proc(
 					close_box(ctx)
 				}
 				if item.action_label != "" {
-					if button(item.action_label, {
-						height        = fixed(24),
-						padding       = {left = 8, right = 8},
-						corner_radius = corners(4),
-						color         = palette.color_accent,
-					}, "action", ctx) {
+					action_cfg := DEFAULT_BUTTON
+					action_cfg.height = fixed(24)
+					action_cfg.padding = {left = 8, right = 8}
+					action_cfg.corner_radius = corners(4)
+					action_cfg.color = palette.color_accent
+					if button(item.action_label, action_cfg, "action", ctx) {
 						res.action_id = item.id
 					}
 				}
-				if button("×", {
-					width         = fixed(24),
-					height        = fixed(24),
-					padding       = insets(0),
-					corner_radius = corners(4),
-				}, "close", ctx) {
+				close_cfg := DEFAULT_BUTTON
+				close_cfg.width = fixed(24)
+				close_cfg.height = fixed(24)
+				close_cfg.padding = insets(0)
+				close_cfg.corner_radius = corners(4)
+				if button("×", close_cfg, "close", ctx) {
 					res.dismissed_id = item.id
 				}
 				close_box(ctx)
@@ -3157,7 +3171,7 @@ open_virtual_list_internal :: proc(
 	// Update container border if focusing own box.
 	if own_focus {
 		list_resp := interact(list_id, {}, ctx)
-		if len(config.pane.border) == 0 {
+		if !popup_options && len(config.pane.border) == 0 {
 			border := [1]Border{{width = insets(1), color = control_border_color(palette, {}, false, list_resp)}}
 			list_elem := &state.layout.building.elements[state.layout.open]
 			if cloned, err := slice.clone(border[:], scratch_allocator(&state.scratch)); err == nil {
@@ -3480,6 +3494,7 @@ open_list_row :: proc(scope: ^Virtual_List_Scope, row: int, ink: ^RGBA = nil) ->
 		padding          = padding,
 		layout_direction = .LeftToRight,
 		alignment        = {y = .Center},
+		corner_radius    = scope.popup_options ? corners(4) : Corner_Radius{},
 		color            = fill,
 	}
 	if !configure_open_element(get_context_state(ctx), box_cfg) {

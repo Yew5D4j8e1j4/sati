@@ -311,11 +311,29 @@ vec4 apply_overlays(vec4 painted) {
     return painted;
 }
 
+float sdf_coverage(float signed_distance, bool curved, vec3 linear_rgb) {
+    if (!curved) {
+        return clamp(0.5 - signed_distance, 0.0, 1.0);
+    }
+    float c = smoothstep(0.70, -0.70, signed_distance);
+    if (c > 0.0 && c < 1.0) {
+        float lum = dot(linear_rgb, vec3(0.2126, 0.7152, 0.0722));
+        if (lum > 0.25) {
+            float p = 1.0 + 0.85 * min((lum - 0.25) / 0.75, 1.0);
+            c = pow(c, p);
+        } else if (lum < 0.08) {
+            float p = 1.0 + 0.65 * ((0.08 - lum) / 0.08);
+            c = 1.0 - pow(1.0 - c, p);
+        }
+    }
+    return c;
+}
+
 float border_mask(
-    vec2 half_size, vec2 centre_to_point, float signed_distance, float outer_coverage
+    vec2 half_size, vec2 centre_to_point, float signed_distance, float outer_coverage, bool curved, vec3 linear_rgb
 ) {
     float border_width = pick_border_width(centre_to_point, half_size, in_border_width);
-    float inner_coverage = clamp(0.5 - (signed_distance + border_width), 0.0, 1.0);
+    float inner_coverage = sdf_coverage(signed_distance + border_width, curved, linear_rgb);
 
     return max(outer_coverage - inner_coverage, 0.0);
 }
@@ -377,6 +395,11 @@ void main() {
         return;
     }
 
+    vec4 paint = (in_kind == KIND_IMAGE || in_kind == KIND_COLOR_GLYPH)
+        ? vec4(0.0)
+        : sample_paint();
+    vec3 paint_rgb = paint.a > 1e-5 ? paint.rgb / paint.a : vec3(0.0);
+
     float coverage;
     if (in_kind == KIND_SHADOW) {
         coverage = shadow_mask();
@@ -387,7 +410,8 @@ void main() {
         float d = in_effect.y > 0.5
             ? sd_oriented_box(in_position, in_radii.xy, in_radii.zw, half_t * 2.0)
             : sd_segment(in_position, in_radii.xy, in_radii.zw) - half_t;
-        coverage = clamp(0.5 - d, 0.0, 1.0);
+        bool diag = abs(in_radii.x - in_radii.z) > 0.01 && abs(in_radii.y - in_radii.w) > 0.01;
+        coverage = sdf_coverage(d, diag, paint_rgb);
     } else if (in_kind == KIND_POLYLINE) {
         uint start = uint(in_effect.x + 0.5);
         uint count = uint(in_effect.y + 0.5);
@@ -396,13 +420,13 @@ void main() {
             d = min(d, sd_segment(in_screen_position, polylines.points[start + i], polylines.points[start + i + 1u]));
         }
         d -= in_border_width.z;
-        coverage = clamp(0.5 - d, 0.0, 1.0);
+        coverage = sdf_coverage(d, true, paint_rgb);
     } else if (in_kind == KIND_TRIANGLE) {
         float d = sd_triangle(in_position, in_radii.xy, in_radii.zw, in_border_width.xy) - in_border_width.w;
         if (in_border_width.z > 0.0) {
             d = abs(d) - in_border_width.z * 0.5;
         }
-        coverage = clamp(0.5 - d, 0.0, 1.0);
+        coverage = sdf_coverage(d, true, paint_rgb);
     } else if (in_kind == KIND_ARC) {
         vec2 p = in_position - in_radii.zw;
         float d;
@@ -414,7 +438,7 @@ void main() {
             vec2 q = vec2(dot(p, v), dot(p, u));
             d = sd_arc(q, in_border_width.xy, in_border_width.z, in_border_width.w);
         }
-        coverage = clamp(0.5 - d, 0.0, 1.0);
+        coverage = sdf_coverage(d, true, paint_rgb);
     } else {
         vec2 half_size = in_size * 0.5;
         vec2 centre_to_point = in_position - half_size;
@@ -424,17 +448,19 @@ void main() {
             min(half_size.x, half_size.y)
         );
         float signed_distance = rounded_box_distance(centre_to_point, radius, half_size);
+        vec2 corner_to_point = abs(centre_to_point) - half_size + radius;
+        bool curved = radius > 0.5 && corner_to_point.x > 0.0 && corner_to_point.y > 0.0;
 
-        float outer_coverage = clamp(0.5 - signed_distance, 0.0, 1.0);
+        float outer_coverage = sdf_coverage(signed_distance, curved, paint_rgb);
 
         coverage = in_kind == KIND_RING
-            ? border_mask(half_size, centre_to_point, signed_distance, outer_coverage)
+            ? border_mask(half_size, centre_to_point, signed_distance, outer_coverage, curved, paint_rgb)
             : outer_coverage;
     }
 
     vec4 painted = in_kind == KIND_IMAGE
         ? image_layer(coverage)
-        : sample_paint() * coverage;
+        : paint * coverage;
 
     out_color = apply_overlays(painted);
 }

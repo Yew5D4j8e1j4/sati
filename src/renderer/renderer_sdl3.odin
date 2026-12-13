@@ -127,7 +127,8 @@ Paint_Shadow :: struct {
 }
 
 Paint_Rect :: struct {
-	fill: Paint_Color,
+	fill:  Paint_Color,
+	inset: f32,
 }
 
 Paint_Text :: struct {
@@ -1266,11 +1267,34 @@ gpu_collect_primitive :: proc(
     switch data in command.data {
     case Paint_Rect:
         if !is_finite_bounds(command.bounds) {return true}
+        rect_bounds := element_bounds
+        radii := quad_radii(command.radii, scale)
+        if data.inset > 0 && is_finite_f32(data.inset) {
+            inset_px := data.inset * scale
+            if rect_bounds.w > 2 * inset_px && rect_bounds.h > 2 * inset_px {
+                rect_bounds.x += inset_px
+                rect_bounds.y += inset_px
+                rect_bounds.w -= 2 * inset_px
+                rect_bounds.h -= 2 * inset_px
+                radii = {
+                    max(radii[0] - inset_px, 0), max(radii[1] - inset_px, 0),
+                    max(radii[2] - inset_px, 0), max(radii[3] - inset_px, 0),
+                }
+            }
+        }
+        aa_pad := f32(1.0) if has_rounded_corners(radii) else f32(0.0)
+        if aa_pad > 0 {
+            rect_bounds.x -= aa_pad
+            rect_bounds.y -= aa_pad
+            rect_bounds.w += 2 * aa_pad
+            rect_bounds.h += 2 * aa_pad
+        }
         instance = {
-            bounds = element_bounds, radii = quad_radii(command.radii, scale),
+            bounds = rect_bounds, radii = radii,
             color0 = SDL.FColor(data.fill.solid),
             gradient_index = data.fill.gradient,
             clip = clip, kind = KIND_RECT, overlay = command.overlay,
+            effect = {aa_pad, 0, 0, 0},
         }
     case Paint_Text:
         return gpu_append_text(renderer, command, data, clip, scale, rasterizer)
@@ -1412,6 +1436,11 @@ quad_instance_from_shadow :: proc(
 }
 
 @(private)
+has_rounded_corners :: proc(r: [4]f32) -> bool {
+	return r[0] > 0 || r[1] > 0 || r[2] > 0 || r[3] > 0
+}
+
+@(private)
 quad_instance_from_ring :: proc(
 	element_bounds: SDL.FRect,
 	corner_radii: Corner_Radius,
@@ -1439,6 +1468,13 @@ quad_instance_from_ring :: proc(
 		max(radii[0] - inset, 0), max(radii[1] - inset, 0),
 		max(radii[2] - inset, 0), max(radii[3] - inset, 0),
 	}
+	aa_pad := f32(1.0) if has_rounded_corners(radii) else f32(0.0)
+	if aa_pad > 0 {
+		outer.x -= aa_pad
+		outer.y -= aa_pad
+		outer.w += 2 * aa_pad
+		outer.h += 2 * aa_pad
+	}
 	return {
 		bounds       = outer,
 		radii        = radii,
@@ -1453,6 +1489,7 @@ quad_instance_from_ring :: proc(
 		clip         = clip,
 		kind         = KIND_RING,
 		overlay      = overlay,
+		effect       = {aa_pad, 0, 0, 0},
 	}, true
 }
 

@@ -136,3 +136,44 @@ renderer_empty_batch_avoided_for_culled_image :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(renderer.batches), 1)
 	testing.expect_value(t, len(renderer.instances), 0)
 }
+
+@(test)
+renderer_rounded_quads_pad_aa_margin_and_sharp_quads_stay_exact :: proc(t: ^testing.T) {
+	renderer: Renderer
+	renderer.allocator = context.allocator
+	renderer.instances.allocator = context.allocator
+	renderer.batches.allocator = context.allocator
+	renderer.gradients.allocator = context.allocator
+	renderer.polyline_points.allocator = context.allocator
+	defer delete(renderer.instances)
+	defer delete(renderer.batches)
+	defer delete(renderer.gradients)
+	defer delete(renderer.polyline_points)
+
+	frame: Paint_Frame
+	defer delete(frame.commands)
+
+	clip := Clip_Rect{0, 0, 200, 200}
+	box := Bounds{10, 20, 42, 22}
+	append(&frame.commands,
+		Render_Command{bounds = box, radii = {11, 11, 11, 11}, clip = clip, data = Paint_Rect{fill = {solid = {1, 1, 1, 1}}, inset = 0.5}},
+		Render_Command{bounds = box, radii = {11, 11, 11, 11}, clip = clip, data = Paint_Border{width = {1, 1, 1, 1}, color = {solid = {0.5, 0.5, 0.5, 1}}}},
+		Render_Command{bounds = box, radii = {0, 0, 0, 0}, clip = clip, data = Paint_Rect{fill = {solid = {1, 0, 0, 1}}}},
+	)
+
+	viewport := Clip_Rect{0, 0, 200, 200}
+	testing.expect(t, gpu_collect_instances(&renderer, &frame, viewport, 1, {}))
+	testing.expect_value(t, len(renderer.instances), 3)
+
+	// Rounded inset fill: shrunk by 0.5 -> {10.5, 20.5, 41, 21}, then padded by 1 -> {9.5, 19.5, 43, 23}
+	testing.expect_value(t, renderer.instances[0].bounds, SDL.FRect{9.5, 19.5, 43, 23})
+	testing.expect_value(t, renderer.instances[0].effect.x, f32(1.0))
+
+	// Rounded border: {10, 20, 42, 22} padded by 1 -> {9, 19, 44, 24}
+	testing.expect_value(t, renderer.instances[1].bounds, SDL.FRect{9, 19, 44, 24})
+	testing.expect_value(t, renderer.instances[1].effect.x, f32(1.0))
+
+	// Sharp rect: unpadded {10, 20, 42, 22}
+	testing.expect_value(t, renderer.instances[2].bounds, SDL.FRect{10, 20, 42, 22})
+	testing.expect_value(t, renderer.instances[2].effect.x, f32(0.0))
+}

@@ -348,7 +348,9 @@ Interaction_Result :: struct {
 }
 
 Response :: struct {
-	hovered, pressed, held, activated, focused, captured: bool,
+	hovered, hovered_within:                              bool,
+	pressed, held, activated:                             bool,
+	focused, focused_within, captured:                    bool,
 	released:                                             bool,
 	release_velocity:                                     [2]f32,
 	dragging, long_pressed:                               bool,
@@ -1095,7 +1097,9 @@ interact :: proc(id: ID = {}, config: Interaction_Config = {}, ctx: ^Context = n
 	entry.config = config
 	entry.scope = interaction.registration_scope_id
 	if entry.disabled || !is_target_in_scope(interaction, entry) {return {}}
-	return get_resolved_response(interaction, entry.id)
+	hw := is_element_descendant(state, interaction.hovered_target_id, entry.id)
+	fw := interaction.focus.visible && is_element_descendant(state, interaction.focus.id, entry.id)
+	return get_resolved_response(interaction, entry.id, hw, fw)
 }
 
 @(private)
@@ -1234,15 +1238,37 @@ get_or_add_result :: proc(interaction: ^Interaction, id: Element_ID) -> ^Interac
 }
 
 @(private)
-get_resolved_response :: proc(interaction: ^Interaction, id: Element_ID) -> Response {
+is_element_descendant :: proc(state: ^State, leaf, ancestor: Element_ID) -> bool {
+	if state == nil || leaf.id == 0 || ancestor.id == 0 {return false}
+	if leaf == ancestor {return true}
+	cur := state.layout.completed.indices[leaf.id]
+	for _ in 0 ..< 256 {
+		if cur <= 0 || cur >= len(state.layout.completed.elements) {return false}
+		elem := state.layout.completed.elements[cur]
+		if elem.id == ancestor.id {return true}
+		cur = elem.parent
+	}
+	return false
+}
+
+@(private)
+get_resolved_response :: proc(
+	interaction: ^Interaction,
+	id: Element_ID,
+	hovered_within := false,
+	focused_within := false,
+) -> Response {
 	if id.id == 0 {return {}}
 	result := interaction.results[id]
 	captured := interaction.input.pointer.down && interaction.pointer_gesture.captured_target_id == id && !interaction.pointer_gesture.cancelled
 	dragging := captured || result.capture_active
 	pointer_pos := result.capture_active ? result.capture_position : interaction.input.pointer.position
 	origin := result.capture_active ? result.press_origin : (captured ? interaction.pointer_gesture.origin : [2]f32{})
+	hovered := interaction.hovered_target_id == id
+	focused := interaction.focus.visible && interaction.focus.id == id
 	return {
-		hovered            = interaction.hovered_target_id == id,
+		hovered            = hovered,
+		hovered_within     = hovered || hovered_within,
 		pressed            = result.press_count != 0,
 		activated          = result.activated,
 		released           = result.released,
@@ -1250,7 +1276,8 @@ get_resolved_response :: proc(interaction: ^Interaction, id: Element_ID) -> Resp
 		held               = (captured && !interaction.pointer_gesture.cancelled) ||
 			interaction.touch_held_target_id == id ||
 			keyboard_activation_held(&interaction.focus, id),
-		focused            = interaction.focus.visible && interaction.focus.id == id,
+		focused            = focused,
+		focused_within     = focused || focused_within,
 		captured           = captured,
 		dragging           = dragging,
 		long_pressed       = result.long_pressed,
@@ -1307,7 +1334,10 @@ get_response :: proc(id: ID = {}, ctx: ^Context = nil) -> Response {
 		target := &state.interaction.targets[index]
 		if target.disabled || !is_target_in_scope(&state.interaction, target) {return {}}
 	}
-	return get_resolved_response(&state.interaction, {element.id})
+	elem_id := Element_ID{element.id}
+	hw := is_element_descendant(state, state.interaction.hovered_target_id, elem_id)
+	fw := state.interaction.focus.visible && is_element_descendant(state, state.interaction.focus.id, elem_id)
+	return get_resolved_response(&state.interaction, elem_id, hw, fw)
 }
 
 set_focus :: proc(id: ID, visible := true, ctx: ^Context = nil) {

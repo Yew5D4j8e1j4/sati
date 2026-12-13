@@ -42,19 +42,25 @@ void main() {
     gl_Position = vec4(normalized.x * 2.0 - 1.0, 1.0 - normalized.y * 2.0, 0.0, 1.0);
 
     out_position = corner * in_bounds.zw;
+    out_size = in_bounds.zw;
+    out_clip = vec4(in_clip.xy - in_bounds.xy, in_clip.zw - in_bounds.xy);
+    if (in_kind == 0u || in_kind == 4u) {
+        float pad = in_effect.x;
+        vec2 shape_origin = in_bounds.xy + vec2(pad);
+        out_position = position - shape_origin;
+        out_size = max(in_bounds.zw - vec2(2.0 * pad), vec2(0.0));
+        out_clip = vec4(in_clip.xy - shape_origin, in_clip.zw - shape_origin);
+    }
     out_radii = in_radii;
     out_color0 = in_color0;
     out_gradient = in_gradient;
     out_border_width = in_border_width;
-    out_size = in_bounds.zw;
 
     out_uv = mix(in_uv_rect.xy, in_uv_rect.zw, corner);
     out_kind = in_kind;
     out_texture_slot = in_texture_slot;
 
     out_raw_uv = in_uv_rect;
-
-    out_clip = vec4(in_clip.xy - in_bounds.xy, in_clip.zw - in_bounds.xy);
 
     out_overlay = in_overlay;
     out_effect = in_effect;
