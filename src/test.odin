@@ -1822,7 +1822,7 @@ tooltip_waits_for_delay_and_flips_on_overflow :: proc(test: ^testing.T) {
 	_, shown0 := previous_bounds(child_id("col", "__tooltip", btn_id.id, ctx = &ctx), &ctx)
 	testing.expect(test, !shown0)
 	deadline, scheduled := get_frame_deadline(state)
-	testing.expect(test, scheduled && deadline == 400_000_000)
+	testing.expect(test, scheduled && deadline == 350_000_000)
 
 	// At t = 0.2s still hidden.
 	advance_time(0.2, &ctx)
@@ -3024,8 +3024,8 @@ search_and_number_inputs_clear_parse_step_and_revert :: proc(test: ^testing.T) {
 	_ = number_input(&num_val, &num_state, ncfg, "num", &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	num_elem := completed_element(&state.layout, num_id.id)
-	testing.expect(test, num_elem != nil && len(num_elem.borders) == 1)
-	if num_elem != nil && len(num_elem.borders) == 1 {
+	testing.expect(test, num_elem != nil && len(num_elem.borders) == 2)
+	if num_elem != nil && len(num_elem.borders) >= 1 {
 		bcol, is_rgba := num_elem.borders[0].color.(RGBA)
 		testing.expect(test, is_rgba && bcol == get_palette(&ctx).color_border)
 	}
@@ -3135,7 +3135,7 @@ dropdown_modal_focus_reveal_and_release :: proc(test: ^testing.T) {
 	viewport := scroll_pane_viewport_id(child_id(list, "pane", ctx = &ctx), &ctx)
 	info := get_scroll_info(viewport, &ctx)
 	testing.expect(test, info.found && info.offset.y > 0)
-	testing.expect(test, info.offset.y <= 25 * 26 && info.offset.y + info.viewport.y >= 26 * 26)
+	testing.expect(test, info.offset.y <= 25 * DEFAULT_DROPDOWN.row_height && info.offset.y + info.viewport.y >= 26 * DEFAULT_DROPDOWN.row_height)
 
 	row_24 := get_element_id(child_id(viewport, "row", 24, &ctx), &ctx)
 	row_25 := get_element_id(child_id(viewport, "row", 25, &ctx), &ctx)
@@ -3192,7 +3192,7 @@ dropdown_modal_focus_reveal_and_release :: proc(test: ^testing.T) {
 	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
 	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
 	// Scroll the next row fully into view before pointing at it.
-	virtual_scroll_to_row(viewport, 25 * 26, 26, .Nearest, &ctx)
+	virtual_scroll_to_row(viewport, 25 * DEFAULT_DROPDOWN.row_height, DEFAULT_DROPDOWN.row_height, .Nearest, &ctx)
 	_ = frame(test, &dialog_open, options[:], &selected, &ctx)
 	below, found_below := previous_bounds(row_25, &ctx)
 	if !testing.expect(test, found_below) {return}
@@ -3407,7 +3407,7 @@ custom_button_and_searchable_picker_keep_one_focus_target :: proc(test: ^testing
 	_, ok := frame(&open, &query, &ctx)
 	if !testing.expect(test, ok) {return}
 	bounds, found := previous_bounds("trigger", &ctx)
-	if !testing.expect(test, found && bounds.width == 20 + 40 + 5 + 26) {return}
+	if !testing.expect(test, found && bounds.width == 20 + 40 + 5 + DEFAULT_BUTTON.padding.left + DEFAULT_BUTTON.padding.right) {return}
 	point := [2]f32{bounds.x + 20, bounds.y + 12}
 	input_push(&state.interaction, {kind = .Pointer_Down, position = point})
 	input_push(&state.interaction, {kind = .Pointer_Up, position = point})
@@ -4085,6 +4085,7 @@ slider_precision_scrubbing_works_on_both_axes :: proc(t: ^testing.T) {
 		state := get_context_state(&ctx)
 		cfg := DEFAULT_SLIDER
 		cfg.precision_scrubbing = true
+		cfg.thumb_width = 12
 		cfg.width, cfg.height = fixed(112), fixed(24)
 		start, far, moved: [2]f32 = {56, 12}, {56, 72}, {76, 72}
 		back := [2]f32{76, 12}
@@ -5975,7 +5976,7 @@ tabs_focus_navigation_and_overflow :: proc(test: ^testing.T) {
 	}
 	active := get_element_id(child_id(strip, "tab", ctx = &ctx), &ctx)
 	element := completed_element(&state.layout, active.id)
-	if !testing.expect(test, element != nil && len(element.borders) == 1) {return}
+	if !testing.expect(test, element != nil && len(element.borders) == 3) {return}
 	testing.expect_value(test, element.borders[0].color, Color(get_palette(&ctx).color_focus_border))
 
 	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
@@ -6235,4 +6236,241 @@ dropdown_menu_uses_single_uniform_background_without_inner_border :: proc(test: 
 	menu_bg := Color(get_palette(&ctx).color_menu)
 	testing.expect_value(test, row1.color, menu_bg)
 	testing.expect_value(test, row2.color, menu_bg)
+}
+
+@(test)
+button_variants_and_icon_button_activate :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(360, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	frame :: proc(ctx: ^Context) -> (prim, icon: bool, ok: bool) {
+		if !begin_frame(ctx) {return false, false, false}
+		if open_box({width = grow(), layout_direction = .LeftToRight, child_gap = 8}, "row", ctx) {
+			pcfg := DEFAULT_BUTTON
+			pcfg.variant = .Primary
+			prim = button("Save", pcfg, "prim", ctx)
+			tcfg := DEFAULT_BUTTON
+			tcfg.variant = .Tonal
+			_ = button("Edit", tcfg, "tonal", ctx)
+			gcfg := DEFAULT_BUTTON
+			gcfg.variant = .Ghost
+			_ = button("Skip", gcfg, "ghost", ctx)
+			dcfg := DEFAULT_BUTTON
+			dcfg.variant = .Danger
+			_ = button("Delete", dcfg, "danger", ctx)
+			icfg := DEFAULT_ICON_BUTTON
+			icfg.circular = true
+			icon = icon_button(proc(ink: RGBA, c: ^Context) {
+				draw_cross(ink, 1.5, c)
+			}, icfg, "add", ctx)
+			close_box(ctx)
+		}
+		ok = end_frame(ctx)
+		return
+	}
+
+	_, _, ok1 := frame(&ctx)
+	if !testing.expect(test, ok1) {return}
+
+	prim_elem := completed_element(&state.layout, get_element_id(child_id("row", "prim", ctx = &ctx), &ctx).id)
+	ghost_elem := completed_element(&state.layout, get_element_id(child_id("row", "ghost", ctx = &ctx), &ctx).id)
+	add_elem := completed_element(&state.layout, get_element_id(child_id("row", "add", ctx = &ctx), &ctx).id)
+	if !testing.expect(test, prim_elem != nil && ghost_elem != nil && add_elem != nil) {return}
+	testing.expect_value(test, prim_elem.color, Color(get_palette(&ctx).color_accent))
+	testing.expect_value(test, len(ghost_elem.borders), 0)
+	testing.expect_value(test, add_elem.radii, corners(DEFAULT_ICON_BUTTON.size * 0.5))
+
+	pb, p_ok := previous_bounds(child_id("row", "prim", ctx = &ctx), &ctx)
+	ib, i_ok := previous_bounds(child_id("row", "add", ctx = &ctx), &ctx)
+	if !testing.expect(test, p_ok && i_ok) {return}
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {pb.x + pb.width * 0.5, pb.y + pb.height * 0.5}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {pb.x + pb.width * 0.5, pb.y + pb.height * 0.5}, click_count = 1})
+	prim_hit, icon_hit, ok2 := frame(&ctx)
+	testing.expect(test, ok2 && prim_hit && !icon_hit)
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {ib.x + ib.width * 0.5, ib.y + ib.height * 0.5}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {ib.x + ib.width * 0.5, ib.y + ib.height * 0.5}, click_count = 1})
+	prim_hit2, icon_hit2, ok3 := frame(&ctx)
+	testing.expect(test, ok3 && !prim_hit2 && icon_hit2)
+}
+
+@(test)
+tri_state_checkbox_and_chip_interactions :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(320, 140, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	cstate := Check_State.Indeterminate
+	chip_sel := true
+
+	frame :: proc(cs: ^Check_State, sel: ^bool, ctx: ^Context) -> (cb_changed: bool, ch_res: Chip_Result, ok: bool) {
+		if !begin_frame(ctx) {return false, {}, false}
+		cb_changed = tri_state_checkbox("Select all", cs, DEFAULT_CHECKBOX, "tri", ctx)
+		ccfg := DEFAULT_CHIP
+		ccfg.selected = sel^
+		ccfg.closable = true
+		ch_res = chip("Filter", ccfg, "chip", ctx)
+		if ch_res.clicked {sel^ = !sel^}
+		ok = end_frame(ctx)
+		return
+	}
+
+	_, _, ok1 := frame(&cstate, &chip_sel, &ctx)
+	if !testing.expect(test, ok1) {return}
+
+	tb, t_ok := previous_bounds("tri", &ctx)
+	cb, c_ok := previous_bounds("chip", &ctx)
+	xb, x_ok := previous_bounds(child_id("chip", "close", ctx = &ctx), &ctx)
+	if !testing.expect(test, t_ok && c_ok && x_ok) {return}
+
+	// Clicking indeterminate checkbox promotes to Checked, then Unchecked.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {tb.x + 8, tb.y + tb.height * 0.5}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {tb.x + 8, tb.y + tb.height * 0.5}, click_count = 1})
+	ch1, _, ok2 := frame(&cstate, &chip_sel, &ctx)
+	testing.expect(test, ok2 && ch1 && cstate == .Checked)
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {tb.x + 8, tb.y + tb.height * 0.5}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {tb.x + 8, tb.y + tb.height * 0.5}, click_count = 1})
+	ch2, _, ok3 := frame(&cstate, &chip_sel, &ctx)
+	testing.expect(test, ok3 && ch2 && cstate == .Unchecked)
+
+	// Clicking chip close icon returns closed = true without clicked = true.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {xb.x + xb.width * 0.5, xb.y + xb.height * 0.5}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {xb.x + xb.width * 0.5, xb.y + xb.height * 0.5}, click_count = 1})
+	_, cr1, ok4 := frame(&cstate, &chip_sel, &ctx)
+	testing.expect(test, ok4 && cr1.closed && !cr1.clicked && chip_sel)
+
+	// Clicking chip body toggles selected via clicked = true.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {cb.x + cb.width * 0.5, cb.y + cb.height * 0.5}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {cb.x + cb.width * 0.5, cb.y + cb.height * 0.5}, click_count = 1})
+	_, cr2, ok5 := frame(&cstate, &chip_sel, &ctx)
+	testing.expect(test, ok5 && cr2.clicked && !cr2.closed && !chip_sel)
+}
+
+@(test)
+segmented_control_and_range_slider_interactions :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(340, 140, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	labels := [?]string{"Off", "Static", "Wave"}
+	seg_idx := 0
+	lo: f32 = 20
+	hi: f32 = 80
+
+	frame :: proc(seg: ^int, labels: []string, lo, hi: ^f32, ctx: ^Context) -> (sc, rc, ok: bool) {
+		if !begin_frame(ctx) {return false, false, false}
+		sc = segmented_control(seg, labels, DEFAULT_SEGMENTED_CONTROL, "seg", ctx)
+		rcfg := DEFAULT_RANGE_SLIDER
+		rcfg.width = fixed(232)
+		rc = range_slider(lo, hi, 0, 100, 10, rcfg, "rng", ctx)
+		ok = end_frame(ctx)
+		return
+	}
+
+	_, _, ok1 := frame(&seg_idx, labels[:], &lo, &hi, &ctx)
+	if !testing.expect(test, ok1) {return}
+
+	seg_id := get_element_id("seg", &ctx)
+	set_focus(seg_id, ctx = &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Right})
+	sc1, _, ok2 := frame(&seg_idx, labels[:], &lo, &hi, &ctx)
+	testing.expect(test, ok2 && sc1 && seg_idx == 1)
+
+	sb2, sb_ok := previous_bounds(child_id(seg_id, "seg", 2, &ctx), &ctx)
+	rb, rb_ok := previous_bounds("rng", &ctx)
+	if !testing.expect(test, sb_ok && rb_ok) {return}
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {sb2.x + sb2.width * 0.5, sb2.y + sb2.height * 0.5}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {sb2.x + sb2.width * 0.5, sb2.y + sb2.height * 0.5}, click_count = 1})
+	sc2, _, ok3 := frame(&seg_idx, labels[:], &lo, &hi, &ctx)
+	testing.expect(test, ok3 && sc2 && seg_idx == 2)
+
+	// Drag low thumb of range_slider from ~20 to ~50 (travel = 232 - 32 = 200; x=50 => rb.x + 16 + 100).
+	start_x := rb.x + 16 + 40
+	end_x := rb.x + 16 + 100
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {start_x, rb.y + rb.height * 0.5}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {end_x, rb.y + rb.height * 0.5}})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {end_x, rb.y + rb.height * 0.5}, click_count = 1})
+	_, rc1, ok4 := frame(&seg_idx, labels[:], &lo, &hi, &ctx)
+	testing.expect(test, ok4 && rc1 && lo == 50 && hi == 80)
+}
+
+@(test)
+card_banner_breadcrumb_toolbar_and_dialog_structure :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(480, 320, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	dlg_open := true
+	last_crumb := -1
+	last_banner: Banner_Result
+
+	frame :: proc(dlg_open: ^bool, last_crumb: ^int, last_banner: ^Banner_Result, ctx: ^Context) -> bool {
+		if !begin_frame(ctx) {return false}
+		if toolbar(DEFAULT_TOOLBAR, "tb", ctx) {
+			crumbs := [?]string{"Home", "Devices", "TMKB"}
+			if c := breadcrumb(crumbs[:], DEFAULT_BREADCRUMB, "bc", ctx); c >= 0 {
+				last_crumb^ = c
+			}
+			vdiv := DEFAULT_DIVIDER
+			vdiv.orientation = .Vertical
+			divider("", vdiv, "vdiv", ctx)
+			_ = button("Apply", id = "apply", ctx = ctx)
+		}
+		ccfg := DEFAULT_CARD
+		ccfg.title = "Section"
+		if card(ccfg, "card", ctx) {
+			divider("Details", DEFAULT_DIVIDER, "hdiv", ctx)
+			bcfg := DEFAULT_BANNER
+			bcfg.variant = .Warning
+			bcfg.action_label = "Retry"
+			bcfg.dismissible = true
+			res := banner("Disconnected", bcfg, "ban", ctx)
+			if res.action_clicked || res.dismissed {last_banner^ = res}
+		}
+		if dlg_open^ {
+			dcfg := DEFAULT_DIALOG
+			dcfg.title = "Confirm"
+			if scope := dialog(dlg_open, dcfg, "dlg", ctx); scope.opened {
+				text("Proceed?", ctx = ctx)
+			}
+		}
+		return end_frame(ctx)
+	}
+
+	if !testing.expect(test, frame(&dlg_open, &last_crumb, &last_banner, &ctx)) {return}
+
+	dlg_panel := child_id("dlg", "dialog", ctx = &ctx)
+	close_b, close_ok := previous_bounds(child_id(child_id(dlg_panel, "dialog_header", ctx = &ctx), "close", ctx = &ctx), &ctx)
+	if !testing.expect(test, close_ok) {return}
+
+	// Click dialog close button to dismiss dialog.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {close_b.x + close_b.width * 0.5, close_b.y + close_b.height * 0.5}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {close_b.x + close_b.width * 0.5, close_b.y + close_b.height * 0.5}, click_count = 1})
+	if !testing.expect(test, frame(&dlg_open, &last_crumb, &last_banner, &ctx)) {return}
+	testing.expect(test, !dlg_open)
+	// Render one clean frame without the modal before hitting underlying controls.
+	if !testing.expect(test, frame(&dlg_open, &last_crumb, &last_banner, &ctx)) {return}
+
+	// Now underlying toolbar & card banner controls are reachable.
+	crumb_b, crumb_ok := previous_bounds(child_id(child_id("tb", "bc", ctx = &ctx), "crumb", 1, &ctx), &ctx)
+	ban_act_b, ban_ok := previous_bounds(child_id(child_id("card", "ban", ctx = &ctx), "action", ctx = &ctx), &ctx)
+	if !testing.expect(test, crumb_ok && ban_ok) {return}
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {crumb_b.x + crumb_b.width * 0.5, crumb_b.y + crumb_b.height * 0.5}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {crumb_b.x + crumb_b.width * 0.5, crumb_b.y + crumb_b.height * 0.5}, click_count = 1})
+	if !testing.expect(test, frame(&dlg_open, &last_crumb, &last_banner, &ctx)) {return}
+	testing.expect_value(test, last_crumb, 1)
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {ban_act_b.x + ban_act_b.width * 0.5, ban_act_b.y + ban_act_b.height * 0.5}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {ban_act_b.x + ban_act_b.width * 0.5, ban_act_b.y + ban_act_b.height * 0.5}, click_count = 1})
+	if !testing.expect(test, frame(&dlg_open, &last_crumb, &last_banner, &ctx)) {return}
+	testing.expect(test, last_banner.action_clicked && !last_banner.dismissed)
 }

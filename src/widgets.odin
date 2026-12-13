@@ -6,20 +6,162 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 
+// ============================================================================
+// Gruvbox Dark Design System, Typography Scale & Shared Helpers
+// ============================================================================
+
+WIDGET_FONT_SIZE_XS :: 11
+WIDGET_FONT_SIZE_SM :: 12
+WIDGET_FONT_SIZE_MD :: 13
+WIDGET_FONT_SIZE_LG :: 15
+
+WIDGET_RADIUS_SM   :: 4
+WIDGET_RADIUS_MD   :: 6
+WIDGET_RADIUS_LG   :: 8
+WIDGET_RADIUS_XL   :: 10
+WIDGET_RADIUS_PILL :: 999
+
+RADIUS_SM   :: Corner_Radius{WIDGET_RADIUS_SM, WIDGET_RADIUS_SM, WIDGET_RADIUS_SM, WIDGET_RADIUS_SM}
+RADIUS_MD   :: Corner_Radius{WIDGET_RADIUS_MD, WIDGET_RADIUS_MD, WIDGET_RADIUS_MD, WIDGET_RADIUS_MD}
+RADIUS_LG   :: Corner_Radius{WIDGET_RADIUS_LG, WIDGET_RADIUS_LG, WIDGET_RADIUS_LG, WIDGET_RADIUS_LG}
+RADIUS_XL   :: Corner_Radius{WIDGET_RADIUS_XL, WIDGET_RADIUS_XL, WIDGET_RADIUS_XL, WIDGET_RADIUS_XL}
+RADIUS_PILL :: Corner_Radius{WIDGET_RADIUS_PILL, WIDGET_RADIUS_PILL, WIDGET_RADIUS_PILL, WIDGET_RADIUS_PILL}
+
+GRUVBOX_BG0_H       :: RGBA{0.01228649, 0.01444384, 0.01520851, 1.0} // #1d2021 - deep recessed well
+GRUVBOX_BG0         :: RGBA{0.02121901, 0.02121901, 0.02121901, 1.0} // #282828 - base dark canvas
+GRUVBOX_BG0_S       :: RGBA{0.03189603, 0.02955683, 0.02842604, 1.0} // #32302f - elevated panel / header
+GRUVBOX_BG1         :: RGBA{0.04518620, 0.03954624, 0.03688945, 1.0} // #3c3836 - control surface
+GRUVBOX_BG2         :: RGBA{0.08021982, 0.06662594, 0.05951124, 1.0} // #504945 - hover surface / border
+GRUVBOX_BG3         :: RGBA{0.13286832, 0.10702310, 0.08865559, 1.0} // #665c54 - menu border / bevel highlight
+GRUVBOX_BG4         :: RGBA{0.20155625, 0.15896084, 0.12743768, 1.0} // #7c6f64 - hovered border / knob off
+
+GRUVBOX_FG0         :: RGBA{0.96468625, 0.87962240, 0.57112483, 1.0} // #fbf1c7 - bright cream ink
+GRUVBOX_FG1         :: RGBA{0.83076988, 0.70837578, 0.44520119, 1.0} // #ebdbb2 - primary ink
+GRUVBOX_FG2         :: RGBA{0.66538730, 0.55201140, 0.35640014, 1.0} // #d5c4a1 - subtle bright ink
+GRUVBOX_FG3         :: RGBA{0.50888132, 0.42326767, 0.29177065, 1.0} // #bdae93 - secondary ink
+GRUVBOX_GRAY        :: RGBA{0.28744084, 0.22696587, 0.17464740, 1.0} // #928374 - muted / placeholder
+
+GRUVBOX_RED         :: RGBA{0.96468625, 0.06662594, 0.03433981, 1.0} // #fb4934 - danger / invalid
+GRUVBOX_RED_DIM     :: RGBA{0.60382734, 0.01764195, 0.01228649, 1.0} // #cc241d - danger depth lip
+GRUVBOX_RED_BG      :: RGBA{0.04518620, 0.01599629, 0.01444384, 1.0} // #3c2220 - danger tint surface
+GRUVBOX_GREEN       :: RGBA{0.47932018, 0.49693300, 0.01938236, 1.0} // #b8bb26 - active toggle / positive
+GRUVBOX_GREEN_DIM   :: RGBA{0.31398871, 0.30946892, 0.01032982, 1.0} // #98971a - green depth lip
+GRUVBOX_GREEN_TRACK :: RGBA{0.03189603, 0.04231141, 0.01680738, 1.0} // #323a23 - recessed green groove
+GRUVBOX_YELLOW      :: RGBA{0.95597335, 0.50888132, 0.02842604, 1.0} // #fabd2f - focus ring / warning
+GRUVBOX_YELLOW_DIM  :: RGBA{0.67954247, 0.31854678, 0.01520851, 1.0} // #d79921 - warning depth lip
+GRUVBOX_YELLOW_BG   :: RGBA{0.04666509, 0.03433981, 0.01520851, 1.0} // #3d3421 - warning tint surface
+GRUVBOX_BLUE        :: RGBA{0.22696587, 0.37626212, 0.31398871, 1.0} // #83a598 - info accent
+GRUVBOX_BLUE_BG     :: RGBA{0.01938236, 0.03310477, 0.03189603, 1.0} // #263332 - info tint surface
+GRUVBOX_PURPLE      :: RGBA{0.65140564, 0.23839757, 0.32777810, 1.0} // #d3869b - secondary accent
+GRUVBOX_AQUA        :: RGBA{0.27049779, 0.52711513, 0.20155625, 1.0} // #8ec07c - soft highlight
+GRUVBOX_ORANGE      :: RGBA{0.99110210, 0.21586050, 0.00972122, 1.0} // #fe8019 - signature Gruvbox accent
+GRUVBOX_ORANGE_DIM  :: RGBA{0.67244316, 0.10946171, 0.00439144, 1.0} // #d65d0e - orange depth lip
+
+GRUVBOX_SELECTED_BG :: RGBA{0.06301002, 0.04518620, 0.02955683, 1.0} // #473c30 - warm amber selection
+GRUVBOX_BEVEL_TOP   :: RGBA{0.96398752, 0.87941546, 0.57048160, 0.10} // warm top-edge keycap sheen
+GRUVBOX_BEVEL_BOT   :: RGBA{0.00657140, 0.00745287, 0.00798583, 0.65} // grounded bottom depth lip
+GRUVBOX_INSET_TOP   :: RGBA{0.00489631, 0.00542287, 0.00598106, 0.55} // top shadow inside recessed wells
+GRUVBOX_BACKDROP    :: RGBA{0.00657140, 0.00745287, 0.00798583, 0.68} // warm dark modal scrim
+
+GRUVBOX_DARK_PALETTE :: Theme_Palette{
+	color_background      = GRUVBOX_BG0,
+	color_recessed        = GRUVBOX_BG0_H,
+	color_sidebar         = GRUVBOX_BG0,
+	color_surface         = GRUVBOX_BG1,
+	color_input           = GRUVBOX_BG0_H,
+	color_menu            = GRUVBOX_BG0_S,
+	color_header          = GRUVBOX_BG0_S,
+	color_hovered         = GRUVBOX_BG2,
+	color_pressed         = GRUVBOX_BG0_S,
+	color_selected        = GRUVBOX_SELECTED_BG,
+	color_border          = GRUVBOX_BG2,
+	color_border_hovered  = GRUVBOX_BG4,
+	color_focus_border    = GRUVBOX_YELLOW,
+	color_selected_border = GRUVBOX_ORANGE,
+	color_menu_border     = GRUVBOX_BG3,
+	color_danger_border   = GRUVBOX_RED,
+	color_line            = GRUVBOX_BG1,
+	color_scroll_thumb    = GRUVBOX_BG3,
+	color_accent          = GRUVBOX_ORANGE,
+	color_text            = GRUVBOX_FG1,
+	color_text_bright     = GRUVBOX_FG0,
+	color_text_secondary  = GRUVBOX_FG3,
+	color_text_disabled   = GRUVBOX_BG4,
+	color_text_muted         = GRUVBOX_GRAY,
+	color_text_subtle        = GRUVBOX_BG4,
+	color_primary            = {0.05951124, 0.07036010, 0.03560131, 1.0},
+	color_primary_hovered    = {0.08650046, 0.10702310, 0.04518620, 1.0},
+	color_primary_pressed    = {0.03310477, 0.04231141, 0.02028856, 1.0},
+	color_accent_border      = GRUVBOX_ORANGE_DIM,
+	color_accent_text        = GRUVBOX_FG0,
+	color_selection_inactive = GRUVBOX_BG1,
+	color_text_selection     = GRUVBOX_SELECTED_BG,
+	color_danger             = GRUVBOX_RED,
+	color_danger_fill        = GRUVBOX_RED_BG,
+	color_danger_hovered     = GRUVBOX_RED,
+	color_danger_pressed     = GRUVBOX_RED_DIM,
+	color_folder             = GRUVBOX_YELLOW,
+}
+
+@(private)
+widget_palette :: proc(ctx: ^Context) -> Theme_Palette {
+	p := get_palette(ctx)
+	if p.color_background == {} && p.color_surface == {} && p.color_text == {} {
+		return GRUVBOX_DARK_PALETTE
+	}
+	return p
+}
+
+@(private)
+color_or :: proc(override: Color, fallback: RGBA) -> Color {
+	if override != nil {return override}
+	return fallback
+}
+
+@(private)
+default_radius :: proc(r: Corner_Radius, fallback: f32) -> Corner_Radius {
+	return r != {} ? r : corners(fallback)
+}
+
+@(private)
+resolve_font_size :: proc(size, fallback: u16) -> u16 {
+	return size > 0 ? size : fallback
+}
+
+@(private)
+set_element_borders :: proc(state: ^State, elem_idx: int, borders: []Border) {
+	if state == nil || elem_idx < 0 || elem_idx >= len(state.layout.building.elements) {return}
+	if cloned, err := slice.clone(borders, scratch_allocator(&state.scratch)); err == nil {
+		state.layout.building.elements[elem_idx].borders = cloned
+	}
+}
+
 Control_Colors :: struct {
 	color_hovered, color_pressed, color_focused, color_focus_border: Color,
+}
+
+Button_Variant :: enum u8 {
+	Default,
+	Primary,
+	Tonal,
+	Ghost,
+	Danger,
 }
 
 Button_Config :: struct {
 	using box:         Box_Config,
 	using interaction: Interaction_Config,
 	using colors:      Control_Colors,
+	variant:           Button_Variant,
+	font_size:         u16,
 }
 
 DEFAULT_BUTTON :: Button_Config{
-	height    = {mode = .Fixed, value = 32},
-	padding   = {left = 13, right = 13, top = 1, bottom = 1},
-	alignment = {x = .Center, y = .Center},
+	height        = {mode = .Fixed, value = 32},
+	padding       = {left = 14, right = 14, top = 2, bottom = 2},
+	alignment     = {x = .Center, y = .Center},
+	corner_radius = RADIUS_MD,
+	font_size     = WIDGET_FONT_SIZE_SM,
 }
 
 Button_Scope :: struct {
@@ -43,9 +185,19 @@ open_button :: proc(config: Button_Config = DEFAULT_BUTTON, id: ID = {}, ctx: ^C
 	element := open_element(state, id, .Control)
 	if element.id == 0 {return {}}
 	response := interact(element, config.interaction, ctx)
-	style, foreground, border_color := resolve_button_style(config, get_palette(ctx), response)
-	border := [1]Border{{width = insets(1), color = border_color}}
-	if len(style.border) == 0 {style.border = border[:]}
+	palette := widget_palette(ctx)
+	style, foreground, border_color := resolve_button_style(config, palette, response)
+	style.corner_radius = default_radius(style.corner_radius, WIDGET_RADIUS_MD)
+	is_ghost_idle := config.variant == .Ghost && !response.hovered && !response.held && !response.focused
+	tactile_borders := [3]Border{
+		{width = insets(response.focused && !config.disabled ? 2 : 1), color = border_color},
+		{width = {top = 1}, color = response.held ? GRUVBOX_INSET_TOP : GRUVBOX_BEVEL_TOP},
+		{width = {bottom = response.held || config.disabled ? 1 : 2}, color = GRUVBOX_BEVEL_BOT},
+	}
+	flat_border := [1]Border{{width = insets(1), color = border_color}}
+	if len(style.border) == 0 && !is_ghost_idle {
+		style.border = (config.disabled || config.variant == .Ghost) ? flat_border[:] : tactile_borders[:]
+	}
 	if !configure_open_element(state, style) {
 		close_element(state)
 		return {}
@@ -61,7 +213,7 @@ close_button :: proc(scope: Button_Scope, ctx: ^Context = nil) {
 button :: proc(label: string, config: Button_Config = DEFAULT_BUTTON, id: ID = {}, ctx: ^Context = nil) -> bool {
 	scope := button_content(config, id, ctx)
 	if !scope.opened {return false}
-	if label != "" {text(label, {color = scope.ink, font_size = 12}, ctx)}
+	if label != "" {text(label, {color = scope.ink, font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM)}, ctx)}
 	return scope.response.activated
 }
 
@@ -92,7 +244,7 @@ resolve_button_style :: proc(
 	response: Response,
 ) -> (Box_Config, RGBA, Color) {
 	style := config.box
-	fill, border, foreground := button_colors(theme, config.disabled, response.hovered, response.held)
+	fill, border, foreground := button_variant_colors(theme, config.variant, config.disabled, response.hovered, response.held)
 	style.color = fill
 	if !config.disabled {
 		if response.held && config.color_pressed != nil {
@@ -107,7 +259,7 @@ resolve_button_style :: proc(
 	}
 	border_color: Color = border
 	if response.focused {
-		border_color = config.color_focus_border != nil ? config.color_focus_border : Color(theme.color_focus_border)
+		border_color = color_or(config.color_focus_border, theme.color_focus_border)
 	}
 	return style, foreground, border_color
 }
@@ -123,6 +275,37 @@ button_colors :: proc(theme: Theme_Palette, disabled, hovered, held: bool) ->
 }
 
 @(private)
+button_variant_colors :: proc(theme: Theme_Palette, variant: Button_Variant, disabled, hovered, held: bool) ->
+	(fill, border, label: RGBA) {
+	if disabled {return theme.color_sidebar, theme.color_line, theme.color_text_disabled}
+	switch variant {
+	case .Default:
+		return button_colors(theme, false, hovered, held)
+	case .Primary:
+		fill, border, label = theme.color_accent, GRUVBOX_ORANGE_DIM, theme.color_recessed
+		if hovered {fill, border = GRUVBOX_YELLOW, GRUVBOX_ORANGE_DIM}
+		if held {fill, border = GRUVBOX_ORANGE_DIM, GRUVBOX_ORANGE_DIM}
+		return
+	case .Tonal:
+		fill, border, label = theme.color_selected, theme.color_selected_border, theme.color_text_bright
+		if hovered {fill, border = theme.color_hovered, theme.color_accent}
+		if held {fill, border = theme.color_pressed, theme.color_selected_border}
+		return
+	case .Ghost:
+		fill, border, label = {}, {}, theme.color_text
+		if hovered {fill, border, label = theme.color_hovered, theme.color_border, theme.color_text_bright}
+		if held {fill, border, label = theme.color_pressed, theme.color_menu_border, theme.color_text_bright}
+		return
+	case .Danger:
+		fill, border, label = GRUVBOX_RED, GRUVBOX_RED_DIM, theme.color_recessed
+		if hovered {fill, border = theme.color_danger_border, GRUVBOX_RED_DIM}
+		if held {fill, border = GRUVBOX_RED_DIM, GRUVBOX_RED_DIM}
+		return
+	}
+	return button_colors(theme, false, hovered, held)
+}
+
+@(private)
 control_border_color :: proc(
 	theme: Theme_Palette,
 	colors: Control_Colors,
@@ -131,7 +314,7 @@ control_border_color :: proc(
 ) -> Color {
 	if disabled {return theme.color_line}
 	if response.focused {
-		return colors.color_focus_border != nil ? colors.color_focus_border : Color(theme.color_focus_border)
+		return color_or(colors.color_focus_border, theme.color_focus_border)
 	}
 	if response.held {return theme.color_menu_border}
 	if response.hovered {return theme.color_border_hovered}
@@ -144,19 +327,27 @@ control_label_color :: proc(theme: Theme_Palette, disabled, hovered: bool) -> RG
 	return hovered ? theme.color_text_bright : theme.color_text
 }
 
+Check_State :: enum u8 {
+	Unchecked,
+	Checked,
+	Indeterminate,
+}
+
 Checkbox_Config :: struct {
 	using box:         Box_Config,
 	using interaction: Interaction_Config,
 	using colors:      Control_Colors,
 	color_checked:     Color,
 	box_size:          f32,
+	font_size:         u16,
 }
 
 DEFAULT_CHECKBOX :: Checkbox_Config{
 	alignment = {y = .Center},
-	child_gap = 8,
-	padding   = {top = 2, bottom = 2},
-	box_size  = 16,
+	child_gap = 10,
+	padding   = {top = 3, bottom = 3},
+	box_size  = 18,
+	font_size = WIDGET_FONT_SIZE_SM,
 }
 
 checkbox :: proc(
@@ -183,32 +374,115 @@ checkbox :: proc(
 		request_frame(ctx)
 	}
 
-	palette := get_palette(ctx)
-	box_size := config.box_size > 0 ? config.box_size : 16
+	palette := widget_palette(ctx)
+	box_size := config.box_size > 0 ? config.box_size : 18
 	checked := value != nil && value^
 	border_color := control_border_color(palette, config.colors, config.disabled, response)
-	border := [1]Border{{width = insets(1), color = border_color}}
+	unchecked_borders := [2]Border{
+		{width = insets(response.focused && !config.disabled ? 2 : 1), color = border_color},
+		{width = {top = 1}, color = GRUVBOX_INSET_TOP},
+	}
+	checked_rim: Color = GRUVBOX_ORANGE_DIM
+	if response.focused {checked_rim = border_color}
+	checked_borders := [3]Border{
+		{width = insets(response.focused && !config.disabled ? 2 : 1), color = checked_rim},
+		{width = {top = 1}, color = GRUVBOX_BEVEL_TOP},
+		{width = {bottom = 2}, color = GRUVBOX_BEVEL_BOT},
+	}
 	track_color: Color = config.disabled ? palette.color_sidebar : palette.color_input
 
 	{
 		box_fill: Color = track_color
-		if checked {
-			box_fill = config.disabled ? Color(palette.color_sidebar) : (config.color_checked != nil ? config.color_checked : Color(palette.color_accent))
+		active_borders := unchecked_borders[:]
+		if checked && !config.disabled {
+			box_fill = color_or(config.color_checked, palette.color_accent)
+			active_borders = checked_borders[:]
 		}
 		box({
-			width  = fixed(box_size),
-			height = fixed(box_size),
-			color  = box_fill,
-			border = border[:],
+			width         = fixed(box_size),
+			height        = fixed(box_size),
+			corner_radius = corners(5),
+			color         = box_fill,
+			border        = active_borders,
 		}, nil, ctx)
 		if checked {
-			mark_color: Color = config.disabled ? palette.color_text_disabled : palette.color_background
-			draw_checkmark(mark_color, 2, ctx)
+			mark_color: Color = config.disabled ? palette.color_text_disabled : palette.color_recessed
+			draw_checkmark(mark_color, 2.2, ctx)
 		}
 	}
 
 	if label != "" {
-		text(label, {color = control_label_color(palette, config.disabled, response.hovered), font_size = 12}, ctx)
+		text(label, {color = control_label_color(palette, config.disabled, response.hovered), font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM)}, ctx)
+	}
+	apply_control_cursor(config.disabled, response, ctx)
+	return changed
+}
+
+// Three-state checkbox supporting Unchecked, Checked, and Indeterminate (e.g. table/tree "select all").
+tri_state_checkbox :: proc(
+	label: string,
+	check_state: ^Check_State,
+	config: Checkbox_Config = DEFAULT_CHECKBOX,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	state := get_context_state(ctx)
+	element := open_element(state, id, .Control)
+	if element.id == 0 {return false}
+	defer close_element(state)
+
+	response := interact(element, config.interaction, ctx)
+	style := config.box
+	style.layout_direction = .LeftToRight
+	if !configure_open_element(state, style) {return false}
+
+	changed := false
+	if check_state != nil && response.activated && !config.disabled {
+		check_state^ = check_state^ == .Checked ? .Unchecked : .Checked
+		changed = true
+		request_frame(ctx)
+	}
+
+	palette := widget_palette(ctx)
+	box_size := config.box_size > 0 ? config.box_size : 18
+	cur := check_state != nil ? check_state^ : .Unchecked
+	active := cur != .Unchecked
+	border_color := control_border_color(palette, config.colors, config.disabled, response)
+	unchecked_borders := [2]Border{
+		{width = insets(response.focused && !config.disabled ? 2 : 1), color = border_color},
+		{width = {top = 1}, color = GRUVBOX_INSET_TOP},
+	}
+	checked_rim: Color = GRUVBOX_ORANGE_DIM
+	if response.focused {checked_rim = border_color}
+	checked_borders := [3]Border{
+		{width = insets(response.focused && !config.disabled ? 2 : 1), color = checked_rim},
+		{width = {top = 1}, color = GRUVBOX_BEVEL_TOP},
+		{width = {bottom = 2}, color = GRUVBOX_BEVEL_BOT},
+	}
+	box_fill: Color = config.disabled ? palette.color_sidebar : palette.color_input
+	active_borders := unchecked_borders[:]
+	if active && !config.disabled {
+		box_fill = color_or(config.color_checked, palette.color_accent)
+		active_borders = checked_borders[:]
+	}
+	{
+		box({
+			width         = fixed(box_size),
+			height        = fixed(box_size),
+			corner_radius = corners(5),
+			color         = box_fill,
+			border        = active_borders,
+		}, nil, ctx)
+		mark_color: Color = config.disabled ? palette.color_text_disabled : palette.color_recessed
+		if cur == .Checked {
+			draw_checkmark(mark_color, 2.2, ctx)
+		} else if cur == .Indeterminate {
+			draw_line({0.24, 0.5}, {0.76, 0.5}, mark_color, 2.2, false, .Normalized, ctx)
+		}
+	}
+
+	if label != "" {
+		text(label, {color = control_label_color(palette, config.disabled, response.hovered), font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM)}, ctx)
 	}
 	apply_control_cursor(config.disabled, response, ctx)
 	return changed
@@ -223,15 +497,17 @@ Toggle_Config :: struct {
 	track_width:       f32,
 	track_height:      f32,
 	drag_to_toggle:    bool,
+	font_size:         u16,
 }
 
 DEFAULT_TOGGLE :: Toggle_Config{
-	alignment    = {y = .Center},
-	child_gap    = 8,
-	padding      = {top = 2, bottom = 2},
-	track_width  = 32,
-	track_height = 16,
+	alignment      = {y = .Center},
+	child_gap      = 10,
+	padding        = {top = 3, bottom = 3},
+	track_width    = 48,
+	track_height   = 24,
 	drag_to_toggle = true,
+	font_size      = WIDGET_FONT_SIZE_SM,
 }
 
 @(private)
@@ -264,10 +540,10 @@ toggle :: proc(
 	style.layout_direction = .LeftToRight
 	if !configure_open_element(state, style) {return false}
 
-	palette := get_palette(ctx)
-	track_w := config.track_width > 0 ? config.track_width : 32
-	track_h := config.track_height > 0 ? config.track_height : 16
-	pad := track_h >= 20 ? f32(3) : f32(2)
+	palette := widget_palette(ctx)
+	track_w := config.track_width > 0 ? config.track_width : 48
+	track_h := config.track_height > 0 ? config.track_height : 24
+	pad: f32 = track_h >= 22 ? 3 : 2
 	thumb_size := max(track_h - 2 * pad, 4)
 	travel := max(track_w - 2 * pad - thumb_size, 0)
 	track_id := child_id(element, "track", ctx = ctx)
@@ -317,48 +593,80 @@ toggle :: proc(
 	if drag != nil {
 		if reduced && !grabbed {
 			drag^ = {motion = {value = fraction}}
-		} else if !grabbed && !step_spring(&drag.motion, fraction, get_frame_dt(ctx), {duration = 0.3, bounce = 0.2}) {
+		} else if !grabbed && !step_spring(&drag.motion, fraction, get_frame_dt(ctx), {duration = 0.36, bounce = 0.32}) {
 			request_frame(ctx)
 		}
 		fraction = clamp(drag.motion.value, 0, 1)
 	}
 	checked := value != nil && value^
 	border_color := control_border_color(palette, config.colors, config.disabled, response)
-	border := [1]Border{{width = insets(1), color = border_color}}
 
 	track_fill: Color = palette.color_input
 	if config.disabled {
 		track_fill = palette.color_sidebar
 	} else if checked {
-		track_fill = config.color_checked != nil ? config.color_checked : Color(palette.color_accent)
+		track_fill = color_or(config.color_checked, GRUVBOX_GREEN_TRACK)
 	}
 
-	thumb_fill: Color = config.color_thumb != nil ? config.color_thumb : Color(palette.color_text_bright)
-	if config.disabled {thumb_fill = palette.color_text_disabled}
+	track_rim: Color = border_color
+	if !config.disabled && checked && !response.focused {
+		track_rim = response.hovered ? GRUVBOX_GREEN : GRUVBOX_GREEN_DIM
+	}
+	track_borders := [2]Border{
+		{width = insets(response.focused && !config.disabled ? 2 : 1), color = track_rim},
+		{width = {top = 2}, color = GRUVBOX_INSET_TOP},
+	}
 
-	border_slice: []Border
-	if !checked || config.disabled || response.focused {
-		border_slice = border[:]
+	thumb_fill: Color
+	if config.disabled {
+		thumb_fill = palette.color_text_disabled
+	} else if config.color_thumb != nil {
+		thumb_fill = config.color_thumb
+	} else if checked {
+		thumb_fill = response.hovered ? GRUVBOX_FG0 : GRUVBOX_GREEN
+	} else {
+		thumb_fill = response.hovered ? GRUVBOX_BG4 : GRUVBOX_BG3
+	}
+
+	thumb_borders_off := [3]Border{
+		{width = {left = 1, top = 1}, color = GRUVBOX_BEVEL_TOP},
+		{width = {bottom = 2}, color = GRUVBOX_BEVEL_BOT},
+		{width = insets(1), color = GRUVBOX_BG2},
+	}
+	thumb_borders_on := [3]Border{
+		{width = {right = 1, top = 1}, color = GRUVBOX_BEVEL_TOP},
+		{width = {bottom = 2}, color = GRUVBOX_GREEN_DIM},
+		{width = insets(1), color = GRUVBOX_GREEN_DIM},
+	}
+	thumb_borders: []Border
+	if !config.disabled {
+		thumb_borders = checked ? thumb_borders_on[:] : thumb_borders_off[:]
 	}
 
 	{
 		box({
-			width     = fixed(track_w),
-			height    = fixed(track_h),
-			padding   = insets(pad),
-			alignment = {y = .Center},
+			width            = fixed(track_w),
+			height           = fixed(track_h),
+			padding          = insets(pad),
+			alignment        = {y = .Center},
 			layout_direction = .LeftToRight,
-			corner_radius = corners(track_h * 0.5),
-			color     = track_fill,
-			border    = border_slice,
+			corner_radius    = corners(track_h * 0.5),
+			color            = track_fill,
+			border           = track_borders[:],
 		}, track_id, ctx)
-		thumb_w := grabbed && !reduced ? min(thumb_size + 3, track_w - 2 * pad) : thumb_size
+		thumb_w := grabbed && !reduced ? min(thumb_size + 4, track_w - 2 * pad) : thumb_size
 		{box({width = fixed(fraction * max(track_w - 2 * pad - thumb_w, 0))}, nil, ctx)}
-		{box({width = fixed(thumb_w), height = fixed(thumb_size), corner_radius = corners(thumb_size * 0.5), color = thumb_fill}, nil, ctx)}
+		{box({
+			width         = fixed(thumb_w),
+			height        = fixed(thumb_size),
+			corner_radius = corners(thumb_size * 0.5),
+			color         = thumb_fill,
+			border        = thumb_borders,
+		}, nil, ctx)}
 	}
 
 	if label != "" {
-		text(label, {color = control_label_color(palette, config.disabled, response.hovered), font_size = 12}, ctx)
+		text(label, {color = control_label_color(palette, config.disabled, response.hovered), font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM)}, ctx)
 	}
 	apply_control_cursor(config.disabled, response, ctx)
 	return changed
@@ -385,9 +693,9 @@ Slider_Config :: struct {
 
 DEFAULT_SLIDER :: Slider_Config{
 	width        = {mode = .Grow},
-	height       = {mode = .Fixed, value = 24},
+	height       = {mode = .Fixed, value = 26},
 	track_height = 6,
-	thumb_width  = 12,
+	thumb_width  = 16,
 	orientation  = .Horizontal,
 }
 
@@ -428,16 +736,16 @@ slider :: proc(
 	thumb_width := config.thumb_width > 0 ? config.thumb_width : 12
 	track_height := config.track_height > 0 ? config.track_height : 6
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	style := config.box
 	style.layout_direction = config.orientation == .Vertical ? .TopToBottom : .LeftToRight
 	style.alignment = config.orientation == .Vertical ? Alignment{x = .Center} : Alignment{y = .Center}
 	style.padding = {}
 	focus_border: [1]Border
 	if response.focused && len(style.border) == 0 {
-		border_color := config.color_focus_border != nil ? config.color_focus_border : Color(palette.color_focus_border)
-		focus_border[0] = {width = insets(1), color = border_color}
+		focus_border[0] = {width = insets(1), color = color_or(config.color_focus_border, palette.color_focus_border)}
 		style.border = focus_border[:]
+		style.corner_radius = default_radius(style.corner_radius, WIDGET_RADIUS_MD)
 	}
 	if !configure_open_element(state, style) {return false}
 
@@ -530,19 +838,31 @@ slider :: proc(
 	}
 
 	fraction = clamp((value^ - value_min) / value_range, 0, 1)
-	track_color := config.color_track != nil ? config.color_track : Color(palette.color_input)
-	fill_color := config.color_fill != nil ? config.color_fill : Color(palette.color_accent)
-	thumb_color := config.color_thumb != nil ? config.color_thumb : Color(palette.color_surface)
+	track_color := color_or(config.color_track, palette.color_input)
+	fill_color := color_or(config.color_fill, palette.color_accent)
+	thumb_color := color_or(config.color_thumb, palette.color_surface)
 	if config.disabled {
 		track_color = palette.color_sidebar
 		fill_color = palette.color_line
 		thumb_color = palette.color_sidebar
 	} else if response.held || response.dragging {
-		thumb_color = config.color_pressed != nil ? config.color_pressed : Color(palette.color_pressed)
+		thumb_color = color_or(config.color_pressed, palette.color_pressed)
 	} else if response.hovered {
-		thumb_color = config.color_hovered != nil ? config.color_hovered : Color(palette.color_hovered)
+		thumb_color = color_or(config.color_hovered, palette.color_hovered)
 	}
-	thumb_border := [1]Border{{width = insets(1), color = control_border_color(palette, config.colors, config.disabled, response)}}
+	if !config.disabled && config.color_thumb == nil && !response.held && !response.dragging && !response.hovered {
+		thumb_color = GRUVBOX_FG1
+	} else if !config.disabled && config.color_thumb == nil && (response.hovered || response.held || response.dragging) {
+		thumb_color = GRUVBOX_FG0
+	}
+	thumb_border := [3]Border{
+		{width = insets(1), color = response.focused ? palette.color_focus_border : (response.dragging || response.held ? palette.color_accent : GRUVBOX_BG2)},
+		{width = {top = 1}, color = GRUVBOX_BEVEL_TOP},
+		{width = {bottom = 2}, color = GRUVBOX_BEVEL_BOT},
+	}
+	track_border := [1]Border{{width = insets(1), color = palette.color_line}}
+	track_r := corners(track_height * 0.5)
+	thumb_r := corners(thumb_width * 0.5)
 
 	if config.orientation == .Vertical {
 		thumb_h := has_bounds ? min(thumb_width, bounds.height) : thumb_width
@@ -556,16 +876,29 @@ slider :: proc(
 			top_h = percent((1 - fraction) * 0.85)
 			bottom_h = percent(fraction * 0.85)
 		}
-		{box({width = fixed(track_height), height = top_h, color = track_color}, nil, ctx)}
-		{box({width = fixed(thumb_width), height = fixed(thumb_h), color = thumb_color, border = thumb_border[:]}, nil, ctx)}
-		{box({width = fixed(track_height), height = bottom_h, color = fill_color}, nil, ctx)}
+		{box({width = fixed(track_height), height = top_h, color = track_color, corner_radius = track_r, border = track_border[:]}, nil, ctx)}
+		{
+			box({width = fixed(thumb_width), height = fixed(thumb_h), color = thumb_color, corner_radius = thumb_r, border = thumb_border[:]}, nil, ctx)
+			if !config.disabled {
+				dot_size := max(thumb_width * 0.32, 4)
+				draw_rect({(thumb_width - dot_size) * 0.5, (thumb_h - dot_size) * 0.5, dot_size, dot_size}, fill_color, corners(dot_size * 0.5), .Local, .Foreground, ctx)
+			}
+		}
+		{box({width = fixed(track_height), height = bottom_h, color = fill_color, corner_radius = track_r}, nil, ctx)}
 	} else {
 		left_width: Axis_Sizing
 		right_width := grow()
 		if has_bounds {left_width = fixed(fraction * max(bounds.width - thumb_width, 0))} else if fraction >= 1 {left_width = grow(); right_width = fixed(0)} else {left_width = percent(fraction * 0.85)}
-		{box({width = left_width, height = fixed(track_height), color = fill_color}, nil, ctx)}
-		{box({width = fixed(thumb_width), height = grow(), color = thumb_color, border = thumb_border[:]}, nil, ctx)}
-		{box({width = right_width, height = fixed(track_height), color = track_color}, nil, ctx)}
+		{box({width = left_width, height = fixed(track_height), color = fill_color, corner_radius = track_r}, nil, ctx)}
+		{
+			box({width = fixed(thumb_width), height = fixed(thumb_width), color = thumb_color, corner_radius = thumb_r, border = thumb_border[:]}, nil, ctx)
+			if !config.disabled {
+				dot_size := max(thumb_width * 0.32, 4)
+				dot_off := (thumb_width - dot_size) * 0.5
+				draw_rect({dot_off, dot_off, dot_size, dot_size}, fill_color, corners(dot_size * 0.5), .Local, .Foreground, ctx)
+			}
+		}
+		{box({width = right_width, height = fixed(track_height), color = track_color, corner_radius = track_r, border = track_border[:]}, nil, ctx)}
 	}
 	apply_draggable_cursor(config.disabled, response, ctx)
 	return changed
@@ -590,9 +923,11 @@ Scrollbar_Config :: struct {
 }
 
 DEFAULT_SCROLLBAR :: Scrollbar_Config{
-	thickness = 10,
-	thumb_min = 24,
-	auto_hide = true,
+	thickness    = 10,
+	thumb_min    = 28,
+	thumb_inset  = 2,
+	thumb_radius = 4,
+	auto_hide    = true,
 }
 
 @(private)
@@ -705,7 +1040,7 @@ scrollbar :: proc(
 	travel_max := max(track_len - thumb_len, 0)
 	offset_current := clamp(info.offset[axis_idx], 0, offset_max)
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	track_box := config.box
 	track_box.padding = {}
 	if axis == .Vertical {
@@ -719,19 +1054,18 @@ scrollbar :: proc(
 	}
 	if track_box.color == nil {track_box.color = palette.color_recessed}
 	if config.color_track != nil {track_box.color = config.color_track}
-	track_border := [1]Border{{width = insets(1), color = palette.color_line}}
-	if len(track_box.border) == 0 {track_box.border = track_border[:]}
+	// Keep scrollbar tracks subtle and borderless unless caller explicitly supplies one.
 	if !configure_open_element(state, track_box) {return false}
 
 	if has_bounds && offset_max > 0 && thumb_len > 0 {
 		spacer_len := travel_max > 0 ? (offset_current / offset_max) * travel_max : 0
 		inset := clamp(config.thumb_inset, 0, thickness * 0.5)
 		radius := corners(max(0, config.thumb_radius))
-		thumb_color := config.color_thumb != nil ? config.color_thumb : Color(palette.color_scroll_thumb)
+		thumb_color := color_or(config.color_thumb, palette.color_scroll_thumb)
 		if response.held || response.dragging {
-			thumb_color = config.color_thumb_pressed != nil ? config.color_thumb_pressed : Color(palette.color_border_hovered)
+			thumb_color = color_or(config.color_thumb_pressed, palette.color_border_hovered)
 		} else if response.hovered {
-			thumb_color = config.color_thumb_hovered != nil ? config.color_thumb_hovered : Color(palette.color_border)
+			thumb_color = color_or(config.color_thumb_hovered, palette.color_border)
 		}
 		if axis == .Vertical {
 			{box({width = grow(), height = fixed(spacer_len)}, nil, ctx)}
@@ -900,12 +1234,13 @@ Popover_Config :: struct {
 }
 
 DEFAULT_POPOVER :: Popover_Config{
-	padding                  = {8, 8, 8, 8},
-	child_gap                = 6,
+	padding                  = {10, 10, 10, 10},
+	child_gap                = 8,
 	layout_direction         = .TopToBottom,
+	corner_radius            = RADIUS_LG,
 	target_alignment         = {x = .Start, y = .End},
 	self_alignment           = {x = .Start, y = .Start},
-	offset                   = {0, 4},
+	offset                   = {0, 6},
 	z_index                  = 100,
 	dismiss_on_outside_click = true,
 	dismiss_on_escape        = true,
@@ -966,10 +1301,15 @@ open_popover :: proc(
 	}
 	close_box(ctx)
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	panel := config.box
 	if panel.color == nil {panel.color = palette.color_menu}
-	panel_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+	panel.corner_radius = default_radius(panel.corner_radius, WIDGET_RADIUS_LG)
+	panel_border := [3]Border{
+		{width = insets(1), color = palette.color_menu_border},
+		{width = {top = 1}, color = GRUVBOX_BEVEL_TOP},
+		{width = {bottom = 2}, color = GRUVBOX_BEVEL_BOT},
+	}
 	if len(panel.border) == 0 {panel.border = panel_border[:]}
 	panel.consume_pointer = true
 	panel.floating = {
@@ -1004,10 +1344,11 @@ Modal_Config :: struct {
 }
 
 DEFAULT_MODAL :: Modal_Config{
-	width                    = {mode = .Fixed, value = 320},
-	padding                  = {16, 16, 16, 16},
-	child_gap                = 12,
+	width                    = {mode = .Fixed, value = 360},
+	padding                  = {20, 20, 20, 20},
+	child_gap                = 14,
 	layout_direction         = .TopToBottom,
+	corner_radius            = RADIUS_XL,
 	z_index                  = 200,
 	dismiss_on_outside_click = true,
 	dismiss_on_escape        = true,
@@ -1037,7 +1378,7 @@ open_modal :: proc(
 	state := get_context_state(ctx)
 	if state == nil {return {}}
 	effective_z := max(i32(config.z_index), state.interaction.active_scope_z + 1)
-	backdrop_color := config.color_backdrop != nil ? config.color_backdrop : Color(RGBA{0, 0, 0, 0.55})
+	backdrop_color := color_or(config.color_backdrop, GRUVBOX_BACKDROP)
 	if !open_box({
 		width           = grow(),
 		height          = grow(),
@@ -1056,10 +1397,15 @@ open_modal :: proc(
 		request_frame(ctx)
 	}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	dialog := config.box
 	if dialog.color == nil {dialog.color = palette.color_menu}
-	dialog_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+	dialog.corner_radius = default_radius(dialog.corner_radius, WIDGET_RADIUS_XL)
+	dialog_border := [3]Border{
+		{width = insets(1), color = palette.color_menu_border},
+		{width = {top = 1}, color = GRUVBOX_BEVEL_TOP},
+		{width = {bottom = 3}, color = GRUVBOX_BEVEL_BOT},
+	}
 	if len(dialog.border) == 0 {dialog.border = dialog_border[:]}
 	dialog.consume_pointer = true
 	if !open_box(dialog, "dialog", ctx) {
@@ -1085,15 +1431,18 @@ Tooltip_Config :: struct {
 	z_index:          i16,
 	delay_seconds:    f32,
 	color_text:       Color,
+	font_size:        u16,
 }
 
 DEFAULT_TOOLTIP :: Tooltip_Config{
-	padding          = {6, 4, 6, 4},
+	padding          = {10, 6, 10, 6},
+	corner_radius    = RADIUS_MD,
 	target_alignment = {x = .Center, y = .End},
 	self_alignment   = {x = .Center, y = .Start},
-	offset           = {0, 6},
+	offset           = {0, 8},
 	z_index          = 150,
-	delay_seconds    = 0.4,
+	delay_seconds    = 0.35,
+	font_size        = WIDGET_FONT_SIZE_SM,
 }
 
 @(private)
@@ -1141,10 +1490,14 @@ tooltip :: proc(
 		}
 	}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	panel := config.box
 	if panel.color == nil {panel.color = palette.color_menu}
-	panel_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+	panel.corner_radius = default_radius(panel.corner_radius, WIDGET_RADIUS_MD)
+	panel_border := [2]Border{
+		{width = insets(1), color = palette.color_menu_border},
+		{width = {bottom = 2}, color = GRUVBOX_BEVEL_BOT},
+	}
 	if len(panel.border) == 0 {panel.border = panel_border[:]}
 	panel.consume_pointer = false
 	panel.floating = {
@@ -1159,8 +1512,8 @@ tooltip :: proc(
 	}
 	panel_id: ID = id != nil ? id : Element_Key{name = "__tooltip", index = target_id.id}
 	if open_box(panel, panel_id, ctx) {
-		text_color := config.color_text != nil ? config.color_text : Color(palette.color_text)
-		text(label, {font_size = 12, color = text_color}, ctx)
+		text_color := color_or(config.color_text, palette.color_text)
+		text(label, {font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM), color = text_color}, ctx)
 		close_box(ctx)
 	}
 }
@@ -1179,11 +1532,12 @@ Search_Input_Config :: struct {
 DEFAULT_SEARCH_INPUT :: Search_Input_Config{
 	input = {
 		box = {
-			width   = {mode = .Fixed, value = 220},
-			height  = {mode = .Fixed, value = 30},
-			padding = {left = 8, right = 4, top = 5, bottom = 5},
+			width         = {mode = .Fixed, value = 220},
+			height        = {mode = .Fixed, value = 32},
+			padding       = {left = 10, right = 6, top = 6, bottom = 6},
+			corner_radius = RADIUS_MD,
 		},
-		font_size   = 13,
+		font_size   = WIDGET_FONT_SIZE_MD,
 		placeholder = "Search...",
 	},
 	show_clear = true,
@@ -1205,14 +1559,14 @@ search_input :: proc(
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	outer_cfg := Box_Config{
 		sizing           = config.sizing,
 		layout_direction = .LeftToRight,
 		alignment        = {y = .Center},
-		padding          = {right = 4},
-		color            = config.disabled ? Color(palette.color_sidebar) : (config.color != nil ? config.color : Color(palette.color_input)),
-		corner_radius    = config.corner_radius,
+		padding          = {right = 6},
+		color            = color_or(config.disabled ? nil : config.color, config.disabled ? palette.color_sidebar : palette.color_input),
+		corner_radius    = default_radius(config.corner_radius, WIDGET_RADIUS_MD),
 		shadow           = config.shadow,
 		floating         = config.floating,
 		consume_pointer  = config.consume_pointer,
@@ -1253,10 +1607,14 @@ search_input :: proc(
 	if cleared {inner_res.changed = true}
 
 	if can_clear && len(buffer^) > 0 {
-		if open_box({width = fixed(20), height = fixed(20)}, "clear", ctx) {
+		if open_box({width = fixed(20), height = fixed(20), corner_radius = corners(WIDGET_RADIUS_SM)}, "clear", ctx) {
 			cid := get_element_id({}, ctx)
 			cresp := interact(cid, {pointer_only = true, keep_focus = true}, ctx)
-			if cresp.hovered {set_cursor(.Pointer, ctx)}
+			if cresp.hovered {
+				set_cursor(.Pointer, ctx)
+				elem := &state.layout.building.elements[state.layout.open]
+				elem.color = cresp.held ? palette.color_pressed : palette.color_hovered
+			}
 			ccolor := cresp.hovered ? palette.color_text_bright : palette.color_text_secondary
 			draw_cross(ccolor, 1.5, ctx)
 			close_box(ctx)
@@ -1269,14 +1627,13 @@ search_input :: proc(
 		held    = inner_res.response.held || clear_resp.held,
 	})
 	if len(config.box.border) != 0 {
-		if cloned, err := slice.clone(config.box.border, scratch_allocator(&state.scratch)); err == nil {
-			state.layout.building.elements[outer_idx].borders = cloned
-		}
+		set_element_borders(state, outer_idx, config.box.border)
 	} else {
-		outer_border := [1]Border{{width = insets(1), color = border_color}}
-		if cloned, err := slice.clone(outer_border[:], scratch_allocator(&state.scratch)); err == nil {
-			state.layout.building.elements[outer_idx].borders = cloned
+		outer_border := [2]Border{
+			{width = insets(inner_res.focused && !config.disabled ? 2 : 1), color = border_color},
+			{width = {top = 1}, color = GRUVBOX_INSET_TOP},
 		}
+		set_element_borders(state, outer_idx, outer_border[:])
 	}
 
 	return {text = inner_res, cleared = cleared}
@@ -1308,14 +1665,15 @@ Number_Input_Config :: struct {
 
 DEFAULT_NUMBER_INPUT :: Number_Input_Config{
 	box = {
-		width   = {mode = .Fixed, value = 140},
-		height  = {mode = .Fixed, value = 30},
-		padding = {left = 8, right = 4, top = 5, bottom = 5},
+		width         = {mode = .Fixed, value = 148},
+		height        = {mode = .Fixed, value = 32},
+		padding       = {left = 10, right = 6, top = 6, bottom = 6},
+		corner_radius = RADIUS_MD,
 	},
 	step          = 1,
 	precision     = 2,
 	show_steppers = true,
-	font_size     = 13,
+	font_size     = WIDGET_FONT_SIZE_MD,
 }
 
 Number_Input_Result :: struct {
@@ -1393,14 +1751,14 @@ number_input :: proc(
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	outer_cfg := Box_Config{
 		sizing           = config.sizing,
 		padding          = len(config.box.border) == 0 ? insets(1) : Insets{},
 		layout_direction = .LeftToRight,
 		alignment        = {y = .Center},
-		color            = config.disabled ? Color(palette.color_sidebar) : (config.color != nil ? config.color : Color(palette.color_input)),
-		corner_radius    = config.corner_radius,
+		color            = color_or(config.disabled ? nil : config.color, config.disabled ? palette.color_sidebar : palette.color_input),
+		corner_radius    = default_radius(config.corner_radius, WIDGET_RADIUS_MD),
 		shadow           = config.shadow,
 		floating         = config.floating,
 		consume_pointer  = config.consume_pointer,
@@ -1532,14 +1890,13 @@ number_input :: proc(
 		border_color = palette.color_danger_border
 	}
 	if len(config.box.border) != 0 {
-		if cloned, err := slice.clone(config.box.border, scratch_allocator(&state.scratch)); err == nil {
-			state.layout.building.elements[outer_idx].borders = cloned
-		}
+		set_element_borders(state, outer_idx, config.box.border)
 	} else {
-		outer_border := [1]Border{{width = insets(1), color = border_color}}
-		if cloned, err := slice.clone(outer_border[:], scratch_allocator(&state.scratch)); err == nil {
-			state.layout.building.elements[outer_idx].borders = cloned
+		outer_border := [2]Border{
+			{width = insets((inner_res.focused || is_invalid) && !config.disabled ? 2 : 1), color = border_color},
+			{width = {top = 1}, color = GRUVBOX_INSET_TOP},
 		}
+		set_element_borders(state, outer_idx, outer_border[:])
 	}
 
 	return {
@@ -1600,7 +1957,7 @@ splitter :: proc(
 	}
 	if !configure_open_element(state, cfg) {return false}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	changed := false
 	axis_idx := axis == .Horizontal ? 0 : 1
 
@@ -1621,7 +1978,7 @@ splitter :: proc(
 
 	if !config.disabled {
 		step := config.step > 0 ? config.step : 16
-		delta := f32(0)
+		delta: f32
 		if axis == .Horizontal {
 			if key_pressed(.Left, element, ctx = ctx) {delta = -step} else if key_pressed(.Right, element, ctx = ctx) {delta = step}
 		} else {
@@ -1651,18 +2008,24 @@ splitter :: proc(
 		set_cursor(axis == .Horizontal ? .Resize_Horizontal : .Resize_Vertical, ctx)
 	}
 
-	line_color := config.color != nil ? config.color : Color(palette.color_border)
+	line_color := color_or(config.color, palette.color_border)
 	if !config.disabled {
 		if response.held || response.dragging {
-			line_color = config.color_pressed != nil ? config.color_pressed : Color(palette.color_accent)
+			line_color = color_or(config.color_pressed, palette.color_accent)
 		} else if response.hovered || response.focused {
-			line_color = config.color_hovered != nil ? config.color_hovered : Color(palette.color_border_hovered)
+			line_color = color_or(config.color_hovered, palette.color_border_hovered)
 		}
+	}
+	grip_color := line_color
+	if !config.disabled && (response.hovered || response.focused) && !response.held && !response.dragging {
+		grip_color = palette.color_accent
 	}
 	if axis == .Horizontal {
 		draw_line({0.5, 0}, {0.5, 1}, line_color, 1, false, .Normalized, ctx)
+		draw_rect({0.25, 0.42, 0.5, 0.16}, grip_color, corners(2), .Normalized, .Foreground, ctx)
 	} else {
 		draw_line({0, 0.5}, {1, 0.5}, line_color, 1, false, .Normalized, ctx)
+		draw_rect({0.42, 0.25, 0.16, 0.5}, grip_color, corners(2), .Normalized, .Foreground, ctx)
 	}
 	return changed
 }
@@ -1677,17 +2040,20 @@ Dropdown_Config :: struct {
 	max_list_height: f32,
 	row_height:      f32,
 	disabled:        bool,
+	font_size:       u16,
 }
 
 DEFAULT_DROPDOWN :: Dropdown_Config{
 	box = {
-		width   = {mode = .Fixed, value = 200},
-		height  = {mode = .Fixed, value = 30},
-		padding = {left = 8, right = 8},
+		width         = {mode = .Fixed, value = 200},
+		height        = {mode = .Fixed, value = 32},
+		padding       = {left = 10, right = 10},
+		corner_radius = RADIUS_MD,
 	},
 	placeholder     = "Select...",
-	max_list_height = 200,
-	row_height      = 26,
+	max_list_height = 220,
+	row_height      = 28,
+	font_size       = WIDGET_FONT_SIZE_SM,
 }
 
 @(private)
@@ -1710,7 +2076,7 @@ dropdown :: proc(
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return false}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	outer_cfg := Box_Config{
 		sizing           = config.sizing,
 		layout_direction = .LeftToRight,
@@ -1765,18 +2131,18 @@ dropdown :: proc(
 		trig_elem := &state.layout.building.elements[state.layout.open]
 		fill, border_col, _ := button_colors(palette, disabled, resp.hovered, resp.held)
 		trig_elem.color = fill
-		has_custom_radii := config.corner_radius.top_left > 0 || config.corner_radius.top_right > 0 ||
-		                    config.corner_radius.bottom_right > 0 || config.corner_radius.bottom_left > 0
-		trig_elem.radii = config.corner_radius if has_custom_radii else corners(4)
-		b := [1]Border{{width = insets(1), color = resp.focused ? palette.color_focus_border : border_col}}
-		if cloned, err := slice.clone(b[:], scratch_allocator(&state.scratch)); err == nil {
-			trig_elem.borders = cloned
+		trig_elem.radii = default_radius(config.corner_radius, WIDGET_RADIUS_MD)
+		b := [3]Border{
+			{width = insets(resp.focused && !disabled ? 2 : 1), color = resp.focused ? palette.color_focus_border : border_col},
+			{width = {top = 1}, color = resp.held ? GRUVBOX_INSET_TOP : GRUVBOX_BEVEL_TOP},
+			{width = {bottom = resp.held || disabled ? 1 : 2}, color = GRUVBOX_BEVEL_BOT},
 		}
+		set_element_borders(state, state.layout.open, b[:])
 
 		has_sel := selected^ >= 0 && selected^ < len(options)
 		label := has_sel ? options[selected^] : config.placeholder
 		label_color := disabled ? palette.color_text_disabled : (has_sel ? palette.color_text : palette.color_text_secondary)
-		text(label, {font_size = 12, color = label_color}, ctx)
+		text(label, {font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM), color = label_color}, ctx)
 
 		if open_box({width = fixed(14), height = fixed(14)}, nil, ctx) {
 			is_open := dd != nil && dd.open
@@ -1886,7 +2252,7 @@ DEFAULT_PICKER :: Picker_Config{
 		return_key = .Search,
 		placeholder = "Search...",
 	},
-	//r = {layout_direction = .LeftToRight, alignment = {y = .Center}, padding = {8, 0, 8, 0}, child_gap = 8},
+	row = {layout_direction = .LeftToRight, alignment = {y = .Center}, padding = {8, 0, 8, 0}, child_gap = 8},
 	row_height = 28,
 	max_list_height = 192,
 	empty_message = "No results",
@@ -1988,7 +2354,7 @@ searchable_picker :: proc(
 		return active_row >= 0 ? matches[active_row] : -1
 	}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	row_h := config.row_height > 0 ? config.row_height : DEFAULT_PICKER.row_height
 	max_h := config.max_list_height > 0 ? config.max_list_height : DEFAULT_PICKER.max_list_height
 	pane := DEFAULT_SCROLL_PANE
@@ -2021,9 +2387,10 @@ searchable_picker :: proc(
 		row_cfg := config.row
 		row_cfg.width = grow()
 		row_cfg.height = fixed(row_h)
+		row_cfg.corner_radius = default_radius(row_cfg.corner_radius, 5)
 		row_id := Element_Key{name = "option", index = option.key}
 		if row_index == active_row {
-			row_cfg.color = config.highlight != nil ? config.highlight : Color(palette.color_hovered)
+			row_cfg.color = color_or(config.highlight, palette.color_selected)
 		}
 		if !open_box(row_cfg, row_id, ctx) {continue}
 		defer close_box(ctx)
@@ -2066,8 +2433,8 @@ Context_Menu_Config :: struct {
 }
 
 DEFAULT_CONTEXT_MENU :: Context_Menu_Config{
-	width       = 180,
-	item_height = 26,
+	width       = 196,
+	item_height = 28,
 	z_index     = 220,
 }
 
@@ -2138,7 +2505,7 @@ context_menu :: proc(
 	}
 	close_box(ctx)
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	viewport := get_viewport_size(ctx)
 	w := min(config.width > 0 ? config.width : 180, max(1, viewport.x - 16))
 	item_h := config.item_height > 0 ? config.item_height : 26
@@ -2149,7 +2516,11 @@ context_menu :: proc(
 	y := cm.position.y
 	if y + menu_h > viewport.y - 8 && y - menu_h >= 8 {y -= menu_h}
 	y = clamp(y, 8, max(8, viewport.y - menu_h - 8))
-	menu_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+	menu_border := [3]Border{
+		{width = insets(1), color = palette.color_menu_border},
+		{width = {top = 1}, color = GRUVBOX_BEVEL_TOP},
+		{width = {bottom = 2}, color = GRUVBOX_BEVEL_BOT},
+	}
 	clicked_index = -1
 
 	if open_box({
@@ -2157,6 +2528,7 @@ context_menu :: proc(
 		height           = fixed(min(menu_h, max(8, viewport.y - 16))),
 		layout_direction = .TopToBottom,
 		color            = palette.color_menu,
+		corner_radius    = corners(WIDGET_RADIUS_LG),
 		border           = menu_border[:],
 		consume_pointer  = true,
 		floating = {
@@ -2215,10 +2587,11 @@ context_menu :: proc(
 			if open_box({
 				width            = grow(),
 				height           = fixed(item_h),
-				padding          = {left = 8, right = 8},
+				padding          = {left = 10, right = 10},
 				layout_direction = .LeftToRight,
 				alignment        = {x = .Space_Between, y = .Center},
 				child_gap        = 12,
+				corner_radius    = corners(5),
 			}, Element_Key{name = "item", index = u64(idx)}, ctx) {
 				item_id := get_element_id({}, ctx)
 				iresp := interact(item_id, {disabled = item.disabled, pointer_only = true, keep_focus = true}, ctx)
@@ -2270,21 +2643,26 @@ context_menu :: proc(
 // ----------------------------------------------------------------------------
 
 Tabs_Config :: struct {
-	using box:      Box_Config,
-	tab_height:     f32,
-	color_selected: Color,
-	disabled:       bool,
+	using box:       Box_Config,
+	tab_height:      f32,
+	color_selected:  Color,
 	scroll_overflow: bool,
+	disabled:        bool,
+	font_size:       u16,
+	// Optional custom tab content (icon + label, badge, etc.); overrides `labels[index]`.
 	draw_label: proc(index: int, ink: RGBA, ctx: ^Context),
 }
 
 DEFAULT_TABS :: Tabs_Config{
 	box = {
-		child_gap        = 6,
+		padding          = {left = 3, right = 3, top = 3, bottom = 3},
+		child_gap        = 4,
 		layout_direction = .LeftToRight,
 		alignment        = {y = .Center},
+		corner_radius    = RADIUS_LG,
 	},
-	tab_height = 28,
+	tab_height = 30,
+	font_size  = WIDGET_FONT_SIZE_SM,
 }
 
 tabs :: proc(
@@ -2298,8 +2676,16 @@ tabs :: proc(
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return false}
 
+	palette := widget_palette(ctx)
 	style := config.box
 	style.layout_direction = .LeftToRight
+	if style.color == nil {style.color = palette.color_recessed}
+	style.corner_radius = default_radius(style.corner_radius, WIDGET_RADIUS_LG)
+	tray_border := [2]Border{
+		{width = insets(1), color = palette.color_line},
+		{width = {top = 1}, color = GRUVBOX_INSET_TOP},
+	}
+	if len(style.border) == 0 {style.border = tray_border[:]}
 	if config.scroll_overflow {style.scroll.horizontal = true}
 	if !open_box(style, id, ctx) {return false}
 	defer close_box(ctx)
@@ -2331,26 +2717,36 @@ tabs :: proc(
 	}
 
 	focused := get_response(tabs_id, ctx).focused
-	palette := get_palette(ctx)
-	tab_h := config.tab_height > 0 ? config.tab_height : 28
-	sel_fill := config.color_selected != nil ? config.color_selected : Color(palette.color_selected)
+	tab_h := config.tab_height > 0 ? config.tab_height : 30
+	sel_fill := color_or(config.color_selected, palette.color_surface)
+	tab_font := resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM)
 	for label, idx in labels {
+		tab_sel_border: [3]Border
 		bcfg := DEFAULT_BUTTON
 		bcfg.height = fixed(tab_h)
+		bcfg.corner_radius = corners(5)
 		bcfg.disabled = config.disabled
 		bcfg.keep_focus = true
 		bcfg.pointer_only = true
 		if selected^ == idx {
 			bcfg.color = sel_fill
-			border := focused ? palette.color_focus_border : palette.color_selected_border
-			bcfg.border = {{width = insets(1), color = border}}
+			bcfg.color_hovered = sel_fill
+			accent_bar := focused ? palette.color_focus_border : palette.color_accent
+			tab_sel_border = {
+				{width = insets(1), color = focused ? palette.color_focus_border : palette.color_border},
+				{width = {top = 1}, color = GRUVBOX_BEVEL_TOP},
+				{width = {bottom = 2}, color = accent_bar},
+			}
+			bcfg.border = tab_sel_border[:]
+		} else {
+			bcfg.variant = .Ghost
 		}
 		tab := button_content(bcfg, Element_Key{name = "tab", index = u64(idx)}, ctx)
 		if !tab.opened {continue}
 		if config.draw_label != nil {
 			config.draw_label(idx, tab.ink, ctx)
 		} else {
-			text(label, {font_size = 12, color = tab.ink}, ctx)
+			text(label, {font_size = tab_font, color = tab.ink}, ctx)
 		}
 	}
 	changed := selected^ != previous
@@ -2361,9 +2757,11 @@ tabs :: proc(
 			tab, has_tab := previous_bounds(Element_Key{name = "tab", index = u64(selected^)}, ctx)
 			info := get_scroll_info(tabs_id, ctx)
 			if has_view && has_tab && info.found {
-				left := tab.x - bounds.x
-				right := left + tab.width - bounds.width
-				delta := left < 0 || tab.width > bounds.width ? left : max(0, right)
+				view_left := bounds.x + style.padding.left
+				view_right := bounds.x + bounds.width - style.padding.right
+				left := tab.x - view_left
+				right := (tab.x + tab.width) - view_right
+				delta := left < 0 || tab.width > (view_right - view_left) ? left : max(0, right)
 				set_scroll_offset({info.offset.x + delta, info.offset.y}, tabs_id, ctx)
 			}
 		}
@@ -2374,13 +2772,15 @@ tabs :: proc(
 Radio_Group_Config :: struct {
 	using box: Box_Config,
 	disabled:  bool,
+	font_size: u16,
 }
 
 DEFAULT_RADIO_GROUP :: Radio_Group_Config{
 	box = {
-		child_gap        = 6,
+		child_gap        = 8,
 		layout_direction = .TopToBottom,
 	},
+	font_size = WIDGET_FONT_SIZE_SM,
 }
 
 radio_group :: proc(
@@ -2412,7 +2812,7 @@ radio_group :: proc(
 		}
 	}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	for label, idx in labels {
 		if open_box({
 			layout_direction = .LeftToRight,
@@ -2433,15 +2833,16 @@ radio_group :: proc(
 			}
 
 			checked := selected^ == idx
-			if open_box({width = fixed(16), height = fixed(16)}, nil, ctx) {
+			well_col: Color = config.disabled ? palette.color_sidebar : palette.color_input
+			if open_box({width = fixed(18), height = fixed(18), corner_radius = corners(9), color = well_col}, nil, ctx) {
 				ring_col: Color = config.disabled ? palette.color_line : (checked ? palette.color_accent : (resp.hovered ? palette.color_border_hovered : palette.color_border))
-				draw_arc({8, 8}, 6.5, 0, 2 * math.PI, ring_col, 1.5, .Local, ctx)
+				draw_arc({9, 9}, 7.75, 0, 2 * math.PI, ring_col, 1.75, .Local, ctx)
 				if checked {
-					draw_rect({5, 5, 6, 6}, config.disabled ? palette.color_text_disabled : palette.color_accent, corners(3), .Local, .Foreground, ctx)
+					draw_rect({5.5, 5.5, 7, 7}, config.disabled ? palette.color_text_disabled : palette.color_accent, corners(3.5), .Local, .Foreground, ctx)
 				}
 				close_box(ctx)
 			}
-			text(label, {font_size = 12, color = control_label_color(palette, config.disabled, resp.hovered)}, ctx)
+			text(label, {font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM), color = control_label_color(palette, config.disabled, resp.hovered)}, ctx)
 			close_box(ctx)
 		}
 	}
@@ -2451,15 +2852,18 @@ radio_group :: proc(
 Disclosure_Config :: struct {
 	using box: Box_Config,
 	disabled:  bool,
+	font_size: u16,
 }
 
 DEFAULT_DISCLOSURE :: Disclosure_Config{
 	box = {
 		layout_direction = .LeftToRight,
 		alignment        = {y = .Center},
-		child_gap        = 6,
-		padding          = {top = 4, bottom = 4, left = 4, right = 4},
+		child_gap        = 8,
+		padding          = {top = 5, bottom = 5, left = 8, right = 8},
+		corner_radius    = RADIUS_MD,
 	},
+	font_size = WIDGET_FONT_SIZE_SM,
 }
 
 disclosure :: proc(
@@ -2482,19 +2886,21 @@ disclosure :: proc(
 		request_frame(ctx)
 	}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	style := config.box
+	style.corner_radius = default_radius(style.corner_radius, WIDGET_RADIUS_MD)
 	if style.color == nil && !config.disabled {
 		if resp.held {style.color = palette.color_pressed} else if resp.hovered {style.color = palette.color_hovered}
 	}
 	if !configure_open_element(state, style) {return expanded^}
 
 	if open_box({width = fixed(14), height = fixed(14)}, nil, ctx) {
-		draw_chevron(expanded^ ? .Down : .Right, config.disabled ? palette.color_text_disabled : palette.color_text_secondary, 1.5, ctx)
+		chev_col := config.disabled ? palette.color_text_disabled : (expanded^ ? palette.color_accent : palette.color_text_secondary)
+		draw_chevron(expanded^ ? .Down : .Right, chev_col, 1.6, ctx)
 		close_box(ctx)
 	}
 	if label != "" {
-		text(label, {font_size = 12, color = control_label_color(palette, config.disabled, resp.hovered)}, ctx)
+		text(label, {font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM), color = control_label_color(palette, config.disabled, resp.hovered)}, ctx)
 	}
 	return expanded^
 }
@@ -2506,8 +2912,9 @@ Progress_Config :: struct {
 
 DEFAULT_PROGRESS :: Progress_Config{
 	box = {
-		width  = {mode = .Fixed, value = 200},
-		height = {mode = .Fixed, value = 8},
+		width         = {mode = .Fixed, value = 200},
+		height        = {mode = .Fixed, value = 10},
+		corner_radius = {5, 5, 5, 5},
 	},
 }
 
@@ -2519,17 +2926,21 @@ progress :: proc(
 ) {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	style := config.box
 	if style.color == nil {style.color = palette.color_input}
-	border := [1]Border{{width = insets(1), color = palette.color_border}}
+	style.corner_radius = default_radius(style.corner_radius, 5)
+	border := [2]Border{
+		{width = insets(1), color = palette.color_border},
+		{width = {top = 1}, color = GRUVBOX_INSET_TOP},
+	}
 	if len(style.border) == 0 {style.border = border[:]}
 	style.padding = insets(1)
 	style.layout_direction = .LeftToRight
 	if open_box(style, id, ctx) {
 		f := clamp(fraction, 0, 1)
 		if f > 0 {
-			fill_col := config.color_fill != nil ? config.color_fill : Color(palette.color_accent)
+			fill_col := color_or(config.color_fill, palette.color_accent)
 			open_box({width = percent(f), height = grow(), color = fill_col, corner_radius = style.corner_radius}, nil, ctx)
 			close_box(ctx)
 		}
@@ -2545,8 +2956,8 @@ Progress_Circle_Config :: struct {
 }
 
 DEFAULT_PROGRESS_CIRCLE :: Progress_Circle_Config{
-	size      = 36,
-	thickness = 3,
+	size      = 38,
+	thickness = 3.5,
 }
 
 progress_circle :: proc(
@@ -2557,14 +2968,14 @@ progress_circle :: proc(
 ) {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	size := config.size > 0 ? config.size : 36
 	thick := config.thickness > 0 ? config.thickness : 3
 	if open_box({width = fixed(size), height = fixed(size)}, id, ctx) {
 		center := [2]f32{size * 0.5, size * 0.5}
 		radius := max(size * 0.5 - thick * 0.5 - 1, 1)
-		track := config.color_track != nil ? config.color_track : Color(palette.color_line)
-		fill := config.color_fill != nil ? config.color_fill : Color(palette.color_accent)
+		track := color_or(config.color_track, palette.color_line)
+		fill := color_or(config.color_fill, palette.color_accent)
 		draw_arc(center, radius, 0, 2 * math.PI, track, thick, .Local, ctx)
 		f := clamp(fraction, 0, 1)
 		if f > 0 {
@@ -2578,29 +2989,55 @@ progress_circle :: proc(
 // Badge, Spinner, and Toast Stack
 // ----------------------------------------------------------------------------
 
+Badge_Variant :: enum u8 {
+	Accent,
+	Neutral,
+	Success,
+	Warning,
+	Danger,
+}
+
 Badge_Config :: struct {
 	using box:  Box_Config,
+	variant:    Badge_Variant,
 	font_size:  u16,
 	text_color: Color,
 }
 
 DEFAULT_BADGE :: Badge_Config{
 	box = {
-		padding       = {left = 7, right = 7, top = 2, bottom = 2},
+		padding       = {left = 9, right = 9, top = 3, bottom = 3},
 		alignment     = {x = .Center, y = .Center},
-		corner_radius = {999, 999, 999, 999},
+		corner_radius = RADIUS_PILL,
 	},
-	font_size = 11,
+	font_size = WIDGET_FONT_SIZE_XS,
 }
 
 badge :: proc(label: string, config: Badge_Config = DEFAULT_BADGE, id: ID = {}, ctx: ^Context = nil) {
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	style := config.box
-	if style.color == nil {style.color = palette.color_accent}
+	default_fill: RGBA
+	default_ink: RGBA
+	switch config.variant {
+	case .Accent:
+		default_fill, default_ink = palette.color_accent, palette.color_recessed
+	case .Neutral:
+		default_fill, default_ink = palette.color_surface, palette.color_text
+	case .Success:
+		default_fill, default_ink = GRUVBOX_GREEN, palette.color_recessed
+	case .Warning:
+		default_fill, default_ink = GRUVBOX_YELLOW, palette.color_recessed
+	case .Danger:
+		default_fill, default_ink = GRUVBOX_RED, palette.color_recessed
+	}
+	if style.color == nil {style.color = default_fill}
+	style.corner_radius = default_radius(style.corner_radius, WIDGET_RADIUS_PILL)
+	badge_border := [1]Border{{width = insets(1), color = config.variant == .Neutral ? palette.color_border : GRUVBOX_BEVEL_TOP}}
+	if len(style.border) == 0 {style.border = badge_border[:]}
 	if open_box(style, id, ctx) {
-		ink := palette.color_text_bright
+		ink := default_ink
 		if c, ok := config.text_color.(RGBA); ok {ink = c}
-		text(label, {font_size = config.font_size > 0 ? config.font_size : 11, color = ink}, ctx)
+		text(label, {font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_XS), color = ink}, ctx)
 		close_box(ctx)
 	}
 }
@@ -2614,23 +3051,23 @@ Spinner_Config :: struct {
 }
 
 DEFAULT_SPINNER :: Spinner_Config{
-	size      = 18,
-	thickness = 2.2,
-	speed     = 5.0,
+	size      = 20,
+	thickness = 2.6,
+	speed     = 5.2,
 }
 
 spinner :: proc(config: Spinner_Config = DEFAULT_SPINNER, id: ID = {}, ctx: ^Context = nil) {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	size := config.size > 0 ? config.size : 18
 	thick := config.thickness > 0 ? config.thickness : 2.2
 	speed := config.speed > 0 ? config.speed : 5.0
 	if open_box({width = fixed(size), height = fixed(size)}, id, ctx) {
 		center := [2]f32{size * 0.5, size * 0.5}
 		radius := max(size * 0.5 - thick * 0.5 - 1, 1)
-		track := config.color_track != nil ? config.color_track : Color(palette.color_line)
-		fill := config.color_fill != nil ? config.color_fill : Color(palette.color_accent)
+		track := color_or(config.color_track, palette.color_line)
+		fill := color_or(config.color_fill, palette.color_accent)
 		angle := f32(math.mod(get_frame_time(ctx) * f64(speed), 2 * math.PI))
 		draw_arc(center, radius, 0, 2 * math.PI, track, thick, .Local, ctx)
 		draw_arc(center, radius, angle, math.PI * 0.75, fill, thick, .Local, ctx)
@@ -2731,22 +3168,25 @@ toast_stack :: proc(
 		schedule_frame_in(f32(next_expiry - now), ctx)
 	}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	viewport := get_viewport_size(ctx)
 	margin := config.margin > 0 ? config.margin : 16
 	w := min(config.width > 0 ? config.width : 320, max(120, viewport.x - margin * 2))
 	max_vis := config.max_visible > 0 ? config.max_visible : 4
 	start := max(0, len(queue.items) - max_vis)
 	z := config.z_index != 0 ? config.z_index : 140
-	border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+	border := [3]Border{
+		{width = insets(1), color = palette.color_menu_border},
+		{width = {left = 3}, color = palette.color_accent},
+		{width = {bottom = 2}, color = GRUVBOX_BEVEL_BOT},
+	}
 
-	// Bottom-left stack (Gmail snackbar style).
-	stack_h := f32(len(queue.items) - start) * 44
+	stack_h := f32(len(queue.items) - start) * 48
 	y := max(margin, viewport.y - margin - stack_h)
 	if open_box({
 		width            = fixed(w),
 		layout_direction = .TopToBottom,
-		child_gap        = 8,
+		child_gap        = 10,
 		floating = {
 			anchor            = .Viewport,
 			offset            = {margin, y},
@@ -2758,34 +3198,35 @@ toast_stack :: proc(
 			item := queue.items[idx]
 			if open_box({
 				width            = grow(),
-				padding          = {left = 14, right = 10, top = 8, bottom = 8},
-				child_gap        = 8,
+				padding          = {left = 14, right = 10, top = 10, bottom = 10},
+				child_gap        = 10,
 				layout_direction = .LeftToRight,
 				alignment        = {y = .Center},
 				color            = palette.color_menu,
 				border           = border[:],
-				corner_radius    = corners(6),
+				corner_radius    = corners(WIDGET_RADIUS_LG),
 				consume_pointer  = true,
 			}, Element_Key{name = "toast", index = item.id}, ctx) {
 				if open_box({width = grow()}, "msg", ctx) {
-					text(item.message, {font_size = 13, color = palette.color_text_bright}, ctx)
+					text(item.message, {font_size = WIDGET_FONT_SIZE_MD, color = palette.color_text_bright}, ctx)
 					close_box(ctx)
 				}
 				if item.action_label != "" {
 					action_cfg := DEFAULT_BUTTON
-					action_cfg.height = fixed(24)
-					action_cfg.padding = {left = 8, right = 8}
-					action_cfg.corner_radius = corners(4)
-					action_cfg.color = palette.color_accent
+					action_cfg.variant = .Primary
+					action_cfg.height = fixed(26)
+					action_cfg.padding = {left = 10, right = 10}
+					action_cfg.corner_radius = corners(5)
 					if button(item.action_label, action_cfg, "action", ctx) {
 						res.action_id = item.id
 					}
 				}
 				close_cfg := DEFAULT_BUTTON
+				close_cfg.variant = .Ghost
 				close_cfg.width = fixed(24)
 				close_cfg.height = fixed(24)
 				close_cfg.padding = insets(0)
-				close_cfg.corner_radius = corners(4)
+				close_cfg.corner_radius = corners(WIDGET_RADIUS_SM)
 				if button("×", close_cfg, "close", ctx) {
 					res.dismissed_id = item.id
 				}
@@ -3063,12 +3504,13 @@ DEFAULT_VIRTUAL_LIST :: Virtual_List_Config{
 			width            = {mode = .Grow},
 			height           = {mode = .Fixed, value = 240},
 			layout_direction = .TopToBottom,
+			corner_radius    = RADIUS_LG,
 		},
 		scroll            = {vertical = true},
 		scroll_bar        = true,
 		scroll_bar_config = DEFAULT_SCROLLBAR,
 	},
-	row_height = 28,
+	row_height = 30,
 	overscan   = 2,
 }
 
@@ -3150,14 +3592,14 @@ open_virtual_list_internal :: proc(
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}, false}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	own_focus := config.focus_id.id == 0
 	outer_box := Box_Config{
 		sizing           = config.pane.sizing,
 		layout_direction = .TopToBottom,
-		color            = config.pane.color != nil ? config.pane.color : Color(palette.color_recessed),
+		color            = color_or(config.pane.color, palette.color_recessed),
 		overlay_color    = config.pane.overlay_color,
-		corner_radius    = config.pane.corner_radius,
+		corner_radius    = popup_options ? config.pane.corner_radius : default_radius(config.pane.corner_radius, WIDGET_RADIUS_LG),
 		border           = config.pane.border,
 		shadow           = config.pane.shadow,
 		aspect_ratio     = config.pane.aspect_ratio,
@@ -3173,10 +3615,7 @@ open_virtual_list_internal :: proc(
 		list_resp := interact(list_id, {}, ctx)
 		if !popup_options && len(config.pane.border) == 0 {
 			border := [1]Border{{width = insets(1), color = control_border_color(palette, {}, false, list_resp)}}
-			list_elem := &state.layout.building.elements[state.layout.open]
-			if cloned, err := slice.clone(border[:], scratch_allocator(&state.scratch)); err == nil {
-				list_elem.borders = cloned
-			}
+			set_element_borders(state, state.layout.open, border[:])
 		}
 	}
 
@@ -3384,7 +3823,7 @@ open_virtual_list_internal :: proc(
 	}
 
 	// Emit top spacer so scrolled rows sit at exact y without child_gap drift.
-	top_spacer := f32(0)
+	top_spacer: f32
 	if first > 0 {
 		top_spacer, _ = virtual_row_span(first, eff_count, row_h, config.row_offsets)
 		if top_spacer > 0 {
@@ -3464,7 +3903,7 @@ close_list_row :: proc(scope: ^Virtual_List_Scope) {
 open_list_row :: proc(scope: ^Virtual_List_Scope, row: int, ink: ^RGBA = nil) -> bool {
 	if scope == nil || !scope.opened || row < 0 || row >= scope.count {return false}
 	ctx := scope.ctx
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	_, h := virtual_row_span(row, scope.count, scope.row_height, scope.row_offsets)
 	row_key := Element_Key{name = "row", index = u64(row)}
 	if !open_box({}, row_key, ctx) {return false}
@@ -3479,23 +3918,25 @@ open_list_row :: proc(scope: ^Virtual_List_Scope, row: int, ink: ^RGBA = nil) ->
 	}
 
 	fill: Color = row % 2 == 0 \
-		? (scope.config.color_row_even != nil ? scope.config.color_row_even : Color(palette.color_surface)) \
-		: (scope.config.color_row_odd != nil ? scope.config.color_row_odd : Color(palette.color_recessed))
+		? color_or(scope.config.color_row_even, palette.color_surface) \
+		: color_or(scope.config.color_row_odd, palette.color_recessed)
 	if is_selected {
-		fill = scope.config.color_row_selected != nil ? scope.config.color_row_selected : Color(palette.color_selected)
+		fill = color_or(scope.config.color_row_selected, palette.color_selected)
 	} else if resp.hovered && !scope.popup_options {
-		fill = scope.config.color_row_hovered != nil ? scope.config.color_row_hovered : Color(palette.color_hovered)
+		fill = color_or(scope.config.color_row_hovered, palette.color_hovered)
 	}
 
-	padding := scope.config.has_row_padding ? scope.config.row_padding : Insets{left = 8, right = 8}
+	padding := scope.config.has_row_padding ? scope.config.row_padding : Insets{left = 10, right = 10}
+	sel_border := [1]Border{{width = {left = 2}, color = palette.color_accent}}
 	box_cfg := Box_Config{
 		width            = grow(),
 		height           = fixed(h),
 		padding          = padding,
 		layout_direction = .LeftToRight,
 		alignment        = {y = .Center},
-		corner_radius    = scope.popup_options ? corners(4) : Corner_Radius{},
+		corner_radius    = scope.popup_options ? corners(5) : Corner_Radius{},
 		color            = fill,
+		border           = (is_selected && !scope.popup_options) ? sel_border[:] : nil,
 	}
 	if !configure_open_element(get_context_state(ctx), box_cfg) {
 		close_box(ctx)
@@ -3540,11 +3981,12 @@ Table_Config :: struct {
 
 DEFAULT_TABLE :: Table_Config{
 	box = {
-		width  = {mode = .Grow},
-		height = {mode = .Fixed, value = 260},
+		width         = {mode = .Grow},
+		height        = {mode = .Fixed, value = 260},
+		corner_radius = RADIUS_LG,
 	},
-	header_height     = 28,
-	row_height        = 26,
+	header_height     = 32,
+	row_height        = 28,
 	overscan          = 2,
 	scroll_bar        = true,
 	scroll_bar_config = DEFAULT_SCROLLBAR,
@@ -3635,19 +4077,17 @@ open_table :: proc(
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}, false}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	outer_cfg := config.box
 	outer_cfg.layout_direction = .TopToBottom
+	outer_cfg.corner_radius = default_radius(outer_cfg.corner_radius, WIDGET_RADIUS_LG)
 	if outer_cfg.color == nil {outer_cfg.color = palette.color_recessed}
 	if !open_box(outer_cfg, id, ctx) {return {}, false}
 	table_id := get_element_id({}, ctx)
 	table_resp := interact(table_id, {}, ctx)
 	if len(config.box.border) == 0 {
 		border := [1]Border{{width = insets(1), color = control_border_color(palette, {}, false, table_resp)}}
-		table_elem := &state.layout.building.elements[state.layout.open]
-		if cloned, err := slice.clone(border[:], scratch_allocator(&state.scratch)); err == nil {
-			table_elem.borders = cloned
-		}
+		set_element_borders(state, state.layout.open, border[:])
 	}
 
 	body_key := Scoped_Element_Key{parent = table_id, key = {name = "body"}}
@@ -3655,7 +4095,7 @@ open_table :: proc(
 	pane_id := body_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = body_id, key = {name = "pane"}}) : Element_ID{}
 	pane_row_id := pane_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = pane_id, key = {name = "row"}}) : Element_ID{}
 	vbar_id := pane_row_id.id != 0 ? resolve_element_id(state, Scoped_Element_Key{parent = pane_row_id, key = {name = "vbar"}}) : Element_ID{}
-	vbar_w := f32(0)
+	vbar_w: f32
 	if vbar_id.id != 0 {
 		if sb_bounds, ok := previous_bounds(vbar_id, ctx); ok {vbar_w = sb_bounds.width}
 	}
@@ -3687,7 +4127,10 @@ open_table :: proc(
 
 	// Sticky header synced with body viewport width and horizontal scroll offset.
 	if len(config.columns) > 0 {
-		header_border := [1]Border{{width = {bottom = 1}, color = palette.color_border}}
+		header_border := [2]Border{
+			{width = {bottom = 2}, color = palette.color_border},
+			{width = {top = 1}, color = GRUVBOX_BEVEL_TOP},
+		}
 		if open_box({
 			width            = grow(),
 			height           = fixed(header_h),
@@ -3937,11 +4380,12 @@ Tree_Config :: struct {
 
 DEFAULT_TREE :: Tree_Config{
 	box = {
-		width  = {mode = .Grow},
-		height = {mode = .Fixed, value = 220},
+		width         = {mode = .Grow},
+		height        = {mode = .Fixed, value = 220},
+		corner_radius = RADIUS_LG,
 	},
-	row_height        = 26,
-	indent            = 16,
+	row_height        = 28,
+	indent            = 18,
 	overscan          = 2,
 	scroll_bar        = true,
 	scroll_bar_config = DEFAULT_SCROLLBAR,
@@ -4070,19 +4514,17 @@ open_tree :: proc(
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return res, false}
 
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	outer_cfg := config.box
 	outer_cfg.layout_direction = .TopToBottom
+	outer_cfg.corner_radius = default_radius(outer_cfg.corner_radius, WIDGET_RADIUS_LG)
 	if outer_cfg.color == nil {outer_cfg.color = palette.color_recessed}
 	if !open_box(outer_cfg, id, ctx) {return res, false}
 	tree_id := get_element_id({}, ctx)
 	tree_resp := interact(tree_id, {}, ctx)
 	if len(config.box.border) == 0 {
 		border := [1]Border{{width = insets(1), color = control_border_color(palette, {}, false, tree_resp)}}
-		tree_elem := &state.layout.building.elements[state.layout.open]
-		if cloned, err := slice.clone(border[:], scratch_allocator(&state.scratch)); err == nil {
-			tree_elem.borders = cloned
-		}
+		set_element_borders(state, state.layout.open, border[:])
 	}
 
 	scratch := scratch_allocator(&state.scratch)
@@ -4240,7 +4682,7 @@ open_tree_row :: proc(scope: ^Tree_Scope, row: int, ink: ^RGBA = nil) -> bool {
 	if scope == nil || !scope.opened || row < 0 || row >= len(scope.visible) {return false}
 	if !open_list_row(&scope.list, row, ink) {return false}
 	ctx := scope.ctx
-	palette := get_palette(ctx)
+	palette := widget_palette(ctx)
 	entry := scope.visible[row]
 	node := scope.nodes[entry.node]
 	indent := scope.config.indent > 0 ? scope.config.indent : 16
@@ -4250,15 +4692,15 @@ open_tree_row :: proc(scope: ^Tree_Scope, row: int, ink: ^RGBA = nil) -> bool {
 		close_box(ctx)
 	}
 
-	toggle_size := f32(16)
+	toggle_size: f32 = 16
 	if node.has_children {
 		exp := entry.node < len(scope.expanded) && scope.expanded[entry.node]
 		if open_box({width = fixed(toggle_size), height = fixed(toggle_size)}, "toggle", ctx) {
 			t_id := get_element_id({}, ctx)
 			t_resp := interact(t_id, {pointer_only = true, keep_focus = true}, ctx)
 			if t_resp.hovered {set_cursor(.Pointer, ctx)}
-			chev_color := t_resp.hovered ? palette.color_text_bright : palette.color_text_secondary
-			draw_chevron(exp ? .Down : .Right, chev_color, 1.5, ctx)
+			chev_color := t_resp.hovered ? palette.color_text_bright : (exp ? palette.color_accent : palette.color_text_secondary)
+			draw_chevron(exp ? .Down : .Right, chev_color, 1.6, ctx)
 			close_box(ctx)
 		}
 	} else {
@@ -4300,4 +4742,720 @@ truncated_text :: proc(
 		close_box(ctx)
 	}
 	return overflowed
+}
+
+
+// ============================================================================
+// Extended Controls, Structure & App Chrome (Tier 1 - Tier 5)
+// ============================================================================
+
+// ----------------------------------------------------------------------------
+// Icon Button
+// ----------------------------------------------------------------------------
+
+Icon_Button_Config :: struct {
+	using box:         Box_Config,
+	using interaction: Interaction_Config,
+	using colors:      Control_Colors,
+	variant:           Button_Variant,
+	size:              f32,
+	circular:          bool,
+}
+
+DEFAULT_ICON_BUTTON :: Icon_Button_Config{
+	variant   = .Ghost,
+	size      = 32,
+	alignment = {x = .Center, y = .Center},
+}
+
+@(deferred_in_out = icon_button_content_end)
+icon_button_content :: proc(config: Icon_Button_Config = DEFAULT_ICON_BUTTON, id: ID = {}, ctx: ^Context = nil) -> Button_Scope {
+	return open_icon_button(config, id, ctx)
+}
+
+@(private)
+icon_button_content_end :: proc(_: Icon_Button_Config, _: ID, ctx: ^Context, scope: Button_Scope) {
+	close_button(scope, ctx)
+}
+
+open_icon_button :: proc(config: Icon_Button_Config = DEFAULT_ICON_BUTTON, id: ID = {}, ctx: ^Context = nil) -> Button_Scope {
+	size := config.size > 0 ? config.size : 32
+	bcfg := Button_Config{
+		box         = config.box,
+		interaction = config.interaction,
+		colors      = config.colors,
+		variant     = config.variant,
+	}
+	bcfg.width = fixed(size)
+	bcfg.height = fixed(size)
+	bcfg.padding = insets(0)
+	bcfg.alignment = {x = .Center, y = .Center}
+	bcfg.corner_radius = config.circular ? corners(size * 0.5) : default_radius(config.corner_radius, WIDGET_RADIUS_MD)
+	return open_button(bcfg, id, ctx)
+}
+
+icon_button :: proc(
+	draw_icon: proc(ink: RGBA, ctx: ^Context),
+	config: Icon_Button_Config = DEFAULT_ICON_BUTTON,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	scope := icon_button_content(config, id, ctx)
+	if !scope.opened {return false}
+	if draw_icon != nil {draw_icon(scope.ink, ctx)}
+	return scope.response.activated
+}
+
+// ----------------------------------------------------------------------------
+// Chip (Selectable & Closable Filter / Tag Chip)
+// ----------------------------------------------------------------------------
+
+Chip_Config :: struct {
+	using box:         Box_Config,
+	using interaction: Interaction_Config,
+	selected:          bool,
+	closable:          bool,
+	color_selected:    Color,
+	font_size:         u16,
+}
+
+DEFAULT_CHIP :: Chip_Config{
+	box = {
+		height           = {mode = .Fixed, value = 28},
+		padding          = {left = 10, right = 10, top = 2, bottom = 2},
+		child_gap        = 6,
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+		corner_radius    = RADIUS_PILL,
+	},
+	font_size = WIDGET_FONT_SIZE_SM,
+}
+
+Chip_Result :: struct {
+	clicked: bool,
+	closed:  bool,
+}
+
+chip :: proc(
+	label: string,
+	config: Chip_Config = DEFAULT_CHIP,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> Chip_Result {
+	state := get_context_state(ctx)
+	element := open_element(state, id, .Control)
+	if element.id == 0 {return {}}
+	defer close_element(state)
+
+	resp := interact(element, config.interaction, ctx)
+	palette := widget_palette(ctx)
+	style := config.box
+	style.layout_direction = .LeftToRight
+	style.alignment = {y = .Center}
+	style.corner_radius = default_radius(style.corner_radius, WIDGET_RADIUS_PILL)
+
+	fill: Color = palette.color_surface
+	border_col: Color = palette.color_border
+	ink := palette.color_text
+	if config.disabled {
+		fill, border_col, ink = palette.color_sidebar, palette.color_line, palette.color_text_disabled
+	} else if config.selected {
+		fill = color_or(config.color_selected, palette.color_selected)
+		border_col = resp.focused ? palette.color_focus_border : palette.color_selected_border
+		ink = palette.color_text_bright
+	} else if resp.held {
+		fill, border_col, ink = palette.color_pressed, palette.color_menu_border, palette.color_text_bright
+	} else if resp.hovered {
+		fill, border_col, ink = palette.color_hovered, palette.color_border_hovered, palette.color_text_bright
+	}
+	if resp.focused && !config.disabled {border_col = palette.color_focus_border}
+	if style.color == nil {style.color = fill}
+	chip_border := [1]Border{{width = insets(resp.focused && !config.disabled ? 2 : 1), color = border_col}}
+	if len(style.border) == 0 {style.border = chip_border[:]}
+	if !configure_open_element(state, style) {return {}}
+
+	res: Chip_Result
+	if config.selected {
+		if open_box({width = fixed(12), height = fixed(12)}, nil, ctx) {
+			draw_checkmark(config.disabled ? palette.color_text_disabled : palette.color_accent, 1.8, ctx)
+			close_box(ctx)
+		}
+	}
+	if label != "" {
+		text(label, {font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM), color = ink}, ctx)
+	}
+	if config.closable && !config.disabled {
+		if open_box({width = fixed(16), height = fixed(16), corner_radius = corners(8)}, "close", ctx) {
+			cid := get_element_id({}, ctx)
+			cresp := interact(cid, {pointer_only = true, keep_focus = true}, ctx)
+			if cresp.hovered {
+				set_cursor(.Pointer, ctx)
+				elem := &state.layout.building.elements[state.layout.open]
+				elem.color = cresp.held ? palette.color_pressed : palette.color_hovered
+			}
+			draw_cross(cresp.hovered ? palette.color_text_bright : palette.color_text_secondary, 1.4, ctx)
+			if cresp.activated {
+				res.closed = true
+				request_frame(ctx)
+			}
+			close_box(ctx)
+		}
+	}
+	if !res.closed && resp.activated && !config.disabled {
+		res.clicked = true
+		request_frame(ctx)
+	}
+	apply_control_cursor(config.disabled, resp, ctx)
+	return res
+}
+
+// ----------------------------------------------------------------------------
+// Segmented Control (Compact Pill Selector)
+// ----------------------------------------------------------------------------
+
+Segmented_Control_Config :: struct {
+	using box:      Box_Config,
+	segment_height: f32,
+	color_selected: Color,
+	disabled:       bool,
+	font_size:      u16,
+}
+
+DEFAULT_SEGMENTED_CONTROL :: Segmented_Control_Config{
+	box = {
+		padding          = {left = 3, right = 3, top = 3, bottom = 3},
+		child_gap        = 2,
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+		corner_radius    = RADIUS_PILL,
+	},
+	segment_height = 28,
+	font_size      = WIDGET_FONT_SIZE_SM,
+}
+
+segmented_control :: proc(
+	selected: ^int,
+	labels: []string,
+	config: Segmented_Control_Config = DEFAULT_SEGMENTED_CONTROL,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	if selected == nil || len(labels) == 0 {return false}
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return false}
+
+	palette := widget_palette(ctx)
+	style := config.box
+	style.layout_direction = .LeftToRight
+	if style.color == nil {style.color = palette.color_recessed}
+	style.corner_radius = default_radius(style.corner_radius, WIDGET_RADIUS_PILL)
+	tray_border := [2]Border{
+		{width = insets(1), color = palette.color_border},
+		{width = {top = 1}, color = GRUVBOX_INSET_TOP},
+	}
+	if len(style.border) == 0 {style.border = tray_border[:]}
+	if !open_box(style, id, ctx) {return false}
+	defer close_box(ctx)
+
+	seg_id := get_element_id({}, ctx)
+	_ = interact(seg_id, {disabled = config.disabled}, ctx)
+
+	previous := selected^
+	last := len(labels) - 1
+	if !config.disabled {
+		selected^ = clamp(previous, 0, last)
+		if state.interaction.focus.id == seg_id {
+			if key_pressed(.Left, seg_id, ctx = ctx) {
+				selected^ = previous == 0 ? last : previous - 1
+			} else if key_pressed(.Right, seg_id, ctx = ctx) {
+				selected^ = previous == last ? 0 : previous + 1
+			}
+		}
+	}
+
+	seg_h := config.segment_height > 0 ? config.segment_height : 28
+	seg_font := resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM)
+	for label, idx in labels {
+		is_sel := selected^ == idx
+		bcfg := DEFAULT_BUTTON
+		bcfg.height = fixed(seg_h)
+		bcfg.padding = {left = 12, right = 12}
+		bcfg.corner_radius = corners(seg_h * 0.5)
+		bcfg.disabled = config.disabled
+		bcfg.keep_focus = true
+		bcfg.pointer_only = true
+		bcfg.font_size = seg_font
+		if is_sel {
+			bcfg.variant = .Primary
+			if config.color_selected != nil {bcfg.color = config.color_selected}
+		} else {
+			bcfg.variant = .Ghost
+		}
+		if button(label, bcfg, Element_Key{name = "seg", index = u64(idx)}, ctx) && !config.disabled {
+			selected^ = idx
+		}
+	}
+	changed := selected^ != previous
+	if changed {request_frame(ctx)}
+	return changed
+}
+
+// ----------------------------------------------------------------------------
+// Range Slider (Dual-Thumb Horizontal Range Control)
+// ----------------------------------------------------------------------------
+
+Range_Slider_Config :: struct {
+	using box:         Box_Config,
+	using interaction: Interaction_Config,
+	using colors:      Control_Colors,
+	color_track:       Color,
+	color_fill:        Color,
+	color_thumb:       Color,
+	track_height:      f32,
+	thumb_width:       f32,
+}
+
+DEFAULT_RANGE_SLIDER :: Range_Slider_Config{
+	width        = {mode = .Grow},
+	height       = {mode = .Fixed, value = 26},
+	track_height = 6,
+	thumb_width  = 16,
+}
+
+@(private)
+Range_Slider_Drag :: struct {
+	active_thumb: int, // 0 = low, 1 = high
+}
+
+range_slider :: proc(
+	low, high: ^f32,
+	value_min: f32 = 0,
+	value_max: f32 = 1,
+	value_step: f32 = 0,
+	config: Range_Slider_Config = DEFAULT_RANGE_SLIDER,
+	id: ID = {},
+	ctx: ^Context = nil,
+) -> bool {
+	if low == nil || high == nil || !(value_max > value_min) {return false}
+	state := get_context_state(ctx)
+	element := open_element(state, id, .Control)
+	if element.id == 0 {return false}
+	defer close_element(state)
+
+	inter := config.interaction
+	inter.captures_touch_drag = true
+	inter.touch_drag_axis = .Horizontal
+	response := interact(element, inter, ctx)
+	thumb_w := config.thumb_width > 0 ? config.thumb_width : 16
+	track_h := config.track_height > 0 ? config.track_height : 6
+
+	palette := widget_palette(ctx)
+	style := config.box
+	style.layout_direction = .LeftToRight
+	style.alignment = {y = .Center}
+	style.padding = {}
+	if !configure_open_element(state, style) {return false}
+
+	value_range := value_max - value_min
+	lo := clamp(min(low^, high^), value_min, value_max)
+	hi := clamp(max(low^, high^), value_min, value_max)
+	bounds, has_bounds := previous_bounds(element, ctx)
+	changed := false
+
+	drag, _ := element_state(Range_Slider_Drag, element, ctx = ctx)
+	if !config.disabled && has_bounds && (response.pressed || response.dragging) {
+		travel := max(bounds.width - thumb_w * 2, 1)
+		t := clamp((response.pointer_position.x - bounds.x - thumb_w) / travel, 0, 1)
+		target_val := slider_snap(value_min + t * value_range, value_min, value_max, value_step)
+		if response.pressed && drag != nil {
+			drag.active_thumb = abs(target_val - lo) <= abs(target_val - hi) ? 0 : 1
+		}
+		active := drag != nil ? drag.active_thumb : 0
+		if active == 0 {
+			next_lo := min(target_val, hi)
+			if next_lo != lo {lo = next_lo; changed = true}
+		} else {
+			next_hi := max(target_val, lo)
+			if next_hi != hi {hi = next_hi; changed = true}
+		}
+		if changed {
+			low^ = lo
+			high^ = hi
+			request_frame(ctx)
+		}
+	}
+
+	f_lo := clamp((lo - value_min) / value_range, 0, 1)
+	f_hi := clamp((hi - value_min) / value_range, 0, 1)
+	track_color := color_or(config.color_track, palette.color_input)
+	fill_color := color_or(config.color_fill, palette.color_accent)
+	thumb_color := color_or(config.color_thumb, GRUVBOX_FG1)
+	if config.disabled {
+		track_color, fill_color, thumb_color = palette.color_sidebar, palette.color_line, palette.color_sidebar
+	}
+	track_r := corners(track_h * 0.5)
+	thumb_r := corners(thumb_w * 0.5)
+	thumb_border := [3]Border{
+		{width = insets(1), color = response.focused ? palette.color_focus_border : GRUVBOX_BG2},
+		{width = {top = 1}, color = GRUVBOX_BEVEL_TOP},
+		{width = {bottom = 2}, color = GRUVBOX_BEVEL_BOT},
+	}
+	track_border := [1]Border{{width = insets(1), color = palette.color_line}}
+
+	usable := has_bounds ? max(bounds.width - thumb_w * 2, 0) : 0
+	left_w := has_bounds ? fixed(f_lo * usable) : percent(f_lo * 0.8)
+	mid_w := has_bounds ? fixed(max(f_hi - f_lo, 0) * usable) : percent(max(f_hi - f_lo, 0) * 0.8)
+	{box({width = left_w, height = fixed(track_h), color = track_color, corner_radius = track_r, border = track_border[:]}, nil, ctx)}
+	{box({width = fixed(thumb_w), height = fixed(thumb_w), color = thumb_color, corner_radius = thumb_r, border = thumb_border[:]}, nil, ctx)}
+	{box({width = mid_w, height = fixed(track_h), color = fill_color, corner_radius = track_r}, nil, ctx)}
+	{box({width = fixed(thumb_w), height = fixed(thumb_w), color = thumb_color, corner_radius = thumb_r, border = thumb_border[:]}, nil, ctx)}
+	{box({width = grow(), height = fixed(track_h), color = track_color, corner_radius = track_r, border = track_border[:]}, nil, ctx)}
+
+	apply_draggable_cursor(config.disabled, response, ctx)
+	return changed
+}
+
+// ----------------------------------------------------------------------------
+// Divider (Horizontal / Vertical Separator with Optional Label)
+// ----------------------------------------------------------------------------
+
+Divider_Orientation :: enum u8 {
+	Horizontal,
+	Vertical,
+}
+
+Divider_Config :: struct {
+	orientation: Divider_Orientation,
+	thickness:   f32,
+	color:       Color,
+	font_size:   u16,
+}
+
+DEFAULT_DIVIDER :: Divider_Config{
+	orientation = .Horizontal,
+	thickness   = 1,
+	font_size   = WIDGET_FONT_SIZE_XS,
+}
+
+divider :: proc(label: string = "", config: Divider_Config = DEFAULT_DIVIDER, id: ID = {}, ctx: ^Context = nil) {
+	palette := widget_palette(ctx)
+	col := color_or(config.color, palette.color_border)
+	thick := config.thickness > 0 ? config.thickness : 1
+	if config.orientation == .Vertical {
+		{box({width = fixed(thick), height = grow(), color = col}, id, ctx)}
+		return
+	}
+	if label == "" {
+		{box({width = grow(), height = fixed(thick), color = col}, id, ctx)}
+		return
+	}
+	if open_box({
+		width            = grow(),
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+		child_gap        = 10,
+	}, id, ctx) {
+		{box({width = grow(), height = fixed(thick), color = col}, nil, ctx)}
+		text(label, {font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_XS), color = palette.color_text_secondary}, ctx)
+		{box({width = grow(), height = fixed(thick), color = col}, nil, ctx)}
+		close_box(ctx)
+	}
+}
+
+// ----------------------------------------------------------------------------
+// Card (Elevated Surface Container with Optional Header)
+// ----------------------------------------------------------------------------
+
+Card_Config :: struct {
+	using box: Box_Config,
+	title:     string,
+	font_size: u16,
+}
+
+DEFAULT_CARD :: Card_Config{
+	box = {
+		width            = {mode = .Grow},
+		padding          = {left = 16, right = 16, top = 14, bottom = 14},
+		child_gap        = 12,
+		layout_direction = .TopToBottom,
+		corner_radius    = RADIUS_LG,
+	},
+	font_size = WIDGET_FONT_SIZE_MD,
+}
+
+@(deferred_in_out = card_end)
+card :: proc(config: Card_Config = DEFAULT_CARD, id: ID = {}, ctx: ^Context = nil) -> bool {
+	return open_card(config, id, ctx)
+}
+
+@(private)
+card_end :: proc(_: Card_Config, _: ID, ctx: ^Context, opened: bool) {
+	if opened {close_card(ctx)}
+}
+
+open_card :: proc(config: Card_Config = DEFAULT_CARD, id: ID = {}, ctx: ^Context = nil) -> bool {
+	palette := widget_palette(ctx)
+	style := config.box
+	if style.color == nil {style.color = palette.color_menu}
+	style.corner_radius = default_radius(style.corner_radius, WIDGET_RADIUS_LG)
+	card_borders := [3]Border{
+		{width = insets(1), color = palette.color_border},
+		{width = {top = 1}, color = GRUVBOX_BEVEL_TOP},
+		{width = {bottom = 2}, color = GRUVBOX_BEVEL_BOT},
+	}
+	if len(style.border) == 0 {style.border = card_borders[:]}
+	if !open_box(style, id, ctx) {return false}
+	if config.title != "" {
+		text(config.title, {font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_MD), color = palette.color_text_bright}, ctx)
+	}
+	return true
+}
+
+close_card :: proc(ctx: ^Context = nil) {
+	close_box(ctx)
+}
+
+// ----------------------------------------------------------------------------
+// Banner / Callout (Inline Status Alert)
+// ----------------------------------------------------------------------------
+
+Banner_Variant :: enum u8 {
+	Info,
+	Success,
+	Warning,
+	Danger,
+}
+
+Banner_Config :: struct {
+	using box:    Box_Config,
+	variant:      Banner_Variant,
+	action_label: string,
+	dismissible:  bool,
+	font_size:    u16,
+}
+
+DEFAULT_BANNER :: Banner_Config{
+	box = {
+		width            = {mode = .Grow},
+		padding          = {left = 14, right = 12, top = 10, bottom = 10},
+		child_gap        = 10,
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+		corner_radius    = RADIUS_LG,
+	},
+	variant   = .Info,
+	font_size = WIDGET_FONT_SIZE_SM,
+}
+
+Banner_Result :: struct {
+	action_clicked: bool,
+	dismissed:      bool,
+}
+
+banner :: proc(message: string, config: Banner_Config = DEFAULT_BANNER, id: ID = {}, ctx: ^Context = nil) -> Banner_Result {
+	palette := widget_palette(ctx)
+	bg, stripe: RGBA
+	switch config.variant {
+	case .Info:
+		bg, stripe = GRUVBOX_BLUE_BG, GRUVBOX_BLUE
+	case .Success:
+		bg, stripe = GRUVBOX_GREEN_TRACK, GRUVBOX_GREEN
+	case .Warning:
+		bg, stripe = GRUVBOX_YELLOW_BG, GRUVBOX_YELLOW
+	case .Danger:
+		bg, stripe = GRUVBOX_RED_BG, GRUVBOX_RED
+	}
+	style := config.box
+	style.layout_direction = .LeftToRight
+	style.alignment = {y = .Center}
+	if style.color == nil {style.color = bg}
+	style.corner_radius = default_radius(style.corner_radius, WIDGET_RADIUS_LG)
+	banner_borders := [2]Border{
+		{width = insets(1), color = palette.color_border},
+		{width = {left = 3}, color = stripe},
+	}
+	if len(style.border) == 0 {style.border = banner_borders[:]}
+
+	res: Banner_Result
+	if !open_box(style, id, ctx) {return res}
+	defer close_box(ctx)
+
+	if open_box({width = grow()}, "msg", ctx) {
+		text(message, {font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM), color = palette.color_text_bright}, ctx)
+		close_box(ctx)
+	}
+	if config.action_label != "" {
+		acfg := DEFAULT_BUTTON
+		acfg.variant = .Tonal
+		acfg.height = fixed(26)
+		acfg.padding = {left = 10, right = 10}
+		if button(config.action_label, acfg, "action", ctx) {res.action_clicked = true}
+	}
+	if config.dismissible {
+		ccfg := DEFAULT_BUTTON
+		ccfg.variant = .Ghost
+		ccfg.width = fixed(24)
+		ccfg.height = fixed(24)
+		ccfg.padding = insets(0)
+		if button("×", ccfg, "dismiss", ctx) {res.dismissed = true}
+	}
+	return res
+}
+
+// ----------------------------------------------------------------------------
+// Breadcrumb Trail
+// ----------------------------------------------------------------------------
+
+Breadcrumb_Config :: struct {
+	using box: Box_Config,
+	separator: string,
+	font_size: u16,
+}
+
+DEFAULT_BREADCRUMB :: Breadcrumb_Config{
+	box = {
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+		child_gap        = 4,
+	},
+	separator = "/",
+	font_size = WIDGET_FONT_SIZE_SM,
+}
+
+// Returns the clicked segment index, or -1 if none was clicked.
+breadcrumb :: proc(items: []string, config: Breadcrumb_Config = DEFAULT_BREADCRUMB, id: ID = {}, ctx: ^Context = nil) -> int {
+	if len(items) == 0 {return -1}
+	palette := widget_palette(ctx)
+	style := config.box
+	style.layout_direction = .LeftToRight
+	style.alignment = {y = .Center}
+	if !open_box(style, id, ctx) {return -1}
+	defer close_box(ctx)
+
+	sep := config.separator != "" ? config.separator : "/"
+	fsize := resolve_font_size(config.font_size, WIDGET_FONT_SIZE_SM)
+	clicked := -1
+	for item, idx in items {
+		is_last := idx == len(items) - 1
+		if is_last {
+			text(item, {font_size = fsize, color = palette.color_text_bright}, ctx)
+		} else {
+			bcfg := DEFAULT_BUTTON
+			bcfg.variant = .Ghost
+			bcfg.height = fixed(24)
+			bcfg.padding = {left = 6, right = 6}
+			bcfg.font_size = fsize
+			if button(item, bcfg, Element_Key{name = "crumb", index = u64(idx)}, ctx) {
+				clicked = idx
+			}
+			text(sep, {font_size = fsize, color = palette.color_text_secondary}, ctx)
+		}
+	}
+	return clicked
+}
+
+// ----------------------------------------------------------------------------
+// Toolbar (Horizontal Action Bar)
+// ----------------------------------------------------------------------------
+
+Toolbar_Config :: struct {
+	using box: Box_Config,
+}
+
+DEFAULT_TOOLBAR :: Toolbar_Config{
+	box = {
+		width            = {mode = .Grow},
+		height           = {mode = .Fixed, value = 40},
+		padding          = {left = 10, right = 10, top = 4, bottom = 4},
+		child_gap        = 6,
+		layout_direction = .LeftToRight,
+		alignment        = {y = .Center},
+	},
+}
+
+@(deferred_in_out = toolbar_end)
+toolbar :: proc(config: Toolbar_Config = DEFAULT_TOOLBAR, id: ID = {}, ctx: ^Context = nil) -> bool {
+	return open_toolbar(config, id, ctx)
+}
+
+@(private)
+toolbar_end :: proc(_: Toolbar_Config, _: ID, ctx: ^Context, opened: bool) {
+	if opened {close_toolbar(ctx)}
+}
+
+open_toolbar :: proc(config: Toolbar_Config = DEFAULT_TOOLBAR, id: ID = {}, ctx: ^Context = nil) -> bool {
+	palette := widget_palette(ctx)
+	style := config.box
+	style.layout_direction = .LeftToRight
+	if style.color == nil {style.color = palette.color_header}
+	bar_border := [1]Border{{width = {bottom = 1}, color = palette.color_border}}
+	if len(style.border) == 0 {style.border = bar_border[:]}
+	return open_box(style, id, ctx)
+}
+
+close_toolbar :: proc(ctx: ^Context = nil) {
+	close_box(ctx)
+}
+
+// ----------------------------------------------------------------------------
+// Structured Dialog (Title Bar + Close Button over Modal)
+// ----------------------------------------------------------------------------
+
+Dialog_Config :: struct {
+	using modal: Modal_Config,
+	title:       string,
+	show_close:  bool,
+	font_size:   u16,
+}
+
+DEFAULT_DIALOG :: Dialog_Config{
+	modal      = DEFAULT_MODAL,
+	show_close = true,
+	font_size  = WIDGET_FONT_SIZE_LG,
+}
+
+@(deferred_in_out = dialog_end)
+dialog :: proc(open: ^bool, config: Dialog_Config = DEFAULT_DIALOG, id: ID = {}, ctx: ^Context = nil) -> Overlay_Scope {
+	return open_dialog(open, config, id, ctx)
+}
+
+@(private)
+dialog_end :: proc(_: ^bool, _: Dialog_Config, _: ID, ctx: ^Context, scope: Overlay_Scope) {
+	close_dialog(scope, ctx)
+}
+
+open_dialog :: proc(open: ^bool, config: Dialog_Config = DEFAULT_DIALOG, id: ID = {}, ctx: ^Context = nil) -> Overlay_Scope {
+	scope := open_modal(open, config.modal, id, ctx)
+	if !scope.opened {return scope}
+	palette := widget_palette(ctx)
+	if config.title != "" || config.show_close {
+		if open_box({
+			width            = grow(),
+			layout_direction = .LeftToRight,
+			alignment        = {x = .Space_Between, y = .Center},
+			child_gap        = 8,
+		}, "dialog_header", ctx) {
+			if config.title != "" {
+				text(config.title, {font_size = resolve_font_size(config.font_size, WIDGET_FONT_SIZE_LG), color = palette.color_text_bright}, ctx)
+			}
+			if config.show_close {
+				ccfg := DEFAULT_BUTTON
+				ccfg.variant = .Ghost
+				ccfg.width = fixed(26)
+				ccfg.height = fixed(26)
+				ccfg.padding = insets(0)
+				if button("×", ccfg, "close", ctx) && open != nil {
+					open^ = false
+					request_frame(ctx)
+				}
+			}
+			close_box(ctx)
+		}
+		divider("", DEFAULT_DIVIDER, "dialog_div", ctx)
+	}
+	return scope
+}
+
+close_dialog :: proc(scope: Overlay_Scope, ctx: ^Context = nil) {
+	close_modal(scope, ctx)
 }
