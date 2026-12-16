@@ -15,10 +15,12 @@ Text_Input_Config :: struct {
 	font_size:      u16,
 	letter_spacing: u16,
 	line_height:    u16,
+	text_alignment: Text_Alignment, // Single-line inputs only; defaults to Left.
 	placeholder:    string,
 	text_color:     Color,
 	max_bytes:      int,
 	multiline:      bool,
+	wrap_words:     bool, // Opt-in word wrapping for multiline inputs.
 	password:       bool,
 	read_only:      bool,
 	disabled:       bool,
@@ -53,6 +55,12 @@ text_input :: proc(
 	ctx: ^Context = nil,
 ) -> Text_Input_Result
 ```
+
+For a rich multiline input, `rich_text_assign_blocks` accepts one
+`Rich_Block` per newline-delimited paragraph. Headings, paragraphs and
+bulleted items use the field's `rich_layout`. List markers are drawn in
+the margin rather than stored in the buffer, so wrapped rows share the
+same indent and plain-text copy excludes the marker glyph.
 
 ## 2. State Machine
 

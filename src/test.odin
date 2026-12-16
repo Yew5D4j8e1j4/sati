@@ -5,6 +5,7 @@ import "core:encoding/json"
 import "core:math"
 import "core:mem"
 import "core:strings"
+import "core:sys/posix"
 import "core:testing"
 import "core:unicode/utf8"
 import SDL "../vendor/sdl3"
@@ -137,6 +138,16 @@ frame_rate_accepts_a_fractional_cap_and_named_modes :: proc(test: ^testing.T) {
 	testing.expect_value(test, state.fps, Frame_Rate(f32(59.94)))
 	testing.expect(test, set_fps(Frame_Mode.OnDemand, &ctx), "on-demand mode should be accepted")
 	testing.expect_value(test, state.fps, Frame_Rate(Frame_Mode.OnDemand))
+	testing.expect(test, set_fps(Frame_Mode.LowLatency, &ctx), "low-latency mode should be accepted")
+	for _ in 0..<2 {
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		if !testing.expect(test, end_frame(&ctx)) {return}
+	}
+	_, scheduled := get_frame_deadline_at(state, 0)
+	testing.expect(test, !scheduled, "low-latency mode should sleep once initial redraws are done")
+	request_frame(&ctx)
+	_, scheduled = get_frame_deadline_at(state, 0)
+	testing.expect(test, scheduled, "an explicit redraw should wake low-latency mode")
 }
 
 @(test)
@@ -580,13 +591,16 @@ overlays_end_at_their_last_descendant :: proc(test: ^testing.T) {
 	if !testing.expect(test, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch), "could not build paint commands") {return}
 	commands := state.paint_frame.commands[:]
 	if !testing.expect_value(test, len(commands), 5) {return}
-	testing.expect(test, commands[0].overlay != PAINT_OVERLAY_NONE, "outer box should apply its own tint")
-	testing.expect(test, commands[1].overlay_index != 0, "inner box should apply its gradient overlay")
+	testing.expect(test, commands[0].overlay_index != 0, "outer box should apply its own tint")
+	testing.expect(test, commands[1].overlay_index != 0 && commands[1].overlay_index != commands[0].overlay_index,
+		"inner box should apply its gradient overlay")
 	testing.expect_value(test, commands[2].overlay_index, commands[1].overlay_index)
-	testing.expect_value(test, commands[3].overlay_index, u32(0))
-	testing.expect_value(test, commands[3].overlay, commands[0].overlay)
+	testing.expect_value(test, commands[3].overlay_index, commands[0].overlay_index)
 	testing.expect_value(test, commands[4].overlay_index, u32(0))
-	testing.expect_value(test, commands[4].overlay, PAINT_OVERLAY_NONE)
+	if testing.expect_value(test, len(state.paint_frame.overlay_nodes), 2) {
+		testing.expect_value(test, state.paint_frame.overlay_nodes[0].parent, u32(0))
+		testing.expect_value(test, state.paint_frame.overlay_nodes[1].parent, commands[0].overlay_index)
+	}
 }
 
 @(test)
@@ -640,6 +654,7 @@ nested_scroll_only_passes_remainder_when_enabled :: proc(test: ^testing.T) {
 		ctx: Context
 		if !testing.expect(test, init_headless(200, 160, ctx = &ctx) == .None, "headless initialization failed") {return}
 		defer deinit(&ctx)
+		set_scroll_step(10, &ctx)
 		if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
 		{
 			box({
@@ -1041,7 +1056,9 @@ paint_frame_builds_without_state_or_renderer :: proc(test: ^testing.T) {
 		delete(out.commands)
 		delete(out.gradients)
 		delete(out.overlay_nodes)
+		delete(out.clip_nodes)
 		delete(scratch.clip_rects)
+		delete(scratch.clip_nodes)
 		delete(scratch.overlay_stack)
 	}
 
@@ -1334,6 +1351,7 @@ scroll_pane_bars_align_and_shift_wheel_scrolls_horizontally :: proc(test: ^testi
 	ctx: Context
 	if !testing.expect(test, init_headless(300, 240, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
+	set_scroll_step(10, &ctx)
 	state := get_context_state(&ctx)
 	draw :: proc(ctx: ^Context, content_height: f32) -> bool {
 		if !begin_frame(ctx) {return false}
@@ -1599,7 +1617,7 @@ motion_animate_f32_and_ondemand_timer_settle_to_idle :: proc(test: ^testing.T) {
 	state := get_context_state(&ctx)
 
 	// Warmup the 2 initial frames so OnDemand settles to idle.
-	for _ in 0 ..< 2 {
+	for _ in 0 ..< 3 {
 		if !testing.expect(test, begin_frame(&ctx)) {return}
 		{box({width = fixed(40), height = fixed(40)}, "anim", &ctx)}
 		_ = animate_f32("anim", 100, 50, &ctx)
@@ -1676,12 +1694,12 @@ platform_input_shortcuts_secondary_click_cursor_and_clipboard :: proc(test: ^tes
 	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Resize_Horizontal)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
-	// Cursor resets to Default each frame and button hover applies Pointer.
+	// Cursor resets to Default each frame and button hover stays Default.
 	input_push(&state.interaction, {kind = .Pointer_Move, position = {20, 20}})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Default)
 	_ = button("Target", {width = fixed(100), height = fixed(40)}, "btn", &ctx)
-	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Pointer)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Default)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
 	// Secondary (right) press and click + Middle click + Ctrl+R shortcut.
@@ -1734,18 +1752,18 @@ draggable_cursor_and_sdl_mapping :: proc(test: ^testing.T) {
 	_ = slider(&val, 0, 100, 0, cfg, "sld", &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
-	// Hovering a draggable slider requests Grab.
+	// Hovering a draggable slider keeps Default cursor.
 	input_push(&state.interaction, {kind = .Pointer_Move, position = {60, 12}})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	_ = slider(&val, 0, 100, 0, cfg, "sld", &ctx)
-	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Grab)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Default)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
-	// Pressing/dragging requests Grabbing.
+	// Pressing/dragging requests Grab.
 	input_push(&state.interaction, {kind = .Pointer_Down, position = {60, 12}, click_count = 1})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	_ = slider(&val, 0, 100, 0, cfg, "sld", &ctx)
-	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Grabbing)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Grab)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 }
 
@@ -1803,7 +1821,7 @@ tooltip_waits_for_delay_and_flips_on_overflow :: proc(test: ^testing.T) {
 
 	// Warmup initial 2 frames so OnDemand redraw budget hits 0.
 	btn_id: Element_ID
-	for _ in 0 ..< 2 {
+	for _ in 0 ..< 3 {
 		if !testing.expect(test, begin_frame(&ctx)) {return}
 		btn_id = declare(&ctx)
 		if !testing.expect(test, end_frame(&ctx)) {return}
@@ -2270,7 +2288,7 @@ text_edit_multiline_newline_preferred_x_and_vertical_scroll :: proc(test: ^testi
 	// Wheel scroll up must NOT snap back to caret on line 3 across subsequent idle frames.
 	input_push(&state.interaction, {kind = .Pointer_Move, position = {20, 15}})
 	input_push(&state.interaction, {kind = .Wheel, position = {20, 15}, wheel_delta = {0, 1}})
-	for _ in 0 ..< 2 {
+	for _ in 0 ..< 3 {
 		if !testing.expect(test, begin_frame(&ctx)) {return}
 		_ = text_input(&buf, cfg, "ml", &ctx)
 		if !testing.expect(test, end_frame(&ctx)) {return}
@@ -2352,7 +2370,7 @@ text_edit_platform_text_input_area_and_ondemand_blink :: proc(test: ^testing.T) 
 	cfg := DEFAULT_TEXT_INPUT
 
 	// Warmup unfocused frames: text input must stay inactive and idle.
-	for _ in 0 ..< 2 {
+	for _ in 0 ..< 3 {
 		if !testing.expect(test, begin_frame(&ctx)) {return}
 		_ = text_input(&buf, cfg, "fld", &ctx)
 		if !testing.expect(test, end_frame(&ctx)) {return}
@@ -2390,6 +2408,7 @@ virtual_list_fixed_100k_rows_navigation_selection_and_multi_select :: proc(test:
 	ctx: Context
 	if !testing.expect(test, init_headless(320, 240, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
+	set_scroll_step(10, &ctx)
 	state := get_context_state(&ctx)
 
 	multi: Multi_Selection
@@ -2639,6 +2658,7 @@ tree_virtualized_expand_collapse_chevron_and_keyboard :: proc(test: ^testing.T) 
 	ctx: Context
 	if !testing.expect(test, init_headless(300, 240, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
+	set_scroll_step(10, &ctx)
 	state := get_context_state(&ctx)
 
 	nodes := [?]Tree_Node{
@@ -2903,7 +2923,7 @@ dnd_external_drop_poll_and_ondemand_wake :: proc(test: ^testing.T) {
 	defer deinit(&ctx)
 	state := get_context_state(&ctx)
 
-	for _ in 0 ..< 2 {
+	for _ in 0 ..< 3 {
 		if !testing.expect(test, begin_frame(&ctx)) {return}
 		if !testing.expect(test, end_frame(&ctx)) {return}
 	}
@@ -3024,7 +3044,7 @@ search_and_number_inputs_clear_parse_step_and_revert :: proc(test: ^testing.T) {
 	_ = number_input(&num_val, &num_state, ncfg, "num", &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	num_elem := completed_element(&state.layout, num_id.id)
-	testing.expect(test, num_elem != nil && len(num_elem.borders) == 2)
+	testing.expect(test, num_elem != nil && len(num_elem.borders) == 1)
 	if num_elem != nil && len(num_elem.borders) >= 1 {
 		bcol, is_rgba := num_elem.borders[0].color.(RGBA)
 		testing.expect(test, is_rgba && bcol == get_palette(&ctx).color_border)
@@ -3484,7 +3504,7 @@ tabs_radio_group_disclosure_and_progress_primitives :: proc(test: ^testing.T) {
 	for cmd in state.paint_frame.commands {
 		if _, is_arc := cmd.data.(render.Paint_Arc); is_arc {arc_count += 1}
 	}
-	testing.expect(test, arc_count >= 5) // 3 radio rings + 2 progress circle arcs
+	testing.expect(test, arc_count >= 2) // 2 progress circle arcs (flat radio uses box indicator)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
 	// Keyboard Right on tabs, Down on radio_group, click on disclosure.
@@ -3548,7 +3568,7 @@ virtual_list_scrollbar_click_and_fast_drag_no_blank_frames :: proc(test: ^testin
 		return false
 	}
 
-	for _ in 0 ..< 2 {
+	for _ in 0 ..< 3 {
 		if !testing.expect(test, begin_frame(&ctx)) {return}
 		_ = declare(&sel, &ctx)
 		if !testing.expect(test, end_frame(&ctx)) {return}
@@ -3644,8 +3664,16 @@ paint_culls_offscreen_elements_shapes_text_and_empty_clip_subtrees :: proc(test:
 		case render.Paint_Arc:      arc_count += 1
 		case render.Paint_Triangle: tri_count += 1
 		case render.Paint_Polyline: poly_count += 1
-		case render.Paint_Shadow:   shadow_count += 1
+		case render.Paint_Shadow:     shadow_count += 1
 		case render.Paint_Image:
+		case render.Paint_Layer_Draw:
+		case render.Paint_Circle:
+		case render.Paint_Ring:
+		case render.Paint_Diamond:
+		case render.Paint_Shape_Group_Begin:
+		case render.Paint_Shape_Group_End:
+		case render.Paint_Alpha_Barrier_Begin:
+		case render.Paint_Alpha_Barrier_End:
 		}
 	}
 	testing.expect_value(test, rect_count, 1)
@@ -4011,6 +4039,7 @@ scroll_step_is_per_context :: proc(test: ^testing.T) {
 	if !testing.expect(test, init_headless(200, 160, ctx = &second) == .None) {return}
 	defer deinit(&second)
 
+	testing.expect(test, DEFAULT_SCROLL_STEP >= 30.0)
 	testing.expect_value(test, get_scroll_step(&first), DEFAULT_SCROLL_STEP)
 	testing.expect_value(test, get_scroll_step(&second), DEFAULT_SCROLL_STEP)
 
@@ -4206,6 +4235,7 @@ nested_scroll_allocates_delta_in_pre_child_and_post_order :: proc(t: ^testing.T)
 	ctx: Context
 	if !testing.expect(t, init_headless(200, 160, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
+	set_scroll_step(10, &ctx)
 	Trace :: struct {events: [4]Nested_Scroll_Event, count: int}
 	trace: Trace
 	offer :: proc(event: Nested_Scroll_Event, user_data: rawptr) -> [2]f32 {
@@ -5728,8 +5758,10 @@ paint_rounded_triangle_not_prematurely_culled :: proc(t: ^testing.T) {
 	defer delete(paint_frame.commands)
 	defer delete(paint_frame.gradients)
 	defer delete(paint_frame.overlay_nodes)
+	defer delete(paint_frame.clip_nodes)
 	defer delete(paint_frame.polyline_points)
 	defer delete(paint_scratch.clip_rects)
+	defer delete(paint_scratch.clip_nodes)
 	defer delete(paint_scratch.overlay_stack)
 
 	ok := build_paint_frame(&state.layout.completed, &state.images, {0, 0, 0, 1}, &paint_frame, &paint_scratch)
@@ -5976,7 +6008,7 @@ tabs_focus_navigation_and_overflow :: proc(test: ^testing.T) {
 	}
 	active := get_element_id(child_id(strip, "tab", ctx = &ctx), &ctx)
 	element := completed_element(&state.layout, active.id)
-	if !testing.expect(test, element != nil && len(element.borders) == 3) {return}
+	if !testing.expect(test, element != nil && len(element.borders) == 1) {return}
 	testing.expect_value(test, element.borders[0].color, Color(get_palette(&ctx).color_focus_border))
 
 	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
@@ -6278,7 +6310,9 @@ button_variants_and_icon_button_activate :: proc(test: ^testing.T) {
 	ghost_elem := completed_element(&state.layout, get_element_id(child_id("row", "ghost", ctx = &ctx), &ctx).id)
 	add_elem := completed_element(&state.layout, get_element_id(child_id("row", "add", ctx = &ctx), &ctx).id)
 	if !testing.expect(test, prim_elem != nil && ghost_elem != nil && add_elem != nil) {return}
-	testing.expect_value(test, prim_elem.color, Color(get_palette(&ctx).color_accent))
+	pal := get_palette(&ctx)
+	testing.expect(test, prim_elem.color != Color(pal.color_accent))
+	testing.expect_value(test, prim_elem.color, Color(mix_color(pal.color_surface, pal.color_text_bright, 0.10)))
 	testing.expect_value(test, len(ghost_elem.borders), 0)
 	testing.expect_value(test, add_elem.radii, corners(DEFAULT_ICON_BUTTON.size * 0.5))
 
@@ -6473,4 +6507,1131 @@ card_banner_breadcrumb_toolbar_and_dialog_structure :: proc(test: ^testing.T) {
 	input_push(&state.interaction, {kind = .Pointer_Up, position = {ban_act_b.x + ban_act_b.width * 0.5, ban_act_b.y + ban_act_b.height * 0.5}, click_count = 1})
 	if !testing.expect(test, frame(&dlg_open, &last_crumb, &last_banner, &ctx)) {return}
 	testing.expect(test, last_banner.action_clicked && !last_banner.dismissed)
+}
+
+@(test)
+flat_defaults_and_widget_theme_inheritance :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(420, 320, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	tog := false
+	in_buf: [dynamic]u8
+	in_buf.allocator = context.allocator
+	defer delete(in_buf)
+	tab_idx := 0
+	tab_labels := [2]string{"One", "Two"}
+
+	// Frame 1: Pure flat defaults (0 corner radii, no toggle track border, no tabs tray border/bg, 1-border button).
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{
+		if open_box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 6}, "root", &ctx) {
+			_ = button("Flat", id = "btn", ctx = &ctx)
+			_ = toggle("Switch", &tog, id = "tog", ctx = &ctx)
+			_ = tabs(&tab_idx, tab_labels[:], id = "tbs", ctx = &ctx)
+			_ = text_input(&in_buf, DEFAULT_TEXT_INPUT, "inp", &ctx)
+			if card(DEFAULT_CARD, "crd", &ctx) {
+				text("inside", ctx = &ctx)
+			}
+			close_box(&ctx)
+		}
+	}
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	btn_el := completed_element(&state.layout, get_element_id(child_id("root", "btn", ctx = &ctx), &ctx).id)
+	tog_track := completed_element(&state.layout, get_element_id(child_id(child_id("root", "tog", ctx = &ctx), "track", ctx = &ctx), &ctx).id)
+	tbs_el := completed_element(&state.layout, get_element_id(child_id("root", "tbs", ctx = &ctx), &ctx).id)
+	inp_el := completed_element(&state.layout, get_element_id(child_id("root", "inp", ctx = &ctx), &ctx).id)
+	crd_el := completed_element(&state.layout, get_element_id(child_id("root", "crd", ctx = &ctx), &ctx).id)
+	if !testing.expect(test, btn_el != nil && tog_track != nil && tbs_el != nil && inp_el != nil && crd_el != nil) {return}
+
+	testing.expect_value(test, btn_el.radii, Corner_Radius{})
+	testing.expect_value(test, len(btn_el.borders), 1)
+	testing.expect_value(test, tog_track.radii, Corner_Radius{})
+	testing.expect_value(test, len(tog_track.borders), 0)
+	testing.expect(test, tbs_el.color == nil && len(tbs_el.borders) == 0)
+	testing.expect_value(test, inp_el.radii, Corner_Radius{})
+	testing.expect_value(test, crd_el.radii, Corner_Radius{})
+
+	// Frame 2: Global + individual overrides + Danger button color + theme_scope restoration.
+	custom_pal := GRUVBOX.dark
+	custom_danger := RGBA{0.11, 0.22, 0.88, 1}
+	custom_danger_border := RGBA{0.33, 0.44, 0.99, 1}
+	custom_pal.color_danger = custom_danger
+	custom_pal.color_danger_border = custom_danger_border
+
+	wt: Widget_Theme
+	wt.global.corner_radius = f32(6)
+	wt.global.border_enabled = false
+	wt.global.font_size = u16(14)
+
+	// Override Button individually: borders enabled with width 3, custom border color, custom width 140, height 40, bg & text.
+	custom_border_col := RGBA{0.2, 0.7, 0.5, 1}
+	custom_bg := RGBA{0.15, 0.12, 0.25, 1}
+	custom_fg := RGBA{0.9, 0.9, 0.9, 1}
+	wt.widgets[.Button] = Widget_Style{
+		corner_radius  = f32(2),
+		border_enabled = true,
+		border_width   = f32(3),
+		border_color   = custom_border_col,
+		padding        = Insets{left = 20, right = 20, top = 4, bottom = 4},
+		width          = f32(140),
+		height         = f32(40),
+		bg_color       = custom_bg,
+		text_color     = custom_fg,
+	}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	{
+		_ = theme_scope(custom_pal, wt, &ctx)
+		testing.expect_value(test, get_palette(&ctx).color_danger, custom_danger)
+		if open_box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 6}, "scoped", &ctx) {
+			dcfg := DEFAULT_BUTTON
+			dcfg.variant = .Danger
+			_ = button("Custom", id = "cbtn", ctx = &ctx)
+			_ = button("Danger", dcfg, "dbtn", &ctx)
+			_ = toggle("Switch", &tog, id = "ctog", ctx = &ctx)
+			_ = text_input(&in_buf, DEFAULT_TEXT_INPUT, "cinp", &ctx)
+			if card(DEFAULT_CARD, "ccrd", &ctx) {
+				text("scoped", ctx = &ctx)
+			}
+			close_box(&ctx)
+		}
+	}
+	// Outer theme/widget_theme must be cleanly restored after scope exits.
+	testing.expect(test, get_palette(&ctx).color_danger != custom_danger)
+	testing.expect(test, resolve_widget_style(.Card, &ctx).corner_radius == 0)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	cbtn_el := completed_element(&state.layout, get_element_id(child_id("scoped", "cbtn", ctx = &ctx), &ctx).id)
+	dbtn_el := completed_element(&state.layout, get_element_id(child_id("scoped", "dbtn", ctx = &ctx), &ctx).id)
+	cinp_el := completed_element(&state.layout, get_element_id(child_id("scoped", "cinp", ctx = &ctx), &ctx).id)
+	ccrd_el := completed_element(&state.layout, get_element_id(child_id("scoped", "ccrd", ctx = &ctx), &ctx).id)
+	ctog_track := completed_element(&state.layout, get_element_id(child_id(child_id("scoped", "ctog", ctx = &ctx), "track", ctx = &ctx), &ctx).id)
+	if !testing.expect(test, cbtn_el != nil && dbtn_el != nil && cinp_el != nil && ccrd_el != nil && ctog_track != nil) {return}
+
+	testing.expect_value(test, cbtn_el.radii, corners(2))
+	testing.expect_value(test, cbtn_el.color, Color(custom_bg))
+	if testing.expect(test, len(cbtn_el.borders) == 1) {
+		testing.expect_value(test, cbtn_el.borders[0].width, insets(3))
+		testing.expect_value(test, cbtn_el.borders[0].color, Color(custom_border_col))
+	}
+	cbtn_b, cbtn_ok := previous_bounds(child_id("scoped", "cbtn", ctx = &ctx), &ctx)
+	testing.expect(test, cbtn_ok && cbtn_b.width == 140 && cbtn_b.height == 40)
+
+	testing.expect_value(test, dbtn_el.color, Color(custom_danger))
+	// Card and Text_Input inherited global corner_radius=6 and border_enabled=false.
+	testing.expect_value(test, cinp_el.radii, corners(6))
+	testing.expect_value(test, len(cinp_el.borders), 0)
+	testing.expect_value(test, ccrd_el.radii, corners(6))
+	testing.expect_value(test, len(ccrd_el.borders), 0)
+	testing.expect_value(test, ctog_track.radii, corners(6))
+}
+
+@(test)
+rounded_popover_clip_neutral_buttons_scrollbar_and_context_menu_hover :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(360, 260, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	// Configure global border_enabled=true and Popover radius=12 to verify:
+	// 1. Scrollbar still has nil track color, 0 borders, brighter thumb on hover, and .Grab only when dragging.
+	// 2. Popover emits Paint_Clip_Node with radius 12 and children inherit clip_index > 0.
+	// 3. Neutral .Primary/.Tonal buttons, tabs, segmented_control never use color_accent.
+	wt: Widget_Theme
+	wt.global.border_enabled = true
+	wt.global.border_width = f32(1)
+	set_widget_theme(wt, &ctx)
+
+	pop_open := true
+	tab_idx := 0
+	seg_idx := 0
+	items := []Menu_Item{
+		{label = "First"},
+		{separator = true},
+		{label = "Second"},
+	}
+
+	pop_child_id, anchor_id, pri_id, ton_id, tabs_id, seg_id, sp_id: Element_ID
+	for _ in 0 ..< 3 {
+		if !testing.expect(test, begin_frame(&ctx)) {return}
+		if open_box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 4}, "root_col", &ctx) {
+			if open_box({width = fixed(100), height = fixed(24)}, "anchor", &ctx) {
+				anchor_id = get_element_id({}, &ctx)
+				_ = interact({}, {}, &ctx)
+				close_box(&ctx)
+			}
+			if open_box({width = grow(), layout_direction = .LeftToRight, child_gap = 6}, "row_btns", &ctx) {
+				pcfg := DEFAULT_BUTTON
+				pcfg.variant = .Primary
+				pri_scope := open_button(pcfg, "pri_btn", &ctx)
+				pri_id = get_element_id({}, &ctx)
+				if pri_scope.opened {
+					text("Pri", {color = pri_scope.ink}, &ctx)
+					close_button(pri_scope, &ctx)
+				}
+				tcfg := DEFAULT_BUTTON
+				tcfg.variant = .Tonal
+				ton_scope := open_button(tcfg, "ton_btn", &ctx)
+				ton_id = get_element_id({}, &ctx)
+				if ton_scope.opened {
+					text("Ton", {color = ton_scope.ink}, &ctx)
+					close_button(ton_scope, &ctx)
+				}
+				_ = tabs(&tab_idx, []string{"One", "Two"}, DEFAULT_TABS, "tabs", &ctx)
+				tabs_id = resolve_element_id(state, Scoped_Element_Key{parent = get_element_id({}, &ctx), key = {name = "tabs"}})
+				_ = segmented_control(&seg_idx, []string{"A", "B"}, DEFAULT_SEGMENTED_CONTROL, "seg", &ctx)
+				seg_id = resolve_element_id(state, Scoped_Element_Key{parent = get_element_id({}, &ctx), key = {name = "seg"}})
+				close_box(&ctx)
+			}
+			scfg := DEFAULT_SCROLL_PANE
+			scfg.width = fixed(240)
+			scfg.height = fixed(120)
+			scfg.layout_direction = .TopToBottom
+			if open_scroll_pane(scfg, "sp", &ctx) {
+				row_elem := state.layout.building.elements[state.layout.open].parent
+				sp_elem := state.layout.building.elements[row_elem].parent
+				sp_id = Element_ID{state.layout.building.elements[sp_elem].id}
+				{box({width = grow(), height = fixed(300)}, "sp_content", &ctx)}
+				close_scroll_pane(scfg, &ctx)
+			}
+			close_box(&ctx)
+		}
+		if handle := open_popover(&pop_open, anchor_id, {corner_radius = corners(12), width = fixed(120), height = fixed(80)}, "pop", &ctx); handle.opened {
+			if open_box({width = grow(), height = fixed(40), color = RGBA{1, 0, 0, 1}}, "pop_child", &ctx) {
+				pop_child_id = get_element_id({}, &ctx)
+				close_box(&ctx)
+			}
+			close_popover(handle, &ctx)
+		}
+		_, _ = context_menu(anchor_id, items, DEFAULT_CONTEXT_MENU, "cm", &ctx)
+		if !testing.expect(test, end_frame(&ctx)) {return}
+	}
+
+	paint_frame: render.Paint_Frame
+	paint_scratch: Paint_Scratch
+	defer delete(paint_frame.commands)
+	defer delete(paint_frame.gradients)
+	defer delete(paint_frame.overlay_nodes)
+	defer delete(paint_frame.clip_nodes)
+	defer delete(paint_frame.polyline_points)
+	defer delete(paint_scratch.clip_rects)
+	defer delete(paint_scratch.clip_nodes)
+	defer delete(paint_scratch.overlay_stack)
+	testing.expect(test, build_paint_frame(&state.layout.completed, &state.images, {0, 0, 0, 1}, &paint_frame, &paint_scratch))
+	testing.expect(test, len(paint_frame.clip_nodes) > 0)
+
+	pop_child_el := completed_element(&state.layout, pop_child_id.id)
+	if testing.expect(test, pop_child_el != nil) {
+		testing.expect(test, pop_child_el.parent_clip > 0)
+		testing.expect_value(test, state.layout.completed.clips[pop_child_el.parent_clip].radii, corners(12))
+	}
+
+	accent := Color(get_palette(&ctx).color_accent)
+	pri_el := completed_element(&state.layout, pri_id.id)
+	ton_el := completed_element(&state.layout, ton_id.id)
+	tab0_el := completed_element(&state.layout, resolve_element_id(state, Scoped_Element_Key{parent = tabs_id, key = {name = "tab", index = 0}}).id)
+	seg0_el := completed_element(&state.layout, resolve_element_id(state, Scoped_Element_Key{parent = seg_id, key = {name = "seg", index = 0}}).id)
+	if testing.expect(test, pri_el != nil && ton_el != nil && tab0_el != nil && seg0_el != nil) {
+		testing.expect(test, pri_el.color != accent)
+		testing.expect(test, ton_el.color != accent)
+		testing.expect(test, tab0_el.color != accent)
+		testing.expect(test, seg0_el.color != accent)
+	}
+
+	// Scrollbar vbar has nil background and 0 borders even under global border_enabled=true.
+	row_id := resolve_element_id(state, Scoped_Element_Key{parent = sp_id, key = {name = "row"}})
+	vp_id := resolve_element_id(state, Scoped_Element_Key{parent = row_id, key = {name = "viewport"}})
+	vp_info := get_scroll_info(vp_id, &ctx)
+	testing.expect(test, row_id.id != 0 && vp_id.id != 0 && vp_info.found)
+	testing.expect(test, vp_info.content.y > vp_info.viewport.y)
+	vbar_id := resolve_element_id(state, Scoped_Element_Key{parent = row_id, key = {name = "vbar"}})
+	testing.expect(test, vbar_id.id != 0)
+	vbar_el := completed_element(&state.layout, vbar_id.id)
+	if testing.expect(test, vbar_el != nil) {
+		testing.expect(test, vbar_el.color == nil)
+		testing.expect_value(test, len(vbar_el.borders), 0)
+	}
+	pop_open = false
+
+	// Hovering scrollbar keeps Default cursor; pressing/dragging switches to Grab;
+	// and right-click context_menu clears hover when pointer moves off item.
+	vbar_b, has_vbar := previous_bounds(vbar_id, &ctx)
+	if !testing.expect(test, has_vbar) {return}
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {vbar_b.x + 4, vbar_b.y + 8}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	if open_box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 4}, "root_col", &ctx) {
+		if open_box({width = fixed(100), height = fixed(24)}, "anchor", &ctx) {
+			_ = interact({}, {}, &ctx)
+			close_box(&ctx)
+		}
+		if open_box({width = grow(), layout_direction = .LeftToRight, child_gap = 6}, "row_btns", &ctx) {
+			pcfg := DEFAULT_BUTTON
+			pcfg.variant = .Primary
+			_ = button("Pri", pcfg, "pri_btn", &ctx)
+			tcfg := DEFAULT_BUTTON
+			tcfg.variant = .Tonal
+			_ = button("Ton", tcfg, "ton_btn", &ctx)
+			_ = tabs(&tab_idx, []string{"One", "Two"}, DEFAULT_TABS, "tabs", &ctx)
+			_ = segmented_control(&seg_idx, []string{"A", "B"}, DEFAULT_SEGMENTED_CONTROL, "seg", &ctx)
+			close_box(&ctx)
+		}
+		scfg := DEFAULT_SCROLL_PANE
+		scfg.width = fixed(240)
+		scfg.height = fixed(120)
+		scfg.layout_direction = .TopToBottom
+		if open_scroll_pane(scfg, "sp", &ctx) {
+			{box({width = grow(), height = fixed(300)}, "sp_content", &ctx)}
+			close_scroll_pane(scfg, &ctx)
+		}
+		close_box(&ctx)
+	}
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Default)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {vbar_b.x + 4, vbar_b.y + 8}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	if open_box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 4}, "root_col", &ctx) {
+		if open_box({width = fixed(100), height = fixed(24)}, "anchor", &ctx) {
+			_ = interact({}, {}, &ctx)
+			close_box(&ctx)
+		}
+		if open_box({width = grow(), layout_direction = .LeftToRight, child_gap = 6}, "row_btns", &ctx) {
+			pcfg := DEFAULT_BUTTON
+			pcfg.variant = .Primary
+			_ = button("Pri", pcfg, "pri_btn", &ctx)
+			tcfg := DEFAULT_BUTTON
+			tcfg.variant = .Tonal
+			_ = button("Ton", tcfg, "ton_btn", &ctx)
+			_ = tabs(&tab_idx, []string{"One", "Two"}, DEFAULT_TABS, "tabs", &ctx)
+			_ = segmented_control(&seg_idx, []string{"A", "B"}, DEFAULT_SEGMENTED_CONTROL, "seg", &ctx)
+			close_box(&ctx)
+		}
+		scfg := DEFAULT_SCROLL_PANE
+		scfg.width = fixed(240)
+		scfg.height = fixed(120)
+		scfg.layout_direction = .TopToBottom
+		if open_scroll_pane(scfg, "sp", &ctx) {
+			{box({width = grow(), height = fixed(300)}, "sp_content", &ctx)}
+			close_scroll_pane(scfg, &ctx)
+		}
+		close_box(&ctx)
+	}
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Grab)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {vbar_b.x + 4, vbar_b.y + 8}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	if open_box({width = fixed(100), height = fixed(24)}, "anchor", &ctx) {
+		anchor_id = get_element_id({}, &ctx)
+		_ = interact({}, {}, &ctx)
+		close_box(&ctx)
+	}
+	_, _ = context_menu(anchor_id, items, DEFAULT_CONTEXT_MENU, "cm", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	// Open context_menu via keyboard Shift+F10 (highlights item 0), then move pointer onto separator: hover must clear.
+	set_focus(anchor_id, ctx = &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .F10, modifiers = {.Shift}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	if open_box({width = fixed(100), height = fixed(24)}, "anchor", &ctx) {
+		anchor_id = get_element_id({}, &ctx)
+		_ = interact({}, {}, &ctx)
+		close_box(&ctx)
+	}
+	_, _ = context_menu(anchor_id, items, DEFAULT_CONTEXT_MENU, "cm", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	cm_panel_id := get_element_id(Element_Key{name = "__menu_panel", index = anchor_id.id}, &ctx)
+	cm_pane_id := resolve_element_id(state, Scoped_Element_Key{parent = cm_panel_id, key = {name = "items"}})
+	cm_row_id := resolve_element_id(state, Scoped_Element_Key{parent = cm_pane_id, key = {name = "row"}})
+	items_vp := resolve_element_id(state, Scoped_Element_Key{parent = cm_row_id, key = {name = "viewport"}})
+	item0_id := resolve_element_id(state, Scoped_Element_Key{parent = items_vp, key = {name = "item", index = 0}})
+	item0_el := completed_element(&state.layout, item0_id.id)
+	sep_b, has_sep := previous_bounds(Scoped_Element_Key{parent = items_vp, key = {name = "sep", index = 1}}, &ctx)
+	testing.expect(test, item0_el != nil && item0_el.color != nil && has_sep)
+
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {sep_b.x + 10, sep_b.y + 2}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	if open_box({width = fixed(100), height = fixed(24)}, "anchor", &ctx) {
+		anchor_id = get_element_id({}, &ctx)
+		_ = interact({}, {}, &ctx)
+		close_box(&ctx)
+	}
+	_, _ = context_menu(anchor_id, items, DEFAULT_CONTEXT_MENU, "cm", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	item0_after := completed_element(&state.layout, resolve_element_id(state, Scoped_Element_Key{parent = items_vp, key = {name = "item", index = 0}}).id)
+	testing.expect(test, item0_after != nil && item0_after.color == nil)
+}
+
+@(test)
+color_picker_sv_hue_alpha_drag_and_grab_cursor :: proc(test: ^testing.T) {
+	ctx: Context
+	if !testing.expect(test, init_headless(260, 260, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	val := RGBA{1, 0, 0, 1}
+	cfg := DEFAULT_COLOR_PICKER
+	cfg.width = fixed(200)
+	cfg.sv_height = 100
+	cfg.bar_height = 16
+	cfg.show_alpha = true
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = color_picker(&val, cfg, "cp", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	cp_id := get_element_id("cp", &ctx)
+	sv_id := resolve_element_id(state, Scoped_Element_Key{parent = cp_id, key = {name = "sv"}})
+	sv_b, has_sv := previous_bounds(sv_id, &ctx)
+	if !testing.expect(test, has_sv) {return}
+
+	// Dragging in top-left of SV square selects low saturation / high value (near white) and sets Grab cursor.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {sv_b.x + 2, sv_b.y + 2}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	changed := color_picker(&val, cfg, "cp", &ctx)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Grab)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect(test, changed && val.g > 0.8 && val.b > 0.8)
+
+	// Release frame completes pointer interaction; next frame returns cursor to Default.
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {sv_b.x + 2, sv_b.y + 2}, click_count = 1})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = color_picker(&val, cfg, "cp", &ctx)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	_ = color_picker(&val, cfg, "cp", &ctx)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Default)
+	if !testing.expect(test, end_frame(&ctx)) {return}
+}
+
+@(test)
+window_options_default_to_adaptive_low_latency_and_late_sampling :: proc(t: ^testing.T) {
+	def := DEFAULT_WINDOW
+	testing.expect_value(t, def.fps, Frame_Rate(Frame_Mode.Adaptive))
+	testing.expect_value(t, def.allowed_frames_in_flight, u32(1))
+
+	ctx: Context
+	if !testing.expect(t, init_headless(200, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	testing.expect(t, state.late_input_sampling)
+	testing.expect_value(t, state.renderer.allowed_frames_in_flight, u32(1))
+
+	testing.expect(t, set_allowed_frames_in_flight(2, &ctx))
+	testing.expect_value(t, state.renderer.allowed_frames_in_flight, u32(2))
+	testing.expect(t, set_allowed_frames_in_flight(0, &ctx))
+	testing.expect_value(t, state.renderer.allowed_frames_in_flight, u32(1))
+	testing.expect(t, set_allowed_frames_in_flight(9, &ctx))
+	testing.expect_value(t, state.renderer.allowed_frames_in_flight, u32(3))
+}
+
+@(test)
+input_push_coalesces_consecutive_pointer_moves_only :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(200, 120, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {10, 10}})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {20, 25}})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {30, 40}})
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {30, 40}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {35, 45}})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {50, 60}})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {50, 60}, click_count = 1})
+
+	events := state.interaction.input.events[:]
+	if !testing.expect_value(t, len(events), 4) {return}
+	testing.expect_value(t, events[0].kind, Input_Event_Kind.Pointer_Move)
+	testing.expect_value(t, events[0].position, [2]f32{30, 40})
+	testing.expect_value(t, events[1].kind, Input_Event_Kind.Pointer_Down)
+	testing.expect_value(t, events[2].kind, Input_Event_Kind.Pointer_Move)
+	testing.expect_value(t, events[2].position, [2]f32{50, 60})
+	testing.expect_value(t, events[3].kind, Input_Event_Kind.Pointer_Up)
+}
+
+@(test)
+release_stuck_pointer_clears_capture_on_hit_test_without_activating :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(240, 140, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	activated := false
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	if button("Click", DEFAULT_BUTTON, "btn", &ctx) {activated = true}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+
+	btn_id := get_element_id("btn", &ctx)
+	btn_b, ok := previous_bounds(btn_id, &ctx)
+	if !testing.expect(t, ok) {return}
+
+	pos := [2]f32{btn_b.x + 6, btn_b.y + 6}
+	input_push(&state.interaction, {kind = .Pointer_Down, button = .Left, position = pos, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Down, button = .Middle, position = pos, click_count = 1})
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	if button("Click", DEFAULT_BUTTON, "btn", &ctx) {activated = true}
+	testing.expect(t, get_response(btn_id, &ctx).middle_held)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, !activated)
+	testing.expect(t, state.interaction.pointer_gesture.captured_target_id.id != 0)
+
+	// OS hit-test swallows button release
+	ev: SDL.Event
+	ev.type = .WINDOW_HIT_TEST
+	ev.window.windowID = state.window_id
+	handle_event(&ev, &ctx)
+
+	testing.expect(t, !state.interaction.input.pointer.down)
+	testing.expect_value(t, state.interaction.pointer_gesture.captured_target_id.id, u64(0))
+
+	// Next frame completes without falsely activating the button
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	if button("Click", DEFAULT_BUTTON, "btn", &ctx) {activated = true}
+	testing.expect(t, !get_response(btn_id, &ctx).middle_held)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, !activated)
+
+	// Deliver a complete middle gesture in one batch. Motion after release
+	// must not replace the captured position or turn it into a click.
+	outside := [2]f32{btn_b.x + btn_b.width + 12, pos.y}
+	input_push(&state.interaction, {kind = .Pointer_Down, button = .Middle, position = pos})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = outside})
+	input_push(&state.interaction, {kind = .Pointer_Up, button = .Middle, position = outside})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = pos})
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	if button("Click", DEFAULT_BUTTON, "btn", &ctx) {activated = true}
+	response := get_response(btn_id, &ctx)
+	testing.expect(t, response.middle_pressed && response.middle_released)
+	testing.expect(t, !response.middle_held && !response.middle_clicked && !response.activated)
+	testing.expect_value(t, response.middle_origin, pos)
+	testing.expect_value(t, response.middle_position, outside)
+	testing.expect(t, end_frame(&ctx))
+	testing.expect(t, !activated)
+}
+
+@(test)
+splitter_rubber_band_defers_commit_cancels_on_escape_and_collapses :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(360, 120, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	panel_w: f32 = 160
+	cfg := Splitter_Config{
+		thickness          = 8,
+		resize_mode        = .Rubber_Band,
+		collapse_threshold = 40,
+		resize_target      = id("pane"),
+	}
+	draw_ui := proc(val: ^f32, c: Splitter_Config, ctx: ^Context) -> bool {
+		changed := false
+		{
+			if box({width = grow(), height = grow(), layout_direction = .LeftToRight}, "row", ctx) {
+				{box({width = fixed(val^), height = grow()}, "pane", ctx)}
+				changed = splitter(val, .Horizontal, 80, 260, c, "spl", ctx)
+				{box({width = grow(), height = grow()}, "main", ctx)}
+			}
+		}
+		return changed
+	}
+
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	_ = draw_ui(&panel_w, cfg, &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+
+	spl_id := child_id("row", "spl", ctx = &ctx)
+	spl_b, has_spl := previous_bounds(spl_id, &ctx)
+	if !testing.expect(t, has_spl) {return}
+
+	// Drag right by +40 in Rubber_Band mode: value^ must remain unchanged during drag
+	start_x := spl_b.x + spl_b.width * 0.5
+	cy := spl_b.y + spl_b.height * 0.5
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {start_x, cy}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {start_x + 40, cy}})
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	changed_during := draw_ui(&panel_w, cfg, &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, !changed_during)
+	testing.expect_value(t, panel_w, f32(160))
+
+	// Escape cancels rubber band without committing
+	input_push(&state.interaction, {kind = .Key_Down, key = .Escape})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {start_x + 40, cy}, click_count = 1})
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	changed_cancel := draw_ui(&panel_w, cfg, &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, !changed_cancel)
+	testing.expect_value(t, panel_w, f32(160))
+
+	// Drag right by +40 again and release: commits 200
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {start_x, cy}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {start_x + 40, cy}})
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	_ = draw_ui(&panel_w, cfg, &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect_value(t, panel_w, f32(160))
+
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {start_x + 40, cy}, click_count = 1})
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	changed_commit := draw_ui(&panel_w, cfg, &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, changed_commit)
+	testing.expect_value(t, panel_w, f32(200))
+
+	// Drag far left below collapse_threshold (200 - 180 = 20 < 40) -> collapses to 0
+	spl_b2, _ := previous_bounds(spl_id, &ctx)
+	start_x2 := spl_b2.x + spl_b2.width * 0.5
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {start_x2, cy}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {start_x2 - 180, cy}})
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	_ = draw_ui(&panel_w, cfg, &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {start_x2 - 180, cy}, click_count = 1})
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	changed_collapse := draw_ui(&panel_w, cfg, &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, changed_collapse)
+	testing.expect_value(t, panel_w, f32(0))
+}
+
+@(test)
+custom_cursor_lifecycle_and_headless_switching :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(200, 120, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	pixels: [4 * 4 * 4]u8
+	for &b in pixels {b = 255}
+	bad, bad_ok := create_color_cursor(pixels[:4], 4, 4, 0, 0, &ctx)
+	testing.expect(t, !bad_ok && bad == 0)
+
+	cur, ok := create_color_cursor(pixels[:], 4, 4, 1, 2, &ctx)
+	if !testing.expect(t, ok && cur != 0) {return}
+
+	frames := [2]Custom_Cursor_Frame{
+		{rgba = pixels[:], width = 4, height = 4, duration_ms = 80},
+		{rgba = pixels[:], width = 4, height = 4, duration_ms = 80},
+	}
+	anim, anim_ok := create_animated_cursor(frames[:], 0, 0, &ctx)
+	if !testing.expect(t, anim_ok && anim != 0 && anim != cur) {return}
+
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	set_custom_cursor(cur, &ctx)
+	testing.expect_value(t, get_custom_cursor(&ctx), cur)
+	set_cursor(.Grab, &ctx)
+	testing.expect_value(t, get_custom_cursor(&ctx), Custom_Cursor(0))
+	testing.expect_value(t, get_cursor(&ctx), Cursor_Kind.Grab)
+	set_custom_cursor(anim, &ctx)
+	testing.expect_value(t, get_custom_cursor(&ctx), anim)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+
+	testing.expect(t, destroy_custom_cursor(cur, &ctx))
+	testing.expect(t, !destroy_custom_cursor(cur, &ctx))
+	testing.expect(t, destroy_custom_cursor(anim, &ctx))
+}
+
+@(test)
+external_gpu_texture_registry_lifecycle :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(200, 120, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	testing.expect_value(t, register_gpu_texture(nil, 0, 100, &ctx), INVALID_IMAGE_HANDLE)
+	handle := register_gpu_texture(nil, 128, 64, &ctx)
+	if !testing.expect(t, handle != INVALID_IMAGE_HANDLE) {return}
+
+	w, h := get_image_size(handle, &ctx)
+	testing.expect_value(t, w, f32(128))
+	testing.expect_value(t, h, f32(64))
+	testing.expect_value(t, get_image_status(handle, &ctx), Image_Status.Ready)
+
+	testing.expect(t, update_gpu_texture(handle, nil, 256, 128, &ctx))
+	w2, h2 := get_image_size(handle, &ctx)
+	testing.expect_value(t, w2, f32(256))
+	testing.expect_value(t, h2, f32(128))
+
+	unregister_gpu_texture(handle, &ctx)
+	testing.expect_value(t, get_image_status(handle, &ctx), Image_Status.Invalid)
+}
+
+@(test)
+layer_box_caches_subtree_and_drag_preview_captures_once :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(300, 200, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	inv := false
+	builds := 0
+	draw_layer := proc(inv_flag: bool, build_count: ^int, ctx: ^Context) {
+		if layer_box({
+			box = {width = fit(), height = fit(), padding = insets(10)},
+			live = false,
+			invalidate = inv_flag,
+			opacity = 0.75,
+		}, "frozen-layer", ctx) {
+			build_count^ += 1
+			box({width = fixed(80), height = fixed(30), color = RGBA{0.2, 0.5, 0.8, 1}}, "child", ctx)
+		}
+	}
+
+	// Frame 1: cache miss -> renders children and emits 1 offscreen pass + 1 Paint_Layer_Draw
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	draw_layer(inv, &builds, &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect_value(t, builds, 1)
+	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
+	testing.expect_value(t, len(state.paint_frame.layer_passes), 1)
+	testing.expect_value(t, len(state.paint_frame.commands), 1)
+	if draw_cmd, ok := state.paint_frame.commands[0].data.(render.Paint_Layer_Draw); testing.expect(t, ok) {
+		testing.expect_value(t, draw_cmd.opacity, f32(0.75))
+	}
+
+	// Frame 2: frozen cache hit -> skips children and emits 0 passes + 1 Paint_Layer_Draw with preserved .Fit size (100x50)
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	draw_layer(inv, &builds, &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect_value(t, builds, 1)
+	layer_b, has_b := previous_bounds("frozen-layer", &ctx)
+	testing.expect(t, has_b && layer_b.width == 100 && layer_b.height == 50)
+	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
+	testing.expect_value(t, len(state.paint_frame.layer_passes), 0)
+	testing.expect_value(t, len(state.paint_frame.commands), 1)
+
+	// Frame 3: invalidate = true -> re-renders children
+	inv = true
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	draw_layer(inv, &builds, &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect_value(t, builds, 2)
+	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
+	testing.expect_value(t, len(state.paint_frame.layer_passes), 1)
+
+	// Drag preview captures subtree once while active
+	state.dnd.active = true
+	state.dnd.kind = 1
+	state.dnd.position = {40, 50}
+	state.interaction.input.pointer.down = true
+	state.interaction.input.pointer.position = {40, 50}
+	preview_builds := 0
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	if drag_preview({hotspot = {5, 5}}, "prev", &ctx) {
+		preview_builds += 1
+		box({width = fixed(50), height = fixed(24), color = RGBA{1, 0, 0, 1}}, "prev-card", &ctx)
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect_value(t, preview_builds, 1)
+
+	state.interaction.input.pointer.position = {90, 110}
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	if drag_preview({hotspot = {5, 5}}, "prev", &ctx) {
+		preview_builds += 1
+		box({width = fixed(50), height = fixed(24), color = RGBA{1, 0, 0, 1}}, "prev-card", &ctx)
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect_value(t, preview_builds, 1)
+	prev_b, has_prev_b := previous_bounds("prev", &ctx)
+	testing.expect(t, has_prev_b && prev_b.x == 85 && prev_b.y == 105)
+}
+
+@(test)
+opaque_full_viewport_occluder_culls_earlier_elements :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(300, 200, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	// Case 1: unrounded opaque full-viewport overlay culls strictly earlier boxes and sets opaque_backdrop
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	{
+		if box({width = grow(), height = grow(), color = RGBA{0.1, 0.1, 0.1, 1}}, "base", &ctx) {
+			{box({width = fixed(50), height = fixed(50), color = RGBA{0.8, 0.2, 0.2, 1}}, "under", &ctx)}
+		}
+		{
+			box({
+				width = grow(), height = grow(), color = RGBA{0.2, 0.3, 0.4, 1},
+				floating = {anchor = .Viewport, z_index = 10},
+			}, "modal", &ctx)
+		}
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
+	testing.expect(t, state.paint_frame.opaque_backdrop)
+	testing.expect_value(t, len(state.paint_frame.commands), 1)
+
+	// Case 2: rounded or translucent overlay must NOT set opaque_backdrop or cull earlier boxes
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	{
+		if box({width = grow(), height = grow()}, "base2", &ctx) {
+			{box({width = fixed(50), height = fixed(50), color = RGBA{0.8, 0.2, 0.2, 1}}, "under2", &ctx)}
+		}
+		{
+			box({
+				width = grow(), height = grow(), color = RGBA{0.2, 0.3, 0.4, 0.5},
+				corner_radius = corners(8),
+				floating = {anchor = .Viewport, z_index = 10},
+			}, "translucent-modal", &ctx)
+		}
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
+	testing.expect(t, !state.paint_frame.opaque_backdrop)
+	testing.expect_value(t, len(state.paint_frame.commands), 2)
+}
+
+@(test)
+box_opacity_emits_alpha_barrier_and_culls_zero :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(300, 200, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	{
+		if box({width = fixed(100), height = fixed(80), color = RGBA{1, 0, 0, 1}, opacity = 0.5}, "fade", &ctx) {
+			{box({width = fixed(40), height = fixed(40), color = RGBA{0, 0, 1, 1}}, "child", &ctx)}
+		}
+		if box({width = fixed(50), height = fixed(50), color = RGBA{0, 1, 0, 1}, opacity = 0}, "hidden", &ctx) {
+			{box({width = fixed(20), height = fixed(20), color = RGBA{1, 1, 1, 1}}, "hidden_child", &ctx)}
+		}
+		{
+			box({width = grow(), height = grow(), color = RGBA{0.1, 0.2, 0.3, 1}, opacity = 0.5, floating = {anchor = .Viewport}}, "translucent_cover", &ctx)
+		}
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
+	testing.expect(t, !state.paint_frame.opaque_backdrop)
+
+	// Expect two alpha barriers (fade + translucent_cover) and 0 commands from hidden subtree.
+	begins, ends, rects := 0, 0, 0
+	for cmd in state.paint_frame.commands {
+		#partial switch d in cmd.data {
+		case render.Paint_Alpha_Barrier_Begin:
+			begins += 1
+			testing.expect_value(t, d.opacity, f32(0.5))
+		case render.Paint_Alpha_Barrier_End:
+			ends += 1
+			testing.expect_value(t, d.opacity, f32(0.5))
+		case render.Paint_Rect:
+			rects += 1
+		}
+	}
+	testing.expect_value(t, begins, 2)
+	testing.expect_value(t, ends, 2)
+	testing.expect_value(t, rects, 3)
+}
+
+@(test)
+layer_box_live_routes_through_alpha_barrier_and_static_snapshots :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(240, 160, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	snap_id: Element_ID
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	{
+		if layer_box({box = {width = fixed(80), height = fixed(40), color = RGBA{0.2, 0.4, 0.8, 1}}, live = true, opacity = 0.6}, "live_grp", &ctx) {
+			text("Live", {}, &ctx)
+		}
+		if layer_box({box = {width = fixed(80), height = fixed(40), color = RGBA{0.8, 0.3, 0.2, 1}}, live = false, opacity = 0.8}, "snap_grp", &ctx) {
+			snap_id = get_element_id(ctx = &ctx)
+			text("Snapshot", {}, &ctx)
+		}
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
+
+	testing.expect_value(t, len(state.paint_frame.layer_passes), 1)
+	testing.expect_value(t, state.paint_frame.layer_passes[0].key, snap_id.id)
+
+	barrier_begins, layer_draws := 0, 0
+	for cmd in state.paint_frame.commands {
+		#partial switch _ in cmd.data {
+		case render.Paint_Alpha_Barrier_Begin: barrier_begins += 1
+		case render.Paint_Layer_Draw:          layer_draws += 1
+		}
+	}
+	testing.expect_value(t, barrier_begins, 1)
+	testing.expect_value(t, layer_draws, 1)
+}
+
+@(test)
+shape_group_and_new_primitives_emit_commands_with_expanded_bounds :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(300, 200, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	{
+		if box({width = fixed(160), height = fixed(120)}, "canvas", &ctx) {
+			draw_circle({30, 30}, 15, RGBA{1, 0.2, 0.2, 1}, ctx = &ctx)
+			draw_ring({70, 30}, 14, RGBA{0.2, 1, 0.2, 1}, thickness = 3, ctx = &ctx)
+			draw_diamond({120, 30}, {16, 12}, RGBA{0.2, 0.6, 1, 1}, corner_radius = 2, ctx = &ctx)
+
+			if shape_group({
+				fill       = RGBA{0.3, 0.7, 0.9, 1},
+				outline    = {color = RGBA{1, 1, 1, 1}, width = 2},
+				outer_glow = {color = RGBA{0.3, 0.8, 1, 0.5}, radius = 6},
+				shadow     = {color = RGBA{0, 0, 0, 0.6}, offset = {4, 6}, blur = 4},
+			}, ctx = &ctx) {
+				draw_rect({20, 60, 40, 30}, RGBA{0, 0, 0, 0}, corners(4), ctx = &ctx, op = .Union, smooth_radius = 6)
+				draw_circle({55, 75}, 18, RGBA{0, 0, 0, 0}, ctx = &ctx, op = .Subtract, smooth_radius = 6)
+			}
+			// Empty group must be dropped cleanly.
+			if shape_group({fill = RGBA{1, 1, 1, 1}}, ctx = &ctx) {}
+		}
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
+
+	circles, rings, diamonds, g_begins, g_ends := 0, 0, 0, 0, 0
+	group_bounds: Bounds
+	for cmd in state.paint_frame.commands {
+		#partial switch d in cmd.data {
+		case render.Paint_Circle:            circles += 1
+		case render.Paint_Ring:              rings += 1
+		case render.Paint_Diamond:           diamonds += 1
+		case render.Paint_Shape_Group_Begin:
+			g_begins += 1
+			group_bounds = cmd.bounds
+			testing.expect_value(t, d.member_count, u32(2))
+		case render.Paint_Shape_Group_End:
+			g_ends += 1
+			testing.expect_value(t, d.member_count, u32(2))
+			testing.expect(t, cmd.bounds.width > 55 && cmd.bounds.height > 40, "group bounds must expand for glow/shadow")
+		}
+	}
+	testing.expect_value(t, circles, 2) // 1 standalone + 1 inside group
+	testing.expect_value(t, rings, 1)
+	testing.expect_value(t, diamonds, 1)
+	testing.expect_value(t, g_begins, 1)
+	testing.expect_value(t, g_ends, 1)
+	testing.expect(t, group_bounds.width > 55)
+}
+
+@(test)
+painter_stats_debug_and_cache_invalidation_apis :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(200, 120, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	set_painter_debug({force_uncached = true, highlight_dirty_tiles = true}, &ctx)
+	dbg := get_painter_debug(&ctx)
+	testing.expect(t, dbg.force_uncached)
+	testing.expect(t, dbg.highlight_dirty_tiles)
+
+	state := get_context_state(&ctx)
+	state.renderer.stats = {tiles_total = 64, tiles_painted = 4, tiles_cached = 60, commands_count = 12}
+	stats := get_painter_stats(&ctx)
+	testing.expect_value(t, stats.tiles_total, u32(64))
+	testing.expect_value(t, stats.tiles_painted, u32(4))
+
+	state.renderer.prev_frame_hash = 0x12345
+	invalidate_paint_cache(&ctx)
+	testing.expect_value(t, state.renderer.prev_frame_hash, u64(0))
+}
+
+@(test)
+external_drag_clears_in_window_dnd_and_records_payload :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	state := get_context_state(&ctx)
+	state.dnd.active = true
+	state.dnd.kind = 1
+	append(&state.dnd.payload, ..transmute([]u8)string("dragging"))
+
+	rgba := make([]u8, 16 * 8 * 4, context.temp_allocator)
+	ok := start_external_drag({
+		mime_type = "text/plain;charset=utf-8",
+		payload   = transmute([]u8)string("hello kde"),
+		icon_rgba = rgba,
+		icon_w    = 16,
+		icon_h    = 8,
+		hotspot   = {8, 4},
+	}, &ctx)
+	testing.expect(t, ok, "headless start_external_drag should succeed")
+	active, _, _ := is_dragging(ctx = &ctx)
+	testing.expect(t, !active, "outbound external drag should clear internal DnD state")
+	testing.expect_value(t, state.headless_platform.external_drag_count, 1)
+	testing.expect_value(t, state.headless_platform.last_external_drag_mime, "text/plain;charset=utf-8")
+	testing.expect_value(t, string(state.headless_platform.last_external_drag_payload), "hello kde")
+	testing.expect_value(t, state.headless_platform.last_external_drag_icon_px, [2]i32{16, 8})
+}
+
+when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+	@(test)
+	wayland_source_send_closed_pipe_does_not_crash :: proc(t: ^testing.T) {
+		wayland_dnd_ignore_sigpipe()
+		fds: [2]posix.FD
+		if !testing.expect(t, posix.pipe(&fds) == .OK, "pipe creation failed") {return}
+		// Close read end so writing to fds[1] triggers EPIPE/SIGPIPE (simulating self-drop/cancelled transfer).
+		posix.close(fds[0])
+
+		dnd := Wayland_DnD_State{allocator = context.allocator}
+		append(&dnd.active_offers, External_Drag_Offer{
+			mime_type = "text/plain;charset=utf-8",
+			payload   = transmute([]u8)string("KWrite config.ini"),
+		})
+		defer delete(dnd.active_offers)
+		wl_on_source_send(&dnd, nil, "text/plain;charset=utf-8", i32(fds[1]))
+	}
+
+	@(test)
+	wayland_multi_mime_offer_selection_lazy_provider_and_actions :: proc(t: ^testing.T) {
+		ctx: Context
+		if !testing.expect(t, init_headless(320, 200, ctx = &ctx) == .None) {return}
+		defer deinit(&ctx)
+
+		testing.expect_value(t, wl_actions_mask({}), WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY)
+		testing.expect_value(
+			t,
+			wl_actions_mask({.Copy, .Move, .Ask}),
+			WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY | WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE | WL_DATA_DEVICE_MANAGER_DND_ACTION_ASK,
+		)
+		testing.expect_value(t, wl_action_to_sati(WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE), External_Drag_Action.Move)
+		testing.expect_value(t, wl_action_to_sati(WL_DATA_DEVICE_MANAGER_DND_ACTION_ASK), External_Drag_Action.Ask)
+
+		lazy_provider :: proc(mime: string, _: rawptr, alloc: mem.Allocator) -> ([]u8, bool) {
+			if mime == "application/x-sati-lazy" {
+				return transmute([]u8)strings.clone("lazy-payload", alloc), true
+			}
+			return nil, false
+		}
+
+		fake_src := rawptr(uintptr(0x1234))
+		dnd := Wayland_DnD_State{
+			allocator         = context.allocator,
+			state             = get_context_state(&ctx),
+			active_source     = fake_src,
+			active_provide_cb = lazy_provider,
+		}
+		append(&dnd.active_offers,
+			External_Drag_Offer{
+				mime_type = "text/uri-list",
+				payload   = transmute([]u8)string("file:///tmp/a\r\nfile:///tmp/b\r\n"),
+			},
+			External_Drag_Offer{
+				mime_type = "text/plain;charset=utf-8",
+				payload   = transmute([]u8)string("a, b"),
+			},
+		)
+		defer {
+			delete(dnd.active_offers)
+			if dnd.active_accepted_mime != "" {delete(dnd.active_accepted_mime, dnd.allocator)}
+		}
+
+		// Verify exact MIME lookup, text/plain -> text/plain;charset=utf-8 alias, and lazy provide_cb.
+		read_pipe_for_mime :: proc(dnd: ^Wayland_DnD_State, mime: cstring) -> string {
+			fds: [2]posix.FD
+			if posix.pipe(&fds) != .OK {return ""}
+			wl_on_source_send(dnd, nil, mime, i32(fds[1]))
+			buf: [128]u8
+			n := posix.read(fds[0], raw_data(buf[:]), len(buf))
+			posix.close(fds[0])
+			if n <= 0 {return ""}
+			return strings.clone(string(buf[:n]), context.temp_allocator)
+		}
+
+		testing.expect_value(t, read_pipe_for_mime(&dnd, "text/uri-list"), "file:///tmp/a\r\nfile:///tmp/b\r\n")
+		testing.expect_value(t, read_pipe_for_mime(&dnd, "text/plain"), "a, b")
+		testing.expect_value(t, read_pipe_for_mime(&dnd, "application/x-sati-lazy"), "lazy-payload")
+
+		// Verify Wayland source lifecycle callbacks drive get_external_drag_state & poll_external_drag_result.
+		wl_on_source_target(&dnd, fake_src, "text/uri-list")
+		wl_on_source_action(&dnd, fake_src, WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE)
+		live := get_external_drag_state(&ctx)
+		testing.expect_value(t, live.status, External_Drag_Status.Active)
+		testing.expect_value(t, live.action, External_Drag_Action.Move)
+		testing.expect_value(t, live.accepted_mime, "text/uri-list")
+
+		wl_on_source_drop_performed(&dnd, fake_src)
+		testing.expect_value(t, get_external_drag_state(&ctx).status, External_Drag_Status.Dropped)
+
+		_, ready_before := poll_external_drag_result(&ctx)
+		testing.expect(t, !ready_before, "result should not be ready before dnd_finished/cancelled")
+
+		// Clear active_offers before wl_on_source_finished frees them (since we used string literals above).
+		clear(&dnd.active_offers)
+		wl_on_source_finished(&dnd, fake_src)
+		res, ready := poll_external_drag_result(&ctx)
+		testing.expect(t, ready, "poll_external_drag_result should fire on dnd_finished")
+		testing.expect_value(t, res.status, External_Drag_Status.Finished)
+		testing.expect_value(t, res.action, External_Drag_Action.Move)
+		testing.expect_value(t, res.accepted_mime, "text/uri-list")
+	}
+}
+
+@(test)
+capture_only_drag_icon_box_hidden_in_main_frame_and_present_in_element_capture :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	{
+		// Visible element
+		if box({width = fixed(80), height = fixed(24), color = RGBA{0.2, 0.3, 0.4, 1}}, "visible_box", &ctx) {}
+		// Capture-only drag grid (must NOT paint into main frame, MUST paint in build_element_paint_frame)
+		if drag_icon_box("multi_drag_grid", {layout_direction = .LeftToRight, child_gap = 1}, &ctx) {
+			if box({width = fixed(32), height = fixed(32), color = RGBA{0.1, 0.5, 0.8, 1}}, "item_0", &ctx) {}
+			if box({width = fixed(32), height = fixed(32), color = RGBA{0.8, 0.5, 0.1, 1}}, "item_1", &ctx) {}
+		}
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+
+	state := get_context_state(&ctx)
+	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, RGBA{0, 0, 0, 1}, &state.paint_frame, &state.paint_scratch))
+	// Only the single visible_box fill should appear in the main window paint frame.
+	testing.expect_value(t, len(state.paint_frame.commands), 1)
+
+	elem := resolve_element_id(state, "multi_drag_grid")
+	bounds, built := build_element_paint_frame(&state.layout.completed, &state.images, elem.id, RGBA{0, 0, 0, 0}, &state.paint_frame, &state.paint_scratch)
+	testing.expect(t, built, "build_element_paint_frame should succeed for capture_only drag_icon_box")
+	testing.expect_value(t, bounds.width, f32(65))
+	testing.expect_value(t, bounds.height, f32(32))
+	testing.expect_value(t, len(state.paint_frame.commands), 2)
+}
+
+@(test)
+deferred_external_drag_flushes_at_end_frame_and_blocks_midframe_capture :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	buf: [dynamic]u8
+	defer delete(buf)
+
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	{
+		if box({width = fixed(140), height = fixed(32), color = RGBA{0.2, 0.4, 0.6, 1}}, "drag_btn", &ctx) {
+			text("Drag Me", ctx = &ctx)
+		}
+		// Guardrail: capture_element_pixels mid-frame must reject because previous text scratch was reset.
+		_, _, mid_ok := capture_element_pixels("drag_btn", &buf, &ctx)
+		testing.expect(t, !mid_ok, "capture_element_pixels must reject while a frame is open")
+
+		queued := start_external_drag({
+			mime_type    = "text/plain;charset=utf-8",
+			payload      = transmute([]u8)string("Drag Me"),
+			icon_element = "drag_btn",
+		}, &ctx)
+		testing.expect(t, queued, "mid-frame start_external_drag with icon_element should defer cleanly")
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+
+	state := get_context_state(&ctx)
+	testing.expect(t, !state.pending_external_drag.active, "pending external drag should flush at end_frame")
+	testing.expect_value(t, state.headless_platform.external_drag_count, 1)
+	testing.expect_value(t, string(state.headless_platform.last_external_drag_payload), "Drag Me")
 }

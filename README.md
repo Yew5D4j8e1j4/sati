@@ -16,6 +16,10 @@ text input, selection actions and accessibility for apps that use `SatiActivity`
 
 ## Maintaining Sati
 
+The [KDE widget showcase](examples/kde_showcase/README.md) exercises the separate
+[widget kit](src/widgets_kde.odin). Run it with `odin run examples/kde_showcase`. Its
+README has screenshot and pointer replay commands.
+
 Run the interactive [widget gallery](examples/widgets/main.odin) from the
 repository root:
 

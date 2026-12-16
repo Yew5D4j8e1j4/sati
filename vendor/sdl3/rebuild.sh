@@ -45,6 +45,7 @@ patch --batch --fuzz=0 -s -d "$sdl_source" -p1 < "$here/system-cursors.patch"
 if [ -z "${SATI_WINDOWS_TOOLCHAIN:-}" ]; then
 	patch --batch --fuzz=0 -s -d "$sdl_source" -p1 < "$here/transparent-vulkan.patch"
 fi
+patch --batch --fuzz=0 -s -d "$sdl_source" -p1 < "$here/nonblocking-vulkan-acquire.patch"
 compile "$sdl_source" sdl-build -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF
 
 if [ -n "${SATI_WINDOWS_TOOLCHAIN:-}" ]; then

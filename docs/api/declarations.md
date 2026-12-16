@@ -229,6 +229,8 @@ Response :: struct {
 	dragging:                                             bool,
 	secondary_pressed, secondary_clicked:                 bool,
 	middle_pressed, middle_clicked:                       bool,
+	middle_held, middle_released:                          bool,
+	middle_origin, middle_position:                        [2]f32,
 	press_count, click_count:                             u8,
 	press_modifiers:                                      Modifiers,
 	press_origin, pointer_position:                       [2]f32,
@@ -359,10 +361,12 @@ Text_Input_Config :: struct {
 	font_size:      u16,
 	letter_spacing: u16,
 	line_height:    u16,
+	text_alignment: Text_Alignment,
 	placeholder:    string,
 	text_color:     Color,
 	max_bytes:      int,
 	multiline:      bool,
+	wrap_words:     bool,
 	password:       bool,
 	read_only:      bool,
 	disabled:       bool,
@@ -372,6 +376,7 @@ Text_Input_Config :: struct {
 DEFAULT_TEXT_INPUT :: Text_Input_Config{box = {width = {mode = .Fixed, value = 220}, height = {mode = .Fixed, value = 30}, padding = {left = 8, right = 8, top = 5, bottom = 5}}, font_size = 13}
 Text_Input_Result :: struct {changed, submitted, focused, gained_focus, lost_focus, composing: bool, selection: Text_Selection, response: Response}
 text_input :: proc(buffer: ^[dynamic]u8, config: Text_Input_Config = DEFAULT_TEXT_INPUT, id: ID = {}, ctx: ^Context = nil) -> Text_Input_Result
+rich_text_assign_blocks :: proc(doc: ^Rich_Text, blocks: []Rich_Block) -> bool
 
 Selectable_Text_Config  :: struct {using text: Text_Config, width, height: Axis_Sizing, padding: Insets, multiline: bool}
 DEFAULT_SELECTABLE_TEXT :: Selectable_Text_Config{text = {font_size = 13}}
@@ -498,7 +503,9 @@ Font :: u16
 DEFAULT_FONT :: 0
 INVALID_FONT :: max(u16)
 DEFAULT_FONT_POINT_SIZE :: 20
-load_font :: proc(path: cstring, point_size: f32 = DEFAULT_FONT_POINT_SIZE, ctx: ^Context = nil) -> (Font, Error)
+Font_Hinting :: enum {Default, Light}
+load_font :: proc(path: cstring, point_size: f32 = DEFAULT_FONT_POINT_SIZE, ctx: ^Context = nil, hinting: Font_Hinting = .Default) -> (Font, Error)
+load_font_face :: proc(path: cstring, face_index: int, point_size: f32 = DEFAULT_FONT_POINT_SIZE, ctx: ^Context = nil, hinting: Font_Hinting = .Default) -> (Font, Error)
 load_font_data :: proc(data: []u8, point_size: f32 = DEFAULT_FONT_POINT_SIZE, ctx: ^Context = nil) -> (Font, Error)
 destroy_font :: proc(font: Font, ctx: ^Context = nil) -> Error
 add_font_fallback :: proc(primary, fallback: Font, ctx: ^Context = nil) -> bool

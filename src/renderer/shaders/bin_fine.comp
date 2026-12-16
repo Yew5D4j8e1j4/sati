@@ -1,0 +1,223 @@
+#version 450
+#extension GL_KHR_shader_subgroup_ballot : enable
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+const uint TILE_CMD_CAP = 256u;
+const uint TILE_FLAG_OVERFLOW = 1u;
+
+struct GPU_Command {
+    vec4  bbox;
+    uvec4 meta;
+    vec4  p0;
+    vec4  p1;
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer CommandBuffer {
+    GPU_Command cmds[];
+};
+
+layout(std430, set = 0, binding = 1) readonly buffer CoarseBitset {
+    uint coarse_bits[];
+};
+
+layout(std430, set = 1, binding = 0) writeonly buffer TileCmdLists {
+    uint tile_cmds[];
+};
+
+layout(std430, set = 1, binding = 1) writeonly buffer TileMeta {
+    uvec2 tile_meta[];
+};
+
+layout(std430, set = 1, binding = 2) buffer TileHashes {
+    uvec2 tile_hashes[];
+};
+
+layout(std430, set = 1, binding = 3) writeonly buffer DirtyTiles {
+    uint dirty_tiles[];
+};
+
+layout(std430, set = 1, binding = 4) buffer IndirectArgs {
+    uint x;
+    uint y;
+    uint z;
+    uint overflow_count;
+} indirect_args;
+
+layout(std430, set = 1, binding = 5) writeonly buffer TilePaintFrame {
+    uint tile_paint_frame[];
+};
+
+layout(std140, set = 2, binding = 0) uniform BinParams {
+    uvec4 dims;          // viewport_w, viewport_h, fine_x, fine_y
+    uvec4 counts;        // coarse_x, coarse_y, cmd_count, words_per_coarse
+    uvec4 flags;         // force_uncached, frame_seq, is_continuation, cache_valid
+    vec4  clear_color;   // premultiplied linear
+    vec4  origin;        // layer pass origin offset
+    uvec4 table_offsets; // grad_off, overlay_off, clip_off, poly_off
+} params;
+
+shared uint  s_sg_counts[16];
+shared uvec2 s_batch_hashes[64];
+shared uint  s_tile_count;
+shared uvec2 s_running_hash;
+
+uint mix32(uint h, uint k) {
+    k *= 0xcc9e2d51u;
+    k = (k << 15u) | (k >> 17u);
+    k *= 0x1b873593u;
+    h ^= k;
+    h = (h << 13u) | (h >> 19u);
+    return h * 5u + 0xe6546b64u;
+}
+
+uvec2 hash_command(GPU_Command c) {
+    uint h0 = 0x9e3779b9u;
+    uint h1 = 0x85ebca6bu;
+
+    uvec4 b = floatBitsToUint(c.bbox);
+    uvec4 m = c.meta;
+    uvec4 p0 = floatBitsToUint(c.p0);
+    uvec4 p1 = floatBitsToUint(c.p1);
+
+    h0 = mix32(h0, b.x);  h1 = mix32(h1, b.y);
+    h0 = mix32(h0, b.z);  h1 = mix32(h1, b.w);
+    h0 = mix32(h0, m.x);  h1 = mix32(h1, m.y);
+    h0 = mix32(h0, m.z);  h1 = mix32(h1, m.w);
+    h0 = mix32(h0, p0.x); h1 = mix32(h1, p0.y);
+    h0 = mix32(h0, p0.z); h1 = mix32(h1, p0.w);
+    h0 = mix32(h0, p1.x); h1 = mix32(h1, p1.y);
+    h0 = mix32(h0, p1.z); h1 = mix32(h1, p1.w);
+
+    h0 ^= h1 >> 16u;
+    h1 ^= h0 << 13u;
+    return uvec2(h0, h1);
+}
+
+uvec2 fold_hash(uvec2 acc, uvec2 val) {
+    uint a = mix32(acc.x, val.x ^ 0xa5a55a5au);
+    uint b = mix32(acc.y, val.y ^ 0x3c6ef372u);
+    a ^= b >> 15u;
+    b ^= a << 11u;
+    return uvec2(a, b);
+}
+
+void main() {
+    uint tx = gl_WorkGroupID.x;
+    uint ty = gl_WorkGroupID.y;
+    uint fine_x = params.dims.z;
+    uint coarse_x = params.counts.x;
+    uint cmd_count = params.counts.z;
+    uint words_per_coarse = params.counts.w;
+
+    uint tile_id = ty * fine_x + tx;
+    uint cx = tx >> 3u;
+    uint cy = ty >> 3u;
+    uint coarse_id = cy * coarse_x + cx;
+
+    uint lid = gl_LocalInvocationID.x;
+    if (lid == 0u) {
+        s_tile_count = 0u;
+        s_running_hash = uvec2(0x243f6a88u, 0x85a308d3u);
+    }
+    barrier();
+
+    float min_x = float(tx * 16u) + params.origin.x;
+    float min_y = float(ty * 16u) + params.origin.y;
+    float max_x = min_x + 16.0;
+    float max_y = min_y + 16.0;
+
+    uint tile_list_base = tile_id * TILE_CMD_CAP;
+
+    uint cmd_offset = floatBitsToUint(params.origin.z);
+    for (uint base_word = 0u; base_word < words_per_coarse; base_word += 2u) {
+        uint word_idx = base_word + (lid >> 5u);
+        uint bit_idx = lid & 31u;
+
+        bool hit = false;
+        uint cmd_idx = 0u;
+        GPU_Command cmd;
+
+        if (word_idx < words_per_coarse) {
+            uint w = coarse_bits[coarse_id * words_per_coarse + word_idx];
+            if (((w >> bit_idx) & 1u) != 0u) {
+                uint local_idx = word_idx * 32u + bit_idx;
+                if (local_idx < cmd_count) {
+                    cmd_idx = cmd_offset + local_idx;
+                    cmd = cmds[cmd_idx];
+                    hit = (cmd.bbox.x < max_x && cmd.bbox.z > min_x &&
+                           cmd.bbox.y < max_y && cmd.bbox.w > min_y);
+                }
+            }
+        }
+
+        uvec4 ballot = subgroupBallot(hit);
+        uint local_rank = subgroupBallotExclusiveBitCount(ballot);
+        uint sg_total = subgroupBallotBitCount(ballot);
+
+        if (subgroupElect()) {
+            s_sg_counts[gl_SubgroupID] = sg_total;
+        }
+        barrier();
+
+        uint sg_offset = 0u;
+        for (uint s = 0u; s < gl_SubgroupID; s++) {
+            sg_offset += s_sg_counts[s];
+        }
+        uint batch_total = 0u;
+        for (uint s = 0u; s < gl_NumSubgroups; s++) {
+            batch_total += s_sg_counts[s];
+        }
+
+        if (batch_total > 0u) {
+            if (hit) {
+                uint batch_pos = sg_offset + local_rank;
+                uint slot = s_tile_count + batch_pos;
+                if (slot < TILE_CMD_CAP) {
+                    tile_cmds[tile_list_base + slot] = cmd_idx;
+                }
+                s_batch_hashes[batch_pos] = hash_command(cmd);
+            }
+            barrier();
+
+            if (lid == 0u) {
+                uvec2 acc = s_running_hash;
+                for (uint i = 0u; i < batch_total; i++) {
+                    acc = fold_hash(acc, s_batch_hashes[i]);
+                }
+                s_running_hash = acc;
+                s_tile_count += batch_total;
+            }
+            barrier();
+        } else {
+            barrier();
+        }
+    }
+
+    if (lid == 0u) {
+        uvec2 h = s_running_hash;
+        uvec4 cc = floatBitsToUint(params.clear_color);
+        h = fold_hash(h, uvec2(cc.x ^ s_tile_count, cc.y ^ params.flags.z));
+        h = fold_hash(h, uvec2(cc.z, cc.w));
+        h.x = mix32(h.x, h.y);
+        h.y = mix32(h.y, h.x);
+
+        uint tflags = s_tile_count > TILE_CMD_CAP ? TILE_FLAG_OVERFLOW : 0u;
+        tile_meta[tile_id] = uvec2(s_tile_count, tflags);
+        if (tflags != 0u) {
+            atomicAdd(indirect_args.overflow_count, 1u);
+        }
+
+        bool force_uncached = params.flags.x != 0u;
+        bool cache_valid = params.flags.w != 0u;
+        uvec2 prev = tile_hashes[tile_id];
+        bool dirty = force_uncached || !cache_valid || (h.x != prev.x) || (h.y != prev.y);
+
+        if (dirty) {
+            tile_hashes[tile_id] = h;
+            tile_paint_frame[tile_id] = params.flags.y;
+            uint slot = atomicAdd(indirect_args.x, 1u);
+            dirty_tiles[slot] = tile_id;
+        }
+    }
+}

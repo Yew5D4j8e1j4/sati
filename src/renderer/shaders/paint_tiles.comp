@@ -1,0 +1,1077 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+const uint TILE_CMD_CAP = 256u;
+const uint TILE_FLAG_OVERFLOW = 1u;
+const uint ALPHA_BARRIER_MAX_DEPTH = 4u;
+
+const uint CMD_RECT               = 0u;
+const uint CMD_BORDER             = 1u;
+const uint CMD_SHADOW             = 2u;
+const uint CMD_GLYPH              = 3u;
+const uint CMD_COLOR_GLYPH        = 4u;
+const uint CMD_IMAGE              = 5u;
+const uint CMD_LAYER              = 6u;
+const uint CMD_LINE               = 7u;
+const uint CMD_POLYLINE           = 8u;
+const uint CMD_TRIANGLE           = 9u;
+const uint CMD_ARC                = 10u;
+const uint CMD_CIRCLE             = 11u;
+const uint CMD_RING               = 12u;
+const uint CMD_DIAMOND            = 13u;
+const uint CMD_SHAPE_GROUP_BEGIN  = 14u;
+const uint CMD_SHAPE_GROUP_END    = 15u;
+const uint CMD_ALPHA_BARRIER_BEGIN = 16u;
+const uint CMD_ALPHA_BARRIER_END   = 17u;
+
+const uint CMD_FLAG_GRADIENT       = 1u << 0u;
+const uint CMD_FLAG_HAS_AUX        = 1u << 1u;
+const uint CMD_FLAG_INSET          = 1u << 2u;
+const uint CMD_FLAG_ROUND_CAP      = 1u << 3u;
+const uint CMD_FLAG_FULL_CIRCLE    = 1u << 3u;
+const uint CMD_FLAG_IN_SHAPE_GROUP = 1u << 4u;
+
+const uint CSG_UNION            = 0u;
+const uint CSG_SUBTRACT         = 1u;
+const uint CSG_INTERSECT        = 2u;
+const uint CSG_SMOOTH_UNION     = 3u;
+const uint CSG_SMOOTH_SUBTRACT  = 4u;
+const uint CSG_SMOOTH_INTERSECT = 5u;
+
+const int GRADIENT_STOP_MAX = 4;
+const float PI = 3.14159265358979323846;
+const float DITHER_STEP = 1.0 / 255.0;
+
+struct GPU_Command {
+    vec4  bbox;
+    uvec4 meta;
+    vec4  p0;
+    vec4  p1;
+};
+
+layout(set = 0, binding = 0) uniform sampler2D texture_0;
+layout(set = 0, binding = 1) uniform sampler2D texture_1;
+layout(set = 0, binding = 2) uniform sampler2D texture_2;
+layout(set = 0, binding = 3) uniform sampler2D texture_3;
+layout(set = 0, binding = 4) uniform sampler2D texture_4;
+layout(set = 0, binding = 5) uniform sampler2D texture_5;
+layout(set = 0, binding = 6) uniform sampler2D texture_6;
+layout(set = 0, binding = 7) uniform sampler2D texture_7;
+layout(set = 0, binding = 8) uniform sampler2D texture_8;
+layout(set = 0, binding = 9) uniform sampler2D texture_9;
+layout(set = 0, binding = 10) uniform sampler2D texture_10;
+layout(set = 0, binding = 11) uniform sampler2D texture_11;
+layout(set = 0, binding = 12) uniform sampler2D texture_12;
+layout(set = 0, binding = 13) uniform sampler2D texture_13;
+layout(set = 0, binding = 14) uniform sampler2D texture_14;
+layout(set = 0, binding = 15) uniform sampler2D texture_15;
+
+layout(std430, set = 0, binding = 16) readonly buffer CommandBuffer {
+    GPU_Command cmds[];
+};
+
+layout(std430, set = 0, binding = 17) readonly buffer AuxBuffer {
+    vec4 aux[];
+};
+
+layout(std430, set = 0, binding = 18) readonly buffer TileCmdLists {
+    uint tile_cmds[];
+};
+
+layout(std430, set = 0, binding = 19) readonly buffer TileMeta {
+    uvec2 tile_meta[];
+};
+
+layout(std430, set = 0, binding = 20) readonly buffer DirtyTiles {
+    uint dirty_tiles[];
+};
+
+layout(std430, set = 0, binding = 21) readonly buffer CoarseBitset {
+    uint coarse_bits[];
+};
+
+layout(rgba8, set = 1, binding = 0) uniform image2D output_image;
+
+layout(std140, set = 2, binding = 0) uniform PaintParams {
+    uvec4 dims;          // viewport_w, viewport_h, fine_x, fine_y
+    uvec4 counts;        // coarse_x, coarse_y, cmd_count, words_per_coarse
+    uvec4 flags;         // force_uncached, frame_seq, is_continuation, cache_valid
+    vec4  clear_color;   // premultiplied linear
+    vec4  origin;        // layer pass origin offset
+    uvec4 table_offsets; // grad_off, overlay_off, clip_off, poly_off
+} params;
+
+shared uint s_cmds[TILE_CMD_CAP];
+
+vec4 sample_tex(uint slot, vec2 uv, vec2 dx, vec2 dy) {
+    switch (slot) {
+        case 0u:  return textureGrad(texture_0,  uv, dx, dy);
+        case 1u:  return textureGrad(texture_1,  uv, dx, dy);
+        case 2u:  return textureGrad(texture_2,  uv, dx, dy);
+        case 3u:  return textureGrad(texture_3,  uv, dx, dy);
+        case 4u:  return textureGrad(texture_4,  uv, dx, dy);
+        case 5u:  return textureGrad(texture_5,  uv, dx, dy);
+        case 6u:  return textureGrad(texture_6,  uv, dx, dy);
+        case 7u:  return textureGrad(texture_7,  uv, dx, dy);
+        case 8u:  return textureGrad(texture_8,  uv, dx, dy);
+        case 9u:  return textureGrad(texture_9,  uv, dx, dy);
+        case 10u: return textureGrad(texture_10, uv, dx, dy);
+        case 11u: return textureGrad(texture_11, uv, dx, dy);
+        case 12u: return textureGrad(texture_12, uv, dx, dy);
+        case 13u: return textureGrad(texture_13, uv, dx, dy);
+        case 14u: return textureGrad(texture_14, uv, dx, dy);
+        case 15u: return textureGrad(texture_15, uv, dx, dy);
+        default:  return vec4(0.0);
+    }
+}
+
+vec3 linear_to_encoded(vec3 linear) {
+    return mix(
+        linear * 12.92,
+        1.055 * pow(max(linear, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055,
+        step(vec3(0.0031308), linear)
+    );
+}
+
+vec3 encoded_to_linear(vec3 encoded) {
+    return mix(
+        encoded / 12.92,
+        pow((encoded + 0.055) / 1.055, vec3(2.4)),
+        step(vec3(0.04045), encoded)
+    );
+}
+
+vec4 decode_premul_srgb(vec4 srgb_premul) {
+    if (srgb_premul.a <= 0.0) return vec4(0.0);
+    if (srgb_premul.a >= 1.0) return vec4(encoded_to_linear(srgb_premul.rgb), 1.0);
+    vec3 straight = clamp(srgb_premul.rgb / srgb_premul.a, 0.0, 1.0);
+    return vec4(encoded_to_linear(straight) * srgb_premul.a, srgb_premul.a);
+}
+
+vec4 encode_premul_srgb(vec4 linear_premul) {
+    if (linear_premul.a <= 0.0) return vec4(0.0);
+    if (linear_premul.a < 1.0) {
+        vec3 straight = clamp(linear_premul.rgb / linear_premul.a, 0.0, 1.0);
+        return vec4(linear_to_encoded(straight) * linear_premul.a, linear_premul.a);
+    }
+    return vec4(linear_to_encoded(clamp(linear_premul.rgb, 0.0, 1.0)), 1.0);
+}
+
+float dither_threshold(vec2 position) {
+    ivec2 cell = ivec2(position) & 3;
+    int z = cell.x ^ cell.y;
+    int threshold = ((z & 1) << 3) | ((cell.y & 1) << 2) | (z & 2) | ((cell.y & 2) >> 1);
+    return (float(threshold) + 0.5) * (1.0 / 16.0) - 0.5;
+}
+
+vec4 gradient_color(uint index, vec2 pos) {
+    uint gb = params.table_offsets.x + index * 6u;
+    vec4 offsets = aux[gb + 4u];
+    vec4 axis = aux[gb + 5u];
+    float t = clamp(dot(pos, axis.xy) + axis.z, 0.0, 1.0);
+    int count = clamp(int(axis.w), 0, GRADIENT_STOP_MAX);
+    if (count <= 0) return vec4(0.0);
+
+    if (t < offsets.x) return aux[gb + 0u];
+    for (int stop = 1; stop < count; stop += 1) {
+        float end = offsets[stop];
+        if (t < end) {
+            float start = offsets[stop - 1];
+            return mix(aux[gb + uint(stop - 1)], aux[gb + uint(stop)],
+                       (t - start) / (end - start));
+        }
+    }
+    return aux[gb + uint(count - 1)];
+}
+
+vec2 polyline_point(uint idx) {
+    vec4 v = aux[params.table_offsets.w + (idx >> 1u)];
+    return (idx & 1u) == 0u ? v.xy : v.zw;
+}
+
+vec4 gradient_paint(uint index, vec2 pos) {
+    vec4 colour = gradient_color(index, pos);
+    if (colour.a <= 0.0) return vec4(0.0);
+    vec3 encoded = linear_to_encoded(colour.rgb / colour.a)
+        + dither_threshold(pos) * DITHER_STEP;
+    return vec4(encoded_to_linear(clamp(encoded, 0.0, 1.0)) * colour.a, colour.a);
+}
+
+vec4 premul_rgba(vec4 straight) {
+    return vec4(straight.rgb * straight.a, straight.a);
+}
+
+vec4 unpack_half_rgba(float lo_rg, float hi_ba) {
+    vec2 rg = unpackHalf2x16(floatBitsToUint(lo_rg));
+    vec2 ba = unpackHalf2x16(floatBitsToUint(hi_ba));
+    return vec4(rg, ba);
+}
+
+float pick_radius(vec2 centre_to_point, vec4 radii) {
+    if (centre_to_point.x < 0.0) {
+        if (centre_to_point.y < 0.0) {
+            return radii.x;
+        }
+        return radii.w;
+    }
+    if (centre_to_point.y < 0.0) {
+        return radii.y;
+    }
+    return radii.z;
+}
+
+float pick_border_width(vec2 centre_to_point, vec2 half_size, vec4 widths) {
+    vec2 to_edge = half_size - abs(centre_to_point);
+    if (to_edge.x <= to_edge.y) {
+        if (centre_to_point.x < 0.0) {
+            return widths.x;
+        }
+        return widths.z;
+    }
+    if (centre_to_point.y < 0.0) {
+        return widths.y;
+    }
+    return widths.w;
+}
+
+float rounded_box_distance(vec2 centre_to_point, float radius, vec2 half_size) {
+    vec2 corner_to_point = abs(centre_to_point) - half_size + radius;
+    return length(max(corner_to_point, vec2(0.0)))
+         + min(max(corner_to_point.x, corner_to_point.y), 0.0)
+         - radius;
+}
+
+float element_coverage(vec2 centre_to_point, vec2 half_size, vec4 radii) {
+    float radius = min(pick_radius(centre_to_point, radii), min(half_size.x, half_size.y));
+    return clamp(0.5 - rounded_box_distance(centre_to_point, radius, half_size), 0.0, 1.0);
+}
+
+float sdf_coverage(float signed_distance, bool curved, vec3 linear_rgb) {
+    if (!curved) {
+        return clamp(0.5 - signed_distance, 0.0, 1.0);
+    }
+    float c = smoothstep(0.70, -0.70, signed_distance);
+    if (c > 0.0 && c < 1.0) {
+        float lum = dot(linear_rgb, vec3(0.2126, 0.7152, 0.0722));
+        if (lum > 0.25) {
+            float p = 1.0 + 0.85 * min((lum - 0.25) / 0.75, 1.0);
+            c = pow(c, p);
+        } else if (lum < 0.08) {
+            float p = 1.0 + 0.65 * ((0.08 - lum) / 0.08);
+            c = 1.0 - pow(1.0 - c, p);
+        }
+    }
+    return c;
+}
+
+float erf7(float value) {
+    float x = clamp(value, -10.0, 10.0) * (2.0 / sqrt(PI));
+    float xx = x * x;
+    float y = x + (0.24295 + (0.03395 + 0.0104 * xx) * xx) * (x * xx);
+    return y / sqrt(1.0 + y * y);
+}
+
+struct PreparedBlurredRoundedRect {
+    vec4 shape;
+    vec4 r1;
+    vec4 exponent;
+    vec4 scale;
+};
+
+PreparedBlurredRoundedRect prepare_blurred_rounded_rect(vec2 size, vec4 radii, float sigma) {
+    float s = max(sigma * sqrt(2.0), 1e-6);
+    float s_inv = 1.0 / s;
+    float min_edge = min(size.x, size.y);
+    float r_max = 0.5 * min_edge;
+    vec4 r = clamp(radii, vec4(0.0), vec4(r_max));
+    vec4 r0 = min(sqrt(r * r + 1.15 * 1.15 * s * s), vec4(r_max));
+    vec4 r1 = min(sqrt(r * r + 4.0 * s * s), vec4(r_max));
+
+    vec2 half_extent = 0.5 * s_inv * size;
+    float delta = 1.25 * s * (exp(-half_extent.x * half_extent.x)
+                             - exp(-half_extent.y * half_extent.y));
+    vec2 adjusted_size = vec2(size.x + min(delta, 0.0), size.y - max(delta, 0.0));
+    vec4 peak = s_inv * 0.5 * (max(adjusted_size.x, adjusted_size.y) - 0.5 * r);
+
+    PreparedBlurredRoundedRect prepared;
+    prepared.shape = vec4(0.5 * adjusted_size, s_inv, min_edge);
+    prepared.r1 = r1;
+    prepared.exponent = 2.0 * r1 / max(r0, vec4(1e-6));
+    prepared.scale = 0.5 * vec4(erf7(peak.x), erf7(peak.y), erf7(peak.z), erf7(peak.w));
+    return prepared;
+}
+
+float blurred_rounded_rect(vec2 centre_to_point, vec2 size, vec4 radii, float sigma) {
+    if (min(size.x, size.y) <= 0.0) return 0.0;
+    PreparedBlurredRoundedRect prepared = prepare_blurred_rounded_rect(size, radii, sigma);
+
+    float r1 = pick_radius(centre_to_point, prepared.r1);
+    float exponent = pick_radius(centre_to_point, prepared.exponent);
+    float scale = pick_radius(centre_to_point, prepared.scale);
+    float s_inv = prepared.shape.z;
+    float min_edge = prepared.shape.w;
+
+    vec2 p0 = abs(centre_to_point) - (prepared.shape.xy - r1);
+    vec2 p1 = max(p0, vec2(0.0));
+    float d_pos;
+    if (p1.x > 0.0 && p1.y > 0.0) {
+        d_pos = pow(pow(p1.x, exponent) + pow(p1.y, exponent), 1.0 / exponent);
+    } else {
+        d_pos = p1.x + p1.y;
+    }
+
+    float d_neg = min(max(p0.x, p0.y), 0.0);
+    float d = d_pos + d_neg - r1;
+
+    return clamp(scale * (erf7(s_inv * (min_edge + d)) - erf7(s_inv * d)), 0.0, 1.0);
+}
+
+float shadow_coverage(vec2 centre_to_point, vec2 shape_size, vec4 radii, float sigma) {
+    if (sigma > 0.0) {
+        return blurred_rounded_rect(centre_to_point, shape_size, radii, sigma);
+    }
+    vec2 half_size = shape_size * 0.5;
+    float radius = min(pick_radius(centre_to_point, radii), min(half_size.x, half_size.y));
+    return clamp(0.5 - rounded_box_distance(centre_to_point, radius, half_size), 0.0, 1.0);
+}
+
+float sd_segment(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float denom = dot(ba, ba);
+    float h = denom > 1e-8 ? clamp(dot(pa, ba) / denom, 0.0, 1.0) : 0.0;
+    return length(pa - ba * h);
+}
+
+float sd_oriented_box(vec2 p, vec2 a, vec2 b, float thickness) {
+    float l = length(b - a);
+    if (l <= 1e-6) {
+        return length(p - a) - thickness * 0.5;
+    }
+    vec2 d = (b - a) / l;
+    vec2 q = p - (a + b) * 0.5;
+    vec2 r = vec2(dot(q, d), dot(q, vec2(-d.y, d.x)));
+    r = abs(r) - vec2(l * 0.5, thickness * 0.5);
+    return length(max(r, 0.0)) + min(max(r.x, r.y), 0.0);
+}
+
+float sd_triangle(vec2 p, vec2 p0, vec2 p1, vec2 p2) {
+    vec2 e0 = p1 - p0, e1 = p2 - p1, e2 = p0 - p2;
+    vec2 v0 = p  - p0, v1 = p  - p1, v2 = p  - p2;
+    vec2 pq0 = v0 - e0 * clamp(dot(v0, e0) / max(dot(e0, e0), 1e-8), 0.0, 1.0);
+    vec2 pq1 = v1 - e1 * clamp(dot(v1, e1) / max(dot(e1, e1), 1e-8), 0.0, 1.0);
+    vec2 pq2 = v2 - e2 * clamp(dot(v2, e2) / max(dot(e2, e2), 1e-8), 0.0, 1.0);
+    float area2 = e0.x * e2.y - e0.y * e2.x;
+    float d2 = min(dot(pq0, pq0), min(dot(pq1, pq1), dot(pq2, pq2)));
+    if (abs(area2) <= 1e-8) {
+        return sqrt(d2);
+    }
+    float s = sign(area2);
+    float side = min(
+        min(s * (v0.x * e0.y - v0.y * e0.x),
+            s * (v1.x * e1.y - v1.y * e1.x)),
+        s * (v2.x * e2.y - v2.y * e2.x)
+    );
+    return -sqrt(d2) * sign(side);
+}
+
+float sd_arc(vec2 p, vec2 sc, float ra, float rb) {
+    p.x = abs(p.x);
+    return ((sc.y * p.x > sc.x * p.y) ? length(p - sc * ra) : abs(length(p) - ra)) - rb;
+}
+
+float ndot2(vec2 a, vec2 b) {
+    return a.x * b.x - a.y * b.y;
+}
+
+float sd_rhombus(vec2 p, vec2 b) {
+    p = abs(p);
+    float h = clamp(ndot2(b - 2.0 * p, b) / max(dot(b, b), 1e-8), -1.0, 1.0);
+    float d = length(p - 0.5 * b * vec2(1.0 - h, 1.0 + h));
+    return d * sign(p.x * b.y + p.y * b.x - b.x * b.y);
+}
+
+float sd_diamond(vec2 p, vec2 half_size, float corner_r, float stroke_w) {
+    vec2 b = half_size;
+    if (corner_r > 0.0) {
+        float l = length(b);
+        vec2 inset = corner_r * vec2(l / max(b.y, 1e-4), l / max(b.x, 1e-4));
+        b = max(b - inset, vec2(1e-4));
+    }
+    float d = sd_rhombus(p, b) - corner_r;
+    if (stroke_w > 0.0) {
+        d = abs(d) - stroke_w * 0.5;
+    }
+    return d;
+}
+
+float rounded_clip_mask(uint clip_index, vec2 pos) {
+    if (clip_index == 0u) return 1.0;
+    float mask = 1.0;
+    uint index = clip_index;
+    while (index != 0u && mask > 0.0) {
+        uint cb = params.table_offsets.z + (index - 1u) * 3u;
+        vec4 c_bounds = aux[cb + 0u];
+        vec4 c_radii = aux[cb + 1u];
+        uint parent = floatBitsToUint(aux[cb + 2u].x);
+        vec2 half_size = c_bounds.zw * 0.5;
+        vec2 centre = c_bounds.xy + half_size;
+        vec2 p = pos - centre;
+        float r = min(pick_radius(p, c_radii), min(half_size.x, half_size.y));
+        float d = rounded_box_distance(p, r, half_size);
+        vec2 corner_to_point = abs(p) - half_size + r;
+        bool curved = r > 0.5 && corner_to_point.x > 0.0 && corner_to_point.y > 0.0;
+        float c = curved ? smoothstep(0.70, -0.70, d) : clamp(0.5 - d, 0.0, 1.0);
+        mask *= c;
+        index = parent;
+    }
+    return mask;
+}
+
+vec4 apply_overlays(vec4 painted, uint overlay_index, vec2 pos) {
+    if (overlay_index == 0u || painted.a <= 0.0) return painted;
+    vec3 add = vec3(0.0);
+    float keep = 1.0;
+    uint index = overlay_index;
+    while (index != 0u && keep > 0.0) {
+        uint ob = params.table_offsets.y + (index - 1u) * 2u;
+        uvec2 links = floatBitsToUint(aux[ob + 0u].xy);
+        vec4 node_tint = aux[ob + 1u];
+        vec4 tint = links.y != 0u ? gradient_paint(links.y, pos) : node_tint;
+        add += tint.rgb * keep;
+        keep *= 1.0 - tint.a;
+        index = links.x;
+    }
+    painted.rgb = painted.rgb * keep + add * painted.a;
+    return painted;
+}
+
+float smin_quad(float a, float b, float k) {
+    if (k <= 1e-5) return min(a, b);
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+
+float csg_combine(float a, float b, uint op, float k) {
+    switch (op) {
+        case CSG_UNION:            return min(a, b);
+        case CSG_SUBTRACT:         return max(a, -b);
+        case CSG_INTERSECT:        return max(a, b);
+        case CSG_SMOOTH_UNION:     return smin_quad(a, b, k);
+        case CSG_SMOOTH_SUBTRACT:  return -smin_quad(-a, b, k);
+        case CSG_SMOOTH_INTERSECT: return -smin_quad(-a, -b, k);
+        default:                   return min(a, b);
+    }
+}
+
+float eval_shape_sdf(GPU_Command cmd, vec2 p, out float smooth_k) {
+    uint kind = cmd.meta.x & 0xFFu;
+    uint cflags = (cmd.meta.x >> 8u) & 0xFFu;
+    smooth_k = 0.0;
+
+    switch (kind) {
+        case CMD_RECT: {
+            vec2 half_size = cmd.p0.zw * 0.5;
+            vec2 centre = cmd.p0.xy + half_size;
+            vec2 q = p - centre;
+            vec4 radii = vec4(
+                unpackHalf2x16(floatBitsToUint(cmd.p1.x)),
+                unpackHalf2x16(floatBitsToUint(cmd.p1.y))
+            );
+            float r = min(pick_radius(q, radii), min(half_size.x, half_size.y));
+            smooth_k = cmd.p1.w;
+            return rounded_box_distance(q, r, half_size);
+        }
+        case CMD_CIRCLE: {
+            smooth_k = cmd.p1.w;
+            float d = length(p - cmd.p0.xy) - cmd.p0.z;
+            if (cmd.p0.w > 0.0) d = abs(d) - cmd.p0.w * 0.5;
+            return d;
+        }
+        case CMD_RING: {
+            smooth_k = cmd.p1.w;
+            return abs(length(p - cmd.p0.xy) - cmd.p0.z) - cmd.p0.w;
+        }
+        case CMD_DIAMOND: {
+            smooth_k = cmd.p1.w;
+            return sd_diamond(p - cmd.p0.xy, cmd.p0.zw, cmd.p1.x, cmd.p1.y);
+        }
+        case CMD_LINE: {
+            smooth_k = cmd.p1.w;
+            float half_t = cmd.p1.x;
+            if ((cflags & CMD_FLAG_ROUND_CAP) != 0u) {
+                return sd_segment(p, cmd.p0.xy, cmd.p0.zw) - half_t;
+            }
+            return sd_oriented_box(p, cmd.p0.xy, cmd.p0.zw, half_t * 2.0);
+        }
+        case CMD_TRIANGLE: {
+            if ((cflags & CMD_FLAG_HAS_AUX) != 0u) {
+                smooth_k = aux[cmd.meta.z].x;
+            }
+            float d = sd_triangle(p, cmd.p0.xy, cmd.p0.zw, cmd.p1.xy) - cmd.p1.w;
+            if (cmd.p1.z > 0.0) d = abs(d) - cmd.p1.z * 0.5;
+            return d;
+        }
+        case CMD_ARC: {
+            if ((cflags & CMD_FLAG_HAS_AUX) != 0u) {
+                smooth_k = aux[cmd.meta.z].x;
+            }
+            vec2 q_p = p - cmd.p0.zw;
+            if ((cflags & CMD_FLAG_FULL_CIRCLE) != 0u) {
+                return abs(length(q_p) - cmd.p1.z) - cmd.p1.w;
+            }
+            vec2 u = cmd.p0.xy;
+            vec2 v = vec2(-u.y, u.x);
+            vec2 q = vec2(dot(q_p, v), dot(q_p, u));
+            return sd_arc(q, cmd.p1.xy, cmd.p1.z, cmd.p1.w);
+        }
+        default:
+            return 1e9;
+    }
+}
+
+float eval_group_sdf(uint begin_cmd_idx, uint member_count, vec2 p) {
+    float d = 1e9;
+    for (uint i = 0u; i < member_count; i++) {
+        GPU_Command m = cmds[begin_cmd_idx + 1u + i];
+        float smooth_k;
+        float sd = eval_shape_sdf(m, p, smooth_k);
+        uint op = (m.meta.x >> 24u) & 0xFFu;
+        if (i == 0u) {
+            d = sd;
+        } else {
+            d = csg_combine(d, sd, op, smooth_k);
+        }
+    }
+    return d;
+}
+
+vec4 eval_shape_group(GPU_Command end_cmd, uint end_cmd_idx, vec2 p, float clip_mask) {
+    uint member_count = floatBitsToUint(end_cmd.p0.x);
+    if (member_count == 0u || end_cmd_idx < member_count + 1u) return vec4(0.0);
+    uint begin_cmd_idx = end_cmd_idx - member_count - 1u;
+
+    uint style_off = end_cmd.meta.z;
+    vec4 fill_color       = aux[style_off + 0u];
+    vec4 outline_color    = aux[style_off + 1u];
+    vec4 outer_glow_color = aux[style_off + 2u];
+    vec4 inner_glow_color = aux[style_off + 3u];
+    vec4 shadow_color     = aux[style_off + 4u];
+    vec4 params0          = aux[style_off + 5u]; // outline_w, outline_off, outer_glow_r, inner_glow_r
+    vec4 params1          = aux[style_off + 6u]; // shadow_off.x, shadow_off.y, shadow_blur, shadow_spread
+    uvec2 grads           = floatBitsToUint(aux[style_off + 7u].xy); // fill_grad, outline_grad
+
+    float d = eval_group_sdf(begin_cmd_idx, member_count, p);
+    vec4 result = vec4(0.0);
+
+    // Composite back-to-front inside the shape group: shadow -> outer glow -> fill -> inner glow -> outline
+    if (shadow_color.a > 0.0) {
+        float d_sh = eval_group_sdf(begin_cmd_idx, member_count, p - params1.xy) - params1.w;
+        float sigma = max(params1.z * 0.5, 0.0);
+        float sh_alpha;
+        if (sigma > 0.0) {
+            sh_alpha = clamp(0.5 * (1.0 - erf7(d_sh / (sigma * sqrt(2.0)))), 0.0, 1.0);
+        } else {
+            sh_alpha = clamp(0.5 - d_sh, 0.0, 1.0);
+        }
+        vec4 sh_paint = premul_rgba(shadow_color) * sh_alpha;
+        result = sh_paint + (1.0 - sh_paint.a) * result;
+    }
+
+    if (outer_glow_color.a > 0.0 && params0.z > 0.0) {
+        float glow_d = max(d, 0.0);
+        float t = clamp(1.0 - glow_d / params0.z, 0.0, 1.0);
+        float glow_a = t * t * (1.0 - clamp(0.5 - d, 0.0, 1.0));
+        vec4 og_paint = premul_rgba(outer_glow_color) * glow_a;
+        result = og_paint + (1.0 - og_paint.a) * result;
+    }
+
+    vec4 fill_paint = grads.x != 0u ? gradient_paint(grads.x, p) : premul_rgba(fill_color);
+    float fill_cov = 0.0;
+    if (fill_paint.a > 0.0) {
+        vec3 fill_rgb = fill_paint.rgb / fill_paint.a;
+        fill_cov = sdf_coverage(d, true, fill_rgb);
+        vec4 fg = fill_paint * fill_cov;
+        result = fg + (1.0 - fg.a) * result;
+    } else {
+        fill_cov = sdf_coverage(d, true, vec3(0.5));
+    }
+
+    if (inner_glow_color.a > 0.0 && params0.w > 0.0 && fill_cov > 0.0) {
+        float depth = max(-d, 0.0);
+        float t = clamp(1.0 - depth / params0.w, 0.0, 1.0);
+        float ig_a = t * t * fill_cov;
+        vec4 ig_paint = premul_rgba(inner_glow_color) * ig_a;
+        result = ig_paint + (1.0 - ig_paint.a) * result;
+    }
+
+    vec4 out_paint = grads.y != 0u ? gradient_paint(grads.y, p) : premul_rgba(outline_color);
+    if (out_paint.a > 0.0 && params0.x > 0.0) {
+        vec3 out_rgb = out_paint.rgb / out_paint.a;
+        float d_out = abs(d + params0.y) - params0.x * 0.5;
+        float out_cov = sdf_coverage(d_out, true, out_rgb);
+        vec4 og = out_paint * out_cov;
+        result = og + (1.0 - og.a) * result;
+    }
+
+    result *= clip_mask;
+    uint overlay_index = end_cmd.meta.y >> 16u;
+    return apply_overlays(result, overlay_index, p);
+}
+
+vec4 eval_command(GPU_Command cmd, vec2 p) {
+    if (p.x < cmd.bbox.x || p.y < cmd.bbox.y || p.x >= cmd.bbox.z || p.y >= cmd.bbox.w) {
+        return vec4(0.0);
+    }
+
+    uint clip_index = cmd.meta.y & 0xFFFFu;
+    float clip_mask = rounded_clip_mask(clip_index, p);
+    if (clip_mask <= 0.0) {
+        return vec4(0.0);
+    }
+
+    uint kind = cmd.meta.x & 0xFFu;
+    uint cflags = (cmd.meta.x >> 8u) & 0xFFu;
+    uint tex_slot = (cmd.meta.x >> 16u) & 0xFFu;
+    uint overlay_index = cmd.meta.y >> 16u;
+
+    if (kind == CMD_COLOR_GLYPH) {
+        vec2 frac = (p - cmd.bbox.xy) / max(cmd.bbox.zw - cmd.bbox.xy, vec2(1e-6));
+        vec2 uv = mix(cmd.p0.xy, cmd.p0.zw, frac);
+        vec4 texel = sample_tex(tex_slot, uv, vec2(0.0), vec2(0.0));
+        vec4 g = texel * (cmd.p1.a * clip_mask);
+        return apply_overlays(g, overlay_index, p);
+    }
+
+    if (kind == CMD_IMAGE || kind == CMD_LAYER) {
+        vec2 frac = (p - cmd.p0.xy) / max(cmd.p0.zw, vec2(1e-6));
+        vec2 uv = mix(cmd.p1.xy, cmd.p1.zw, frac);
+        vec2 uv_per_px = (cmd.p1.zw - cmd.p1.xy) / max(cmd.p0.zw, vec2(1e-6));
+        vec4 texel = sample_tex(tex_slot, uv, vec2(uv_per_px.x, 0.0), vec2(0.0, uv_per_px.y));
+        if (kind == CMD_LAYER) {
+            texel = decode_premul_srgb(texel);
+        }
+
+        float cov = 1.0;
+        float opacity = 1.0;
+        if ((cflags & CMD_FLAG_HAS_AUX) != 0u) {
+            uint off = cmd.meta.z;
+            vec4 radii = aux[off];
+            opacity = aux[off + 1u].x;
+            if (any(greaterThan(radii, vec4(0.0)))) {
+                vec2 half_size = cmd.p0.zw * 0.5;
+                vec2 centre_to_point = p - (cmd.p0.xy + half_size);
+                float r = min(pick_radius(centre_to_point, radii), min(half_size.x, half_size.y));
+                float d = rounded_box_distance(centre_to_point, r, half_size);
+                vec2 ctp = abs(centre_to_point) - half_size + r;
+                bool curved = r > 0.5 && ctp.x > 0.0 && ctp.y > 0.0;
+                cov = sdf_coverage(d, curved, vec3(0.5));
+            }
+        }
+        vec4 img = texel * (cov * opacity * clip_mask);
+        return apply_overlays(img, overlay_index, p);
+    }
+
+    vec4 paint = vec4(0.0);
+    if ((cflags & CMD_FLAG_GRADIENT) != 0u) {
+        uint grad_idx = kind == CMD_SHADOW
+            ? floatBitsToUint(cmd.p1.y)
+            : (((cflags & CMD_FLAG_HAS_AUX) != 0u)
+                ? floatBitsToUint(aux[cmd.meta.z + 1u].x)
+                : cmd.meta.z);
+        paint = gradient_paint(grad_idx, p);
+    } else if (kind == CMD_RECT || kind == CMD_SHADOW || kind == CMD_LINE || kind == CMD_DIAMOND) {
+        paint = premul_rgba(unpack_half_rgba(cmd.p1.z, cmd.p1.w));
+    } else if (kind == CMD_BORDER || kind == CMD_TRIANGLE || kind == CMD_ARC) {
+        paint = premul_rgba(aux[cmd.meta.z]);
+    } else {
+        paint = premul_rgba(cmd.p1);
+    }
+
+    if (paint.a <= 0.0) {
+        return vec4(0.0);
+    }
+    vec3 paint_rgb = paint.a > 1e-5 ? paint.rgb / paint.a : vec3(0.0);
+
+    float coverage = 0.0;
+    switch (kind) {
+        case CMD_RECT: {
+            vec2 half_size = cmd.p0.zw * 0.5;
+            vec2 centre_to_point = p - (cmd.p0.xy + half_size);
+            vec4 radii = vec4(
+                unpackHalf2x16(floatBitsToUint(cmd.p1.x)),
+                unpackHalf2x16(floatBitsToUint(cmd.p1.y))
+            );
+            float r = min(pick_radius(centre_to_point, radii), min(half_size.x, half_size.y));
+            float d = rounded_box_distance(centre_to_point, r, half_size);
+            vec2 ctp = abs(centre_to_point) - half_size + r;
+            bool curved = r > 0.5 && ctp.x > 0.0 && ctp.y > 0.0;
+            coverage = sdf_coverage(d, curved, paint_rgb);
+            break;
+        }
+        case CMD_BORDER: {
+            vec2 half_size = cmd.p0.zw * 0.5;
+            vec2 centre_to_point = p - (cmd.p0.xy + half_size);
+            vec4 radii = vec4(
+                unpackHalf2x16(floatBitsToUint(cmd.p1.x)),
+                unpackHalf2x16(floatBitsToUint(cmd.p1.y))
+            );
+            vec4 bw = vec4(
+                unpackHalf2x16(floatBitsToUint(cmd.p1.z)),
+                unpackHalf2x16(floatBitsToUint(cmd.p1.w))
+            );
+            float r = min(pick_radius(centre_to_point, radii), min(half_size.x, half_size.y));
+            float d = rounded_box_distance(centre_to_point, r, half_size);
+            vec2 ctp = abs(centre_to_point) - half_size + r;
+            bool curved = r > 0.5 && ctp.x > 0.0 && ctp.y > 0.0;
+            float outer_cov = sdf_coverage(d, curved, paint_rgb);
+            float width = pick_border_width(centre_to_point, half_size, bw);
+            float inner_cov = sdf_coverage(d + width, curved, paint_rgb);
+            coverage = max(outer_cov - inner_cov, 0.0);
+            break;
+        }
+        case CMD_SHADOW: {
+            float sigma = cmd.p1.x;
+            uint off = cmd.meta.z;
+            vec4 shape_radii = aux[off];
+            if ((cflags & CMD_FLAG_INSET) != 0u) {
+                float hole = shadow_coverage(p - cmd.p0.xy, cmd.p0.zw, shape_radii, sigma);
+                vec4 outer = aux[off + 1u];
+                vec4 outer_radii = aux[off + 2u];
+                float inside = element_coverage(p - outer.xy, outer.zw * 0.5, outer_radii);
+                coverage = (1.0 - hole) * inside;
+            } else {
+                coverage = shadow_coverage(p - cmd.p0.xy, cmd.p0.zw, shape_radii, sigma);
+            }
+            break;
+        }
+        case CMD_GLYPH: {
+            vec2 frac = (p - cmd.bbox.xy) / max(cmd.bbox.zw - cmd.bbox.xy, vec2(1e-6));
+            vec2 uv = mix(cmd.p0.xy, cmd.p0.zw, frac);
+            coverage = sample_tex(tex_slot, uv, vec2(0.0), vec2(0.0)).r;
+            break;
+        }
+        case CMD_LINE: {
+            float half_t = cmd.p1.x;
+            float d = (cflags & CMD_FLAG_ROUND_CAP) != 0u
+                ? sd_segment(p, cmd.p0.xy, cmd.p0.zw) - half_t
+                : sd_oriented_box(p, cmd.p0.xy, cmd.p0.zw, half_t * 2.0);
+            bool diag = abs(cmd.p0.x - cmd.p0.z) > 0.01 && abs(cmd.p0.y - cmd.p0.w) > 0.01;
+            coverage = sdf_coverage(d, diag, paint_rgb);
+            break;
+        }
+        case CMD_POLYLINE: {
+            uint start = floatBitsToUint(cmd.p0.x);
+            uint count = floatBitsToUint(cmd.p0.y);
+            float half_t = cmd.p0.z;
+            float d = 1e30;
+            for (uint i = 0u; i + 1u < count; i += 1u) {
+                d = min(d, sd_segment(p, polyline_point(start + i), polyline_point(start + i + 1u)));
+            }
+            d -= half_t;
+            coverage = sdf_coverage(d, true, paint_rgb);
+            break;
+        }
+        case CMD_TRIANGLE: {
+            float d = sd_triangle(p, cmd.p0.xy, cmd.p0.zw, cmd.p1.xy) - cmd.p1.w;
+            if (cmd.p1.z > 0.0) {
+                d = abs(d) - cmd.p1.z * 0.5;
+            }
+            coverage = sdf_coverage(d, true, paint_rgb);
+            break;
+        }
+        case CMD_ARC: {
+            vec2 q_p = p - cmd.p0.zw;
+            float d;
+            if ((cflags & CMD_FLAG_FULL_CIRCLE) != 0u) {
+                d = abs(length(q_p) - cmd.p1.z) - cmd.p1.w;
+            } else {
+                vec2 u = cmd.p0.xy;
+                vec2 v = vec2(-u.y, u.x);
+                vec2 q = vec2(dot(q_p, v), dot(q_p, u));
+                d = sd_arc(q, cmd.p1.xy, cmd.p1.z, cmd.p1.w);
+            }
+            coverage = sdf_coverage(d, true, paint_rgb);
+            break;
+        }
+        case CMD_CIRCLE: {
+            float d = length(p - cmd.p0.xy) - cmd.p0.z;
+            if (cmd.p0.w > 0.0) d = abs(d) - cmd.p0.w * 0.5;
+            coverage = sdf_coverage(d, true, paint_rgb);
+            break;
+        }
+        case CMD_RING: {
+            float d = abs(length(p - cmd.p0.xy) - cmd.p0.z) - cmd.p0.w;
+            coverage = sdf_coverage(d, true, paint_rgb);
+            break;
+        }
+        case CMD_DIAMOND: {
+            float d = sd_diamond(p - cmd.p0.xy, cmd.p0.zw, cmd.p1.x, cmd.p1.y);
+            coverage = sdf_coverage(d, true, paint_rgb);
+            break;
+        }
+        default:
+            return vec4(0.0);
+    }
+
+    coverage *= clip_mask;
+    if (coverage <= 0.0) return vec4(0.0);
+    vec4 painted = paint * coverage;
+    return apply_overlays(painted, overlay_index, p);
+}
+
+void main() {
+    uint tile_id = dirty_tiles[gl_WorkGroupID.x];
+    uint fine_x = params.dims.z;
+    uint tx = tile_id % fine_x;
+    uint ty = tile_id / fine_x;
+
+    uvec2 meta = tile_meta[tile_id];
+    uint cmd_count = meta.x;
+    bool overflow = (meta.y & TILE_FLAG_OVERFLOW) != 0u;
+
+    uint lid = gl_LocalInvocationID.y * 16u + gl_LocalInvocationID.x;
+    if (!overflow) {
+        uint tile_list_base = tile_id * TILE_CMD_CAP;
+        if (lid < cmd_count && lid < TILE_CMD_CAP) {
+            s_cmds[lid] = tile_cmds[tile_list_base + lid];
+        }
+        barrier();
+    }
+
+    ivec2 px = ivec2(tx * 16u + gl_LocalInvocationID.x, ty * 16u + gl_LocalInvocationID.y);
+    if (uint(px.x) >= params.dims.x || uint(px.y) >= params.dims.y) {
+        return;
+    }
+
+    vec2 p = vec2(px) + vec2(0.5) + params.origin.xy;
+
+    vec4 acc = vec4(0.0);
+    vec4 barrier_acc[ALPHA_BARRIER_MAX_DEPTH];
+    float barrier_opacity[ALPHA_BARRIER_MAX_DEPTH];
+    uint depth = 0u;
+    uint overflow_barrier_depth = 0u;
+
+    if (!overflow) {
+        int idx = int(cmd_count) - 1;
+        while (idx >= 0) {
+            uint cmd_idx = s_cmds[idx];
+            GPU_Command cmd = cmds[cmd_idx];
+            uint kind = cmd.meta.x & 0xFFu;
+
+            if (kind == CMD_ALPHA_BARRIER_END) {
+                if (depth < ALPHA_BARRIER_MAX_DEPTH) {
+                    barrier_acc[depth] = acc;
+                    barrier_opacity[depth] = cmd.p0.x;
+                    acc = vec4(0.0);
+                    depth += 1u;
+                } else {
+                    overflow_barrier_depth += 1u;
+                }
+                idx -= 1;
+                continue;
+            }
+            if (kind == CMD_ALPHA_BARRIER_BEGIN) {
+                if (overflow_barrier_depth > 0u) {
+                    overflow_barrier_depth -= 1u;
+                } else if (depth > 0u) {
+                    depth -= 1u;
+                    vec4 inner = acc * barrier_opacity[depth];
+                    vec4 outer = barrier_acc[depth];
+                    acc = outer + (1.0 - outer.a) * inner;
+                    if (depth == 0u && acc.a >= 0.999) {
+                        break;
+                    }
+                }
+                idx -= 1;
+                continue;
+            }
+            if (kind == CMD_SHAPE_GROUP_END) {
+                uint member_count = floatBitsToUint(cmd.p0.x);
+                if (p.x >= cmd.bbox.x && p.y >= cmd.bbox.y && p.x < cmd.bbox.z && p.y < cmd.bbox.w) {
+                    uint clip_index = cmd.meta.y & 0xFFFFu;
+                    float clip_mask = rounded_clip_mask(clip_index, p);
+                    if (clip_mask > 0.0) {
+                        vec4 grp = eval_shape_group(cmd, cmd_idx, p, clip_mask);
+                        acc += (1.0 - acc.a) * grp;
+                    }
+                }
+                idx -= int(member_count) + 2;
+            } else if (kind == CMD_SHAPE_GROUP_BEGIN) {
+                idx -= 1;
+                continue;
+            } else {
+                vec4 src = eval_command(cmd, p);
+                acc += (1.0 - acc.a) * src;
+                idx -= 1;
+            }
+
+            if (acc.a >= 0.999) {
+                if (depth == 0u) {
+                    break;
+                }
+                // Skip remaining commands inside this now-opaque alpha barrier scope.
+                uint inner_depth = 1u;
+                while (idx >= 0 && inner_depth > 0u) {
+                    uint sk = cmds[s_cmds[idx]].meta.x & 0xFFu;
+                    if (sk == CMD_ALPHA_BARRIER_END) {
+                        inner_depth += 1u;
+                    } else if (sk == CMD_ALPHA_BARRIER_BEGIN) {
+                        inner_depth -= 1u;
+                        if (inner_depth == 0u) {
+                            break;
+                        }
+                    }
+                    idx -= 1;
+                }
+                if (inner_depth == 0u && idx >= 0) {
+                    depth -= 1u;
+                    vec4 inner = acc * barrier_opacity[depth];
+                    vec4 outer = barrier_acc[depth];
+                    acc = outer + (1.0 - outer.a) * inner;
+                    idx -= 1;
+                    if (depth == 0u && acc.a >= 0.999) {
+                        break;
+                    }
+                }
+            }
+        }
+    } else {
+        // Overflow fallback: iterate coarse bitset words in reverse drawing order.
+        uint cx = tx >> 3u;
+        uint cy = ty >> 3u;
+        uint coarse_x = params.counts.x;
+        uint total_cmds = params.counts.z;
+        uint words_per_coarse = params.counts.w;
+        uint coarse_id = cy * coarse_x + cx;
+        float tmin_x = float(tx * 16u) + params.origin.x;
+        float tmin_y = float(ty * 16u) + params.origin.y;
+        float tmax_x = tmin_x + 16.0;
+        float tmax_y = tmin_y + 16.0;
+
+        uint cmd_offset = floatBitsToUint(params.origin.z);
+        int skip_until_idx = -1;
+        uint skip_barrier_depth = 0u;
+
+        for (int w = int(words_per_coarse) - 1; w >= 0; w--) {
+            uint word = coarse_bits[coarse_id * words_per_coarse + uint(w)];
+            while (word != 0u) {
+                int bit = findMSB(word);
+                word &= ~(1u << uint(bit));
+                uint local_idx = uint(w) * 32u + uint(bit);
+                if (local_idx >= total_cmds) continue;
+                uint cmd_idx = cmd_offset + local_idx;
+                if (skip_until_idx >= 0 && int(cmd_idx) > skip_until_idx) continue;
+                skip_until_idx = -1;
+
+                GPU_Command cmd = cmds[cmd_idx];
+                if (!(cmd.bbox.x < tmax_x && cmd.bbox.z > tmin_x &&
+                      cmd.bbox.y < tmax_y && cmd.bbox.w > tmin_y)) {
+                    continue;
+                }
+                uint kind = cmd.meta.x & 0xFFu;
+
+                if (skip_barrier_depth > 0u) {
+                    if (kind == CMD_ALPHA_BARRIER_END) {
+                        skip_barrier_depth += 1u;
+                    } else if (kind == CMD_ALPHA_BARRIER_BEGIN) {
+                        skip_barrier_depth -= 1u;
+                        if (skip_barrier_depth == 0u) {
+                            if (overflow_barrier_depth > 0u) {
+                                overflow_barrier_depth -= 1u;
+                            } else if (depth > 0u) {
+                                depth -= 1u;
+                                vec4 inner = acc * barrier_opacity[depth];
+                                vec4 outer = barrier_acc[depth];
+                                acc = outer + (1.0 - outer.a) * inner;
+                            }
+                            if (acc.a >= 0.999) {
+                                if (depth == 0u) {
+                                    w = -1;
+                                    break;
+                                }
+                                skip_barrier_depth = 1u;
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                if (kind == CMD_ALPHA_BARRIER_END) {
+                    if (depth < ALPHA_BARRIER_MAX_DEPTH) {
+                        barrier_acc[depth] = acc;
+                        barrier_opacity[depth] = cmd.p0.x;
+                        acc = vec4(0.0);
+                        depth += 1u;
+                    } else {
+                        overflow_barrier_depth += 1u;
+                    }
+                    continue;
+                }
+                if (kind == CMD_ALPHA_BARRIER_BEGIN) {
+                    if (overflow_barrier_depth > 0u) {
+                        overflow_barrier_depth -= 1u;
+                    } else if (depth > 0u) {
+                        depth -= 1u;
+                        vec4 inner = acc * barrier_opacity[depth];
+                        vec4 outer = barrier_acc[depth];
+                        acc = outer + (1.0 - outer.a) * inner;
+                    }
+                    if (depth == 0u && acc.a >= 0.999) {
+                        w = -1;
+                        break;
+                    }
+                    continue;
+                }
+                if (kind == CMD_SHAPE_GROUP_END) {
+                    uint member_count = floatBitsToUint(cmd.p0.x);
+                    if (p.x >= cmd.bbox.x && p.y >= cmd.bbox.y && p.x < cmd.bbox.z && p.y < cmd.bbox.w) {
+                        uint clip_index = cmd.meta.y & 0xFFFFu;
+                        float clip_mask = rounded_clip_mask(clip_index, p);
+                        if (clip_mask > 0.0) {
+                            vec4 grp = eval_shape_group(cmd, cmd_idx, p, clip_mask);
+                            acc += (1.0 - acc.a) * grp;
+                        }
+                    }
+                    int begin_idx = int(cmd_idx) - int(member_count) - 1;
+                    skip_until_idx = begin_idx - 1;
+                    if (skip_until_idx < 0) {
+                        w = -1;
+                        break;
+                    }
+                } else if (kind == CMD_SHAPE_GROUP_BEGIN) {
+                    continue;
+                } else {
+                    vec4 src = eval_command(cmd, p);
+                    acc += (1.0 - acc.a) * src;
+                }
+
+                if (acc.a >= 0.999) {
+                    if (depth == 0u) {
+                        w = -1;
+                        break;
+                    }
+                    skip_barrier_depth = 1u;
+                }
+            }
+        }
+    }
+
+    // Close any unclosed barrier defensively (should not occur for balanced streams).
+    while (depth > 0u) {
+        depth -= 1u;
+        vec4 inner = acc * barrier_opacity[depth];
+        vec4 outer = barrier_acc[depth];
+        acc = outer + (1.0 - outer.a) * inner;
+    }
+
+    if (params.flags.z != 0u) {
+        vec4 prev_lin = decode_premul_srgb(imageLoad(output_image, px));
+        acc = acc + (1.0 - acc.a) * prev_lin;
+    } else {
+        acc = acc + (1.0 - acc.a) * params.clear_color;
+    }
+
+    imageStore(output_image, px, encode_premul_srgb(acc));
+}

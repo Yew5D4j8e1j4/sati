@@ -16,6 +16,11 @@ The Linux SDL3 archive includes [`system-cursors.patch`](system-cursors.patch), 
 
 To rebuild the Linux bundle, unpack the three releases above and run the following from the Sati root. The rebuild uses CMake, a C compiler, `patch`, `strip`, and the development libraries for the desired desktop, font, and image backends. It patches a copy of the SDL source tree and writes the finished libraries into `linux-amd64/`.
 
+The Linux SDL3 archive also includes [`nonblocking-vulkan-acquire.patch`](nonblocking-vulkan-acquire.patch).
+It makes `SDL_AcquireGPUSwapchainTexture` poll for a Vulkan image with a zero
+timeout; the blocking SDL API keeps its original behavior. The rebuild
+script applies this patch on both targets.
+
 ```sh
 CMAKE_BUILD_PARALLEL_LEVEL=8 sh vendor/sdl3/rebuild.sh /path/to/SDL /path/to/SDL_ttf /path/to/SDL_image
 ```

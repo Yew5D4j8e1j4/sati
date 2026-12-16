@@ -15,10 +15,28 @@
 | `run() -> bool` | Runs the managed event loop for all windows initialized with `build_ui`, automatically freeing `context.temp_allocator` after each window frame. |
 | `begin_frame(ctx) -> bool`, `end_frame(ctx) -> bool` | Begins declaration (`completed` input routed) and finishes/prepaint/paints/presents (`building` swaps into `completed` on success). |
 | `close_window(ctx)`, `request_close(ctx)`, `deinit(ctx)` | Closes a native window (deferred past open frame), requests close on next turn, or frees manual/headless context state. |
-| `request_frame(ctx)`, `set_fps(fps, ctx) -> bool` | Schedules an `.OnDemand` wakeup or updates `Frame_Rate` (`f32` cap or `Frame_Mode`: `.Vsync`, `.Mailbox`, `.Uncapped`, `.OnDemand`). |
+| `request_frame(ctx)`, `set_fps(fps, ctx) -> bool` | Schedules a demand-driven wakeup or updates `Frame_Rate` (`f32` cap or `Frame_Mode`: `.Vsync`, `.Adaptive`, `.Uncapped`, `.OnDemand`, `.LowLatency`). |
 | `handle_event(event, ctx)` | Feeds an SDL event from a host-owned event loop into `ctx`. |
 | `get_window_id`, `set_window_title`, `get_window_size`, `set_window_size`, `get_window_position`, `set_window_position` | Window identity, title, logical size, and position wrappers around SDL (position calls fail on Wayland). |
 | `show_window`, `hide_window`, `raise_window`, `maximize_window`, `minimize_window`, `restore_window` | Window visibility/state wrappers around SDL. Note `DEFAULT_WINDOW` auto-reveals on first successful frame unless `.HIDDEN` or `.MINIMIZED` is set. |
+
+`.LowLatency` uses the same demand-driven scheduling as `.OnDemand`. Where
+SDL supports mailbox presentation, it skips the pre-input fence wait, uses
+at least two frames in flight, and retries a busy swapchain after draining
+events. Without mailbox support it behaves like `.OnDemand`. The bundled
+Linux Vulkan backend also polls for a free swapchain image without waiting;
+system SDL or the current Windows SDL bundle may still wait inside image
+acquisition. Swapchain recreation can still stall during resize.
+
+### Owned modal windows
+
+Set `Window_Options.modal_parent` to an existing native context when initializing
+a modal top-level window in a separate context. Render each context through
+`next_window_frame()` or `run()`; load the child's fonts and images into the
+child's context. While a child is open, Sati discards input routed to the owner.
+Closing the owner also closes its modal children. Use `get_window_id(child)`
+to detect a window-manager close in a manual loop. Native decoration, placement
+and focus transitions are controlled by SDL and the window manager.
 
 ### Transparent Vulkan windows
 
@@ -88,6 +106,8 @@ Call `interact(id, config, ctx) -> Response` inside or alongside a box declarati
 | `captured`, `dragging`, `press_origin`, `pointer_position` | Active pointer capture state, start coordinates, and current pointer position. |
 | `activated`, `click_count` | Activation fired (pointer press/release according to `activate_on`, `Enter`, or `Space` release) and consecutive click count. |
 | `secondary_pressed`, `secondary_clicked`, `middle_pressed`, `middle_clicked` | Right and middle mouse press / press-and-release clicks on target. |
+| `middle_held`, `middle_released` | Middle-button gesture ownership and release, including release outside the original target. |
+| `middle_origin`, `middle_position` | Middle-button press position on the press frame, and last gesture position while held or on release. |
 | `focused` | `focus.visible && focus.id == target_id` (true on Tab/arrow navigation). |
 
 | API | Contract |

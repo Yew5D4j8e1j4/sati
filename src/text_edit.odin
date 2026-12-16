@@ -8,7 +8,6 @@ import "core:slice"
 import "core:strings"
 import "core:unicode"
 import "core:unicode/utf8"
-import SDL "../vendor/sdl3"
 
 @(private)
 CARET_BLINK_PERIOD_NS :: 530_000_000
@@ -48,6 +47,7 @@ Text_Undo_Entry :: struct {
 	text:      string,
 	selection: Text_Selection,
 	spans:     []Rich_Span,
+	blocks:    []Rich_Block,
 }
 
 @(private)
@@ -102,12 +102,15 @@ Text_Input_Config :: struct {
 	font_size:      u16,
 	letter_spacing: u16,
 	line_height:    u16,
+	text_alignment: Text_Alignment, // Horizontal alignment for single-line input.
 	unscaled_text:  bool,
 	placeholder:    string,
 	text_color:     Color,
 	max_bytes:      int,
 	multiline:      bool,
+	wrap_words:     bool, // Wrap a multiline input to its text viewport.
 	password:       bool,
+	password_mask:  rune, // Zero uses the default bullet.
 	read_only:      bool,
 	disabled:       bool,
 	revision:       u64,
@@ -115,8 +118,13 @@ Text_Input_Config :: struct {
 	capitalization: Text_Capitalization,
 	autocorrect:    Maybe(bool),
 	return_key:     Text_Return_Key,
-	colors:         Control_Colors,
-	rich:           ^Rich_Text,
+	colors:            Control_Colors,
+	placeholder_color: Color,
+	selection_color:   Color,
+	caret_color:       Color,
+	explicit_style:    bool,
+	rich:              ^Rich_Text,
+	rich_layout:       Rich_Text_Layout,
 }
 
 DEFAULT_TEXT_INPUT :: Text_Input_Config{
@@ -142,7 +150,8 @@ Text_Input_Result :: struct {
 @(private)
 Text_Edit_Line :: struct {
 	byte_start, byte_end: int,
-	y, height:            f32,
+	x, y, height:         f32,
+	bullet:               bool,
 	run:                  Text_Run,
 }
 
@@ -171,6 +180,7 @@ text_undo_reset :: proc(edit: ^Text_Edit_State) {
 text_undo_entry_destroy :: proc(entry: Text_Undo_Entry, allocator: mem.Allocator) {
 	if entry.text != "" {delete(entry.text, allocator)}
 	delete(entry.spans, allocator)
+	delete(entry.blocks, allocator)
 }
 
 @(private)
@@ -464,12 +474,12 @@ text_extend_granular_select :: proc(
 }
 
 @(private)
-text_mask_password :: proc(real: string, out: ^[dynamic]u8) -> string {
+text_mask_password :: proc(real: string, out: ^[dynamic]u8, mask: rune = '•') -> string {
 	clear(out)
 	if len(real) == 0 {return ""}
-	bullet := "\xe2\x80\xa2"
+	encoded, length := utf8.encode_rune(mask == 0 ? '•' : mask)
 	for _ in real {
-		append(out, ..transmute([]u8)bullet)
+		append(out, ..encoded[:length])
 	}
 	return string(out[:])
 }
@@ -591,42 +601,70 @@ text_edit_build_lines :: proc(
 	run_buffer: ^Text_Run_Buffer,
 	allocator: mem.Allocator,
 	wrap_width: f32 = 0,
+	blocks: []Rich_Block = nil,
+	rich_layout: Rich_Text_Layout = {},
+	spans: []Rich_Span = nil,
 ) -> (lines: [dynamic]Text_Edit_Line, max_width, total_height: f32) {
 	lines.allocator = allocator
 	y: f32 = 0
 	start := 0
+	block_index := 0
+	last_margin: f32
 	for i := 0; i <= len(text); i += 1 {
 		if i < len(text) && text[i] != '\n' {continue}
+		block := block_index < len(blocks) ? blocks[block_index] : Rich_Block{}
+		if block_index > 0 {y += max(last_margin, block.margin_top)}
+		last_margin = block.margin_bottom
+		block_size := font_size
+		line_height := line_height_cfg
+		if len(blocks) > 0 {
+			if rich_layout.body_line_height != 0 {line_height = rich_layout.body_line_height}
+			if block.kind == .Heading {
+				if rich_layout.heading_size != 0 {block_size = rich_layout.heading_size}
+				if rich_layout.heading_line_height != 0 {line_height = rich_layout.heading_line_height}
+			}
+		}
+		indent := block.kind == .Bullet ? rich_layout.bullet_indent : 0
+		available := wrap_width > 0 ? max(wrap_width - indent, 1) : 0
+		first := true
 		for {
 			part := text[start:i]
-			run := text_edit_shape_line(state, part, font, font_size, spacing, run_buffer, allocator)
+			run := text_edit_shape_line(state, part, font, block_size, spacing, run_buffer, allocator)
+			run = rich_shape_line(state, part, start, run, font, rich_layout.bold_font, block_size, spacing, spans, run_buffer, allocator)
 			line_end := i
-			if wrap_width > 0 && run.width > wrap_width {
+			if available > 0 && run.width > available {
 				used: f32
 				last_space, last_fit := 0, 0
 				for cluster in run.clusters {
 					used += cluster.right - cluster.left
-					if used > wrap_width && last_fit > 0 {break}
+					if len(blocks) > 0 && part[cluster.first] == ' ' && last_fit > 0 {last_space = cluster.last}
+					if used > available && last_fit > 0 {break}
 					last_fit = cluster.last
 					if part[cluster.first] == ' ' {last_space = cluster.last}
 				}
 				take := last_space > 0 ? last_space : last_fit
 				if take > 0 && take < len(part) {
 					line_end = start + take
-					run = text_edit_shape_line(state, text[start:line_end], font, font_size, spacing, run_buffer, allocator)
+					line_text := text[start:line_end]
+					run = text_edit_shape_line(state, line_text, font, block_size, spacing, run_buffer, allocator)
+					run = rich_shape_line(state, line_text, start, run, font, rich_layout.bold_font, block_size, spacing, spans, run_buffer, allocator)
 				}
 			}
-			lh := line_height_cfg != 0 ? f32(line_height_cfg) : run.height
-			if lh <= 0 {lh = f32(font_size)}
-			append(&lines, Text_Edit_Line{byte_start = start, byte_end = line_end, y = y, height = lh, run = run})
-			max_width = max(max_width, run.width)
+			lh := line_height != 0 ? f32(line_height) : run.height
+			if lh <= 0 {lh = f32(block_size)}
+			append(&lines, Text_Edit_Line{byte_start = start, byte_end = line_end, x = indent,
+			                             y = y, height = lh, bullet = first && block.kind == .Bullet, run = run})
+			width := len(blocks) > 0 && line_end < i ? min(run.width, available) : run.width
+			max_width = max(max_width, indent + width)
 			y += lh
 			if line_end == i {break}
+			first = false
 			start = line_end
 		}
 		start = i + 1
+		block_index += 1
 	}
-	return lines, max_width, y
+	return lines, max_width, y + last_margin
 }
 
 @(private)
@@ -675,6 +713,7 @@ text_run_selection_rects :: proc(
 	sel_start, sel_end: int,
 	y, line_height: f32,
 	out: ^[dynamic]Bounds,
+	x: f32 = 0,
 ) {
 	if sel_end <= line_start || sel_start > line_end {return}
 	local_start := max(sel_start - line_start, 0)
@@ -691,18 +730,18 @@ text_run_selection_rects :: proc(
 				} else if c.left <= span_right + 0.01 {
 					span_right = max(span_right, c.right)
 				} else {
-					append(out, Bounds{span_left, y, span_right - span_left, line_height})
+					append(out, Bounds{x + span_left, y, span_right - span_left, line_height})
 					span_left, span_right = c.left, c.right
 				}
 			}
 		}
 		if has_span {
-			append(out, Bounds{span_left, y, span_right - span_left, line_height})
+			append(out, Bounds{x + span_left, y, span_right - span_left, line_height})
 		}
 	}
 	if sel_end > line_end && sel_start <= line_end {
 		newline_w := max(line_height * 0.35, 5)
-		append(out, Bounds{run.width, y, newline_w, line_height})
+		append(out, Bounds{x + run.width, y, newline_w, line_height})
 	}
 }
 
@@ -766,7 +805,7 @@ text_caret_coords :: proc(lines: []Text_Edit_Line, display_offset: int) -> (line
 	line_idx = text_line_index_for_offset(lines, display_offset)
 	line := lines[line_idx]
 	local := clamp(display_offset - line.byte_start, 0, line.byte_end - line.byte_start)
-	x = text_run_x_for_offset(line.run, local)
+	x = line.x + text_run_x_for_offset(line.run, local)
 	return line_idx, x, line.y, line.height
 }
 
@@ -794,7 +833,7 @@ text_hit_test :: proc(
 		}
 	}
 	line := lines[chosen]
-	local_off := text_run_offset_for_x(line.run, line.byte_end - line.byte_start, local_x)
+	local_off := text_run_offset_for_x(line.run, line.byte_end - line.byte_start, local_x - line.x)
 	display_off := clamp(line.byte_start + local_off, line.byte_start, line.byte_end)
 	return text_display_to_real_offset(real_text, display_text, display_off, password)
 }
@@ -885,28 +924,32 @@ text_buffer_replace :: proc(
 text_undo_push_snapshot :: proc(edit: ^Text_Edit_State, text: string, sel: Text_Selection) {
 	for i := len(edit.undo_entries) - 1; i > edit.undo_cursor && i >= 0; i -= 1 {
 		evicted := pop(&edit.undo_entries)
-		if evicted.text != "" {delete(evicted.text, edit.allocator)}
-		delete(evicted.spans, edit.allocator)
+		text_undo_entry_destroy(evicted, edit.allocator)
 	}
 	cloned, err := strings.clone(text, edit.allocator)
 	if err != nil {return}
-	spans: []Rich_Span
+	entry := Text_Undo_Entry{text = cloned, selection = sel}
 	if edit.rich != nil && len(edit.rich.spans) > 0 {
-		spans, err = slice.clone(edit.rich.spans[:], edit.allocator)
+		entry.spans, err = slice.clone(edit.rich.spans[:], edit.allocator)
 		if err != nil {
-			delete(cloned, edit.allocator)
+			text_undo_entry_destroy(entry, edit.allocator)
+			return
+		}
+	}
+	if edit.rich != nil && len(edit.rich.blocks) > 0 {
+		entry.blocks, err = slice.clone(edit.rich.blocks[:], edit.allocator)
+		if err != nil {
+			text_undo_entry_destroy(entry, edit.allocator)
 			return
 		}
 	}
 	if len(edit.undo_entries) >= TEXT_UNDO_MAX {
 		oldest := edit.undo_entries[0]
-		if oldest.text != "" {delete(oldest.text, edit.allocator)}
-		delete(oldest.spans, edit.allocator)
+		text_undo_entry_destroy(oldest, edit.allocator)
 		ordered_remove(&edit.undo_entries, 0)
 	}
-	if _, aerr := append(&edit.undo_entries, Text_Undo_Entry{text = cloned, selection = sel, spans = spans}); aerr != nil {
-		if cloned != "" {delete(cloned, edit.allocator)}
-		delete(spans, edit.allocator)
+	if _, aerr := append(&edit.undo_entries, entry); aerr != nil {
+		text_undo_entry_destroy(entry, edit.allocator)
 		return
 	}
 	edit.undo_cursor = len(edit.undo_entries) - 1
@@ -970,24 +1013,24 @@ text_buffer_apply_snapshot :: proc(buffer: ^[dynamic]u8, snapshot: string, max_b
 @(private)
 text_undo_apply :: proc(edit: ^Text_Edit_State, buffer: ^[dynamic]u8, max_bytes: int) -> bool {
 	if edit.undo_cursor <= 0 || edit.undo_cursor >= len(edit.undo_entries) {return false}
-	edit.undo_cursor -= 1
-	entry := edit.undo_entries[edit.undo_cursor]
-	if !text_buffer_apply_snapshot(buffer, entry.text, max_bytes) {return false}
-	_ = rich_text_assign(edit.rich, entry.spans)
-	edit.typing_at = -1
-	edit.selection = text_clamp_selection(entry.selection, string(buffer[:]))
-	edit.last_edit_kind = .None
-	edit.has_preferred_x = false
-	return true
+	return text_undo_restore(edit, buffer, max_bytes, edit.undo_cursor - 1)
 }
 
 @(private)
 text_redo_apply :: proc(edit: ^Text_Edit_State, buffer: ^[dynamic]u8, max_bytes: int) -> bool {
 	if edit.undo_cursor + 1 >= len(edit.undo_entries) {return false}
-	edit.undo_cursor += 1
-	entry := edit.undo_entries[edit.undo_cursor]
+	return text_undo_restore(edit, buffer, max_bytes, edit.undo_cursor + 1)
+}
+
+@(private)
+text_undo_restore :: proc(edit: ^Text_Edit_State, buffer: ^[dynamic]u8, max_bytes, index: int) -> bool {
+	entry := edit.undo_entries[index]
+	if edit.rich != nil && (reserve(&edit.rich.spans, len(entry.spans)) != nil ||
+	                        reserve(&edit.rich.blocks, len(entry.blocks)) != nil) {return false}
 	if !text_buffer_apply_snapshot(buffer, entry.text, max_bytes) {return false}
 	_ = rich_text_assign(edit.rich, entry.spans)
+	_ = rich_text_assign_blocks(edit.rich, entry.blocks)
+	edit.undo_cursor = index
 	edit.typing_at = -1
 	edit.selection = text_clamp_selection(entry.selection, string(buffer[:]))
 	edit.last_edit_kind = .None
@@ -1007,16 +1050,19 @@ text_contains_whitespace :: proc(s: string) -> bool {
 text_apply_edit :: proc(
 	edit: ^Text_Edit_State,
 	buffer: ^[dynamic]u8,
-	start, end: int,
+	raw_start, raw_end: int,
 	replacement: string,
 	kind: Text_Edit_Kind,
 	coalesce: bool,
 	config: Text_Input_Config,
 	now_ns: u64,
 	scratch: mem.Allocator,
-	pasted_spans: []Rich_Span = nil,
+	pasted: Rich_Clipboard = {},
 	force_plain := false,
 ) -> bool {
+	before := string(buffer[:])
+	start := text_snap_utf8(before, min(raw_start, raw_end))
+	end := text_snap_utf8(before, max(raw_start, raw_end))
 	marks: Rich_Marks
 	if edit.rich != nil && !force_plain {
 		if edit.typing_at == start {
@@ -1030,15 +1076,35 @@ text_apply_edit :: proc(
 	if !config.password {
 		text_undo_ensure_baseline(edit, string(buffer[:]), edit.selection)
 	}
+	block_edit: Rich_Block_Edit
+	block_format := config.multiline && !config.password && edit.rich != nil && len(edit.rich.blocks) > 0
+	at_block_start := start == 0 || before[start-1] == '\n'
+	if block_format {
+		block_edit = rich_block_edit(before, start, end)
+		count := strings.count(replacement, "\n") + strings.count(replacement, "\r")
+		if reserve(&edit.rich.blocks, len(edit.rich.blocks) + count) != nil {return false}
+		if replacement == "\n" && block_edit.first < len(edit.rich.blocks) &&
+		   edit.rich.blocks[block_edit.first].kind == .Heading {
+			marks = {}
+			edit.typing_at = -1
+		}
+	}
 	next_cursor, changed := text_buffer_replace(buffer, start, end, replacement, config.max_bytes, config.multiline, scratch)
 	if !changed {return false}
-	formatted_paste := edit.rich != nil && len(pasted_spans) > 0 && string(buffer^[start:next_cursor]) == replacement
+	if block_format {rich_blocks_replace(&edit.rich.blocks, block_edit, string(buffer^[start:next_cursor]))}
+	formatted_paste := edit.rich != nil && (len(pasted.spans) > 0 || len(pasted.blocks) > 0) &&
+	                   string(buffer^[start:next_cursor]) == replacement
 	rich_replace(edit.rich, start, end, next_cursor - start, formatted_paste ? {} : marks, scratch)
 	if formatted_paste {
-		for span in pasted_spans {
+		for span in pasted.spans {
 			rich_append(&edit.rich.spans, start + span.start, start + span.end, span.mark)
 		}
 		rich_normalize(&edit.rich.spans)
+		if block_format && len(pasted.blocks) > 0 {
+			first := at_block_start ? 0 : 1
+			top := min(block_edit.first + first, len(edit.rich.blocks))
+			copy(edit.rich.blocks[top:], pasted.blocks[first:])
+		}
 	}
 	if edit.typing_at == start && next_cursor > start {
 		edit.typing_at = next_cursor
@@ -1065,14 +1131,27 @@ text_shape_display_lines :: proc(
 	alloc: mem.Allocator,
 ) -> (src, disp: string, lines: [dynamic]Text_Edit_Line, max_w, total_h: f32) {
 	src = text_compose_display_source(real, edit, alloc)
-	disp = cfg.password ? text_mask_password(src, &edit.masked_scratch) : src
+	disp = cfg.password ? text_mask_password(src, &edit.masked_scratch, cfg.password_mask) : src
 	wrap_width: f32
-	if cfg.rich != nil && cfg.multiline && !cfg.password {
+	if cfg.multiline && !cfg.password && (cfg.wrap_words || cfg.rich != nil) {
 		if bounds, found := previous_bounds("viewport", state.ctx); found {
 			wrap_width = bounds.width
 		}
 	}
-	lines, max_w, total_h = text_edit_build_lines(state, disp, cfg.font, fs, cfg.line_height, sp, &edit.run_buffer, alloc, wrap_width)
+	blocks: []Rich_Block
+	spans: []Rich_Span
+	layout := cfg.rich_layout
+	if cfg.rich != nil && cfg.multiline && !cfg.password {
+		blocks = rich_blocks_for_display(cfg.rich, real, disp, edit, alloc)
+		if !edit.composition.active {spans = cfg.rich.spans[:]}
+		if !cfg.unscaled_text {
+			layout.heading_size = scaled_text_size(layout.heading_size, state.ctx)
+			layout.heading_line_height = scaled_text_size(layout.heading_line_height, state.ctx)
+			layout.body_line_height = scaled_text_size(layout.body_line_height, state.ctx)
+		}
+	}
+	lines, max_w, total_h = text_edit_build_lines(state, disp, cfg.font, fs, cfg.line_height, sp,
+	                                             &edit.run_buffer, alloc, wrap_width, blocks, layout, spans)
 	return
 }
 
@@ -1351,8 +1430,8 @@ text_execute_command :: proc(
 					c_end = text_snap_utf8(real_text, clamp(edit.composition.end, c_start, len(real_text)))
 					text_composition_clear(edit)
 				}
-				spans := edit.rich != nil && cmd.kind == .Paste ? rich_clipboard_spans(pasted, scratch, ctx) : nil
-				if text_apply_edit(edit, buffer, c_start, c_end, pasted, .Replace, false, config, now_ns, scratch, spans, cmd.kind == .Paste_Plain) {
+				format := edit.rich != nil && cmd.kind == .Paste ? rich_clipboard_format(pasted, scratch, ctx) : Rich_Clipboard{}
+				if text_apply_edit(edit, buffer, c_start, c_end, pasted, .Replace, false, config, now_ns, scratch, format, cmd.kind == .Paste_Plain) {
 					changed = true
 					reveal = true
 					reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
@@ -1416,6 +1495,11 @@ text_execute_command :: proc(
 		#partial switch cmd.kind {
 		case .Backspace:
 			if !config.read_only {
+				if !word && rich_list_unwrap(edit, real_text, false) {
+					edit.last_activity_ns = now_ns
+					reshape(state, edit, buffer, config, real_text_ptr, source_text_ptr, display_text_ptr, lines_ptr, max_width_ptr, total_height_ptr, font_size, spacing, scratch)
+					return true, false, true
+				}
 				del_start, del_end := sel_start, sel_end
 				if sel_empty && del_start > 0 {
 					if word {
@@ -1538,7 +1622,7 @@ text_execute_command :: proc(
 					target_disp = lines_ptr^[0].byte_start
 				} else {
 					prev_line := lines_ptr^[li - 1]
-					local_off := text_run_offset_for_x(prev_line.run, prev_line.byte_end - prev_line.byte_start, edit.preferred_x)
+					local_off := text_run_offset_for_x(prev_line.run, prev_line.byte_end - prev_line.byte_start, edit.preferred_x - prev_line.x)
 					target_disp = prev_line.byte_start + local_off
 				}
 				next := text_display_to_real_offset(real_text, display_text_ptr^, target_disp, config.password)
@@ -1562,7 +1646,7 @@ text_execute_command :: proc(
 					target_disp = lines_ptr^[len(lines_ptr^) - 1].byte_end
 				} else {
 					next_line := lines_ptr^[li + 1]
-					local_off := text_run_offset_for_x(next_line.run, next_line.byte_end - next_line.byte_start, edit.preferred_x)
+					local_off := text_run_offset_for_x(next_line.run, next_line.byte_end - next_line.byte_start, edit.preferred_x - next_line.x)
 					target_disp = next_line.byte_start + local_off
 				}
 				next := text_display_to_real_offset(real_text, display_text_ptr^, target_disp, config.password)
@@ -1609,20 +1693,33 @@ text_input_impl :: proc(
 	defer close_element(state)
 
 	response := interact(element, {text_input = true, disabled = cfg.disabled}, ctx)
-	if response.hovered {
-		set_cursor(cfg.disabled ? .Not_Allowed : .Text, ctx)
-	} else if !cfg.disabled && (response.captured || response.dragging) {
+	if !cfg.disabled && (response.hovered || response.captured || response.dragging) {
 		set_cursor(.Text, ctx)
 	}
 
 	palette := get_palette(ctx)
 	style := cfg.box
-	if style.color == nil {
-		style.color = cfg.disabled ? Color(palette.color_sidebar) : Color(palette.color_input)
+	if !cfg.explicit_style {
+		ws := resolve_widget_style(cfg.multiline ? .Text_Area : .Text_Input, ctx)
+		embedded := len(cfg.box.border) > 0 && cfg.box.color == Color(RGBA{})
+		if !embedded {
+			def_input := DEFAULT_TEXT_INPUT
+			apply_widget_box_defaults(&style, def_input.box, ws)
+			cfg.font_size = resolve_widget_font_size(cfg.font_size, DEFAULT_TEXT_INPUT.font_size, ws)
+			if cfg.text_color == nil && ws.text_color != nil {cfg.text_color = ws.text_color}
+		}
+		if style.color == nil {
+			style.color = cfg.disabled ? Color(palette.color_sidebar) : Color(palette.color_input)
+		}
+		border_color := control_border_color(palette, cfg.colors, cfg.disabled, response)
+		border: [1]Border
+		if len(style.border) == 0 {
+			if b, ok := resolve_widget_border(ws, border_color, response.focused, cfg.disabled); ok {
+				border[0] = b
+				style.border = border[:]
+			}
+		}
 	}
-	border_color := control_border_color(palette, cfg.colors, cfg.disabled, response)
-	border := [1]Border{{width = insets(1), color = border_color}}
-	if len(style.border) == 0 {style.border = border[:]}
 	if !configure_open_element(state, style) {return {}}
 
 	font_size := cfg.font_size > 0 ? cfg.font_size : 13
@@ -1720,8 +1817,17 @@ text_input_impl :: proc(
 		return max((vp_h - total_h) * 0.5, 0)
 	}
 
+	content_x_offset :: proc(cfg: Text_Input_Config, viewport: Bounds, width: f32) -> f32 {
+		if cfg.multiline || cfg.text_alignment == .Left {return 0}
+		extra := max(viewport.width - width, 0)
+		return cfg.text_alignment == .Center ? extra * 0.5 : extra
+	}
+
 	y_pad := content_y_offset(cfg, viewport_bounds, has_bounds, total_height)
-	origin := [2]f32{viewport_bounds.x, viewport_bounds.y + y_pad}
+	origin := [2]f32{
+		viewport_bounds.x + content_x_offset(cfg, viewport_bounds, max_width),
+		viewport_bounds.y + y_pad,
+	}
 
 	changed := false
 	submitted := false
@@ -1961,11 +2067,7 @@ text_input_impl :: proc(
 			}
 			if event.kind != .Key_Down {continue}
 			if event.ime_escape || (edit.composition.active && event.modifiers == {} && event.key == .Escape) {
-				when ODIN_PLATFORM_SUBTARGET != .Android {
-					if !state.headless && state.platform_window != nil {
-						_ = SDL.ClearComposition(state.platform_window)
-					}
-				}
+				state.platform_output.clear_composition = true
 				text_composition_clear(edit)
 				edit.last_activity_ns = now_ns
 				reveal_caret = true
@@ -2038,7 +2140,9 @@ text_input_impl :: proc(
 							del_start = text_display_to_real_offset(real_text, display_text, prev_disp, cfg.password)
 						}
 					}
-					if del_start < del_end && text_apply_edit(edit, buffer, del_start, del_end, "", .Delete, false, cfg, now_ns, scratch) {
+					if (!word && rich_list_unwrap(edit, real_text, false)) ||
+					   (del_start < del_end && text_apply_edit(edit, buffer, del_start, del_end, "", .Delete, false, cfg, now_ns, scratch)) {
+						edit.last_activity_ns = now_ns
 						changed = true
 						real_text = string(buffer[:])
 						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
@@ -2071,7 +2175,9 @@ text_input_impl :: proc(
 					submitted = submitted || !event.repeat
 					move_or_edit = false
 				} else if !cfg.read_only {
-					if text_apply_edit(edit, buffer, sel_start, sel_end, "\n", .Insert, false, cfg, now_ns, scratch) {
+					if rich_list_unwrap(edit, real_text, true) ||
+					   text_apply_edit(edit, buffer, sel_start, sel_end, "\n", .Insert, false, cfg, now_ns, scratch) {
+						edit.last_activity_ns = now_ns
 						changed = true
 						real_text = string(buffer[:])
 						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
@@ -2167,7 +2273,7 @@ text_input_impl :: proc(
 					target_disp = lines[0].byte_start
 				} else {
 					prev_line := lines[li - 1]
-					local_off := text_run_offset_for_x(prev_line.run, prev_line.byte_end - prev_line.byte_start, edit.preferred_x)
+					local_off := text_run_offset_for_x(prev_line.run, prev_line.byte_end - prev_line.byte_start, edit.preferred_x - prev_line.x)
 					target_disp = prev_line.byte_start + local_off
 				}
 				next := text_display_to_real_offset(real_text, display_text, target_disp, cfg.password)
@@ -2189,7 +2295,7 @@ text_input_impl :: proc(
 					target_disp = lines[len(lines) - 1].byte_end
 				} else {
 					next_line := lines[li + 1]
-					local_off := text_run_offset_for_x(next_line.run, next_line.byte_end - next_line.byte_start, edit.preferred_x)
+					local_off := text_run_offset_for_x(next_line.run, next_line.byte_end - next_line.byte_start, edit.preferred_x - next_line.x)
 					target_disp = next_line.byte_start + local_off
 				}
 				next := text_display_to_real_offset(real_text, display_text, target_disp, cfg.password)
@@ -2412,6 +2518,7 @@ text_input_impl :: proc(
 		if view != nil {view.scroll = scroll}
 	}
 
+	draw_scroll := scroll - [2]f32{content_x_offset(cfg, viewport_bounds, max_width), 0}
 	window_focused := state.interaction.input.window_focused
 	blink_visible := false
 	if has_focus && !cfg.read_only && window_focused {
@@ -2425,7 +2532,7 @@ text_input_impl :: proc(
 		if has_bounds {
 			area = {
 				x      = viewport_bounds.x,
-				y      = viewport_bounds.y + y_pad + caret_y - scroll.y,
+				y      = viewport_bounds.y + y_pad + caret_y - draw_scroll.y,
 				width  = viewport_bounds.width,
 				height = caret_h,
 			}
@@ -2434,7 +2541,7 @@ text_input_impl :: proc(
 		if cfg.password && effective_kind == .Text {effective_kind = .Password}
 		set_text_input_area(
 			area,
-			caret_x - scroll.x,
+			caret_x - draw_scroll.x,
 			element,
 			ctx,
 			input_kind = effective_kind,
@@ -2470,20 +2577,20 @@ text_input_impl :: proc(
 				disp_e := text_real_to_display_offset(source_text, display_text, c_end, cfg.password)
 				pre_rects := make([dynamic]Bounds, 0, len(lines), scratch)
 				for line in lines {
-					text_run_selection_rects(line.run, line.byte_start, line.byte_end, disp_s, disp_e, line.y, line.height, &pre_rects)
+					text_run_selection_rects(line.run, line.byte_start, line.byte_end, disp_s, disp_e, line.y, line.height, &pre_rects, line.x)
 				}
 				for r in pre_rects {
-					draw_rect({r.x - scroll.x, y_pad + r.y + r.height - 1.5 - scroll.y, r.width, 1}, palette.color_text_secondary, layer = .Foreground, ctx = ctx)
+					draw_rect({r.x - draw_scroll.x, y_pad + r.y + r.height - 1.5 - draw_scroll.y, r.width, 1}, palette.color_text_secondary, layer = .Foreground, ctx = ctx)
 				}
 				if edit.composition.clause_end > edit.composition.clause_start {
 					cl_s := text_real_to_display_offset(source_text, display_text, c_start + edit.composition.clause_start, cfg.password)
 					cl_e := text_real_to_display_offset(source_text, display_text, c_start + edit.composition.clause_end, cfg.password)
 					clause_rects := make([dynamic]Bounds, 0, len(lines), scratch)
 					for line in lines {
-						text_run_selection_rects(line.run, line.byte_start, line.byte_end, cl_s, cl_e, line.y, line.height, &clause_rects)
+						text_run_selection_rects(line.run, line.byte_start, line.byte_end, cl_s, cl_e, line.y, line.height, &clause_rects, line.x)
 					}
 					for r in clause_rects {
-						draw_rect({r.x - scroll.x, y_pad + r.y + r.height - 2 - scroll.y, r.width, 2}, palette.color_accent, layer = .Foreground, ctx = ctx)
+						draw_rect({r.x - draw_scroll.x, y_pad + r.y + r.height - 2 - draw_scroll.y, r.width, 2}, palette.color_accent, layer = .Foreground, ctx = ctx)
 					}
 				}
 			} else if has_focus {
@@ -2493,12 +2600,12 @@ text_input_impl :: proc(
 					disp_e := text_real_to_display_offset(source_text, display_text, sel_end, cfg.password)
 					rects := make([dynamic]Bounds, 0, len(lines), scratch)
 					for line in lines {
-						text_run_selection_rects(line.run, line.byte_start, line.byte_end, disp_s, disp_e, line.y, line.height, &rects)
+						text_run_selection_rects(line.run, line.byte_start, line.byte_end, disp_s, disp_e, line.y, line.height, &rects, line.x)
 					}
-					sel_color := window_focused ? palette.color_text_selection : palette.color_selection_inactive
+					sel_color: Color = window_focused ? (cfg.selection_color != nil ? cfg.selection_color : Color(palette.color_text_selection)) : Color(palette.color_selection_inactive)
 					for r in rects {
 						draw_rect(
-							{r.x - scroll.x, y_pad + r.y - scroll.y, r.width, r.height},
+							{r.x - draw_scroll.x, y_pad + r.y - draw_scroll.y, r.width, r.height},
 							sel_color,
 							layer = .Background,
 							ctx = ctx,
@@ -2510,32 +2617,49 @@ text_input_impl :: proc(
 			frame_text := new(Frame_Text, scratch)
 			if frame_text != nil {
 				text_runs := make([dynamic]Text_Run, len(lines), scratch)
+				structured := cfg.rich != nil && cfg.multiline && !cfg.password && len(cfg.rich.blocks) > 0
+				origins: [][2]f32
+				if structured {origins = make([][2]f32, len(lines), scratch)}
 				for line, i in lines {
+					if structured && i < len(origins) {
+						height := cfg.line_height != 0 ? f32(cfg.line_height) : line.run.height
+						origins[i] = {line.x, line.y + (line.height - height)*0.5}
+						if line.bullet && cfg.rich_layout.bullet_radius > 0 {
+							ink := cfg.text_color != nil ? cfg.text_color : Color(palette.color_text)
+							draw_circle({line.x - cfg.rich_layout.bullet_gap - draw_scroll.x,
+							             line.y + line.height*0.5 + y_pad - draw_scroll.y},
+							            cfg.rich_layout.bullet_radius, ink, ctx = ctx, layer = .Foreground)
+						}
+					}
 					if cfg.rich != nil && !cfg.password && len(cfg.rich.spans) > 0 {
 						ink, _ := cfg.text_color.(RGBA)
 						if ink == {} {ink = palette.color_text}
-						rich_paint_line(line, cfg.rich.spans[:], edit, is_composing, scroll, y_pad,
+						rich_paint_line(line, cfg.rich.spans[:], edit, is_composing, draw_scroll, y_pad, cfg.rich_layout.bold_font,
 						                ink, palette.color_accent, scratch, ctx)
 					}
 					if i < len(text_runs) {text_runs[i] = line.run}
 				}
 				is_placeholder := len(display_text) == 0 && cfg.placeholder != ""
+				text_offset := [2]f32{-draw_scroll.x, y_pad - draw_scroll.y}
 				if is_placeholder {
 					ph_run := text_edit_shape_line(state, cfg.placeholder, cfg.font, font_size, spacing, &edit.run_buffer, scratch)
 					clear(&text_runs)
 					append(&text_runs, ph_run)
+					origins = nil
+					text_offset.x = content_x_offset(cfg, viewport_bounds, ph_run.width) - scroll.x
 				}
 				text_color: Color = cfg.text_color != nil ? cfg.text_color : Color(palette.color_text)
-				if cfg.disabled {
+				if cfg.disabled && !cfg.explicit_style {
 					text_color = palette.color_text_disabled
 				} else if is_placeholder {
-					text_color = palette.color_text_secondary
+					text_color = cfg.placeholder_color != nil ? cfg.placeholder_color : Color(palette.color_text_secondary)
 				}
 				frame_text^ = {
 					state      = state,
 					value      = is_placeholder ? cfg.placeholder : display_text,
 					pre_shaped = true,
-					offset     = {-scroll.x, y_pad - scroll.y},
+					offset     = text_offset,
+					line_origins = origins,
 					lines      = text_runs,
 					config     = {
 						font           = cfg.font,
@@ -2550,9 +2674,10 @@ text_input_impl :: proc(
 
 			if blink_visible {
 				caret_w: f32 = 1.5
+				caret_col: Color = cfg.caret_color != nil ? cfg.caret_color : Color(palette.color_text_bright)
 				draw_rect(
-					{caret_x - scroll.x, y_pad + caret_y - scroll.y, caret_w, caret_h},
-					palette.color_text_bright,
+					{caret_x - draw_scroll.x, y_pad + caret_y - draw_scroll.y, caret_w, caret_h},
+					caret_col,
 					layer = .Foreground,
 					ctx = ctx,
 				)
@@ -2602,20 +2727,20 @@ text_input_impl :: proc(
 			viewport_bounds.height * scale,
 		}
 		caret_px := [4]f32{
-			(viewport_bounds.x + caret_x - scroll.x) * scale,
-			(viewport_bounds.y + y_pad + caret_y - scroll.y) * scale,
+			(viewport_bounds.x + caret_x - draw_scroll.x) * scale,
+			(viewport_bounds.y + y_pad + caret_y - draw_scroll.y) * scale,
 			1.5 * scale,
 			caret_h * scale,
 		}
 		start_h_px := [4]f32{
-			(viewport_bounds.x + ax - scroll.x) * scale,
-			(viewport_bounds.y + y_pad + ay - scroll.y) * scale,
+			(viewport_bounds.x + ax - draw_scroll.x) * scale,
+			(viewport_bounds.y + y_pad + ay - draw_scroll.y) * scale,
 			2.0 * scale,
 			ah * scale,
 		}
 		end_h_px := [4]f32{
-			(viewport_bounds.x + bx - scroll.x) * scale,
-			(viewport_bounds.y + y_pad + by - scroll.y) * scale,
+			(viewport_bounds.x + bx - draw_scroll.x) * scale,
+			(viewport_bounds.y + y_pad + by - draw_scroll.y) * scale,
 			2.0 * scale,
 			bh * scale,
 		}
@@ -2728,13 +2853,14 @@ Rich_Span :: struct {
 
 Rich_Text :: struct {
 	spans: [dynamic]Rich_Span,
+	blocks: [dynamic]Rich_Block,
 }
 
 @(private)
 RICH_MIME :: "application/x-sati-rich-text+json"
 
 @(private)
-Rich_Clipboard :: struct {text: string, spans: []Rich_Span}
+Rich_Clipboard :: struct {text: string, spans: []Rich_Span, blocks: []Rich_Block}
 
 @(private)
 rich_copy :: proc(value: string, start, end: int, doc: ^Rich_Text, scratch: mem.Allocator, ctx: ^Context) {
@@ -2743,8 +2869,14 @@ rich_copy :: proc(value: string, start, end: int, doc: ^Rich_Text, scratch: mem.
 		for span in doc.spans {
 			rich_append(&spans, max(span.start, start) - start, min(span.end, end) - start, span.mark)
 		}
-		if len(spans) > 0 {
-			payload := Rich_Clipboard{text = value[start:end], spans = spans[:]}
+		blocks: []Rich_Block
+		if len(doc.blocks) > 0 {
+			indices := rich_block_edit(value, start, end)
+			last := indices.first + indices.removed + 1
+			if last <= len(doc.blocks) {blocks = doc.blocks[indices.first:last]}
+		}
+		if len(spans) > 0 || len(blocks) > 0 {
+			payload := Rich_Clipboard{text = value[start:end], spans = spans[:], blocks = blocks}
 			mimes := [?]string{"text/plain;charset=utf-8", "text/plain", RICH_MIME}
 			if set_clipboard_data(mimes[:], proc(mime: string, value: rawptr, allocator: mem.Allocator) -> ([]u8, bool) {
 				item := cast(^Rich_Clipboard)value
@@ -2761,26 +2893,36 @@ rich_copy :: proc(value: string, start, end: int, doc: ^Rich_Text, scratch: mem.
 }
 
 @(private)
-rich_clipboard_spans :: proc(value: string, scratch: mem.Allocator, ctx: ^Context) -> []Rich_Span {
+rich_clipboard_format :: proc(value: string, scratch: mem.Allocator, ctx: ^Context) -> Rich_Clipboard {
 	data, ok := get_clipboard_data(RICH_MIME, scratch, ctx)
-	if !ok || len(data) > 1024 * 1024 {return nil}
+	if !ok || len(data) > 1024 * 1024 {return {}}
 	item: Rich_Clipboard
-	if json.unmarshal(data, &item, allocator = scratch) != nil || item.text != value {return nil}
+	if json.unmarshal(data, &item, allocator = scratch) != nil || item.text != value {return {}}
 	for span in item.spans {
 		if span.start < 0 || span.end > len(value) || span.start >= span.end ||
 		   span.mark > .Link || text_snap_utf8(value, span.start) != span.start ||
-		   text_snap_utf8(value, span.end) != span.end {return nil}
+		   text_snap_utf8(value, span.end) != span.end {return {}}
 	}
-	return item.spans
+	if len(item.blocks) > 0 && len(item.blocks) != strings.count(value, "\n") + 1 {return {}}
+	for block in item.blocks {
+		if block.kind > .Bullet ||
+		   !(0 <= block.margin_top && block.margin_top <= 4096) ||
+		   !(0 <= block.margin_bottom && block.margin_bottom <= 4096) {return {}}
+	}
+	return item
 }
 
 rich_text_clear :: proc(doc: ^Rich_Text) {
-	if doc != nil {clear(&doc.spans)}
+	if doc != nil {
+		clear(&doc.spans)
+		clear(&doc.blocks)
+	}
 }
 
 rich_text_destroy :: proc(doc: ^Rich_Text) {
 	if doc != nil {
 		delete(doc.spans)
+		delete(doc.blocks)
 		doc^ = {}
 	}
 }
@@ -2926,7 +3068,7 @@ rich_text_view :: proc(value: string, doc: ^Rich_Text, config: Text_Input_Config
 @(private)
 rich_paint_line :: proc(
 	line: Text_Edit_Line, spans: []Rich_Span, edit: ^Text_Edit_State,
-	is_composing: bool, scroll: [2]f32, y_pad: f32, ink, link_ink: RGBA,
+	is_composing: bool, scroll: [2]f32, y_pad: f32, bold_font: Font, ink, link_ink: RGBA,
 	scratch: mem.Allocator, ctx: ^Context,
 ) {
 	start, end, delta := 0, 0, 0
@@ -2941,7 +3083,7 @@ rich_paint_line :: proc(
 		if is_composing && pos >= end {pos -= delta}
 		marks := rich_marks_at(spans, pos, pos + 1)
 		if glyph.key.font != SYSTEM_EMOJI_FONT {
-			if .Bold in marks {glyph.key.style += {.Bold}}
+			if .Bold in marks && (bold_font == DEFAULT_FONT || glyph.key.font != bold_font) {glyph.key.style += {.Bold}}
 			if .Italic in marks {glyph.key.style += {.Italic}}
 		}
 		if .Link in marks {glyph.ink = link_ink}
@@ -2956,7 +3098,7 @@ rich_paint_line :: proc(
 		}
 		if a >= line.byte_end || b <= line.byte_start {continue}
 		clear(&rects)
-		text_run_selection_rects(line.run, line.byte_start, line.byte_end, a, b, line.y, line.height, &rects)
+		text_run_selection_rects(line.run, line.byte_start, line.byte_end, a, b, line.y, line.height, &rects, line.x)
 		for r in rects {
 			y := span.mark == .Strike ? r.y + r.height * 0.53 : r.y + r.height - 2
 			draw_rect({r.x - scroll.x, y_pad + y - scroll.y, r.width, 1},

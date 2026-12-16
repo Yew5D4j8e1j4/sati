@@ -6,25 +6,38 @@ import "core:math"
 
 Paint_Scratch :: struct {
 	clip_rects:    [dynamic]render.Clip_Rect,
+	clip_nodes:    [dynamic]u32,
 	overlay_stack: [dynamic]Paint_Overlay_State,
 }
 
-PAINT_OVERLAY_NONE :: [4]f32{0, 0, 0, 1}
-
 @(private)
 Paint_Overlay_State :: struct {
-	value: [4]f32,
 	index: u32,
 	end:   int,
 }
 
 @(private)
+Shape_Group_Build :: struct {
+	active:        bool,
+	begin_cmd_idx: int,
+	config:        Shape_Group_Config,
+	member_count:  u32,
+	union_bounds:  Bounds,
+	has_bounds:    bool,
+	max_smooth:    f32,
+}
+
+@(private)
 Paint_Build :: struct {
-	frame:   ^render.Paint_Frame,
-	scratch: ^Paint_Scratch,
-	clip:    render.Clip_Rect,
-	overlay: Paint_Overlay_State,
-	failed:  bool,
+	frame:           ^render.Paint_Frame,
+	scratch:         ^Paint_Scratch,
+	target_commands: ^[dynamic]render.Render_Command,
+	clip:            render.Clip_Rect,
+	clip_index:      u32,
+	overlay:            Paint_Overlay_State,
+	shape_group:        Shape_Group_Build,
+	allow_capture_only: bool,
+	failed:             bool,
 }
 
 @(private)
@@ -94,9 +107,10 @@ paint_append :: proc(build: ^Paint_Build, command: render.Render_Command) -> boo
 	if build.failed {return false}
 	resolved := command
 	resolved.clip = build.clip
-	resolved.overlay = build.overlay.value
+	resolved.clip_index = build.clip_index
 	resolved.overlay_index = build.overlay.index
-	if _, error := append(&frame.commands, resolved); error != nil {
+	target := build.target_commands != nil ? build.target_commands : &frame.commands
+	if _, error := append(target, resolved); error != nil {
 		log_error("Paint: could not allocate a paint command", "frame rejected", "")
 		return false
 	}
@@ -119,8 +133,8 @@ paint_overlay_node :: proc(build: ^Paint_Build, node: render.Paint_Overlay_Node)
 
 @(private)
 paint_overlay_start :: proc(build: ^Paint_Build, color: Color, bounds: Bounds, subtree_end: int) -> bool {
-	if solid, is_solid := color.(RGBA); is_solid && !validate_rgba(solid) {
-		log_error("Paint: invalid overlay color", "frame discarded", "use linear RGBA channels from 0 to 1")
+	if !validate_color(color) {
+		log_error("Paint: invalid overlay color", "frame discarded", "use valid RGBA or gradient stops")
 		return false
 	}
 	stack := &build.overlay
@@ -132,12 +146,6 @@ paint_overlay_start :: proc(build: ^Paint_Build, color: Color, bounds: Bounds, s
 	switch value in color {
 	case RGBA:
 		tint := render.color_premultiply(value)
-		if stack.index == 0 {
-			keep := 1 - tint.a
-			stack.value.rgb = stack.value.rgb * keep + tint.rgb
-			stack.value.a *= keep
-			return true
-		}
 		node, ok := paint_overlay_node(build, {
 			parent = stack.index,
 			tint   = tint,
@@ -155,6 +163,132 @@ paint_overlay_start :: proc(build: ^Paint_Build, color: Color, bounds: Bounds, s
 		stack.index = node
 	}
 	return true
+}
+
+@(private)
+paint_color_rgba :: proc(build: ^Paint_Build, color: Color) -> RGBA {
+	if color == nil {return {}}
+	if !validate_color(color) {
+		if !build.failed {log_error("Paint: invalid color", "frame discarded", "check RGBA channels")}
+		build.failed = true
+		return {}
+	}
+	switch value in color {
+	case RGBA:
+		return value
+	case Gradient:
+		if len(value.stops) > 0 {return value.stops[0].color}
+	}
+	return {}
+}
+
+@(private)
+bounds_union :: proc(a, b: Bounds) -> Bounds {
+	min_x := min(a.x, b.x)
+	min_y := min(a.y, b.y)
+	max_x := max(a.x + a.width, b.x + b.width)
+	max_y := max(a.y + a.height, b.y + b.height)
+	return {min_x, min_y, max_x - min_x, max_y - min_y}
+}
+
+@(private)
+cmd_visual_bounds :: proc(cmd: render.Render_Command) -> Bounds {
+	#partial switch data in cmd.data {
+	case render.Paint_Shadow:
+		if data.inset {return cmd.bounds}
+		pad := 1.5 * max(data.blur, 0) + max(data.spread, 0) + 1
+		return {
+			cmd.bounds.x + data.offset.x - pad,
+			cmd.bounds.y + data.offset.y - pad,
+			cmd.bounds.width + 2 * pad,
+			cmd.bounds.height + 2 * pad,
+		}
+	case render.Paint_Border:
+		outset := max(-data.inset, 0)
+		if outset <= 0 {return cmd.bounds}
+		return {
+			cmd.bounds.x - outset,
+			cmd.bounds.y - outset,
+			cmd.bounds.width + 2 * outset,
+			cmd.bounds.height + 2 * outset,
+		}
+	}
+	return cmd.bounds
+}
+
+@(private)
+shape_group_record_member :: proc(build: ^Paint_Build, member_bounds: Bounds, smooth_radius: f32) {
+	sg := &build.shape_group
+	sg.member_count += 1
+	if is_finite_f32(smooth_radius) && smooth_radius > 0 {
+		sg.max_smooth = max(sg.max_smooth, smooth_radius)
+	}
+	if !sg.has_bounds {
+		sg.union_bounds = member_bounds
+		sg.has_bounds = true
+	} else {
+		sg.union_bounds = bounds_union(sg.union_bounds, member_bounds)
+	}
+}
+
+@(private)
+finish_shape_group :: proc(build: ^Paint_Build) -> bool {
+	if !build.shape_group.active {return true}
+	sg := build.shape_group
+	build.shape_group = {}
+	target := build.target_commands != nil ? build.target_commands : &build.frame.commands
+	if sg.member_count == 0 || !sg.has_bounds {
+		resize(target, sg.begin_cmd_idx)
+		return true
+	}
+	cfg := sg.config
+	outline_w := is_finite_f32(cfg.outline.width) ? max(cfg.outline.width, 0) : 0
+	outline_off := is_finite_f32(cfg.outline.offset) ? cfg.outline.offset : 0
+	outline_pad := outline_w > 0 ? max(outline_w * 0.5 + abs(outline_off), 0) + 1 : 0
+	outer_glow_r := is_finite_f32(cfg.outer_glow.radius) ? max(cfg.outer_glow.radius, 0) : 0
+	inner_glow_r := is_finite_f32(cfg.inner_glow.radius) ? max(cfg.inner_glow.radius, 0) : 0
+	sh_off_x := is_finite_f32(cfg.shadow.offset.x) ? cfg.shadow.offset.x : 0
+	sh_off_y := is_finite_f32(cfg.shadow.offset.y) ? cfg.shadow.offset.y : 0
+	sh_blur := is_finite_f32(cfg.shadow.blur) ? max(cfg.shadow.blur, 0) : 0
+	sh_spread := is_finite_f32(cfg.shadow.spread) ? cfg.shadow.spread : 0
+	sh_pad := 1.5 * sh_blur + max(sh_spread, 0) + 1
+	smooth_pad := sg.max_smooth
+	base := sg.union_bounds
+	extra_pad := max(outline_pad, outer_glow_r + 1) + smooth_pad
+	min_x := min(base.x - extra_pad, base.x + sh_off_x - sh_pad - smooth_pad)
+	min_y := min(base.y - extra_pad, base.y + sh_off_y - sh_pad - smooth_pad)
+	max_x := max(base.x + base.width + extra_pad, base.x + base.width + sh_off_x + sh_pad + smooth_pad)
+	max_y := max(base.y + base.height + extra_pad, base.y + base.height + sh_off_y + sh_pad + smooth_pad)
+	group_box := Bounds{min_x, min_y, max_x - min_x, max_y - min_y}
+	if !clip_intersects_bounds(build.clip, group_box) {
+		resize(target, sg.begin_cmd_idx)
+		return true
+	}
+	fill := paint_color(build, cfg.fill, base)
+	outline_color := paint_color(build, cfg.outline.color, base)
+	outer_glow_color := paint_color_rgba(build, cfg.outer_glow.color)
+	inner_glow_color := paint_color_rgba(build, cfg.inner_glow.color)
+	shadow_color := paint_color_rgba(build, cfg.shadow.color)
+	if build.failed {return false}
+	target[sg.begin_cmd_idx].bounds = group_box
+	target[sg.begin_cmd_idx].data = render.Paint_Shape_Group_Begin{member_count = sg.member_count}
+	return paint_append(build, render_command(group_box, {}, render.Paint_Shape_Group_End{
+		member_count = sg.member_count,
+		style        = {
+			fill              = fill,
+			outline_color     = outline_color,
+			outline_width     = outline_w,
+			outline_offset    = outline_off,
+			outer_glow_color  = outer_glow_color,
+			outer_glow_radius = outer_glow_r,
+			inner_glow_color  = inner_glow_color,
+			inner_glow_radius = inner_glow_r,
+			shadow_color      = shadow_color,
+			shadow_offset     = {sh_off_x, sh_off_y},
+			shadow_blur       = sh_blur,
+			shadow_spread     = sh_spread,
+		},
+	}))
 }
 
 @(private)
@@ -288,6 +422,7 @@ emit_box_commands :: proc(build: ^Paint_Build, images: ^Images, element: ^Elemen
 		if item.layer != .Background {continue}
 		if !emit_box_shape(build, box, item.shape) {return false}
 	}
+	if !finish_shape_group(build) {return false}
 	return true
 }
 
@@ -297,6 +432,7 @@ emit_box_foreground_shapes :: proc(build: ^Paint_Build, element: ^Element, box: 
 		if item.layer != .Foreground {continue}
 		if !emit_box_shape(build, box, item.shape) {return false}
 	}
+	if !finish_shape_group(build) {return false}
 	return true
 }
 
@@ -309,9 +445,43 @@ resolve_shape_point :: proc(box: Bounds, point: [2]f32, space: Shape_Space) -> [
 }
 
 @(private)
+prepare_shape_color :: proc(
+	build: ^Paint_Build,
+	shape_bounds: Bounds,
+	box: Bounds,
+	raw_color: Color,
+	smooth_radius: f32,
+) -> (color: render.Paint_Color, emit: bool, ok: bool) {
+	if build.shape_group.active {
+		shape_group_record_member(build, shape_bounds, smooth_radius)
+		return {}, true, true
+	}
+	if !clip_intersects_bounds(build.clip, shape_bounds) {return {}, false, true}
+	c := paint_color(build, raw_color, box)
+	if build.failed {return {}, false, false}
+	if !render.paint_color_visible(c) {return {}, false, true}
+	return c, true, true
+}
+
+@(private)
 emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 	if !render.is_finite_bounds(box) || !(box.width > 0 && box.height > 0) {return true}
 	switch item in shape {
+	case Shape_Group_Begin:
+		if !finish_shape_group(build) {return false}
+		target := build.target_commands != nil ? build.target_commands : &build.frame.commands
+		begin_idx := len(target^)
+		if !paint_append(build, render_command(box, {}, render.Paint_Shape_Group_Begin{})) {return false}
+		build.shape_group = {
+			active        = true,
+			begin_cmd_idx = begin_idx,
+			config        = item.config,
+		}
+		return true
+
+	case Shape_Group_End:
+		return finish_shape_group(build)
+
 	case Shape_Rect:
 		if !render.is_finite_bounds(item.bounds) || !(item.bounds.width > 0 && item.bounds.height > 0) {return true}
 		resolved := item.bounds
@@ -326,11 +496,77 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 			resolved.x += box.x
 			resolved.y += box.y
 		}
-		if !clip_intersects_bounds(build.clip, resolved) {return true}
-		color := paint_color(build, item.color, box)
-		if build.failed {return false}
-		if !render.paint_color_visible(color) {return true}
-		return paint_append(build, render_command(resolved, item.radii, render.Paint_Rect{fill = color}))
+		color, emit, ok := prepare_shape_color(build, resolved, box, item.color, item.smooth_radius)
+		if !ok || !emit {return ok}
+		return paint_append(build, render_command(resolved, item.radii, render.Paint_Rect{
+			fill          = color,
+			op            = item.op,
+			smooth_radius = item.smooth_radius,
+		}))
+
+	case Shape_Circle:
+		if !is_finite_vec2(item.center) || !is_finite_f32(item.radius) || !(item.radius > 0) ||
+		   !is_finite_f32(item.stroke_width) {return true}
+		radius := item.space == .Normalized ? item.radius * min(box.width, box.height) : item.radius
+		if !is_finite_f32(radius) || !(radius > 0) {return true}
+		center := resolve_shape_point(box, item.center, item.space)
+		if !is_finite_vec2(center) {return true}
+		pad := max(item.stroke_width, 0) * 0.5 + 1
+		circle_box := Bounds{center.x - radius - pad, center.y - radius - pad, 2 * (radius + pad), 2 * (radius + pad)}
+		color, emit, ok := prepare_shape_color(build, circle_box, box, item.color, item.smooth_radius)
+		if !ok || !emit {return ok}
+		cmd_bounds := build.shape_group.active ? circle_box : box
+		return paint_append(build, render_command(cmd_bounds, {}, render.Paint_Circle{
+			center        = center,
+			radius        = radius,
+			stroke_width  = item.stroke_width,
+			color         = color,
+			op            = item.op,
+			smooth_radius = item.smooth_radius,
+		}))
+
+	case Shape_Ring:
+		if !is_finite_vec2(item.center) || !is_finite_f32(item.radius) || !(item.radius > 0) ||
+		   !is_finite_f32(item.thickness) || !(item.thickness > 0) {return true}
+		radius := item.space == .Normalized ? item.radius * min(box.width, box.height) : item.radius
+		if !is_finite_f32(radius) || !(radius > 0) {return true}
+		center := resolve_shape_point(box, item.center, item.space)
+		if !is_finite_vec2(center) {return true}
+		pad := item.thickness * 0.5 + 1
+		ring_box := Bounds{center.x - radius - pad, center.y - radius - pad, 2 * (radius + pad), 2 * (radius + pad)}
+		color, emit, ok := prepare_shape_color(build, ring_box, box, item.color, item.smooth_radius)
+		if !ok || !emit {return ok}
+		cmd_bounds := build.shape_group.active ? ring_box : box
+		return paint_append(build, render_command(cmd_bounds, {}, render.Paint_Ring{
+			center        = center,
+			radius        = radius,
+			thickness     = item.thickness,
+			color         = color,
+			op            = item.op,
+			smooth_radius = item.smooth_radius,
+		}))
+
+	case Shape_Diamond:
+		if !is_finite_vec2(item.center) || !is_finite_vec2(item.half_size) ||
+		   !(item.half_size.x > 0 && item.half_size.y > 0) ||
+		   !is_finite_f32(item.corner_radius) || !is_finite_f32(item.stroke_width) {return true}
+		center := resolve_shape_point(box, item.center, item.space)
+		half_size := item.space == .Normalized ? [2]f32{item.half_size.x * box.width, item.half_size.y * box.height} : item.half_size
+		if !is_finite_vec2(center) || !is_finite_vec2(half_size) || !(half_size.x > 0 && half_size.y > 0) {return true}
+		pad := max(item.stroke_width, 0) * 0.5 + max(item.corner_radius, 0) + 1
+		diamond_box := Bounds{center.x - half_size.x - pad, center.y - half_size.y - pad, 2 * (half_size.x + pad), 2 * (half_size.y + pad)}
+		color, emit, ok := prepare_shape_color(build, diamond_box, box, item.color, item.smooth_radius)
+		if !ok || !emit {return ok}
+		cmd_bounds := build.shape_group.active ? diamond_box : box
+		return paint_append(build, render_command(cmd_bounds, {}, render.Paint_Diamond{
+			center        = center,
+			half_size     = half_size,
+			corner_radius = item.corner_radius,
+			stroke_width  = item.stroke_width,
+			color         = color,
+			op            = item.op,
+			smooth_radius = item.smooth_radius,
+		}))
 
 	case Shape_Line:
 		if !is_finite_f32(item.thickness) || !(item.thickness > 0) ||
@@ -345,19 +581,21 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 			abs(pb.x - pa.x) + 2 * pad,
 			abs(pb.y - pa.y) + 2 * pad,
 		}
-		if !clip_intersects_bounds(build.clip, line_box) {return true}
-		color := paint_color(build, item.color, box)
-		if build.failed {return false}
-		if !render.paint_color_visible(color) {return true}
-		return paint_append(build, render_command(box, {}, render.Paint_Line{
-			a         = pa,
-			b         = pb,
-			thickness = item.thickness,
-			round_cap = item.round_cap,
-			color     = color,
+		color, emit, ok := prepare_shape_color(build, line_box, box, item.color, item.smooth_radius)
+		if !ok || !emit {return ok}
+		cmd_bounds := build.shape_group.active ? line_box : box
+		return paint_append(build, render_command(cmd_bounds, {}, render.Paint_Line{
+			a             = pa,
+			b             = pb,
+			thickness     = item.thickness,
+			round_cap     = item.round_cap,
+			color         = color,
+			op            = item.op,
+			smooth_radius = item.smooth_radius,
 		}))
 
 	case Shape_Polyline:
+		if build.shape_group.active {return true}
 		if !is_finite_f32(item.thickness) || !(item.thickness > 0) || len(item.points) < 2 {return true}
 		min_pt := resolve_shape_point(box, item.points[0], item.space)
 		if !is_finite_vec2(min_pt) {return true}
@@ -412,17 +650,18 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 		max_y := max(p0.y, max(p1.y, p2.y))
 		pad := max(item.stroke_width, 0) * 0.5 + max(item.corner_radius, 0) + 1
 		tri_box := Bounds{min_x - pad, min_y - pad, (max_x - min_x) + 2 * pad, (max_y - min_y) + 2 * pad}
-		if !clip_intersects_bounds(build.clip, tri_box) {return true}
-		color := paint_color(build, item.color, box)
-		if build.failed {return false}
-		if !render.paint_color_visible(color) {return true}
-		return paint_append(build, render_command(box, {}, render.Paint_Triangle{
+		color, emit, ok := prepare_shape_color(build, tri_box, box, item.color, item.smooth_radius)
+		if !ok || !emit {return ok}
+		cmd_bounds := build.shape_group.active ? tri_box : box
+		return paint_append(build, render_command(cmd_bounds, {}, render.Paint_Triangle{
 			p0            = p0,
 			p1            = p1,
 			p2            = p2,
 			stroke_width  = item.stroke_width,
 			corner_radius = item.corner_radius,
 			color         = color,
+			op            = item.op,
+			smooth_radius = item.smooth_radius,
 		}))
 
 	case Shape_Arc:
@@ -435,18 +674,218 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 		if !is_finite_vec2(center) {return true}
 		pad := item.thickness * 0.5 + 1
 		arc_box := Bounds{center.x - radius - pad, center.y - radius - pad, 2 * (radius + pad), 2 * (radius + pad)}
-		if !clip_intersects_bounds(build.clip, arc_box) {return true}
-		color := paint_color(build, item.color, box)
-		if build.failed {return false}
-		if !render.paint_color_visible(color) {return true}
-		return paint_append(build, render_command(box, {}, render.Paint_Arc{
-			center      = center,
-			radius      = radius,
-			start_angle = item.start_angle,
-			sweep_angle = item.sweep_angle,
-			thickness   = item.thickness,
-			color       = color,
+		color, emit, ok := prepare_shape_color(build, arc_box, box, item.color, item.smooth_radius)
+		if !ok || !emit {return ok}
+		cmd_bounds := build.shape_group.active ? arc_box : box
+		return paint_append(build, render_command(cmd_bounds, {}, render.Paint_Arc{
+			center        = center,
+			radius        = radius,
+			start_angle   = item.start_angle,
+			sweep_angle   = item.sweep_angle,
+			thickness     = item.thickness,
+			color         = color,
+			op            = item.op,
+			smooth_radius = item.smooth_radius,
 		}))
+	}
+	return true
+}
+
+@(private)
+emit_element_visuals :: proc(
+	build: ^Paint_Build,
+	images: ^Images,
+	element: ^Element,
+	bounds: Bounds,
+) -> bool {
+	if element.overlay_color != nil &&
+	   !paint_overlay_start(build, element.overlay_color, bounds, element.subtree_end) {return false}
+	if !emit_box_commands(build, images, element, bounds) {return false}
+	if text := element.text; text != nil {
+		color := paint_color(build, text.config.color, bounds)
+		if build.failed {return false}
+		y := bounds.y + text.offset.y
+		for run, i in text.lines {
+			height := text_line_height(text, run)
+			x := bounds.x + text.offset.x
+			switch text.config.alignment {
+			case .Left:
+			case .Center: x += (bounds.width - run.width) / 2
+			case .Right: x += bounds.width - run.width
+			}
+			if len(text.line_origins) == len(text.lines) {
+				x += text.line_origins[i].x
+				y = bounds.y + text.offset.y + text.line_origins[i].y
+			}
+			line_bounds := Bounds{x, y + (height - run.height) / 2, run.width, run.height}
+			if len(run.glyphs) != 0 && render.paint_color_visible(color) &&
+			   clip_intersects_bounds(build.clip, line_bounds) &&
+			   !paint_append(build, render_command(
+					line_bounds, {},
+					render.Paint_Text{glyphs = run.glyphs, color = color},
+				)) {return false}
+			y += height
+		}
+	}
+	if !emit_box_foreground_shapes(build, element, bounds) {return false}
+	return true
+}
+
+@(private)
+emit_order_range :: proc(
+	build: ^Paint_Build,
+	layout: ^Element_Frame,
+	images: ^Images,
+	start_idx, end_idx: int,
+	is_layer_pass := false,
+	layer_clip := render.Clip_Rect{},
+	layer_base_clip_idx := u32(0),
+) -> bool {
+	scratch := build.scratch
+	out := build.frame
+	for order_index := start_idx; order_index < end_idx; {
+		for len(scratch.overlay_stack) != 0 && order_index >= build.overlay.end {
+			build.overlay = pop(&scratch.overlay_stack)
+		}
+		index := layout.order[order_index]
+		element := &layout.elements[index]
+		if element.capture_only && !build.allow_capture_only {
+			order_index = max(element.subtree_end, order_index + 1)
+			continue
+		}
+		if int(element.parent_clip) >= len(scratch.clip_rects) {return false}
+		if is_layer_pass {
+			if element.parent_clip == layer_base_clip_idx {
+				build.clip = layer_clip
+				build.clip_index = 0
+			} else {
+				cr := scratch.clip_rects[element.parent_clip]
+				build.clip = {
+					max(cr.left, layer_clip.left), max(cr.top, layer_clip.top),
+					min(cr.right, layer_clip.right), min(cr.bottom, layer_clip.bottom),
+				}
+				build.clip_index = scratch.clip_nodes[element.parent_clip]
+			}
+		} else {
+			build.clip = scratch.clip_rects[element.parent_clip]
+			build.clip_index = scratch.clip_nodes[element.parent_clip]
+		}
+		bounds := frame_element_bounds(element)
+
+		if element.layer_index > 0 {
+			layer_pos := int(element.layer_index) - 1
+			if layer_pos < len(layout.layers) {
+				layer := layout.layers[layer_pos]
+				subtree_end := max(element.subtree_end, order_index + 1)
+				if bounds.width > 0 && bounds.height > 0 && layer.opacity > 0 &&
+				   !render.clip_rect_empty(build.clip) && clip_intersects_bounds(build.clip, bounds) {
+					if !paint_append(build, render_command(
+						bounds, element.radii,
+						render.Paint_Layer_Draw{
+							key     = layer.key,
+							opacity = layer.opacity,
+							opaque  = layer.opaque,
+						},
+					)) {return false}
+				}
+				if !layer.cached_hit && bounds.width > 0 && bounds.height > 0 &&
+				   u64(len(out.layer_passes)) < u64(max(u32)) {
+					prev_target := build.target_commands
+					prev_clip := build.clip
+					prev_clip_idx := build.clip_index
+					prev_overlay := build.overlay
+					overlay_depth := len(scratch.overlay_stack)
+
+					sub_clip := render.Clip_Rect{
+						bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height,
+					}
+					build.target_commands = &out.layer_commands
+					build.overlay = {}
+					build.clip = sub_clip
+					build.clip_index = 0
+					cmd_start := u32(len(out.layer_commands))
+
+					ok := emit_element_visuals(build, images, element, bounds)
+					if ok && subtree_end > order_index + 1 {
+						ok = emit_order_range(
+							build, layout, images,
+							order_index + 1, subtree_end,
+							true, sub_clip, element.parent_clip,
+						)
+					}
+
+					resize(&scratch.overlay_stack, overlay_depth)
+					build.overlay = prev_overlay
+					build.clip = prev_clip
+					build.clip_index = prev_clip_idx
+					build.target_commands = prev_target
+					if !ok {return false}
+
+					if _, err := append(&out.layer_passes, render.Paint_Layer_Pass{
+						key           = layer.key,
+						origin        = {bounds.x, bounds.y},
+						size          = {bounds.width, bounds.height},
+						clear_color   = {0, 0, 0, 0},
+						opaque        = layer.opaque,
+						command_start = cmd_start,
+						command_count = u32(len(out.layer_commands)) - cmd_start,
+					}); err != nil {return false}
+				}
+				order_index = subtree_end
+				continue
+			}
+		}
+
+		subtree_end := max(element.subtree_end, order_index + 1)
+		element_opacity := element.opacity.? or_else f32(1)
+		if !is_finite_f32(element_opacity) || element_opacity <= 0 {
+			order_index = subtree_end
+			continue
+		}
+		skip_subtree := element.clip_index != element.parent_clip &&
+			int(element.clip_index) < len(scratch.clip_rects) &&
+			render.clip_rect_empty(scratch.clip_rects[element.clip_index]) &&
+			subtree_end > order_index
+		if element_opacity < 1.0 {
+			target := build.target_commands != nil ? build.target_commands : &out.commands
+			barrier_begin_idx := len(target^)
+			if !paint_append(build, render_command(bounds, {}, render.Paint_Alpha_Barrier_Begin{opacity = element_opacity})) {
+				return false
+			}
+			if !render.clip_rect_empty(build.clip) {
+				if !emit_element_visuals(build, images, element, bounds) {return false}
+			}
+			if !skip_subtree && subtree_end > order_index + 1 {
+				if !emit_order_range(build, layout, images, order_index + 1, subtree_end, is_layer_pass, layer_clip, layer_base_clip_idx) {
+					return false
+				}
+			}
+			for len(scratch.overlay_stack) != 0 && subtree_end >= build.overlay.end {
+				build.overlay = pop(&scratch.overlay_stack)
+			}
+			if len(target^) <= barrier_begin_idx + 1 {
+				resize(target, barrier_begin_idx)
+			} else {
+				ub := cmd_visual_bounds(target[barrier_begin_idx + 1])
+				for ci in barrier_begin_idx + 2 ..< len(target^) {
+					ub = bounds_union(ub, cmd_visual_bounds(target[ci]))
+				}
+				target[barrier_begin_idx].bounds = ub
+				if !paint_append(build, render_command(ub, {}, render.Paint_Alpha_Barrier_End{opacity = element_opacity})) {
+					return false
+				}
+			}
+			order_index = subtree_end
+			continue
+		}
+		if !render.clip_rect_empty(build.clip) {
+			if !emit_element_visuals(build, images, element, bounds) {return false}
+		}
+		if skip_subtree {
+			order_index = element.subtree_end
+		} else {
+			order_index += 1
+		}
 	}
 	return true
 }
@@ -460,9 +899,13 @@ build_paint_frame :: proc(
 ) -> (built: bool) {
 	if layout == nil || out == nil || scratch == nil {return false}
 	clear(&out.commands)
+	clear(&out.layer_passes)
+	clear(&out.layer_commands)
 	clear(&out.gradients)
 	clear(&out.overlay_nodes)
+	clear(&out.clip_nodes)
 	clear(&out.polyline_points)
+	out.opaque_backdrop = false
 	clear(&scratch.overlay_stack)
 	defer clear(&scratch.overlay_stack)
 	out.viewport = layout.viewport
@@ -470,12 +913,16 @@ build_paint_frame :: proc(
 	out.clear_color = clear_color
 	viewport := render.Clip_Rect{0, 0, layout.viewport.x, layout.viewport.y}
 	clip_count := max(len(layout.clips), 1)
-	if resize(&scratch.clip_rects, clip_count) != nil {return false}
+	if resize(&scratch.clip_rects, clip_count) != nil ||
+	   resize(&scratch.clip_nodes, clip_count) != nil {return false}
 	scratch.clip_rects[0] = viewport
+	scratch.clip_nodes[0] = 0
 	for index in 1 ..< len(layout.clips) {
 		clip := &layout.clips[index]
+		parent_node := scratch.clip_nodes[clip.parent_index]
 		if !render.is_finite_bounds(clip.bounds) {
 			scratch.clip_rects[index] = {}
+			scratch.clip_nodes[index] = parent_node
 			continue
 		}
 		next := paint_clip_rect(clip.bounds, clip.axes, viewport)
@@ -484,57 +931,147 @@ build_paint_frame :: proc(
 			max(next.left, outer.left), max(next.top, outer.top),
 			min(next.right, outer.right), min(next.bottom, outer.bottom),
 		}
-	}
-	defer if !built {clear(&out.commands)}
-	build := Paint_Build{
-		frame = out, scratch = scratch, clip = viewport, overlay = {value = PAINT_OVERLAY_NONE},
-	}
-	for order_index := 0; order_index < len(layout.order); {
-		for len(scratch.overlay_stack) != 0 && order_index >= build.overlay.end {
-			build.overlay = pop(&scratch.overlay_stack)
+		clip_node := parent_node
+		has_radii := clip.radii.top_left > 0 || clip.radii.top_right > 0 ||
+			clip.radii.bottom_right > 0 || clip.radii.bottom_left > 0
+		if clip.axes.horizontal && clip.axes.vertical && has_radii &&
+		   clip.bounds.width > 0 && clip.bounds.height > 0 &&
+		   u64(len(out.clip_nodes)) < u64(max(u32)) {
+			if _, err := append(&out.clip_nodes, render.Paint_Clip_Node{
+				parent = parent_node,
+				bounds = clip.bounds,
+				radii  = clip.radii,
+			}); err != nil {return false}
+			clip_node = u32(len(out.clip_nodes))
 		}
-		index := layout.order[order_index]
-		element := &layout.elements[index]
-		if int(element.parent_clip) >= len(scratch.clip_rects) {return false}
-		build.clip = scratch.clip_rects[element.parent_clip]
-		bounds := frame_element_bounds(element)
-		skip_subtree := element.clip_index != element.parent_clip &&
-			int(element.clip_index) < len(scratch.clip_rects) &&
-			render.clip_rect_empty(scratch.clip_rects[element.clip_index]) &&
-			element.subtree_end > order_index
-		if !render.clip_rect_empty(build.clip) {
-			if element.overlay_color != nil &&
-			   !paint_overlay_start(&build, element.overlay_color, bounds, element.subtree_end) {return false}
-			if !emit_box_commands(&build, images, element, bounds) {return false}
-			if text := element.text; text != nil {
-				color := paint_color(&build, text.config.color, bounds)
-				if build.failed {return false}
-				y := bounds.y + text.offset.y
-				for run in text.lines {
-					height := text_line_height(text, run)
-					x := bounds.x + text.offset.x
-					switch text.config.alignment {
-					case .Left:
-					case .Center: x += (bounds.width - run.width) / 2
-					case .Right: x += bounds.width - run.width
-					}
-					line_bounds := Bounds{x, y + (height - run.height) / 2, run.width, run.height}
-					if len(run.glyphs) != 0 && render.paint_color_visible(color) &&
-					   clip_intersects_bounds(build.clip, line_bounds) &&
-					   !paint_append(&build, render_command(
-							line_bounds, {},
-							render.Paint_Text{glyphs = run.glyphs, color = color},
-						)) {return false}
-					y += height
+		scratch.clip_nodes[index] = clip_node
+	}
+	defer if !built {
+		clear(&out.commands)
+		clear(&out.layer_passes)
+		clear(&out.layer_commands)
+	}
+
+	start_order_index := 0
+	if viewport.right > 0 && viewport.bottom > 0 && len(layout.order) > 0 {
+		max_overlay_end := 0
+		occluder_index := -1
+		for oi in 0 ..< len(layout.order) {
+			elem_idx := layout.order[oi]
+			elem := &layout.elements[elem_idx]
+			if elem.capture_only {
+				max_overlay_end = max(max_overlay_end, elem.subtree_end)
+				continue
+			}
+			if elem.overlay_color != nil {
+				max_overlay_end = max(max_overlay_end, elem.subtree_end)
+			}
+			if oi < max_overlay_end || elem.overlay_color != nil {continue}
+			if int(elem.parent_clip) >= len(scratch.clip_rects) {continue}
+			pclip := scratch.clip_rects[elem.parent_clip]
+			pnode := scratch.clip_nodes[elem.parent_clip]
+			if pnode != 0 || pclip.left > 0 || pclip.top > 0 ||
+			   pclip.right < viewport.right || pclip.bottom < viewport.bottom {continue}
+			b := frame_element_bounds(elem)
+			if !render.is_finite_bounds(b) || b.x > 0 || b.y > 0 ||
+			   b.x + b.width < viewport.right || b.y + b.height < viewport.bottom {continue}
+			r := elem.radii
+			if r.top_left > 0 || r.top_right > 0 || r.bottom_right > 0 || r.bottom_left > 0 {continue}
+			is_opaque := false
+			if elem.layer_index > 0 {
+				layer_idx := int(elem.layer_index) - 1
+				if layer_idx < len(layout.layers) {
+					l := layout.layers[layer_idx]
+					is_opaque = l.opaque && l.opacity >= 1.0
+				}
+			} else if elem.color != nil && (elem.opacity.? or_else f32(1)) >= 1.0 {
+				if solid, ok := elem.color.(RGBA); ok {
+					is_opaque = validate_rgba(solid) && solid.a >= 1.0
 				}
 			}
-			if !emit_box_foreground_shapes(&build, element, bounds) {return false}
+			if is_opaque {
+				occluder_index = oi
+			}
 		}
-		if skip_subtree {
-			order_index = element.subtree_end
-		} else {
-			order_index += 1
+		if occluder_index >= 0 {
+			out.opaque_backdrop = true
+			start_order_index = occluder_index
 		}
 	}
+
+	build := Paint_Build{
+		frame = out, scratch = scratch, target_commands = &out.commands,
+		clip = viewport, overlay = {},
+	}
+	if !emit_order_range(&build, layout, images, start_order_index, len(layout.order)) {return false}
 	return !build.failed
+}
+
+// Build a tight Paint_Frame containing only a single element's subtree from a completed layout,
+// anchored at the element's bounds origin with a custom clear color (e.g. transparent for drag icons).
+@(private)
+build_element_paint_frame :: proc(
+	layout: ^Element_Frame,
+	images: ^Images,
+	element_id: u64,
+	clear_color: RGBA,
+	out: ^render.Paint_Frame,
+	scratch: ^Paint_Scratch,
+) -> (bounds: Bounds, built: bool) {
+	if layout == nil || out == nil || scratch == nil || element_id == 0 {return {}, false}
+	elem_idx := layout.indices[element_id]
+	if elem_idx <= 0 || elem_idx >= len(layout.elements) {return {}, false}
+
+	order_index := -1
+	for idx, oi in layout.order {
+		if idx == elem_idx {
+			order_index = oi
+			break
+		}
+	}
+	if order_index < 0 {return {}, false}
+
+	elem := &layout.elements[elem_idx]
+	bounds = frame_element_bounds(elem)
+	if !render.is_finite_bounds(bounds) || !(bounds.width > 0 && bounds.height > 0) {return {}, false}
+
+	clear(&out.commands)
+	clear(&out.layer_passes)
+	clear(&out.layer_commands)
+	clear(&out.gradients)
+	clear(&out.overlay_nodes)
+	clear(&out.clip_nodes)
+	clear(&out.polyline_points)
+	out.opaque_backdrop = false
+	clear(&scratch.overlay_stack)
+	defer clear(&scratch.overlay_stack)
+
+	w := math.ceil(bounds.width)
+	h := math.ceil(bounds.height)
+	out.viewport = {w, h}
+	out.origin = {bounds.x, bounds.y}
+	out.pixel_density = layout.pixel_density > 0 ? layout.pixel_density : 1
+	out.clear_color = clear_color
+
+	elem_clip := render.Clip_Rect{bounds.x, bounds.y, bounds.x + w, bounds.y + h}
+	clip_count := max(len(layout.clips), 1)
+	if resize(&scratch.clip_rects, clip_count) != nil ||
+	   resize(&scratch.clip_nodes, clip_count) != nil {return {}, false}
+	for i in 0 ..< clip_count {
+		scratch.clip_rects[i] = elem_clip
+		scratch.clip_nodes[i] = 0
+	}
+
+	subtree_end := max(elem.subtree_end, order_index + 1)
+	build := Paint_Build{
+		frame              = out,
+		scratch            = scratch,
+		target_commands    = &out.commands,
+		clip               = elem_clip,
+		overlay            = {},
+		allow_capture_only = true,
+	}
+	if !emit_order_range(&build, layout, images, order_index, subtree_end) {return {}, false}
+	if build.failed {return {}, false}
+	return bounds, true
 }

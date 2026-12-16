@@ -26,7 +26,8 @@
 | API | Contract |
 | --- | --- |
 | `Font :: u16`, `DEFAULT_FONT :: 0`, `INVALID_FONT :: max(u16)` | Font handles. Inter Regular (`DEFAULT_FONT_POINT_SIZE = 20`) is built into native contexts automatically. |
-| `load_font(path, point_size = 20, ctx) -> (Font, Error)` | Loads a TTF/OTF font from disk between frames. Returns `INVALID_FONT` + error on failure. |
+| `load_font(path, point_size = 20, ctx, hinting = .Default) -> (Font, Error)` | Loads face zero from disk between frames. Choose `.Light` for light grid fitting. Returns `INVALID_FONT` + error on failure. |
+| `load_font_face(path, face_index, point_size = 20, ctx, hinting = .Default) -> (Font, Error)` | Loads a specific zero-based face from a font collection between frames. |
 | `load_font_data(data: []u8, point_size = 20, ctx) -> (Font, Error)` | Loads a font from memory between frames; keep `data` alive until `destroy_font` or `deinit`. |
 | `add_font_fallback(primary, fallback, ctx) -> bool` | Registers a fallback font chain between frames on the same context (rejects cycles). |
 | `set_default_font(font, ctx) -> Error`, `get_default_font(ctx) -> Font` | Sets or queries the context's default font face (first manually loaded font becomes default if `DEFAULT_FONT` was active). |

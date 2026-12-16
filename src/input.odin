@@ -2,97 +2,20 @@ package sati
 
 import "core:math"
 import "core:mem"
+import plat "platform"
 
-Mouse_Button :: enum u8 {
-	Left,
-	Middle,
-	Right,
-	X1,
-	X2,
-}
+Mouse_Button :: plat.Mouse_Button
+Modifier :: plat.Modifier
+Modifiers :: plat.Modifiers
 
-Modifier :: enum u8 {
-	Shift,
-	Ctrl,
-	Alt,
-	Super,
-}
+PRIMARY_MODIFIER :: plat.PRIMARY_MODIFIER
+WORD_MODIFIER    :: plat.WORD_MODIFIER
 
-Modifiers :: bit_set[Modifier; u8]
-
-PRIMARY_MODIFIER :: Modifier.Super when ODIN_OS == .Darwin else Modifier.Ctrl
-WORD_MODIFIER    :: Modifier.Alt   when ODIN_OS == .Darwin else Modifier.Ctrl
-
-Cursor_Kind :: enum u8 {
-	Default,
-	Pointer,
-	Text,
-	Resize_Horizontal,
-	Resize_Vertical,
-	Grab,
-	Grabbing,
-	Not_Allowed,
-	Wait,
-	Crosshair,
-	Progress,
-	Resize_Northwest_Southeast,
-	Resize_Northeast_Southwest,
-	Move,
-	Resize_Northwest,
-	Resize_North,
-	Resize_Northeast,
-	Resize_East,
-	Resize_Southeast,
-	Resize_South,
-	Resize_Southwest,
-	Resize_West,
-	Context_Menu,
-	Help,
-	Cell,
-	Vertical_Text,
-	Alias,
-	Copy,
-	No_Drop,
-	Resize_Column,
-	Resize_Row,
-	All_Scroll,
-	Zoom_In,
-	Zoom_Out,
-}
-
-Pointer_Kind :: enum u8 {
-	Mouse,
-	Touch,
-	Pen,
-}
-
-Text_Input_Kind :: enum u8 {
-	Text,
-	Name,
-	Email,
-	Username,
-	Password,
-	Number,
-	Search,
-	URL,
-}
-
-Text_Capitalization :: enum u8 {
-	Default,
-	None,
-	Sentences,
-	Words,
-	Characters,
-}
-
-Text_Return_Key :: enum u8 {
-	Default,
-	Done,
-	Search,
-	Next,
-	Send,
-	Go,
-}
+Cursor_Kind :: plat.Cursor_Kind
+Pointer_Kind :: plat.Pointer_Kind
+Text_Input_Kind :: plat.Text_Input_Kind
+Text_Capitalization :: plat.Text_Capitalization
+Text_Return_Key :: plat.Text_Return_Key
 
 @(private)
 Text_Input_Area :: struct {
@@ -107,11 +30,22 @@ Text_Input_Area :: struct {
 	return_key:     Text_Return_Key,
 }
 
+Custom_Cursor :: distinct u32
+
+Custom_Cursor_Frame :: struct {
+	rgba:        []u8,
+	width:       u32,
+	height:      u32,
+	duration_ms: u32,
+}
+
 @(private)
 Platform_Output :: struct {
-	cursor:          Cursor_Kind,
-	capture_pointer: bool,
-	text_input:      Text_Input_Area,
+	cursor:            Cursor_Kind,
+	custom_cursor:     Custom_Cursor,
+	capture_pointer:   bool,
+	clear_composition: bool,
+	text_input:        Text_Input_Area,
 }
 
 @(private)
@@ -158,40 +92,7 @@ Input_Event :: struct {
 	resume_tab_from: Element_ID,
 }
 
-Key :: enum u16 {
-	None,
-	A, B, C, D, E, F, G, H, I, J, K, L, M,
-	N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
-	Num_0, Num_1, Num_2, Num_3, Num_4, Num_5, Num_6, Num_7, Num_8, Num_9,
-	F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
-	Enter,
-	Keypad_Enter,
-	Escape,
-	Backspace,
-	Tab,
-	Space,
-	Delete,
-	Insert,
-	Left,
-	Right,
-	Up,
-	Down,
-	Home,
-	End,
-	Page_Up,
-	Page_Down,
-	Minus,
-	Equal,
-	Left_Bracket,
-	Right_Bracket,
-	Backslash,
-	Semicolon,
-	Apostrophe,
-	Grave,
-	Comma,
-	Period,
-	Slash,
-}
+Key :: plat.Key
 
 Element_ID :: struct {
 	id: u64,
@@ -199,9 +100,9 @@ Element_ID :: struct {
 
 @(private)
 Pointer_State :: struct {
-	position:  [2]f32,
-	down:      bool,
-	last_kind: Pointer_Kind,
+	position:          [2]f32,
+	down, middle_down: bool,
+	last_kind:         Pointer_Kind,
 }
 
 @(private)
@@ -318,6 +219,7 @@ Focus :: struct {
 Pointer_Gesture :: struct {
 	captured_target_id:             Element_ID,
 	button_press_targets:           [Mouse_Button]Element_ID,
+	middle_position:                [2]f32,
 	origin:                         [2]f32,
 	anchor:                         [2]f32,
 	cancelled, activate_on_release: bool,
@@ -345,6 +247,8 @@ Interaction_Result :: struct {
 	pinch_scale:                                       f32,
 	secondary_pressed, secondary_clicked:              bool,
 	middle_pressed, middle_clicked:                    bool,
+	middle_released:                                   bool,
+	middle_origin, middle_position:                    [2]f32,
 }
 
 Response :: struct {
@@ -356,6 +260,8 @@ Response :: struct {
 	dragging, long_pressed:                               bool,
 	secondary_pressed, secondary_clicked:                 bool,
 	middle_pressed, middle_clicked:                       bool,
+	middle_held, middle_released:                          bool,
+	middle_origin, middle_position:                        [2]f32,
 	press_count, click_count:                             u8,
 	press_modifiers:                                      Modifiers,
 	press_pointer_kind:                                   Pointer_Kind,
@@ -364,7 +270,7 @@ Response :: struct {
 	pointer_position:                                     [2]f32,
 }
 
-DEFAULT_SCROLL_STEP :: 10.0
+DEFAULT_SCROLL_STEP :: 36.0
 
 set_scroll_step :: proc(step: f32, ctx: ^Context = nil) {
 	state := get_context_state(ctx)
@@ -500,8 +406,11 @@ input_push :: proc(interaction: ^Interaction, event: Input_Event) {
 	input := &interaction.input
 	if input.cancel_pending {return}
 	if event.kind == .Pointer_Move && len(input.events) != 0 {
-		last := input.events[len(input.events) - 1]
-		if last.kind == .Pointer_Move && last.position == event.position {return}
+		last := &input.events[len(input.events) - 1]
+		if last.kind == .Pointer_Move {
+			last^ = event
+			return
+		}
 	}
 	if _, err := append(&input.events, event); err != nil {
 		input_cancel_batch(input)
@@ -626,6 +535,7 @@ input_discard_pointer :: proc(interaction: ^Interaction) {
 	interaction.pointer_gesture = {}
 	interaction.touch_held_target_id = {}
 	input.pointer.down = false
+	input.pointer.middle_down = false
 }
 
 @(private)
@@ -639,6 +549,7 @@ route_input_events :: proc(state: ^State) -> bool {
 		gesture^ = {}
 		interaction.touch_held_target_id = {}
 		interaction.input.pointer.down = false
+		interaction.input.pointer.middle_down = false
 		interaction.input.cancel_pending = false
 	}
 	if keyboard_activation_held(&interaction.focus, interaction.focus.id) &&
@@ -689,6 +600,8 @@ route_input_events :: proc(state: ^State) -> bool {
 							result.secondary_pressed = true
 						} else {
 							result.middle_pressed = true
+							result.middle_origin = event.position
+							gesture.middle_position = event.position
 						}
 					}
 				}
@@ -697,6 +610,7 @@ route_input_events :: proc(state: ^State) -> bool {
 		case .Pointer_Move:
 			interaction.input.pointer.last_kind = .Mouse
 			interaction.input.pointer.position = event.position
+			if gesture.button_press_targets[.Middle].id != 0 {gesture.middle_position = event.position}
 			if gesture.captured_target_id.id != 0 && !gesture.cancelled {
 				pointer_sample(gesture, event.position, event.timestamp_ns)
 				if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
@@ -730,12 +644,14 @@ route_input_events :: proc(state: ^State) -> bool {
 				owner := gesture.button_press_targets[event.button]
 				gesture.button_press_targets[event.button] = {}
 				target, _ := get_target_at_pointer(state, event.position)
-				if owner.id != 0 && owner == target {
+				if owner.id != 0 && (owner == target || event.button == .Middle) {
 					if result := get_or_add_result(interaction, owner); result != nil {
 						if event.button == .Right {
 							result.secondary_clicked = true
 						} else {
-							result.middle_clicked = true
+							result.middle_clicked = result.middle_clicked || owner == target
+							result.middle_released = true
+							result.middle_position = gesture.middle_position
 						}
 					}
 				}
@@ -1266,6 +1182,7 @@ get_resolved_response :: proc(
 	origin := result.capture_active ? result.press_origin : (captured ? interaction.pointer_gesture.origin : [2]f32{})
 	hovered := interaction.hovered_target_id == id
 	focused := interaction.focus.visible && interaction.focus.id == id
+	middle_held := interaction.pointer_gesture.button_press_targets[.Middle] == id
 	return {
 		hovered            = hovered,
 		hovered_within     = hovered || hovered_within,
@@ -1285,6 +1202,10 @@ get_resolved_response :: proc(
 		secondary_clicked  = result.secondary_clicked,
 		middle_pressed     = result.middle_pressed,
 		middle_clicked     = result.middle_clicked,
+		middle_held        = middle_held,
+		middle_released    = result.middle_released,
+		middle_origin      = result.middle_origin,
+		middle_position    = middle_held ? interaction.pointer_gesture.middle_position : result.middle_position,
 		press_count        = result.press_count,
 		click_count        = result.click_count,
 		press_modifiers    = result.press_modifiers,
@@ -1369,11 +1290,29 @@ set_cursor :: proc(cursor: Cursor_Kind, ctx: ^Context = nil) {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
 	state.platform_output.cursor = cursor
+	state.platform_output.custom_cursor = 0
 }
 
 get_cursor :: proc(ctx: ^Context = nil) -> Cursor_Kind {
 	state := get_context_state(ctx)
 	return state != nil ? state.platform_output.cursor : .Default
+}
+
+set_custom_cursor :: proc(cursor: Custom_Cursor, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return}
+	if cursor == 0 {
+		state.platform_output.custom_cursor = 0
+		return
+	}
+	if _, ok := custom_cursor_slot(&state.cursors, cursor); ok {
+		state.platform_output.custom_cursor = cursor
+	}
+}
+
+get_custom_cursor :: proc(ctx: ^Context = nil) -> Custom_Cursor {
+	state := get_context_state(ctx)
+	return state != nil ? state.platform_output.custom_cursor : 0
 }
 
 set_text_input_area :: proc(
@@ -2103,15 +2042,22 @@ DRAG_START_DISTANCE :: 5.0
 
 @(private)
 Drag_State :: struct {
-	active:        bool,
-	source:        Element_ID,
-	kind:          u32,
-	payload:       [dynamic]u8,
-	origin:        [2]f32,
-	position:      [2]f32,
-	dropped:       bool,
-	drop_position: [2]f32,
-	drop_consumed: bool,
+	active:           bool,
+	source:           Element_ID,
+	kind:             u32,
+	payload:          [dynamic]u8,
+	origin:           [2]f32,
+	position:         [2]f32,
+	dropped:          bool,
+	drop_position:    [2]f32,
+	drop_consumed:    bool,
+	preview_captured: bool,
+}
+
+Drag_Preview_Config :: struct {
+	hotspot: [2]f32,
+	opacity: Maybe(f32),
+	z_index: i16,
 }
 
 Drag_Source_Result :: struct {
@@ -2147,6 +2093,7 @@ dnd_clear :: proc(dnd: ^Drag_State) {
 	dnd.dropped = false
 	dnd.drop_position = {}
 	dnd.drop_consumed = false
+	dnd.preview_captured = false
 }
 
 @(private)
@@ -2267,4 +2214,41 @@ is_dragging :: proc(kind: u32 = 0, ctx: ^Context = nil) -> (active: bool, positi
 	if !dnd.active || dnd.dropped {return false, {}, 0}
 	if kind != 0 && dnd.kind != kind {return false, {}, 0}
 	return true, dnd.position, dnd.kind
+}
+
+@(deferred_in_out = drag_preview_end)
+drag_preview :: proc(config: Drag_Preview_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool {
+	return open_drag_preview(config, id, ctx).render_children
+}
+
+@(private)
+drag_preview_end :: proc(_: Drag_Preview_Config, _: ID, ctx: ^Context, render_children: bool) {
+	if render_children {close_element(get_context_state(ctx))}
+}
+
+open_drag_preview :: proc(config: Drag_Preview_Config = {}, id: ID = {}, ctx: ^Context = nil) -> Layer_Scope {
+	state := get_context_state(ctx)
+	if state == nil || !state.dnd.active || state.dnd.dropped {return {}}
+	z := config.z_index != 0 ? config.z_index : i16(2000)
+	scope := open_layer_box({
+		box = {
+			floating = {
+				anchor       = .Viewport,
+				offset       = state.dnd.position - config.hotspot,
+				z_index      = z,
+				inherit_clip = false,
+			},
+		},
+		live       = false,
+		invalidate = !state.dnd.preview_captured,
+		opacity    = config.opacity.? or_else f32(0.85),
+	}, id != nil ? id : ID("sati-drag-preview"), ctx)
+	if scope.opened || !state.dnd.preview_captured {
+		state.dnd.preview_captured = true
+	}
+	return scope
+}
+
+close_drag_preview :: proc(scope: Layer_Scope, ctx: ^Context = nil) {
+	close_layer_box(scope, ctx)
 }

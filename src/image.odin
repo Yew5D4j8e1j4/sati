@@ -32,8 +32,11 @@ Image_Resource :: struct {
 	path:           cstring,
 	width, height:  u32,
 	mipmaps:        bool,
+	external:       bool,
 	needs_recovery: bool,
 	status:         Image_Status,
+	cpu_pixels:     []u8,
+	cpu_pitch:      int,
 }
 
 @(private)
@@ -75,7 +78,7 @@ image_entry :: proc(images: ^Images, handle: Image_Handle) -> ^Image_Resource {
 	index := render.image_handle_index(handle)
 	if index < 0 || index >= images.entry_count { return nil }
 	entry := &images.entries[index]
-	if entry.handle != handle || entry.path == nil { return nil }
+	if entry.handle != handle || (entry.path == nil && !entry.external) { return nil }
 	return entry
 }
 
@@ -86,7 +89,7 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 	free_index := -1
 	for image_index in 0 ..< images.entry_count {
 		entry := &images.entries[image_index]
-		if entry.path == nil && entry.handle <= max(int) - IMAGE_INDEX_STRIDE && free_index < 0 {
+		if entry.path == nil && !entry.external && entry.handle <= max(int) - IMAGE_INDEX_STRIDE && free_index < 0 {
 			free_index = image_index
 		}
 		if entry.path != nil && entry.mipmaps == mipmaps && string(entry.path) == source {
@@ -112,6 +115,38 @@ images_acquire :: proc(images: ^Images, path: cstring, mipmaps: bool) -> Image_H
 	entry.handle = entry.handle == INVALID_IMAGE_HANDLE ? free_index + 1 : entry.handle + IMAGE_INDEX_STRIDE
 	entry.path = owned_path
 	entry.mipmaps = mipmaps
+	entry.external = false
+	return entry.handle
+}
+
+@(private)
+images_acquire_external :: proc(images: ^Images, width, height: u32) -> Image_Handle {
+	free_index := -1
+	for image_index in 0 ..< images.entry_count {
+		entry := &images.entries[image_index]
+		if entry.path == nil && !entry.external && entry.handle <= max(int) - IMAGE_INDEX_STRIDE {
+			free_index = image_index
+			break
+		}
+	}
+	if free_index < 0 {
+		if images.entry_count == IMAGE_INDEX_STRIDE ||
+		   !render.image_grow(&images.entries, images.entry_count + 1, images.allocator) {
+			log_error("Image: could not grow the image registry", "out of memory or handle slots", "")
+			return INVALID_IMAGE_HANDLE
+		}
+		free_index = images.entry_count
+		images.entry_count += 1
+	}
+	entry := &images.entries[free_index]
+	entry.handle = entry.handle == INVALID_IMAGE_HANDLE ? free_index + 1 : entry.handle + IMAGE_INDEX_STRIDE
+	entry.path = nil
+	entry.width = width
+	entry.height = height
+	entry.mipmaps = false
+	entry.external = true
+	entry.needs_recovery = false
+	entry.status = .Ready
 	return entry.handle
 }
 
@@ -151,9 +186,46 @@ load_images :: proc(paths: []string, mipmaps := true, ctx: ^Context = nil) -> []
 
 @(private)
 image_release :: proc(images: ^Images, entry: ^Image_Resource, handle: Image_Handle) {
-	mem.free(rawptr(entry.path), images.allocator)
+	if entry.path != nil {mem.free(rawptr(entry.path), images.allocator)}
+	if entry.cpu_pixels != nil {delete(entry.cpu_pixels, images.allocator)}
 	entry^ = {handle = handle}
 	image_cancel(&images.loader, handle)
+}
+
+@(private)
+image_store_cpu :: proc(images: ^Images, entry: ^Image_Resource, pixels: render.Image_Pixels) -> bool {
+	if pixels.pixels == nil || pixels.width <= 0 || pixels.height <= 0 {return false}
+	if entry.cpu_pixels != nil {
+		delete(entry.cpu_pixels, images.allocator)
+		entry.cpu_pixels = nil
+	}
+	row_bytes := pixels.width * IMAGE_BYTES_PER_PIXEL
+	buf, err := make([]u8, row_bytes * pixels.height, images.allocator)
+	if err != nil {return false}
+	for y in 0..<pixels.height {
+		copy(buf[y * row_bytes : (y + 1) * row_bytes], pixels.pixels[y * pixels.row_pitch_bytes : y * pixels.row_pitch_bytes + row_bytes])
+	}
+	entry.cpu_pixels = buf
+	entry.cpu_pitch = row_bytes
+	entry.width = u32(pixels.width)
+	entry.height = u32(pixels.height)
+	entry.status = .Ready
+	return true
+}
+
+@(private)
+image_resolve_cpu :: proc(data: rawptr, handle: render.Image_Handle) -> (render.Image_Pixels, bool) {
+	images := cast(^Images)data
+	if images == nil {return {}, false}
+	entry := image_entry(images, handle)
+	if entry == nil || entry.status != .Ready || len(entry.cpu_pixels) == 0 {return {}, false}
+	return {
+		pixels          = raw_data(entry.cpu_pixels),
+		width           = int(entry.width),
+		height          = int(entry.height),
+		row_pitch_bytes = entry.cpu_pitch,
+		premultiplied   = false,
+	}, true
 }
 
 get_image_size :: proc(handle: Image_Handle, ctx: ^Context = nil) -> (f32, f32) {
@@ -195,8 +267,9 @@ Image_Loader :: struct {
 	results: []Image_Decode_Result,
 	result_count: int,
 	active: int,
-	window_id: SDL.WindowID,
-	wake_event: u32,
+	window_id:              SDL.WindowID,
+	wake_event:             u32,
+	skip_linear_premultiply: bool,
 }
 
 @(private)
@@ -213,9 +286,10 @@ image_decode_worker :: proc "c" (data: rawptr) -> c.int {
 		loader.head = (loader.head + 1) % len(loader.jobs)
 		loader.count -= 1
 		loader.active += 1
+		skip_premul := loader.skip_linear_premultiply
 		sync.mutex_unlock(&loader.mutex)
 
-		surface := image_decode(cstring(job.path))
+		surface := image_decode(cstring(job.path), !skip_premul)
 		SDL.free(job.path)
 
 		sync.mutex_lock(&loader.mutex)
@@ -254,7 +328,7 @@ image_should_premultiply :: proc(source: ^SDL.Surface) -> bool {
 }
 
 @(private)
-image_decode :: proc(path: cstring) -> ^SDL.Surface {
+image_decode :: proc(path: cstring, linear_premultiply := true) -> ^SDL.Surface {
 	stream := SDL.IOFromFile(path, "rb")
 	if stream == nil {
 		log_error("Image: failed to open file", sdl_error(), string(path))
@@ -268,7 +342,7 @@ image_decode :: proc(path: cstring) -> ^SDL.Surface {
 	source := SDL_IMG.Load_IO(stream, true)
 	if source != nil {
 		defer SDL.DestroySurface(source)
-		has_alpha := image_should_premultiply(source)
+		has_alpha := linear_premultiply && image_should_premultiply(source)
 		if surface := SDL.ConvertSurfaceAndColorspace(source, .RGBA32, nil, .SRGB, 0); surface != nil {
 			if !has_alpha || image_premultiply(surface) {return surface}
 			SDL.DestroySurface(surface)
@@ -432,6 +506,7 @@ images_shutdown :: proc(images: ^Images) {
 	defer delete(images.entries, images.allocator)
 	defer for entry in images.entries[:images.entry_count] {
 		if entry.path != nil {mem.free(rawptr(entry.path), images.allocator)}
+		if entry.cpu_pixels != nil {delete(entry.cpu_pixels, images.allocator)}
 	}
 	defer delete(loader.jobs, images.allocator)
 	defer delete(loader.results, images.allocator)

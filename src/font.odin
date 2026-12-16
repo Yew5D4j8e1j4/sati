@@ -20,10 +20,14 @@ SYSTEM_EMOJI_FONT :: max(u16) - 1
 
 DEFAULT_FONT_POINT_SIZE :: 20
 
+Font_Hinting :: enum {Default, Light}
+
 @(private)
 Font_Entry :: struct {
-	handle: Font,
-	font:   ^SDL_TTF.Font,
+	handle:     Font,
+	font:       ^SDL_TTF.Font,
+	path:       cstring,
+	face_index: int,
 
 	stream: ^SDL.IOStream,
 
@@ -54,6 +58,16 @@ Font_Run_Entry :: struct {
 	positioned: bool,
 }
 
+Font_Stats :: struct {
+	shape_calls:     u64,
+	measure_calls:   u64,
+	position_calls:  u64,
+	cache_hits:      u64,
+	cache_misses:    u64,
+	cache_evictions: u64,
+	editable_calls:  u64,
+}
+
 @(private)
 Fonts :: struct {
 	frame: u64,
@@ -68,6 +82,8 @@ Fonts :: struct {
 	engine: SDL_TTF.TextEngine,
 	system_emojis: map[u32]string,
 	system_emoji_ids: map[string]u32,
+	cpu_ft_cache: CPU_Font_Cache,
+	stats: Font_Stats,
 }
 
 @(private)
@@ -419,7 +435,15 @@ shape_text :: proc(fonts: ^Fonts, id: Font, size: u16, density, spacing: f32,
 	if entry == nil || size == 0 || !(density > 0 && requested_size <= f32(max(u16))) {return {}, false}
 	pixel_size := u16(max(requested_size, 1))
 	if fonts.runs_revision != fonts.revision {font_runs_prune(fonts, release_all = true)}
+	fonts.stats.shape_calls += 1
+	if positions {
+		fonts.stats.position_calls += 1
+	} else {
+		fonts.stats.measure_calls += 1
+	}
 	if editable != nil {
+		fonts.stats.editable_calls += 1
+		fonts.stats.cache_misses += 1
 		return font_shape_uncached(fonts, entry, pixel_size, density, spacing, value, allocator, positions, editable, right_to_left)
 	}
 	key := Font_Run_Key{
@@ -429,8 +453,12 @@ shape_text :: proc(fonts: ^Fonts, id: Font, size: u16, density, spacing: f32,
 	cached := &fonts.runs[key]
 	if cached != nil {
 		cached.last_frame = fonts.frame
-		if !positions || cached.positioned {return cached.run, true}
+		if !positions || cached.positioned {
+			fonts.stats.cache_hits += 1
+			return cached.run, true
+		}
 	}
+	fonts.stats.cache_misses += 1
 	run, ok := font_shape_uncached(fonts, entry, pixel_size, density, spacing, value, allocator,
 		positions, nil, right_to_left)
 	if !ok {return run, false}
@@ -463,6 +491,7 @@ shape_text :: proc(fonts: ^Fonts, id: Font, size: u16, density, spacing: f32,
 font_runs_prune :: proc(fonts: ^Fonts, release_all := false) {
 	allocator := fonts.fonts.allocator
 	if release_all || fonts.runs_revision != fonts.revision {
+		fonts.stats.cache_evictions += u64(len(fonts.runs))
 		for key, entry in fonts.runs {
 			delete(key.text, allocator)
 			delete(entry.run.glyphs, allocator)
@@ -473,6 +502,7 @@ font_runs_prune :: proc(fonts: ^Fonts, release_all := false) {
 	}
 	for key, entry in fonts.runs {
 		if fonts.frame - entry.last_frame <= 1 {continue}
+		fonts.stats.cache_evictions += 1
 		delete_key(&fonts.runs, key)
 		delete(key.text, allocator)
 		delete(entry.run.glyphs, allocator)
@@ -845,12 +875,19 @@ font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key, pixels: ^[dynamic]u8) -> (
 	return {pixels = pixels^[:], width = width, height = height, color = color}, true
 }
 
-load_font :: proc(path: cstring, point_size: f32 = DEFAULT_FONT_POINT_SIZE, ctx: ^Context = nil) -> (Font, Error) {
+load_font :: proc(path: cstring, point_size: f32 = DEFAULT_FONT_POINT_SIZE, ctx: ^Context = nil,
+                  hinting: Font_Hinting = .Default) -> (Font, Error) {
+	return load_font_face(path, 0, point_size, ctx, hinting)
+}
+
+load_font_face :: proc(path: cstring, face_index: int, point_size: f32 = DEFAULT_FONT_POINT_SIZE,
+                       ctx: ^Context = nil, hinting: Font_Hinting = .Default) -> (Font, Error) {
 	if path == nil || (cast(^u8)path)^ == 0 {
 		log_error("Sati: load_font needs a path", "the font path is empty", "pass a path to a TrueType or OpenType font")
 		return INVALID_FONT, .Invalid_Options
 	}
-	return load_font_source(path, nil, point_size, ctx)
+	if face_index < 0 {return INVALID_FONT, .Invalid_Options}
+	return load_font_source(path, nil, point_size, ctx, face_index = face_index, hinting = hinting)
 }
 
 load_font_data :: proc(data: []u8, point_size: f32 = DEFAULT_FONT_POINT_SIZE, ctx: ^Context = nil) -> (Font, Error) {
@@ -862,7 +899,8 @@ load_font_data :: proc(data: []u8, point_size: f32 = DEFAULT_FONT_POINT_SIZE, ct
 }
 
 @(private)
-load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Context, quiet := false) -> (Font, Error) {
+load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Context, quiet := false,
+                         face_index: int = 0, hinting: Font_Hinting = .Default) -> (Font, Error) {
 	context_state := get_context_state(ctx)
 	if context_state == nil {
 		log_error("Sati: cannot load font", "the context is unavailable", "initialize the context before loading fonts")
@@ -893,7 +931,19 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 	font: ^SDL_TTF.Font
 	stream: ^SDL.IOStream
 	if path != nil {
-		font = SDL_TTF.OpenFont(path, size)
+		if face_index == 0 {
+			font = SDL_TTF.OpenFont(path, size)
+		} else {
+			properties := SDL.CreateProperties()
+			if properties != 0 {
+				defer SDL.DestroyProperties(properties)
+				if SDL.SetStringProperty(properties, SDL_TTF.PROP_FONT_CREATE_FILENAME_STRING, path) &&
+				   SDL.SetFloatProperty(properties, SDL_TTF.PROP_FONT_CREATE_SIZE_FLOAT, size) &&
+				   SDL.SetNumberProperty(properties, SDL_TTF.PROP_FONT_CREATE_FACE_NUMBER, i64(face_index)) {
+					font = SDL_TTF.OpenFontWithProperties(properties)
+				}
+			}
+		}
 	} else {
 		stream = SDL.IOFromConstMem(raw_data(data), uint(len(data)))
 		if stream == nil {
@@ -921,7 +971,8 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 		return INVALID_FONT, .Font_Load
 	}
 
-	handle, error := font_add(state, font, stream)
+	if hinting == .Light {SDL_TTF.SetFontHinting(font, .LIGHT)}
+	handle, error := font_add(state, font, stream, path, face_index)
 	if error != .None {
 		log_error(
 			"Sati: could not register the font",
@@ -993,6 +1044,10 @@ destroy_font :: proc(font: Font, ctx: ^Context = nil) -> Error {
 	if entry.stream != nil {
 		SDL.CloseIO(entry.stream)
 	}
+	if entry.path != nil {
+		delete(entry.path, state.fonts.allocator)
+	}
+	cpu_font_cache_evict(state, font)
 	delete(entry.fallbacks)
 	delete(entry.instances)
 	entry^ = {}
@@ -1058,14 +1113,29 @@ get_default_font :: proc(ctx: ^Context = nil) -> Font {
 
 @(private)
 font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
-	stream: ^SDL.IOStream) -> (Font, Error) {
+	stream: ^SDL.IOStream, path: cstring = nil, face_index: int = 0) -> (Font, Error) {
 	if state == nil || font == nil {return INVALID_FONT, .Invalid_Options}
 	if len(state.fonts) >= int(INVALID_FONT) - 1 {return INVALID_FONT, .Font_Table_Full}
 	handle := Font(len(state.fonts) + 1)
-	entry := Font_Entry{handle = handle, font = font, stream = stream}
+	cloned_path: cstring
+	if path != nil {
+		alloc := state.fonts.allocator
+		if alloc.procedure == nil {alloc = context.allocator}
+		err: mem.Allocator_Error
+		cloned_path, err = strings.clone_to_cstring(string(path), alloc)
+		if err != nil {return INVALID_FONT, .Out_Of_Memory}
+	}
+	entry := Font_Entry{handle = handle, font = font, path = cloned_path, face_index = face_index, stream = stream}
 	entry.fallbacks.allocator = state.fonts.allocator
 	entry.instances.allocator = state.fonts.allocator
-	if _, error := append(&state.fonts, entry); error != nil {return INVALID_FONT, .Out_Of_Memory}
+	if _, error := append(&state.fonts, entry); error != nil {
+		if cloned_path != nil {
+			alloc := state.fonts.allocator
+			if alloc.procedure == nil {alloc = context.allocator}
+			delete(cloned_path, alloc)
+		}
+		return INVALID_FONT, .Out_Of_Memory
+	}
 	return handle, .None
 }
 
@@ -1165,6 +1235,7 @@ font_shutdown :: proc(state: ^Fonts) {
 	font_runs_prune(state, release_all = true)
 	delete(state.runs)
 	font_instances_prune(state, release_all = true)
+	cpu_font_cache_shutdown(state)
 	for &entry in state.fonts {
 		if entry.handle == DEFAULT_FONT {
 			continue
@@ -1172,6 +1243,11 @@ font_shutdown :: proc(state: ^Fonts) {
 		SDL_TTF.CloseFont(entry.font)
 		if entry.stream != nil {
 			SDL.CloseIO(entry.stream)
+		}
+		if entry.path != nil {
+			alloc := state.fonts.allocator
+			if alloc.procedure == nil {alloc = context.allocator}
+			delete(entry.path, alloc)
 		}
 		delete(entry.fallbacks)
 		delete(entry.instances)

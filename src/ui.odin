@@ -6,6 +6,7 @@ import "core:slice"
 import "core:strings"
 import "core:hash"
 import "core:mem"
+import "core:time"
 import "core:unicode/utf8"
 import layout_engine "layout"
 
@@ -136,6 +137,7 @@ Text_Config :: struct {
 	line_height:    u16,
 	wrap_mode:      Text_Wrap_Mode,
 	alignment:      Text_Alignment,
+	ellipsis:       bool,
 	unscaled_text:  bool, // Use logical units rather than the user's text size.
 }
 
@@ -166,6 +168,7 @@ Box_Config :: struct {
 
 	color:             Color,
 	overlay_color:     Color,
+	opacity:           Maybe(f32),
 	corner_radius:     Corner_Radius,
 	border:            []Border,
 	shadow:            []Shadow,
@@ -180,6 +183,118 @@ Box_Config :: struct {
 	clip:              Clip_Config,
 	scroll:            Scroll_Config,
 	consume_pointer:   bool,
+	capture_only:      bool, // Laid out for offscreen capture (e.g. compositor drag icon) without painting into the main window.
+}
+
+Layer_Box_Config :: struct {
+	using box:  Box_Config,
+	live:       bool,
+	invalidate: bool,
+	opaque:     bool,
+}
+
+DEFAULT_LAYER_BOX :: Layer_Box_Config{
+	live = true,
+}
+
+Layer_Scope :: struct {
+	opened:          bool,
+	render_children: bool,
+}
+
+@(private)
+Element_Layer :: struct {
+	key:        u64,
+	live:       bool,
+	opacity:    f32,
+	invalidate: bool,
+	opaque:     bool,
+	cached_hit: bool,
+}
+
+@(private)
+Layer_Cache_Meta :: struct {
+	width_px, height_px: u32,
+	valid:               bool,
+}
+
+@(deferred_in_out = layer_box_end)
+layer_box :: proc(config: Layer_Box_Config = DEFAULT_LAYER_BOX, id: ID = {}, ctx: ^Context = nil) -> bool {
+	return open_layer_box(config, id, ctx).render_children
+}
+
+@(private)
+layer_box_end :: proc(_: Layer_Box_Config, _: ID, ctx: ^Context, render_children: bool) {
+	if render_children {close_element(get_context_state(ctx))}
+}
+
+open_layer_box :: proc(config: Layer_Box_Config = DEFAULT_LAYER_BOX, id: ID = {}, ctx: ^Context = nil) -> Layer_Scope {
+	state := get_context_state(ctx)
+	element := open_element(state, id)
+	if element.id == 0 {return {}}
+
+	prev, has_prev := previous_bounds(element, ctx)
+	density := state.layout.pixel_density > 0 ? state.layout.pixel_density : f32(1)
+	w_px := u32(math.ceil(max(prev.width, 0) * density))
+	h_px := u32(math.ceil(max(prev.height, 0) * density))
+
+	cached_hit := false
+	if config.live {
+		if !configure_open_element(state, config.box) {
+			close_element(state)
+			return {}
+		}
+		return {opened = true, render_children = true}
+	}
+	if !config.invalidate && has_prev && w_px > 0 && h_px > 0 {
+		if state.headless {
+			if meta, _ := element_state(Layer_Cache_Meta, element, ctx); meta != nil {
+				cached_hit = meta.valid && meta.width_px == w_px && meta.height_px == h_px
+			}
+		} else {
+			cached_hit = render.gpu_layer_cached(&state.renderer, element.id, w_px, h_px)
+		}
+	}
+
+	style := config.box
+	opacity := clamp(style.opacity.? or_else f32(1), 0, 1)
+	style.opacity = nil
+	if cached_hit {
+		if style.width.mode == .Fit {style.width = fixed(prev.width)}
+		if style.height.mode == .Fit {style.height = fixed(prev.height)}
+	}
+	if !configure_open_element(state, style) {
+		close_element(state)
+		return {}
+	}
+	if u64(len(state.layout.building.layers)) >= u64(max(u32)) {
+		close_element(state)
+		layout_submit_failed(state, "layer count exceeds representation")
+		return {}
+	}
+	if _, err := append(&state.layout.building.layers, Element_Layer{
+		key        = element.id,
+		live       = config.live,
+		opacity    = opacity,
+		invalidate = config.invalidate,
+		opaque     = config.opaque,
+		cached_hit = cached_hit,
+	}); err != nil {
+		close_element(state)
+		layout_submit_failed(state, "could not allocate layer metadata")
+		return {}
+	}
+	elem_idx := state.layout.open
+	state.layout.building.elements[elem_idx].layer_index = u32(len(state.layout.building.layers))
+	if cached_hit {
+		close_element(state)
+		return {opened = false, render_children = false}
+	}
+	return {opened = true, render_children = true}
+}
+
+close_layer_box :: proc(scope: Layer_Scope, ctx: ^Context = nil) {
+	if scope.opened {close_element(get_context_state(ctx))}
 }
 
 @(deferred_in_out = box_end)
@@ -204,6 +319,41 @@ box_end :: proc(_: Box_Config, _: ID, ctx: ^Context, opened: bool) {
 
 close_box :: proc(ctx: ^Context = nil) {
 	close_element(get_context_state(ctx))
+}
+
+// Declares a capture-only floating subtree (e.g. a multi-item drag preview grid)
+// that participates in layout and can be captured via start_external_drag(icon_element=id)
+// without painting into the main window.
+@(deferred_in_out = drag_icon_box_end)
+drag_icon_box :: proc(id: ID, config: Box_Config = {}, ctx: ^Context = nil) -> bool {
+	cfg := config
+	cfg.capture_only = true
+	if cfg.floating.anchor == .None {
+		cfg.floating.anchor = .Viewport
+		cfg.floating.inherit_clip = false
+	}
+	return open_box(cfg, id, ctx)
+}
+
+@(private)
+drag_icon_box_end :: proc(_: ID, _: Box_Config, ctx: ^Context, opened: bool) {
+	if opened {close_box(ctx)}
+}
+
+open_control :: proc(
+	id: ID = {},
+	interaction: Interaction_Config = {},
+	ctx: ^Context = nil,
+) -> (element: Element_ID, response: Response, opened: bool) {
+	state := get_context_state(ctx)
+	element = open_element(state, id, .Control)
+	if element.id == 0 {return {}, {}, false}
+	response = interact(element, interaction, ctx)
+	return element, response, true
+}
+
+configure_box :: proc(config: Box_Config, ctx: ^Context = nil) -> bool {
+	return configure_open_element(get_context_state(ctx), config)
 }
 
 window_drag_region :: proc(ctx: ^Context = nil) {
@@ -253,6 +403,7 @@ configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
 	node.alignment = config.alignment
 	node.aspect_ratio = config.aspect_ratio
 	element.pointer_blocker = config.consume_pointer
+	element.capture_only = config.capture_only
 	element.clip_axes = {config.clip.horizontal || config.scroll.horizontal, config.clip.vertical || config.scroll.vertical}
 	if config.scroll.horizontal {node.overflow += {.X}}
 	if config.scroll.vertical {node.overflow += {.Y}}
@@ -309,6 +460,11 @@ configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
 	}
 	element.color = config.color
 	element.overlay_color = config.overlay_color
+	if val, has := config.opacity.?; has {
+		element.opacity = clamp(val, 0, 1)
+	} else {
+		element.opacity = nil
+	}
 	element.image = config.image
 	element.image_fit = config.image_fit
 	element.image_focus = config.image_focus
@@ -337,7 +493,7 @@ add_text :: proc(value: string, config: Text_Config, ctx: ^Context, ellipsis := 
 	if text == nil {layout_submit_failed(state, "could not allocate text"); return 0}
 	owned, err := strings.clone(value, allocator)
 	if err != nil {layout_submit_failed(state, "could not copy text"); return 0}
-	text^ = {state = state, value = owned, config = config, ellipsis = ellipsis}
+	text^ = {state = state, value = owned, config = config, ellipsis = ellipsis || config.ellipsis}
 	text.lines.allocator = allocator
 	if text.config.color == nil {text.config.color = get_palette(ctx).color_text}
 	if text.config.font_size == 0 {text.config.font_size = 18}
@@ -452,13 +608,17 @@ Shape_Direction :: enum u8 {
 	Right,
 }
 
+Shape_Combine_Op :: render.Shape_Combine_Op
+
 @(private)
 Shape_Line :: struct {
-	a, b:      [2]f32,
-	color:     Color,
-	thickness: f32,
-	round_cap: bool,
-	space:     Shape_Space,
+	a, b:          [2]f32,
+	color:         Color,
+	thickness:     f32,
+	round_cap:     bool,
+	space:         Shape_Space,
+	op:            Shape_Combine_Op,
+	smooth_radius: f32,
 }
 
 @(private)
@@ -476,6 +636,8 @@ Shape_Triangle :: struct {
 	stroke_width:  f32,
 	corner_radius: f32,
 	space:         Shape_Space,
+	op:            Shape_Combine_Op,
+	smooth_radius: f32,
 }
 
 @(private)
@@ -486,7 +648,77 @@ Shape_Arc :: struct {
 	color:                    Color,
 	thickness:                f32,
 	space:                    Shape_Space,
+	op:                       Shape_Combine_Op,
+	smooth_radius:            f32,
 }
+
+@(private)
+Shape_Circle :: struct {
+	center:        [2]f32,
+	radius:        f32,
+	color:         Color,
+	stroke_width:  f32,
+	space:         Shape_Space,
+	op:            Shape_Combine_Op,
+	smooth_radius: f32,
+}
+
+@(private)
+Shape_Ring :: struct {
+	center:        [2]f32,
+	radius:        f32,
+	thickness:     f32,
+	color:         Color,
+	space:         Shape_Space,
+	op:            Shape_Combine_Op,
+	smooth_radius: f32,
+}
+
+@(private)
+Shape_Diamond :: struct {
+	center:        [2]f32,
+	half_size:     [2]f32,
+	corner_radius: f32,
+	stroke_width:  f32,
+	color:         Color,
+	space:         Shape_Space,
+	op:            Shape_Combine_Op,
+	smooth_radius: f32,
+}
+
+Shape_Group_Outline :: struct {
+	color:  Color,
+	width:  f32,
+	offset: f32,
+}
+
+Shape_Group_Glow :: struct {
+	color:  Color,
+	radius: f32,
+}
+
+Shape_Group_Shadow :: struct {
+	color:  Color,
+	offset: [2]f32,
+	blur:   f32,
+	spread: f32,
+}
+
+Shape_Group_Config :: struct {
+	fill:       Color,
+	outline:    Shape_Group_Outline,
+	outer_glow: Shape_Group_Glow,
+	inner_glow: Shape_Group_Glow,
+	shadow:     Shape_Group_Shadow,
+}
+
+@(private)
+Shape_Group_Begin :: struct {
+	config: Shape_Group_Config,
+}
+
+@(private)
+Shape_Group_End :: struct {}
 
 Shape_Layer :: enum u8 {
 	Background,
@@ -495,10 +727,12 @@ Shape_Layer :: enum u8 {
 
 @(private)
 Shape_Rect :: struct {
-	bounds: Bounds,
-	color:  Color,
-	radii:  Corner_Radius,
-	space:  Shape_Space,
+	bounds:        Bounds,
+	color:         Color,
+	radii:         Corner_Radius,
+	space:         Shape_Space,
+	op:            Shape_Combine_Op,
+	smooth_radius: f32,
 }
 
 @(private)
@@ -508,6 +742,11 @@ Shape :: union {
 	Shape_Polyline,
 	Shape_Triangle,
 	Shape_Arc,
+	Shape_Circle,
+	Shape_Ring,
+	Shape_Diamond,
+	Shape_Group_Begin,
+	Shape_Group_End,
 }
 
 @(private)
@@ -523,9 +762,48 @@ append_open_shape :: proc(state: ^State, shape: Shape, layer: Shape_Layer = .Bac
 	if element.shapes.allocator.procedure == nil {
 		element.shapes.allocator = scratch_allocator(&state.scratch)
 	}
-	if _, err := append(&element.shapes, Element_Shape{shape = shape, layer = layer}); err != nil {
+	target_layer := element.shape_group_open ? element.shape_group_layer : layer
+	if _, err := append(&element.shapes, Element_Shape{shape = shape, layer = target_layer}); err != nil {
 		layout_submit_failed(state, "could not record element shape")
 	}
+}
+
+@(deferred_in_out = shape_group_end)
+shape_group :: proc(config: Shape_Group_Config = {}, layer: Shape_Layer = .Background, ctx: ^Context = nil) -> bool {
+	return open_shape_group(config, layer, ctx)
+}
+
+@(private)
+shape_group_end :: proc(_: Shape_Group_Config, _: Shape_Layer, ctx: ^Context, opened: bool) {
+	if opened {close_shape_group(ctx)}
+}
+
+open_shape_group :: proc(config: Shape_Group_Config = {}, layer: Shape_Layer = .Background, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed || state.layout.open == 0 {return false}
+	element := &state.layout.building.elements[state.layout.open]
+	if element.shape_group_open {return false}
+	if element.shapes.allocator.procedure == nil {
+		element.shapes.allocator = scratch_allocator(&state.scratch)
+	}
+	if _, err := append(&element.shapes, Element_Shape{shape = Shape_Group_Begin{config = config}, layer = layer}); err != nil {
+		layout_submit_failed(state, "could not record shape group")
+		return false
+	}
+	element.shape_group_open = true
+	element.shape_group_layer = layer
+	return true
+}
+
+close_shape_group :: proc(ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed || state.layout.open == 0 {return}
+	element := &state.layout.building.elements[state.layout.open]
+	if !element.shape_group_open {return}
+	if _, err := append(&element.shapes, Element_Shape{shape = Shape_Group_End{}, layer = element.shape_group_layer}); err != nil {
+		layout_submit_failed(state, "could not close shape group")
+	}
+	element.shape_group_open = false
 }
 
 draw_rect :: proc(
@@ -535,14 +813,25 @@ draw_rect :: proc(
 	space: Shape_Space = .Local,
 	layer: Shape_Layer = .Background,
 	ctx: ^Context = nil,
+	op: Shape_Combine_Op = .Union,
+	smooth_radius: f32 = 0,
 ) {
 	state := get_context_state(ctx)
-	append_open_shape(state, Shape_Rect{bounds = bounds, color = color, radii = radii, space = space}, layer)
+	append_open_shape(state, Shape_Rect{bounds = bounds, color = color, radii = radii, space = space, op = op, smooth_radius = smooth_radius}, layer)
 }
 
-draw_line :: proc(a, b: [2]f32, color: Color, thickness: f32 = 1, cap: bool = true, space: Shape_Space = .Local, ctx: ^Context = nil) {
+draw_line :: proc(
+	a, b: [2]f32,
+	color: Color,
+	thickness: f32 = 1,
+	cap: bool = true,
+	space: Shape_Space = .Local,
+	ctx: ^Context = nil,
+	op: Shape_Combine_Op = .Union,
+	smooth_radius: f32 = 0,
+) {
 	state := get_context_state(ctx)
-	append_open_shape(state, Shape_Line{a = a, b = b, color = color, thickness = thickness, round_cap = cap, space = space})
+	append_open_shape(state, Shape_Line{a = a, b = b, color = color, thickness = thickness, round_cap = cap, space = space, op = op, smooth_radius = smooth_radius})
 }
 
 draw_polyline :: proc(points: [][2]f32, color: Color, thickness: f32 = 1, space: Shape_Space = .Local, ctx: ^Context = nil) {
@@ -557,18 +846,94 @@ draw_polyline :: proc(points: [][2]f32, color: Color, thickness: f32 = 1, space:
 	append_open_shape(state, Shape_Polyline{points = cloned, color = color, thickness = thickness, space = space})
 }
 
-draw_triangle :: proc(p0, p1, p2: [2]f32, color: Color, stroke_width: f32 = 0, corner_radius: f32 = 0, space: Shape_Space = .Local, ctx: ^Context = nil) {
+draw_triangle :: proc(
+	p0, p1, p2: [2]f32,
+	color: Color,
+	stroke_width: f32 = 0,
+	corner_radius: f32 = 0,
+	space: Shape_Space = .Local,
+	ctx: ^Context = nil,
+	op: Shape_Combine_Op = .Union,
+	smooth_radius: f32 = 0,
+) {
 	state := get_context_state(ctx)
 	append_open_shape(state, Shape_Triangle{
-		p0 = p0, p1 = p1, p2 = p2, color = color, stroke_width = stroke_width, corner_radius = corner_radius, space = space,
+		p0 = p0, p1 = p1, p2 = p2, color = color, stroke_width = stroke_width, corner_radius = corner_radius,
+		space = space, op = op, smooth_radius = smooth_radius,
 	})
 }
 
-draw_arc :: proc(center: [2]f32, radius: f32, start_angle, sweep_angle: f32, color: Color, thickness: f32 = 2, space: Shape_Space = .Local, ctx: ^Context = nil) {
+draw_arc :: proc(
+	center: [2]f32,
+	radius: f32,
+	start_angle, sweep_angle: f32,
+	color: Color,
+	thickness: f32 = 2,
+	space: Shape_Space = .Local,
+	ctx: ^Context = nil,
+	op: Shape_Combine_Op = .Union,
+	smooth_radius: f32 = 0,
+) {
 	state := get_context_state(ctx)
 	append_open_shape(state, Shape_Arc{
-		center = center, radius = radius, start_angle = start_angle, sweep_angle = sweep_angle, color = color, thickness = thickness, space = space,
+		center = center, radius = radius, start_angle = start_angle, sweep_angle = sweep_angle,
+		color = color, thickness = thickness, space = space, op = op, smooth_radius = smooth_radius,
 	})
+}
+
+draw_circle :: proc(
+	center: [2]f32,
+	radius: f32,
+	color: Color,
+	stroke_width: f32 = 0,
+	space: Shape_Space = .Local,
+	layer: Shape_Layer = .Background,
+	ctx: ^Context = nil,
+	op: Shape_Combine_Op = .Union,
+	smooth_radius: f32 = 0,
+) {
+	state := get_context_state(ctx)
+	append_open_shape(state, Shape_Circle{
+		center = center, radius = radius, color = color, stroke_width = stroke_width,
+		space = space, op = op, smooth_radius = smooth_radius,
+	}, layer)
+}
+
+draw_ring :: proc(
+	center: [2]f32,
+	radius: f32,
+	color: Color,
+	thickness: f32 = 2,
+	space: Shape_Space = .Local,
+	layer: Shape_Layer = .Background,
+	ctx: ^Context = nil,
+	op: Shape_Combine_Op = .Union,
+	smooth_radius: f32 = 0,
+) {
+	state := get_context_state(ctx)
+	append_open_shape(state, Shape_Ring{
+		center = center, radius = radius, thickness = thickness, color = color,
+		space = space, op = op, smooth_radius = smooth_radius,
+	}, layer)
+}
+
+draw_diamond :: proc(
+	center: [2]f32,
+	half_size: [2]f32,
+	color: Color,
+	corner_radius: f32 = 0,
+	stroke_width: f32 = 0,
+	space: Shape_Space = .Local,
+	layer: Shape_Layer = .Background,
+	ctx: ^Context = nil,
+	op: Shape_Combine_Op = .Union,
+	smooth_radius: f32 = 0,
+) {
+	state := get_context_state(ctx)
+	append_open_shape(state, Shape_Diamond{
+		center = center, half_size = half_size, corner_radius = corner_radius, stroke_width = stroke_width,
+		color = color, space = space, op = op, smooth_radius = smooth_radius,
+	}, layer)
 }
 
 draw_checkmark :: proc(color: Color, thickness: f32 = 2, ctx: ^Context = nil) {
@@ -605,9 +970,13 @@ Element :: struct {
 	scroll:               Scroll_Info,
 	auto_slots:           [Auto_ID_Kind]u64,
 	pointer_blocker:      bool,
+	capture_only:         bool,
 	window_hit_region:    Window_Hit_Region,
 	target_index:         int,
 	color, overlay_color: Color,
+	opacity:              Maybe(f32),
+	shape_group_open:     bool,
+	shape_group_layer:    Shape_Layer,
 	borders:              []Border,
 	shadows:              []Shadow,
 	shapes:               [dynamic]Element_Shape,
@@ -624,6 +993,7 @@ Element :: struct {
 	scroll_elastic:       bool,
 	nested_scroll:        Nested_Scroll_Connection,
 	floating:             Floating_Layer,
+	layer_index:          u32,
 	paint_root:           int,
 	subtree_end:          int,
 }
@@ -644,6 +1014,7 @@ Frame_Text :: struct {
 	pre_shaped: bool,
 	ellipsis:   bool,
 	offset:     [2]f32,
+	line_origins: [][2]f32,
 }
 
 @(private)
@@ -698,6 +1069,7 @@ Element_Frame :: struct {
 	indices:                map[u64]int,
 	order:                  [dynamic]int,
 	clips:                  [dynamic]Clip_Geometry,
+	layers:                 [dynamic]Element_Layer,
 }
 
 @(private)
@@ -708,6 +1080,7 @@ begin_layout :: proc(state: ^State) -> bool {
 	layout.building.has_window_hit_regions = false
 	clear(&layout.building.elements)
 	clear(&layout.building.indices)
+	clear(&layout.building.layers)
 	layout.open = 0
 	root := Element{}
 	if _, error := append(&layout.building.elements, root); error != nil {
@@ -1116,6 +1489,7 @@ Clip_Geometry :: struct {
 	bounds:       Bounds,
 	parent_index: u32,
 	axes:         Clip_Config,
+	radii:        Corner_Radius,
 	element_id:   u64,
 }
 
@@ -1158,11 +1532,18 @@ prepaint :: proc(state: ^State) -> bool {
 		return false
 	}
 	elements := frame.building.elements[:]
+	t_layout := time.tick_now()
 	if !layout_engine.compute_layout(elements, {.X = frame.viewport.x, .Y = frame.viewport.y}, frame_text_reflow) {return false}
+	state.frame_timings.layout_solve_us = f64(time.tick_since(t_layout)) / 1000.0
+
+	t_wrap := time.tick_now()
 	for &element in elements {
 		if element.text == nil || element.text.pre_shaped {continue}
 		if _, ok := wrap_text(element.text, element.geometry.bounds.width, &element.text.lines); !ok {return false}
 	}
+	state.frame_timings.text_wrap_us = f64(time.tick_since(t_wrap)) / 1000.0
+
+	t_geom := time.tick_now()
 	scroll_changed := false
 	for &element in elements {
 		if element.clip_axes == {} {continue}
@@ -1195,7 +1576,9 @@ prepaint :: proc(state: ^State) -> bool {
 	} else if scroll_changed {
 		layout_engine.position_nodes(elements)
 	}
-	return prepare_geometry(&frame.building, &frame.roots)
+	ok := prepare_geometry(&frame.building, &frame.roots)
+	state.frame_timings.prepare_geom_us = f64(time.tick_since(t_geom)) / 1000.0
+	return ok
 }
 
 @(private)
@@ -1231,7 +1614,7 @@ prepare_geometry :: proc(layout: ^Element_Frame, roots: ^[dynamic]Frame_Root) ->
 			if u64(len(layout.clips)) > u64(max(u32)) {return false}
 			element.clip_index = u32(len(layout.clips))
 			append(&layout.clips, Clip_Geometry{
-				bounds = bounds, axes = element.clip_axes,
+				bounds = bounds, axes = element.clip_axes, radii = element.radii,
 				parent_index = parent_clip, element_id = element.id,
 			})
 			content := geometry.content_size + node.start + node.end
@@ -1243,6 +1626,27 @@ prepare_geometry :: proc(layout: ^Element_Frame, roots: ^[dynamic]Frame_Root) ->
 	}
 	frame_order(layout, roots^[:])
 	return true
+}
+
+@(private)
+prepaint_record_headless_layers :: proc(state: ^State) {
+	if state == nil || !state.headless {return}
+	frame := &state.layout.completed
+	for layer in frame.layers {
+		idx := frame.indices[layer.key]
+		if idx == 0 {continue}
+		b := frame_element_bounds(&frame.elements[idx])
+		density := frame.pixel_density > 0 ? frame.pixel_density : f32(1)
+		w_px := u32(math.ceil(max(b.width, 0) * density))
+		h_px := u32(math.ceil(max(b.height, 0) * density))
+		if meta, _ := element_state(Layer_Cache_Meta, Element_ID{layer.key}, state.ctx); meta != nil {
+			if w_px > 0 && h_px > 0 {
+				meta^ = {width_px = w_px, height_px = h_px, valid = true}
+			} else {
+				meta^ = {}
+			}
+		}
+	}
 }
 
 @(private)

@@ -8,27 +8,11 @@ import "core:mem"
 import "core:strings"
 import "core:sync"
 import "core:unicode/utf8"
+import plat "platform"
 import SDL "../vendor/sdl3"
 
-Platform_Capability :: enum u8 {
-	Native_File_Dialog,
-	Native_Folder_Dialog,
-	Native_Alert,
-	Native_Color_Picker,
-	Native_Menu_Bar,
-	Native_Context_Menu,
-	Native_Edit_Menu,
-	Native_Selection_Handles,
-	System_Tray,
-	Primary_Selection,
-	Clipboard_MIME,
-	Touch_Screen,
-	Haptics,
-	Popup_Windows,
-	Accessibility,
-}
-
-Platform_Capabilities :: bit_set[Platform_Capability; u32]
+Platform_Capability :: plat.Capability
+Platform_Capabilities :: plat.Capabilities
 
 Platform_Metrics :: struct {
 	safe_area:        Insets,
@@ -41,18 +25,35 @@ Platform_Metrics :: struct {
 	is_tablet:        bool,
 }
 
-Haptic_Kind :: enum u8 {
-	Tap,
-	Long_Press,
-	Text_Handle_Move,
-	Selection_Tick,
-	Confirm,
-	Reject,
+Haptic_Kind :: plat.Haptic_Kind
+Clipboard_Provide_Proc :: plat.Clipboard_Provide_Proc
+External_Drag_Action :: plat.External_Drag_Action
+External_Drag_Actions :: plat.External_Drag_Actions
+External_Drag_Offer :: plat.External_Drag_Offer
+External_Drag_Provide_Proc :: plat.External_Drag_Provide_Proc
+External_Drag_Status :: plat.External_Drag_Status
+External_Drag_Result :: plat.External_Drag_Result
+
+External_Drag_Request :: struct {
+	// Convenience single-offer fields (used when offers is empty).
+	mime_type:         string,
+	payload:           []u8,
+	// Multi-MIME offers (e.g. text/uri-list + text/plain;charset=utf-8 + custom types).
+	// When an offer has empty payload and provide_cb is set, provide_cb is called lazily on drop.
+	offers:            []External_Drag_Offer,
+	provide_cb:        External_Drag_Provide_Proc,
+	provide_user_data: rawptr,
+	// Allowed Wayland DnD actions (defaults to {.Copy} when empty).
+	actions:           External_Drag_Actions,
+	// Drag surface visuals: raw RGBA8 pixels + logical scale, or an element ID to capture at end_frame.
+	icon_rgba:         []u8,
+	icon_w:            i32,
+	icon_h:            i32,
+	icon_scale:        f32,
+	hotspot:           [2]i32,
+	icon_element:      ID,
 }
 
-Clipboard_Provide_Proc :: #type proc(mime_type: string, user_data: rawptr, allocator: mem.Allocator) -> ([]u8, bool)
-
-@(private)
 Platform_Services :: struct {
 	data:                    rawptr,
 	capabilities:            proc(data: rawptr) -> Platform_Capabilities,
@@ -85,6 +86,7 @@ Platform_Services :: struct {
 	show_window_system_menu: proc(state: ^State, pos: [2]f32) -> bool,
 	send_system_back:        proc(state: ^State),
 	set_back_intercept:      proc(state: ^State, intercept: bool),
+	start_external_drag:     proc(state: ^State, req: External_Drag_Request) -> bool,
 	shutdown:                proc(data: rawptr),
 }
 
@@ -113,8 +115,15 @@ Headless_Platform_State :: struct {
 	last_text_bridge_revision: u64,
 	last_text_bridge_active:   bool,
 	last_text_bridge_text:     string,
-	edit_menu_visible:         bool,
-	edit_menu_anchor:          Bounds,
+	edit_menu_visible:           bool,
+	edit_menu_anchor:            Bounds,
+	external_drag_count:         int,
+	last_external_drag_mime:     string,
+	last_external_drag_payload:  []u8,
+	last_external_drag_offers:   [dynamic]External_Drag_Offer,
+	last_external_drag_actions:  External_Drag_Actions,
+	last_external_drag_icon_px:  [2]i32,
+	last_external_drag_scale:    f32,
 }
 
 @(private)
@@ -162,6 +171,7 @@ headless_platform_init :: proc(mock: ^Headless_Platform_State, allocator: mem.Al
 		show_window_system_menu = headless_platform_show_window_system_menu,
 		send_system_back        = headless_platform_send_system_back,
 		set_back_intercept      = headless_platform_set_back_intercept,
+		start_external_drag     = headless_platform_start_external_drag,
 		shutdown                = headless_platform_shutdown,
 	}
 }
@@ -448,6 +458,149 @@ headless_platform_set_back_intercept :: proc(state: ^State, intercept: bool) {
 }
 
 @(private)
+headless_clear_external_drag_offers :: proc(mock: ^Headless_Platform_State) {
+	for offer in mock.last_external_drag_offers {
+		if offer.mime_type != "" {delete(offer.mime_type, mock.allocator)}
+		if offer.payload != nil {delete(offer.payload, mock.allocator)}
+	}
+	clear(&mock.last_external_drag_offers)
+}
+
+@(private)
+headless_platform_start_external_drag :: proc(state: ^State, req: External_Drag_Request) -> bool {
+	if state == nil {return false}
+	has_offers := len(req.offers) > 0 || req.mime_type != "" || req.provide_cb != nil
+	if !has_offers {return false}
+	mock := &state.headless_platform
+	if mock.last_external_drag_mime != "" {
+		delete(mock.last_external_drag_mime, mock.allocator)
+		mock.last_external_drag_mime = ""
+	}
+	if mock.last_external_drag_payload != nil {
+		delete(mock.last_external_drag_payload, mock.allocator)
+		mock.last_external_drag_payload = nil
+	}
+	headless_clear_external_drag_offers(mock)
+	mock.last_external_drag_offers.allocator = mock.allocator
+
+	mock.external_drag_count += 1
+	if len(req.offers) > 0 {
+		for o in req.offers {
+			if o.mime_type == "" {continue}
+			copied_payload: []u8
+			if len(o.payload) > 0 {
+				copied_payload = make([]u8, len(o.payload), mock.allocator)
+				copy(copied_payload, o.payload)
+			}
+			append(&mock.last_external_drag_offers, External_Drag_Offer{
+				mime_type = strings.clone(o.mime_type, mock.allocator),
+				payload   = copied_payload,
+			})
+		}
+		if len(mock.last_external_drag_offers) > 0 {
+			first := mock.last_external_drag_offers[0]
+			mock.last_external_drag_mime = strings.clone(first.mime_type, mock.allocator)
+			if len(first.payload) > 0 {
+				copied := make([]u8, len(first.payload), mock.allocator)
+				copy(copied, first.payload)
+				mock.last_external_drag_payload = copied
+			}
+		}
+	} else if req.mime_type != "" {
+		mock.last_external_drag_mime = strings.clone(req.mime_type, mock.allocator)
+		if len(req.payload) > 0 {
+			copied := make([]u8, len(req.payload), mock.allocator)
+			copy(copied, req.payload)
+			mock.last_external_drag_payload = copied
+		}
+		copied_offer: []u8
+		if len(req.payload) > 0 {
+			copied_offer = make([]u8, len(req.payload), mock.allocator)
+			copy(copied_offer, req.payload)
+		}
+		append(&mock.last_external_drag_offers, External_Drag_Offer{
+			mime_type = strings.clone(req.mime_type, mock.allocator),
+			payload   = copied_offer,
+		})
+	}
+	mock.last_external_drag_actions = req.actions != {} ? req.actions : {.Copy}
+	mock.last_external_drag_icon_px = {req.icon_w, req.icon_h}
+	mock.last_external_drag_scale = req.icon_scale > 0 ? req.icon_scale : 1
+	set_external_drag_state(state, .Active, .None, "")
+	return true
+}
+
+start_external_drag :: proc(req: External_Drag_Request, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	has_offers := len(req.offers) > 0 || req.mime_type != "" || req.provide_cb != nil
+	if state == nil || !has_offers || state.platform.start_external_drag == nil {return false}
+
+	// When called mid-frame with an icon_element, defer capture until end_frame so state.scratch
+	// holds the fresh shaped text & glyphs for that element's subtree.
+	if state.is_frame_open && req.icon_element != nil && len(req.icon_rgba) == 0 {
+		elem := resolve_element_id(state, req.icon_element)
+		if elem.id == 0 {return false}
+		clear_pending_external_drag(state)
+		p := &state.pending_external_drag
+		p.active = true
+		p.elem_id = elem.id
+		p.offers.allocator = state.allocator
+		if len(req.offers) > 0 {
+			for o in req.offers {
+				if o.mime_type == "" {continue}
+				copied: []u8
+				if len(o.payload) > 0 {
+					copied = make([]u8, len(o.payload), state.allocator)
+					copy(copied, o.payload)
+				}
+				append(&p.offers, External_Drag_Offer{
+					mime_type = strings.clone(o.mime_type, state.allocator),
+					payload   = copied,
+				})
+			}
+		} else if req.mime_type != "" {
+			copied: []u8
+			if len(req.payload) > 0 {
+				copied = make([]u8, len(req.payload), state.allocator)
+				copy(copied, req.payload)
+			}
+			append(&p.offers, External_Drag_Offer{
+				mime_type = strings.clone(req.mime_type, state.allocator),
+				payload   = copied,
+			})
+		}
+		p.provide_cb = req.provide_cb
+		p.provide_user_data = req.provide_user_data
+		p.actions = req.actions != {} ? req.actions : {.Copy}
+		p.hotspot = req.hotspot
+		dnd_clear(&state.dnd)
+		request_frame(ctx)
+		return true
+	}
+
+	if !state.platform.start_external_drag(state, req) {return false}
+	dnd_clear(&state.dnd)
+	if !state.headless {
+		release_stuck_pointer(state)
+	}
+	request_frame(ctx)
+	return true
+}
+
+get_external_drag_state :: proc(ctx: ^Context = nil) -> External_Drag_Result {
+	state := get_context_state(ctx)
+	if state == nil {return {}}
+	return state.external_drag_state
+}
+
+poll_external_drag_result :: proc(ctx: ^Context = nil) -> (External_Drag_Result, bool) {
+	state := get_context_state(ctx)
+	if state == nil || !state.external_drag_result_ready {return {}, false}
+	state.external_drag_result_ready = false
+	return state.external_drag_state, true
+}
+
+@(private)
 headless_platform_shutdown :: proc(data: rawptr) {
 	mock := cast(^Headless_Platform_State)data
 	if mock == nil {return}
@@ -479,6 +632,17 @@ headless_platform_shutdown :: proc(data: rawptr) {
 		delete(mock.last_text_bridge_text, mock.allocator)
 		mock.last_text_bridge_text = ""
 	}
+	if mock.last_external_drag_mime != "" {
+		delete(mock.last_external_drag_mime, mock.allocator)
+		mock.last_external_drag_mime = ""
+	}
+	if mock.last_external_drag_payload != nil {
+		delete(mock.last_external_drag_payload, mock.allocator)
+		mock.last_external_drag_payload = nil
+	}
+	headless_clear_external_drag_offers(mock)
+	delete(mock.last_external_drag_offers)
+	mock.last_external_drag_offers = nil
 	delete(mock.haptics_triggered)
 	mock.haptics_triggered = nil
 }
@@ -1777,6 +1941,7 @@ SDL_Platform_State :: struct {
 	pending_terminating:   bool,
 	trays:                 map[Tray_ID]SDL_Tray_Record,
 	next_tray_id:          u64,
+	wayland_dnd:           rawptr,
 }
 
 @(private)
@@ -1792,6 +1957,7 @@ sdl_platform_init :: proc(state: ^State) {
 		android_platform_init(state)
 	} else when ODIN_OS == .Linux {
 		plat.capabilities = linux_platform_capabilities()
+		wayland_dnd_init(state)
 	} else when ODIN_OS == .Windows {
 		plat.capabilities = {.Native_File_Dialog, .Native_Folder_Dialog, .System_Tray, .Clipboard_MIME}
 	}
@@ -1843,6 +2009,7 @@ sdl_platform_services :: proc(plat: ^SDL_Platform_State) -> Platform_Services {
 		services.set_primary_selection = linux_set_primary_selection
 		services.get_primary_selection = linux_get_primary_selection
 		services.has_primary_selection = linux_has_primary_selection
+		services.start_external_drag = linux_start_external_drag
 	}
 	return services
 }
@@ -1919,29 +2086,17 @@ sdl_platform_drain_async :: proc(state: ^State) -> (woke: bool) {
 
 @(private)
 sdl_platform_set_clipboard_text :: proc(data: rawptr, text: string) -> bool {
-	if !SDL.IsMainThread() {return false}
-	cstr, err := strings.clone_to_cstring(text, context.temp_allocator)
-	if err != nil {return false}
-	defer delete(cstr, context.temp_allocator)
-	return SDL.SetClipboardText(cstr)
+	return plat.sdl_clipboard_set_text(data, .Clipboard, text)
 }
 
 @(private)
 sdl_platform_get_clipboard_text :: proc(data: rawptr, allocator: mem.Allocator) -> (string, bool) {
-	if !SDL.IsMainThread() {return "", false}
-	raw := SDL.GetClipboardText()
-	if raw == nil {return "", false}
-	defer SDL.free(raw)
-	text := string(cstring(raw))
-	if text == "" {return "", true}
-	cloned, err := strings.clone(text, allocator)
-	return cloned, err == nil
+	return plat.sdl_clipboard_get_text(data, .Clipboard, allocator)
 }
 
 @(private)
 sdl_platform_has_clipboard_text :: proc(data: rawptr) -> bool {
-	if !SDL.IsMainThread() {return false}
-	return SDL.HasClipboardText()
+	return plat.sdl_clipboard_has_text(data, .Clipboard)
 }
 
 @(private)
@@ -1994,41 +2149,9 @@ sdl_platform_shutdown :: proc(data: rawptr) {
 	}
 	when ODIN_PLATFORM_SUBTARGET == .Android {
 		android_platform_shutdown(plat.state)
+	} else when ODIN_OS == .Linux {
+		wayland_dnd_shutdown(plat)
 	}
-}
-
-@(private)
-SDL_Clipboard_Job :: struct {
-	allocator: mem.Allocator,
-	entries:   map[string][]u8,
-}
-
-@(private)
-sdl_clipboard_data_cb :: proc "c" (userdata: rawptr, mime_type: cstring, size: ^uint) -> rawptr {
-	context = runtime.default_context()
-	job := cast(^SDL_Clipboard_Job)userdata
-	if job == nil || mime_type == nil || size == nil {return nil}
-	buf, ok := job.entries[string(mime_type)]
-	if !ok {
-		size^ = 0
-		return nil
-	}
-	size^ = uint(len(buf))
-	return len(buf) > 0 ? raw_data(buf) : nil
-}
-
-@(private)
-sdl_clipboard_cleanup_cb :: proc "c" (userdata: rawptr) {
-	context = runtime.default_context()
-	job := cast(^SDL_Clipboard_Job)userdata
-	if job == nil {return}
-	alloc := job.allocator
-	for k, v in job.entries {
-		delete(k, alloc)
-		delete(v, alloc)
-	}
-	delete(job.entries)
-	free(job, alloc)
 }
 
 @(private)
@@ -2038,76 +2161,37 @@ sdl_platform_set_clipboard_data :: proc(
 	payload_cb: Clipboard_Provide_Proc,
 	user_data: rawptr,
 ) -> bool {
-	plat := cast(^SDL_Platform_State)data
-	if plat == nil || plat.state == nil || !SDL.IsMainThread() || payload_cb == nil || len(mime_types) == 0 {
-		return false
-	}
+	ps := cast(^SDL_Platform_State)data
+	if ps == nil || ps.state == nil {return false}
 	when ODIN_PLATFORM_SUBTARGET == .Android {
+		if !SDL.IsMainThread() || payload_cb == nil || len(mime_types) == 0 {return false}
 		plain: []u8
 		rich: []u8
 		defer {
-			if plain != nil {delete(plain, plat.state.allocator)}
-			if rich != nil {delete(rich, plat.state.allocator)}
+			if plain != nil {delete(plain, ps.state.allocator)}
+			if rich != nil {delete(rich, ps.state.allocator)}
 		}
 		for mime in mime_types {
 			if mime != "text/plain;charset=utf-8" && mime != "text/plain" && mime != RICH_MIME {continue}
-			bytes, ok := payload_cb(mime, user_data, plat.state.allocator)
+			bytes, ok := payload_cb(mime, user_data, ps.state.allocator)
 			if !ok {continue}
-			if mime == RICH_MIME {rich = bytes} else if plain == nil {plain = bytes} else {delete(bytes, plat.state.allocator)}
+			if mime == RICH_MIME {rich = bytes} else if plain == nil {plain = bytes} else {delete(bytes, ps.state.allocator)}
 		}
 		if plain != nil && rich != nil {
 			return android_set_rich_clipboard(string(rich))
 		}
 		return false
 	}
-	alloc := plat.state.allocator
-	job, jerr := new(SDL_Clipboard_Job, alloc)
-	if jerr != nil {return false}
-	job.allocator = alloc
-	job.entries = make(map[string][]u8, alloc)
-	c_mimes := make([dynamic]cstring, 0, len(mime_types), context.temp_allocator)
-	for mt in mime_types {
-		if mt == "" {continue}
-		bytes, ok := payload_cb(mt, user_data, alloc)
-		if !ok {continue}
-		k, kerr := strings.clone(mt, alloc)
-		if kerr != nil {
-			delete(bytes, alloc)
-			continue
-		}
-		job.entries[k] = bytes
-		cm, cerr := strings.clone_to_cstring(mt, context.temp_allocator)
-		if cerr == nil {append(&c_mimes, cm)}
-	}
-	if len(c_mimes) == 0 {
-		sdl_clipboard_cleanup_cb(job)
-		return false
-	}
-	ok := SDL.SetClipboardData(sdl_clipboard_data_cb, sdl_clipboard_cleanup_cb, job, raw_data(c_mimes), uint(len(c_mimes)))
-	if !ok {
-		sdl_clipboard_cleanup_cb(job)
-	}
-	return ok
+	return plat.sdl_clipboard_set(&ps.state.sdl_backend_state, .Clipboard, mime_types, payload_cb, user_data)
 }
 
 @(private)
 sdl_platform_get_clipboard_data :: proc(_: rawptr, mime_type: string, allocator: mem.Allocator) -> ([]u8, bool) {
-	if !SDL.IsMainThread() || mime_type == "" {return nil, false}
 	when ODIN_PLATFORM_SUBTARGET == .Android {
+		if !SDL.IsMainThread() || mime_type == "" {return nil, false}
 		if mime_type == RICH_MIME {return android_get_styled_clipboard_payload(allocator)}
 	}
-	c_mime, err := strings.clone_to_cstring(mime_type, context.temp_allocator)
-	if err != nil {return nil, false}
-	defer delete(c_mime, context.temp_allocator)
-	sz: uint
-	raw := SDL.GetClipboardData(c_mime, &sz)
-	if raw == nil {return nil, false}
-	defer SDL.free(raw)
-	if sz == 0 {return nil, true}
-	out, oerr := make([]u8, int(sz), allocator)
-	if oerr != nil {return nil, false}
-	mem.copy(raw_data(out), raw, int(sz))
-	return out, true
+	return plat.sdl_clipboard_get(nil, .Clipboard, mime_type, allocator)
 }
 
 @(private)
@@ -2471,10 +2555,19 @@ platform_layout_metrics :: proc(window: ^SDL.Window) -> (size: [2]f32, pixel_den
 }
 
 @(private)
+Custom_Cursor_Slot :: struct {
+	handle:     ^SDL.Cursor,
+	generation: u16,
+	alive:      bool,
+}
+
+@(private)
 Platform_Cursors :: struct {
-	handles:     [Cursor_Kind]^SDL.Cursor,
-	applied:     Cursor_Kind,
-	has_applied: bool,
+	handles:        [Cursor_Kind]^SDL.Cursor,
+	custom:         [dynamic]Custom_Cursor_Slot,
+	applied:        Cursor_Kind,
+	applied_custom: Custom_Cursor,
+	has_applied:    bool,
 }
 
 @(private)
@@ -2490,14 +2583,161 @@ Platform_Text_Input :: struct {
 	return_key:     Text_Return_Key,
 }
 @(private)
+custom_cursor_slot :: proc(cursors: ^Platform_Cursors, id: Custom_Cursor) -> (^Custom_Cursor_Slot, bool) {
+	if cursors == nil || id == 0 {return nil, false}
+	idx := int(u32(id) & 0xFFFF)
+	gen := u16(u32(id) >> 16)
+	if idx == 0 || idx > len(cursors.custom) {return nil, false}
+	slot := &cursors.custom[idx - 1]
+	if !slot.alive || slot.generation != gen {return nil, false}
+	return slot, true
+}
+
+@(private)
+custom_cursor_alloc :: proc(cursors: ^Platform_Cursors, handle: ^SDL.Cursor) -> (Custom_Cursor, bool) {
+	if cursors == nil {return 0, false}
+	for &slot, i in cursors.custom {
+		if !slot.alive {
+			slot.generation += 1
+			if slot.generation == 0 {slot.generation = 1}
+			slot.handle = handle
+			slot.alive = true
+			return Custom_Cursor((u32(slot.generation) << 16) | u32(i + 1)), true
+		}
+	}
+	if len(cursors.custom) >= 0xFFFF {return 0, false}
+	_, err := append(&cursors.custom, Custom_Cursor_Slot{handle = handle, generation = 1, alive = true})
+	if err != nil {return 0, false}
+	idx := len(cursors.custom)
+	return Custom_Cursor((u32(1) << 16) | u32(idx)), true
+}
+
+create_color_cursor :: proc(
+	rgba: []u8,
+	width, height: u32,
+	hot_x, hot_y: i32,
+	ctx: ^Context = nil,
+) -> (Custom_Cursor, bool) {
+	state := get_context_state(ctx)
+	if state == nil || width == 0 || height == 0 {return 0, false}
+	if u64(width) * u64(height) * 4 > u64(len(rgba)) {return 0, false}
+	if hot_x < 0 || hot_y < 0 || hot_x >= i32(width) || hot_y >= i32(height) {return 0, false}
+
+	handle: ^SDL.Cursor
+	if !state.headless {
+		surf := SDL.CreateSurfaceFrom(c.int(width), c.int(height), .RGBA32, raw_data(rgba), c.int(width * 4))
+		if surf == nil {return 0, false}
+		defer SDL.DestroySurface(surf)
+		handle = SDL.CreateColorCursor(surf, c.int(hot_x), c.int(hot_y))
+		if handle == nil {return 0, false}
+	}
+	id, ok := custom_cursor_alloc(&state.cursors, handle)
+	if !ok {
+		if handle != nil {SDL.DestroyCursor(handle)}
+		return 0, false
+	}
+	return id, true
+}
+
+create_animated_cursor :: proc(
+	frames: []Custom_Cursor_Frame,
+	hot_x, hot_y: i32,
+	ctx: ^Context = nil,
+) -> (Custom_Cursor, bool) {
+	state := get_context_state(ctx)
+	if state == nil || len(frames) == 0 || hot_x < 0 || hot_y < 0 {return 0, false}
+	for f in frames {
+		if f.width == 0 || f.height == 0 {return 0, false}
+		if u64(f.width) * u64(f.height) * 4 > u64(len(f.rgba)) {return 0, false}
+		if hot_x >= i32(f.width) || hot_y >= i32(f.height) {return 0, false}
+	}
+
+	handle: ^SDL.Cursor
+	if !state.headless {
+		surfaces, s_err := make([]^SDL.Surface, len(frames), state.allocator)
+		if s_err != nil {return 0, false}
+		defer {
+			for s in surfaces {
+				if s != nil {SDL.DestroySurface(s)}
+			}
+			delete(surfaces, state.allocator)
+		}
+		infos, i_err := make([]SDL.CursorFrameInfo, len(frames), state.allocator)
+		if i_err != nil {return 0, false}
+		defer delete(infos, state.allocator)
+
+		for f, i in frames {
+			s := SDL.CreateSurfaceFrom(c.int(f.width), c.int(f.height), .RGBA32, raw_data(f.rgba), c.int(f.width * 4))
+			if s == nil {return 0, false}
+			surfaces[i] = s
+			infos[i] = SDL.CursorFrameInfo{surface = s, duration = f.duration_ms}
+		}
+		handle = SDL.CreateAnimatedCursor(raw_data(infos), c.int(len(frames)), c.int(hot_x), c.int(hot_y))
+		if handle == nil {return 0, false}
+	}
+	id, ok := custom_cursor_alloc(&state.cursors, handle)
+	if !ok {
+		if handle != nil {SDL.DestroyCursor(handle)}
+		return 0, false
+	}
+	return id, true
+}
+
+destroy_custom_cursor :: proc(cursor: Custom_Cursor, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil || cursor == 0 {return false}
+	slot, ok := custom_cursor_slot(&state.cursors, cursor)
+	if !ok {return false}
+	if state.platform_output.custom_cursor == cursor {
+		state.platform_output.custom_cursor = 0
+	}
+	if state.cursors.applied_custom == cursor {
+		if !state.headless {
+			fallback := state.cursors.handles[.Default]
+			if fallback == nil {fallback = SDL.GetDefaultCursor()}
+			if fallback != nil {_ = SDL.SetCursor(fallback)}
+		}
+		state.cursors.applied_custom = 0
+		state.cursors.has_applied = false
+	}
+	if slot.handle != nil {
+		SDL.DestroyCursor(slot.handle)
+		slot.handle = nil
+	}
+	slot.alive = false
+	return true
+}
+
+@(private)
 platform_cursors_destroy :: proc(cursors: ^Platform_Cursors) {
+	has_sdl_cursor := false
+	for handle in cursors.handles {
+		if handle != nil {has_sdl_cursor = true; break}
+	}
+	if !has_sdl_cursor {
+		for slot in cursors.custom {
+			if slot.handle != nil {has_sdl_cursor = true; break}
+		}
+	}
+	if has_sdl_cursor && cursors.has_applied {
+		if def := SDL.GetDefaultCursor(); def != nil {_ = SDL.SetCursor(def)}
+	}
 	for &handle in cursors.handles {
 		if handle != nil {
 			SDL.DestroyCursor(handle)
 			handle = nil
 		}
 	}
+	for &slot in cursors.custom {
+		if slot.handle != nil {
+			SDL.DestroyCursor(slot.handle)
+			slot.handle = nil
+		}
+		slot.alive = false
+	}
+	delete(cursors.custom)
 	cursors.applied = .Default
+	cursors.applied_custom = 0
 	cursors.has_applied = false
 }
 
@@ -2544,23 +2784,45 @@ sdl_system_cursor :: proc(cursor: Cursor_Kind) -> SDL.SystemCursor {
 @(private)
 platform_apply_output :: proc(state: ^State) {
 	if state == nil || state.headless || state.platform_window == nil {return}
-	desired := state.platform_output.cursor
-	if !state.cursors.has_applied || state.cursors.applied != desired {
-		handle := state.cursors.handles[desired]
-		if handle == nil {
-			handle = SDL.CreateSystemCursor(sdl_system_cursor(desired))
-			if handle == nil && desired != .Default {
-				handle = SDL.CreateSystemCursor(.DEFAULT)
+	custom := state.platform_output.custom_cursor
+	if custom != 0 {
+		if slot, ok := custom_cursor_slot(&state.cursors, custom); ok {
+			if !state.cursors.has_applied || state.cursors.applied_custom != custom {
+				if slot.handle != nil && SDL.SetCursor(slot.handle) {
+					state.cursors.applied_custom = custom
+					state.cursors.has_applied = true
+				}
 			}
-			if handle != nil {state.cursors.handles[desired] = handle}
+		} else {
+			custom = 0
 		}
-		if handle != nil && SDL.SetCursor(handle) {
-			state.cursors.applied = desired
-			state.cursors.has_applied = true
+	}
+	if custom == 0 {
+		desired := state.platform_output.cursor
+		if !state.cursors.has_applied || state.cursors.applied_custom != 0 || state.cursors.applied != desired {
+			handle := state.cursors.handles[desired]
+			if handle == nil {
+				handle = SDL.CreateSystemCursor(sdl_system_cursor(desired))
+				if handle == nil && desired != .Default {
+					handle = SDL.CreateSystemCursor(.DEFAULT)
+				}
+				if handle != nil {state.cursors.handles[desired] = handle}
+			}
+			if handle != nil && SDL.SetCursor(handle) {
+				state.cursors.applied = desired
+				state.cursors.applied_custom = 0
+				state.cursors.has_applied = true
+			}
 		}
 	}
 
 	when ODIN_PLATFORM_SUBTARGET != .Android {
+		if state.platform_output.clear_composition {
+			state.platform_output.clear_composition = false
+			if state.platform_window != nil {
+				_ = SDL.ClearComposition(state.platform_window)
+			}
+		}
 		desired_input := state.platform_output.text_input
 		if desired_input.active {
 			props_changed := state.text_input_platform.active && (
@@ -2646,6 +2908,26 @@ platform_apply_output :: proc(state: ^State) {
 		) {
 			state.hit_test_installed = want_hit_test
 		}
+	}
+}
+
+@(private)
+release_stuck_pointer :: proc(state: ^State) {
+	if state == nil {return}
+	pointer := &state.interaction.input.pointer
+	gesture := &state.interaction.pointer_gesture
+	had_capture := pointer.down || pointer.middle_down || gesture.captured_target_id.id != 0 ||
+		gesture.button_press_targets[.Middle].id != 0
+	pointer.down = false
+	pointer.middle_down = false
+	gesture^ = {}
+	state.hit_test_engaged = false
+	if had_capture {
+		input_discard_pointer(&state.interaction)
+		if !state.headless {
+			_ = SDL.CaptureMouse(false)
+		}
+		request_frame(state.ctx)
 	}
 }
 
@@ -2747,6 +3029,15 @@ sdl_scancode_to_key :: proc(scancode: SDL.Scancode) -> Key {
 	case .COMMA:        return .Comma
 	case .PERIOD:       return .Period
 	case .SLASH:        return .Slash
+	case .LSHIFT:       return .Left_Shift
+	case .RSHIFT:       return .Right_Shift
+	case .LCTRL:        return .Left_Ctrl
+	case .RCTRL:        return .Right_Ctrl
+	case .LALT:         return .Left_Alt
+	case .RALT:         return .Right_Alt
+	case .LGUI:         return .Left_Super
+	case .RGUI:         return .Right_Super
+	case .APPLICATION:  return .Menu
 	}
 	return .None
 }
@@ -2773,43 +3064,47 @@ sdl_button_to_mouse_button :: proc(button: u8) -> (Mouse_Button, bool) {
 	return .Left, false
 }
 
+// Backend-agnostic event entry point: push a normalized platform.Event from any host
+// (native Wayland, SDL3, Raylib, or tests).
+push_event :: proc(ev: plat.Event, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil {return}
+	if state.is_frame_open || state.is_frame_prepared {
+		plat.queue_push(&state.event_queue, ev)
+		return
+	}
+	handle_platform_event(ev, ctx)
+}
+
 @(private)
-route_window_event :: proc(event: ^SDL.Event) {
-	if frame_wake_event != 0 &&
-	   u32(event.type) == frame_wake_event &&
-	   event.user.data1 == &frame_wake_event {
+route_platform_event :: proc(ev: plat.Event) {
+	#partial switch _ in ev.payload {
+	case plat.Event_App_Quit, plat.Event_Screen_Keyboard:
 		for state := native_windows; state != nil; state = state.next_native_window {
-			if !state.close_requested && state.window_id == event.user.windowID {
-				handle_event(event, state.ctx)
-				return
+			if !state.close_requested {handle_platform_event(ev, state.ctx)}
+		}
+		return
+	case plat.Event_Metrics_Changed:
+		if ev.window == plat.INVALID_WINDOW {
+			for state := native_windows; state != nil; state = state.next_native_window {
+				if !state.close_requested {handle_platform_event(ev, state.ctx)}
 			}
+			return
 		}
-		return
 	}
-	#partial switch event.type {
-	case .QUIT, .SYSTEM_THEME_CHANGED, .DISPLAY_CONTENT_SCALE_CHANGED, .SCREEN_KEYBOARD_SHOWN, .SCREEN_KEYBOARD_HIDDEN:
-		for state := native_windows; state != nil; state = state.next_native_window {
-			if !state.close_requested {handle_event(event, state.ctx)}
-		}
-		return
-	}
-	window := SDL.GetWindowFromEvent(event^)
-	if window == nil {return}
+	if ev.window == plat.INVALID_WINDOW {return}
 	for state := native_windows; state != nil; state = state.next_native_window {
-		if state.platform_window == window {
-			if !state.close_requested {handle_event(event, state.ctx)}
+		if plat.Window_Handle(state.window_id) == ev.window {
+			if !state.close_requested {handle_platform_event(ev, state.ctx)}
 			return
 		}
 	}
 }
 
-handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
+@(private)
+handle_platform_event :: proc(ev: plat.Event, ctx: ^Context = nil) {
 	state := get_context_state(ctx)
-	if state == nil ||
-	   state.is_frame_open ||
-	   state.is_frame_prepared ||
-	   event == nil ||
-	   !state.headless && !SDL.IsMainThread() {
+	if state == nil || state.is_frame_open || state.is_frame_prepared {
 		log_error(
 			"Sati: cannot feed event",
 			"missing event or context, or a frame is prepared or open",
@@ -2817,207 +3112,224 @@ handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
 		)
 		return
 	}
-	if !state.headless &&
-	   frame_wake_event != 0 &&
-	   u32(event.type) == frame_wake_event &&
-	   event.user.data1 == &frame_wake_event {
-		if event.user.windowID == state.window_id {state.redraw_frames = max(state.redraw_frames, 1)}
+
+	// Global events ignore window matching; targeted events must match this window when non-headless.
+	is_global := false
+	#partial switch _ in ev.payload {
+	case plat.Event_App_Quit, plat.Event_Screen_Keyboard:
+		is_global = true
+	case plat.Event_Metrics_Changed:
+		is_global = ev.window == plat.INVALID_WINDOW
+	}
+	if !state.headless && !is_global && ev.window != plat.Window_Handle(state.window_id) {return}
+
+	// Wake event
+	if _, is_wake := ev.payload.(plat.Event_Wake); is_wake {
+		state.redraw_frames = max(state.redraw_frames, 1)
 		return
 	}
-	if !state.headless &&
-	   event.type >= .WINDOW_FIRST &&
-	   event.type <= .WINDOW_LAST &&
-	   event.window.windowID == state.window_id {
-		request_frame(ctx)
-		pointer := &state.interaction.input.pointer
-		if event.type == .WINDOW_MOUSE_LEAVE && !pointer.down {
-			pointer.position = {-1, -1}
-		} else if event.type == .WINDOW_MOUSE_ENTER && SDL.GetMouseFocus() == state.platform_window {
-			_ = SDL.GetMouseState(&pointer.position.x, &pointer.position.y)
-			pointer.position /= platform_ui_scale(state.platform_window)
-		} else if event.type == .WINDOW_MINIMIZED && pointer.down {
-			pointer.down = false
-			_ = SDL.CaptureMouse(false)
+
+	// Window-level events always schedule a redraw.
+	#partial switch _ in ev.payload {
+	case plat.Event_Window_Expose, plat.Event_Window_Resize, plat.Event_Window_Focus,
+	     plat.Event_Window_Close, plat.Event_Window_Moved, plat.Event_Window_Hit_Test,
+	     plat.Event_Window_Minimized, plat.Event_Pointer_Enter, plat.Event_Pointer_Leave:
+		if !state.headless {request_frame(ctx)}
+	}
+
+	// Modal child blocks user input to parent windows.
+	#partial switch _ in ev.payload {
+	case plat.Event_Key, plat.Event_Navigation_Back, plat.Event_Text_Commit, plat.Event_Text_Preedit,
+	     plat.Event_Pointer_Move, plat.Event_Pointer_Button, plat.Event_Pointer_Wheel,
+	     plat.Event_Touch, plat.Event_Pinch,
+	     plat.Event_Drop_Begin, plat.Event_Drop_Motion, plat.Event_Drop_File, plat.Event_Drop_Text, plat.Event_Drop_Complete:
+		for child := native_windows; child != state && child != nil; child = child.next_native_window {
+			if child.modal_parent == state {return}
 		}
 	}
-	if !state.headless && event.type != .QUIT {
-		window_id: SDL.WindowID
-		global_event := false
-		#partial switch event.type {
-		case .SYSTEM_THEME_CHANGED, .DISPLAY_CONTENT_SCALE_CHANGED, .SCREEN_KEYBOARD_SHOWN, .SCREEN_KEYBOARD_HIDDEN:
-			global_event = true
-		case .KEY_DOWN, .KEY_UP:
-			window_id = event.key.windowID
-		case .TEXT_INPUT:
-			window_id = event.text.windowID
-		case .TEXT_EDITING:
-			window_id = event.edit.windowID
-		case .MOUSE_MOTION:
-			window_id = event.motion.windowID
-		case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-			window_id = event.button.windowID
-		case .MOUSE_WHEEL:
-			window_id = event.wheel.windowID
-		case .FINGER_DOWN, .FINGER_MOTION, .FINGER_UP, .FINGER_CANCELED:
-			window_id = event.tfinger.windowID
-		case .PINCH_BEGIN, .PINCH_UPDATE, .PINCH_END:
-			window_id = event.pinch.windowID
-		case .DROP_BEGIN, .DROP_POSITION, .DROP_FILE, .DROP_TEXT, .DROP_COMPLETE:
-			window_id = event.drop.windowID
-		case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST, .WINDOW_MINIMIZED, .WINDOW_CLOSE_REQUESTED,
-		     .WINDOW_SAFE_AREA_CHANGED, .WINDOW_DISPLAY_SCALE_CHANGED, .WINDOW_RESIZED:
-			window_id = event.window.windowID
-		case:
-			return
-		}
-		if !global_event && window_id != state.window_id {return}
-	}
-	#partial switch event.type {
-	case .QUIT, .WINDOW_CLOSE_REQUESTED:
+
+	#partial switch p in ev.payload {
+	case plat.Event_App_Quit, plat.Event_Window_Close:
 		state.close_requested = true
 
-	case .SYSTEM_THEME_CHANGED, .WINDOW_SAFE_AREA_CHANGED, .WINDOW_DISPLAY_SCALE_CHANGED, .DISPLAY_CONTENT_SCALE_CHANGED, .WINDOW_RESIZED:
+	case plat.Event_Window_Expose:
+		if state.using_cpu_backend {
+			state.cpu_surface.expose_commit_pending = true
+		}
+
+	case plat.Event_Window_Moved:
+		if state.hit_test_engaged {release_stuck_pointer(state)}
+
+	case plat.Event_Window_Hit_Test:
+		release_stuck_pointer(state)
+		state.hit_test_engaged = true
+
+	case plat.Event_Window_Minimized:
+		release_stuck_pointer(state)
+		input_push(&state.interaction, {kind = .Window_Focus, focused = false})
+
+	case plat.Event_Window_Focus:
+		if !p.focused {release_stuck_pointer(state)}
+		input_push(&state.interaction, {kind = .Window_Focus, focused = p.focused})
+
+	case plat.Event_Window_Resize:
+		if !state.headless {
+			if state.hit_test_engaged {release_stuck_pointer(state)}
+			sdl_refresh_metrics(state)
+			request_frame(ctx)
+		}
+
+	case plat.Event_Metrics_Changed:
 		if !state.headless {
 			sdl_refresh_metrics(state)
 			request_frame(ctx)
 		}
 
-	case .SCREEN_KEYBOARD_SHOWN:
-		state.metrics.keyboard_visible = true
+	case plat.Event_Screen_Keyboard:
+		state.metrics.keyboard_visible = p.visible
+		if !p.visible {state.metrics.keyboard_inset = 0}
 		request_frame(ctx)
 
-	case .SCREEN_KEYBOARD_HIDDEN:
-		state.metrics.keyboard_visible = false
-		state.metrics.keyboard_inset = 0
-		request_frame(ctx)
+	case plat.Event_Pointer_Enter:
+		state.interaction.input.pointer.position = {p.x, p.y}
 
-	case .KEY_DOWN:
-		if event.key.scancode == .AC_BACK {
-			input_push(&state.interaction, {kind = .Navigation_Back})
-			return
+	case plat.Event_Pointer_Leave:
+		pointer := &state.interaction.input.pointer
+		if state.hit_test_engaged {release_stuck_pointer(state)}
+		if !pointer.down && !pointer.middle_down {pointer.position = {-1, -1}}
+
+	case plat.Event_Pointer_Move:
+		if state.hit_test_engaged && !p.left_down {
+			release_stuck_pointer(state)
 		}
-		key := sdl_scancode_to_key(event.key.scancode)
-		if key == .None {return}
+		state.interaction.input.pointer.position = {p.x, p.y}
 		input_push(&state.interaction, {
-			kind      = .Key_Down,
-			key       = key,
-			modifiers = sdl_keymod_to_modifiers(event.key.mod),
-			repeat    = event.key.repeat,
+			kind         = .Pointer_Move,
+			position     = {p.x, p.y},
+			timestamp_ns = ev.timestamp_ns,
 		})
 
-	case .KEY_UP:
-		key := sdl_scancode_to_key(event.key.scancode)
-		if activation_key(key) != .None {
-			input_push(&state.interaction, {kind = .Key_Up, key = key})
-		}
-
-	case .TEXT_INPUT:
-		if event.text.text != nil {
-			input_push_text(&state.interaction, string(event.text.text))
-		}
-
-	case .TEXT_EDITING:
-		preedit := event.edit.text != nil ? string(event.edit.text) : ""
-		input_push_text_edit(&state.interaction, preedit, event.edit.start, event.edit.length)
-
-	case .MOUSE_MOTION:
-		if event.motion.which == SDL.TOUCH_MOUSEID {return}
-		state.interaction.input.pointer.position = [2]f32{event.motion.x, event.motion.y} / platform_ui_scale(state.platform_window)
-		input_push(&state.interaction, {
-			kind     = .Pointer_Move,
-			position = state.interaction.input.pointer.position,
-			timestamp_ns = event.motion.timestamp,
-		})
-
-	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-		if event.button.which == SDL.TOUCH_MOUSEID {return}
-		btn, valid := sdl_button_to_mouse_button(event.button.button)
-		if !valid {return}
-		state.interaction.input.pointer.position = [2]f32{event.button.x, event.button.y} / platform_ui_scale(state.platform_window)
-		kind: Input_Event_Kind = event.type == .MOUSE_BUTTON_DOWN ? .Pointer_Down : .Pointer_Up
-		if btn == .Left {
-			state.interaction.input.pointer.down = kind == .Pointer_Down
-			if !state.headless {
-				_ = SDL.CaptureMouse(kind == .Pointer_Down)
+	case plat.Event_Pointer_Button:
+		state.hit_test_engaged = false
+		state.interaction.input.pointer.position = {p.x, p.y}
+		kind: Input_Event_Kind = p.pressed ? .Pointer_Down : .Pointer_Up
+		if p.button == .Left || p.button == .Middle {
+			pointer := &state.interaction.input.pointer
+			if p.button == .Left {pointer.down = p.pressed}
+			else {pointer.middle_down = p.pressed}
+			if !state.headless && state.platform_backend.capture_pointer != nil {
+				_ = state.platform_backend.capture_pointer(state.platform_backend.data, pointer.down || pointer.middle_down)
 			}
 		}
 		input_push(&state.interaction, {
-			kind        = kind,
-			position    = state.interaction.input.pointer.position,
-			button      = btn,
-			modifiers   = sdl_keymod_to_modifiers(SDL.GetModState()),
-			click_count = event.button.clicks,
-			timestamp_ns = event.button.timestamp,
+			kind         = kind,
+			position     = {p.x, p.y},
+			button       = p.button,
+			modifiers    = p.mods,
+			click_count  = p.clicks,
+			timestamp_ns = ev.timestamp_ns,
 		})
 
-	case .MOUSE_WHEEL:
-		if event.wheel.which == SDL.TOUCH_MOUSEID {return}
-		direction: f32 = event.wheel.direction == .FLIPPED ? -1 : 1
-		delta := [2]f32{event.wheel.x, event.wheel.y} * direction
-		if delta != {} {
+	case plat.Event_Pointer_Wheel:
+		if p.dx != 0 || p.dy != 0 {
 			input_push(&state.interaction, {
 				kind        = .Wheel,
-				wheel_delta = delta,
-				modifiers   = sdl_keymod_to_modifiers(SDL.GetModState()),
-				position    = [2]f32{event.wheel.mouse_x, event.wheel.mouse_y} / platform_ui_scale(state.platform_window),
+				wheel_delta = {p.dx, p.dy},
+				modifiers   = p.mods,
+				position    = {p.x, p.y},
 			})
 		}
 
-	case .FINGER_DOWN, .FINGER_MOTION, .FINGER_UP, .FINGER_CANCELED:
-		vp := state.layout.viewport
-		if !(vp.x > 0 && vp.y > 0) && !state.headless && state.platform_window != nil {
-			vp, _, _ = platform_layout_metrics(state.platform_window)
+	case plat.Event_Touch:
+		pos := [2]f32{p.x, p.y}
+		if p.normalized {
+			vp := state.layout.viewport
+			if !(vp.x > 0 && vp.y > 0) && !state.headless && state.platform_window != nil {
+				vp, _, _ = platform_layout_metrics(state.platform_window)
+			}
+			pos = {p.x * vp.x, p.y * vp.y}
 		}
-		pos := [2]f32{event.tfinger.x * vp.x, event.tfinger.y * vp.y}
 		kind: Input_Event_Kind = .Touch_Move
-		#partial switch event.type {
-		case .FINGER_DOWN:     kind = .Touch_Down
-		case .FINGER_MOTION:   kind = .Touch_Move
-		case .FINGER_UP:       kind = .Touch_Up
-		case .FINGER_CANCELED: kind = .Touch_Cancel
+		switch p.phase {
+		case .Down:   kind = .Touch_Down
+		case .Move:   kind = .Touch_Move
+		case .Up:     kind = .Touch_Up
+		case .Cancel: kind = .Touch_Cancel
 		}
 		input_push(&state.interaction, {
 			kind         = kind,
 			position     = pos,
 			pointer_kind = .Touch,
-			pointer_id   = u64(event.tfinger.fingerID),
-			timestamp_ns = event.tfinger.timestamp,
+			pointer_id   = p.id,
+			timestamp_ns = ev.timestamp_ns,
 		})
 
-	case .PINCH_UPDATE:
+	case plat.Event_Pinch:
 		input_push(&state.interaction, {
 			kind         = .Pinch,
 			position     = state.interaction.input.pointer.position,
 			pointer_kind = .Touch,
-			pinch_scale  = event.pinch.scale,
-			timestamp_ns = event.pinch.timestamp,
+			pinch_scale  = p.scale,
+			timestamp_ns = ev.timestamp_ns,
 		})
 
-	case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST, .WINDOW_MINIMIZED:
-		if event.type == .WINDOW_FOCUS_LOST || event.type == .WINDOW_MINIMIZED {
-			state.interaction.input.pointer.down = false
-			if !state.headless {
-				_ = SDL.CaptureMouse(false)
-			}
-		}
+	case plat.Event_Navigation_Back:
+		input_push(&state.interaction, {kind = .Navigation_Back, timestamp_ns = ev.timestamp_ns})
+
+	case plat.Event_Key:
+		if p.key == .None {return}
 		input_push(&state.interaction, {
-			kind    = .Window_Focus,
-			focused = event.type == .WINDOW_FOCUS_GAINED,
+			kind         = p.pressed ? .Key_Down : .Key_Up,
+			key          = p.key,
+			modifiers    = p.mods,
+			repeat       = p.repeat,
+			timestamp_ns = ev.timestamp_ns,
 		})
 
-	case .DROP_BEGIN, .DROP_POSITION, .DROP_FILE, .DROP_TEXT, .DROP_COMPLETE:
-		kind: External_Drop_Kind
-		#partial switch event.type {
-		case .DROP_BEGIN:    kind = .Begin
-		case .DROP_POSITION: kind = .Position
-		case .DROP_FILE:     kind = .File
-		case .DROP_TEXT:     kind = .Text
-		case .DROP_COMPLETE: kind = .Complete
-		}
-		data := event.drop.data != nil ? string(event.drop.data) : ""
-		position := [2]f32{event.drop.x, event.drop.y} / platform_ui_scale(state.platform_window)
-		input_push_external_drop(&state.interaction, kind, position, data)
+	case plat.Event_Text_Commit:
+		input_push_text(&state.interaction, p.text)
+
+	case plat.Event_Text_Preedit:
+		input_push_text_edit(&state.interaction, p.text, p.cursor_begin, p.cursor_end)
+
+	case plat.Event_Drop_Begin:
+		input_push_external_drop(&state.interaction, .Begin, {p.x, p.y}, "")
+	case plat.Event_Drop_Motion:
+		input_push_external_drop(&state.interaction, .Position, {p.x, p.y}, "")
+	case plat.Event_Drop_File:
+		input_push_external_drop(&state.interaction, .File, {p.x, p.y}, p.path)
+	case plat.Event_Drop_Text:
+		input_push_external_drop(&state.interaction, .Text, {p.x, p.y}, p.text)
+	case plat.Event_Drop_Complete:
+		input_push_external_drop(&state.interaction, .Complete, {p.x, p.y}, "")
 	}
+}
+
+@(private)
+route_window_event :: proc(event: ^SDL.Event) {
+	if event == nil {return}
+	sink := plat.Event_Sink{
+		push = proc(_: rawptr, ev: plat.Event) {route_platform_event(ev)},
+	}
+	plat.sdl_translate_event(event^, frame_wake_event, &frame_wake_event, sdl_ui_scale_for_handle, sink)
+}
+
+handle_event :: proc(event: ^SDL.Event, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || state.is_frame_open || state.is_frame_prepared || event == nil ||
+	   (!state.headless && !SDL.IsMainThread()) {
+		log_error(
+			"Sati: cannot feed event",
+			"missing event or context, or a frame is prepared or open",
+			"feed events between frames",
+		)
+		return
+	}
+	sink := plat.Event_Sink{
+		data = ctx,
+		push = proc(data: rawptr, ev: plat.Event) {handle_platform_event(ev, cast(^Context)data)},
+	}
+	plat.sdl_translate_event(event^, frame_wake_event, &frame_wake_event, sdl_ui_scale_for_handle, sink)
 }
 
 // Linux services
@@ -3036,30 +3348,18 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 	}
 
 	@(private)
-	linux_set_primary_selection :: proc(_: rawptr, text: string) -> bool {
-		if !SDL.IsMainThread() {return false}
-		cstr, err := strings.clone_to_cstring(text, context.temp_allocator)
-		if err != nil {return false}
-		defer delete(cstr, context.temp_allocator)
-		return SDL.SetPrimarySelectionText(cstr)
+	linux_set_primary_selection :: proc(data: rawptr, text: string) -> bool {
+		return plat.sdl_clipboard_set_text(data, .Primary, text)
 	}
 
 	@(private)
-	linux_get_primary_selection :: proc(_: rawptr, allocator: mem.Allocator) -> (string, bool) {
-		if !SDL.IsMainThread() {return "", false}
-		raw := SDL.GetPrimarySelectionText()
-		if raw == nil {return "", false}
-		defer SDL.free(raw)
-		text := string(cstring(raw))
-		if text == "" {return "", true}
-		cloned, err := strings.clone(text, allocator)
-		return cloned, err == nil
+	linux_get_primary_selection :: proc(data: rawptr, allocator: mem.Allocator) -> (string, bool) {
+		return plat.sdl_clipboard_get_text(data, .Primary, allocator)
 	}
 
 	@(private)
-	linux_has_primary_selection :: proc(_: rawptr) -> bool {
-		if !SDL.IsMainThread() {return false}
-		return SDL.HasPrimarySelectionText()
+	linux_has_primary_selection :: proc(data: rawptr) -> bool {
+		return plat.sdl_clipboard_has_text(data, .Primary)
 	}
 
 	open_popup_window :: proc(

@@ -1,0 +1,81 @@
+#version 450
+#extension GL_KHR_shader_subgroup_ballot : enable
+
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+
+struct GPU_Command {
+    vec4  bbox;
+    uvec4 meta;
+    vec4  p0;
+    vec4  p1;
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer CommandBuffer {
+    GPU_Command cmds[];
+};
+
+layout(std430, set = 1, binding = 0) writeonly buffer CoarseBitset {
+    uint bits[];
+};
+
+layout(std140, set = 2, binding = 0) uniform BinParams {
+    uvec4 dims;          // viewport_w, viewport_h, fine_x, fine_y
+    uvec4 counts;        // coarse_x, coarse_y, cmd_count, words_per_coarse
+    uvec4 flags;         // force_uncached, frame_seq, is_continuation, cache_valid
+    vec4  clear_color;   // premultiplied linear
+    vec4  origin;        // layer pass origin offset
+    uvec4 table_offsets; // grad_off, overlay_off, clip_off, poly_off
+} params;
+
+shared uint s_partial[4];
+
+void main() {
+    uint word_idx = gl_WorkGroupID.x;
+    uint cx = gl_WorkGroupID.y;
+    uint cy = gl_WorkGroupID.z;
+
+    uint coarse_x = params.counts.x;
+    uint cmd_count = params.counts.z;
+    uint words_per_coarse = params.counts.w;
+    if (word_idx >= words_per_coarse) {
+        return;
+    }
+
+    uint lid = gl_LocalInvocationID.x;
+    uint local_idx = word_idx * 32u + lid;
+    uint cmd_offset = floatBitsToUint(params.origin.z);
+
+    float min_x = float(cx * 128u) + params.origin.x;
+    float min_y = float(cy * 128u) + params.origin.y;
+    float max_x = min_x + 128.0;
+    float max_y = min_y + 128.0;
+
+    bool hit = false;
+    if (local_idx < cmd_count) {
+        vec4 b = cmds[cmd_offset + local_idx].bbox;
+        hit = (b.x < max_x && b.z > min_x && b.y < max_y && b.w > min_y);
+    }
+
+    uint coarse_id = cy * coarse_x + cx;
+    if (gl_SubgroupSize >= 32u) {
+        uint mask = subgroupBallot(hit).x;
+        if (lid == 0u) {
+            bits[coarse_id * words_per_coarse + word_idx] = mask;
+        }
+    } else {
+        if (lid < 4u) {
+            s_partial[lid] = 0u;
+        }
+        barrier();
+        uvec4 ballot = subgroupBallot(hit);
+        if (subgroupElect()) {
+            uint shift = gl_SubgroupID * gl_SubgroupSize;
+            s_partial[gl_SubgroupID] = ballot.x << shift;
+        }
+        barrier();
+        if (lid == 0u) {
+            uint mask = s_partial[0] | s_partial[1] | s_partial[2] | s_partial[3];
+            bits[coarse_id * words_per_coarse + word_idx] = mask;
+        }
+    }
+}
