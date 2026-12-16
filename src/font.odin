@@ -83,6 +83,7 @@ Fonts :: struct {
 	system_emojis: map[u32]string,
 	system_emoji_ids: map[string]u32,
 	cpu_ft_cache: CPU_Font_Cache,
+	text_backend: Text_Backend,
 	stats: Font_Stats,
 }
 
@@ -514,6 +515,11 @@ font_shape_uncached :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16, 
 	value: string, allocator: mem.Allocator, positions: bool, editable: ^Text_Run_Buffer,
 	right_to_left: bool,
 ) -> (Text_Run, bool) {
+	if fonts.text_backend.shape_run != nil {
+		if run, ok := fonts.text_backend.shape_run(fonts.text_backend.data, fonts, entry, pixel_size, density, spacing, value, allocator, positions, editable, right_to_left); ok {
+			return run, true
+		}
+	}
 	handle := entry.handle
 	instance := font_instance_get(fonts, entry, pixel_size)
 	if instance == nil {return {}, false}
@@ -1142,7 +1148,7 @@ font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
 @(private)
 font_entry :: proc(state: ^Fonts, handle: Font) -> ^Font_Entry {
 	index := int(handle) - 1
-	if index < 0 || index >= len(state.fonts) || state.fonts[index].font == nil {return nil}
+	if index < 0 || index >= len(state.fonts) || (state.fonts[index].font == nil && state.fonts[index].path == nil) {return nil}
 	return &state.fonts[index]
 }
 

@@ -7,9 +7,8 @@ import "core:mem"
 import "core:math"
 import "core:sync"
 import "core:strings"
-import "base:runtime"
-import SDL "../vendor/sdl3"
-import SDL_IMG "../vendor/sdl3/image"
+import "core:thread"
+import stbi "vendor:stb/image"
 
 @(private)
 IMAGE_CAPACITY :: render.IMAGE_CAPACITY
@@ -152,8 +151,8 @@ images_acquire_external :: proc(images: ^Images, width, height: u32) -> Image_Ha
 
 load_image :: proc(path: cstring, mipmaps := true, ctx: ^Context = nil) -> Image_Handle {
 	state := get_context_state(ctx)
-	if state == nil || state.headless || !SDL.IsMainThread() || path == nil || (cast(^u8)path)^ == 0 {
-		log_error("Image: cannot load the image", "a windowed context on the main thread and a nonempty path are required", "")
+	if state == nil || state.headless || path == nil || (cast(^u8)path)^ == 0 {
+		log_error("Image: cannot load the image", "a windowed context and a nonempty path are required", "")
 		return INVALID_IMAGE_HANDLE
 	}
 	handle := images_acquire(&state.images, path, mipmaps)
@@ -243,13 +242,19 @@ image_dimensions :: proc(entry: ^Image_Resource) -> (f32, f32) {
 @(private)
 Image_Decode_Job :: struct {
 	handle: Image_Handle,
-	path: [^]u8,
+	path:   cstring,
+}
+
+@(private)
+Decoded_Image :: struct {
+	pixels:        [^]u8,
+	width, height: int,
 }
 
 @(private)
 Image_Decode_Result :: struct {
 	handle: Image_Handle,
-	surface: ^SDL.Surface,
+	image:  Decoded_Image,
 }
 
 @(private)
@@ -257,24 +262,28 @@ IMAGE_DECODE_THREADS_MAX :: 4
 
 @(private)
 Image_Loader :: struct {
-	threads: []^SDL.Thread,
-	allocator: mem.Allocator,
-	mutex: sync.Mutex,
-	changed: sync.Cond,
-	stopping: bool,
-	jobs: []Image_Decode_Job,
-	head, count: int,
-	results: []Image_Decode_Result,
-	result_count: int,
-	active: int,
-	window_id:              SDL.WindowID,
-	wake_event:             u32,
+	threads:                 []^thread.Thread,
+	allocator:               mem.Allocator,
+	mutex:                   sync.Mutex,
+	changed:                 sync.Cond,
+	stopping:                bool,
+	jobs:                    []Image_Decode_Job,
+	head, count:             int,
+	results:                 []Image_Decode_Result,
+	result_count:            int,
+	active:                  int,
+	wake_fn:                 proc(data: rawptr),
+	wake_data:               rawptr,
 	skip_linear_premultiply: bool,
 }
 
 @(private)
-image_decode_worker :: proc "c" (data: rawptr) -> c.int {
-	context = runtime.default_context()
+decoded_image_free :: proc(img: Decoded_Image) {
+	if img.pixels != nil {stbi.image_free(img.pixels)}
+}
+
+@(private)
+image_decode_worker :: proc(data: rawptr) {
 	loader := cast(^Image_Loader)data
 	sync.mutex_lock(&loader.mutex)
 	for {
@@ -287,69 +296,51 @@ image_decode_worker :: proc "c" (data: rawptr) -> c.int {
 		loader.count -= 1
 		loader.active += 1
 		skip_premul := loader.skip_linear_premultiply
+		alloc := loader.allocator
 		sync.mutex_unlock(&loader.mutex)
 
-		surface := image_decode(cstring(job.path), !skip_premul)
-		SDL.free(job.path)
+		img := image_decode(job.path, !skip_premul)
+		delete(job.path, alloc)
 
 		sync.mutex_lock(&loader.mutex)
 		if loader.stopping {
 			loader.active -= 1
 			sync.mutex_unlock(&loader.mutex)
-			if surface != nil {SDL.DestroySurface(surface)}
-			return 0
+			decoded_image_free(img)
+			return
 		}
-		wake := loader.result_count == 0 && loader.wake_event != 0
-		loader.results[loader.result_count] = {handle = job.handle, surface = surface}
+		wake := loader.result_count == 0 && loader.wake_fn != nil
+		wake_fn := loader.wake_fn
+		wake_data := loader.wake_data
+		loader.results[loader.result_count] = {handle = job.handle, image = img}
 		loader.result_count += 1
 		loader.active -= 1
 		sync.cond_broadcast(&loader.changed)
 		if wake {
-			event: SDL.Event
-			event.user = {type = SDL.EventType(loader.wake_event), windowID = loader.window_id, data1 = &frame_wake_event}
 			sync.mutex_unlock(&loader.mutex)
-			_ = SDL.PushEvent(&event)
+			wake_fn(wake_data)
 			sync.mutex_lock(&loader.mutex)
 		}
 	}
 	sync.mutex_unlock(&loader.mutex)
-	return 0
 }
 
 @(private)
-image_should_premultiply :: proc(source: ^SDL.Surface) -> bool {
-	if source == nil {return false}
-	details := SDL.GetPixelFormatDetails(source.format)
-	return details == nil || details.Amask != 0 ||
-		SDL.ISPIXELFORMAT_ALPHA(source.format) ||
-		SDL.ISPIXELFORMAT_INDEXED(source.format) ||
-		SDL.ISPIXELFORMAT_FOURCC(source.format) ||
-		SDL.SurfaceHasColorKey(source)
-}
-
-@(private)
-image_decode :: proc(path: cstring, linear_premultiply := true) -> ^SDL.Surface {
-	stream := SDL.IOFromFile(path, "rb")
-	if stream == nil {
-		log_error("Image: failed to open file", sdl_error(), string(path))
-		return nil
+image_decode :: proc(path: cstring, linear_premultiply := true) -> Decoded_Image {
+	if path == nil {return {}}
+	w, h, comp: c.int
+	raw := stbi.load(path, &w, &h, &comp, 4)
+	if raw == nil || w <= 0 || h <= 0 {
+		if raw != nil {stbi.image_free(raw)}
+		reason := stbi.failure_reason()
+		log_error("Image: failed to decode file", reason != nil ? string(reason) : "unknown error", string(path))
+		return {}
 	}
-	if SDL_IMG.isSVG(stream) {
-		_ = SDL.CloseIO(stream)
-		log_error("Image: unsupported format", "SVG images are not supported", string(path))
-		return nil
+	img := Decoded_Image{pixels = raw, width = int(w), height = int(h)}
+	if linear_premultiply && (comp == 2 || comp == 4) {
+		image_premultiply_rgba(img)
 	}
-	source := SDL_IMG.Load_IO(stream, true)
-	if source != nil {
-		defer SDL.DestroySurface(source)
-		has_alpha := linear_premultiply && image_should_premultiply(source)
-		if surface := SDL.ConvertSurfaceAndColorspace(source, .RGBA32, nil, .SRGB, 0); surface != nil {
-			if !has_alpha || image_premultiply(surface) {return surface}
-			SDL.DestroySurface(surface)
-		}
-	}
-	log_error("Image: failed to decode file", sdl_error(), string(path))
-	return nil
+	return img
 }
 
 @(private)
@@ -359,38 +350,30 @@ image_srgb_table :: proc() -> (linear_rgb: [256]f32) {
 }
 
 @(private)
-image_premultiply :: proc(surface: ^SDL.Surface) -> bool {
-	if !SDL.LockSurface(surface) {return false}
-	defer SDL.UnlockSurface(surface)
-	pixels := cast([^]u8)surface.pixels
+image_premultiply_rgba :: proc(img: Decoded_Image) {
 	linear_rgb := image_srgb_table()
-	for y in 0 ..< int(surface.h) {
-		row := pixels[y * int(surface.pitch):]
-		for x in 0 ..< int(surface.w) {
-			pixel := row[x * IMAGE_BYTES_PER_PIXEL:][:IMAGE_BYTES_PER_PIXEL]
-			alpha := pixel[3]
-			if alpha == 255 {continue}
-			if alpha == 0 {
-				pixel[0], pixel[1], pixel[2] = 0, 0, 0
-				continue
-			}
-			coverage := f32(alpha) / 255
-			for &channel in pixel[:3] {
-				channel = u8(math.round(linear_to_srgb_f32(linear_rgb[channel] * coverage) * 255))
-			}
+	total := img.width * img.height
+	for i in 0 ..< total {
+		pixel := img.pixels[i * IMAGE_BYTES_PER_PIXEL:][:IMAGE_BYTES_PER_PIXEL]
+		alpha := pixel[3]
+		if alpha == 255 {continue}
+		if alpha == 0 {
+			pixel[0], pixel[1], pixel[2] = 0, 0, 0
+			continue
+		}
+		coverage := f32(alpha) / 255
+		for &channel in pixel[:3] {
+			channel = u8(math.round(linear_to_srgb_f32(linear_rgb[channel] * coverage) * 255))
 		}
 	}
-	return true
 }
 
 @(private)
 queue_image_decode :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle: Image_Handle, allocator: mem.Allocator) {
 	if len(loader.threads) == 0 {
 		loader.allocator = allocator
-		count := int(SDL.GetNumLogicalCPUCores()) - 1
-		if count < 1 {count = 1}
-		if count > IMAGE_DECODE_THREADS_MAX {count = IMAGE_DECODE_THREADS_MAX}
-		threads, error := make([]^SDL.Thread, count, allocator)
+		count := IMAGE_DECODE_THREADS_MAX
+		threads, error := make([]^thread.Thread, count, allocator)
 		if error != nil {
 			entry.status = .Failed
 			log_error("Image: could not allocate the decoder pool", "out of memory", "the image is not drawn")
@@ -398,10 +381,8 @@ queue_image_decode :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle
 		}
 		created := 0
 		for i in 0 ..< count {
-			threads[i] = SDL.CreateThread(image_decode_worker, "Sati image decoder", loader)
-			if threads[i] == nil {
-				log_error("Image: failed to start a decoder", sdl_error(), "using the remaining workers")
-			} else {
+			threads[i] = thread.create_and_start_with_data(loader, image_decode_worker)
+			if threads[i] != nil {
 				created += 1
 			}
 		}
@@ -431,10 +412,10 @@ queue_image_decode :: proc(loader: ^Image_Loader, entry: ^Image_Resource, handle
 		log_error("Image: could not grow the result queue", "out of memory", "the image is not drawn")
 		return
 	}
-	path := SDL.strdup(entry.path)
-	if path == nil {
+	path, perr := strings.clone_to_cstring(string(entry.path), allocator)
+	if perr != nil {
 		entry.status = .Failed
-		log_error("Image: could not copy the decoder path", sdl_error(), string(entry.path))
+		log_error("Image: could not copy the decoder path", "out of memory", string(entry.path))
 		return
 	}
 	tail := (loader.head + loader.count) % len(loader.jobs)
@@ -451,17 +432,17 @@ image_cancel :: proc(loader: ^Image_Loader, handle: Image_Handle) {
 	for i in 0 ..< loader.count {
 		index := (loader.head + i) % len(loader.jobs)
 		if loader.jobs[index].handle != handle {continue}
-		SDL.free(loader.jobs[index].path)
+		delete(loader.jobs[index].path, loader.allocator)
 		for j in i ..< loader.count - 1 {
 			loader.jobs[(loader.head + j) % len(loader.jobs)] = loader.jobs[(loader.head + j + 1) % len(loader.jobs)]
 		}
 		loader.count -= 1
 		break
 	}
-	surface: ^SDL.Surface
+	img: Decoded_Image
 	for i in 0 ..< loader.result_count {
 		if loader.results[i].handle != handle {continue}
-		surface = loader.results[i].surface
+		img = loader.results[i].image
 		copy(loader.results[i:], loader.results[i+1:loader.result_count])
 		loader.result_count -= 1
 		loader.results[loader.result_count] = {}
@@ -469,7 +450,7 @@ image_cancel :: proc(loader: ^Image_Loader, handle: Image_Handle) {
 		break
 	}
 	sync.mutex_unlock(&loader.mutex)
-	if surface != nil {SDL.DestroySurface(surface)}
+	decoded_image_free(img)
 }
 
 @(private)
@@ -516,12 +497,15 @@ images_shutdown :: proc(images: ^Images) {
 	loader.stopping = true
 	sync.cond_broadcast(&loader.changed)
 	sync.mutex_unlock(&loader.mutex)
-	for thread in loader.threads {
-		if thread != nil {SDL.WaitThread(thread, nil)}
+	for t in loader.threads {
+		if t != nil {
+			thread.join(t)
+			thread.destroy(t)
+		}
 	}
-	for i in 0 ..< loader.count {SDL.free(loader.jobs[(loader.head + i) % len(loader.jobs)].path)}
+	for i in 0 ..< loader.count {delete(loader.jobs[(loader.head + i) % len(loader.jobs)].path, images.allocator)}
 	for result in loader.results[:loader.result_count] {
-		if result.surface != nil {SDL.DestroySurface(result.surface)}
+		decoded_image_free(result.image)
 	}
 }
 

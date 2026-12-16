@@ -4,6 +4,7 @@ import "core:encoding/endian"
 import "core:encoding/json"
 import "core:math"
 import "core:mem"
+import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
@@ -5774,32 +5775,23 @@ paint_rounded_triangle_not_prematurely_culled :: proc(t: ^testing.T) {
 }
 
 @(test)
-image_should_premultiply_handles_indexed_colorkey_and_high_bit_depth :: proc(t: ^testing.T) {
-	rgb := SDL.CreateSurface(2, 2, .RGB24)
-	if !testing.expect(t, rgb != nil) {return}
-	defer SDL.DestroySurface(rgb)
-	testing.expect(t, !image_should_premultiply(rgb))
-
-	rgb_key := SDL.CreateSurface(2, 2, .RGB24)
-	if !testing.expect(t, rgb_key != nil) {return}
-	defer SDL.DestroySurface(rgb_key)
-	testing.expect(t, SDL.SetSurfaceColorKey(rgb_key, true, 0))
-	testing.expect(t, image_should_premultiply(rgb_key))
-
-	indexed := SDL.CreateSurface(2, 2, .INDEX8)
-	if !testing.expect(t, indexed != nil) {return}
-	defer SDL.DestroySurface(indexed)
-	testing.expect(t, image_should_premultiply(indexed))
-
-	rgba32 := SDL.CreateSurface(2, 2, .RGBA32)
-	if !testing.expect(t, rgba32 != nil) {return}
-	defer SDL.DestroySurface(rgba32)
-	testing.expect(t, image_should_premultiply(rgba32))
-
-	rgba64 := SDL.CreateSurface(2, 2, .RGBA64)
-	if !testing.expect(t, rgba64 != nil) {return}
-	defer SDL.DestroySurface(rgba64)
-	testing.expect(t, image_should_premultiply(rgba64))
+image_premultiply_rgba_handles_opaque_transparent_and_translucent :: proc(t: ^testing.T) {
+	pixels := [12]u8{
+		200, 100, 50, 255, // opaque: unchanged
+		200, 100, 50, 0,   // transparent: zeroed
+		255, 255, 255, 128, // translucent white: linear-premultiplied
+	}
+	image_premultiply_rgba({pixels = &pixels[0], width = 3, height = 1})
+	testing.expect_value(t, pixels[0], u8(200))
+	testing.expect_value(t, pixels[1], u8(100))
+	testing.expect_value(t, pixels[2], u8(50))
+	testing.expect_value(t, pixels[3], u8(255))
+	testing.expect_value(t, pixels[4], u8(0))
+	testing.expect_value(t, pixels[5], u8(0))
+	testing.expect_value(t, pixels[6], u8(0))
+	testing.expect_value(t, pixels[7], u8(0))
+	testing.expect(t, pixels[8] > 128 && pixels[8] < 255)
+	testing.expect_value(t, pixels[11], u8(128))
 }
 
 @(test)
@@ -7634,4 +7626,35 @@ deferred_external_drag_flushes_at_end_frame_and_blocks_midframe_capture :: proc(
 	testing.expect(t, !state.pending_external_drag.active, "pending external drag should flush at end_frame")
 	testing.expect_value(t, state.headless_platform.external_drag_count, 1)
 	testing.expect_value(t, string(state.headless_platform.last_external_drag_payload), "Drag Me")
+}
+
+when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+	@(test)
+	hb_ft_text_backend_shapes_and_rasterizes_without_sdl_ttf :: proc(t: ^testing.T) {
+		font_path :: "/usr/share/fonts/noto/NotoSans-Regular.ttf"
+		if !os.exists(font_path) {return}
+
+		fonts: Fonts
+		fonts.fonts.allocator = context.allocator
+		defer cpu_font_cache_shutdown(&fonts)
+
+		entry := Font_Entry{handle = 1, path = font_path, face_index = 0}
+		append(&fonts.fonts, entry)
+		defer delete(fonts.fonts)
+
+		tb := hb_ft_text_backend(&fonts)
+		run, ok := tb.shape_run(tb.data, &fonts, &fonts.fonts[0], 13, 1.0, 0.0, "Release notes", context.allocator, true, nil, false)
+		testing.expect(t, ok)
+		if !ok {return}
+		defer delete(run.glyphs)
+
+		testing.expect(t, run.width > 50 && run.width < 140)
+		testing.expect(t, run.ascent > 8 && run.height > 12)
+		testing.expect(t, len(run.glyphs) == 12) // "Release notes" has 12 visible glyphs (excluding space)
+
+		scratch: [dynamic]u8
+		defer delete(scratch)
+		bm, rok := tb.rasterize_glyph(tb.data, run.glyphs[0].key, &scratch)
+		testing.expect(t, rok && bm.width > 0 && bm.height > 0 && !bm.color)
+	}
 }

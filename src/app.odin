@@ -619,7 +619,8 @@ init_context :: proc(title: cstring,
 				}
 				if state.platform_window == nil {return .Window_Create}
 				state.window_id = SDL.GetWindowID(state.platform_window)
-				state.images.loader.window_id = state.window_id
+				state.images.loader.wake_fn = image_loader_wake_state
+				state.images.loader.wake_data = state
 				if state.window_id == 0 {return .Window_Create}
 				sdl_refresh_metrics(state)
 				gpu_ok = render.gpu_init(&state.renderer, state.platform_window, prefer_low_power)
@@ -776,8 +777,8 @@ init_platform :: proc(
 		return .Window_Create
 	}
 	state.window_id = SDL.GetWindowID(state.platform_window)
-	state.images.loader.window_id = state.window_id
-	state.images.loader.wake_event = frame_wake_event
+	state.images.loader.wake_fn = image_loader_wake_state
+	state.images.loader.wake_data = state
 	if state.window_id == 0 {
 		log_error("SDL: failed to get the window ID", sdl_error(),
 			"check the SDL window and video driver")
@@ -1938,6 +1939,15 @@ destroy_image :: proc(handle: Image_Handle, ctx: ^Context = nil) {
 }
 
 @(private)
+image_loader_wake_state :: proc(data: rawptr) {
+	state := cast(^State)data
+	if state == nil {return}
+	if state.platform_backend.wake_up != nil {
+		state.platform_backend.wake_up(state.platform_backend.data)
+	}
+}
+
+@(private)
 sync_image_uploads :: proc(state: ^State) -> bool {
 	images := &state.images
 	if len(images.loader.threads) == 0 || (!state.using_cpu_backend && !render.gpu_available(&state.renderer)) {return false}
@@ -1945,7 +1955,7 @@ sync_image_uploads :: proc(state: ^State) -> bool {
 	if decoded == nil {return false}
 	defer delete(decoded, images.allocator)
 	defer for result in decoded {
-		if result.surface != nil {SDL.DestroySurface(result.surface)}
+		decoded_image_free(result.image)
 	}
 	requests, err := make([]render.Image_Upload_Request, len(decoded), images.allocator)
 	if err != nil {
@@ -1960,20 +1970,13 @@ sync_image_uploads :: proc(state: ^State) -> bool {
 		entry := image_entry(images, result.handle)
 		if entry == nil {continue}
 		entry.status = .Failed
-		surface := result.surface
-		if surface == nil {continue}
-		if surface.w <= 0 || surface.h <= 0 || !SDL.LockSurface(surface) {
-			log_error("Image: could not access decoded pixels", sdl_error(), string(entry.path))
-			continue
-		}
+		img := result.image
+		if img.pixels == nil || img.width <= 0 || img.height <= 0 {continue}
 		requests[i] = {
-			handle = result.handle,
+			handle  = result.handle,
 			mipmaps = entry.mipmaps,
-			pixels = {cast([^]u8)surface.pixels, int(surface.w), int(surface.h), int(surface.pitch), true},
+			pixels  = {img.pixels, img.width, img.height, img.width * IMAGE_BYTES_PER_PIXEL, !images.loader.skip_linear_premultiply},
 		}
-	}
-	defer for request, i in requests {
-		if request.handle != INVALID_IMAGE_HANDLE {SDL.UnlockSurface(decoded[i].surface)}
 	}
 	if state.using_cpu_backend {
 		for request in requests {

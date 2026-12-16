@@ -4000,6 +4000,21 @@ when ODIN_OS == .Linux {
 	}
 
 	@(private)
+	FT_Size_Metrics :: struct {
+		x_ppem, y_ppem: c.ushort,
+		x_scale, y_scale: c.long,
+		ascender, descender, height, max_advance: c.long,
+	}
+
+	@(private)
+	FT_Size :: struct {
+		face: ^FT_Face,
+		generic: FT_Generic,
+		metrics: FT_Size_Metrics,
+		internal: rawptr,
+	}
+
+	@(private)
 	FT_Face :: struct {
 		num_faces, face_index, face_flags, style_flags, num_glyphs: c.long,
 		family_name, style_name: cstring,
@@ -4012,6 +4027,7 @@ when ODIN_OS == .Linux {
 		units_per_em: c.ushort,
 		ascender, descender, height, max_advance_width, max_advance_height, underline_position, underline_thickness: c.short,
 		glyph: ^FT_Glyph_Slot,
+		size: ^FT_Size,
 	}
 
 	@(private)
@@ -4107,6 +4123,16 @@ when ODIN_OS == .Linux {
 		if font.face != nil {_ = FT_Done_Face(font.face)}
 		if font.library != nil {_ = FT_Done_FreeType(font.library)}
 		free(font, font.allocator)
+	}
+
+	ft_face_raw :: proc(font: ^FT_Font) -> rawptr {
+		return font != nil ? font.face : nil
+	}
+
+	ft_metrics :: proc(font: ^FT_Font) -> (ascent, height: f32) {
+		if font == nil || font.face == nil || font.face.size == nil {return 0, 0}
+		m := font.face.size.metrics
+		return f32(m.ascender) / 64.0, f32(m.height) / 64.0
 	}
 
 	ft_glyph_index :: proc(font: ^FT_Font, codepoint: rune) -> u32 {
