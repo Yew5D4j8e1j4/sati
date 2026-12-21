@@ -28,6 +28,10 @@ Text_Input_Area :: struct {
 	autocorrect:    Maybe(bool),
 	multiline:      bool,
 	return_key:     Text_Return_Key,
+	surrounding:    string,
+	has_surrounding: bool,
+	cursor, anchor: int,
+	ime_changed_text: bool,
 }
 
 Custom_Cursor :: distinct u32
@@ -84,6 +88,8 @@ Input_Event :: struct {
 	wheel_delta:  [2]f32,
 	text_start:   u32,
 	text_len:     u32,
+	delete_before, delete_after: u32,
+	text_owner:   Element_ID,
 	edit_start:   i32,
 	edit_length:  i32,
 	target:       Element_ID,
@@ -114,6 +120,7 @@ Input :: struct {
 	external_drop_cursor: int,
 	window_focused:       bool,
 	cancel_pending:       bool,
+	modifiers:            Modifiers,
 	pointer:              Pointer_State,
 }
 
@@ -123,6 +130,7 @@ External_Drop_Kind :: enum u8 {
 	File,
 	Text,
 	Complete,
+	Leave,
 }
 
 External_Drop_Event :: struct {
@@ -181,14 +189,18 @@ Activation_Trigger :: enum u8 {
 Touch_Drag_Axis :: enum u8 {Any, Horizontal, Vertical}
 
 Interaction_Config :: struct {
-	activate_on:         Activation_Trigger,
-	click_count:         u8,
-	keep_focus:          bool,
-	disabled:            bool,
-	pointer_only:        bool,
-	text_input:          bool,
-	captures_touch_drag: bool,
-	touch_drag_axis:     Touch_Drag_Axis,
+	activate_on:              Activation_Trigger,
+	click_count:              u8,
+	keep_focus:               bool,
+	disabled:                 bool,
+	pointer_only:             bool,
+	text_input:               bool,
+	captures_touch_drag:      bool,
+	touch_drag_axis:          Touch_Drag_Axis,
+	disable_enter_activation: bool,
+	captures_wheel:           bool,
+	captures_tab:             bool,
+	captures_backtab:         bool,
 }
 
 @(private)
@@ -249,6 +261,8 @@ Interaction_Result :: struct {
 	middle_pressed, middle_clicked:                    bool,
 	middle_released:                                   bool,
 	middle_origin, middle_position:                    [2]f32,
+	wheel_delta:                                       [2]f32,
+	wheel_modifiers:                                   Modifiers,
 }
 
 Response :: struct {
@@ -262,6 +276,8 @@ Response :: struct {
 	middle_pressed, middle_clicked:                       bool,
 	middle_held, middle_released:                          bool,
 	middle_origin, middle_position:                        [2]f32,
+	wheel_delta:                                          [2]f32,
+	wheel_modifiers:                                      Modifiers,
 	press_count, click_count:                             u8,
 	press_modifiers:                                      Modifiers,
 	press_pointer_kind:                                   Pointer_Kind,
@@ -293,7 +309,16 @@ wheel_delta_units :: proc(ticks: f32, axis: int, step: f32) -> f32 {
 wheel_route_scroll :: proc(state: ^State) {
 	input := &state.interaction.input
 	for event in input.events {
-		if event.kind != .Wheel {continue}
+		if event.kind != .Wheel || event.consumed {continue}
+		if target_id, target := get_target_at_pointer(state, event.position); target != nil {
+			if target.captures_wheel && !target.disabled {
+				if result := get_or_add_result(&state.interaction, target_id); result != nil {
+					result.wheel_delta += event.wheel_delta
+					result.wheel_modifiers = event.modifiers
+				}
+				continue
+			}
+		}
 		clip := scroll_target_clip(state, event.position)
 		wheel := event.wheel_delta
 		if .Shift in event.modifiers && wheel.x == 0 {
@@ -321,7 +346,7 @@ pointer_hits :: proc(frame: ^Layout, position: [2]f32) -> Pointer_Hits {
 }
 
 @(private)
-next_pointer_hit :: proc(hits: ^Pointer_Hits) -> ^Element {
+next_pointer_hit :: proc(hits: ^Pointer_Hits, use_hit_slop := false) -> ^Element {
 	frame := hits.frame
 	for hits.remaining > 0 {
 		hits.remaining -= 1
@@ -331,7 +356,7 @@ next_pointer_hit :: proc(hits: ^Pointer_Hits) -> ^Element {
 			hits.paint_root = element.paint_root
 			hits.root_hit = false
 		}
-		contains_pointer := frame_contains(frame, index, hits.position)
+		contains_pointer := frame_contains(frame, index, hits.position, use_hit_slop)
 		hits.root_hit |= contains_pointer
 		if contains_pointer && element.pointer_blocker {hits.remaining = 0}
 		if element.rules.attachment.active {
@@ -369,7 +394,7 @@ get_target_at_pointer :: proc(state: ^State, position: [2]f32) -> (Element_ID, ^
 	if state.layout.geometry_stale {return {}, nil}
 	frame := &state.layout
 	hits := pointer_hits(frame, position)
-	for element := next_pointer_hit(&hits); element != nil; element = next_pointer_hit(&hits) {
+	for element := next_pointer_hit(&hits, true); element != nil; element = next_pointer_hit(&hits, true) {
 		if element.clip_index != element.parent_clip &&
 		   !clip_contains_point(frame.completed.clips[element.clip_index], position) {continue}
 		index := element.target_index - 1
@@ -418,9 +443,9 @@ input_push :: proc(interaction: ^Interaction, event: Input_Event) {
 }
 
 @(private)
-input_push_text :: proc(interaction: ^Interaction, text: string) {
+input_push_text :: proc(interaction: ^Interaction, text: string, owner: Element_ID = {}, before: u32 = 0, after: u32 = 0) {
 	input := &interaction.input
-	if input.cancel_pending || text == "" {return}
+	if input.cancel_pending || (text == "" && before == 0 && after == 0) {return}
 	if len(text) > int(max(u32)) - len(input.text_buffer) {
 		input_cancel_batch(input)
 		return
@@ -432,13 +457,16 @@ input_push_text :: proc(interaction: ^Interaction, text: string) {
 	}
 	input_push(interaction, {
 		kind       = .Text_Input,
+		text_owner = owner,
+		delete_before = before,
+		delete_after = after,
 		text_start = start,
 		text_len   = u32(len(text)),
 	})
 }
 
 @(private)
-input_push_text_edit :: proc(interaction: ^Interaction, text: string, start: i32 = -1, length: i32 = -1) {
+input_push_text_edit :: proc(interaction: ^Interaction, text: string, start: i32 = -1, length: i32 = -1, owner: Element_ID = {}) {
 	input := &interaction.input
 	if input.cancel_pending {return}
 	if len(text) > int(max(u32)) - len(input.text_buffer) {
@@ -454,6 +482,7 @@ input_push_text_edit :: proc(interaction: ^Interaction, text: string, start: i32
 	}
 	input_push(interaction, {
 		kind        = .Text_Edit,
+		text_owner  = owner,
 		text_start  = start_byte,
 		text_len    = u32(len(text)),
 		edit_start  = start,
@@ -563,6 +592,13 @@ route_input_events :: proc(state: ^State) -> bool {
 		event := &interaction.input.events[event_index]
 		switch event.kind {
 		case .Key_Down:
+			interaction.input.modifiers = event.modifiers
+			#partial switch event.key {
+			case .Left_Alt, .Right_Alt:     interaction.input.modifiers += {.Alt}
+			case .Left_Ctrl, .Right_Ctrl:   interaction.input.modifiers += {.Ctrl}
+			case .Left_Shift, .Right_Shift: interaction.input.modifiers += {.Shift}
+			case .Left_Super, .Right_Super: interaction.input.modifiers += {.Super}
+			}
 			target := focused_target(interaction)
 			if event.key == .Escape && event.modifiers == {} && composing.id != 0 &&
 			   composing == interaction.focus.id && target != nil && target.text_input {
@@ -574,6 +610,13 @@ route_input_events :: proc(state: ^State) -> bool {
 			}
 
 		case .Key_Up:
+			interaction.input.modifiers = event.modifiers
+			#partial switch event.key {
+			case .Left_Alt, .Right_Alt:     interaction.input.modifiers -= {.Alt}
+			case .Left_Ctrl, .Right_Ctrl:   interaction.input.modifiers -= {.Ctrl}
+			case .Left_Shift, .Right_Shift: interaction.input.modifiers -= {.Shift}
+			case .Left_Super, .Right_Super: interaction.input.modifiers -= {.Super}
+			}
 			if key := activation_key(event.key); key != .None {
 				owner := interaction.focus.release_owners[key]
 				interaction.focus.release_owners[key] = {}
@@ -689,6 +732,7 @@ route_input_events :: proc(state: ^State) -> bool {
 			}
 
 		case .Text_Input, .Text_Edit:
+			if event.text_owner.id != 0 && event.text_owner != interaction.focus.id {continue}
 			if target := focused_target(interaction); target != nil && target.text_input {
 				event.target = interaction.focus.id
 				if event.kind == .Text_Edit && event.text_len != 0 {
@@ -741,6 +785,12 @@ route_key_down :: proc(
 ) {
 	if event.key == .None {return}
 	if event.key == .Tab && event.modifiers & KEY_SHORTCUT_MODIFIERS == {} {
+		is_backtab := .Shift in event.modifiers
+		if target != nil && !target.disabled && !target.pointer_only &&
+		   ((!is_backtab && target.captures_tab) || (is_backtab && target.captures_backtab)) {
+			event.target = target.id
+			return
+		}
 		if event.repeat {return}
 		scope_index := get_target_index(interaction, interaction.active_scope_id)
 		if scope_index >= 0 {
@@ -755,6 +805,9 @@ route_key_down :: proc(
 		return
 	}
 	if event.key == .Escape && event.modifiers == {} {
+		for &owner in interaction.focus.release_owners {
+			if owner == interaction.focus.id {owner = {}}
+		}
 		if interaction.active_scope_id.id != 0 {
 			event.target = interaction.active_scope_id
 			return
@@ -778,6 +831,7 @@ route_key_down :: proc(
 	}
 	key := activation_key(event.key)
 	if key == .None {return}
+	if (key == .Enter || key == .Keypad_Enter) && target.disable_enter_activation {return}
 	interaction.focus.visible = true
 	if event.repeat {return}
 	trigger := target.activate_on
@@ -1190,7 +1244,7 @@ get_resolved_response :: proc(
 		activated          = result.activated,
 		released           = result.released,
 		release_velocity   = result.release_velocity,
-		held               = (captured && !interaction.pointer_gesture.cancelled) ||
+		held               = (captured && hovered && !interaction.pointer_gesture.cancelled) ||
 			interaction.touch_held_target_id == id ||
 			keyboard_activation_held(&interaction.focus, id),
 		focused            = focused,
@@ -1206,6 +1260,8 @@ get_resolved_response :: proc(
 		middle_released    = result.middle_released,
 		middle_origin      = result.middle_origin,
 		middle_position    = middle_held ? interaction.pointer_gesture.middle_position : result.middle_position,
+		wheel_delta        = result.wheel_delta,
+		wheel_modifiers    = result.wheel_modifiers,
 		press_count        = result.press_count,
 		click_count        = result.click_count,
 		press_modifiers    = result.press_modifiers,
@@ -2112,6 +2168,7 @@ dnd_prepare_frame :: proc(state: ^State) {
 	for &event in state.interaction.input.events {
 		if event.kind == .Key_Down && !event.consumed && event.key == .Escape {
 			event.consumed = true
+			state.interaction.pointer_gesture.cancelled = true
 			dnd_clear(dnd)
 			return
 		}

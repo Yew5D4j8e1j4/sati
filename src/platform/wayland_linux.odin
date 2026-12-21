@@ -5,7 +5,10 @@ import "base:runtime"
 import "core:c"
 import "core:mem"
 import "core:strings"
+import "core:time"
+import "core:unicode/utf8"
 import "core:sys/posix"
+import "core:sys/linux"
 
 // --- src/presentation/wayland_shm/protocol_linux.odin ---
 
@@ -64,6 +67,7 @@ foreign wayland {
 	wl_seat_interface: Interface
 	wl_pointer_interface: Interface
 	wl_keyboard_interface: Interface
+	wl_touch_interface: Interface
 	wl_data_device_manager_interface: Interface
 	wl_data_device_interface: Interface
 	wl_data_offer_interface: Interface
@@ -72,7 +76,7 @@ foreign wayland {
 
 @(private)
 Surface_Request :: enum u32 {
-	Destroy = 0, Attach = 1, Commit = 6, Set_Buffer_Scale = 8, Damage_Buffer = 9,
+	Destroy = 0, Attach = 1, Damage = 2, Commit = 6, Set_Buffer_Scale = 8, Damage_Buffer = 9,
 }
 
 // Version 1 of the stable xdg-shell and optional xdg-decoration protocols.
@@ -82,7 +86,7 @@ Shell_Request :: enum u32 {Destroy, Create_Positioner, Get_Surface, Pong}
 @(private)
 Xdg_Surface_Request :: enum u32 {Destroy, Get_Toplevel, Get_Popup, Set_Geometry, Ack_Configure}
 @(private)
-Toplevel_Request :: enum u32 {Destroy, Set_Parent, Set_Title, Set_App_Id, Show_Menu, Move, Resize, Set_Max_Size, Set_Min_Size}
+Toplevel_Request :: enum u32 {Destroy, Set_Parent, Set_Title, Set_App_Id, Show_Menu, Move, Resize, Set_Max_Size, Set_Min_Size, Set_Maximized, Unset_Maximized, Set_Fullscreen, Unset_Fullscreen, Set_Minimized}
 @(private)
 Decoration_Manager_Request :: enum u32 {Destroy, Get_Toplevel_Decoration}
 @(private)
@@ -135,6 +139,11 @@ toplevel_requests := [?]Message{
 	{"resize", "ouu", nil},
 	{"set_max_size", "ii", nil},
 	{"set_min_size", "ii", nil},
+	{"set_maximized", "", nil},
+	{"unset_maximized", "", nil},
+	{"set_fullscreen", "?o", nil},
+	{"unset_fullscreen", "", nil},
+	{"set_minimized", "", nil},
 }
 @(private)
 toplevel_events := [?]Message{{"configure", "iia", nil}, {"close", "", nil}}
@@ -178,78 +187,89 @@ bind :: proc "contextless" (registry: Proxy, name: u32, iface: ^Interface, versi
 
 // --- src/presentation/wayland_shm/buffer_linux.odin ---
 
-foreign import libc "system:c"
-@(private)
-foreign libc {
-	memfd_create :: proc "c" (name: cstring, flags: c.uint) -> posix.FD ---
-}
-
 @(private)
 BUFFER_COUNT :: 5
 @(private)
 MAX_BUFFER_BYTES :: 256 * 1024 * 1024
 @(private)
 POOL_GRANULARITY :: 1024 * 1024
+@(private)
+MAX_POOL_HEADROOM :: 4 * POOL_GRANULARITY
 
 @(private)
 Buffer :: struct {
 	handle, pool:  Proxy,
 	pixels:        []u32,
 	width, height: i32,
+	stride:        int,
 	busy:          bool,
 	last_commit:   u64,
 }
 
 @(private)
-available_buffer :: proc(window: ^Window, width, height: i32) -> ^Buffer {
-	exact, reusable, empty: ^Buffer
-	count := int(width) * int(height)
-	for &buffer in window.buffers {
+shm_stride :: proc(width: int) -> int {
+	// Align row bytes to 256 for linear DMA-BUF import.
+	return (width + 63) & ~int(63)
+}
+
+@(private)
+available_buffer :: proc(buffers: []Buffer, width, height: i32) -> int {
+	exact, reusable, empty := -1, -1, -1
+	count := shm_stride(int(width)) * int(height)
+	for &buffer, i in buffers {
 		if buffer.busy {continue}
 		if buffer.handle != nil && buffer.width == width && buffer.height == height {
-			if exact == nil || buffer.last_commit > exact.last_commit {exact = &buffer}
+			if exact < 0 || buffer.last_commit > buffers[exact].last_commit {exact = i}
 		} else if len(buffer.pixels) >= count {
-			if reusable == nil || len(buffer.pixels) < len(reusable.pixels) {reusable = &buffer}
-		} else if empty == nil || len(buffer.pixels) < len(empty.pixels) {
-			empty = &buffer
+			if reusable < 0 || len(buffer.pixels) < len(buffers[reusable].pixels) {reusable = i}
+		} else if empty < 0 || len(buffer.pixels) < len(buffers[empty].pixels) {
+			empty = i
 		}
 	}
-	if exact != nil {return exact}
-	if reusable != nil {return reusable}
+	if exact >= 0 {return exact}
+	if reusable >= 0 {return reusable}
 	return empty
 }
 
 @(private)
 prepare_buffer :: proc(buffer: ^Buffer, shm: Proxy, width, height: i32, transparent: bool) -> bool {
+	if width <= 0 || height <= 0 || width > MAX_BUFFER_BYTES / size_of(u32) {return false}
+	stride := shm_stride(int(width))
+	if stride > MAX_BUFFER_BYTES / size_of(u32) / int(height) {return false}
 	if buffer.handle != nil && buffer.width == width && buffer.height == height {return true}
-	needed := int(width) * int(height) * size_of(u32)
+	needed := stride * int(height) * size_of(u32)
 	if needed > len(buffer.pixels) * size_of(u32) {
-		release_storage(buffer)
-		size := (needed + POOL_GRANULARITY - 1) / POOL_GRANULARITY * POOL_GRANULARITY
-		fd := memfd_create("sati-wayland-shm", 1) // MFD_CLOEXEC
-		if fd < 0 {return false}
+		// Reserve for growth without changing the visible buffer dimensions.
+		size := needed + min(needed / 2, MAX_POOL_HEADROOM)
+		size = min((size + POOL_GRANULARITY - 1) / POOL_GRANULARITY * POOL_GRANULARITY, MAX_BUFFER_BYTES)
+		memfd, fd_error := linux.memfd_create("sati-wayland-shm", {.CLOEXEC, .ALLOW_SEALING})
+		if fd_error != .NONE {return false}
+		fd := posix.FD(memfd)
 		defer posix.close(fd)
 		if posix.ftruncate(fd, posix.off_t(size)) != .OK {return false}
+		if linux.fcntl(memfd, linux.F_ADD_SEALS, {.SHRINK, .SEAL}) != .NONE {return false}
 		mapped := posix.mmap(nil, c.size_t(size), {.READ, .WRITE}, {.SHARED}, fd, 0)
 		if mapped == posix.MAP_FAILED || mapped == nil {return false}
-		buffer.pixels = ([^]u32)(mapped)[:size / size_of(u32)]
-		buffer.pool = create_proxy(shm, 0, &wl_shm_pool_interface, {}, {fd = c.int(fd)}, {i = i32(size)})
-		if buffer.pool == nil {
-			release_storage(buffer)
+		pool := create_proxy(shm, 0, &wl_shm_pool_interface, {}, {fd = c.int(fd)}, {i = i32(size)})
+		if pool == nil {
+			_ = posix.munmap(mapped, c.size_t(size))
 			return false
 		}
+		release_storage(buffer)
+		buffer.pool = pool
+		buffer.pixels = ([^]u32)(mapped)[:size / size_of(u32)]
 	}
 	destroy_proxy(buffer.handle, 0)
 	// ARGB8888 = 0, XRGB8888 = 1; both are mandatory wl_shm formats.
 	format: u32 = transparent ? 0 : 1
-	buffer.handle = create_proxy(buffer.pool, 0, &wl_buffer_interface, {}, {i = 0}, {i = width}, {i = height}, {i = width * 4}, {u = format})
+	buffer.handle = create_proxy(buffer.pool, 0, &wl_buffer_interface, {}, {i = 0}, {i = width}, {i = height}, {i = i32(stride * size_of(u32))}, {u = format})
 	if buffer.handle == nil {return false}
 	if wl_proxy_add_listener(buffer.handle, &buffer_listener, buffer) != 0 {
 		destroy_proxy(buffer.handle, 0)
 		buffer.handle = nil
 		return false
 	}
-	buffer.width, buffer.height = width, height
+	buffer.width, buffer.height, buffer.stride = width, height, stride
 	return true
 }
 
@@ -283,6 +303,7 @@ Frame :: struct {
 	// Native-endian premultiplied 0xAARRGGBB. The slice is borrowed for the duration of paint.
 	pixels:                        []u32,
 	width, height:                 i32,
+	stride:                        int, // pixels per row
 	logical_width, logical_height: i32,
 	scale:                         i32,
 }
@@ -401,12 +422,14 @@ present :: proc(window: ^Window, paint: Paint, data: rawptr = nil) -> Present_Re
 	width := i64(window.width) * i64(window.scale)
 	height := i64(window.height) * i64(window.scale)
 	if width <= 0 || height <= 0 || width > MAX_BUFFER_BYTES / 4 / height {return .Failed}
-	buffer := available_buffer(window, i32(width), i32(height))
-	if buffer == nil {return .Busy}
+	slot := available_buffer(window.buffers[:], i32(width), i32(height))
+	if slot < 0 {return .Busy}
+	buffer := &window.buffers[slot]
 	if !prepare_buffer(buffer, window.shm, i32(width), i32(height), window.transparent) {return .Failed}
 
 	frame := Frame{
-		pixels         = buffer.pixels[:int(width * height)],
+		pixels         = buffer.pixels[:buffer.stride * int(height)],
+		stride         = buffer.stride,
 		width          = i32(width),
 		height         = i32(height),
 		logical_width  = window.width,
@@ -529,6 +552,90 @@ SHM_Damage_Rect :: struct {
 	left, top, right, bottom: i32,
 }
 
+MAX_SHM_DAMAGE_RECTS :: 32
+
+SHM_Damage_Region :: struct {
+	rects: [MAX_SHM_DAMAGE_RECTS]Damage_Rect,
+	count: int,
+}
+
+@(private)
+shm_region_set_full :: proc(reg: ^SHM_Damage_Region, width, height: int) {
+	reg.rects[0] = {0, 0, width, height}
+	reg.count = width > 0 && height > 0 ? 1 : 0
+}
+
+@(private)
+shm_region_add_rects :: proc(reg: ^SHM_Damage_Region, rects: []Damage_Rect, width, height: int) {
+	if width <= 0 || height <= 0 {return}
+	if len(rects) == 0 {
+		shm_region_set_full(reg, width, height)
+		return
+	}
+	// Maintain a strictly disjoint set of rectangles so front-buffer repair
+	// never copies any pixel more than once.
+	pending: [MAX_SHM_DAMAGE_RECTS]Damage_Rect
+	for r in rects {
+		l := clamp(r.left, 0, width)
+		t := clamp(r.top, 0, height)
+		ri := clamp(r.right, l, width)
+		b := clamp(r.bottom, t, height)
+		if l >= ri || t >= b {continue}
+
+		// Subtract all existing rects in reg from {l, t, ri, b} so only non-overlapping pieces are added.
+		pcount := 1
+		pending[0] = {l, t, ri, b}
+		overflow := false
+		for i in 0..<reg.count {
+			e := reg.rects[i]
+			pi := 0
+			for pi < pcount {
+				p := pending[pi]
+				if p.right <= e.left || p.left >= e.right || p.bottom <= e.top || p.top >= e.bottom {
+					pi += 1
+					continue
+				}
+				pcount -= 1
+				pending[pi] = pending[pcount]
+				// Append up to 4 non-overlapping remainder strips.
+				strips: [4]Damage_Rect
+				sc := 0
+				if p.top < e.top       {strips[sc] = {p.left, p.top, p.right, e.top}; sc += 1}
+				if p.bottom > e.bottom {strips[sc] = {p.left, e.bottom, p.right, p.bottom}; sc += 1}
+				mt, mb := max(p.top, e.top), min(p.bottom, e.bottom)
+				if p.left < e.left     {strips[sc] = {p.left, mt, e.left, mb}; sc += 1}
+				if p.right > e.right   {strips[sc] = {e.right, mt, p.right, mb}; sc += 1}
+				if pcount + sc > MAX_SHM_DAMAGE_RECTS {
+					overflow = true
+					break
+				}
+				for k in 0..<sc {
+					pending[pcount] = strips[k]
+					pcount += 1
+				}
+			}
+			if overflow {break}
+		}
+		if overflow || reg.count + pcount > MAX_SHM_DAMAGE_RECTS {
+			u := Damage_Rect{l, t, ri, b}
+			for i in 0..<reg.count {
+				e := reg.rects[i]
+				u.left = min(u.left, e.left)
+				u.top = min(u.top, e.top)
+				u.right = max(u.right, e.right)
+				u.bottom = max(u.bottom, e.bottom)
+			}
+			reg.rects[0] = u
+			reg.count = 1
+		} else {
+			for k in 0..<pcount {
+				reg.rects[reg.count] = pending[k]
+				reg.count += 1
+			}
+		}
+	}
+}
+
 // Attaches a 5-buffer wl_shm presentation ring to an externally-owned
 // wl_display and wl_surface (e.g. an SDL window on native Wayland).
 // Never destroys the caller's display or surface.
@@ -542,7 +649,9 @@ External_Surface :: struct {
 	commit_count: u64,
 	buffers:      [BUFFER_COUNT]Buffer,
 	slot_valid:   [BUFFER_COUNT]bool,
-	slot_dirty:   [BUFFER_COUNT]SHM_Damage_Rect,
+	slot_dirty:   [BUFFER_COUNT]SHM_Damage_Region,
+	front_slot:   int,
+	shm_w, shm_h: i32,
 }
 
 attach_external :: proc(display, surface: rawptr, transparent := false, allocator := context.allocator) -> (^External_Surface, bool) {
@@ -553,6 +662,7 @@ attach_external :: proc(display, surface: rawptr, transparent := false, allocato
 	ext.display = Proxy(display)
 	ext.surface = Proxy(surface)
 	ext.transparent = transparent
+	ext.front_slot = -1
 
 	ok := false
 	defer if !ok {detach_external(ext)}
@@ -576,75 +686,77 @@ detach_external :: proc(ext: ^External_Surface) {
 	free(ext, ext.allocator)
 }
 
-@(private)
-union_damage :: proc(a, b: SHM_Damage_Rect) -> SHM_Damage_Rect {
-	if a.left >= a.right || a.top >= a.bottom {return b}
-	if b.left >= b.right || b.top >= b.bottom {return a}
-	return {min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom)}
-}
-
-external_acquire :: proc(ext: ^External_Surface, width, height: i32) -> (pixels: []u32, slot: int, slot_dirty: SHM_Damage_Rect, full_paint: bool, ok: bool) {
-	if ext == nil || width <= 0 || height <= 0 {return nil, -1, {}, true, false}
-	if i64(width) > MAX_BUFFER_BYTES / 4 / i64(height) {return nil, -1, {}, true, false}
+external_acquire :: proc(ext: ^External_Surface, width, height: i32) -> (pixels: []u32, front: Pixel_Buffer, slot: int, stride: int, slot_dirty: []Damage_Rect, full_paint: bool, ok: bool) {
+	if ext == nil || width <= 0 || height <= 0 {return nil, {}, -1, 0, nil, true, false}
+	if i64(width) > MAX_BUFFER_BYTES / 4 / i64(height) {return nil, {}, -1, 0, nil, true, false}
 	_ = wl_display_dispatch_pending(ext.display)
 
-	// Select newest-free matching buffer (smallest accumulated dirty region), or smallest reusable/empty slot.
-	exact, reusable, empty := -1, -1, -1
-	count := int(width) * int(height)
-	for i in 0..<BUFFER_COUNT {
-		buf := &ext.buffers[i]
-		if buf.busy {continue}
-		if buf.handle != nil && buf.width == width && buf.height == height {
-			if exact < 0 || buf.last_commit > ext.buffers[exact].last_commit {exact = i}
-		} else if len(buf.pixels) >= count {
-			if reusable < 0 || len(buf.pixels) < len(ext.buffers[reusable].pixels) {reusable = i}
-		} else if empty < 0 || len(buf.pixels) < len(ext.buffers[empty].pixels) {
-			empty = i
+	if ext.shm_w != width || ext.shm_h != height {
+		ext.shm_w, ext.shm_h = width, height
+		ext.front_slot = -1
+		for i in 0..<BUFFER_COUNT {
+			ext.slot_valid[i] = false
+			shm_region_set_full(&ext.slot_dirty[i], int(width), int(height))
 		}
 	}
-	chosen := exact
-	if chosen < 0 {chosen = reusable}
-	if chosen < 0 {chosen = empty}
-	if chosen < 0 {return nil, -1, {}, true, false}
+
+	count := shm_stride(int(width)) * int(height)
+	chosen := available_buffer(ext.buffers[:], width, height)
+	if chosen < 0 {return nil, {}, -1, 0, nil, true, false}
 
 	buf := &ext.buffers[chosen]
 	same_size := buf.handle != nil && buf.width == width && buf.height == height
-	if !prepare_buffer(buf, ext.shm, width, height, ext.transparent) {return nil, -1, {}, true, false}
+	if !prepare_buffer(buf, ext.shm, width, height, ext.transparent) {return nil, {}, -1, 0, nil, true, false}
 	if !same_size {
 		ext.slot_valid[chosen] = false
-		ext.slot_dirty[chosen] = {0, 0, width, height}
+		shm_region_set_full(&ext.slot_dirty[chosen], int(width), int(height))
 	}
-	needs_full := !ext.slot_valid[chosen]
-	dirty := needs_full ? SHM_Damage_Rect{0, 0, width, height} : ext.slot_dirty[chosen]
-	return buf.pixels[:count], chosen, dirty, needs_full, true
+	has_front := ext.front_slot >= 0 && ext.front_slot != chosen &&
+		ext.buffers[ext.front_slot].handle != nil &&
+		ext.buffers[ext.front_slot].width == width &&
+		ext.buffers[ext.front_slot].height == height
+	if has_front {
+		fb := &ext.buffers[ext.front_slot]
+		front = {pixels = fb.pixels[:fb.stride * int(height)], width = int(width), height = int(height), stride = fb.stride}
+		return buf.pixels[:count], front, chosen, buf.stride, ext.slot_dirty[chosen].rects[:ext.slot_dirty[chosen].count], false, true
+	}
+	if ext.front_slot == chosen && ext.slot_valid[chosen] {
+		return buf.pixels[:count], {}, chosen, buf.stride, nil, false, true
+	}
+	return buf.pixels[:count], {}, chosen, buf.stride, nil, true, true
 }
 
-external_commit :: proc(ext: ^External_Surface, slot: int, width, height: i32, damage: SHM_Damage_Rect = {}) -> bool {
+external_commit :: proc(ext: ^External_Surface, slot: int, width, height: i32, damage: []Damage_Rect = nil) -> bool {
 	if ext == nil || slot < 0 || slot >= BUFFER_COUNT {return false}
 	buf := &ext.buffers[slot]
 	if buf.handle == nil {return false}
 
-	dmg := damage
-	if dmg.left >= dmg.right || dmg.top >= dmg.bottom {
-		dmg = {0, 0, width, height}
-	}
-	dmg.left = clamp(dmg.left, 0, width)
-	dmg.top = clamp(dmg.top, 0, height)
-	dmg.right = clamp(dmg.right, dmg.left, width)
-	dmg.bottom = clamp(dmg.bottom, dmg.top, height)
-
 	send(ext.surface, Surface_Request.Attach, {o = buf.handle}, {i = 0}, {i = 0})
-	send(ext.surface, Surface_Request.Damage_Buffer, {i = dmg.left}, {i = dmg.top}, {i = dmg.right - dmg.left}, {i = dmg.bottom - dmg.top})
+	sent_any := false
+	for r in damage {
+		l := clamp(i32(r.left), 0, width)
+		t := clamp(i32(r.top), 0, height)
+		ri := clamp(i32(r.right), l, width)
+		b := clamp(i32(r.bottom), t, height)
+		if l < ri && t < b {
+			send(ext.surface, Surface_Request.Damage_Buffer, {i = l}, {i = t}, {i = ri - l}, {i = b - t})
+			sent_any = true
+		}
+	}
+	if !sent_any {
+		send(ext.surface, Surface_Request.Damage_Buffer, {i = 0}, {i = 0}, {i = width}, {i = height})
+	}
 	send(ext.surface, Surface_Request.Commit)
 	ext.commit_count += 1
 	buf.last_commit = ext.commit_count
 	buf.busy = true
 
 	ext.slot_valid[slot] = true
-	ext.slot_dirty[slot] = {}
+	ext.slot_dirty[slot].count = 0
+	ext.front_slot = slot
 	for j in 0..<BUFFER_COUNT {
 		if j == slot || !ext.slot_valid[j] {continue}
-		ext.slot_dirty[j] = union_damage(ext.slot_dirty[j], dmg)
+		shm_region_add_rects(&ext.slot_dirty[j], damage, int(width), int(height))
 	}
 
 	if wl_display_flush(ext.display) < 0 && posix.get_errno() != .EAGAIN {return false}
@@ -711,6 +823,35 @@ Seat_Request :: enum u32 {Get_Pointer = 0, Get_Keyboard = 1, Get_Touch = 2, Rele
 Pointer_Request :: enum u32 {Set_Cursor = 0, Release = 1}
 @(private)
 Keyboard_Request :: enum u32 {Release = 0}
+@(private)
+Touch_Request :: enum u32 {Release = 0}
+
+@(private)
+Fractional_Scale_Manager_Request :: enum u32 {Destroy = 0, Get_Fractional_Scale = 1}
+@(private)
+Fractional_Scale_Request :: enum u32 {Destroy = 0}
+@(private)
+Viewporter_Request :: enum u32 {Destroy = 0, Get_Viewport = 1}
+@(private)
+Viewport_Request :: enum u32 {Destroy = 0, Set_Source = 1, Set_Destination = 2}
+@(private)
+Xdg_Exporter_Request :: enum u32 {Destroy = 0, Export_Toplevel = 1}
+@(private)
+Xdg_Exported_Request :: enum u32 {Destroy = 0}
+@(private)
+Xdg_Activation_Request :: enum u32 {Destroy = 0, Get_Activation_Token = 1, Activate = 2}
+@(private)
+Xdg_Activation_Token_Request :: enum u32 {Set_Serial = 0, Set_App_Id = 1, Set_Surface = 2, Commit = 3, Destroy = 4}
+@(private)
+Linux_Dmabuf_Request :: enum u32 {Destroy = 0, Create_Params = 1}
+@(private)
+Linux_Buffer_Params_Request :: enum u32 {Destroy = 0, Add = 1, Create = 2, Create_Immed = 3}
+@(private)
+Syncobj_Manager_Request :: enum u32 {Destroy = 0, Get_Surface = 1, Import_Timeline = 2}
+@(private)
+Syncobj_Timeline_Request :: enum u32 {Destroy = 0}
+@(private)
+Syncobj_Surface_Request :: enum u32 {Destroy = 0, Set_Acquire_Point = 1, Set_Release_Point = 2}
 
 @(private)
 Data_Device_Manager_Request :: enum u32 {Create_Data_Source = 0, Get_Data_Device = 1, Release = 2}
@@ -796,6 +937,164 @@ cursor_shape_device_requests := [?]Message{
 }
 @(private)
 wp_cursor_shape_device_v1_interface := Interface{"wp_cursor_shape_device_v1", 1, len(cursor_shape_device_requests), raw_data(cursor_shape_device_requests[:]), 0, nil}
+
+@(private)
+fractional_scale_get_types := [?]^Interface{&wp_fractional_scale_v1_interface, &wl_surface_interface}
+@(private)
+fractional_scale_manager_requests := [?]Message{
+	{"destroy", "", nil},
+	{"get_fractional_scale", "no", raw_data(fractional_scale_get_types[:])},
+}
+@(private)
+wp_fractional_scale_manager_v1_interface := Interface{"wp_fractional_scale_manager_v1", 1, len(fractional_scale_manager_requests), raw_data(fractional_scale_manager_requests[:]), 0, nil}
+
+@(private)
+fractional_scale_requests := [?]Message{
+	{"destroy", "", nil},
+}
+@(private)
+fractional_scale_events := [?]Message{
+	{"preferred_scale", "u", nil},
+}
+@(private)
+wp_fractional_scale_v1_interface := Interface{"wp_fractional_scale_v1", 1, len(fractional_scale_requests), raw_data(fractional_scale_requests[:]), len(fractional_scale_events), raw_data(fractional_scale_events[:])}
+
+@(private)
+viewporter_get_types := [?]^Interface{&wp_viewport_interface, &wl_surface_interface}
+@(private)
+viewporter_requests := [?]Message{
+	{"destroy", "", nil},
+	{"get_viewport", "no", raw_data(viewporter_get_types[:])},
+}
+@(private)
+wp_viewporter_interface := Interface{"wp_viewporter", 1, len(viewporter_requests), raw_data(viewporter_requests[:]), 0, nil}
+
+@(private)
+viewport_requests := [?]Message{
+	{"destroy", "", nil},
+	{"set_source", "ffff", nil},
+	{"set_destination", "ii", nil},
+}
+@(private)
+wp_viewport_interface := Interface{"wp_viewport", 1, len(viewport_requests), raw_data(viewport_requests[:]), 0, nil}
+
+@(private)
+xdg_exporter_types := [?]^Interface{&zxdg_exported_v2_interface, &wl_surface_interface}
+@(private)
+xdg_exporter_requests := [?]Message{
+	{"destroy", "", nil},
+	{"export_toplevel", "no", raw_data(xdg_exporter_types[:])},
+}
+@(private)
+zxdg_exporter_v2_interface := Interface{"zxdg_exporter_v2", 1, len(xdg_exporter_requests), raw_data(xdg_exporter_requests[:]), 0, nil}
+
+@(private)
+xdg_exported_requests := [?]Message{
+	{"destroy", "", nil},
+}
+@(private)
+xdg_exported_events := [?]Message{
+	{"handle", "s", nil},
+}
+@(private)
+zxdg_exported_v2_interface := Interface{"zxdg_exported_v2", 1, len(xdg_exported_requests), raw_data(xdg_exported_requests[:]), len(xdg_exported_events), raw_data(xdg_exported_events[:])}
+
+@(private)
+xdg_activation_get_token_types := [?]^Interface{&xdg_activation_token_v1_interface}
+@(private)
+xdg_activation_activate_types := [?]^Interface{nil, &wl_surface_interface}
+@(private)
+xdg_activation_requests := [?]Message{
+	{"destroy", "", nil},
+	{"get_activation_token", "n", raw_data(xdg_activation_get_token_types[:])},
+	{"activate", "so", raw_data(xdg_activation_activate_types[:])},
+}
+@(private)
+xdg_activation_v1_interface := Interface{"xdg_activation_v1", 1, len(xdg_activation_requests), raw_data(xdg_activation_requests[:]), 0, nil}
+
+@(private)
+xdg_activation_token_serial_types := [?]^Interface{nil, &wl_seat_interface}
+@(private)
+xdg_activation_token_surface_types := [?]^Interface{&wl_surface_interface}
+@(private)
+xdg_activation_token_requests := [?]Message{
+	{"set_serial", "uo", raw_data(xdg_activation_token_serial_types[:])},
+	{"set_app_id", "s", nil},
+	{"set_surface", "o", raw_data(xdg_activation_token_surface_types[:])},
+	{"commit", "", nil},
+	{"destroy", "", nil},
+}
+@(private)
+xdg_activation_token_events := [?]Message{
+	{"done", "s", nil},
+}
+@(private)
+xdg_activation_token_v1_interface := Interface{"xdg_activation_token_v1", 1, len(xdg_activation_token_requests), raw_data(xdg_activation_token_requests[:]), len(xdg_activation_token_events), raw_data(xdg_activation_token_events[:])}
+
+@(private)
+linux_dmabuf_create_params_types := [?]^Interface{&zwp_linux_buffer_params_v1_interface}
+@(private)
+linux_dmabuf_requests := [?]Message{
+	{"destroy", "", nil},
+	{"create_params", "n", raw_data(linux_dmabuf_create_params_types[:])},
+}
+@(private)
+linux_dmabuf_events := [?]Message{
+	{"format", "u", nil},
+	{"modifier", "uuu", nil},
+}
+@(private)
+zwp_linux_dmabuf_v1_interface := Interface{"zwp_linux_dmabuf_v1", 3, len(linux_dmabuf_requests), raw_data(linux_dmabuf_requests[:]), len(linux_dmabuf_events), raw_data(linux_dmabuf_events[:])}
+
+@(private)
+linux_buffer_params_created_types := [?]^Interface{&wl_buffer_interface}
+@(private)
+linux_buffer_params_create_immed_types := [?]^Interface{&wl_buffer_interface, nil, nil, nil, nil}
+@(private)
+linux_buffer_params_requests := [?]Message{
+	{"destroy", "", nil},
+	{"add", "huuuuu", nil},
+	{"create", "iiuu", nil},
+	{"create_immed", "niiuu", raw_data(linux_buffer_params_create_immed_types[:])},
+}
+@(private)
+linux_buffer_params_events := [?]Message{
+	{"created", "n", raw_data(linux_buffer_params_created_types[:])},
+	{"failed", "", nil},
+}
+@(private)
+zwp_linux_buffer_params_v1_interface := Interface{"zwp_linux_buffer_params_v1", 3, len(linux_buffer_params_requests), raw_data(linux_buffer_params_requests[:]), len(linux_buffer_params_events), raw_data(linux_buffer_params_events[:])}
+
+@(private)
+syncobj_manager_get_surface_types := [?]^Interface{&wp_linux_drm_syncobj_surface_v1_interface, &wl_surface_interface}
+@(private)
+syncobj_manager_import_timeline_types := [?]^Interface{&wp_linux_drm_syncobj_timeline_v1_interface, nil}
+@(private)
+syncobj_manager_requests := [?]Message{
+	{"destroy", "", nil},
+	{"get_surface", "no", raw_data(syncobj_manager_get_surface_types[:])},
+	{"import_timeline", "nh", raw_data(syncobj_manager_import_timeline_types[:])},
+}
+@(private)
+wp_linux_drm_syncobj_manager_v1_interface := Interface{"wp_linux_drm_syncobj_manager_v1", 1, len(syncobj_manager_requests), raw_data(syncobj_manager_requests[:]), 0, nil}
+
+@(private)
+syncobj_timeline_requests := [?]Message{
+	{"destroy", "", nil},
+}
+@(private)
+wp_linux_drm_syncobj_timeline_v1_interface := Interface{"wp_linux_drm_syncobj_timeline_v1", 1, len(syncobj_timeline_requests), raw_data(syncobj_timeline_requests[:]), 0, nil}
+
+@(private)
+syncobj_surface_point_types := [?]^Interface{&wp_linux_drm_syncobj_timeline_v1_interface, nil, nil}
+@(private)
+syncobj_surface_requests := [?]Message{
+	{"destroy", "", nil},
+	{"set_acquire_point", "ouu", raw_data(syncobj_surface_point_types[:])},
+	{"set_release_point", "ouu", raw_data(syncobj_surface_point_types[:])},
+}
+@(private)
+wp_linux_drm_syncobj_surface_v1_interface := Interface{"wp_linux_drm_syncobj_surface_v1", 1, len(syncobj_surface_requests), raw_data(syncobj_surface_requests[:]), 0, nil}
 
 @(private)
 xdg_wm_dialog_types := [?]^Interface{&xdg_dialog_v1_interface, &xdg_toplevel_interface}
@@ -1022,6 +1321,7 @@ WL_Offer :: struct {
 	is_primary: bool,
 	allocator:  mem.Allocator,
 	mimes:      [dynamic]string,
+	source_actions, action: u32,
 }
 
 @(private)
@@ -1034,30 +1334,55 @@ WL_Source :: struct {
 }
 
 @(private)
+WL_DMABUF_Slot :: struct {
+	id:     DMABUF_Buffer,
+	handle: Proxy,
+	width:  i32,
+	height: i32,
+	busy:   bool,
+}
+
+@(private)
 WL_Window :: struct {
 	handle:      Window_Handle,
 	backend:     ^Wayland_Backend,
 	role:        Window_Role,
 	transparent: bool,
+	drop_enabled: bool,
 	surface:     Proxy,
 	xdg_surface: Proxy,
 	toplevel:    Proxy,
 	popup:       Proxy,
-	decoration:  Proxy,
-	dialog:      Proxy,
-	width:       i32,
-	height:      i32,
-	pending_w:   i32,
-	pending_h:   i32,
-	scale:       i32,
+	decoration:           Proxy,
+	dialog:               Proxy,
+	fractional_scale:     Proxy,
+	viewport:             Proxy,
+	exported:             Proxy,
+	exported_handle:      string,
+	dmabuf_slots:         [dynamic]^WL_DMABUF_Slot,
+	next_dmabuf_id:       u64,
+	syncobj_surface:      Proxy,
+	syncobj_timelines:    [dynamic]WL_Syncobj_Timeline,
+	next_timeline_id:     u64,
+	width:                i32,
+	height:               i32,
+	pending_w:            i32,
+	pending_h:            i32,
+	scale:                i32,
+	fractional_scale_120: u32,
 	configured:  bool,
+	visible:     bool,
+	configure_serial: u32,
+	ack_pending: bool,
 	focused:     bool,
 	slots:        [BUFFER_COUNT]Buffer,
-	slot_dirty:  [BUFFER_COUNT]SHM_Damage_Rect,
-	next_slot:   int,
+	slot_valid:   [BUFFER_COUNT]bool,
+	slot_dirty:   [BUFFER_COUNT]SHM_Damage_Region,
+	commit_count: u64,
 	pending_slot: int,
-	shm_w:       i32,
-	shm_h:       i32,
+	front_slot:   int,
+	shm_w:        i32,
+	shm_h:        i32,
 }
 
 @(private)
@@ -1069,6 +1394,39 @@ WL_Pointer_Frame :: struct {
 	axis_x, axis_y: f32,
 	v120_x, v120_y: i32,
 	axis_stop:      bool,
+	motion_time_ms: u32,
+}
+
+@(private)
+WL_Click :: struct {
+	window: Window_Handle,
+	button: Mouse_Button,
+	x, y: f32,
+	time_ms: u32,
+}
+
+@(private)
+WB_DOUBLE_CLICK_INTERVAL_MS :: 400
+
+@(private)
+WB_DOUBLE_CLICK_DISTANCE :: 5
+
+@(private)
+WL_Touch_Point :: struct {
+	active: bool,
+	id:     i32,
+	window: Window_Handle,
+	x, y:   f32,
+}
+
+@(private)
+WL_Drop_Transfer :: struct {
+	fd: posix.FD,
+	offer: ^WL_Offer,
+	window: Window_Handle,
+	x, y: f32,
+	mime: string,
+	bytes: [dynamic]u8,
 }
 
 Wayland_Backend :: struct {
@@ -1081,6 +1439,13 @@ Wayland_Backend :: struct {
 	decoration_manager: Proxy,
 	wm_dialog: Proxy,
 	cursor_shape_manager: Proxy,
+	fractional_scale_manager: Proxy,
+	viewporter: Proxy,
+	xdg_exporter: Proxy,
+	xdg_activation: Proxy,
+	linux_dmabuf: Proxy,
+	syncobj_manager: Proxy,
+	dmabuf_modifiers: map[u32][dynamic]u64,
 	text_input_manager: Proxy,
 	data_device_manager: Proxy,
 	primary_selection_manager: Proxy,
@@ -1088,10 +1453,13 @@ Wayland_Backend :: struct {
 	seat:           Proxy,
 	pointer:        Proxy,
 	keyboard:       Proxy,
+	touch:          Proxy,
 	cursor_shape:   Proxy,
 	text_input:     Proxy,
 	data_device:    Proxy,
 	primary_device: Proxy,
+
+	touch_points: [16]WL_Touch_Point,
 
 	wake_pipe: [2]posix.FD,
 
@@ -1108,9 +1476,13 @@ Wayland_Backend :: struct {
 	last_input_serial:    u32,
 	pointer_x, pointer_y: f32,
 	pointer_left_down:    bool,
+	previous_click:       WL_Click,
 	pointer_frame:        WL_Pointer_Frame,
 	last_cursor:          Cursor_Kind,
 	has_last_cursor:      bool,
+	cursor_surface:       Proxy,
+	cursor_buf:           Buffer,
+	last_custom_pixels:   rawptr,
 
 	// Keyboard + XKB state
 	keyboard_focus: Window_Handle,
@@ -1120,6 +1492,9 @@ Wayland_Backend :: struct {
 	modifiers:      Modifiers,
 	repeat_rate:    i32,
 	repeat_delay:   i32,
+	repeat_deadline: time.Tick,
+	repeat_event:   Event_Key,
+	repeat_time_ns: u64,
 
 	// Clipboard / Primary / DND offers & sources
 	offers:             [dynamic]^WL_Offer,
@@ -1128,6 +1503,10 @@ Wayland_Backend :: struct {
 	dnd_offer:          ^WL_Offer,
 	dnd_window:         Window_Handle,
 	dnd_serial:         u32,
+	dnd_mime:           string,
+	dnd_transfer:       WL_Drop_Transfer,
+	dnd_cancel_window:  Window_Handle,
+	outbound_drag:      bool,
 	dnd_x, dnd_y:       f32,
 	clipboard_source:   ^WL_Source,
 	primary_source:     ^WL_Source,
@@ -1135,15 +1514,22 @@ Wayland_Backend :: struct {
 	// IME (zwp_text_input_v3) double-buffered state
 	ime_focus:            Window_Handle,
 	ime_enabled:          bool,
+	ime_owner:            u64,
+	ime_serial, ime_enable_serial: u32,
+	ime_awaiting_state:   bool,
+	ime_surrounding:      [4001]u8,
+	ime_surrounding_len:  int,
+	ime_has_surrounding:  bool,
+	ime_cursor, ime_anchor: i32,
+	ime_rect:             [4]i32,
+	ime_hint, ime_purpose: u32,
+	ime_preedit_active:   bool,
 	ime_pending_preedit:  string,
 	ime_pending_c_begin:  i32,
 	ime_pending_c_end:    i32,
 	ime_pending_commit:   string,
 	ime_pending_del_bef:  u32,
 	ime_pending_del_aft:  u32,
-	ime_has_preedit:      bool,
-	ime_has_commit:       bool,
-	ime_has_delete:       bool,
 }
 
 wayland_backend_init :: proc(allocator := context.allocator) -> (^Wayland_Backend, bool) {
@@ -1160,12 +1546,15 @@ wayland_backend_init :: proc(allocator := context.allocator) -> (^Wayland_Backen
 	wb.next_handle = 1
 	wb.windows.allocator = allocator
 	wb.offers.allocator = allocator
+	wb.dmabuf_modifiers = make(map[u32][dynamic]u64, allocator)
 	wb.wake_pipe = {-1, -1}
 	wb.xkb_ctx = xkb_context_new(0)
 
-	if posix.pipe(&wb.wake_pipe) == .OK {
-		_ = posix.fcntl(wb.wake_pipe[0], .SETFL, posix.O_NONBLOCK)
-		_ = posix.fcntl(wb.wake_pipe[1], .SETFL, posix.O_NONBLOCK)
+	if posix.pipe(&wb.wake_pipe) != .OK ||
+	   posix.fcntl(wb.wake_pipe[0], .SETFL, posix.O_NONBLOCK) < 0 ||
+	   posix.fcntl(wb.wake_pipe[1], .SETFL, posix.O_NONBLOCK) < 0 {
+		wayland_backend_destroy(wb)
+		return nil, false
 	}
 
 	wb.registry = create_proxy(display, u32(1), &wl_registry_interface, {})
@@ -1201,6 +1590,7 @@ wayland_backend :: proc(wb: ^Wayland_Backend) -> Backend {
 		set_title           = wb_set_title,
 		set_size_hints      = wb_set_size_hints,
 		set_modal           = wb_set_modal,
+		set_window_state    = wb_set_window_state,
 		start_system_move   = wb_start_system_move,
 		start_system_resize = wb_start_system_resize,
 		apply_output        = wb_apply_output,
@@ -1209,9 +1599,24 @@ wayland_backend :: proc(wb: ^Wayland_Backend) -> Backend {
 		clipboard_has_text  = wb_clipboard_has_text,
 		clipboard_get       = wb_clipboard_get,
 		clipboard_set       = wb_clipboard_set,
-		create_presenter    = wb_create_presenter,
-		shutdown            = wb_shutdown_proc,
+		create_presenter        = wb_create_presenter,
+		create_dmabuf_presenter = wb_create_dmabuf_presenter,
+		shutdown                = wb_shutdown_proc,
 	}
+}
+
+wayland_backend_native_handles :: proc(data: rawptr, handle: Window_Handle) -> (display: rawptr, surface: rawptr) {
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return nil, nil}
+	w := wb_find_window(wb, handle)
+	return rawptr(wb.display), w != nil ? rawptr(w.surface) : nil
+}
+
+wayland_backend_exported_handle :: proc(data: rawptr, handle: Window_Handle) -> string {
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return ""}
+	w := wb_find_window(wb, handle)
+	return w != nil ? w.exported_handle : ""
 }
 
 @(private)
@@ -1226,6 +1631,7 @@ wayland_backend_destroy :: proc(wb: ^Wayland_Backend) {
 		wb_destroy_window(wb, w.handle)
 	}
 	delete(wb.windows)
+	wb_end_drop_transfer(wb, false)
 
 	for offer in wb.offers {
 		wb_free_offer(offer)
@@ -1233,21 +1639,37 @@ wayland_backend_destroy :: proc(wb: ^Wayland_Backend) {
 	delete(wb.offers)
 	wb_free_source(wb.clipboard_source)
 	wb_free_source(wb.primary_source)
-	if wb.ime_pending_preedit != "" {delete(wb.ime_pending_preedit, wb.allocator)}
-	if wb.ime_pending_commit != "" {delete(wb.ime_pending_commit, wb.allocator)}
+	wb_ime_clear_pending(wb)
 
 	if wb.xkb_state != nil {xkb_state_unref(wb.xkb_state)}
 	if wb.xkb_keymap != nil {xkb_keymap_unref(wb.xkb_keymap)}
 	if wb.xkb_ctx != nil {xkb_context_unref(wb.xkb_ctx)}
 
+	release_storage(&wb.cursor_buf)
+	destroy_proxy(wb.cursor_surface, Surface_Request.Destroy)
 	destroy_proxy(wb.cursor_shape, Cursor_Shape_Device_Request.Destroy)
 	destroy_proxy(wb.text_input, Text_Input_V3_Request.Destroy)
 	destroy_proxy(wb.primary_device, Primary_Selection_Device_Request.Destroy)
 	if wb.data_device != nil {wl_proxy_destroy(wb.data_device)}
 	if wb.pointer != nil {wl_proxy_destroy(wb.pointer)}
 	if wb.keyboard != nil {wl_proxy_destroy(wb.keyboard)}
+	if wb.touch != nil {
+		if wl_proxy_get_version(wb.touch) >= 3 {
+			destroy_proxy(wb.touch, Touch_Request.Release)
+		} else {
+			wl_proxy_destroy(wb.touch)
+		}
+	}
 	if wb.seat != nil {wl_proxy_destroy(wb.seat)}
 
+	destroy_proxy(wb.fractional_scale_manager, Fractional_Scale_Manager_Request.Destroy)
+	destroy_proxy(wb.viewporter, Viewporter_Request.Destroy)
+	destroy_proxy(wb.xdg_exporter, Xdg_Exporter_Request.Destroy)
+	destroy_proxy(wb.xdg_activation, Xdg_Activation_Request.Destroy)
+	destroy_proxy(wb.linux_dmabuf, Linux_Dmabuf_Request.Destroy)
+	destroy_proxy(wb.syncobj_manager, Syncobj_Manager_Request.Destroy)
+	for _, &mods in wb.dmabuf_modifiers {delete(mods)}
+	delete(wb.dmabuf_modifiers)
 	destroy_proxy(wb.cursor_shape_manager, Cursor_Shape_Manager_Request.Destroy)
 	destroy_proxy(wb.wm_dialog, Wm_Dialog_Request.Destroy)
 	destroy_proxy(wb.text_input_manager, Text_Input_Manager_V3_Request.Destroy)
@@ -1299,7 +1721,7 @@ wb_registry_global :: proc "c" (data: rawptr, registry: Proxy, name: u32, iface:
 	wb := cast(^Wayland_Backend)data
 	switch iface {
 	case "wl_compositor":
-		wb.compositor = bind(registry, name, &wl_compositor_interface, min(version, 4))
+		wb.compositor = bind(registry, name, &wl_compositor_interface, min(version, u32(wl_surface_interface.version), 6))
 	case "wl_shm":
 		wb.shm = bind(registry, name, &wl_shm_interface, 1)
 	case "xdg_wm_base":
@@ -1311,6 +1733,21 @@ wb_registry_global :: proc "c" (data: rawptr, registry: Proxy, name: u32, iface:
 		wb.wm_dialog = bind(registry, name, &xdg_wm_dialog_v1_interface, 1)
 	case "wp_cursor_shape_manager_v1":
 		wb.cursor_shape_manager = bind(registry, name, &wp_cursor_shape_manager_v1_interface, 1)
+	case "wp_fractional_scale_manager_v1":
+		wb.fractional_scale_manager = bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1)
+	case "wp_viewporter":
+		wb.viewporter = bind(registry, name, &wp_viewporter_interface, 1)
+	case "zxdg_exporter_v2":
+		wb.xdg_exporter = bind(registry, name, &zxdg_exporter_v2_interface, 1)
+	case "xdg_activation_v1":
+		wb.xdg_activation = bind(registry, name, &xdg_activation_v1_interface, 1)
+	case "zwp_linux_dmabuf_v1":
+		if version >= 2 {
+			wb.linux_dmabuf = bind(registry, name, &zwp_linux_dmabuf_v1_interface, min(version, 3))
+			if wb.linux_dmabuf != nil {_ = wl_proxy_add_listener(wb.linux_dmabuf, &wb_dmabuf_listener, wb)}
+		}
+	case "wp_linux_drm_syncobj_manager_v1":
+		wb.syncobj_manager = bind(registry, name, &wp_linux_drm_syncobj_manager_v1_interface, 1)
 	case "zwp_text_input_manager_v3":
 		wb.text_input_manager = bind(registry, name, &zwp_text_input_manager_v3_interface, 1)
 	case "wl_data_device_manager":
@@ -1366,6 +1803,7 @@ wb_seat_capabilities :: proc "c" (data: rawptr, seat: Proxy, caps: u32) {
 	wb := cast(^Wayland_Backend)data
 	has_pointer := (caps & 1) != 0
 	has_keyboard := (caps & 2) != 0
+	has_touch := (caps & 4) != 0
 
 	if has_pointer && wb.pointer == nil {
 		wb.pointer = create_proxy(seat, Seat_Request.Get_Pointer, &wl_pointer_interface, {})
@@ -1376,10 +1814,15 @@ wb_seat_capabilities :: proc "c" (data: rawptr, seat: Proxy, caps: u32) {
 			}
 		}
 	} else if !has_pointer && wb.pointer != nil {
+		release_storage(&wb.cursor_buf)
+		destroy_proxy(wb.cursor_surface, Surface_Request.Destroy)
+		wb.cursor_surface = nil
+		wb.last_custom_pixels = nil
 		destroy_proxy(wb.cursor_shape, Cursor_Shape_Device_Request.Destroy)
 		wb.cursor_shape = nil
 		wl_proxy_destroy(wb.pointer)
 		wb.pointer = nil
+		wb.previous_click = {}
 	}
 
 	if has_keyboard && wb.keyboard == nil {
@@ -1388,8 +1831,124 @@ wb_seat_capabilities :: proc "c" (data: rawptr, seat: Proxy, caps: u32) {
 	} else if !has_keyboard && wb.keyboard != nil {
 		wl_proxy_destroy(wb.keyboard)
 		wb.keyboard = nil
+		wb.repeat_deadline = {}
+		if w := wb_find_window(wb, wb.keyboard_focus); w != nil {
+			w.focused = false
+			wb_emit(wb, Event{window = w.handle, payload = Event_Window_Focus{focused = false}})
+		}
+		wb.keyboard_focus = INVALID_WINDOW
+	}
+
+	if has_touch && wb.touch == nil {
+		wb.touch = create_proxy(seat, Seat_Request.Get_Touch, &wl_touch_interface, {})
+		if wb.touch != nil {_ = wl_proxy_add_listener(wb.touch, &wb_touch_listener, wb)}
+	} else if !has_touch && wb.touch != nil {
+		if wl_proxy_get_version(wb.touch) >= 3 {
+			destroy_proxy(wb.touch, Touch_Request.Release)
+		} else {
+			wl_proxy_destroy(wb.touch)
+		}
+		wb.touch = nil
+		wb.touch_points = {}
 	}
 }
+
+// -----------------------------------------------------------------------------
+// Touch Listener (wl_touch)
+// -----------------------------------------------------------------------------
+
+@(private)
+wb_touch_down :: proc "c" (data: rawptr, _: Proxy, serial, time_ms: u32, surface: Proxy, id, sx, sy: i32) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	w := wb_find_window_by_surface(wb, surface)
+	if w == nil {return}
+	wb.last_input_serial = serial
+	x, y := wl_fixed_to_f32(sx), wl_fixed_to_f32(sy)
+	slot := -1
+	for i in 0 ..< len(wb.touch_points) {
+		if wb.touch_points[i].active && wb.touch_points[i].id == id {slot = i; break}
+		if !wb.touch_points[i].active && slot < 0 {slot = i}
+	}
+	if slot >= 0 {
+		wb.touch_points[slot] = {active = true, id = id, window = w.handle, x = x, y = y}
+	}
+	wb_emit(wb, Event{
+		window       = w.handle,
+		timestamp_ns = u64(time_ms) * 1_000_000,
+		payload      = Event_Touch{id = u64(id), phase = .Down, x = x, y = y},
+	})
+}
+
+@(private)
+wb_touch_up :: proc "c" (data: rawptr, _: Proxy, serial, time_ms: u32, id: i32) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	wb.last_input_serial = serial
+	for &tp in wb.touch_points {
+		if !tp.active || tp.id != id {continue}
+		win, x, y := tp.window, tp.x, tp.y
+		tp = {}
+		wb_emit(wb, Event{
+			window       = win,
+			timestamp_ns = u64(time_ms) * 1_000_000,
+			payload      = Event_Touch{id = u64(id), phase = .Up, x = x, y = y},
+		})
+		return
+	}
+}
+
+@(private)
+wb_touch_motion :: proc "c" (data: rawptr, _: Proxy, time_ms: u32, id, sx, sy: i32) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	x, y := wl_fixed_to_f32(sx), wl_fixed_to_f32(sy)
+	for &tp in wb.touch_points {
+		if !tp.active || tp.id != id {continue}
+		tp.x, tp.y = x, y
+		wb_emit(wb, Event{
+			window       = tp.window,
+			timestamp_ns = u64(time_ms) * 1_000_000,
+			payload      = Event_Touch{id = u64(id), phase = .Move, x = x, y = y},
+		})
+		return
+	}
+}
+
+@(private)
+wb_touch_frame :: proc "c" (_: rawptr, _: Proxy) {}
+
+@(private)
+wb_touch_cancel :: proc "c" (data: rawptr, _: Proxy) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	for &tp in wb.touch_points {
+		if !tp.active {continue}
+		win, id, x, y := tp.window, tp.id, tp.x, tp.y
+		tp = {}
+		wb_emit(wb, Event{
+			window  = win,
+			payload = Event_Touch{id = u64(id), phase = .Cancel, x = x, y = y},
+		})
+	}
+}
+
+@(private)
+wb_touch_shape :: proc "c" (_: rawptr, _: Proxy, _: i32, _: i32, _: i32) {}
+
+@(private)
+wb_touch_orientation :: proc "c" (_: rawptr, _: Proxy, _: i32, _: i32) {}
+
+@(private)
+wb_touch_listener := struct {
+	down:        proc "c" (rawptr, Proxy, u32, u32, Proxy, i32, i32, i32),
+	up:          proc "c" (rawptr, Proxy, u32, u32, i32),
+	motion:      proc "c" (rawptr, Proxy, u32, i32, i32, i32),
+	frame:       proc "c" (rawptr, Proxy),
+	cancel:      proc "c" (rawptr, Proxy),
+	shape:       proc "c" (rawptr, Proxy, i32, i32, i32),
+	orientation: proc "c" (rawptr, Proxy, i32, i32),
+}{wb_touch_down, wb_touch_up, wb_touch_motion, wb_touch_frame, wb_touch_cancel, wb_touch_shape, wb_touch_orientation}
 
 @(private)
 wb_seat_name :: proc "c" (_: rawptr, _: Proxy, _: cstring) {}
@@ -1430,9 +1989,11 @@ wb_pointer_leave :: proc "c" (data: rawptr, _: Proxy, serial: u32, surface: Prox
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
 	w := wb_find_window_by_surface(wb, surface)
+	wb_pointer_frame(wb, nil)
 	wb.pointer_enter_serial = 0
 	if w != nil && wb.pointer_focus == w.handle {
 		wb.pointer_focus = INVALID_WINDOW
+		wb.previous_click = {}
 		wb_emit(wb, Event{window = w.handle, payload = Event_Pointer_Leave{kind = .Mouse}})
 	}
 }
@@ -1443,7 +2004,12 @@ wb_pointer_motion :: proc "c" (data: rawptr, _: Proxy, time_ms: u32, sx, sy: i32
 	wb.pointer_frame.has_motion = true
 	wb.pointer_frame.x = wl_fixed_to_f32(sx)
 	wb.pointer_frame.y = wl_fixed_to_f32(sy)
-	wb.pointer_frame.time_ms = time_ms
+	wb.pointer_frame.motion_time_ms = time_ms
+	previous := &wb.previous_click
+	if abs(previous.x - wb.pointer_frame.x) > WB_DOUBLE_CLICK_DISTANCE ||
+	   abs(previous.y - wb.pointer_frame.y) > WB_DOUBLE_CLICK_DISTANCE {
+		previous.window = INVALID_WINDOW
+	}
 }
 
 @(private)
@@ -1454,16 +2020,34 @@ wb_pointer_button :: proc "c" (data: rawptr, _: Proxy, serial, time_ms, button, 
 	if wb.pointer_focus == INVALID_WINDOW {return}
 	btn, ok := linux_btn_to_mouse_button(button)
 	if !ok {return}
+	wb_flush_pointer_motion(wb)
 	pressed := state != 0
+	clicks := u8(1)
+	if pressed {clicks = wb_pointer_click(wb, btn, time_ms)}
 	if btn == .Left {wb.pointer_left_down = pressed}
 	wb_emit(wb, Event{
 		window       = wb.pointer_focus,
 		timestamp_ns = u64(time_ms) * 1_000_000,
 		payload      = Event_Pointer_Button{
 			x = wb.pointer_x, y = wb.pointer_y,
-			button = btn, mods = wb.modifiers, pressed = pressed, clicks = 1, kind = .Mouse,
+			button = btn, mods = wb.modifiers, pressed = pressed, clicks = clicks, kind = .Mouse,
 		},
 	})
+}
+
+@(private)
+wb_pointer_click :: proc(wb: ^Wayland_Backend, button: Mouse_Button, time_ms: u32) -> u8 {
+	previous := wb.previous_click
+	elapsed := time_ms - previous.time_ms // wl_pointer timestamps wrap at 32 bits.
+	if previous.window == wb.pointer_focus && previous.button == button &&
+	   0 < elapsed && elapsed < WB_DOUBLE_CLICK_INTERVAL_MS &&
+	   abs(previous.x - wb.pointer_x) <= WB_DOUBLE_CLICK_DISTANCE &&
+	   abs(previous.y - wb.pointer_y) <= WB_DOUBLE_CLICK_DISTANCE {
+		wb.previous_click = {}
+		return 2
+	}
+	wb.previous_click = {wb.pointer_focus, button, wb.pointer_x, wb.pointer_y, time_ms}
+	return 1
 }
 
 @(private)
@@ -1479,17 +2063,10 @@ wb_pointer_axis :: proc "c" (data: rawptr, _: Proxy, time_ms, axis: u32, value: 
 wb_pointer_frame :: proc "c" (data: rawptr, _: Proxy) {
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
+	wb_flush_pointer_motion(wb)
 	pf := wb.pointer_frame
 	wb.pointer_frame = {}
 	if wb.pointer_focus == INVALID_WINDOW {return}
-	if pf.has_motion {
-		wb.pointer_x, wb.pointer_y = pf.x, pf.y
-		wb_emit(wb, Event{
-			window       = wb.pointer_focus,
-			timestamp_ns = u64(pf.time_ms) * 1_000_000,
-			payload      = Event_Pointer_Move{x = pf.x, y = pf.y, kind = .Mouse, left_down = wb.pointer_left_down},
-		})
-	}
 	if pf.has_axis || pf.v120_x != 0 || pf.v120_y != 0 {
 		dx := pf.v120_x != 0 ? -f32(pf.v120_x) / 120.0 : -pf.axis_x / 15.0
 		dy := pf.v120_y != 0 ? -f32(pf.v120_y) / 120.0 : -pf.axis_y / 15.0
@@ -1503,6 +2080,20 @@ wb_pointer_frame :: proc "c" (data: rawptr, _: Proxy) {
 			},
 		})
 	}
+}
+
+@(private)
+wb_flush_pointer_motion :: proc(wb: ^Wayland_Backend) {
+	pf := &wb.pointer_frame
+	if !pf.has_motion {return}
+	pf.has_motion = false
+	wb.pointer_x, wb.pointer_y = pf.x, pf.y
+	if wb.pointer_focus == INVALID_WINDOW {return}
+	wb_emit(wb, Event{
+		window       = wb.pointer_focus,
+		timestamp_ns = u64(pf.motion_time_ms) * 1_000_000,
+		payload      = Event_Pointer_Move{x = pf.x, y = pf.y, kind = .Mouse, left_down = wb.pointer_left_down},
+	})
 }
 
 @(private)
@@ -1574,6 +2165,7 @@ wb_keyboard_keymap :: proc "c" (data: rawptr, _: Proxy, format: u32, fd: posix.F
 	}
 	if wb.xkb_state != nil {xkb_state_unref(wb.xkb_state)}
 	if wb.xkb_keymap != nil {xkb_keymap_unref(wb.xkb_keymap)}
+	wb.repeat_deadline = {}
 	wb.xkb_keymap = km
 	wb.xkb_state = st
 }
@@ -1583,6 +2175,7 @@ wb_keyboard_enter :: proc "c" (data: rawptr, _: Proxy, serial: u32, surface: Pro
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
 	w := wb_find_window_by_surface(wb, surface)
+	wb.repeat_deadline = {}
 	wb.keyboard_focus = w != nil ? w.handle : INVALID_WINDOW
 	if w != nil {
 		w.focused = true
@@ -1597,7 +2190,10 @@ wb_keyboard_leave :: proc "c" (data: rawptr, _: Proxy, serial: u32, surface: Pro
 	w := wb_find_window_by_surface(wb, surface)
 	if w != nil {
 		w.focused = false
-		if wb.keyboard_focus == w.handle {wb.keyboard_focus = INVALID_WINDOW}
+		if wb.keyboard_focus == w.handle {
+			wb.keyboard_focus = INVALID_WINDOW
+			wb.repeat_deadline = {}
+		}
 		wb_emit(wb, Event{window = w.handle, payload = Event_Window_Focus{focused = false}})
 	}
 }
@@ -1613,6 +2209,8 @@ wb_keyboard_key :: proc "c" (data: rawptr, _: Proxy, serial, time_ms, key_code, 
 	k := xkb_keysym_to_key(sym)
 	pressed := state != 0
 	is_repeat := state == 2
+	repeatable := xkb_keymap_key_repeats(wb.xkb_keymap, xkb_code) != 0
+	if is_repeat && (wb.repeat_rate > 0 || !repeatable) {return}
 
 	ev_key := Event_Key{
 		key      = k,
@@ -1621,31 +2219,51 @@ wb_keyboard_key :: proc "c" (data: rawptr, _: Proxy, serial, time_ms, key_code, 
 		pressed  = pressed,
 		repeat   = is_repeat,
 	}
-	utf8_len: int
 	if pressed {
 		n := xkb_state_key_get_utf8(wb.xkb_state, xkb_code, &ev_key.text[0], len(ev_key.text))
-		if n > 0 && n <= len(ev_key.text) {
-			utf8_len = int(n)
-			ev_key.text_len = u8(n)
-		}
+		if n > 0 && n < len(ev_key.text) {ev_key.text_len = u8(n)}
 	}
-	if k != .None {
+	event_time_ns := u64(time_ms) * 1_000_000
+	wb_emit_key(wb, &ev_key, event_time_ns)
+	if state == 1 && repeatable && wb.repeat_rate > 0 {
+		wb.repeat_event = ev_key
+		wb.repeat_event.repeat = true
+		delay := time.Duration(wb.repeat_delay) * time.Millisecond
+		wb.repeat_deadline = time.tick_add(time.tick_now(), delay)
+		wb.repeat_time_ns = event_time_ns + u64(delay)
+	} else if !pressed && wb.repeat_event.scancode == ev_key.scancode {
+		wb.repeat_deadline = {}
+	}
+}
+
+@(private)
+wb_emit_key :: proc(wb: ^Wayland_Backend, key: ^Event_Key, timestamp_ns: u64) {
+	if key.key != .None {
+		wb_emit(wb, Event{window = wb.keyboard_focus, timestamp_ns = timestamp_ns, payload = key^})
+	}
+	if key.pressed && key.text_len > 0 && key.mods & {.Ctrl, .Alt, .Super} == {} &&
+	   key.text[0] >= 0x20 && key.text[0] != 0x7f {
 		wb_emit(wb, Event{
 			window       = wb.keyboard_focus,
-			timestamp_ns = u64(time_ms) * 1_000_000,
-			payload      = ev_key,
+			timestamp_ns = timestamp_ns,
+			payload      = Event_Text_Commit{text = string(key.text[:key.text_len])},
 		})
 	}
-	if pressed && utf8_len > 0 && (wb.modifiers & {.Ctrl, .Alt, .Super}) == {} {
-		first := ev_key.text[0]
-		if first >= 0x20 && first != 0x7f {
-			wb_emit(wb, Event{
-				window       = wb.keyboard_focus,
-				timestamp_ns = u64(time_ms) * 1_000_000,
-				payload      = Event_Text_Commit{text = string(ev_key.text[:utf8_len])},
-			})
-		}
-	}
+}
+
+@(private)
+wb_dispatch_key_repeat :: proc(wb: ^Wayland_Backend) -> bool {
+	if wb.repeat_deadline == {} {return false}
+	now := time.tick_now()
+	late := time.tick_diff(wb.repeat_deadline, now)
+	if late < 0 {return false}
+	// Deliver one repeat when the loop was delayed, as Qt's repeating timer does.
+	wb.repeat_event.mods = wb.modifiers
+	wb_emit_key(wb, &wb.repeat_event, wb.repeat_time_ns + u64(late))
+	interval := time.Second / time.Duration(wb.repeat_rate)
+	wb.repeat_deadline = time.tick_add(now, interval)
+	wb.repeat_time_ns += u64(late + interval)
+	return true
 }
 
 @(private)
@@ -1664,8 +2282,9 @@ wb_keyboard_modifiers :: proc "c" (data: rawptr, _: Proxy, _: u32, depressed, la
 @(private)
 wb_keyboard_repeat_info :: proc "c" (data: rawptr, _: Proxy, rate, delay: i32) {
 	wb := cast(^Wayland_Backend)data
-	wb.repeat_rate = rate
-	wb.repeat_delay = delay
+	wb.repeat_rate = max(rate, 0)
+	wb.repeat_delay = max(delay, 0)
+	if rate <= 0 {wb.repeat_deadline = {}}
 }
 
 @(private)
@@ -1741,9 +2360,13 @@ wb_offer_mime :: proc "c" (data: rawptr, _: Proxy, mime: cstring) {
 }
 
 @(private)
-wb_offer_source_actions :: proc "c" (_: rawptr, _: Proxy, _: u32) {}
+wb_offer_source_actions :: proc "c" (data: rawptr, _: Proxy, actions: u32) {
+	(cast(^WL_Offer)data).source_actions = actions
+}
 @(private)
-wb_offer_action :: proc "c" (_: rawptr, _: Proxy, _: u32) {}
+wb_offer_action :: proc "c" (data: rawptr, _: Proxy, action: u32) {
+	(cast(^WL_Offer)data).action = action
+}
 
 @(private)
 wb_data_offer_listener := struct {
@@ -1771,43 +2394,95 @@ wb_data_device_offer :: proc "c" (data: rawptr, _: Proxy, offer_proxy: Proxy) {
 }
 
 @(private)
+WB_DND_COPY :: u32(1)
+
+@(private)
+wb_drop_mime :: proc(mimes: []string) -> cstring {
+	for supported in ([?]cstring{"text/uri-list", "text/plain;charset=utf-8", "text/plain"}) {
+		for mime in mimes {
+			if mime == string(supported) {return supported}
+		}
+	}
+	return nil
+}
+
+wayland_set_external_drop_enabled :: proc(data: rawptr, handle: Window_Handle, enabled: bool) -> bool {
+	wb := cast(^Wayland_Backend)data
+	w := wb_find_window(wb, handle)
+	if w == nil || wb.data_device == nil {return false}
+	w.drop_enabled = enabled
+	if enabled {return true}
+	if wb.dnd_window == handle {
+		send(wb.dnd_offer.proxy, Data_Offer_Request.Accept, {u = wb.dnd_serial}, {s = nil})
+		wb.dnd_window = INVALID_WINDOW
+		wb.dnd_mime = ""
+		wb.dnd_cancel_window = handle
+	}
+	if wb.dnd_transfer.window == handle {
+		wb.dnd_transfer.window = INVALID_WINDOW
+		wb_end_drop_transfer(wb, false)
+		wb.dnd_cancel_window = handle
+	}
+	return true
+}
+
+wayland_start_drag :: proc(data, source, surface, icon: rawptr, serial: u32) -> bool {
+	wb := cast(^Wayland_Backend)data
+	if wb == nil || wb.data_device == nil || wb.outbound_drag {return false}
+	wb.outbound_drag = true
+	send(wb.data_device, Data_Device_Request.Start_Drag, {o = Proxy(source)}, {o = Proxy(surface)}, {o = Proxy(icon)}, {u = serial})
+	return true
+}
+
+wayland_end_drag :: proc(data: rawptr) {
+	wb := cast(^Wayland_Backend)data
+	if wb != nil {wb.outbound_drag = false}
+}
+
+@(private)
+wb_drag_leave :: proc(wb: ^Wayland_Backend) {
+	if wb.dnd_window != INVALID_WINDOW {
+		wb_emit(wb, Event{window = wb.dnd_window, payload = Event_Drop_Leave{}})
+	}
+	wb_remove_offer(wb, wb.dnd_offer)
+	wb.dnd_offer = nil
+	wb.dnd_window = INVALID_WINDOW
+	wb.dnd_mime = ""
+}
+
+@(private)
 wb_data_device_enter :: proc "c" (data: rawptr, _: Proxy, serial: u32, surface: Proxy, sx, sy: i32, offer_proxy: Proxy) {
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
-	w := wb_find_window_by_surface(wb, surface)
-	wb.dnd_window = w != nil ? w.handle : INVALID_WINDOW
+	wb_drag_leave(wb)
+	offer := wb_find_offer(wb, offer_proxy)
+	if offer == nil {return}
+	wb.dnd_offer = offer
 	wb.dnd_serial = serial
+
+	w := wb_find_window_by_surface(wb, surface)
+	modern := wl_proxy_get_version(offer.proxy) >= 3
+	mime: cstring
+	if w != nil && w.drop_enabled && !wb.outbound_drag && wb.dnd_transfer.offer == nil &&
+	   (!modern || offer.source_actions & WB_DND_COPY != 0) {
+		mime = wb_drop_mime(offer.mimes[:])
+	}
+	send(offer.proxy, Data_Offer_Request.Accept, {u = serial}, {s = mime})
+	if modern && mime != nil {
+		send(offer.proxy, Data_Offer_Request.Set_Actions, {u = WB_DND_COPY}, {u = WB_DND_COPY})
+	}
+	if mime == nil {return}
+
+	wb.dnd_window = w.handle
+	wb.dnd_mime = string(mime)
 	wb.dnd_x, wb.dnd_y = wl_fixed_to_f32(sx), wl_fixed_to_f32(sy)
-	if wb.dnd_offer != nil && wb.dnd_offer.proxy != offer_proxy {
-		wb_remove_offer(wb, wb.dnd_offer)
-	}
-	wb.dnd_offer = wb_find_offer(wb, offer_proxy)
-	if wb.dnd_offer != nil && len(wb.dnd_offer.mimes) > 0 {
-		if cm, err := strings.clone_to_cstring(wb.dnd_offer.mimes[0], context.temp_allocator); err == nil {
-			send(wb.dnd_offer.proxy, Data_Offer_Request.Accept, {u = serial}, {s = cm})
-		}
-		if wl_proxy_get_version(wb.dnd_offer.proxy) >= 3 {
-			send(wb.dnd_offer.proxy, Data_Offer_Request.Set_Actions, {u = 1 | 2}, {u = 1})
-		}
-	}
-	if wb.dnd_window != INVALID_WINDOW {
-		mimes := wb.dnd_offer != nil ? wb.dnd_offer.mimes[:] : nil
-		wb_emit(wb, Event{window = wb.dnd_window, payload = Event_Drop_Enter{x = wb.dnd_x, y = wb.dnd_y, mime_types = mimes}})
-	}
+	wb_emit(wb, Event{window = w.handle, payload = Event_Drop_Begin{x = wb.dnd_x, y = wb.dnd_y}})
 }
 
 @(private)
 wb_data_device_leave :: proc "c" (data: rawptr, _: Proxy) {
 	context = runtime.default_context()
-	wb := cast(^Wayland_Backend)data
-	if wb.dnd_window != INVALID_WINDOW {
-		wb_emit(wb, Event{window = wb.dnd_window, payload = Event_Drop_Leave{}})
-	}
-	wb.dnd_window = INVALID_WINDOW
-	if wb.dnd_offer != nil {
-		wb_remove_offer(wb, wb.dnd_offer)
-		wb.dnd_offer = nil
-	}
+	wb_drag_leave(cast(^Wayland_Backend)data)
 }
 
 @(private)
@@ -1824,18 +2499,78 @@ wb_data_device_motion :: proc "c" (data: rawptr, _: Proxy, time_ms: u32, sx, sy:
 wb_data_device_drop :: proc "c" (data: rawptr, _: Proxy) {
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
-	if wb.dnd_window != INVALID_WINDOW && wb.dnd_offer != nil && len(wb.dnd_offer.mimes) > 0 {
-		mime := wb.dnd_offer.mimes[0]
-		if payload, ok := wb_read_offer(wb, wb.dnd_offer, mime, context.temp_allocator); ok {
-			wb_emit(wb, Event{
-				window  = wb.dnd_window,
-				payload = Event_Drop_Perform{x = wb.dnd_x, y = wb.dnd_y, mime_type = mime, data = payload},
-			})
-		}
-		if wl_proxy_get_version(wb.dnd_offer.proxy) >= 3 {
-			send(wb.dnd_offer.proxy, Data_Offer_Request.Finish)
-		}
+	offer := wb.dnd_offer
+	if wb.dnd_window == INVALID_WINDOW || offer == nil || wb.dnd_transfer.offer != nil ||
+	   (wl_proxy_get_version(offer.proxy) >= 3 && offer.action != WB_DND_COPY) {
+		wb_drag_leave(wb)
+		return
 	}
+	mime := strings.clone_to_cstring(wb.dnd_mime, context.temp_allocator)
+	fds: [2]linux.Fd
+	if mime == nil || linux.pipe2(&fds, {.CLOEXEC}) != .NONE {
+		wb_drag_leave(wb)
+		return
+	}
+	defer _ = linux.close(fds[1])
+	if posix.fcntl(posix.FD(fds[0]), .SETFL, posix.O_NONBLOCK) < 0 {
+		_ = linux.close(fds[0])
+		wb_drag_leave(wb)
+		return
+	}
+
+	wb.dnd_transfer = {
+		fd = posix.FD(fds[0]), offer = offer, window = wb.dnd_window,
+		x = wb.dnd_x, y = wb.dnd_y, mime = wb.dnd_mime,
+	}
+	wb.dnd_transfer.bytes.allocator = wb.allocator
+	// A compositor can send leave immediately after drop. The transfer owns the
+	// offer until the writer closes its pipe and the destination can finish.
+	wb.dnd_offer = nil
+	wb.dnd_window = INVALID_WINDOW
+	wb.dnd_mime = ""
+	send(offer.proxy, Data_Offer_Request.Receive, {s = mime}, {fd = c.int(fds[1])})
+}
+
+@(private)
+wb_end_drop_transfer :: proc(wb: ^Wayland_Backend, received: bool) {
+	transfer := wb.dnd_transfer
+	if transfer.offer == nil {return}
+	wb.dnd_transfer = {}
+	_ = posix.close(transfer.fd)
+	if received {
+		wb_emit(wb, Event{window = transfer.window, payload = Event_Drop_Perform{
+			x = transfer.x, y = transfer.y, mime_type = transfer.mime, data = transfer.bytes[:],
+		}})
+		if wl_proxy_get_version(transfer.offer.proxy) >= 3 {
+			send(transfer.offer.proxy, Data_Offer_Request.Finish)
+		}
+	} else if transfer.window != INVALID_WINDOW {
+		wb_emit(wb, Event{window = transfer.window, payload = Event_Drop_Leave{}})
+	}
+	delete(transfer.bytes)
+	wb_remove_offer(wb, transfer.offer)
+}
+
+@(private)
+wb_read_drop_transfer :: proc(wb: ^Wayland_Backend) {
+	// Keep input dispatch responsive while a source streams the selection.
+	MAX_DROP_BYTES :: 16 * 1024 * 1024
+	transfer := &wb.dnd_transfer
+	buf: [64 * 1024]u8
+	n := posix.read(transfer.fd, &buf[0], len(buf))
+	if n < 0 {
+		if posix.errno() != .EAGAIN && posix.errno() != .EINTR {wb_end_drop_transfer(wb, false)}
+		return
+	}
+	if n == 0 {
+		wb_end_drop_transfer(wb, true)
+		return
+	}
+	if n > MAX_DROP_BYTES - len(transfer.bytes) {
+		wb_end_drop_transfer(wb, false)
+		return
+	}
+	if _, err := append(&transfer.bytes, ..buf[:n]); err != nil {wb_end_drop_transfer(wb, false)}
 }
 
 @(private)
@@ -1975,6 +2710,8 @@ wb_ime_enter :: proc "c" (data: rawptr, _: Proxy, surface: Proxy) {
 	wb := cast(^Wayland_Backend)data
 	w := wb_find_window_by_surface(wb, surface)
 	wb.ime_focus = w != nil ? w.handle : INVALID_WINDOW
+	wb_ime_reset(wb)
+	if w != nil {wb_emit(wb, Event{window = w.handle, payload = Event_Window_Expose{}})}
 }
 
 @(private)
@@ -1982,66 +2719,195 @@ wb_ime_leave :: proc "c" (data: rawptr, _: Proxy, surface: Proxy) {
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
 	w := wb_find_window_by_surface(wb, surface)
-	if w != nil && wb.ime_focus == w.handle {
-		wb.ime_focus = INVALID_WINDOW
-		if wb.ime_enabled && wb.text_input != nil {
-			send(wb.text_input, Text_Input_V3_Request.Disable)
-			send(wb.text_input, Text_Input_V3_Request.Commit)
-			wb.ime_enabled = false
-		}
+	if surface != nil && (w == nil || wb.ime_focus != w.handle) {return}
+	if wb.ime_preedit_active {
+		wb_emit(wb, Event{window = wb.ime_focus, payload = Event_Text_Preedit{owner = wb.ime_owner}})
 	}
+	wb_ime_reset(wb)
+	wb.ime_focus = INVALID_WINDOW
+}
+
+@(private)
+wb_ime_clear_pending :: proc(wb: ^Wayland_Backend) {
+	delete(wb.ime_pending_preedit, wb.allocator)
+	delete(wb.ime_pending_commit, wb.allocator)
+	wb.ime_pending_preedit, wb.ime_pending_commit = "", ""
+	wb.ime_pending_c_begin, wb.ime_pending_c_end = 0, 0
+	wb.ime_pending_del_bef, wb.ime_pending_del_aft = 0, 0
+}
+
+@(private)
+wb_ime_reset :: proc(wb: ^Wayland_Backend) {
+	wb_ime_clear_pending(wb)
+	wb.ime_enabled = false
+	wb.ime_awaiting_state = false
+	wb.ime_preedit_active = false
+	wb.ime_owner = 0
+	wb.ime_has_surrounding = false
+	wb.ime_surrounding_len = 0
+}
+
+@(private)
+wb_ime_commit_state :: proc(wb: ^Wayland_Backend) {
+	send(wb.text_input, Text_Input_V3_Request.Commit)
+	wb.ime_serial += 1
 }
 
 @(private)
 wb_ime_preedit :: proc "c" (data: rawptr, _: Proxy, text: cstring, c_begin, c_end: i32) {
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
+	if !wb.ime_enabled {return}
 	if wb.ime_pending_preedit != "" {delete(wb.ime_pending_preedit, wb.allocator); wb.ime_pending_preedit = ""}
 	if text != nil {
 		if cloned, err := strings.clone(string(text), wb.allocator); err == nil {wb.ime_pending_preedit = cloned}
 	}
 	wb.ime_pending_c_begin = c_begin
 	wb.ime_pending_c_end = c_end
-	wb.ime_has_preedit = true
 }
 
 @(private)
 wb_ime_commit :: proc "c" (data: rawptr, _: Proxy, text: cstring) {
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
+	if !wb.ime_enabled {return}
 	if wb.ime_pending_commit != "" {delete(wb.ime_pending_commit, wb.allocator); wb.ime_pending_commit = ""}
 	if text != nil {
 		if cloned, err := strings.clone(string(text), wb.allocator); err == nil {wb.ime_pending_commit = cloned}
 	}
-	wb.ime_has_commit = true
 }
 
 @(private)
 wb_ime_delete :: proc "c" (data: rawptr, _: Proxy, before_bytes, after_bytes: u32) {
 	wb := cast(^Wayland_Backend)data
+	if !wb.ime_enabled {return}
 	wb.ime_pending_del_bef = before_bytes
 	wb.ime_pending_del_aft = after_bytes
-	wb.ime_has_delete = true
 }
 
 @(private)
-wb_ime_done :: proc "c" (data: rawptr, _: Proxy, _: u32) {
+wb_ime_done :: proc "c" (data: rawptr, _: Proxy, serial: u32) {
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
-	if wb.ime_focus != INVALID_WINDOW {
-		if wb.ime_has_delete {
-			wb_emit(wb, Event{window = wb.ime_focus, payload = Event_Text_Delete{before_bytes = wb.ime_pending_del_bef, after_bytes = wb.ime_pending_del_aft}})
-		}
-		if wb.ime_has_commit && wb.ime_pending_commit != "" {
-			wb_emit(wb, Event{window = wb.ime_focus, payload = Event_Text_Commit{text = wb.ime_pending_commit}})
-		}
-		if wb.ime_has_preedit {
-			wb_emit(wb, Event{window = wb.ime_focus, payload = Event_Text_Preedit{text = wb.ime_pending_preedit, cursor_begin = wb.ime_pending_c_begin, cursor_end = wb.ime_pending_c_end}})
+	defer wb_ime_clear_pending(wb)
+	if !wb.ime_enabled || i32(serial - wb.ime_enable_serial) < 0 {return}
+	if wb.ime_awaiting_state && serial == wb.ime_serial {
+		wb_emit(wb, Event{window = wb.ime_focus, payload = Event_Window_Expose{}})
+	}
+	wb.ime_awaiting_state = serial != wb.ime_serial
+
+	commit := Event_Text_Commit{
+		text = wb.ime_pending_commit, owner = wb.ime_owner,
+		delete_before = wb.ime_pending_del_bef, delete_after = wb.ime_pending_del_aft,
+	}
+	if !wb.ime_has_surrounding {commit.delete_before, commit.delete_after = 0, 0}
+	if (commit.delete_before != 0 || commit.delete_after != 0) && wb.ime_cursor != wb.ime_anchor {
+		// Qt ignores stale delete batches arriving after selection of a word.
+		return
+	}
+	if commit.text != "" || commit.delete_before != 0 || commit.delete_after != 0 {
+		wb_emit(wb, Event{window = wb.ime_focus, payload = commit})
+	}
+	preedit := wb.ime_pending_preedit
+	if preedit != "" || wb.ime_preedit_active {
+		wb_emit(wb, Event{window = wb.ime_focus, payload = Event_Text_Preedit{
+			text = preedit, cursor_begin = wb.ime_pending_c_begin, cursor_end = wb.ime_pending_c_end,
+			owner = wb.ime_owner,
+		}})
+	}
+	wb.ime_preedit_active = preedit != ""
+}
+
+@(private)
+wb_ime_content_type :: proc(ti: Text_Input_State) -> (hint, purpose: u32) {
+	if ti.multiline {hint |= 0x200}
+	if ti.input_kind == .Password {return hint | 0x40 | 0x80, 8}
+	if enabled, set := ti.autocorrect.(bool); set && enabled {hint |= 0x01 | 0x02}
+	switch ti.capitalization {
+	case .Default, .None:
+	case .Sentences: hint |= 0x04
+	case .Words: hint |= 0x20
+	case .Characters: hint |= 0x10
+	}
+	switch ti.input_kind {
+	case .Number: purpose = 3
+	case .URL: purpose = 5
+	case .Email: purpose = 6
+	case .Name: purpose = 7
+	case .Text, .Username, .Search, .Password:
+	}
+	return
+}
+
+@(private)
+wb_ime_surrounding_text :: proc(text: string, requested_cursor, requested_anchor: int) -> (string, i32, i32) {
+	LIMIT :: 4000
+	// Keep both selection endpoints where possible, and trim only at UTF-8 boundaries.
+	cursor := clamp(requested_cursor, 0, len(text))
+	for cursor > 0 && cursor < len(text) && text[cursor] & 0xc0 == 0x80 {cursor -= 1}
+	anchor := clamp(requested_anchor, max(cursor - LIMIT, 0), min(cursor + LIMIT, len(text)))
+	for anchor != cursor && anchor < len(text) && text[anchor] & 0xc0 == 0x80 {
+		anchor += anchor < cursor ? 1 : -1
+	}
+	lo, hi := min(cursor, anchor), max(cursor, anchor)
+	start := clamp(lo - (LIMIT - (hi - lo)) / 2, max(hi - LIMIT, 0), max(len(text) - LIMIT, 0))
+	for start < lo && text[start] & 0xc0 == 0x80 {start += 1}
+	end := min(start + LIMIT, len(text))
+	for end < len(text) && text[end] & 0xc0 == 0x80 {end -= 1}
+	return text[start:end], i32(cursor - start), i32(anchor - start)
+}
+
+@(private)
+wb_apply_text_input :: proc(wb: ^Wayland_Backend, ti: Text_Input_State) {
+	has_surrounding := ti.active && ti.has_surrounding && ti.input_kind != .Password
+	text: string
+	cursor, anchor: i32
+	if has_surrounding {
+		text, cursor, anchor = wb_ime_surrounding_text(ti.surrounding, ti.cursor, ti.anchor)
+		has_surrounding = utf8.valid_string(text) && !strings.contains(text, "\x00")
+	}
+	if wb.ime_enabled && (!ti.active || ti.owner != wb.ime_owner || ti.clear_composition ||
+	                      (wb.ime_has_surrounding && !has_surrounding)) {
+		send(wb.text_input, Text_Input_V3_Request.Disable)
+		wb_ime_commit_state(wb)
+		wb_ime_reset(wb)
+	}
+	if !ti.active || wb.ime_awaiting_state {return}
+
+	enable := !wb.ime_enabled
+	changed := enable
+	if enable {
+		send(wb.text_input, Text_Input_V3_Request.Enable)
+		wb.ime_enabled = true
+		wb.ime_owner = ti.owner
+		wb.ime_enable_serial = wb.ime_serial + 1
+	}
+	hint, purpose := wb_ime_content_type(ti)
+	if enable || hint != wb.ime_hint || purpose != wb.ime_purpose {
+		send(wb.text_input, Text_Input_V3_Request.Set_Content_Type, {u = hint}, {u = purpose})
+		wb.ime_hint, wb.ime_purpose = hint, purpose
+		changed = true
+	}
+	if has_surrounding {
+		if !wb.ime_has_surrounding || cursor != wb.ime_cursor || anchor != wb.ime_anchor ||
+		   text != string(wb.ime_surrounding[:wb.ime_surrounding_len]) {
+			copy(wb.ime_surrounding[:], text)
+			wb.ime_surrounding[len(text)] = 0
+			wb.ime_surrounding_len = len(text)
+			wb.ime_has_surrounding = true
+			wb.ime_cursor, wb.ime_anchor = cursor, anchor
+			send(wb.text_input, Text_Input_V3_Request.Set_Text_Change_Cause, {u = ti.ime_changed_text ? 0 : 1})
+			send(wb.text_input, Text_Input_V3_Request.Set_Surrounding_Text, {s = cstring(&wb.ime_surrounding[0])}, {i = cursor}, {i = anchor})
+			changed = true
 		}
 	}
-	if wb.ime_pending_preedit != "" {delete(wb.ime_pending_preedit, wb.allocator); wb.ime_pending_preedit = ""}
-	if wb.ime_pending_commit != "" {delete(wb.ime_pending_commit, wb.allocator); wb.ime_pending_commit = ""}
-	wb.ime_has_preedit, wb.ime_has_commit, wb.ime_has_delete = false, false, false
+	rect := [4]i32{i32(ti.x + ti.cursor_x), i32(ti.y), 1, max(1, i32(ti.h))}
+	if enable || rect != wb.ime_rect {
+		send(wb.text_input, Text_Input_V3_Request.Set_Cursor_Rectangle, {i = rect[0]}, {i = rect[1]}, {i = rect[2]}, {i = rect[3]})
+		wb.ime_rect = rect
+		changed = true
+	}
+	if changed {wb_ime_commit_state(wb)}
 }
 
 @(private)
@@ -2059,10 +2925,11 @@ wb_text_input_listener := struct {
 // -----------------------------------------------------------------------------
 
 @(private)
-wb_xdg_surface_configure :: proc "c" (data: rawptr, xdg_surf: Proxy, serial: u32) {
+wb_xdg_surface_configure :: proc "c" (data: rawptr, _: Proxy, serial: u32) {
 	context = runtime.default_context()
 	w := cast(^WL_Window)data
-	send(xdg_surf, Xdg_Surface_Request.Ack_Configure, {u = serial})
+	if !w.visible {return}
+	w.configure_serial, w.ack_pending = serial, true
 	resized := false
 	if w.pending_w > 0 && w.pending_h > 0 && (w.pending_w != w.width || w.pending_h != w.height) {
 		w.width, w.height = w.pending_w, w.pending_h
@@ -2072,11 +2939,68 @@ wb_xdg_surface_configure :: proc "c" (data: rawptr, xdg_surf: Proxy, serial: u32
 	if resized {
 		wb_emit(w.backend, Event{
 			window  = w.handle,
-			payload = Event_Window_Resize{geometry = {w.width, w.height, w.width * w.scale, w.height * w.scale, f32(w.scale)}},
+			payload = Event_Window_Resize{geometry = wb_window_geom(w)},
 		})
 	}
 	wb_emit(w.backend, Event{window = w.handle, payload = Event_Window_Expose{}})
 }
+
+@(private)
+wb_surface_listener := struct {
+	enter, leave: proc "c" (rawptr, Proxy, Proxy),
+	preferred_scale: proc "c" (rawptr, Proxy, i32),
+	preferred_transform: proc "c" (rawptr, Proxy, u32),
+}{output_changed, output_changed, wb_preferred_scale, preferred_transform}
+
+@(private)
+wb_preferred_scale :: proc "c" (data: rawptr, _: Proxy, scale: i32) {
+	context = runtime.default_context()
+	w := cast(^WL_Window)data
+	if scale <= 0 || scale == w.scale {return}
+	w.scale = scale
+	// When wp_fractional_scale_v1 + wp_viewport are active, preferred_scale_120 is authoritative.
+	if w.fractional_scale != nil && w.viewport != nil && w.fractional_scale_120 > 0 {return}
+	wb_emit(w.backend, Event{
+		window = w.handle,
+		payload = Event_Window_Resize{geometry = wb_window_geom(w)},
+	})
+}
+
+@(private)
+wb_fractional_preferred_scale :: proc "c" (data: rawptr, _: Proxy, scale_120: u32) {
+	context = runtime.default_context()
+	w := cast(^WL_Window)data
+	if scale_120 == 0 || scale_120 == w.fractional_scale_120 {return}
+	w.fractional_scale_120 = scale_120
+	wb_emit(w.backend, Event{
+		window  = w.handle,
+		payload = Event_Window_Resize{geometry = wb_window_geom(w)},
+	})
+}
+
+@(private)
+wb_fractional_scale_listener := struct {
+	preferred_scale: proc "c" (rawptr, Proxy, u32),
+}{wb_fractional_preferred_scale}
+
+@(private)
+wb_exported_handle :: proc "c" (data: rawptr, _: Proxy, handle: cstring) {
+	context = runtime.default_context()
+	w := cast(^WL_Window)data
+	if w == nil || handle == nil {return}
+	if w.exported_handle != "" {
+		delete(w.exported_handle, w.backend.allocator)
+		w.exported_handle = ""
+	}
+	if cloned, err := strings.clone(string(handle), w.backend.allocator); err == nil {
+		w.exported_handle = cloned
+	}
+}
+
+@(private)
+wb_exported_listener := struct {
+	handle: proc "c" (rawptr, Proxy, cstring),
+}{wb_exported_handle}
 
 @(private)
 wb_xdg_surface_listener := struct {configure: proc "c" (rawptr, Proxy, u32)}{wb_xdg_surface_configure}
@@ -2084,7 +3008,8 @@ wb_xdg_surface_listener := struct {configure: proc "c" (rawptr, Proxy, u32)}{wb_
 @(private)
 wb_toplevel_configure :: proc "c" (data: rawptr, _: Proxy, width, height: i32, _: rawptr) {
 	w := cast(^WL_Window)data
-	if width > 0 && height > 0 {w.pending_w, w.pending_h = width, height}
+	w.pending_w = width > 0 ? width : w.width
+	w.pending_h = height > 0 ? height : w.height
 }
 
 @(private)
@@ -2127,8 +3052,9 @@ wb_decoration_listener := struct {configure: proc "c" (rawptr, Proxy, u32)}{wb_d
 @(private)
 wb_capabilities :: proc(data: rawptr) -> Capabilities {
 	wb := cast(^Wayland_Backend)data
-	caps := Capabilities{.Clipboard_MIME, .Popup_Windows}
+	caps := Capabilities{.Native_File_Dialog, .Native_Folder_Dialog, .Native_Color_Picker, .System_Tray, .Clipboard_MIME, .Popup_Windows}
 	if wb != nil && wb.primary_device != nil {caps += {.Primary_Selection}}
+	if wb != nil && wb.touch != nil {caps += {.Touch_Screen}}
 	return caps
 }
 
@@ -2139,23 +3065,7 @@ wb_metrics :: proc(_: rawptr) -> Metrics {
 
 @(private)
 wb_poll_events :: proc(data: rawptr, sink: Event_Sink) {
-	wb := cast(^Wayland_Backend)data
-	if wb == nil {return}
-	prev := wb.active_sink
-	wb.active_sink = sink
-	defer wb.active_sink = prev
-
-	_ = wl_display_dispatch_pending(wb.display)
-	_ = wl_display_flush(wb.display)
-	if wl_display_prepare_read(wb.display) == 0 {
-		pfd := posix.pollfd{fd = wl_display_get_fd(wb.display), events = {.IN}}
-		if posix.poll(&pfd, 1, 0) > 0 && .IN in pfd.revents {
-			_ = wl_display_read_events(wb.display)
-		} else {
-			wl_display_cancel_read(wb.display)
-		}
-		_ = wl_display_dispatch_pending(wb.display)
-	}
+	_ = wb_wait_events(data, 0, sink)
 }
 
 @(private)
@@ -2166,28 +3076,63 @@ wb_wait_events :: proc(data: rawptr, timeout_ms: i32, sink: Event_Sink) -> bool 
 	wb.active_sink = sink
 	defer wb.active_sink = prev
 
-	for wl_display_prepare_read(wb.display) != 0 {
-		if wl_display_dispatch_pending(wb.display) < 0 {return false}
+	drop_cancelled := wb.dnd_cancel_window != INVALID_WINDOW
+	if drop_cancelled {
+		wb_emit(wb, Event{window = wb.dnd_cancel_window, payload = Event_Drop_Leave{}})
+		wb.dnd_cancel_window = INVALID_WINDOW
 	}
-	_ = wl_display_flush(wb.display)
-
-	fds := [2]posix.pollfd{
+	dispatched := wl_display_dispatch_pending(wb.display)
+	if dispatched < 0 {return wb_connection_lost(wb)}
+	if wl_display_prepare_read(wb.display) != 0 {
+		// A callback may have enqueued more events while dispatching.
+		if wl_display_dispatch_pending(wb.display) < 0 {return wb_connection_lost(wb)}
+		return true
+	}
+	fds := [3]posix.pollfd{
 		{fd = wl_display_get_fd(wb.display), events = {.IN}},
 		{fd = wb.wake_pipe[0], events = {.IN}},
+		{fd = -1, events = {.IN}},
 	}
-	nfds: posix.nfds_t = wb.wake_pipe[0] >= 0 ? 2 : 1
-	rc := posix.poll(&fds[0], nfds, c.int(timeout_ms))
+	if wb.dnd_transfer.offer != nil {fds[2].fd = wb.dnd_transfer.fd}
+	if wl_display_flush(wb.display) < 0 {
+		if posix.errno() != .EAGAIN {
+			wl_display_cancel_read(wb.display)
+			return wb_connection_lost(wb)
+		}
+		fds[0].events += {.OUT}
+	}
+
+	timeout := dispatched > 0 || drop_cancelled ? i32(0) : timeout_ms
+	if wb.repeat_deadline != {} {
+		remaining := max(time.tick_diff(time.tick_now(), wb.repeat_deadline), 0)
+		repeat_ms := i32((remaining + time.Millisecond - 1) / time.Millisecond)
+		timeout = timeout < 0 ? repeat_ms : min(timeout, repeat_ms)
+	}
+	rc := posix.poll(&fds[0], len(fds), c.int(timeout))
 	if rc > 0 && .IN in fds[0].revents {
-		_ = wl_display_read_events(wb.display)
+		if wl_display_read_events(wb.display) < 0 {return wb_connection_lost(wb)}
 	} else {
 		wl_display_cancel_read(wb.display)
 	}
-	if rc > 0 && nfds == 2 && .IN in fds[1].revents {
+	if rc < 0 && posix.errno() != .EINTR {return wb_connection_lost(wb)}
+	if fds[0].revents & {.ERR, .HUP, .NVAL} != {} {return wb_connection_lost(wb)}
+	if .IN in fds[1].revents {
 		drain: [64]u8
 		for posix.read(wb.wake_pipe[0], &drain[0], len(drain)) > 0 {}
 	}
-	_ = wl_display_dispatch_pending(wb.display)
-	return rc > 0
+	if fds[2].revents & {.IN, .HUP, .ERR, .NVAL} != {} {wb_read_drop_transfer(wb)}
+	if wl_display_dispatch_pending(wb.display) < 0 {return wb_connection_lost(wb)}
+	repeated := wb_dispatch_key_repeat(wb)
+	return dispatched > 0 || rc > 0 || repeated || drop_cancelled
+}
+
+@(private)
+wb_connection_lost :: proc(wb: ^Wayland_Backend) -> bool {
+	wb_end_drop_transfer(wb, false)
+	for w in wb.windows {
+		wb_emit(wb, Event{window = w.handle, payload = Event_Window_Close{}})
+	}
+	return true
 }
 
 @(private)
@@ -2199,7 +3144,8 @@ wb_wake_up :: proc(data: rawptr) {
 }
 
 @(private)
-wb_create_window :: proc(data: rawptr, desc: Window_Desc) -> (Window_Handle, bool) {
+wb_create_window :: proc(data: rawptr, requested: Window_Desc) -> (Window_Handle, bool) {
+	desc := requested
 	wb := cast(^Wayland_Backend)data
 	if wb == nil || wb.compositor == nil || wb.shell == nil {return INVALID_WINDOW, false}
 
@@ -2208,12 +3154,19 @@ wb_create_window :: proc(data: rawptr, desc: Window_Desc) -> (Window_Handle, boo
 	w.handle = Window_Handle(wb.next_handle)
 	wb.next_handle += 1
 	w.backend = wb
+	w.drop_enabled = true
 	w.role = desc.role
 	w.transparent = .Transparent in desc.flags
 	w.width = desc.width > 0 ? desc.width : 640
 	w.height = desc.height > 0 ? desc.height : 480
 	w.scale = 1
 	w.pending_slot = -1
+	w.front_slot = -1
+	w.visible = .Hidden not_in desc.flags
+	if .Resizable not_in desc.flags && desc.role == .Toplevel {
+		desc.min_w, desc.min_h = w.width, w.height
+		desc.max_w, desc.max_h = w.width, w.height
+	}
 
 	w.surface = create_proxy(wb.compositor, u32(0), &wl_surface_interface, {})
 	if w.surface == nil {free(w, wb.allocator); return INVALID_WINDOW, false}
@@ -2224,6 +3177,16 @@ wb_create_window :: proc(data: rawptr, desc: Window_Desc) -> (Window_Handle, boo
 		return INVALID_WINDOW, false
 	}
 	_ = wl_proxy_add_listener(w.xdg_surface, &wb_xdg_surface_listener, w)
+	_ = wl_proxy_add_listener(w.surface, &wb_surface_listener, w)
+	if wb.viewporter != nil {
+		w.viewport = create_proxy(wb.viewporter, Viewporter_Request.Get_Viewport, &wp_viewport_interface, {}, {o = w.surface})
+		if w.viewport != nil && wb.fractional_scale_manager != nil {
+			w.fractional_scale = create_proxy(wb.fractional_scale_manager, Fractional_Scale_Manager_Request.Get_Fractional_Scale, &wp_fractional_scale_v1_interface, {}, {o = w.surface})
+			if w.fractional_scale != nil {
+				_ = wl_proxy_add_listener(w.fractional_scale, &wb_fractional_scale_listener, w)
+			}
+		}
+	}
 
 	parent_win := wb_find_window(wb, desc.parent)
 	if (desc.role == .Popup || desc.role == .Tooltip) && parent_win != nil && parent_win.xdg_surface != nil {
@@ -2275,10 +3238,14 @@ wb_create_window :: proc(data: rawptr, desc: Window_Desc) -> (Window_Handle, boo
 				w.dialog = create_proxy(wb.wm_dialog, Wm_Dialog_Request.Get_Xdg_Dialog, &xdg_dialog_v1_interface, {}, {o = w.toplevel})
 				if w.dialog != nil {send(w.dialog, Xdg_Dialog_Request.Set_Modal)}
 			}
+			if wb.xdg_exporter != nil {
+				w.exported = create_proxy(wb.xdg_exporter, Xdg_Exporter_Request.Export_Toplevel, &zxdg_exported_v2_interface, {}, {o = w.surface})
+				if w.exported != nil {_ = wl_proxy_add_listener(w.exported, &wb_exported_listener, w)}
+			}
 		}
 	}
 
-	send(w.surface, Surface_Request.Commit)
+	if w.visible {send(w.surface, Surface_Request.Commit)}
 	_ = wl_display_flush(wb.display)
 	append(&wb.windows, w)
 	return w.handle, true
@@ -2294,9 +3261,38 @@ wb_destroy_window :: proc(data: rawptr, handle: Window_Handle) {
 	}
 	if idx < 0 {return}
 	w := wb.windows[idx]
+	_ = wayland_set_external_drop_enabled(wb, handle, false)
+	if wb.dnd_cancel_window == handle {wb.dnd_cancel_window = INVALID_WINDOW}
 	unordered_remove(&wb.windows, idx)
+	if wb.pointer_focus == handle {wb.pointer_focus = INVALID_WINDOW; wb.pointer_frame = {}}
+	if wb.previous_click.window == handle {wb.previous_click = {}}
+	if wb.keyboard_focus == handle {
+		wb.keyboard_focus = INVALID_WINDOW
+		wb.repeat_deadline = {}
+	}
+	if wb.ime_focus == handle {
+		wb.ime_focus = INVALID_WINDOW
+		wb_ime_reset(wb)
+	}
+	for &tp in wb.touch_points {
+		if tp.active && tp.window == handle {tp = {}}
+	}
 
 	for &slot in w.slots {release_storage(&slot)}
+	for ds in w.dmabuf_slots {
+		destroy_proxy(ds.handle, u32(0))
+		free(ds, wb.allocator)
+	}
+	delete(w.dmabuf_slots)
+	for tl in w.syncobj_timelines {
+		destroy_proxy(tl.handle, Syncobj_Timeline_Request.Destroy)
+	}
+	delete(w.syncobj_timelines)
+	destroy_proxy(w.syncobj_surface, Syncobj_Surface_Request.Destroy)
+	if w.exported_handle != "" {delete(w.exported_handle, wb.allocator)}
+	destroy_proxy(w.exported, Xdg_Exported_Request.Destroy)
+	destroy_proxy(w.fractional_scale, Fractional_Scale_Request.Destroy)
+	destroy_proxy(w.viewport, Viewport_Request.Destroy)
 	destroy_proxy(w.dialog, Xdg_Dialog_Request.Destroy)
 	destroy_proxy(w.decoration, Decoration_Request.Destroy)
 	destroy_proxy(w.popup, Popup_Request.Destroy)
@@ -2308,10 +3304,21 @@ wb_destroy_window :: proc(data: rawptr, handle: Window_Handle) {
 }
 
 @(private)
-wb_window_geometry :: proc(data: rawptr, handle: Window_Handle) -> Window_Geometry {
-	w := wb_find_window(cast(^Wayland_Backend)data, handle)
+wb_window_geom :: proc(w: ^WL_Window) -> Window_Geometry {
 	if w == nil {return {}}
-	return {w.width, w.height, w.width * w.scale, w.height * w.scale, f32(w.scale)}
+	if w.viewport != nil && w.fractional_scale_120 > 0 {
+		// fractional-scale-v1 spec: buffer size rounds halfway away from zero.
+		pw := i32((i64(w.width) * i64(w.fractional_scale_120) + 60) / 120)
+		ph := i32((i64(w.height) * i64(w.fractional_scale_120) + 60) / 120)
+		return {w.width, w.height, max(pw, 1), max(ph, 1), f32(w.fractional_scale_120) / 120.0}
+	}
+	sc := max(w.scale, 1)
+	return {w.width, w.height, w.width * sc, w.height * sc, f32(sc)}
+}
+
+@(private)
+wb_window_geometry :: proc(data: rawptr, handle: Window_Handle) -> Window_Geometry {
+	return wb_window_geom(wb_find_window(cast(^Wayland_Backend)data, handle))
 }
 
 @(private)
@@ -2323,12 +3330,12 @@ wb_is_window_focused :: proc(data: rawptr, handle: Window_Handle) -> bool {
 @(private)
 wb_set_visible :: proc(data: rawptr, handle: Window_Handle, visible: bool) {
 	w := wb_find_window(cast(^Wayland_Backend)data, handle)
-	if w == nil {return}
-	if !visible {
-		send(w.surface, Surface_Request.Attach, {o = nil}, {i = 0}, {i = 0})
-		send(w.surface, Surface_Request.Commit)
-		_ = wl_display_flush(w.backend.display)
-	}
+	if w == nil || w.visible == visible {return}
+	w.visible = visible
+	w.configured, w.ack_pending = false, false
+	if !visible {send(w.surface, Surface_Request.Attach, {o = nil}, {i = 0}, {i = 0})}
+	send(w.surface, Surface_Request.Commit)
+	_ = wl_display_flush(w.backend.display)
 }
 
 @(private)
@@ -2374,6 +3381,62 @@ wb_set_modal :: proc(data: rawptr, handle: Window_Handle, parent: Window_Handle,
 }
 
 @(private)
+WB_Activation_Req :: struct {
+	wb:      ^Wayland_Backend,
+	surface: Proxy,
+}
+
+@(private)
+wb_activation_done :: proc "c" (data: rawptr, token_proxy: Proxy, token: cstring) {
+	context = runtime.default_context()
+	req := cast(^WB_Activation_Req)data
+	if req != nil {
+		if req.wb != nil && req.wb.xdg_activation != nil && token != nil {
+			send(req.wb.xdg_activation, Xdg_Activation_Request.Activate, {s = token}, {o = req.surface})
+			_ = wl_display_flush(req.wb.display)
+		}
+		free(req, req.wb.allocator)
+	}
+	destroy_proxy(token_proxy, Xdg_Activation_Token_Request.Destroy)
+}
+
+@(private)
+wb_activation_token_listener := struct {
+	done: proc "c" (rawptr, Proxy, cstring),
+}{wb_activation_done}
+
+@(private)
+wb_set_window_state :: proc(data: rawptr, handle: Window_Handle, action: Window_State_Action) -> bool {
+	wb := cast(^Wayland_Backend)data
+	w := wb_find_window(wb, handle)
+	if w == nil || w.toplevel == nil {return false}
+	switch action {
+	case .Maximize:
+		send(w.toplevel, Toplevel_Request.Set_Maximized)
+	case .Restore:
+		send(w.toplevel, Toplevel_Request.Unset_Maximized)
+		send(w.toplevel, Toplevel_Request.Unset_Fullscreen)
+	case .Minimize:
+		send(w.toplevel, Toplevel_Request.Set_Minimized)
+	case .Raise:
+		if wb.xdg_activation == nil {return false}
+		tok := create_proxy(wb.xdg_activation, Xdg_Activation_Request.Get_Activation_Token, &xdg_activation_token_v1_interface, {})
+		if tok == nil {return false}
+		req, err := new(WB_Activation_Req, wb.allocator)
+		if err != nil {destroy_proxy(tok, Xdg_Activation_Token_Request.Destroy); return false}
+		req^ = {wb = wb, surface = w.surface}
+		_ = wl_proxy_add_listener(tok, &wb_activation_token_listener, req)
+		if wb.seat != nil && wb.last_input_serial != 0 {
+			send(tok, Xdg_Activation_Token_Request.Set_Serial, {u = wb.last_input_serial}, {o = wb.seat})
+		}
+		send(tok, Xdg_Activation_Token_Request.Set_Surface, {o = w.surface})
+		send(tok, Xdg_Activation_Token_Request.Commit)
+	}
+	_ = wl_display_flush(wb.display)
+	return true
+}
+
+@(private)
 wb_start_system_move :: proc(data: rawptr, handle: Window_Handle) -> bool {
 	wb := cast(^Wayland_Backend)data
 	w := wb_find_window(wb, handle)
@@ -2397,27 +3460,48 @@ wb_start_system_resize :: proc(data: rawptr, handle: Window_Handle, edge: Resize
 wb_apply_output :: proc(data: rawptr, handle: Window_Handle, out: ^Output) {
 	wb := cast(^Wayland_Backend)data
 	if wb == nil || out == nil {return}
-	if wb.cursor_shape != nil && wb.pointer_enter_serial != 0 && wb.pointer_focus == handle {
-		if !wb.has_last_cursor || wb.last_cursor != out.cursor {
-			send(wb.cursor_shape, Cursor_Shape_Device_Request.Set_Shape, {u = wb.pointer_enter_serial}, {u = cursor_kind_to_wp_shape(out.cursor)})
-			wb.last_cursor = out.cursor
-			wb.has_last_cursor = true
+	if wb.pointer != nil && wb.pointer_enter_serial != 0 && wb.pointer_focus == handle {
+		if out.custom_cursor.active && out.custom_cursor.width > 0 && out.custom_cursor.height > 0 &&
+		   len(out.custom_cursor.pixels) >= int(out.custom_cursor.width * out.custom_cursor.height * 4) {
+			cc := out.custom_cursor
+			pix_ptr := raw_data(cc.pixels)
+			if wb.last_custom_pixels != pix_ptr || wb.has_last_cursor {
+				if wb.cursor_surface == nil && wb.compositor != nil {
+					wb.cursor_surface = create_proxy(wb.compositor, u32(0), &wl_surface_interface, {})
+				}
+				if wb.cursor_surface != nil && prepare_buffer(&wb.cursor_buf, wb.shm, i32(cc.width), i32(cc.height), true) {
+					w_i, h_i := int(cc.width), int(cc.height)
+					for y in 0 ..< h_i {
+						dst := wb.cursor_buf.pixels[y * wb.cursor_buf.stride:]
+						for x in 0 ..< w_i {
+							off := (y * w_i + x) * 4
+							r, g, b, a := u32(cc.pixels[off]), u32(cc.pixels[off + 1]), u32(cc.pixels[off + 2]), u32(cc.pixels[off + 3])
+							if a < 255 {
+								r = (r * a + 127) / 255
+								g = (g * a + 127) / 255
+								b = (b * a + 127) / 255
+							}
+							dst[x] = (a << 24) | (r << 16) | (g << 8) | b
+						}
+					}
+					send(wb.cursor_surface, Surface_Request.Attach, {o = wb.cursor_buf.handle}, {i = 0}, {i = 0})
+					send(wb.cursor_surface, Surface_Request.Damage, {i = 0}, {i = 0}, {i = i32(cc.width)}, {i = i32(cc.height)})
+					send(wb.cursor_surface, Surface_Request.Commit)
+					send(wb.pointer, Pointer_Request.Set_Cursor, {u = wb.pointer_enter_serial}, {o = wb.cursor_surface}, {i = cc.hot_x}, {i = cc.hot_y})
+					wb.last_custom_pixels = pix_ptr
+					wb.has_last_cursor = false
+				}
+			}
+		} else if wb.cursor_shape != nil {
+			if !wb.has_last_cursor || wb.last_cursor != out.cursor || wb.last_custom_pixels != nil {
+				send(wb.cursor_shape, Cursor_Shape_Device_Request.Set_Shape, {u = wb.pointer_enter_serial}, {u = cursor_kind_to_wp_shape(out.cursor)})
+				wb.last_cursor = out.cursor
+				wb.has_last_cursor = true
+				wb.last_custom_pixels = nil
+			}
 		}
 	}
-	if wb.text_input != nil && wb.ime_focus == handle {
-		ti := out.text_input
-		if ti.active && !wb.ime_enabled {
-			send(wb.text_input, Text_Input_V3_Request.Enable)
-			wb.ime_enabled = true
-		} else if !ti.active && wb.ime_enabled {
-			send(wb.text_input, Text_Input_V3_Request.Disable)
-			wb.ime_enabled = false
-		}
-		if wb.ime_enabled {
-			send(wb.text_input, Text_Input_V3_Request.Set_Cursor_Rectangle, {i = i32(ti.x)}, {i = i32(ti.y)}, {i = max(1, i32(ti.w))}, {i = max(1, i32(ti.h))})
-		}
-		send(wb.text_input, Text_Input_V3_Request.Commit)
-	}
+	if wb.text_input != nil && wb.ime_focus == handle {wb_apply_text_input(wb, out.text_input)}
 	_ = wl_display_flush(wb.display)
 }
 
@@ -2527,8 +3611,16 @@ wb_clipboard_has_text :: proc(data: rawptr, kind: Clipboard_Kind) -> bool {
 wb_create_presenter :: proc(data: rawptr, handle: Window_Handle) -> (Surface_Presenter, bool) {
 	w := wb_find_window(cast(^Wayland_Backend)data, handle)
 	if w == nil {return {}, false}
+	// Detach explicit syncobj surface if switching live from Vulkan DMA-BUF back to CPU SHM,
+	// since wp_linux_drm_syncobj_surface_v1 rejects SHM buffers with unsupported_buffer.
+	if w.syncobj_surface != nil {
+		destroy_proxy(w.syncobj_surface, Syncobj_Surface_Request.Destroy)
+		w.syncobj_surface = nil
+		_ = wl_display_flush(w.backend.display)
+	}
 	return {
 		data           = w,
+		ready          = wb_presenter_ready,
 		acquire_target = wb_presenter_acquire,
 		present_target = wb_presenter_present,
 		commit_noop    = wb_presenter_commit_noop,
@@ -2536,49 +3628,105 @@ wb_create_presenter :: proc(data: rawptr, handle: Window_Handle) -> (Surface_Pre
 }
 
 @(private)
-wb_presenter_acquire :: proc(data: rawptr, width, height: int) -> (Pixel_Buffer, Damage_Rect, bool, bool) {
+wb_presenter_ready :: proc(data: rawptr) -> bool {
 	w := cast(^WL_Window)data
-	if w == nil || width <= 0 || height <= 0 {return {}, {}, true, false}
-	_ = wl_display_dispatch_pending(w.backend.display)
+	if !w.visible || !w.configured {return false}
+	for &slot in w.slots {
+		if !slot.busy {return true}
+	}
+	return false
+}
+
+@(private)
+wb_ack_configure :: proc(w: ^WL_Window) {
+	if !w.ack_pending {return}
+	send(w.xdg_surface, Xdg_Surface_Request.Ack_Configure, {u = w.configure_serial})
+	w.ack_pending = false
+}
+
+@(private)
+wb_presenter_acquire :: proc(data: rawptr, width, height: int) -> (Pixel_Buffer, Pixel_Buffer, []Damage_Rect, bool, bool) {
+	w := cast(^WL_Window)data
+	if w == nil || !wb_presenter_ready(w) || width <= 0 || height <= 0 || width > MAX_BUFFER_BYTES / size_of(u32) / height {
+		return {}, {}, nil, true, false
+	}
 	iw, ih := i32(width), i32(height)
 	size_changed := w.shm_w != iw || w.shm_h != ih
 	if size_changed {
 		w.shm_w, w.shm_h = iw, ih
-		for i in 0..<BUFFER_COUNT {w.slot_dirty[i] = {0, 0, iw, ih}}
+		w.front_slot = -1
+		for i in 0..<BUFFER_COUNT {
+			w.slot_valid[i] = false
+			shm_region_set_full(&w.slot_dirty[i], width, height)
+		}
 	}
-	chosen := -1
-	for offset in 0..<BUFFER_COUNT {
-		idx := (w.next_slot + offset) % BUFFER_COUNT
-		if !w.slots[idx].busy {chosen = idx; break}
-	}
-	if chosen < 0 {return {}, {}, true, false}
+	chosen := available_buffer(w.slots[:], iw, ih)
+	if chosen < 0 {return {}, {}, nil, true, false}
 	old_w, old_h := w.slots[chosen].width, w.slots[chosen].height
-	if !prepare_buffer(&w.slots[chosen], w.backend.shm, iw, ih, w.transparent) {return {}, {}, true, false}
-	needs_full := size_changed || old_w != iw || old_h != ih
-	dirty := needs_full ? Damage_Rect{0, 0, width, height} : Damage_Rect{int(w.slot_dirty[chosen].left), int(w.slot_dirty[chosen].top), int(w.slot_dirty[chosen].right), int(w.slot_dirty[chosen].bottom)}
+	if !prepare_buffer(&w.slots[chosen], w.backend.shm, iw, ih, w.transparent) {return {}, {}, nil, true, false}
+	if size_changed || old_w != iw || old_h != ih {
+		w.slot_valid[chosen] = false
+		shm_region_set_full(&w.slot_dirty[chosen], width, height)
+	}
 	w.pending_slot = chosen
-	return {pixels = w.slots[chosen].pixels[:width * height], width = width, height = height, stride = width}, dirty, needs_full, true
+	back := Pixel_Buffer{pixels = w.slots[chosen].pixels[:w.slots[chosen].stride * height], width = width, height = height, stride = w.slots[chosen].stride}
+	has_front := w.front_slot >= 0 && w.front_slot != chosen &&
+		w.slots[w.front_slot].handle != nil &&
+		w.slots[w.front_slot].width == iw &&
+		w.slots[w.front_slot].height == ih
+	if has_front {
+		fb := &w.slots[w.front_slot]
+		front := Pixel_Buffer{pixels = fb.pixels[:fb.stride * height], width = width, height = height, stride = fb.stride}
+		return back, front, w.slot_dirty[chosen].rects[:w.slot_dirty[chosen].count], false, true
+	}
+	if w.front_slot == chosen && w.slot_valid[chosen] {
+		return back, {}, nil, false, true
+	}
+	return back, {}, nil, true, true
 }
 
 @(private)
-wb_presenter_present :: proc(data: rawptr, buf: Pixel_Buffer, damage: Damage_Rect, _: bool) -> Presenter_Result {
+wb_presenter_present :: proc(data: rawptr, buf: Pixel_Buffer, damage: []Damage_Rect, _: bool) -> Presenter_Result {
 	w := cast(^WL_Window)data
 	if w == nil || w.pending_slot < 0 {return .Failed}
 	slot_idx := w.pending_slot
 	w.pending_slot = -1
 	slot := &w.slots[slot_idx]
-	dmg := SHM_Damage_Rect{i32(damage.left), i32(damage.top), i32(damage.right), i32(damage.bottom)}
-	if dmg.left >= dmg.right || dmg.top >= dmg.bottom {dmg = {0, 0, i32(buf.width), i32(buf.height)}}
+	w.slot_valid[slot_idx] = true
+	w.slot_dirty[slot_idx].count = 0
+	w.front_slot = slot_idx
 	for i in 0..<BUFFER_COUNT {
-		if i == slot_idx {w.slot_dirty[i] = {}}
-		else {w.slot_dirty[i] = union_damage(w.slot_dirty[i], dmg)}
+		if i == slot_idx || !w.slot_valid[i] {continue}
+		shm_region_add_rects(&w.slot_dirty[i], damage, buf.width, buf.height)
 	}
 	slot.busy = true
-	w.next_slot = (slot_idx + 1) % BUFFER_COUNT
-	if wl_proxy_get_version(w.surface) >= 3 {send(w.surface, Surface_Request.Set_Buffer_Scale, {i = w.scale})}
+	wb_ack_configure(w)
+	w.commit_count += 1
+	slot.last_commit = w.commit_count
+	if w.viewport != nil && w.fractional_scale_120 > 0 {
+		if wl_proxy_get_version(w.surface) >= 3 {send(w.surface, Surface_Request.Set_Buffer_Scale, {i = 1})}
+		send(w.viewport, Viewport_Request.Set_Destination, {i = w.width}, {i = w.height})
+	} else {
+		if wl_proxy_get_version(w.surface) >= 3 {send(w.surface, Surface_Request.Set_Buffer_Scale, {i = w.scale})}
+	}
 	send(w.surface, Surface_Request.Attach, {o = slot.handle}, {i = 0}, {i = 0})
 	if wl_proxy_get_version(w.surface) >= 4 {
-		send(w.surface, Surface_Request.Damage_Buffer, {i = dmg.left}, {i = dmg.top}, {i = dmg.right - dmg.left}, {i = dmg.bottom - dmg.top})
+		sent_any := false
+		for r in damage {
+			l := clamp(i32(r.left), 0, i32(buf.width))
+			t := clamp(i32(r.top), 0, i32(buf.height))
+			ri := clamp(i32(r.right), l, i32(buf.width))
+			b := clamp(i32(r.bottom), t, i32(buf.height))
+			if l < ri && t < b {
+				send(w.surface, Surface_Request.Damage_Buffer, {i = l}, {i = t}, {i = ri - l}, {i = b - t})
+				sent_any = true
+			}
+		}
+		if !sent_any {
+			send(w.surface, Surface_Request.Damage_Buffer, {i = 0}, {i = 0}, {i = i32(buf.width)}, {i = i32(buf.height)})
+		}
+	} else {
+		send(w.surface, Surface_Request.Damage, {i = 0}, {i = 0}, {i = w.width}, {i = w.height})
 	}
 	send(w.surface, Surface_Request.Commit)
 	_ = wl_display_flush(w.backend.display)
@@ -2588,10 +3736,277 @@ wb_presenter_present :: proc(data: rawptr, buf: Pixel_Buffer, damage: Damage_Rec
 @(private)
 wb_presenter_commit_noop :: proc(data: rawptr) {
 	w := cast(^WL_Window)data
-	if w == nil {return}
+	if w == nil || !w.visible || !w.configured {return}
+	wb_ack_configure(w)
 	if wl_proxy_get_version(w.surface) >= 4 {
 		send(w.surface, Surface_Request.Damage_Buffer, {i = 0}, {i = 0}, {i = 1}, {i = 1})
 	}
 	send(w.surface, Surface_Request.Commit)
 	_ = wl_display_flush(w.backend.display)
+}
+
+// -----------------------------------------------------------------------------
+// Zero-swapchain DMA-BUF Presenter (zwp_linux_dmabuf_v1 + wp_viewport)
+// -----------------------------------------------------------------------------
+
+@(private)
+wb_dmabuf_format :: proc "c" (_: rawptr, _: Proxy, _: u32) {}
+
+@(private)
+wb_dmabuf_modifier :: proc "c" (data: rawptr, _: Proxy, format, mod_hi, mod_lo: u32) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return}
+	mod := (u64(mod_hi) << 32) | u64(mod_lo)
+	mods := &wb.dmabuf_modifiers[format]
+	if mods == nil {
+		arr: [dynamic]u64
+		arr.allocator = wb.allocator
+		append(&arr, mod)
+		wb.dmabuf_modifiers[format] = arr
+		return
+	}
+	for existing in mods^ {
+		if existing == mod {return}
+	}
+	append(mods, mod)
+}
+
+@(private)
+wb_dmabuf_listener := struct {
+	format:   proc "c" (rawptr, Proxy, u32),
+	modifier: proc "c" (rawptr, Proxy, u32, u32, u32),
+}{wb_dmabuf_format, wb_dmabuf_modifier}
+
+@(private)
+wb_dmabuf_buffer_release :: proc "c" (data: rawptr, _: Proxy) {
+	slot := cast(^WL_DMABUF_Slot)data
+	if slot != nil {slot.busy = false}
+}
+
+@(private)
+wb_dmabuf_buffer_listener := struct {
+	release: proc "c" (rawptr, Proxy),
+}{wb_dmabuf_buffer_release}
+
+@(private)
+WL_Syncobj_Timeline :: struct {
+	id:     Sync_Timeline,
+	handle: Proxy,
+}
+
+@(private)
+wb_create_dmabuf_presenter :: proc(data: rawptr, handle: Window_Handle) -> (DMABUF_Presenter, bool) {
+	wb := cast(^Wayland_Backend)data
+	w := wb_find_window(wb, handle)
+	if wb == nil || w == nil || wb.linux_dmabuf == nil {return {}, false}
+	if w.dmabuf_slots.allocator.procedure == nil {
+		w.dmabuf_slots.allocator = wb.allocator
+	}
+	if w.syncobj_timelines.allocator.procedure == nil {
+		w.syncobj_timelines.allocator = wb.allocator
+	}
+	return {
+		data                   = w,
+		ready                  = wb_dmabuf_ready,
+		wake                   = proc(data: rawptr) {wb_wake_up((cast(^WL_Window)data).backend)},
+		modifiers_for_format   = wb_dmabuf_modifiers_for_format,
+		import_buffer          = wb_dmabuf_import,
+		destroy_buffer         = wb_dmabuf_destroy,
+		buffer_busy            = wb_dmabuf_busy,
+		supports_explicit_sync = wb_dmabuf_supports_explicit_sync,
+		import_timeline        = wb_dmabuf_import_timeline,
+		destroy_timeline       = wb_dmabuf_destroy_timeline,
+		present_buffer         = wb_dmabuf_present,
+		commit_noop            = wb_dmabuf_commit_noop,
+	}, true
+}
+
+@(private)
+wb_dmabuf_ready :: proc(data: rawptr) -> bool {
+	w := cast(^WL_Window)data
+	return w != nil && w.visible && w.configured
+}
+
+@(private)
+wb_dmabuf_modifiers_for_format :: proc(data: rawptr, drm_format: u32) -> []u64 {
+	w := cast(^WL_Window)data
+	if w == nil || w.backend == nil {return nil}
+	if mods, ok := &w.backend.dmabuf_modifiers[drm_format]; ok {
+		return mods^[:]
+	}
+	return nil
+}
+
+@(private)
+wb_dmabuf_commit_noop :: proc(data: rawptr) {
+	w := cast(^WL_Window)data
+	if w == nil || !w.visible || !w.configured || !w.ack_pending {return}
+	wb_ack_configure(w)
+	send(w.surface, Surface_Request.Commit)
+	_ = wl_display_flush(w.backend.display)
+}
+
+@(private)
+wb_dmabuf_find :: proc(w: ^WL_Window, id: DMABUF_Buffer) -> (^WL_DMABUF_Slot, int) {
+	if w == nil || id == 0 {return nil, -1}
+	for s, i in w.dmabuf_slots {
+		if s.id == id {return s, i}
+	}
+	return nil, -1
+}
+
+@(private)
+wb_dmabuf_import :: proc(data: rawptr, desc: DMABUF_Buffer_Desc) -> (DMABUF_Buffer, bool) {
+	w := cast(^WL_Window)data
+	if w == nil || w.backend == nil || w.backend.linux_dmabuf == nil {return 0, false}
+	if desc.width <= 0 || desc.height <= 0 || desc.plane_count <= 0 || desc.plane_count > 4 {return 0, false}
+	params := create_proxy(w.backend.linux_dmabuf, Linux_Dmabuf_Request.Create_Params, &zwp_linux_buffer_params_v1_interface, {})
+	if params == nil {return 0, false}
+	mod_hi := u32(desc.modifier >> 32)
+	mod_lo := u32(desc.modifier & 0xffffffff)
+	for i in 0 ..< desc.plane_count {
+		p := desc.planes[i]
+		send(params, Linux_Buffer_Params_Request.Add,
+			{fd = c.int(p.fd)}, {u = u32(i)}, {u = p.offset}, {u = p.stride}, {u = mod_hi}, {u = mod_lo})
+	}
+	buf := create_proxy(params, Linux_Buffer_Params_Request.Create_Immed, &wl_buffer_interface, {},
+		{i = desc.width}, {i = desc.height}, {u = desc.drm_format}, {u = 0})
+	destroy_proxy(params, Linux_Buffer_Params_Request.Destroy)
+	if buf == nil {return 0, false}
+
+	slot, err := new(WL_DMABUF_Slot, w.backend.allocator)
+	if err != nil {
+		destroy_proxy(buf, u32(0))
+		return 0, false
+	}
+	w.next_dmabuf_id += 1
+	slot^ = {
+		id     = DMABUF_Buffer(w.next_dmabuf_id),
+		handle = buf,
+		width  = desc.width,
+		height = desc.height,
+	}
+	_ = wl_proxy_add_listener(buf, &wb_dmabuf_buffer_listener, slot)
+	append(&w.dmabuf_slots, slot)
+	_ = wl_display_flush(w.backend.display)
+	return slot.id, true
+}
+
+@(private)
+wb_dmabuf_destroy :: proc(data: rawptr, id: DMABUF_Buffer) {
+	w := cast(^WL_Window)data
+	slot, idx := wb_dmabuf_find(w, id)
+	if slot == nil {return}
+	unordered_remove(&w.dmabuf_slots, idx)
+	destroy_proxy(slot.handle, u32(0))
+	free(slot, w.backend.allocator)
+	_ = wl_display_flush(w.backend.display)
+}
+
+@(private)
+wb_dmabuf_busy :: proc(data: rawptr, id: DMABUF_Buffer) -> bool {
+	slot, _ := wb_dmabuf_find(cast(^WL_Window)data, id)
+	return slot == nil || slot.busy
+}
+
+@(private)
+wb_dmabuf_supports_explicit_sync :: proc(data: rawptr) -> bool {
+	w := cast(^WL_Window)data
+	return w != nil && w.backend != nil && w.backend.syncobj_manager != nil
+}
+
+@(private)
+wb_dmabuf_find_timeline :: proc(w: ^WL_Window, id: Sync_Timeline) -> (Proxy, int) {
+	if w == nil || id == 0 {return nil, -1}
+	for tl, i in w.syncobj_timelines {
+		if tl.id == id {return tl.handle, i}
+	}
+	return nil, -1
+}
+
+@(private)
+wb_dmabuf_import_timeline :: proc(data: rawptr, fd: i32) -> (Sync_Timeline, bool) {
+	w := cast(^WL_Window)data
+	if w == nil || w.backend == nil || w.backend.syncobj_manager == nil || fd < 0 {return 0, false}
+	tl := create_proxy(w.backend.syncobj_manager, Syncobj_Manager_Request.Import_Timeline, &wp_linux_drm_syncobj_timeline_v1_interface, {}, {fd = c.int(fd)})
+	if tl == nil {return 0, false}
+	w.next_timeline_id += 1
+	id := Sync_Timeline(w.next_timeline_id)
+	append(&w.syncobj_timelines, WL_Syncobj_Timeline{id = id, handle = tl})
+	_ = wl_display_flush(w.backend.display)
+	return id, true
+}
+
+@(private)
+wb_dmabuf_destroy_timeline :: proc(data: rawptr, id: Sync_Timeline) {
+	w := cast(^WL_Window)data
+	tl, idx := wb_dmabuf_find_timeline(w, id)
+	if tl == nil {return}
+	unordered_remove(&w.syncobj_timelines, idx)
+	destroy_proxy(tl, Syncobj_Timeline_Request.Destroy)
+	_ = wl_display_flush(w.backend.display)
+}
+
+@(private)
+wb_dmabuf_present :: proc(data: rawptr, id: DMABUF_Buffer, active_w, active_h: i32, damage: []Damage_Rect, sync: Sync_Points = {}) -> Presenter_Result {
+	w := cast(^WL_Window)data
+	slot, _ := wb_dmabuf_find(w, id)
+	if w == nil || slot == nil || !w.visible || !w.configured {return .Failed}
+	if active_w <= 0 || active_h <= 0 || active_w > slot.width || active_h > slot.height {return .Failed}
+
+	slot.busy = true
+	wb_ack_configure(w)
+	w.commit_count += 1
+	if sync.acquire_timeline != 0 && sync.release_timeline != 0 && w.backend.syncobj_manager != nil {
+		if w.syncobj_surface == nil {
+			w.syncobj_surface = create_proxy(w.backend.syncobj_manager, Syncobj_Manager_Request.Get_Surface, &wp_linux_drm_syncobj_surface_v1_interface, {}, {o = w.surface})
+		}
+		acq_tl, _ := wb_dmabuf_find_timeline(w, sync.acquire_timeline)
+		rel_tl, _ := wb_dmabuf_find_timeline(w, sync.release_timeline)
+		if w.syncobj_surface != nil && acq_tl != nil && rel_tl != nil {
+			send(w.syncobj_surface, Syncobj_Surface_Request.Set_Acquire_Point,
+				{o = acq_tl}, {u = u32(sync.acquire_point >> 32)}, {u = u32(sync.acquire_point & 0xffffffff)})
+			send(w.syncobj_surface, Syncobj_Surface_Request.Set_Release_Point,
+				{o = rel_tl}, {u = u32(sync.release_point >> 32)}, {u = u32(sync.release_point & 0xffffffff)})
+		}
+	} else if w.syncobj_surface != nil {
+		// Detach explicit syncobj surface when switching live from an explicit-sync GPU (e.g. RADV iGPU)
+		// to an implicit-sync GPU (e.g. NVIDIA proprietary dGPU), otherwise KWin rejects the commit.
+		destroy_proxy(w.syncobj_surface, Syncobj_Surface_Request.Destroy)
+		w.syncobj_surface = nil
+	}
+	if w.viewport != nil {
+		if wl_proxy_get_version(w.surface) >= 3 {send(w.surface, Surface_Request.Set_Buffer_Scale, {i = 1})}
+		if active_w < slot.width || active_h < slot.height {
+			send(w.viewport, Viewport_Request.Set_Source, {i = 0}, {i = 0}, {i = active_w << 8}, {i = active_h << 8})
+		} else {
+			send(w.viewport, Viewport_Request.Set_Source, {i = -256}, {i = -256}, {i = -256}, {i = -256})
+		}
+		send(w.viewport, Viewport_Request.Set_Destination, {i = w.width}, {i = w.height})
+	} else if wl_proxy_get_version(w.surface) >= 3 {
+		send(w.surface, Surface_Request.Set_Buffer_Scale, {i = w.scale})
+	}
+	send(w.surface, Surface_Request.Attach, {o = slot.handle}, {i = 0}, {i = 0})
+	if wl_proxy_get_version(w.surface) >= 4 {
+		sent_any := false
+		for r in damage {
+			l := clamp(i32(r.left), 0, active_w)
+			t := clamp(i32(r.top), 0, active_h)
+			ri := clamp(i32(r.right), l, active_w)
+			b := clamp(i32(r.bottom), t, active_h)
+			if l < ri && t < b {
+				send(w.surface, Surface_Request.Damage_Buffer, {i = l}, {i = t}, {i = ri - l}, {i = b - t})
+				sent_any = true
+			}
+		}
+		if !sent_any {
+			send(w.surface, Surface_Request.Damage_Buffer, {i = 0}, {i = 0}, {i = active_w}, {i = active_h})
+		}
+	} else {
+		send(w.surface, Surface_Request.Damage, {i = 0}, {i = 0}, {i = w.width}, {i = w.height})
+	}
+	send(w.surface, Surface_Request.Commit)
+	_ = wl_display_flush(w.backend.display)
+	return .Presented
 }

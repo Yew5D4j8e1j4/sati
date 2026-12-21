@@ -75,7 +75,7 @@ sync_dialog_window :: proc(owner: ^sati.Context, assets, font_path, bold_path: s
 	opts.fps = .LowLatency
 	opts.allowed_frames_in_flight = 3
 	opts.modal_parent = owner
-	if err := sati.init(titles[kind], size.x, size.y, opts, ctx = &w.ctx); err != .None {
+	if err := sati.init(titles[kind], size.x, size.y, opts, build_ui = draw_dialog_window, ctx = &w.ctx); err != .None {
 		fmt.eprintln("Could not open dialog:", titles[kind], err)
 		dismiss_dialog(kind)
 		return

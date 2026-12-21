@@ -1,5 +1,6 @@
 package renderer
 
+import "core:math"
 import "core:mem"
 import "../layout"
 
@@ -39,6 +40,7 @@ Glyph_Key :: struct {
 	index:      u32,
 	pixel_size: u16,
 	style:      bit_set[Glyph_Style],
+	subpixel_x: u8, // 0..3 quarter-pixel horizontal phase (0 = whole pixel)
 }
 
 Text_Glyph :: struct {
@@ -326,7 +328,74 @@ Paint_Frame :: struct {
 
 Render_Result :: enum {
 	Presented,
+	Unchanged,
 	Skipped_Transient,
 	Failed,
 	Swapchain_Busy,
+}
+
+Painter_Stats :: struct {
+	tiles_total:         u32,
+	tiles_painted:       u32,
+	tiles_cached:        u32,
+	tile_overflows:      u32,
+	commands_count:      u32,
+	whole_frame_skipped: bool,
+	cache_hit_ratio:     f32,
+}
+
+Painter_Debug_Config :: struct {
+	force_uncached:        bool,
+	highlight_dirty_tiles: bool,
+}
+
+Atlas_Stats :: struct {
+	glyph_lookups:        u64,
+	glyph_cache_hits:     u64,
+	glyph_rasterizations: u64,
+	atlas_uploads:        u64,
+	atlas_pages:          u64,
+	atlas_glyphs_cached:  u64,
+	atlas_used_height_px: u64,
+}
+
+Renderer_Memory_Stats :: struct {
+	gpu_commands:        u64,
+	gpu_command_bytes:   u64,
+	gpu_aux_vec4s:       u64,
+	gpu_aux_bytes:       u64,
+	gpu_chunks:          u64,
+	coarse_bitset_bytes: u64,
+	tile_list_bytes:     u64,
+	tile_meta_bytes:     u64,
+	tile_hash_bytes:     u64,
+	dirty_tiles_bytes:   u64,
+	vram_compute_bytes:  u64,
+}
+
+is_finite_bounds :: proc(bounds: Bounds) -> bool {
+	return !math.is_nan(bounds.x) && !math.is_inf(bounds.x) &&
+	       !math.is_nan(bounds.y) && !math.is_inf(bounds.y) &&
+	       !math.is_nan(bounds.width) && !math.is_inf(bounds.width) &&
+	       !math.is_nan(bounds.height) && !math.is_inf(bounds.height)
+}
+
+is_finite_clip :: proc(clip: Clip_Rect) -> bool {
+	return !math.is_nan(clip.left) && !math.is_inf(clip.left) &&
+	       !math.is_nan(clip.top) && !math.is_inf(clip.top) &&
+	       !math.is_nan(clip.right) && !math.is_inf(clip.right) &&
+	       !math.is_nan(clip.bottom) && !math.is_inf(clip.bottom)
+}
+
+clip_rect_empty :: proc(clip: Clip_Rect) -> bool {
+	return !is_finite_clip(clip) || !(clip.right > clip.left && clip.bottom > clip.top)
+}
+
+color_premultiply :: proc(color: RGBA) -> RGBA {
+	a := clamp(color.a, 0, 1)
+	return {color.r * a, color.g * a, color.b * a, a}
+}
+
+paint_color_visible :: proc(color: Paint_Color) -> bool {
+	return color.gradient != 0 || color.solid.a > 0
 }

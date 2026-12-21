@@ -219,7 +219,7 @@ resolve_font_size :: proc(size, fallback: u16) -> u16 {
 @(private)
 set_element_borders :: proc(state: ^State, elem_idx: int, borders: []Border) {
 	if state == nil || elem_idx < 0 || elem_idx >= len(state.layout.building.elements) {return}
-	if cloned, err := slice.clone(borders, scratch_allocator(&state.scratch)); err == nil {
+	if cloned, err := slice.clone(borders, scratch_allocator(state.layout.building.scratch)); err == nil {
 		state.layout.building.elements[elem_idx].borders = cloned
 	}
 }
@@ -981,31 +981,90 @@ slider :: proc(
 	track_r := ws.fill.has_corner_radius ? corners(ws.fill.corner_radius) : resolve_widget_radius(config.corner_radius, ws)
 	thumb_r := ws.thumb.has_corner_radius ? corners(ws.thumb.corner_radius) : resolve_widget_radius(config.corner_radius, ws)
 
-	if config.orientation == .Vertical {
-		thumb_h := has_bounds ? min(thumb_height, bounds.height) : thumb_height
-		travel := has_bounds ? max(bounds.height - thumb_h, 0) : 0
-		top_h: Axis_Sizing
-		bottom_h: Axis_Sizing
-		if has_bounds {
-			top_h = fixed((1 - fraction) * travel)
-			bottom_h = fixed(fraction * travel)
-		} else {
-			top_h = percent((1 - fraction) * 0.85)
-			bottom_h = percent(fraction * 0.85)
-		}
-		{box({width = fixed(track_height), height = top_h, color = track_color, corner_radius = track_r, border = track_border_slice}, nil, ctx)}
-		{box({width = fixed(thumb_width), height = fixed(thumb_h), color = thumb_color, corner_radius = thumb_r, border = thumb_border_slice}, nil, ctx)}
-		{box({width = fixed(track_height), height = bottom_h, color = fill_color, corner_radius = track_r}, nil, ctx)}
-	} else {
-		left_width: Axis_Sizing
-		right_width := grow()
-		if has_bounds {left_width = fixed(fraction * max(bounds.width - thumb_width, 0))} else if fraction >= 1 {left_width = grow(); right_width = fixed(0)} else {left_width = percent(fraction * 0.85)}
-		{box({width = left_width, height = fixed(track_height), color = fill_color, corner_radius = track_r}, nil, ctx)}
-		{box({width = fixed(thumb_width), height = fixed(thumb_height), color = thumb_color, corner_radius = thumb_r, border = thumb_border_slice}, nil, ctx)}
-		{box({width = right_width, height = fixed(track_height), color = track_color, corner_radius = track_r, border = track_border_slice}, nil, ctx)}
-	}
+	has_track_border := len(track_border_slice) > 0
+	has_thumb_border := len(thumb_border_slice) > 0
+	draw_custom(paint_slider, Slider_Paint_Data{
+		vertical         = config.orientation == .Vertical,
+		fraction         = fraction,
+		track_height     = track_height,
+		thumb_width      = thumb_width,
+		thumb_height     = thumb_height,
+		track_color      = track_color,
+		fill_color       = fill_color,
+		thumb_color      = thumb_color,
+		track_r          = track_r,
+		thumb_r          = thumb_r,
+		has_track_border = has_track_border,
+		track_border     = has_track_border ? track_border_arr[0] : {},
+		has_thumb_border = has_thumb_border,
+		thumb_border     = has_thumb_border ? thumb_border_arr[0] : {},
+	}, .Background, ctx)
 	apply_draggable_cursor(config.disabled, response, ctx)
 	return changed
+}
+
+@(private)
+Slider_Paint_Data :: struct {
+	vertical:         bool,
+	fraction:         f32,
+	track_height:     f32,
+	thumb_width:      f32,
+	thumb_height:     f32,
+	track_color:      Color,
+	fill_color:       Color,
+	thumb_color:      Color,
+	track_r:          Corner_Radius,
+	thumb_r:          Corner_Radius,
+	has_track_border: bool,
+	track_border:     Border,
+	has_thumb_border: bool,
+	thumb_border:     Border,
+}
+
+@(private)
+paint_slider :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr) {
+	d := cast(^Slider_Paint_Data)data
+	if d.vertical {
+		thumb_h := min(d.thumb_height, bounds.height)
+		travel := max(bounds.height - thumb_h, 0)
+		top_h := (1 - d.fraction) * travel
+		bottom_h := d.fraction * travel
+		track_x := (bounds.width - d.track_height) * 0.5
+		thumb_x := (bounds.width - d.thumb_width) * 0.5
+		if top_h > 0 {
+			r := Bounds{track_x, 0, d.track_height, top_h}
+			canvas_rect(canvas, r, d.track_color, d.track_r)
+			if d.has_track_border {canvas_border(canvas, r, d.track_r, d.track_border)}
+		}
+		if thumb_h > 0 && d.thumb_width > 0 {
+			r := Bounds{thumb_x, top_h, d.thumb_width, thumb_h}
+			canvas_rect(canvas, r, d.thumb_color, d.thumb_r)
+			if d.has_thumb_border {canvas_border(canvas, r, d.thumb_r, d.thumb_border)}
+		}
+		if bottom_h > 0 {
+			canvas_rect(canvas, {track_x, top_h + thumb_h, d.track_height, bottom_h}, d.fill_color, d.track_r)
+		}
+	} else {
+		thumb_w := min(d.thumb_width, bounds.width)
+		travel := max(bounds.width - thumb_w, 0)
+		left_w := d.fraction * travel
+		right_w := max(bounds.width - left_w - thumb_w, 0)
+		track_y := (bounds.height - d.track_height) * 0.5
+		thumb_y := (bounds.height - d.thumb_height) * 0.5
+		if left_w > 0 {
+			canvas_rect(canvas, {0, track_y, left_w, d.track_height}, d.fill_color, d.track_r)
+		}
+		if thumb_w > 0 && d.thumb_height > 0 {
+			r := Bounds{left_w, thumb_y, thumb_w, d.thumb_height}
+			canvas_rect(canvas, r, d.thumb_color, d.thumb_r)
+			if d.has_thumb_border {canvas_border(canvas, r, d.thumb_r, d.thumb_border)}
+		}
+		if right_w > 0 {
+			r := Bounds{left_w + thumb_w, track_y, right_w, d.track_height}
+			canvas_rect(canvas, r, d.track_color, d.track_r)
+			if d.has_track_border {canvas_border(canvas, r, d.track_r, d.track_border)}
+		}
+	}
 }
 
 Scrollbar_Axis :: enum u8 {
@@ -1133,40 +1192,30 @@ scrollbar :: proc(
 	}
 	thickness := config.thickness > 0 ? config.thickness : 10
 	thumb_min := config.thumb_min > 0 ? config.thumb_min : 24
-	bounds, has_bounds := previous_bounds(element, ctx)
-	track_len := axis == .Horizontal ? bounds.width : bounds.height
-
-	thumb_len := track_len
-	if has_bounds && offset_max > 0 && track_len > 0 {
-		ratio := clamp(info.viewport[axis_idx] / max(info.content[axis_idx], 1), 0, 1)
-		thumb_len = clamp(track_len * ratio, min(thumb_min, track_len), track_len)
-	}
-	travel_max := max(track_len - thumb_len, 0)
 	offset_current := clamp(info.offset[axis_idx], 0, offset_max)
 
 	palette := widget_palette(ctx)
 	ws := resolve_widget_style(.Scrollbar, ctx)
 	if config.thickness == DEFAULT_SCROLLBAR.thickness {
-		if axis == .Vertical && ws.has_width && ws.width > 0 {thickness = ws.width}
+		if axis == .Vertical   && ws.has_width  && ws.width  > 0 {thickness = ws.width}
 		if axis == .Horizontal && ws.has_height && ws.height > 0 {thickness = ws.height}
 	}
 	track_box := config.box
 	track_box.padding = {}
 	if axis == .Vertical {
 		track_box.layout_direction = .TopToBottom
-		if track_box.width.mode == .Fit {track_box.width = fixed(thickness)}
-		if track_box.height.mode == .Fit {track_box.height = grow()}
+		if track_box.width.mode   == .Fit {track_box.width  = fixed(thickness)}
+		if track_box.height.mode  == .Fit {track_box.height = grow()}
 	} else {
 		track_box.layout_direction = .LeftToRight
-		if track_box.width.mode == .Fit {track_box.width = grow()}
-		if track_box.height.mode == .Fit {track_box.height = fixed(thickness)}
+		if track_box.width.mode   == .Fit {track_box.width  = grow()}
+		if track_box.height.mode  == .Fit {track_box.height = fixed(thickness)}
 	}
 	if config.color_track != nil {track_box.color = config.color_track}
 	// Keep scrollbar tracks matching scroll area background (transparent by default) and borderless unless caller explicitly supplies one.
 	if !configure_open_element(state, track_box) {return false}
 
-	if has_bounds && offset_max > 0 && thumb_len > 0 {
-		spacer_len := travel_max > 0 ? (offset_current / offset_max) * travel_max : 0
+	if offset_max > 0 {
 		inset := clamp(config.thumb_inset, 0, thickness * 0.5)
 		if ws.thumb.has_width && ws.thumb.width > 0 {
 			inset = max(0, (thickness - min(ws.thumb.width, thickness)) * 0.5)
@@ -1197,22 +1246,48 @@ scrollbar :: proc(
 				thumb_color = mix_color(thumb_base, RGBA{1, 1, 1, 1}, 0.14)
 			}
 		}
-		if axis == .Vertical {
-			{box({width = grow(), height = fixed(spacer_len)}, nil, ctx)}
-			{
-				box({width = grow(), height = fixed(thumb_len), padding = {left = inset, right = inset}}, nil, ctx)
-				box({width = grow(), height = grow(), color = thumb_color, corner_radius = radius}, nil, ctx)
-			}
-		} else {
-			{box({width = fixed(spacer_len), height = grow()}, nil, ctx)}
-			{
-				box({width = fixed(thumb_len), height = grow(), padding = {top = inset, bottom = inset}}, nil, ctx)
-				box({width = grow(), height = grow(), color = thumb_color, corner_radius = radius}, nil, ctx)
-			}
-		}
+		ratio := clamp(info.viewport[axis_idx] / max(info.content[axis_idx], 1), 0, 1)
+		draw_custom(paint_scrollbar_thumb, Scrollbar_Paint_Data{
+			vertical    = axis == .Vertical,
+			ratio       = ratio,
+			offset_frac = offset_current / offset_max,
+			thumb_min   = thumb_min,
+			inset       = inset,
+			color       = thumb_color,
+			radius      = radius,
+		}, .Background, ctx)
 	}
 	apply_draggable_cursor(false, response, ctx)
 	return changed
+}
+
+@(private)
+Scrollbar_Paint_Data :: struct {
+	vertical:    bool,
+	ratio:       f32,
+	offset_frac: f32,
+	thumb_min:   f32,
+	inset:       f32,
+	color:       Color,
+	radius:      Corner_Radius,
+}
+
+@(private)
+paint_scrollbar_thumb :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr) {
+	d := cast(^Scrollbar_Paint_Data)data
+	track_len := d.vertical ? bounds.height : bounds.width
+	if track_len <= 0 {return}
+	thumb_len := clamp(track_len * d.ratio, min(d.thumb_min, track_len), track_len)
+	if thumb_len <= 0 {return}
+	travel_max := max(track_len - thumb_len, 0)
+	spacer_len := d.offset_frac * travel_max
+	if d.vertical {
+		w := max(bounds.width - d.inset * 2, 0)
+		if w > 0 {canvas_rect(canvas, {d.inset, spacer_len, w, thumb_len}, d.color, d.radius)}
+	} else {
+		h := max(bounds.height - d.inset * 2, 0)
+		if h > 0 {canvas_rect(canvas, {spacer_len, d.inset, thumb_len, h}, d.color, d.radius)}
+	}
 }
 
 Scroll_Pane_Config :: struct {
@@ -2086,6 +2161,7 @@ Splitter_Config :: struct {
 	color_rubber_band:  Color,
 	disabled:           bool,
 	resize_target:      ID, // Optional earlier sibling to resize on the movement axis.
+	skip_drag_followup: bool, // The inline resize settles this drag's visuals. Explicit frame requests still apply.
 }
 
 DEFAULT_SPLITTER :: Splitter_Config{
@@ -2143,6 +2219,9 @@ splitter :: proc(
 	palette := widget_palette(ctx)
 	changed := false
 	axis_idx := axis == .Horizontal ? 0 : 1
+	if !config.disabled {
+		state.layout.building.elements[state.layout.open].pointer_hit_slop[axis_idx] = max(0, (5 - thick) / 2)
+	}
 	split_state, state_created := element_state(Splitter_State, element, ctx = ctx)
 	if split_state != nil {
 		if state_created || !split_state.dragging_rubber {
@@ -2209,7 +2288,6 @@ splitter :: proc(
 			if next != value^ {
 				value^ = next
 				changed = true
-				request_frame(ctx)
 			}
 		} else if response.released || !response.captured {
 			if split_state != nil {split_state.cancelled = false}
@@ -2233,17 +2311,23 @@ splitter :: proc(
 			if next != value^ {
 				value^ = next
 				changed = true
-				request_frame(ctx)
 			}
 		}
 	}
 
-	if changed && resize_target.id != 0 {
-		index := state.layout.building.indices[resize_target.id]
-		if index > 0 && state.layout.building.elements[index].parent == state.layout.building.elements[state.layout.open].parent {
+	index := state.layout.building.indices[resize_target.id]
+	resizes_sibling := index > 0 && state.layout.building.elements[index].parent == state.layout.building.elements[state.layout.open].parent
+	if changed {
+		if resizes_sibling {
 			sizing := &state.layout.building.elements[index].rules.sizing
 			if axis == .Horizontal {sizing[.X] = fixed(value^)} else {sizing[.Y] = fixed(value^)}
+		} else {
+			request_frame(ctx)
 		}
+	}
+	if config.skip_drag_followup && resizes_sibling && !config.disabled && config.resize_mode == .Live &&
+	   response.captured && response.dragging && state.captured_move_followup == .Pending {
+		state.captured_move_followup = .Settled
 	}
 
 	rubber_active := config.resize_mode == .Rubber_Band && split_state != nil && split_state.dragging_rubber
@@ -2598,7 +2682,7 @@ searchable_picker :: proc(
 		return -1
 	}
 
-	scratch := scratch_allocator(&state.scratch)
+	scratch := scratch_allocator(state.layout.building.scratch)
 	needle := strings.to_lower(strings.trim_space(string(query^[:])), scratch)
 	matches := make([dynamic]int, 0, len(options), scratch)
 	enabled := make([dynamic]int, 0, len(options), scratch)
@@ -4650,7 +4734,7 @@ open_table :: proc(
 	need_hscroll := config.horizontal_scroll || (all_fixed && body_scroll.found && sum_min > body_scroll.viewport.x)
 	row_keys := config.row_keys
 	if selected != nil && count > 0 && len(row_keys) == 0 && len(config.source_rows) >= count {
-		row_keys = make([]u64, count, scratch_allocator(&state.scratch))
+		row_keys = make([]u64, count, scratch_allocator(state.layout.building.scratch))
 		for source, index in config.source_rows[:count] {row_keys[index] = u64(source)}
 	}
 	body_cfg := Virtual_List_Config{
@@ -4928,7 +5012,7 @@ open_tree :: proc(
 		}
 	}
 
-	scratch := scratch_allocator(&state.scratch)
+	scratch := scratch_allocator(state.layout.building.scratch)
 	depths, _ := make([]int, len(nodes), scratch)
 	vis_flags, _ := make([]bool, len(nodes), scratch)
 	visible := make([dynamic]Tree_Visible_Row, 0, len(nodes), scratch)
@@ -5582,17 +5666,78 @@ range_slider :: proc(
 		thumb_border_slice = thumb_border_arr[:]
 	}
 
-	usable := has_bounds ? max(bounds.width - thumb_w_eff * 2, 0) : 0
-	left_w := has_bounds ? fixed(f_lo * usable) : percent(f_lo * 0.8)
-	mid_w := has_bounds ? fixed(max(f_hi - f_lo, 0) * usable) : percent(max(f_hi - f_lo, 0) * 0.8)
-	{box({width = left_w, height = fixed(track_h_eff), color = track_color, corner_radius = track_r, border = track_border_slice}, nil, ctx)}
-	{box({width = fixed(thumb_w_eff), height = fixed(thumb_h_eff), color = thumb_color, corner_radius = thumb_r, border = thumb_border_slice}, nil, ctx)}
-	{box({width = mid_w, height = fixed(track_h_eff), color = fill_color, corner_radius = track_r}, nil, ctx)}
-	{box({width = fixed(thumb_w_eff), height = fixed(thumb_h_eff), color = thumb_color, corner_radius = thumb_r, border = thumb_border_slice}, nil, ctx)}
-	{box({width = grow(), height = fixed(track_h_eff), color = track_color, corner_radius = track_r, border = track_border_slice}, nil, ctx)}
+	has_track_border := len(track_border_slice) > 0
+	has_thumb_border := len(thumb_border_slice) > 0
+	draw_custom(paint_range_slider, Range_Slider_Paint_Data{
+		f_lo             = f_lo,
+		f_hi             = f_hi,
+		track_h          = track_h_eff,
+		thumb_w          = thumb_w_eff,
+		thumb_h          = thumb_h_eff,
+		track_color      = track_color,
+		fill_color       = fill_color,
+		thumb_color      = thumb_color,
+		track_r          = track_r,
+		thumb_r          = thumb_r,
+		has_track_border = has_track_border,
+		track_border     = has_track_border ? track_border_arr[0] : {},
+		has_thumb_border = has_thumb_border,
+		thumb_border     = has_thumb_border ? thumb_border_arr[0] : {},
+	}, .Background, ctx)
 
 	apply_draggable_cursor(config.disabled, response, ctx)
 	return changed
+}
+
+@(private)
+Range_Slider_Paint_Data :: struct {
+	f_lo, f_hi:       f32,
+	track_h:          f32,
+	thumb_w, thumb_h: f32,
+	track_color:      Color,
+	fill_color:       Color,
+	thumb_color:      Color,
+	track_r:          Corner_Radius,
+	thumb_r:          Corner_Radius,
+	has_track_border: bool,
+	track_border:     Border,
+	has_thumb_border: bool,
+	thumb_border:     Border,
+}
+
+@(private)
+paint_range_slider :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr) {
+	d := cast(^Range_Slider_Paint_Data)data
+	usable := max(bounds.width - d.thumb_w * 2, 0)
+	left_w := d.f_lo * usable
+	mid_w := max(d.f_hi - d.f_lo, 0) * usable
+	right_x := left_w + d.thumb_w + mid_w + d.thumb_w
+	right_w := max(bounds.width - right_x, 0)
+	track_y := (bounds.height - d.track_h) * 0.5
+	thumb_y := (bounds.height - d.thumb_h) * 0.5
+	if left_w > 0 {
+		r := Bounds{0, track_y, left_w, d.track_h}
+		canvas_rect(canvas, r, d.track_color, d.track_r)
+		if d.has_track_border {canvas_border(canvas, r, d.track_r, d.track_border)}
+	}
+	if d.thumb_w > 0 && d.thumb_h > 0 {
+		r := Bounds{left_w, thumb_y, d.thumb_w, d.thumb_h}
+		canvas_rect(canvas, r, d.thumb_color, d.thumb_r)
+		if d.has_thumb_border {canvas_border(canvas, r, d.thumb_r, d.thumb_border)}
+	}
+	if mid_w > 0 {
+		canvas_rect(canvas, {left_w + d.thumb_w, track_y, mid_w, d.track_h}, d.fill_color, d.track_r)
+	}
+	if d.thumb_w > 0 && d.thumb_h > 0 {
+		r := Bounds{left_w + d.thumb_w + mid_w, thumb_y, d.thumb_w, d.thumb_h}
+		canvas_rect(canvas, r, d.thumb_color, d.thumb_r)
+		if d.has_thumb_border {canvas_border(canvas, r, d.thumb_r, d.thumb_border)}
+	}
+	if right_w > 0 {
+		r := Bounds{right_x, track_y, right_w, d.track_h}
+		canvas_rect(canvas, r, d.track_color, d.track_r)
+		if d.has_track_border {canvas_border(canvas, r, d.track_r, d.track_border)}
+	}
 }
 
 // ----------------------------------------------------------------------------
@@ -6153,12 +6298,7 @@ color_picker :: proc(
 		}
 		draw_rect({0, 0, 1, 1}, val_grad, {}, .Normalized, .Background, ctx)
 
-		if sv_b, has_b := previous_bounds(sv_id, ctx); has_b && sv_b.width > 0 && sv_b.height > 0 {
-			cx := ps.s * sv_b.width
-			cy := (1.0 - ps.v) * sv_b.height
-			draw_arc({cx, cy}, 6, 0, 2 * math.PI, RGBA{0, 0, 0, 0.85}, 2.0, .Local, ctx)
-			draw_arc({cx, cy}, 4.5, 0, 2 * math.PI, RGBA{1, 1, 1, 1}, 1.6, .Local, ctx)
-		}
+		draw_custom(paint_cp_sv_indicator, CP_SV_Paint{s = ps.s, v = ps.v}, .Foreground, ctx)
 		apply_draggable_cursor(config.disabled, sv_resp, ctx)
 		close_box(ctx)
 	}
@@ -6204,11 +6344,7 @@ color_picker :: proc(
 		}
 		{box({width = percent(0.5), height = grow(), color = g1}, nil, ctx)}
 		{box({width = grow(), height = grow(), color = g2}, nil, ctx)}
-		if hb, has_b := previous_bounds(hue_id, ctx); has_b && hb.width > 0 {
-			hx := clamp(ps.h / 360.0, 0, 1) * hb.width
-			draw_rect({hx - 2.5, 0, 5, hb.height}, RGBA{0, 0, 0, 0.85}, {}, .Local, .Foreground, ctx)
-			draw_rect({hx - 1.5, 1, 3, max(hb.height - 2, 1)}, RGBA{1, 1, 1, 1}, {}, .Local, .Foreground, ctx)
-		}
+		draw_custom(paint_cp_bar_indicator, CP_Bar_Paint{frac = clamp(ps.h / 360.0, 0, 1)}, .Foreground, ctx)
 		apply_draggable_cursor(config.disabled, hue_resp, ctx)
 		close_box(ctx)
 	}
@@ -6240,17 +6376,42 @@ color_picker :: proc(
 				stops = {0 = {color = transp, offset = 0}, 1 = {color = opaque, offset = 1}},
 			}
 			draw_rect({0, 0, 1, 1}, ag, {}, .Normalized, .Background, ctx)
-			if ab, has_b := previous_bounds(a_id, ctx); has_b && ab.width > 0 {
-				ax := clamp(value.a, 0, 1) * ab.width
-				draw_rect({ax - 2.5, 0, 5, ab.height}, RGBA{0, 0, 0, 0.85}, {}, .Local, .Foreground, ctx)
-				draw_rect({ax - 1.5, 1, 3, max(ab.height - 2, 1)}, RGBA{1, 1, 1, 1}, {}, .Local, .Foreground, ctx)
-			}
+			draw_custom(paint_cp_bar_indicator, CP_Bar_Paint{frac = clamp(value.a, 0, 1)}, .Foreground, ctx)
 			apply_draggable_cursor(config.disabled, a_resp, ctx)
 			close_box(ctx)
 		}
 	}
 
 	return changed
+}
+
+@(private)
+CP_SV_Paint :: struct {
+	s, v: f32,
+}
+
+@(private)
+paint_cp_sv_indicator :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr) {
+	d := cast(^CP_SV_Paint)data
+	if bounds.width <= 0 || bounds.height <= 0 {return}
+	cx := d.s * bounds.width
+	cy := (1.0 - d.v) * bounds.height
+	canvas_arc(canvas, {cx, cy}, 6, 0, 2 * math.PI, RGBA{0, 0, 0, 0.85}, 2.0)
+	canvas_arc(canvas, {cx, cy}, 4.5, 0, 2 * math.PI, RGBA{1, 1, 1, 1}, 1.6)
+}
+
+@(private)
+CP_Bar_Paint :: struct {
+	frac: f32,
+}
+
+@(private)
+paint_cp_bar_indicator :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr) {
+	d := cast(^CP_Bar_Paint)data
+	if bounds.width <= 0 || bounds.height <= 0 {return}
+	x := d.frac * bounds.width
+	canvas_rect(canvas, {x - 2.5, 0, 5, bounds.height}, RGBA{0, 0, 0, 0.85})
+	canvas_rect(canvas, {x - 1.5, 1, 3, max(bounds.height - 2, 1)}, RGBA{1, 1, 1, 1})
 }
 
 // ----------------------------------------------------------------------------

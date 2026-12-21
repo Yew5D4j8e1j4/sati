@@ -25,7 +25,7 @@ cleanup() {
 trap cleanup EXIT
 
 start() {
-    "$gallery" "${gallery_args[@]}" --trace-input "$@" >"$log" 2>&1 &
+    "$gallery" "${gallery_args[@]}" --sdl --trace-input "$@" >"$log" 2>&1 &
     pid=$!
     window=$(timeout 12 xdotool search --sync --all --onlyvisible --pid "$pid" --name '^Sati KDE Widget Showcase$')
     xdotool windowactivate --sync "$window"

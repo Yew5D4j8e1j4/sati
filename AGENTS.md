@@ -100,3 +100,28 @@ Run this audit before marking any task complete:
 - [ ] Copy Voice: Direct, literal nouns and verbs; zero hype buzzwords or redundant button hints.
 - [ ] Containers: Layout relies on whitespace and type contrast rather than nested bordered cards.
 - [ ] Iconography: Zero emojis in controls or headings; consistent functional icons only.
+
+## 5. Sati Project Rules: Qt/KDE Parity & Zero-Assumption Investigation
+
+1. **Stay Strictly IMGUI:** Sati is an immediate-mode GUI library. Match Qt 6 / KDE Breeze / KF6 aesthetics and interaction behaviors strictly within Sati's IMGUI model (`src/`). Never build a parallel retained-mode widget tree or framework.
+2. **Never Prioritize Backwards Compatibility:** This is an unfinished project. Never hold back a cleaner API, struct change, signature change, or architectural fix for backwards compatibility — change whatever is needed cleanly across the codebase.
+3. **Never Assume, Never Skip, Go Deep (Read Every Line & Verify Everything):**
+   - **Zero assumptions, ever:** Never assume any information — not API behavior, not OS/COM/protocol semantics, not struct/vtable layouts, not how a caller invokes a subsystem, and never assume a feature works because it compiles. Verify every single claim empirically against the actual source code, SDK headers, compiler, and live runtime execution.
+   - **Read every line, not a few lines:** Do **not** read a handful of lines of a file, think you "get the idea", and guess or extrapolate the rest of the implementation. Read the actual reference source code **in full, line-by-line** in `qtbase`, `breeze`, and `kwidgetsaddons` (`/home/mommy/Projects/lib/...` on Linux, `C:\Users\mnmyp\Documents\lib\...` on Windows) and Sati's own `src/` and `examples/` before designing or writing code.
+   - **Never skip over anything:** Do not skip edge cases, error codes, cleanup/teardown paths, secondary windows/dialogs, or interactive runtime paths. Test every implemented user flow end-to-end (including clicking every button/dialog/popup and dragging real window borders mid-drag), not just a static first frame.
+   - Map every interaction path (mouse press/drag/release/double-click/wheel/right-click context menu, keyboard navigation/shortcuts/mnemonics, focus-in/out, hover/pressed/disabled/read-only/inactive-window states, timers/repeats/animations, validation/formatting/locale rules, and Breeze metrics/colors/borders).
+   - If Sati lacks an underlying primitive needed for real parity (such as `Locale`, `captures_wheel`, or undo clearing), **build the primitive** rather than rationalizing the gap away.
+4. **One Widget at a Time, Completely Verified:**
+   - Finish one widget (or tightly coupled pair) completely — implementation, exhaustive deterministic unit tests in `src/test.odin` covering every interaction and edge case with zero memory leaks, and runtime/visual verification in `examples/kde_showcase` — before moving to the next widget.
+   - Never claim parity or completion without disclosing every single remaining difference honestly. If something is still missing, report it explicitly.
+5. **Evidence-Driven Performance & Root-Cause Investigation (Never Guess, Account for Every Microsecond):**
+   - **Test the exact failing scene on the real compositor:** Never extrapolate from easy pages or offscreen harnesses. Drive the exact failing interaction (including fast pointer sweeps) through the real compositor (virtual pointer + KWin `wp_presentation` feedback) and measure user-perceived position error, presented updates, and every internal pipeline stage side-by-side against Qt.
+   - **Enforce conservation of time (zero blind spots):** If a stage measures `3,100 µs` while your sub-timers sum to `526 µs`, **stop immediately** — there is a `2,574 µs` unmeasured cost (e.g., a `continue` branch skipped by profiling, an offscreen allocation, or a hidden helper). Never guess or blame the wrong layer (like the rasterizer vs Sati's command bounds/scheduling); bisect the exact interval until 100% of the time is accounted for down to the offending line.
+   - **Re-measure after every hypothesis and fix:** If a fix does not move the target metric as predicted, inspect why (e.g., a downstream helper like `command_pixel_bounds` still returning full-window bounds) rather than assuming it worked. Never declare a performance issue solved without before/after runtime numbers on the exact failing scenario.
+   - **Check build flags and stale binaries:** Always use `-o:speed` when comparing performance against release Qt (`-O2`), keep `-o:none` strictly as a diagnostic, and verify no stale unoptimized binary is being run.
+6. **Zero Arbitrary Waits, Delays, or Polling Loops (Event-Driven Only):**
+   - Never introduce arbitrary `sleep` durations, retry delays, or fallback polling timers (e.g., 2 ms retry loops, 250 ms fallback polls, or `poll(..., 500)` loops) when an OS or protocol signal exists.
+   - Wait directly on real readiness/event signals (`poll()` on Wayland display FD, D-Bus socket FD, and wakeup/close pipes; `wl_buffer.release`; D-Bus `SettingChanged` / `Request.Response` signals).
+   - Always check Qt/Wayland/KWin/Mesa reference source code to confirm what real signal wakes each operation rather than guessing a timeout.
+7. **Native Platform First (Simplicity Is King):**
+   - Do not reintroduce SDL or heavy wrapper libraries. Talk directly to the native platform protocols and system libraries (`libwayland-client`, `libxkbcommon`, `libfreetype`, `libharfbuzz`, `libdbus-1`) using Qt 6's actual protocol usage as reference without `QObject`/`QDBus` overhead.

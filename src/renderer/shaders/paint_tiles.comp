@@ -193,13 +193,14 @@ vec2 polyline_point(uint idx) {
 vec4 gradient_paint(uint index, vec2 pos) {
     vec4 colour = gradient_color(index, pos);
     if (colour.a <= 0.0) return vec4(0.0);
-    vec3 encoded = linear_to_encoded(colour.rgb / colour.a)
-        + dither_threshold(pos) * DITHER_STEP;
-    return vec4(encoded_to_linear(clamp(encoded, 0.0, 1.0)) * colour.a, colour.a);
+    vec3 encoded = clamp(linear_to_encoded(colour.rgb / colour.a)
+        + dither_threshold(pos) * DITHER_STEP, 0.0, 1.0);
+    return vec4(encoded * colour.a, colour.a);
 }
 
 vec4 premul_rgba(vec4 straight) {
-    return vec4(straight.rgb * straight.a, straight.a);
+    float a = clamp(straight.a, 0.0, 1.0);
+    return vec4(linear_to_encoded(clamp(straight.rgb, 0.0, 1.0)) * a, a);
 }
 
 vec4 unpack_half_rgba(float lo_rg, float hi_ba) {
@@ -438,7 +439,7 @@ vec4 apply_overlays(vec4 painted, uint overlay_index, vec2 pos) {
         uint ob = params.table_offsets.y + (index - 1u) * 2u;
         uvec2 links = floatBitsToUint(aux[ob + 0u].xy);
         vec4 node_tint = aux[ob + 1u];
-        vec4 tint = links.y != 0u ? gradient_paint(links.y, pos) : node_tint;
+        vec4 tint = links.y != 0u ? gradient_paint(links.y, pos) : encode_premul_srgb(node_tint);
         add += tint.rgb * keep;
         keep *= 1.0 - tint.a;
         index = links.x;
@@ -649,9 +650,6 @@ vec4 eval_command(GPU_Command cmd, vec2 p) {
         vec2 uv = mix(cmd.p1.xy, cmd.p1.zw, frac);
         vec2 uv_per_px = (cmd.p1.zw - cmd.p1.xy) / max(cmd.p0.zw, vec2(1e-6));
         vec4 texel = sample_tex(tex_slot, uv, vec2(uv_per_px.x, 0.0), vec2(0.0, uv_per_px.y));
-        if (kind == CMD_LAYER) {
-            texel = decode_premul_srgb(texel);
-        }
 
         float cov = 1.0;
         float opacity = 1.0;
@@ -1067,11 +1065,12 @@ void main() {
     }
 
     if (params.flags.z != 0u) {
-        vec4 prev_lin = decode_premul_srgb(imageLoad(output_image, px));
-        acc = acc + (1.0 - acc.a) * prev_lin;
+        vec4 prev_srgb = imageLoad(output_image, px);
+        acc = acc + (1.0 - acc.a) * prev_srgb;
     } else {
-        acc = acc + (1.0 - acc.a) * params.clear_color;
+        vec4 clr = premul_rgba(params.clear_color);
+        acc = acc + (1.0 - acc.a) * clr;
     }
 
-    imageStore(output_image, px, encode_premul_srgb(acc));
+    imageStore(output_image, px, clamp(acc, 0.0, 1.0));
 }

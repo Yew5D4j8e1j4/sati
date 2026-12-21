@@ -84,6 +84,7 @@ stateDiagram-v2
 
 ### Matches Standard
 - Set `resize_target` to the ID of an earlier sibling pane to apply its new width or height in the same frame as the drag.
+- Opt into `skip_drag_followup` if an inline sibling resize settles the drag's visuals in the current frame. Touch, rubber-band, mixed input batches, hover changes on other targets, and explicit frame requests still schedule follow-ups.
 - Overshoot-safe anchored drag (`set_capture_anchor({current, origin}, element, ctx)`), `max_value >= min_value` and `value == nil` guards, 6px hit target + 1px centered line, `.Resize_Horizontal` / `.Resize_Vertical` cursors, and directional `Left`/`Right` or `Up`/`Down` stepping ([widgets.odin](../../src/widgets.odin), verified in `splitter_anchored_overshoot_safe_drag_and_keyboard`).
 
 ### Concrete Bugs & Gaps

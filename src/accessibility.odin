@@ -134,7 +134,7 @@ when ODIN_PLATFORM_SUBTARGET == .Android {
 			selection_start = -1,
 			selection_end = -1,
 		}
-		hint_copy, err := strings.clone(config.placeholder, scratch_allocator(&state.scratch))
+		hint_copy, err := strings.clone(config.placeholder, scratch_allocator(state.layout.building.scratch))
 		if err == nil {field.hint = hint_copy}
 		append(&g_android_accessibility.fields, field)
 	}
@@ -142,7 +142,7 @@ when ODIN_PLATFORM_SUBTARGET == .Android {
 	@(private)
 	android_accessibility_finish_field :: proc(state: ^State, target: Element_ID, value: string) {
 		if state == nil || target.id == 0 {return}
-		copy, err := strings.clone(value, scratch_allocator(&state.scratch))
+		copy, err := strings.clone(value, scratch_allocator(state.layout.building.scratch))
 		if err != nil {return}
 		sync.mutex_guard(&g_android_accessibility.mutex)
 		for &field in g_android_accessibility.fields {

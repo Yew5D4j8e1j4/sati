@@ -10,7 +10,8 @@ import "core:mem"
 import "core:slice"
 import "core:strings"
 import "core:sys/posix"
-import SDL "../vendor/sdl3"
+import "core:unicode/utf8"
+import plat "platform"
 
 @(private)
 WL_MARSHAL_FLAG_DESTROY :: u32(1)
@@ -59,14 +60,6 @@ WL_SEAT_GET_POINTER :: u32(0)
 WL_POINTER_RELEASE :: u32(1)
 @(private)
 WL_DATA_DEVICE_MANAGER_CREATE_DATA_SOURCE :: u32(0)
-@(private)
-WL_DATA_DEVICE_MANAGER_GET_DATA_DEVICE :: u32(1)
-@(private)
-WL_DATA_DEVICE_START_DRAG :: u32(0)
-@(private)
-WL_DATA_DEVICE_RELEASE :: u32(2)
-@(private)
-WL_DATA_OFFER_DESTROY :: u32(2)
 @(private)
 WL_DATA_SOURCE_OFFER :: u32(0)
 @(private)
@@ -125,16 +118,6 @@ WL_Pointer_Listener :: struct {
 }
 
 @(private)
-WL_Data_Device_Listener :: struct {
-	data_offer: proc "c" (data: rawptr, dev: rawptr, offer: rawptr),
-	enter:      proc "c" (data: rawptr, dev: rawptr, serial: u32, surface: rawptr, x, y: i32, offer: rawptr),
-	leave:      proc "c" (data: rawptr, dev: rawptr),
-	motion:     proc "c" (data: rawptr, dev: rawptr, time: u32, x, y: i32),
-	drop:       proc "c" (data: rawptr, dev: rawptr),
-	selection:  proc "c" (data: rawptr, dev: rawptr, offer: rawptr),
-}
-
-@(private)
 WL_Data_Source_Listener :: struct {
 	target:             proc "c" (data: rawptr, source: rawptr, mime_type: cstring),
 	send:               proc "c" (data: rawptr, source: rawptr, mime_type: cstring, fd: i32),
@@ -163,7 +146,7 @@ WL_API :: struct {
 	seat_interface:            ^WL_Interface,
 	pointer_interface:         ^WL_Interface,
 	data_device_mgr_interface: ^WL_Interface,
-	data_device_interface:     ^WL_Interface,
+
 	data_source_interface:     ^WL_Interface,
 }
 
@@ -179,12 +162,13 @@ Wayland_DnD_State :: struct {
 	seat:                rawptr,
 	pointer:             rawptr,
 	data_device_mgr:     rawptr,
-	data_device:         rawptr,
+
 	data_device_mgr_ver: u32,
 	last_button_serial:  u32,
 	drag_serial_counter: u32,
 
 	active_source:            rawptr,
+	active_started:           bool,
 	active_surface:           rawptr,
 	active_buffer:            rawptr,
 	active_pool:              rawptr,
@@ -196,8 +180,7 @@ Wayland_DnD_State :: struct {
 	active_accepted_mime:     string,
 	active_action:            External_Drag_Action,
 
-	dnd_offer:                rawptr,
-	sel_offer:                rawptr,
+
 }
 
 @(private)
@@ -226,16 +209,6 @@ wl_pointer_listener := WL_Pointer_Listener{
 	axis_value120           = wl_on_pointer_axis_value120,
 	axis_relative_direction = wl_on_pointer_axis_rel_dir,
 	warp                    = wl_on_pointer_warp,
-}
-
-@(private)
-wl_data_device_listener := WL_Data_Device_Listener{
-	data_offer = wl_on_device_data_offer,
-	enter      = wl_on_device_enter,
-	leave      = wl_on_device_leave,
-	motion     = wl_on_device_motion,
-	drop       = wl_on_device_drop,
-	selection  = wl_on_device_selection,
 }
 
 @(private)
@@ -282,7 +255,6 @@ wl_load_api :: proc(api: ^WL_API) -> bool {
 	     load_sym(lib, "wl_seat_interface", &api.seat_interface) &&
 	     load_sym(lib, "wl_pointer_interface", &api.pointer_interface) &&
 	     load_sym(lib, "wl_data_device_manager_interface", &api.data_device_mgr_interface) &&
-	     load_sym(lib, "wl_data_device_interface", &api.data_device_interface) &&
 	     load_sym(lib, "wl_data_source_interface", &api.data_source_interface)
 	if !ok {
 		dynlib.unload_library(lib)
@@ -300,10 +272,12 @@ wayland_dnd_ignore_sigpipe :: proc() {
 
 @(private)
 wayland_dnd_init :: proc(state: ^State) {
-	if state == nil || state.headless || state.platform_window == nil {return}
+	if state == nil || state.headless {return}
 	wayland_dnd_ignore_sigpipe()
-	props := SDL.GetWindowProperties(state.platform_window)
-	display := SDL.GetPointerProperty(props, SDL.PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nil)
+	display: rawptr
+	if state.native_window != plat.INVALID_WINDOW {
+		display, _ = plat.wayland_backend_native_handles(state.platform_backend.data, state.native_window)
+	}
 	if display == nil {return}
 
 	dnd := new(Wayland_DnD_State, state.allocator)
@@ -316,11 +290,11 @@ wayland_dnd_init :: proc(state: ^State) {
 		return
 	}
 
-	state.sdl_platform.wayland_dnd = dnd
+	state.wayland_dnd = dnd
 	reg_args := [1]WL_Argument{{n = 0}}
 	dnd.registry = wl_call(&dnd.wl, display, WL_DISPLAY_GET_REGISTRY, dnd.wl.registry_interface, 1, 0, reg_args[:])
 	if dnd.registry == nil {
-		wayland_dnd_shutdown(&state.sdl_platform)
+		wayland_dnd_shutdown(state)
 		return
 	}
 	_ = dnd.wl.add_listener(dnd.registry, &wl_registry_listener, dnd)
@@ -331,6 +305,10 @@ wayland_dnd_init :: proc(state: ^State) {
 @(private)
 wayland_dnd_cleanup_active :: proc(dnd: ^Wayland_DnD_State) {
 	if dnd == nil {return}
+	if dnd.active_started {
+		plat.wayland_end_drag(dnd.state.platform_backend.data)
+		dnd.active_started = false
+	}
 	src := dnd.active_source
 	surf := dnd.active_surface
 	buf := dnd.active_buffer
@@ -378,26 +356,17 @@ wayland_dnd_cleanup_active :: proc(dnd: ^Wayland_DnD_State) {
 }
 
 @(private)
-wayland_dnd_shutdown :: proc(plat: ^SDL_Platform_State) {
-	if plat == nil || plat.wayland_dnd == nil {return}
-	dnd := cast(^Wayland_DnD_State)plat.wayland_dnd
-	plat.wayland_dnd = nil
+wayland_dnd_shutdown :: proc(state: ^State) {
+	if state == nil || state.wayland_dnd == nil {return}
+	dnd := cast(^Wayland_DnD_State)state.wayland_dnd
+	state.wayland_dnd = nil
 	wayland_dnd_cleanup_active(dnd)
 	if dnd.wl.loaded {
-		wl_destroy_offer(dnd, &dnd.dnd_offer)
-		wl_destroy_offer(dnd, &dnd.sel_offer)
 		if dnd.pointer != nil {
 			if dnd.wl.get_version(dnd.pointer) >= 3 {
 				_ = wl_call(&dnd.wl, dnd.pointer, WL_POINTER_RELEASE, nil, dnd.wl.get_version(dnd.pointer), WL_MARSHAL_FLAG_DESTROY)
 			} else {
 				dnd.wl.proxy_destroy(dnd.pointer)
-			}
-		}
-		if dnd.data_device != nil {
-			if dnd.wl.get_version(dnd.data_device) >= 2 {
-				_ = wl_call(&dnd.wl, dnd.data_device, WL_DATA_DEVICE_RELEASE, nil, dnd.wl.get_version(dnd.data_device), WL_MARSHAL_FLAG_DESTROY)
-			} else {
-				dnd.wl.proxy_destroy(dnd.data_device)
 			}
 		}
 		if dnd.data_device_mgr != nil {dnd.wl.proxy_destroy(dnd.data_device_mgr)}
@@ -496,11 +465,11 @@ wl_action_to_sati :: proc(act: u32) -> External_Drag_Action {
 
 @(private)
 linux_start_external_drag :: proc(state: ^State, req: External_Drag_Request) -> bool {
-	if state == nil || state.platform_window == nil {return false}
+	if state == nil || state.native_window == plat.INVALID_WINDOW {return false}
 	has_offers := len(req.offers) > 0 || req.mime_type != "" || req.provide_cb != nil
 	if !has_offers {return false}
-	dnd := cast(^Wayland_DnD_State)state.sdl_platform.wayland_dnd
-	if dnd == nil || !dnd.wl.loaded || dnd.data_device == nil || dnd.data_device_mgr == nil {
+	dnd := cast(^Wayland_DnD_State)state.wayland_dnd
+	if dnd == nil || !dnd.wl.loaded || dnd.data_device_mgr == nil {
 		log_warning("Wayland DnD: cannot start external drag", "Wayland data device is unavailable", "")
 		return false
 	}
@@ -509,8 +478,10 @@ linux_start_external_drag :: proc(state: ^State, req: External_Drag_Request) -> 
 		return false
 	}
 
-	props := SDL.GetWindowProperties(state.platform_window)
-	origin_surface := SDL.GetPointerProperty(props, SDL.PROP_WINDOW_WAYLAND_SURFACE_POINTER, nil)
+	origin_surface: rawptr
+	if state.native_window != plat.INVALID_WINDOW {
+		_, origin_surface = plat.wayland_backend_native_handles(state.platform_backend.data, state.native_window)
+	}
 	if origin_surface == nil {
 		log_warning("Wayland DnD: cannot start external drag", "window has no wl_surface", "")
 		return false
@@ -595,13 +566,11 @@ linux_start_external_drag :: proc(state: ^State, req: External_Drag_Request) -> 
 	}
 
 	// QtWayland order: assign drag-icon role via start_drag first, then attach/scale/damage/commit icon surface.
-	drag_args := [4]WL_Argument{
-		{o = source},
-		{o = origin_surface},
-		{o = icon_surface},
-		{u = dnd.last_button_serial},
+	dnd.active_started = plat.wayland_start_drag(state.platform_backend.data, source, origin_surface, icon_surface, dnd.last_button_serial)
+	if !dnd.active_started {
+		wayland_dnd_cleanup_active(dnd)
+		return false
 	}
-	_ = wl_call(&dnd.wl, dnd.data_device, WL_DATA_DEVICE_START_DRAG, nil, dnd.wl.get_version(dnd.data_device), 0, drag_args[:])
 
 	if icon_surface != nil && icon_buffer != nil {
 		surf_ver := dnd.wl.get_version(icon_surface)
@@ -662,21 +631,6 @@ wl_on_registry_global :: proc "c" (data: rawptr, registry: rawptr, name: u32, if
 		dnd.data_device_mgr = bind_global(&dnd.wl, registry, name, dnd.wl.data_device_mgr_interface, v)
 	}
 
-	if dnd.seat != nil && dnd.data_device_mgr != nil && dnd.data_device == nil {
-		args := [2]WL_Argument{{n = 0}, {o = dnd.seat}}
-		dnd.data_device = wl_call(
-			&dnd.wl,
-			dnd.data_device_mgr,
-			WL_DATA_DEVICE_MANAGER_GET_DATA_DEVICE,
-			dnd.wl.data_device_interface,
-			dnd.wl.get_version(dnd.data_device_mgr),
-			0,
-			args[:],
-		)
-		if dnd.data_device != nil {
-			_ = dnd.wl.add_listener(dnd.data_device, &wl_data_device_listener, dnd)
-		}
-	}
 }
 
 @(private)
@@ -736,58 +690,6 @@ wl_on_pointer_axis_value120 :: proc "c" (_: rawptr, _: rawptr, _: u32, _: i32) {
 wl_on_pointer_axis_rel_dir :: proc "c" (_: rawptr, _: rawptr, _: u32, _: u32) {}
 @(private)
 wl_on_pointer_warp :: proc "c" (_: rawptr, _: rawptr, _, _: i32) {}
-
-@(private)
-wl_destroy_offer :: proc(dnd: ^Wayland_DnD_State, slot: ^rawptr) {
-	if dnd == nil || slot == nil || slot^ == nil || !dnd.wl.loaded {return}
-	offer := slot^
-	slot^ = nil
-	_ = wl_call(&dnd.wl, offer, WL_DATA_OFFER_DESTROY, nil, dnd.wl.get_version(offer), WL_MARSHAL_FLAG_DESTROY)
-}
-
-@(private)
-wl_on_device_data_offer :: proc "c" (_: rawptr, _: rawptr, _: rawptr) {}
-
-@(private)
-wl_on_device_enter :: proc "c" (data: rawptr, _: rawptr, _: u32, _: rawptr, _, _: i32, offer: rawptr) {
-	context = runtime.default_context()
-	dnd := cast(^Wayland_DnD_State)data
-	if dnd == nil {return}
-	if dnd.dnd_offer != offer {
-		wl_destroy_offer(dnd, &dnd.dnd_offer)
-		dnd.dnd_offer = offer
-	}
-}
-
-@(private)
-wl_on_device_leave :: proc "c" (data: rawptr, _: rawptr) {
-	context = runtime.default_context()
-	dnd := cast(^Wayland_DnD_State)data
-	if dnd == nil {return}
-	wl_destroy_offer(dnd, &dnd.dnd_offer)
-}
-
-@(private)
-wl_on_device_motion :: proc "c" (_: rawptr, _: rawptr, _: u32, _, _: i32) {}
-
-@(private)
-wl_on_device_drop :: proc "c" (data: rawptr, _: rawptr) {
-	context = runtime.default_context()
-	dnd := cast(^Wayland_DnD_State)data
-	if dnd == nil {return}
-	wl_destroy_offer(dnd, &dnd.dnd_offer)
-}
-
-@(private)
-wl_on_device_selection :: proc "c" (data: rawptr, _: rawptr, offer: rawptr) {
-	context = runtime.default_context()
-	dnd := cast(^Wayland_DnD_State)data
-	if dnd == nil {return}
-	if dnd.sel_offer != offer {
-		wl_destroy_offer(dnd, &dnd.sel_offer)
-		dnd.sel_offer = offer
-	}
-}
 
 @(private)
 wl_find_offer_payload :: proc(dnd: ^Wayland_DnD_State, mime: string) -> (payload: []u8, owned_temp: bool) {
@@ -908,5 +810,37 @@ wl_on_source_action :: proc "c" (data: rawptr, source: rawptr, dnd_action: u32) 
 	if dnd.state != nil {
 		set_external_drag_state(dnd.state, .Active, dnd.active_action, dnd.active_accepted_mime)
 		request_frame(dnd.state.ctx)
+	}
+}
+
+when ODIN_PLATFORM_SUBTARGET != .Android {
+	@(private)
+	wayland_deliver_drop :: proc(state: ^State, drop: plat.Event_Drop_Perform) {
+		input := &state.interaction
+		pos := [2]f32{drop.x, drop.y}
+		text := transmute(string)drop.data
+		delivered := false
+		switch drop.mime_type {
+		case "text/uri-list":
+			for uri in strings.split_lines_iterator(&text) {
+				path_uri := uri
+				if strings.has_prefix(path_uri, "file://localhost/") {
+					path_uri = path_uri[len("file://localhost"):]
+				} else if !strings.has_prefix(path_uri, "file:///") {
+					continue
+				}
+				path := portal_decode_file_uri(path_uri, context.temp_allocator)
+				if !strings.has_prefix(path, "/") || strings.contains(path, "\x00") {continue}
+				input_push_external_drop(input, .File, pos, path)
+				delivered = true
+			}
+		case "text/plain;charset=utf-8", "text/plain":
+			if utf8.valid_string(text) && !strings.contains(text, "\x00") {
+				normalized, _ := strings.replace_all(text, "\r\n", "\n", context.temp_allocator)
+				input_push_external_drop(input, .Text, pos, normalized)
+				delivered = true
+			}
+		}
+		input_push_external_drop(input, delivered ? .Complete : .Leave, pos)
 	}
 }

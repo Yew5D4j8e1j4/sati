@@ -251,8 +251,6 @@ open_layer_box :: proc(config: Layer_Box_Config = DEFAULT_LAYER_BOX, id: ID = {}
 			if meta, _ := element_state(Layer_Cache_Meta, element, ctx); meta != nil {
 				cached_hit = meta.valid && meta.width_px == w_px && meta.height_px == h_px
 			}
-		} else {
-			cached_hit = render.gpu_layer_cached(&state.renderer, element.id, w_px, h_px)
 		}
 	}
 
@@ -447,7 +445,7 @@ configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
 		}
 	}
 	node.child_offset = {.X = offset.x, .Y = offset.y}
-	allocator := scratch_allocator(&state.scratch)
+	allocator := scratch_allocator(state.layout.building.scratch)
 	if len(config.border) != 0 {
 		borders, error := slice.clone(config.border, allocator)
 		if error != nil {layout_submit_failed(state, "could not copy box borders"); return false}
@@ -488,7 +486,7 @@ add_text :: proc(value: string, config: Text_Config, ctx: ^Context, ellipsis := 
 	state := get_context_state(ctx)
 	index := add_element(state, nil)
 	if index == 0 {return 0}
-	allocator := scratch_allocator(&state.scratch)
+	allocator := scratch_allocator(state.layout.building.scratch)
 	text := new(Frame_Text, allocator)
 	if text == nil {layout_submit_failed(state, "could not allocate text"); return 0}
 	owned, err := strings.clone(value, allocator)
@@ -735,6 +733,20 @@ Shape_Rect :: struct {
 	smooth_radius: f32,
 }
 
+Paint_Canvas :: struct {
+	build: ^Paint_Build,
+	box:   Bounds,
+	ok:    bool,
+}
+
+Custom_Paint_Proc :: #type proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr)
+
+@(private)
+Shape_Custom :: struct {
+	paint: Custom_Paint_Proc,
+	data:  rawptr,
+}
+
 @(private)
 Shape :: union {
 	Shape_Rect,
@@ -747,6 +759,7 @@ Shape :: union {
 	Shape_Diamond,
 	Shape_Group_Begin,
 	Shape_Group_End,
+	Shape_Custom,
 }
 
 @(private)
@@ -760,7 +773,7 @@ append_open_shape :: proc(state: ^State, shape: Shape, layer: Shape_Layer = .Bac
 	if state == nil || !state.is_frame_open || state.layout.layout_failed || state.layout.open == 0 {return}
 	element := &state.layout.building.elements[state.layout.open]
 	if element.shapes.allocator.procedure == nil {
-		element.shapes.allocator = scratch_allocator(&state.scratch)
+		element.shapes.allocator = scratch_allocator(state.layout.building.scratch)
 	}
 	target_layer := element.shape_group_open ? element.shape_group_layer : layer
 	if _, err := append(&element.shapes, Element_Shape{shape = shape, layer = target_layer}); err != nil {
@@ -784,7 +797,7 @@ open_shape_group :: proc(config: Shape_Group_Config = {}, layer: Shape_Layer = .
 	element := &state.layout.building.elements[state.layout.open]
 	if element.shape_group_open {return false}
 	if element.shapes.allocator.procedure == nil {
-		element.shapes.allocator = scratch_allocator(&state.scratch)
+		element.shapes.allocator = scratch_allocator(state.layout.building.scratch)
 	}
 	if _, err := append(&element.shapes, Element_Shape{shape = Shape_Group_Begin{config = config}, layer = layer}); err != nil {
 		layout_submit_failed(state, "could not record shape group")
@@ -820,6 +833,18 @@ draw_rect :: proc(
 	append_open_shape(state, Shape_Rect{bounds = bounds, color = color, radii = radii, space = space, op = op, smooth_radius = smooth_radius}, layer)
 }
 
+draw_custom :: proc(paint: Custom_Paint_Proc, data: $T, layer: Shape_Layer = .Background, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed || state.layout.open == 0 || paint == nil {return}
+	slot, err := new(T, scratch_allocator(state.layout.building.scratch))
+	if err != nil {
+		layout_submit_failed(state, "could not allocate custom paint payload")
+		return
+	}
+	slot^ = data
+	append_open_shape(state, Shape_Custom{paint = paint, data = slot}, layer)
+}
+
 draw_line :: proc(
 	a, b: [2]f32,
 	color: Color,
@@ -838,7 +863,7 @@ draw_polyline :: proc(points: [][2]f32, color: Color, thickness: f32 = 1, space:
 	if len(points) < 2 {return}
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed || state.layout.open == 0 {return}
-	cloned, err := slice.clone(points, scratch_allocator(&state.scratch))
+	cloned, err := slice.clone(points, scratch_allocator(state.layout.building.scratch))
 	if err != nil {
 		layout_submit_failed(state, "could not copy polyline points")
 		return
@@ -973,6 +998,7 @@ Element :: struct {
 	capture_only:         bool,
 	window_hit_region:    Window_Hit_Region,
 	target_index:         int,
+	pointer_hit_slop:     [2]f32,
 	color, overlay_color: Color,
 	opacity:              Maybe(f32),
 	shape_group_open:     bool,
@@ -985,6 +1011,7 @@ Element :: struct {
 	image_focus:          [2]f32,
 	image_zoom:           f32,
 	text:                 ^Frame_Text,
+	text_canvas:          Maybe(Text_Canvas),
 	clip_axes:            Clip_Config,
 	radii:                Corner_Radius,
 	clip_index:           u32,
@@ -1062,6 +1089,7 @@ frame_text_intrinsic :: proc(text: ^Frame_Text) -> (intrinsic: layout_engine.Int
 
 @(private)
 Element_Frame :: struct {
+	scratch:                ^Frame_Scratch,
 	viewport:               [2]f32,
 	pixel_density:          f32,
 	has_window_hit_regions: bool,
@@ -1141,7 +1169,7 @@ add_element :: proc(state: ^State, identifier: ID, kind: Auto_ID_Kind = .Leaf) -
 frame_shape :: proc(text: ^Frame_Text, value: string, glyphs: bool) -> (Text_Run, bool) {
 	state := text.state
 	if state.headless && text.config.font == DEFAULT_FONT && state.fonts.font_default == DEFAULT_FONT && state.fonts.builtin_font == DEFAULT_FONT {return {}, true}
-	allocator := scratch_allocator(&state.scratch)
+	allocator := scratch_allocator(state.layout.building.scratch)
 	if !glyphs {
 		scratch_reset(&state.text_scratch)
 		allocator = scratch_allocator(&state.text_scratch)
@@ -1157,7 +1185,7 @@ ellipsize_line :: proc(text: ^Frame_Text, line: string, width: f32) -> (string, 
 	if !ok {return "", false}
 	if mark.width > width {return "", true}
 
-	scratch := scratch_allocator(&text.state.scratch)
+	scratch := scratch_allocator(text.state.layout.building.scratch)
 	ends: [dynamic]int
 	ends.allocator = scratch
 	iterator := utf8.decode_grapheme_iterator_make(line)
@@ -1225,6 +1253,11 @@ wrap_text :: proc(text: ^Frame_Text, width: f32, out_lines: ^[dynamic]Text_Run =
 				}
 				run, shaped = frame_shape(text, visible, true)
 				if !shaped {return 0, false}
+				if len(run.glyphs) != 0 {
+					glyphs, err := slice.clone(run.glyphs, out_lines.allocator)
+					if err != nil {return 0, false}
+					run.glyphs = glyphs
+				}
 				if _, err := append(out_lines, run); err != nil {return 0, false}
 			} else if !wrap {
 				run = measure
@@ -1541,6 +1574,7 @@ prepaint :: proc(state: ^State) -> bool {
 		if element.text == nil || element.text.pre_shaped {continue}
 		if _, ok := wrap_text(element.text, element.geometry.bounds.width, &element.text.lines); !ok {return false}
 	}
+	reflow_text_input_canvases(state)
 	state.frame_timings.text_wrap_us = f64(time.tick_since(t_wrap)) / 1000.0
 
 	t_geom := time.tick_now()
@@ -1576,6 +1610,7 @@ prepaint :: proc(state: ^State) -> bool {
 	} else if scroll_changed {
 		layout_engine.position_nodes(elements)
 	}
+	resolve_text_output_geometry(state)
 	ok := prepare_geometry(&frame.building, &frame.roots)
 	state.frame_timings.prepare_geom_us = f64(time.tick_since(t_geom)) / 1000.0
 	return ok
@@ -1706,9 +1741,13 @@ prepare_hit_geometry :: proc(frame: ^Element_Frame, interaction: ^Interaction) {
 }
 
 @(private)
-frame_contains :: proc(layout: ^Layout, index: int, position: [2]f32) -> bool {
+frame_contains :: proc(layout: ^Layout, index: int, position: [2]f32, use_hit_slop: bool) -> bool {
 	element := &layout.completed.elements[index]
 	bounds := frame_element_bounds(element)
+	if use_hit_slop {
+		slop := element.pointer_hit_slop
+		bounds = {bounds.x - slop.x, bounds.y - slop.y, bounds.width + 2 * slop.x, bounds.height + 2 * slop.y}
+	}
 	return position.x >= bounds.x && position.x < bounds.x + bounds.width &&
 		position.y >= bounds.y && position.y < bounds.y + bounds.height &&
 		clip_chain_contains(layout.completed.clips[:], element.parent_clip, position)

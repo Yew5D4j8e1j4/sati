@@ -348,9 +348,8 @@ Event_Key :: struct {
 	text_len: u8,
 }
 
-Event_Text_Commit  :: struct {text: string}
-Event_Text_Preedit :: struct {text: string, cursor_begin, cursor_end: i32}
-Event_Text_Delete  :: struct {before_bytes, after_bytes: u32}
+Event_Text_Commit  :: struct {text: string, owner: u64, delete_before, delete_after: u32}
+Event_Text_Preedit :: struct {text: string, cursor_begin, cursor_end: i32, owner: u64}
 
 Event_Drop_Begin    :: struct {x, y: f32}
 Event_Drop_Enter    :: struct {x, y: f32, mime_types: []string}
@@ -387,7 +386,6 @@ Event_Payload :: union {
 	Event_Key,
 	Event_Text_Commit,
 	Event_Text_Preedit,
-	Event_Text_Delete,
 	Event_Drop_Begin,
 	Event_Drop_Enter,
 	Event_Drop_Motion,
@@ -488,9 +486,11 @@ Presenter_Result :: enum u8 {
 }
 
 Surface_Presenter :: struct {
+	// Event-driven presenters report whether a target can be acquired without waiting.
+	ready:          proc(data: rawptr) -> bool,
 	data:           rawptr,
-	acquire_target: proc(data: rawptr, width, height: int) -> (buf: Pixel_Buffer, slot_dirty: Damage_Rect, full_paint: bool, ok: bool),
-	present_target: proc(data: rawptr, buf: Pixel_Buffer, damage: Damage_Rect, reveal_window: bool) -> Presenter_Result,
+	acquire_target: proc(data: rawptr, width, height: int) -> (buf: Pixel_Buffer, front: Pixel_Buffer, slot_dirty: []Damage_Rect, full_paint: bool, ok: bool),
+	present_target: proc(data: rawptr, buf: Pixel_Buffer, damage: []Damage_Rect, reveal_window: bool) -> Presenter_Result,
 	commit_noop:    proc(data: rawptr),
 	destroy:        proc(data: rawptr),
 }
@@ -581,12 +581,34 @@ Text_Input_State :: struct {
 	multiline:         bool,
 	return_key:        Text_Return_Key,
 	clear_composition: bool,
+	owner:             u64,
+	surrounding:       string,
+	has_surrounding:   bool,
+	cursor, anchor:    int,
+	ime_changed_text:  bool,
+}
+
+Custom_Cursor_Image :: struct {
+	pixels: []u8, // RGBA8 straight alpha
+	width:  u32,
+	height: u32,
+	hot_x:  i32,
+	hot_y:  i32,
+	active: bool,
 }
 
 Output :: struct {
 	cursor:          Cursor_Kind,
+	custom_cursor:   Custom_Cursor_Image,
 	capture_pointer: bool,
 	text_input:      Text_Input_State,
+}
+
+Window_State_Action :: enum u8 {
+	Maximize,
+	Restore,
+	Minimize,
+	Raise,
 }
 
 Backend :: struct {
@@ -595,9 +617,10 @@ Backend :: struct {
 	capabilities: proc(data: rawptr) -> Capabilities,
 	metrics:      proc(data: rawptr) -> Metrics,
 
-	poll_events: proc(data: rawptr, sink: Event_Sink),
-	wait_events: proc(data: rawptr, timeout_ms: i32, sink: Event_Sink) -> bool,
-	wake_up:     proc(data: rawptr),
+	poll_events:          proc(data: rawptr, sink: Event_Sink),
+	wait_events:          proc(data: rawptr, timeout_ms: i32, sink: Event_Sink) -> bool,
+	wake_up:              proc(data: rawptr),
+	set_modal_frame_hook: proc(data: rawptr, hook: proc(user: rawptr) -> i32, user: rawptr),
 
 	create_window:       proc(data: rawptr, desc: Window_Desc) -> (Window_Handle, bool),
 	destroy_window:      proc(data: rawptr, handle: Window_Handle),
@@ -607,6 +630,7 @@ Backend :: struct {
 	set_title:           proc(data: rawptr, handle: Window_Handle, title: string),
 	set_size_hints:      proc(data: rawptr, handle: Window_Handle, min_w, min_h, max_w, max_h: i32) -> bool,
 	set_modal:           proc(data: rawptr, handle: Window_Handle, parent: Window_Handle, modal: bool) -> bool,
+	set_window_state:    proc(data: rawptr, handle: Window_Handle, action: Window_State_Action) -> bool,
 	capture_pointer:     proc(data: rawptr, enabled: bool) -> bool,
 	start_system_move:   proc(data: rawptr, handle: Window_Handle) -> bool,
 	start_system_resize: proc(data: rawptr, handle: Window_Handle, edge: Resize_Edge) -> bool,
@@ -619,7 +643,52 @@ Backend :: struct {
 	clipboard_get:      proc(data: rawptr, kind: Clipboard_Kind, mime: string, alloc: mem.Allocator) -> ([]u8, bool),
 	clipboard_set:      proc(data: rawptr, kind: Clipboard_Kind, mimes: []string, provide: Clipboard_Provide_Proc, user_data: rawptr) -> bool,
 
-	create_presenter: proc(data: rawptr, handle: Window_Handle) -> (Surface_Presenter, bool),
+	create_presenter:        proc(data: rawptr, handle: Window_Handle) -> (Surface_Presenter, bool),
+	create_dmabuf_presenter: proc(data: rawptr, handle: Window_Handle) -> (DMABUF_Presenter, bool),
 
 	shutdown: proc(data: rawptr),
+}
+
+// Zero-swapchain DMA-BUF buffer presenter (Linux Wayland zwp_linux_dmabuf_v1).
+// Completely decoupled from Vulkan: the renderer exports DMA-BUF fds and hands
+// them to import_buffer; the presenter owns wl_buffer.release, wp_viewport crop,
+// xdg_surface.ack_configure, and wl_surface.damage_buffer/commit.
+DMABUF_Buffer :: distinct u64
+Sync_Timeline :: distinct u64
+
+Sync_Points :: struct {
+	acquire_timeline: Sync_Timeline,
+	acquire_point:    u64,
+	release_timeline: Sync_Timeline,
+	release_point:    u64,
+}
+
+DMABUF_Plane :: struct {
+	fd:     i32,
+	offset: u32,
+	stride: u32,
+}
+
+DMABUF_Buffer_Desc :: struct {
+	width:       i32,
+	height:      i32,
+	drm_format:  u32,
+	modifier:    u64,
+	planes:      [4]DMABUF_Plane,
+	plane_count: int,
+}
+
+DMABUF_Presenter :: struct {
+	data:                   rawptr,
+	wake:                   proc(data: rawptr),
+	ready:                  proc(data: rawptr) -> bool,
+	modifiers_for_format:   proc(data: rawptr, drm_format: u32) -> []u64,
+	import_buffer:          proc(data: rawptr, desc: DMABUF_Buffer_Desc) -> (DMABUF_Buffer, bool),
+	destroy_buffer:         proc(data: rawptr, buf: DMABUF_Buffer),
+	buffer_busy:            proc(data: rawptr, buf: DMABUF_Buffer) -> bool,
+	supports_explicit_sync: proc(data: rawptr) -> bool,
+	import_timeline:        proc(data: rawptr, fd: i32) -> (Sync_Timeline, bool),
+	destroy_timeline:       proc(data: rawptr, tl: Sync_Timeline),
+	present_buffer:         proc(data: rawptr, buf: DMABUF_Buffer, active_w, active_h: i32, damage: []Damage_Rect, sync: Sync_Points = {}) -> Presenter_Result,
+	commit_noop:            proc(data: rawptr),
 }

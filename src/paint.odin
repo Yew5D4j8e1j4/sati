@@ -687,8 +687,53 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 			op            = item.op,
 			smooth_radius = item.smooth_radius,
 		}))
+
+	case Shape_Custom:
+		if item.paint == nil {return true}
+		canvas := Paint_Canvas{build = build, box = box, ok = true}
+		item.paint(&canvas, box, item.data)
+		return canvas.ok
 	}
 	return true
+}
+
+@(private)
+canvas_rect :: proc(canvas: ^Paint_Canvas, bounds: Bounds, color: Color, radii: Corner_Radius = {}, space: Shape_Space = .Local) {
+	if canvas == nil || !canvas.ok {return}
+	canvas.ok = emit_box_shape(canvas.build, canvas.box, Shape_Rect{bounds = bounds, color = color, radii = radii, space = space})
+}
+
+@(private)
+canvas_border :: proc(canvas: ^Paint_Canvas, bounds: Bounds, radii: Corner_Radius, border: Border) {
+	if canvas == nil || !canvas.ok || !render.is_finite_bounds(bounds) || !(bounds.width > 0 && bounds.height > 0) {return}
+	resolved := Bounds{canvas.box.x + bounds.x, canvas.box.y + bounds.y, bounds.width, bounds.height}
+	if !clip_intersects_bounds(canvas.build.clip, resolved) {return}
+	c := paint_color(canvas.build, border.color, resolved)
+	if canvas.build.failed {canvas.ok = false; return}
+	if !render.paint_color_visible(c) {return}
+	canvas.ok = paint_append(canvas.build, render_command(resolved, radii, render.Paint_Border{
+		inset = border.inset,
+		width = border.width,
+		color = c,
+	}))
+}
+
+@(private)
+canvas_line :: proc(canvas: ^Paint_Canvas, a, b: [2]f32, color: Color, thickness: f32 = 1, cap: bool = true, space: Shape_Space = .Local) {
+	if canvas == nil || !canvas.ok {return}
+	canvas.ok = emit_box_shape(canvas.build, canvas.box, Shape_Line{a = a, b = b, color = color, thickness = thickness, round_cap = cap, space = space})
+}
+
+@(private)
+canvas_arc :: proc(canvas: ^Paint_Canvas, center: [2]f32, radius, start_angle, sweep_angle: f32, color: Color, thickness: f32 = 2, space: Shape_Space = .Local) {
+	if canvas == nil || !canvas.ok {return}
+	canvas.ok = emit_box_shape(canvas.build, canvas.box, Shape_Arc{center = center, radius = radius, start_angle = start_angle, sweep_angle = sweep_angle, color = color, thickness = thickness, space = space})
+}
+
+@(private)
+canvas_circle :: proc(canvas: ^Paint_Canvas, center: [2]f32, radius: f32, color: Color, stroke_width: f32 = 0, space: Shape_Space = .Local) {
+	if canvas == nil || !canvas.ok {return}
+	canvas.ok = emit_box_shape(canvas.build, canvas.box, Shape_Circle{center = center, radius = radius, color = color, stroke_width = stroke_width, space = space})
 }
 
 @(private)
@@ -696,8 +741,18 @@ emit_element_visuals :: proc(
 	build: ^Paint_Build,
 	images: ^Images,
 	element: ^Element,
-	bounds: Bounds,
+	layout_bounds: Bounds,
 ) -> bool {
+	bounds := layout_bounds
+	placeholder_delta: f32
+	if canvas, is_text_canvas := element.text_canvas.?; is_text_canvas {
+		offset := text_canvas_offset(canvas, bounds)
+		bounds.x += offset.x
+		bounds.y += offset.y
+		if width, placeholder := canvas.placeholder_width.?; placeholder {
+			placeholder_delta = text_x_alignment(canvas.alignment, bounds.width, width) - offset.x
+		}
+	}
 	if element.overlay_color != nil &&
 	   !paint_overlay_start(build, element.overlay_color, bounds, element.subtree_end) {return false}
 	if !emit_box_commands(build, images, element, bounds) {return false}
@@ -707,7 +762,7 @@ emit_element_visuals :: proc(
 		y := bounds.y + text.offset.y
 		for run, i in text.lines {
 			height := text_line_height(text, run)
-			x := bounds.x + text.offset.x
+			x := bounds.x + text.offset.x + placeholder_delta
 			switch text.config.alignment {
 			case .Left:
 			case .Center: x += (bounds.width - run.width) / 2

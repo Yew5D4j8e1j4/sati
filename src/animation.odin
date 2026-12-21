@@ -45,6 +45,37 @@ Animated_F32 :: struct {
 	current, target: f32,
 }
 
+@(private)
+Animated_Duration :: struct {
+	value: f32,
+}
+
+// Linearly animate a boolean (0 -> 1 or 1 -> 0) over an exact duration in milliseconds.
+// Respects reduced_motion and schedules frames automatically while transitioning.
+animate_bool :: proc(id: ID, active: bool, duration_ms: f32 = 100, ctx: ^Context = nil) -> f32 {
+	target := f32(active ? 1 : 0)
+	anim, created := element_state(Animated_Duration, id, ctx = ctx)
+	if anim == nil {return target}
+	if created || get_platform_metrics(ctx).reduced_motion || duration_ms <= 0 || math.is_nan(duration_ms) {
+		anim.value = target
+		return target
+	}
+	if anim.value == target {return target}
+	dt := get_frame_dt(ctx)
+	if dt > 0 {
+		step := (dt * 1000) / max(duration_ms, 0.001)
+		if target > anim.value {
+			anim.value = min(anim.value + step, target)
+		} else {
+			anim.value = max(anim.value - step, target)
+		}
+	}
+	if anim.value != target {
+		request_frame(ctx)
+	}
+	return anim.value
+}
+
 Spring_Config :: struct {
 	duration: f32,
 	bounce:   f32,

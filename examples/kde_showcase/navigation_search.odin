@@ -18,6 +18,8 @@ PAGE_SEARCH_TEXT := #partial [Page][]string{
 	.KDE_Widgets = {"Color button", "Date combo box", "Password field", "Rating", "Capacity bar",
 	                "Busy indicator and LED", "Inline message", "Close", "Running", "Show message",
 	                "Add", "Remove", "Move Up", "Move Down"},
+	.Benchmarks = {"10,000-row table", "Live waveforms", "200+ controls", "Telemetry", "Record CSV"},
+	.Drag_And_Drop = {"Move between lists", "Drag to another app", "Receive files or text"},
 }
 
 search_match :: proc(value, query: string) -> bool {
@@ -52,7 +54,7 @@ page_matches_search :: proc(page: Page, query: string) -> bool {
 	case .Layouts: return search_tab(3, query)
 	case .KDE_Widgets:
 		return search_match("The draft has unsaved changes.", query) || search_match(string(g.kde_date_text[:]), query)
-	case .Views:
+	case .Views, .Benchmarks, .Drag_And_Drop:
 	}
 	return false
 }

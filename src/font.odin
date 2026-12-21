@@ -7,9 +7,6 @@ import "core:math"
 import "core:mem"
 import "core:slice"
 import "core:strings"
-import "core:unicode/utf8"
-import SDL "../vendor/sdl3"
-import SDL_TTF "../vendor/sdl3/ttf"
 import "core:dynlib"
 
 Font :: render.Font
@@ -24,22 +21,11 @@ Font_Hinting :: enum {Default, Light}
 
 @(private)
 Font_Entry :: struct {
-	handle:     Font,
-	font:       ^SDL_TTF.Font,
-	path:       cstring,
-	face_index: int,
-
-	stream: ^SDL.IOStream,
-
-	instances: [dynamic]Font_Instance,
-	fallbacks: [dynamic]Font,
-}
-
-@(private)
-Font_Instance :: struct {
-	font: ^SDL_TTF.Font,
-	pixel_size: u16,
-	last_frame: u64,
+	handle:       Font,
+	path:         cstring,
+	face_index:   int,
+	memory_bytes: []u8,
+	fallbacks:    [dynamic]Font,
 }
 
 @(private)
@@ -49,6 +35,7 @@ Font_Run_Key :: struct {
 	pixel_size: u16,
 	density, spacing: u32,
 	right_to_left: bool,
+	editable:      bool,
 }
 
 @(private)
@@ -76,10 +63,8 @@ Fonts :: struct {
 	fonts: [dynamic]Font_Entry,
 	builtin_font: Font,
 	font_default: Font,
-	ttf_initialized: bool,
 	measure_cache_dirty: bool,
 	revision: u64,
-	engine: SDL_TTF.TextEngine,
 	system_emojis: map[u32]string,
 	system_emoji_ids: map[string]u32,
 	cpu_ft_cache: CPU_Font_Cache,
@@ -120,315 +105,6 @@ Text_Run :: struct {
 Glyph_Bitmap :: render.Glyph_Bitmap
 
 @(private)
-font_engine_create :: proc "c" (data: rawptr, text: ^SDL_TTF.Text) -> bool {
-	text.internal.engine_text = data
-	return true
-}
-
-@(private)
-font_engine_destroy :: proc "c" (data: rawptr, text: ^SDL_TTF.Text) {
-	text.internal.engine_text = nil
-}
-
-@(private)
-font_cluster_index :: proc(clusters: []SDL_TTF.SubString, offset: int) -> int {
-	if offset >= 0 && offset < len(clusters) && int(clusters[offset].offset) == offset {
-		return offset
-	}
-	left, right := 0, len(clusters)
-	for left < right {
-		middle := left + (right - left) / 2
-		cluster_offset := int(clusters[middle].offset)
-		if cluster_offset == offset {return middle}
-		if cluster_offset < offset {left = middle + 1} else {right = middle}
-	}
-	return -1
-}
-
-@(private)
-TEXT_PRESENTATION_SELECTOR :: "\uFE0E"
-
-@(private)
-EMOJI_PRESENTATION_SELECTOR :: "\uFE0F"
-
-@(private)
-COMBINING_ENCLOSING_KEYCAP :: "\u20E3"
-
-@(private)
-Text_Presentation :: enum {Default, Text, Emoji}
-
-@(private)
-Text_Cluster_Fallback :: struct {
-	text: ^SDL_TTF.Text,
-	source_font: ^SDL_TTF.Font,
-	font: Font,
-	owner, count: int,
-	text_offset: i32,
-	source_index: u32,
-	system_emoji_id: u32,
-	source_count: int,
-	width, shift: f32,
-	bitmap_scale, bitmap_y: f32,
-	incomplete, emitted: bool,
-}
-
-@(private)
-font_intern_system_emoji :: proc(fonts: ^Fonts, value: string) -> (u32, bool) {
-	if fonts == nil || len(value) == 0 {return 0, false}
-	if id, exists := fonts.system_emoji_ids[value]; exists {
-		return id, true
-	}
-	alloc := fonts.fonts.allocator
-	if alloc.procedure == nil {alloc = context.allocator}
-	if cap(fonts.system_emojis) == 0 {
-		fonts.system_emojis = make(map[u32]string, alloc)
-		fonts.system_emoji_ids = make(map[string]u32, alloc)
-	}
-	cloned, err := strings.clone(value, alloc)
-	if err != nil {return 0, false}
-	id := u32(len(fonts.system_emojis) + 1)
-	fonts.system_emojis[id] = cloned
-	fonts.system_emoji_ids[cloned] = id
-	return id, true
-}
-
-@(private)
-font_grapheme_shape :: proc(fonts: ^Fonts, entry: ^Font_Entry, value: string, rtl: bool,
-	presentation: Text_Presentation, pixel_size: u16, density: f32,
-) -> (^SDL_TTF.Text, Font, f32) {
-	first, _ := utf8.decode_rune(value)
-	for index in -1 ..< len(entry.fallbacks) {
-		if index < 0 && presentation == .Default {continue}
-		face := index < 0 ? entry : font_entry(fonts, entry.fallbacks[index])
-		instance := font_instance_find(face, pixel_size)
-		if !SDL_TTF.FontHasGlyph(instance, u32(first)) {continue}
-		shaped := SDL_TTF.CreateText(&fonts.engine, instance, raw_data(value), c.size_t(len(value)))
-		if shaped == nil {continue}
-		keep := false
-		defer if !keep {SDL_TTF.DestroyText(shaped)}
-		if rtl && !SDL_TTF.SetTextDirection(shaped, .RTL) {continue}
-		width: c.int
-		if !SDL_TTF.GetTextSize(shaped, &width, nil) || shaped.num_lines != 1 {continue}
-		valid, visible, color := true, false, false
-		for operation in shaped.internal.ops[:int(shaped.internal.num_ops)] {
-			if operation.cmd != .COPY {continue}
-			copy := operation.copy
-			if copy.glyph_font != instance || copy.glyph_index == 0 {
-				valid = false
-				break
-			}
-			visible = true
-			if presentation != .Default {
-				image_type: SDL_TTF.ImageType
-				image := SDL_TTF.GetGlyphImageForIndex(instance, copy.glyph_index, &image_type)
-				if image == nil {valid = false; break}
-				SDL.DestroySurface(image)
-				color = color || image_type == .COLOR
-			}
-		}
-		if !valid || !visible ||
-		   (presentation == .Text && color) || (presentation == .Emoji && !color) {continue}
-		keep = true
-		return shaped, face.handle, f32(width) / density
-	}
-	return nil, DEFAULT_FONT, 0
-}
-
-@(private)
-font_graphemes_resolve :: proc(fonts: ^Fonts, entry: ^Font_Entry, line: string,
-	source: []SDL_TTF.SubString, run: ^Text_Run, replacements: []Text_Cluster_Fallback, pixel_size: u16, density: f32,
-) -> (merged, added_ops: int, ok: bool) {
-	iterator := utf8.decode_grapheme_iterator_make(line)
-	for value, grapheme in utf8.decode_grapheme_iterate(&iterator) {
-		first, size := utf8.decode_rune(value)
-		is_single_rune := len(value) <= size
-		is_android_emoji := false
-		when ODIN_PLATFORM_SUBTARGET == .Android {
-			is_android_emoji = utf8.is_emoji_extended_pictographic(first) || utf8.is_regional_indicator(first)
-		}
-		unqualified_keycap := (first >= '0' && first <= '9' || first == '#' || first == '*') &&
-			value[size:] == COMBINING_ENCLOSING_KEYCAP
-		presentation: Text_Presentation
-		if strings.contains(value, TEXT_PRESENTATION_SELECTOR) {
-			presentation = .Text
-		} else if unqualified_keycap || strings.contains(value, EMOJI_PRESENTATION_SELECTOR) {
-			presentation = .Emoji
-		}
-		index := font_cluster_index(source, grapheme.byte_index)
-		if index < 0 {continue}
-		last := grapheme.byte_index + len(value)
-		end, min_visual, max_visual := index, len(run.visual_order), -1
-		incomplete := false
-		has_unmapped := false
-		source_font: ^SDL_TTF.Font
-		for end < len(source) && run.clusters[end].first < last {
-			cluster := run.clusters[end]
-			if cluster.visual_index < 0 {
-				has_unmapped = true
-			} else {
-				min_visual = min(min_visual, cluster.visual_index)
-				max_visual = max(max_visual, cluster.visual_index)
-			}
-			replacement := &replacements[end]
-			incomplete = incomplete || replacement.incomplete
-			if replacement.source_font != nil {
-				if source_font == nil {source_font = replacement.source_font}
-				else if source_font != replacement.source_font {incomplete = true}
-			}
-			end += 1
-		}
-		if has_unmapped || end == index || run.clusters[end - 1].last != last ||
-		   max_visual - min_visual + 1 != end - index {continue}
-		fixed_fallback := source_font != nil && source_font != font_instance_find(entry, pixel_size) &&
-			!SDL_TTF.FontIsScalable(source_font)
-		if is_single_rune && !is_android_emoji && !fixed_fallback {continue}
-		if presentation == .Default && !incomplete && !is_android_emoji {
-			if !fixed_fallback && (source_font == nil || source_font == font_instance_find(entry, pixel_size) ||
-			   (!utf8.is_emoji_extended_pictographic(first) && !utf8.is_regional_indicator(first))) {continue}
-		}
-		shaping_value := value
-		qualified: [1 + len(EMOJI_PRESENTATION_SELECTOR) + len(COMBINING_ENCLOSING_KEYCAP)]u8
-		if unqualified_keycap {
-			qualified[0] = value[0]
-			offset := 1 + copy(qualified[1:], EMOJI_PRESENTATION_SELECTOR)
-			copy(qualified[offset:], COMBINING_ENCLOSING_KEYCAP)
-			shaping_value = string(qualified[:])
-		}
-		shaped, handle, width := font_grapheme_shape(fonts, entry, shaping_value, run.clusters[index].rtl, presentation, pixel_size, density)
-		when ODIN_PLATFORM_SUBTARGET == .Android {
-			if shaped == nil && (presentation == .Emoji || (presentation == .Default && (is_android_emoji || unqualified_keycap))) {
-				if eid, eok := font_intern_system_emoji(fonts, shaping_value); eok {
-					if 1 > max(int) - added_ops {
-						return merged, added_ops, false
-					}
-					w := f32(pixel_size) / density
-					replacements[index] = {
-						font            = SYSTEM_EMOJI_FONT,
-						system_emoji_id = eid,
-						count           = end - index,
-						width           = w,
-						text_offset     = i32(grapheme.byte_index),
-					}
-					for &replacement in replacements[index:end] {replacement.owner = index + 1}
-					merged += end - index - 1
-					added_ops += 1
-				}
-				continue
-			}
-		}
-		if shaped == nil {continue}
-		ops := int(shaped.internal.num_ops)
-		original := &replacements[index]
-		bitmap_scale, bitmap_y: f32
-		fallback := font_instance_find(font_entry(fonts, handle), pixel_size)
-		if fallback != font_instance_find(entry, pixel_size) && !SDL_TTF.FontIsScalable(fallback) {
-			// SDL_ttf 3.2 treats point size as a strike index for bitmap-only
-			// faces. Keep the strike pixels for the atlas, but scale its metrics.
-			strike_height := f32(SDL_TTF.GetFontHeight(fallback))
-			if strike_height > 0 {
-				bitmap_scale = f32(pixel_size) / strike_height
-				bitmap_y = (f32(SDL_TTF.GetFontHeight(font_instance_find(entry, pixel_size))) - f32(pixel_size)) / (2 * density)
-				width *= bitmap_scale
-			}
-		}
-		if bitmap_scale == 0 && end == index + 1 && !original.incomplete && original.source_count == 1 &&
-		   ops == 1 && shaped.internal.ops[0].cmd == .COPY {
-			copy := shaped.internal.ops[0].copy
-			if copy.glyph_font == original.source_font && copy.glyph_index == original.source_index {
-				SDL_TTF.DestroyText(shaped)
-				continue
-			}
-		}
-		if ops > max(int) - added_ops {
-			SDL_TTF.DestroyText(shaped)
-			return merged, added_ops, false
-		}
-		replacements[index] = {text = shaped, font = handle, count = end - index, width = width, text_offset = i32(grapheme.byte_index)}
-		replacements[index].bitmap_scale = bitmap_scale
-		replacements[index].bitmap_y = bitmap_y
-		for &replacement in replacements[index:end] {replacement.owner = index + 1}
-		merged += end - index - 1
-		added_ops += ops
-	}
-	return merged, added_ops, true
-}
-
-@(private)
-font_graphemes_place :: proc(run: ^Text_Run, replacements: []Text_Cluster_Fallback, count: int, spacing: f32) {
-	delta: f32
-	read := 0
-	for visual in 0 ..< count {
-		index := run.visual_order[read]
-		owner := replacements[index].owner
-		left := run.clusters[index].left
-		shift := delta + f32(visual) * spacing
-		gap := visual + 1 < count ? spacing : 0
-		if owner != 0 {
-			index = owner - 1
-			replacement := &replacements[index]
-			read += replacement.count
-			right := run.clusters[run.visual_order[read - 1]].right
-			replacement.shift = left + shift
-			delta += replacement.width - (right - left)
-			run.clusters[index].left = replacement.shift
-			run.clusters[index].right = replacement.shift + replacement.width + gap
-			run.clusters[index].last = run.clusters[index + replacement.count - 1].last
-		} else {
-			read += 1
-			replacements[index].shift = shift
-			run.clusters[index].left += shift
-			run.clusters[index].right += shift + gap
-		}
-		run.clusters[index].visual_index = visual
-		run.visual_order[visual] = index
-	}
-	run.visual_order = run.visual_order[:count]
-	run.width += delta + f32(max(count - 1, 0)) * spacing
-}
-
-@(private)
-font_copy_glyph :: proc(copy: SDL_TTF.CopyOperation, handle: Font, pixel_size: u16, density, shift: f32) -> Text_Glyph {
-	return {
-		key = {handle, copy.glyph_index, pixel_size, {}},
-		text_offset = i32(copy.text_offset),
-		source = {f32(copy.src.x), f32(copy.src.y), f32(copy.src.w), f32(copy.src.h)},
-		bounds = {f32(copy.dst.x) / density + shift, f32(copy.dst.y) / density,
-			f32(copy.dst.w) / density, f32(copy.dst.h) / density},
-	}
-}
-
-@(private)
-font_grapheme_glyphs :: proc(replacement: ^Text_Cluster_Fallback, glyphs: []Text_Glyph, pixel_size: u16, density: f32) -> int {
-	if replacement.emitted {return 0}
-	replacement.emitted = true
-	if replacement.system_emoji_id != 0 {
-		px := f32(pixel_size)
-		glyphs[0] = {
-			key = {font = SYSTEM_EMOJI_FONT, index = replacement.system_emoji_id, pixel_size = pixel_size},
-			source = {0, 0, px, px},
-			bounds = {replacement.shift, 0, replacement.width, replacement.width},
-			text_offset = replacement.text_offset,
-		}
-		return 1
-	}
-	count := 0
-	for operation in replacement.text.internal.ops[:int(replacement.text.internal.num_ops)] {
-		if operation.cmd != .COPY {continue}
-		glyphs[count] = font_copy_glyph(operation.copy, replacement.font, pixel_size, density, replacement.shift)
-		if scale := replacement.bitmap_scale; scale != 0 {
-			b := &glyphs[count].bounds
-			b.x = replacement.shift + (b.x - replacement.shift) * scale
-			b.y = replacement.bitmap_y + b.y * scale
-			b.width *= scale
-			b.height *= scale
-		}
-		glyphs[count].text_offset = replacement.text_offset
-		count += 1
-	}
-	return count
-}
-
-@(private)
 shape_text :: proc(fonts: ^Fonts, id: Font, size: u16, density, spacing: f32,
 	value: string, allocator: mem.Allocator, positions: bool = true, editable: ^Text_Run_Buffer = nil, right_to_left := false) -> (Text_Run, bool) {
 	entry, handle := resolve_font(fonts, id)
@@ -444,12 +120,11 @@ shape_text :: proc(fonts: ^Fonts, id: Font, size: u16, density, spacing: f32,
 	}
 	if editable != nil {
 		fonts.stats.editable_calls += 1
-		fonts.stats.cache_misses += 1
-		return font_shape_uncached(fonts, entry, pixel_size, density, spacing, value, allocator, positions, editable, right_to_left)
 	}
 	key := Font_Run_Key{
 		text = value, font = handle, pixel_size = pixel_size,
 		density = transmute(u32)density, spacing = transmute(u32)spacing, right_to_left = right_to_left,
+		editable = editable != nil,
 	}
 	cached := &fonts.runs[key]
 	if cached != nil {
@@ -461,31 +136,48 @@ shape_text :: proc(fonts: ^Fonts, id: Font, size: u16, density, spacing: f32,
 	}
 	fonts.stats.cache_misses += 1
 	run, ok := font_shape_uncached(fonts, entry, pixel_size, density, spacing, value, allocator,
-		positions, nil, right_to_left)
+		positions, editable, right_to_left)
 	if !ok {return run, false}
 	persistent := fonts.fonts.allocator
-	glyphs: []Text_Glyph
-	if len(run.glyphs) != 0 {
-		var_error: mem.Allocator_Error
-		glyphs, var_error = non_zero_make([]Text_Glyph, len(run.glyphs), persistent)
-		if var_error != nil {return run, true}
-		copy(glyphs, run.glyphs)
-	}
+	owned, copied := font_run_clone(run, persistent)
+	if !copied {return run, true}
 	if cached == nil {
 		text, text_error := strings.clone(value, persistent)
-		if text_error != nil {delete(glyphs, persistent); return run, true}
+		if text_error != nil {font_run_free(owned, persistent); return run, true}
 		key.text = text
 		_, slot, _, entry_error := map_entry(&fonts.runs, key)
 		if entry_error != nil {
-			delete(glyphs, persistent)
+			font_run_free(owned, persistent)
 			delete(text, persistent)
 			return run, true
 		}
 		cached = slot
+	} else {
+		font_run_free(cached.run, persistent)
 	}
-	run.glyphs = glyphs
-	cached^ = {run = run, last_frame = fonts.frame, positioned = positions}
-	return run, true
+	cached^ = {run = owned, last_frame = fonts.frame, positioned = positions}
+	return owned, true
+}
+
+@(private)
+font_run_clone :: proc(run: Text_Run, allocator: mem.Allocator) -> (owned: Text_Run, ok: bool) {
+	owned = {width = run.width, height = run.height, ascent = run.ascent}
+	defer if !ok {font_run_free(owned, allocator); owned = {}}
+	err: mem.Allocator_Error
+	owned.glyphs, err = slice.clone(run.glyphs, allocator)
+	if err != nil {return}
+	owned.clusters, err = slice.clone(run.clusters, allocator)
+	if err != nil {return}
+	owned.visual_order, err = slice.clone(run.visual_order, allocator)
+	ok = err == nil
+	return
+}
+
+@(private)
+font_run_free :: proc(run: Text_Run, allocator: mem.Allocator) {
+	delete(run.glyphs, allocator)
+	delete(run.clusters, allocator)
+	delete(run.visual_order, allocator)
 }
 
 @(private)
@@ -495,7 +187,7 @@ font_runs_prune :: proc(fonts: ^Fonts, release_all := false) {
 		fonts.stats.cache_evictions += u64(len(fonts.runs))
 		for key, entry in fonts.runs {
 			delete(key.text, allocator)
-			delete(entry.run.glyphs, allocator)
+			font_run_free(entry.run, allocator)
 		}
 		clear(&fonts.runs)
 		fonts.runs_revision = fonts.revision
@@ -506,7 +198,7 @@ font_runs_prune :: proc(fonts: ^Fonts, release_all := false) {
 		fonts.stats.cache_evictions += 1
 		delete_key(&fonts.runs, key)
 		delete(key.text, allocator)
-		delete(entry.run.glyphs, allocator)
+		font_run_free(entry.run, allocator)
 	}
 }
 
@@ -516,369 +208,17 @@ font_shape_uncached :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16, 
 	right_to_left: bool,
 ) -> (Text_Run, bool) {
 	if fonts.text_backend.shape_run != nil {
-		if run, ok := fonts.text_backend.shape_run(fonts.text_backend.data, fonts, entry, pixel_size, density, spacing, value, allocator, positions, editable, right_to_left); ok {
-			return run, true
-		}
+		return fonts.text_backend.shape_run(fonts.text_backend.data, fonts, entry, pixel_size, density, spacing, value, allocator, positions, editable, right_to_left)
 	}
-	handle := entry.handle
-	instance := font_instance_get(fonts, entry, pixel_size)
-	if instance == nil {return {}, false}
-	if fonts.engine.version == 0 {
-		fonts.engine = {
-			version = u32(size_of(SDL_TTF.TextEngine)), userdata = fonts,
-			CreateText = font_engine_create, DestroyText = font_engine_destroy,
-		}
-	}
-	geometry := editable != nil
-	ascent := f32(SDL_TTF.GetFontAscent(instance)) / density
-	if len(value) == 0 {return {height = f32(SDL_TTF.GetFontHeight(instance)) / density, ascent = ascent}, true}
-	if geometry && len(value) > int(max(i32)) {return {}, false}
-	line := value
-	flattened: []u8
-	defer if flattened != nil {delete(flattened, allocator)}
-	for i in 0 ..< len(value) {
-		ch := value[i]
-		if ch != '\r' && ch != '\n' {continue}
-		if geometry {return {}, false}
-		error: mem.Allocator_Error
-		flattened, error = make([]u8, len(value), allocator)
-		if error != nil {return {}, false}
-		copy(flattened, value[:i])
-		at := i
-		for j := i; j < len(value); j += 1 {
-			c := value[j]
-			if c == '\r' || c == '\n' {
-				if c == '\r' && j + 1 < len(value) && value[j + 1] == '\n' {j += 1}
-				c = ' '
-			}
-			flattened[at] = c
-			at += 1
-		}
-		line = string(flattened[:at])
-		break
-	}
-	text := SDL_TTF.CreateText(&fonts.engine, instance, raw_data(line), c.size_t(len(line)))
-	if text == nil { return {}, false }
-	defer SDL_TTF.DestroyText(text)
-	if right_to_left && !SDL_TTF.SetTextDirection(text, .RTL) {return {}, false}
-	if (geometry || spacing != 0) && len(line) > 0 {
-		last := line[len(line) - 1]
-		if (last == ' ' || last == '\t') && !SDL_TTF.SetTextWrapWhitespaceVisible(text, true) {
-			return {}, false
-		}
-	}
-	if !SDL_TTF.UpdateText(text) { return {}, false }
-	width, height: c.int
-	if !SDL_TTF.GetTextSize(text, &width, &height) { return {}, false }
-	run := Text_Run{width = f32(width) / density, height = f32(height) / density, ascent = ascent}
-	data := text.internal
-	clusters: []SDL_TTF.SubString
-	replacements: []Text_Cluster_Fallback
-	defer {
-		for replacement in replacements {
-			if replacement.text != nil {SDL_TTF.DestroyText(replacement.text)}
-		}
-		delete(replacements, allocator)
-	}
-	requests_presentation := strings.contains(line, TEXT_PRESENTATION_SELECTOR) || strings.contains(line, EMOJI_PRESENTATION_SELECTOR) ||
-		strings.contains(line, COMBINING_ENCLOSING_KEYCAP)
-	if (geometry || spacing != 0 || len(entry.fallbacks) != 0 || requests_presentation || ODIN_PLATFORM_SUBTARGET == .Android) && text.num_lines == 1 {
-		clusters = data.clusters[:int(data.num_clusters)]
-		for len(clusters) > 0 && clusters[len(clusters) - 1].length == 0 {
-			clusters = clusters[:len(clusters) - 1]
-		}
-	}
-	inspect_graphemes := requests_presentation
-	if !inspect_graphemes && (len(entry.fallbacks) != 0 || ODIN_PLATFORM_SUBTARGET == .Android) {
-		for operation in data.ops[:int(data.num_ops)] {
-			if operation.cmd == .COPY && (operation.copy.glyph_font != instance || operation.copy.glyph_index == 0) {
-				inspect_graphemes = true
-				break
-			}
-		}
-	}
-	when ODIN_PLATFORM_SUBTARGET == .Android {
-		if !inspect_graphemes {
-			for r in line {
-				if utf8.is_emoji_extended_pictographic(r) || utf8.is_regional_indicator(r) {
-					inspect_graphemes = true
-					break
-				}
-			}
-		}
-	}
-	if inspect_graphemes && len(clusters) != 0 {
-		error: mem.Allocator_Error
-		replacements, error = make([]Text_Cluster_Fallback, len(clusters), allocator)
-		if error != nil {return {}, false}
-		for operation in data.ops[:int(data.num_ops)] {
-			if operation.cmd != .COPY {continue}
-			copy := operation.copy
-			index := font_cluster_index(clusters, int(copy.text_offset))
-			if index < 0 {continue}
-			replacement := &replacements[index]
-			replacement.incomplete = replacement.incomplete || copy.glyph_index == 0 ||
-				(replacement.source_font != nil && replacement.source_font != copy.glyph_font)
-			replacement.source_font = copy.glyph_font
-			replacement.source_index = copy.glyph_index
-			replacement.source_count += 1
-		}
-	}
-	temporary: Text_Run_Buffer
-	defer if !geometry {
-		delete(temporary.clusters)
-		delete(temporary.visual_order)
-	}
-	buffer := editable
-	if !geometry {
-		temporary.clusters.allocator = allocator
-		temporary.visual_order.allocator = allocator
-		buffer = &temporary
-	}
-	added_ops := 0
-	bitmap_y_shift: f32
-	if replacements != nil {
-		if !font_cluster_advances(&run, buffer, clusters, len(line), density, 0) {return {}, false}
-		merged, extra, ok := font_graphemes_resolve(fonts, entry, line, clusters, &run, replacements, pixel_size, density)
-		if !ok {return {}, false}
-		added_ops = extra
-		if added_ops != 0 {font_graphemes_place(&run, replacements, len(run.visual_order) - merged, spacing)}
-		for replacement in replacements {
-			if replacement.bitmap_scale == 0 {continue}
-			// The original strike enlarged the line and shifted every glyph
-			// down. Restore the line origin for glyphs we did not replace.
-			bitmap_y_shift = f32(clusters[0].rect.y) / density
-			run.height = f32(SDL_TTF.GetFontHeight(instance)) / density
-			for op in data.ops[:int(data.num_ops)] {
-				if op.cmd != .COPY {continue}
-				index := font_cluster_index(clusters, int(op.copy.text_offset))
-				if index >= 0 && replacements[index].owner != 0 {continue}
-				run.height = max(run.height, f32(op.copy.dst.y + op.copy.dst.h) / density - bitmap_y_shift)
-			}
-			break
-		}
-	}
-	if added_ops == 0 {
-		run.width += f32(max(len(clusters) - 1, 0)) * spacing
-		if geometry {
-			if len(clusters) == 0 {return {}, false}
-			if (replacements == nil || spacing != 0) &&
-			   !font_cluster_advances(&run, buffer, clusters, len(line), density, spacing) {return {}, false}
-		}
-	}
-	if !positions {
-		if !geometry {run.clusters, run.visual_order = nil, nil}
-		return run, true
-	}
-	if added_ops > max(int) / size_of(Text_Glyph) - int(data.num_ops) {return {}, false}
-	op_count := int(data.num_ops) + added_ops
-	glyphs: []Text_Glyph
-	if geometry {
-		if non_zero_resize(&editable.glyphs, op_count) != nil {return {}, false}
-		glyphs = editable.glyphs[:]
-	} else {
-		error: mem.Allocator_Error
-		glyphs, error = make([]Text_Glyph, op_count, allocator)
-		if error != nil {return {}, false}
-	}
-	glyph_count := 0
-	text_offset_previous := c.int(-1)
-	cluster_shift: f32
-	cluster_index := -1
-	for operation_index in 0 ..< int(data.num_ops) {
-		operation := data.ops[operation_index]
-		if operation.cmd != .COPY { continue }
-		copy := operation.copy
-		if (spacing != 0 || added_ops != 0) && len(clusters) != 0 && copy.text_offset != text_offset_previous {
-			text_offset_previous = copy.text_offset
-			cluster_index = font_cluster_index(clusters, int(copy.text_offset))
-			cluster_shift = 0
-			if cluster_index >= 0 {
-				if added_ops != 0 {
-					cluster_shift = replacements[cluster_index].shift
-				} else {
-					visual_index := cluster_index
-					if geometry {
-						visual_index = max(buffer.clusters[cluster_index].visual_index, 0)
-					} else if clusters[cluster_index].flags.direction == u8(SDL_TTF.Direction.RTL) {
-						visual_index = len(clusters) - 1 - cluster_index
-					}
-					cluster_shift = f32(visual_index) * spacing
-				}
-			}
-		}
-		if added_ops != 0 && cluster_index >= 0 {
-			owner := replacements[cluster_index].owner
-			if owner != 0 {
-				glyph_count += font_grapheme_glyphs(&replacements[owner - 1], glyphs[glyph_count:], pixel_size, density)
-				continue
-			}
-		}
-		glyph_handle := handle
-		if copy.glyph_font != instance {
-			found := false
-			for &candidate in fonts.fonts {
-				if font_instance_find(&candidate, pixel_size) == copy.glyph_font {
-					glyph_handle = candidate.handle
-					found = true
-					break
-				}
-			}
-			if !found {
-				if !geometry {delete(glyphs, allocator)}
-				return {}, false
-			}
-		}
-		glyphs[glyph_count] = font_copy_glyph(copy, glyph_handle, pixel_size, density, cluster_shift)
-		glyphs[glyph_count].bounds.y -= bitmap_y_shift
-		glyph_count += 1
-	}
-	if added_ops != 0 {
-		for index in run.visual_order {
-			if replacements[index].text == nil && replacements[index].system_emoji_id == 0 {continue}
-			glyph_count += font_grapheme_glyphs(&replacements[index], glyphs[glyph_count:], pixel_size, density)
-		}
-		if geometry {
-			write := 0
-			for cluster, index in run.clusters {
-				owner := replacements[index].owner
-				if owner != 0 && owner != index + 1 {continue}
-				run.clusters[write] = cluster
-				if cluster.visual_index >= 0 {
-					run.visual_order[cluster.visual_index] = write
-				}
-				write += 1
-			}
-			run.clusters = run.clusters[:write]
-		}
-	}
-	if !geometry {run.clusters, run.visual_order = nil, nil}
-	run.glyphs = glyphs[:glyph_count]
-	return run, true
-}
-
-@(private)
-font_cluster_advances :: proc(run: ^Text_Run, editable: ^Text_Run_Buffer, clusters: []SDL_TTF.SubString,
-	length: int, density, spacing: f32) -> bool {
-	if non_zero_resize(&editable.clusters, len(clusters)) != nil ||
-	   non_zero_resize(&editable.visual_order, len(clusters)) != nil {return false}
-	output := editable.clusters[:]
-	order := editable.visual_order[:]
-	count := 0
-	for cluster, index in clusters {
-		first, size := int(cluster.offset), int(cluster.length)
-		if first < 0 || size < 0 || first > length || size > length - first {return false}
-		output[index] = {first = first, last = first + size, left = f32(cluster.rect.x) / density,
-			visual_index = -1, rtl = cluster.flags.direction == u8(SDL_TTF.Direction.RTL)}
-		if size == 0 {continue}
-		order[count] = index
-		count += 1
-	}
-	order = order[:count]
-	slice.sort_by_with_data(order, proc(a, b: int, data: rawptr) -> bool {
-		cells := (cast([^]Text_Cluster)data)
-		left, right := cells[a], cells[b]
-		if left.left != right.left {return left.left < right.left}
-		if left.rtl != right.rtl {return !left.rtl}
-		return left.rtl ? a > b : a < b
-	}, raw_data(output))
-
-	edge: f32
-	for index, visual_index in order {
-		next_edge := run.width
-		if visual_index + 1 < len(order) {
-			next := output[order[visual_index + 1]]
-			next_edge = clamp(next.left + f32(visual_index + 1) * spacing, edge, run.width)
-		}
-		output[index].left, output[index].right = edge, next_edge
-		output[index].visual_index = visual_index
-		edge = next_edge
-	}
-	run.clusters = output
-	run.visual_order = order
-	return true
+	return {}, false
 }
 
 @(private)
 font_rasterize :: proc(fonts: ^Fonts, key: Glyph_Key, pixels: ^[dynamic]u8) -> (Glyph_Bitmap, bool) {
-	when ODIN_PLATFORM_SUBTARGET == .Android {
-		if fonts != nil && pixels != nil && key.pixel_size > 0 && key.font == SYSTEM_EMOJI_FONT {
-			emoji_utf8, found := fonts.system_emojis[key.index]
-			if !found {return {}, false}
-			raw_px, rw, rh, rok := android_rasterize_system_emoji(emoji_utf8, i32(key.pixel_size), context.temp_allocator)
-			if !rok || rw <= 0 || rh <= 0 {return {}, false}
-			if non_zero_resize(pixels, len(raw_px)) != nil {return {}, false}
-			copy(pixels^[:], raw_px)
-			for i := 0; i < len(pixels^); i += 4 {
-				alpha := f32(pixels^[i + 3])
-				if alpha == 0 {
-					pixels^[i], pixels^[i + 1], pixels^[i + 2] = 0, 0, 0
-				} else if alpha < 255 {
-					for c_idx in 0 ..< 3 {
-						straight := min(f32(pixels^[i + c_idx]) / alpha, 1)
-						premul_linear := srgb_to_linear_f32(straight) * (alpha / 255)
-						pixels^[i + c_idx] = u8(math.round(linear_to_srgb_f32(premul_linear) * 255))
-					}
-				}
-			}
-			return {pixels = pixels^[:], width = int(rw), height = int(rh), color = true}, true
-		}
+	if fonts != nil && fonts.text_backend.rasterize_glyph != nil {
+		return fonts.text_backend.rasterize_glyph(fonts.text_backend.data, key, pixels)
 	}
-	entry := font_entry(fonts, key.font)
-	if entry == nil {return {}, false}
-	instance := font_instance_get(fonts, entry, key.pixel_size)
-	if instance == nil {return {}, false}
-	style := SDL_TTF.GetFontStyle(instance)
-	if key.style != {} {
-		styled := style
-		if .Bold in key.style {styled += {.BOLD}}
-		if .Italic in key.style {styled += {.ITALIC}}
-		SDL_TTF.SetFontStyle(instance, styled)
-	}
-	defer if key.style != {} {SDL_TTF.SetFontStyle(instance, style)}
-	image_type: SDL_TTF.ImageType
-	image := SDL_TTF.GetGlyphImageForIndex(instance, key.index, &image_type)
-	if image == nil {return {}, false}
-	defer SDL.DestroySurface(image)
-	surface := image
-	if image.format != .ARGB8888 {
-		surface = SDL.ConvertSurface(image, .ARGB8888)
-		if surface == nil {return {}, false}
-	}
-	defer if surface != image {SDL.DestroySurface(surface)}
-	color := image_type == .COLOR
-	stride := color ? 4 : 1
-	width, height := int(surface.w), int(surface.h)
-	if width <= 0 || height <= 0 ||
-	   u64(width) * u64(height) > min(u64(max(int)), u64(max(u32))) / u64(stride) {return {}, false}
-	if non_zero_resize(pixels, width * height * stride) != nil {return {}, false}
-	if !SDL.LockSurface(surface) {return {}, false}
-	defer SDL.UnlockSurface(surface)
-	source := cast([^]u8)surface.pixels
-	for y in 0 ..< height {
-		row := (cast([^]u32)source[y * int(surface.pitch):])[:width]
-		if !color {
-			dest := pixels^[y * width:][:width]
-			for pixel, x in row {dest[x] = u8(pixel >> 24)}
-			continue
-		}
-		dest := pixels^[y * width * stride:][:width * stride]
-		for pixel, x in row {
-			channels := [4]u8{u8(pixel >> 16), u8(pixel >> 8), u8(pixel), u8(pixel >> 24)}
-			alpha := f32(channels[3])
-			if alpha == 0 {
-				channels = {}
-			} else if alpha < 255 {
-				for &channel in channels[:3] {
-					straight := min(f32(channel) / alpha, 1)
-					premul_linear := srgb_to_linear_f32(straight) * (alpha / 255)
-					channel = u8(math.round(linear_to_srgb_f32(premul_linear) * 255))
-				}
-			}
-			copy(dest[x * stride:], channels[:])
-		}
-	}
-	return {pixels = pixels^[:], width = width, height = height, color = color}, true
+	return {}, false
 }
 
 load_font :: proc(path: cstring, point_size: f32 = DEFAULT_FONT_POINT_SIZE, ctx: ^Context = nil,
@@ -916,89 +256,57 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 		log_error("Sati: cannot load font during a frame", "font resources cannot be changed while a frame is active or prepared", "load fonts between frames")
 		return INVALID_FONT, .Invalid_Options
 	}
-	if !context_state.headless && !SDL.IsMainThread() {
-		log_error("Sati: cannot load font from this thread", "native font loading must run on the SDL main thread", "load the font on the main thread between frames")
+	if !context_state.headless && !on_window_thread(context_state) {
+		log_error("Sati: cannot load font from this thread", "native font loading must run on the main thread", "load the font on the main thread between frames")
 		return INVALID_FONT, .Invalid_Options
 	}
 	state := &context_state.fonts
-	if !state.ttf_initialized {
-		if !SDL_TTF.Init() {
-			log_error(
-				"SDL_ttf: failed to initialize",
-				sdl_error(),
-				"check the SDL_ttf installation",
-			)
-			return INVALID_FONT, .Font_Init
-		}
-		state.ttf_initialized = true
-	}
-
 	size := point_size > 0 ? point_size : DEFAULT_FONT_POINT_SIZE
-	font: ^SDL_TTF.Font
-	stream: ^SDL.IOStream
-	if path != nil {
-		if face_index == 0 {
-			font = SDL_TTF.OpenFont(path, size)
-		} else {
-			properties := SDL.CreateProperties()
-			if properties != 0 {
-				defer SDL.DestroyProperties(properties)
-				if SDL.SetStringProperty(properties, SDL_TTF.PROP_FONT_CREATE_FILENAME_STRING, path) &&
-				   SDL.SetFloatProperty(properties, SDL_TTF.PROP_FONT_CREATE_SIZE_FLOAT, size) &&
-				   SDL.SetNumberProperty(properties, SDL_TTF.PROP_FONT_CREATE_FACE_NUMBER, i64(face_index)) {
-					font = SDL_TTF.OpenFontWithProperties(properties)
-				}
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+		if state.text_backend.shape_run != nil {
+			// Native HarfBuzz + FreeType path: zero SDL_ttf / SDL_IOStream overhead.
+			ft_check: ^render.FT_Font
+			ft_ok: bool
+			if path != nil {
+				ft_check, ft_ok = render.ft_open(path, int(size) * 64, face_index, context.temp_allocator)
+			} else {
+				ft_check, ft_ok = render.ft_open_memory(data, int(size) * 64, face_index, context.temp_allocator)
 			}
+			if !ft_ok {
+				if !quiet {
+					help := path != nil ? "check the font path relative to the working directory" : "check that the font bytes are a complete font file"
+					log_error(path != nil ? fmt.tprintf("FreeType: failed to open font %s", string(path)) : "FreeType: failed to open embedded font", "", help)
+				}
+				return INVALID_FONT, .Font_Load
+			}
+			render.ft_close(ft_check)
+			handle, error := font_add(state, path, face_index, data)
+			if error != .None {return INVALID_FONT, error}
+			if state.font_default == DEFAULT_FONT {state.font_default = handle}
+			state.measure_cache_dirty = true
+			state.revision += 1
+			request_frame(ctx)
+			return handle, .None
 		}
-	} else {
-		stream = SDL.IOFromConstMem(raw_data(data), uint(len(data)))
-		if stream == nil {
-			log_error(
-				"SDL: failed to open the embedded font bytes",
-				sdl_error(),
-				"the read-only IOStream could not be allocated",
-			)
-			return INVALID_FONT, .Out_Of_Memory
+	} else when ODIN_OS == .Windows {
+		if state.text_backend.shape_run != nil {
+			if !win_validate_font_source(path, data, face_index) {
+				if !quiet {
+					help := path != nil ? "check the font path relative to the working directory" : "check that the font bytes are a complete font file"
+					log_error(path != nil ? fmt.tprintf("Font: failed to open font %s", string(path)) : "Font: failed to open embedded font", "", help)
+				}
+				return INVALID_FONT, .Font_Load
+			}
+			handle, error := font_add(state, path, face_index, data)
+			if error != .None {return INVALID_FONT, error}
+			if state.font_default == DEFAULT_FONT {state.font_default = handle}
+			state.measure_cache_dirty = true
+			state.revision += 1
+			request_frame(ctx)
+			return handle, .None
 		}
-
-		font = SDL_TTF.OpenFontIO(stream, false, size)
 	}
-	if font == nil {
-		if !quiet {
-			help := "check that the font bytes are a complete font file"
-			if path != nil {help = "check the font path relative to the working directory"}
-			log_error(
-				path != nil ? fmt.tprintf("SDL_ttf: failed to open font %s", string(path)) : "SDL_ttf: failed to open embedded font",
-				sdl_error(),
-				help,
-			)
-		}
-		if stream != nil {SDL.CloseIO(stream)}
-		return INVALID_FONT, .Font_Load
-	}
-
-	if hinting == .Light {SDL_TTF.SetFontHinting(font, .LIGHT)}
-	handle, error := font_add(state, font, stream, path, face_index)
-	if error != .None {
-		log_error(
-			"Sati: could not register the font",
-			error == .Font_Table_Full ? "the context exhausted the font ID range" : "allocation failed",
-			"",
-		)
-		SDL_TTF.CloseFont(font)
-		if stream != nil {
-			SDL.CloseIO(stream)
-		}
-		return INVALID_FONT, error
-	}
-	if state.font_default == DEFAULT_FONT {
-		state.font_default = handle
-	}
-
-	state.measure_cache_dirty = true
-	state.revision += 1
-	request_frame(ctx)
-	return handle, .None
+	return INVALID_FONT, .Font_Init
 }
 
 @(private)
@@ -1018,7 +326,7 @@ init_builtin_font :: proc(state: ^State) -> Error {
 
 destroy_font :: proc(font: Font, ctx: ^Context = nil) -> Error {
 	context_state := get_context_state(ctx)
-	if context_state == nil || context_state.is_frame_open || context_state.is_frame_prepared || !context_state.headless && !SDL.IsMainThread() {return .Invalid_Options}
+	if context_state == nil || context_state.is_frame_open || context_state.is_frame_prepared || !context_state.headless && !on_window_thread(context_state) {return .Invalid_Options}
 	state := &context_state.fonts
 	if font == DEFAULT_FONT || (state.builtin_font != DEFAULT_FONT && font == state.builtin_font) {
 		log_error(
@@ -1037,7 +345,6 @@ destroy_font :: proc(font: Font, ctx: ^Context = nil) -> Error {
 		)
 		return .Font_Not_Loaded
 	}
-	font_instances_prune(state, release_all = true)
 	for &primary in state.fonts {
 		for fallback, index in primary.fallbacks {
 			if fallback == font {
@@ -1046,16 +353,11 @@ destroy_font :: proc(font: Font, ctx: ^Context = nil) -> Error {
 			}
 		}
 	}
-	SDL_TTF.CloseFont(entry.font)
-	if entry.stream != nil {
-		SDL.CloseIO(entry.stream)
-	}
 	if entry.path != nil {
 		delete(entry.path, state.fonts.allocator)
 	}
 	cpu_font_cache_evict(state, font)
 	delete(entry.fallbacks)
-	delete(entry.instances)
 	entry^ = {}
 	if state.font_default == font {
 		state.font_default = DEFAULT_FONT
@@ -1068,7 +370,7 @@ destroy_font :: proc(font: Font, ctx: ^Context = nil) -> Error {
 
 add_font_fallback :: proc(primary, fallback: Font, ctx: ^Context = nil) -> bool {
 	context_state := get_context_state(ctx)
-	if context_state == nil || context_state.is_frame_open || context_state.is_frame_prepared || !context_state.headless && !SDL.IsMainThread() {return false}
+	if context_state == nil || context_state.is_frame_open || context_state.is_frame_prepared || !context_state.headless && !on_window_thread(context_state) {return false}
 	entry, _ := resolve_font(&context_state.fonts, primary)
 	other := font_entry(&context_state.fonts, fallback)
 	if entry == nil || other == nil || entry == other {return false}
@@ -1078,7 +380,6 @@ add_font_fallback :: proc(primary, fallback: Font, ctx: ^Context = nil) -> bool 
 		log_error("Sati: could not register a fallback font", "allocation failed", "")
 		return false
 	}
-	font_instances_prune(&context_state.fonts, release_all = true)
 	context_state.fonts.measure_cache_dirty = true
 	context_state.fonts.revision += 1
 	request_frame(ctx)
@@ -1087,7 +388,7 @@ add_font_fallback :: proc(primary, fallback: Font, ctx: ^Context = nil) -> bool 
 
 set_default_font :: proc(font: Font, ctx: ^Context = nil) -> Error {
 	context_state := get_context_state(ctx)
-	if context_state == nil || context_state.is_frame_open || context_state.is_frame_prepared || !context_state.headless && !SDL.IsMainThread() {return .Invalid_Options}
+	if context_state == nil || context_state.is_frame_open || context_state.is_frame_prepared || !context_state.headless && !on_window_thread(context_state) {return .Invalid_Options}
 	state := &context_state.fonts
 	if font != DEFAULT_FONT && font_entry(state, font) == nil {
 		log_error(
@@ -1118,9 +419,8 @@ get_default_font :: proc(ctx: ^Context = nil) -> Font {
 }
 
 @(private)
-font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
-	stream: ^SDL.IOStream, path: cstring = nil, face_index: int = 0) -> (Font, Error) {
-	if state == nil || font == nil {return INVALID_FONT, .Invalid_Options}
+font_add :: proc(state: ^Fonts, path: cstring = nil, face_index: int = 0, memory_bytes: []u8 = nil) -> (Font, Error) {
+	if state == nil || (path == nil && len(memory_bytes) == 0) {return INVALID_FONT, .Invalid_Options}
 	if len(state.fonts) >= int(INVALID_FONT) - 1 {return INVALID_FONT, .Font_Table_Full}
 	handle := Font(len(state.fonts) + 1)
 	cloned_path: cstring
@@ -1131,9 +431,8 @@ font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
 		cloned_path, err = strings.clone_to_cstring(string(path), alloc)
 		if err != nil {return INVALID_FONT, .Out_Of_Memory}
 	}
-	entry := Font_Entry{handle = handle, font = font, path = cloned_path, face_index = face_index, stream = stream}
+	entry := Font_Entry{handle = handle, path = cloned_path, face_index = face_index, memory_bytes = memory_bytes}
 	entry.fallbacks.allocator = state.fonts.allocator
-	entry.instances.allocator = state.fonts.allocator
 	if _, error := append(&state.fonts, entry); error != nil {
 		if cloned_path != nil {
 			alloc := state.fonts.allocator
@@ -1148,7 +447,8 @@ font_add :: proc(state: ^Fonts, font: ^SDL_TTF.Font,
 @(private)
 font_entry :: proc(state: ^Fonts, handle: Font) -> ^Font_Entry {
 	index := int(handle) - 1
-	if index < 0 || index >= len(state.fonts) || (state.fonts[index].font == nil && state.fonts[index].path == nil) {return nil}
+	if index < 0 || index >= len(state.fonts) || state.fonts[index].handle == DEFAULT_FONT ||
+	   (state.fonts[index].path == nil && len(state.fonts[index].memory_bytes) == 0) {return nil}
 	return &state.fonts[index]
 }
 
@@ -1185,70 +485,14 @@ font_fallback_reaches :: proc(fonts: ^Fonts, start, target: Font) -> bool {
 }
 
 @(private)
-font_instance_find :: proc(entry: ^Font_Entry, pixel_size: u16) -> ^SDL_TTF.Font {
-	for instance in entry.instances {
-		if instance.pixel_size == pixel_size {return instance.font}
-	}
-	return nil
-}
-
-@(private)
-font_instance_get :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16) -> ^SDL_TTF.Font {
-	for &instance in entry.instances {
-		if instance.pixel_size != pixel_size {continue}
-		if instance.last_frame != fonts.frame {
-			for fallback in entry.fallbacks {
-				if font_instance_get(fonts, font_entry(fonts, fallback), pixel_size) == nil {return nil}
-			}
-			instance.last_frame = fonts.frame
-		}
-		return instance.font
-	}
-	font := SDL_TTF.CopyFont(entry.font)
-	if font == nil {return nil}
-	keep := false
-	defer if !keep {SDL_TTF.CloseFont(font)}
-	if !SDL_TTF.SetFontSize(font, f32(pixel_size)) {return nil}
-	for fallback in entry.fallbacks {
-		other := font_instance_get(fonts, font_entry(fonts, fallback), pixel_size)
-		if other == nil || !SDL_TTF.AddFallbackFont(font, other) {return nil}
-	}
-	if _, error := append(&entry.instances, Font_Instance{
-		font = font, pixel_size = pixel_size, last_frame = fonts.frame,
-	}); error != nil {return nil}
-	keep = true
-	return font
-}
-
-@(private)
-FONT_INSTANCE_IDLE_FRAMES :: 120
-
-@(private)
-font_instances_prune :: proc(fonts: ^Fonts, release_all := false) {
-	for &entry in fonts.fonts {
-		for i := len(entry.instances) - 1; i >= 0; i -= 1 {
-			instance := entry.instances[i]
-			if !release_all && fonts.frame - instance.last_frame <= FONT_INSTANCE_IDLE_FRAMES {continue}
-			SDL_TTF.CloseFont(instance.font)
-			unordered_remove(&entry.instances, i)
-		}
-	}
-}
-
-@(private)
 font_shutdown :: proc(state: ^Fonts) {
 	if state == nil {return}
 	font_runs_prune(state, release_all = true)
 	delete(state.runs)
-	font_instances_prune(state, release_all = true)
 	cpu_font_cache_shutdown(state)
 	for &entry in state.fonts {
 		if entry.handle == DEFAULT_FONT {
 			continue
-		}
-		SDL_TTF.CloseFont(entry.font)
-		if entry.stream != nil {
-			SDL.CloseIO(entry.stream)
 		}
 		if entry.path != nil {
 			alloc := state.fonts.allocator
@@ -1256,7 +500,6 @@ font_shutdown :: proc(state: ^Fonts) {
 			delete(entry.path, alloc)
 		}
 		delete(entry.fallbacks)
-		delete(entry.instances)
 	}
 	for _, emoji_str in state.system_emojis {
 		delete(emoji_str, state.fonts.allocator)
@@ -1269,10 +512,6 @@ font_shutdown :: proc(state: ^Fonts) {
 	state.fonts = {}
 	state.builtin_font = DEFAULT_FONT
 	state.font_default = DEFAULT_FONT
-	if state.ttf_initialized {
-		SDL_TTF.Quit()
-		state.ttf_initialized = false
-	}
 }
 
 // System font discovery
@@ -1548,17 +787,28 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 	init_system_fonts :: proc(state: ^State) -> (primary: Font, ok: bool) {
 		primary = INVALID_FONT
 		primary_path := ""
-		primaries := [?]string{
-			`C:\Windows\Fonts\segoeui.ttf`,
-			`C:\Windows\Fonts\arial.ttf`,
+		// Prefer the system UI font from SPI_GETNONCLIENTMETRICS (Qt qwindowsfontdatabasebase.cpp:779-788).
+		if spi_path, spi_ok := win32_resolve_default_ui_font_path(context.temp_allocator); spi_ok {
+			if c_path, err := strings.clone_to_cstring(spi_path, context.temp_allocator); err == nil {
+				if h, hok := try_load_system_font(state, c_path); hok {
+					primary = h
+					primary_path = spi_path
+				}
+			}
 		}
-		for cand in primaries {
-			c_path, err := strings.clone_to_cstring(cand, context.temp_allocator)
-			if err != nil {continue}
-			if h, hok := try_load_system_font(state, c_path); hok {
-				primary = h
-				primary_path = cand
-				break
+		if primary == INVALID_FONT {
+			primaries := [?]string{
+				`C:\Windows\Fonts\segoeui.ttf`,
+				`C:\Windows\Fonts\arial.ttf`,
+			}
+			for cand in primaries {
+				c_path, err := strings.clone_to_cstring(cand, context.temp_allocator)
+				if err != nil {continue}
+				if h, hok := try_load_system_font(state, c_path); hok {
+					primary = h
+					primary_path = cand
+					break
+				}
 			}
 		}
 		if primary == INVALID_FONT {return INVALID_FONT, false}

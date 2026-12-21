@@ -5,7 +5,6 @@ import "core:mem"
 import "core:time"
 import plat "platform"
 import render "renderer"
-import SDL "../vendor/sdl3"
 
 CPU_Backend_Surface :: struct {
 	cpu:                   render.CPU_Renderer,
@@ -15,6 +14,17 @@ CPU_Backend_Surface :: struct {
 	offscreen_pixels:      [dynamic]u32,
 	offscreen_w:           int,
 	offscreen_h:           int,
+	slot_clips_scratch:    [dynamic]render.Clip,
+	repair_clips_scratch:  [dynamic]render.Clip,
+	plat_damage_scratch:   [dynamic]plat.Damage_Rect,
+	last_dirty_hash_us:    f64,
+	last_acquire_us:       f64,
+	last_raster_us:        f64,
+	last_present_us:       f64,
+	last_damage_pct:       f64,
+	last_paint_clip_pct:   f64,
+	last_full_paint:        bool,
+	last_output:           CPU_Frame_Output,
 }
 
 // Backend-agnostic CPU surface initialization: accepts any plat.Surface_Presenter
@@ -31,20 +41,10 @@ init_cpu_presenter_backend :: proc(
 		presenter = presenter,
 		images    = {images, image_resolve_cpu},
 	}
+	surface.slot_clips_scratch.allocator = allocator
+	surface.repair_clips_scratch.allocator = allocator
+	surface.plat_damage_scratch.allocator = allocator
 	return true
-}
-
-init_cpu_window_backend :: proc(
-	surface: ^CPU_Backend_Surface,
-	window: ^SDL.Window,
-	images: ^Images,
-	transparent: bool,
-	allocator: mem.Allocator,
-) -> bool {
-	if surface == nil || window == nil {return false}
-	presenter, ok := plat.sdl_cpu_presenter_create(window, transparent, allocator)
-	if !ok {return false}
-	return init_cpu_presenter_backend(surface, presenter, images, allocator)
 }
 
 cpu_render_backend :: proc(surface: ^CPU_Backend_Surface) -> Render_Backend {
@@ -58,56 +58,106 @@ cpu_render_backend :: proc(surface: ^CPU_Backend_Surface) -> Render_Backend {
 	}
 }
 
-@(private)
-union_clip :: proc(a, b: render.Clip) -> render.Clip {
-	if a.left >= a.right || a.top >= a.bottom {return b}
-	if b.left >= b.right || b.top >= b.bottom {return a}
-	return {min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom)}
-}
-
 cpu_backend_render :: proc(
 	data: rawptr,
 	paint_frame: ^render.Paint_Frame,
 	fonts: ^Fonts,
 	reveal_window: bool,
+	_: bool,
 ) -> Render_Result {
 	surface := cast(^CPU_Backend_Surface)data
 	if surface == nil || paint_frame == nil || surface.presenter.acquire_target == nil {return .Failed}
+	surface.last_output = .None
+	surface.last_dirty_hash_us = 0
+	surface.last_acquire_us = 0
+	surface.last_raster_us = 0
+	surface.last_present_us = 0
+	surface.last_damage_pct = 0
+	surface.last_paint_clip_pct = 0
+	surface.last_full_paint = false
+
 	scale := paint_frame.pixel_density > 0 ? paint_frame.pixel_density : 1.0
 	w := int(paint_frame.viewport.x * scale + 0.5)
 	h := int(paint_frame.viewport.y * scale + 0.5)
 	if w <= 0 || h <= 0 {return .Skipped_Transient}
 
-	damage, has_damage := render.cpu_compute_dirty_rect(&surface.cpu, paint_frame, w, h)
+	t_hash := time.tick_now()
+	damage_clips, has_damage := render.cpu_compute_dirty_rects(&surface.cpu, paint_frame, w, h)
+	surface.last_dirty_hash_us = f64(time.tick_since(t_hash)) / 1000.0
 	if !has_damage && !reveal_window {
+		surface.last_output = .No_Damage
 		if surface.expose_commit_pending {
 			surface.expose_commit_pending = false
-			if surface.presenter.commit_noop != nil {surface.presenter.commit_noop(surface.presenter.data)}
+			if surface.presenter.commit_noop != nil {
+				surface.presenter.commit_noop(surface.presenter.data)
+				surface.last_output = .Progress_Commit
+			}
 		}
 		return .Presented
 	}
 	surface.expose_commit_pending = false
+	full_rect := [1]render.Clip{{0, 0, w, h}}
 	if reveal_window && !has_damage {
-		damage = {0, 0, w, h}
+		damage_clips = full_rect[:]
 	}
+	total_px := f64(w * h)
+	dmg_px: f64
+	for rc in damage_clips {
+		dmg_px += f64(max(0, rc.right - rc.left) * max(0, rc.bottom - rc.top))
+	}
+	surface.last_damage_pct = total_px > 0 ? (dmg_px * 100.0 / total_px) : 0
 
-	buf, slot_dirty_dmg, full_paint, ok := surface.presenter.acquire_target(surface.presenter.data, w, h)
+	if surface.presenter.ready != nil && !surface.presenter.ready(surface.presenter.data) {return .Swapchain_Busy}
+	t_acq := time.tick_now()
+	buf, front, slot_dirty_dmg, full_paint, ok := surface.presenter.acquire_target(surface.presenter.data, w, h)
+	surface.last_acquire_us = f64(time.tick_since(t_acq)) / 1000.0
+	surface.last_full_paint = full_paint
 	if !ok {
 		render.cpu_invalidate_tiles(&surface.cpu)
+		if surface.presenter.ready != nil {return .Failed}
 		return .Swapchain_Busy
 	}
-	slot_dirty := render.Clip{slot_dirty_dmg.left, slot_dirty_dmg.top, slot_dirty_dmg.right, slot_dirty_dmg.bottom}
-	paint_clip := full_paint ? render.Clip{0, 0, w, h} : union_clip(damage, slot_dirty)
+
 	target := render.Target{pixels = buf.pixels, width = buf.width, height = buf.height, stride = buf.stride}
 	glyphs := cpu_glyph_rasterizer(fonts)
-	if !render.cpu_render_frame(&surface.cpu, target, paint_frame, glyphs, surface.images, paint_clip) {
+	paint_clips := full_paint ? full_rect[:] : damage_clips
+	clip_px: f64
+	for rc in paint_clips {
+		clip_px += f64(max(0, rc.right - rc.left) * max(0, rc.bottom - rc.top))
+	}
+	surface.last_paint_clip_pct = total_px > 0 ? (clip_px * 100.0 / total_px) : 0
+
+	t_rast := time.tick_now()
+	if !render.cpu_render_frame_rects(&surface.cpu, target, paint_frame, paint_clips, glyphs, surface.images) {
 		render.cpu_invalidate_tiles(&surface.cpu)
 		return .Failed
 	}
+	// Qt QWaylandShmBackingStore::finalizeBackBuffer parity:
+	// copy unchanged stale pixels from the front buffer instead of re-rasterizing them.
+	if !full_paint && len(front.pixels) > 0 && len(slot_dirty_dmg) > 0 {
+		clear(&surface.slot_clips_scratch)
+		for sd in slot_dirty_dmg {
+			append(&surface.slot_clips_scratch, render.Clip{sd.left, sd.top, sd.right, sd.bottom})
+		}
+		render.cpu_subtract_rects(surface.slot_clips_scratch[:], paint_clips, w, h, &surface.repair_clips_scratch)
+		if len(surface.repair_clips_scratch) > 0 {
+			front_target := render.Target{pixels = front.pixels, width = front.width, height = front.height, stride = front.stride}
+			render.cpu_copy_rects(target, front_target, surface.repair_clips_scratch[:])
+		}
+	}
+	surface.last_raster_us = f64(time.tick_since(t_rast)) / 1000.0
 	if surface.presenter.present_target != nil {
-		dmg := plat.Damage_Rect{damage.left, damage.top, damage.right, damage.bottom}
-		switch surface.presenter.present_target(surface.presenter.data, buf, dmg, reveal_window) {
-		case .Presented:         return .Presented
+		t_pres := time.tick_now()
+		clear(&surface.plat_damage_scratch)
+		for rc in damage_clips {
+			append(&surface.plat_damage_scratch, plat.Damage_Rect{rc.left, rc.top, rc.right, rc.bottom})
+		}
+		pres_res := surface.presenter.present_target(surface.presenter.data, buf, surface.plat_damage_scratch[:], reveal_window)
+		surface.last_present_us = f64(time.tick_since(t_pres)) / 1000.0
+		switch pres_res {
+		case .Presented:
+			surface.last_output = .Pixels
+			return .Presented
 		case .Skipped_Transient: return .Skipped_Transient
 		case .Busy:              return .Swapchain_Busy
 		case .Failed:            return .Failed
@@ -133,6 +183,9 @@ cpu_backend_shutdown :: proc(data: rawptr) {
 	if surface == nil {return}
 	if surface.presenter.destroy != nil {surface.presenter.destroy(surface.presenter.data)}
 	delete(surface.offscreen_pixels)
+	delete(surface.slot_clips_scratch)
+	delete(surface.repair_clips_scratch)
+	delete(surface.plat_damage_scratch)
 	render.cpu_destroy(&surface.cpu)
 	surface^ = {}
 }
@@ -162,7 +215,7 @@ cpu_backend_render_offscreen :: proc(
 	total_tiles := u32(cols * rows)
 
 	t0 := time.tick_now()
-	damage, has_damage := render.cpu_compute_dirty_rect(&surface.cpu, paint_frame, w, h)
+	damage_clips, has_damage := render.cpu_compute_dirty_rects(&surface.cpu, paint_frame, w, h)
 	hash_us = f64(time.tick_since(t0)) / 1000.0
 
 	stats.tiles_total = total_tiles
@@ -174,10 +227,15 @@ cpu_backend_render_offscreen :: proc(
 		stats.cache_hit_ratio = 1.0
 		return stats, hash_us, 0, true
 	}
-	paint_clip := (force_uncached || resized) ? render.Clip{0, 0, w, h} : damage
-	painted_cols := max(0, (paint_clip.right - paint_clip.left + render.CPU_TILE_SIZE - 1) / render.CPU_TILE_SIZE)
-	painted_rows := max(0, (paint_clip.bottom - paint_clip.top + render.CPU_TILE_SIZE - 1) / render.CPU_TILE_SIZE)
-	painted := min(total_tiles, u32(painted_cols * painted_rows))
+	full_clip := [1]render.Clip{{0, 0, w, h}}
+	paint_clips := (force_uncached || resized) ? full_clip[:] : damage_clips
+	painted: u32
+	for pc in paint_clips {
+		pcols := max(0, (pc.right - pc.left + render.CPU_TILE_SIZE - 1) / render.CPU_TILE_SIZE)
+		prows := max(0, (pc.bottom - pc.top + render.CPU_TILE_SIZE - 1) / render.CPU_TILE_SIZE)
+		painted += u32(pcols * prows)
+	}
+	painted = min(total_tiles, painted)
 	stats.tiles_painted = painted
 	stats.tiles_cached = total_tiles - painted
 	stats.cache_hit_ratio = total_tiles > 0 ? f32(stats.tiles_cached) / f32(total_tiles) : 0
@@ -185,7 +243,7 @@ cpu_backend_render_offscreen :: proc(
 	t1 := time.tick_now()
 	target := render.Target{pixels = surface.offscreen_pixels[:w * h], width = w, height = h, stride = w}
 	glyphs := cpu_glyph_rasterizer(fonts)
-	ok = render.cpu_render_frame(&surface.cpu, target, paint_frame, glyphs, surface.images, paint_clip)
+	ok = render.cpu_render_frame_rects(&surface.cpu, target, paint_frame, paint_clips, glyphs, surface.images)
 	raster_us = f64(time.tick_since(t1)) / 1000.0
 	return stats, hash_us, raster_us, ok
 }
@@ -214,101 +272,164 @@ cpu_backend_render_to_rgba :: proc(
 	return true
 }
 
-sdl_gpu_render_backend :: proc(renderer: ^render.Renderer) -> Render_Backend {
-	return {
-		data                 = renderer,
-		render               = sdl_gpu_backend_render,
-		set_present_mode     = sdl_gpu_backend_set_present_mode,
-		wait_swapchain       = sdl_gpu_backend_wait_swapchain,
-		set_frames_in_flight = sdl_gpu_backend_set_frames_in_flight,
-		ensure_ready         = sdl_gpu_backend_ensure_ready,
-		device_lost          = sdl_gpu_backend_device_lost,
-		suspend_surface      = sdl_gpu_backend_suspend_surface,
-		resume_surface       = sdl_gpu_backend_resume_surface,
-		trim_memory          = sdl_gpu_backend_trim_memory,
-		shutdown             = sdl_gpu_backend_shutdown,
-	}
-}
-
-sdl_gpu_backend_render :: proc(
-	data: rawptr,
-	paint_frame: ^render.Paint_Frame,
-	fonts: ^Fonts,
-	reveal_window: bool,
-) -> Render_Result {
-	renderer := cast(^render.Renderer)data
-	if renderer == nil {return .Failed}
-	return render.gpu_render(renderer, paint_frame, {fonts, rasterize_renderer_glyph}, reveal_window)
-}
-
-sdl_gpu_backend_set_present_mode :: proc(data: rawptr, frame_mode: Frame_Mode, capped: bool) -> bool {
-	renderer := cast(^render.Renderer)data
-	if renderer == nil || !render.gpu_available(renderer) {return false}
-	mode := SDL.GPUPresentMode.VSYNC
-	if frame_mode == .Uncapped || capped {
-		if SDL.WindowSupportsGPUPresentMode(renderer.gpu.device, renderer.gpu.window, .IMMEDIATE) {
-			mode = .IMMEDIATE
-		} else if !capped {
-			log_warning("Sati: uncapped presentation unavailable", "IMMEDIATE is unsupported", "keeping the current mode")
-			return false
-		}
-	} else if frame_mode == .Adaptive || frame_mode == .LowLatency {
-		if SDL.WindowSupportsGPUPresentMode(renderer.gpu.device, renderer.gpu.window, .MAILBOX) {
-			mode = .MAILBOX
-		}
-	}
-	return render.gpu_present_mode_set(renderer, mode, frame_mode == .LowLatency && mode == .MAILBOX)
-}
-
-sdl_gpu_backend_wait_swapchain :: proc(data: rawptr) -> bool {
-	renderer := cast(^render.Renderer)data
-	return render.gpu_wait_swapchain(renderer)
-}
-
-sdl_gpu_backend_set_frames_in_flight :: proc(data: rawptr, frames: u32) -> bool {
-	renderer := cast(^render.Renderer)data
-	return render.gpu_set_frames_in_flight(renderer, frames)
-}
-
-sdl_gpu_backend_ensure_ready :: proc(data: rawptr) -> (ready: bool, recovered: bool) {
-	renderer := cast(^render.Renderer)data
-	if renderer == nil {return false, false}
-	was_lost := renderer.gpu.device_lost
-	if !render.ensure_gpu_device(renderer) {return false, false}
-	return true, was_lost
-}
-
-sdl_gpu_backend_device_lost :: proc(data: rawptr) -> (lost: bool, retry_not_before_ns: u64) {
-	renderer := cast(^render.Renderer)data
-	if renderer == nil || !renderer.gpu.device_lost {return false, 0}
-	return true, renderer.gpu_recovery_not_before_ms * 1_000_000
-}
-
-sdl_gpu_backend_suspend_surface :: proc(data: rawptr) {
-	renderer := cast(^render.Renderer)data
-	render.gpu_suspend_surface(renderer)
-}
-
-sdl_gpu_backend_resume_surface :: proc(data: rawptr) -> bool {
-	renderer := cast(^render.Renderer)data
-	return render.gpu_resume_surface(renderer)
-}
-
-sdl_gpu_backend_trim_memory :: proc(data: rawptr, fonts: ^Fonts) {
-	renderer := cast(^render.Renderer)data
-	trim_renderer_memory(renderer, fonts)
-}
-
-sdl_gpu_backend_shutdown :: proc(data: rawptr) {
-	renderer := cast(^render.Renderer)data
-	if renderer != nil {render.gpu_shutdown(renderer)}
-}
-
 rasterize_renderer_glyph :: proc(data: rawptr, key: Glyph_Key, pixels: ^[dynamic]u8) -> (Glyph_Bitmap, bool) {
 	return font_rasterize(cast(^Fonts)data, key, pixels)
 }
 
-trim_renderer_memory :: proc(gpu: ^render.Renderer, fonts: ^Fonts) {
-	render.gpu_trim_memory(gpu)
-	if fonts != nil {font_runs_prune(fonts, release_all = true)}
+when ODIN_OS == .Windows {
+	VK_Backend_Surface :: struct {
+		vk:              render.VK_Painter,
+		dcomp_presenter: plat.Win32_DComp_Presenter,
+		images:          render.Image_Resolver,
+	}
+} else when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+	VK_Backend_Surface :: struct {
+		vk:        render.VK_Painter,
+		presenter: plat.DMABUF_Presenter,
+		images:    render.Image_Resolver,
+	}
+}
+
+when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .Windows {
+
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+		init_vk_presenter_backend :: proc(
+			surface: ^VK_Backend_Surface,
+			presenter: plat.DMABUF_Presenter,
+			pref: GPU_Preference,
+			transparent: bool,
+			images: ^Images,
+			allocator: mem.Allocator,
+		) -> bool {
+			if surface == nil || presenter.import_buffer == nil {return false}
+			vk_pref: render.VK_GPU_Preference = .Default
+			#partial switch pref {
+			case .Integrated: vk_pref = .Integrated
+			case .Discrete:   vk_pref = .Discrete
+			}
+			surface^ = {
+				presenter = presenter,
+				images    = {images, image_resolve_cpu},
+			}
+			if !render.vk_painter_init(&surface.vk, vk_pref, transparent, allocator) ||
+			   !render.vk_dmabuf_init_readiness(&surface.vk, presenter) {
+				render.vk_painter_destroy(&surface.vk)
+				surface^ = {}
+				return false
+			}
+			return true
+		}
+	}
+
+	when ODIN_OS == .Windows {
+		init_vk_win32_dcomp_backend :: proc(
+			surface: ^VK_Backend_Surface,
+			backend_data: rawptr,
+			handle: plat.Window_Handle,
+			pref: GPU_Preference,
+			transparent: bool,
+			images: ^Images,
+			allocator: mem.Allocator,
+		) -> bool {
+			if surface == nil {return false}
+			vk_pref: render.VK_GPU_Preference = .Default
+			#partial switch pref {
+			case .Integrated: vk_pref = .Integrated
+			case .Discrete:   vk_pref = .Discrete
+			}
+			surface^ = {
+				images = {images, image_resolve_cpu},
+			}
+			if !render.vk_painter_init(&surface.vk, vk_pref, transparent, allocator) {
+				surface^ = {}
+				return false
+			}
+			if !surface.vk.shared.dev.has_win32_ext_mem {
+				render.vk_painter_destroy(&surface.vk)
+				surface^ = {}
+				return false
+			}
+			dcomp_pres, dok := plat.win32_create_dcomp_presenter(
+				backend_data,
+				handle,
+				surface.vk.shared.dev.device_luid,
+				surface.vk.shared.dev.device_luid_valid,
+				transparent,
+				allocator,
+			)
+			if !dok {
+				render.vk_painter_destroy(&surface.vk)
+				surface^ = {}
+				return false
+			}
+			surface.dcomp_presenter = dcomp_pres
+			return true
+		}
+	}
+
+	vk_render_backend :: proc(surface: ^VK_Backend_Surface) -> Render_Backend {
+		return {
+			data             = surface,
+			render           = vk_backend_render,
+			set_present_mode = vk_backend_set_present_mode,
+			ensure_ready     = vk_backend_ensure_ready,
+			trim_memory      = vk_backend_trim_memory,
+			shutdown         = vk_backend_shutdown,
+		}
+	}
+
+	vk_backend_render :: proc(
+		data: rawptr,
+		paint_frame: ^render.Paint_Frame,
+		fonts: ^Fonts,
+		reveal_window: bool,
+		_: bool,
+	) -> Render_Result {
+		surface := cast(^VK_Backend_Surface)data
+		if surface == nil || paint_frame == nil {return .Failed}
+		glyphs := cpu_glyph_rasterizer(fonts)
+		when ODIN_OS == .Windows {
+			return render.vk_render_win32_dcomp(&surface.vk, paint_frame, glyphs, surface.images, surface.dcomp_presenter, reveal_window)
+		} else {
+			return render.vk_render_dmabuf(&surface.vk, paint_frame, glyphs, surface.images, surface.presenter, reveal_window)
+		}
+	}
+
+	vk_backend_set_present_mode :: proc(data: rawptr, frame_mode: Frame_Mode, capped: bool) -> bool {
+		return true
+	}
+
+	vk_backend_ensure_ready :: proc(data: rawptr) -> (ready: bool, recovered: bool) {
+		surface := cast(^VK_Backend_Surface)data
+		return surface != nil && surface.vk.ready, false
+	}
+
+	vk_backend_trim_memory :: proc(data: rawptr, fonts: ^Fonts) {
+		if fonts != nil {font_runs_prune(fonts, release_all = true)}
+	}
+
+	vk_backend_shutdown :: proc(data: rawptr) {
+		surface := cast(^VK_Backend_Surface)data
+		if surface == nil {return}
+		render.vk_painter_destroy(&surface.vk)
+		when ODIN_OS == .Windows {
+			if surface.dcomp_presenter.destroy != nil {
+				surface.dcomp_presenter.destroy(surface.dcomp_presenter.data)
+			}
+		}
+		surface^ = {}
+	}
+
+	vk_backend_render_to_rgba :: proc(
+		surface: ^VK_Backend_Surface,
+		paint_frame: ^render.Paint_Frame,
+		fonts: ^Fonts,
+		out_rgba: []u8,
+	) -> bool {
+		if surface == nil || paint_frame == nil {return false}
+		glyphs := cpu_glyph_rasterizer(fonts)
+		return render.vk_render_to_pixels(&surface.vk, paint_frame, glyphs, surface.images, out_rgba)
+	}
+} else {
+	VK_Backend_Surface :: struct {}
 }

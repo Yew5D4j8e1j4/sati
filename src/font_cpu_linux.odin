@@ -49,6 +49,7 @@ foreign harfbuzz {
 	hb_font_destroy :: proc "c" (font: rawptr) ---
 	hb_buffer_create :: proc "c" () -> rawptr ---
 	hb_buffer_destroy :: proc "c" (buf: rawptr) ---
+	hb_buffer_clear_contents :: proc "c" (buf: rawptr) ---
 	hb_buffer_add_utf8 :: proc "c" (buf: rawptr, text: [^]u8, text_length: c.int, item_offset: c.uint, item_length: c.int) ---
 	hb_buffer_guess_segment_properties :: proc "c" (buf: rawptr) ---
 	hb_buffer_set_direction :: proc "c" (buf: rawptr, dir: c.int) ---
@@ -71,12 +72,14 @@ CPU_Font_Face :: struct {
 
 @(private)
 CPU_Font_Cache :: struct {
-	faces: map[CPU_Font_Key]CPU_Font_Face,
+	faces:  map[CPU_Font_Key]CPU_Font_Face,
+	hb_buf: rawptr,
 }
 
 @(private)
 cpu_font_cache_get :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16) -> (CPU_Font_Face, bool) {
-	if fonts == nil || entry == nil || entry.path == nil || pixel_size == 0 {return {}, false}
+	if fonts == nil || entry == nil || pixel_size == 0 {return {}, false}
+	if entry.path == nil && len(entry.memory_bytes) == 0 {return {}, false}
 	key := CPU_Font_Key{font = entry.handle, pixel_size = pixel_size}
 	if face, exists := fonts.cpu_ft_cache.faces[key]; exists {
 		return face, true
@@ -86,7 +89,13 @@ cpu_font_cache_get :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16) -
 	if cap(fonts.cpu_ft_cache.faces) == 0 {
 		fonts.cpu_ft_cache.faces = make(map[CPU_Font_Key]CPU_Font_Face, 16, alloc)
 	}
-	ft_font, ok := render.ft_open(entry.path, int(pixel_size) * 64, entry.face_index, alloc)
+	ft_font: ^render.FT_Font
+	ok: bool
+	if entry.path != nil {
+		ft_font, ok = render.ft_open(entry.path, int(pixel_size) * 64, entry.face_index, alloc)
+	} else {
+		ft_font, ok = render.ft_open_memory(entry.memory_bytes, int(pixel_size) * 64, entry.face_index, alloc)
+	}
 	if !ok {return {}, false}
 	hb_font := hb_ft_font_create_referenced(render.ft_face_raw(ft_font))
 	face := CPU_Font_Face{ft = ft_font, hb = hb_font}
@@ -118,6 +127,10 @@ cpu_font_cache_shutdown :: proc(state: ^Fonts) {
 		render.ft_close(face.ft)
 	}
 	delete(state.cpu_ft_cache.faces)
+	if state.cpu_ft_cache.hb_buf != nil {
+		hb_buffer_destroy(state.cpu_ft_cache.hb_buf)
+		state.cpu_ft_cache.hb_buf = nil
+	}
 	state.cpu_ft_cache.faces = {}
 }
 
@@ -155,61 +168,171 @@ hb_ft_shape_run :: proc(
 		return {height = height, ascent = ascent}, true
 	}
 
-	buf := hb_buffer_create()
+	if fonts.cpu_ft_cache.hb_buf == nil {
+		fonts.cpu_ft_cache.hb_buf = hb_buffer_create()
+	}
+	buf := fonts.cpu_ft_cache.hb_buf
 	if buf == nil {return {}, false}
-	defer hb_buffer_destroy(buf)
-	hb_buffer_add_utf8(buf, raw_data(value), c.int(len(value)), 0, c.int(len(value)))
-	hb_buffer_set_direction(buf, right_to_left ? HB_DIRECTION_RTL : HB_DIRECTION_LTR)
-	hb_buffer_guess_segment_properties(buf)
-	hb_shape(face.hb, buf, nil, 0)
 
-	count: c.uint
-	infos := hb_buffer_get_glyph_infos(buf, &count)
-	pos_arr := hb_buffer_get_glyph_positions(buf, &count)
-	n := int(count)
-
-	run := Text_Run{height = height, ascent = ascent}
-	pen_x_px: f32 = 0
-	glyphs: []Text_Glyph
-	if positions && n > 0 {
-		if editable != nil {
-			if non_zero_resize(&editable.glyphs, n) != nil {return {}, false}
-			glyphs = editable.glyphs[:]
-		} else {
-			gerr: mem.Allocator_Error
-			glyphs, gerr = make([]Text_Glyph, n, allocator)
-			if gerr != nil {return {}, false}
+	// Segment into contiguous runs by font coverage (matching Qt QTextEngine::shapeTextWithHarfbuzzNG).
+	HB_Seg :: struct {
+		start, end: int,
+		handle:     Font,
+		face:       CPU_Font_Face,
+	}
+	segs: [dynamic]HB_Seg
+	segs.allocator = context.temp_allocator
+	if len(entry.fallbacks) == 0 {
+		append(&segs, HB_Seg{0, len(value), entry.handle, face})
+	} else {
+		resolve_rune_face :: proc(fonts: ^Fonts, entry: ^Font_Entry, primary: CPU_Font_Face, pixel_size: u16, r: rune) -> (Font, CPU_Font_Face) {
+			if r <= 0x20 || render.ft_glyph_index(primary.ft, r) != 0 {
+				return entry.handle, primary
+			}
+			for fb_handle in entry.fallbacks {
+				fb_entry := font_entry(fonts, fb_handle)
+				if fb_entry == nil {continue}
+				if fb_face, fb_ok := cpu_font_cache_get(fonts, fb_entry, pixel_size); fb_ok && fb_face.ft != nil && fb_face.hb != nil {
+					if render.ft_glyph_index(fb_face.ft, r) != 0 {
+						return fb_handle, fb_face
+					}
+				}
+			}
+			return entry.handle, primary
+		}
+		cur_start := 0
+		cur_handle := entry.handle
+		cur_face := face
+		have_cur := false
+		for r, byte_idx in value {
+			h, f := resolve_rune_face(fonts, entry, face, pixel_size, r)
+			if !have_cur {
+				cur_start, cur_handle, cur_face, have_cur = byte_idx, h, f, true
+			} else if h != cur_handle {
+				append(&segs, HB_Seg{cur_start, byte_idx, cur_handle, cur_face})
+				cur_start, cur_handle, cur_face = byte_idx, h, f
+			}
+		}
+		if have_cur && cur_start < len(value) {
+			append(&segs, HB_Seg{cur_start, len(value), cur_handle, cur_face})
 		}
 	}
 
-	g_out := 0
-	for i in 0 ..< n {
-		gid := infos[i].codepoint
-		gp := pos_arr[i]
-		adv_px := f32(gp.x_advance) / 64.0
-		ox_px := f32(gp.x_offset) / 64.0
-		oy_px := f32(gp.y_offset) / 64.0
+	run := Text_Run{height = height, ascent = ascent}
+	pen_x_px: f32 = 0
+	glyphs_dyn: [dynamic]Text_Glyph
+	if positions {
+		if editable != nil {
+			clear(&editable.glyphs)
+		} else {
+			glyphs_dyn.allocator = allocator
+		}
+	}
+	if editable != nil {
+		clear(&editable.clusters)
+		clear(&editable.visual_order)
+	}
 
-		if positions {
-			if g, gok := render.ft_glyph(face.ft, gid); gok && g.mask.width > 0 && g.mask.height > 0 {
-				gx := (math.round(pen_x_px + ox_px) + f32(g.left)) / density
-				gy := (math.round(ascent_px - oy_px) - f32(g.top)) / density
-				glyphs[g_out] = {
-					key         = {entry.handle, gid, pixel_size, {}},
-					text_offset = i32(infos[i].cluster),
-					source      = {0, 0, f32(g.mask.width), f32(g.mask.height)},
-					bounds      = {gx, gy, f32(g.mask.width) / density, f32(g.mask.height) / density},
+	for seg, seg_i in segs {
+		hb_buffer_clear_contents(buf)
+		hb_buffer_add_utf8(buf, raw_data(value), c.int(len(value)), c.uint(seg.start), c.int(seg.end - seg.start))
+		hb_buffer_set_direction(buf, right_to_left ? HB_DIRECTION_RTL : HB_DIRECTION_LTR)
+		hb_buffer_guess_segment_properties(buf)
+		hb_shape(seg.face.hb, buf, nil, 0)
+
+		count: c.uint
+		infos := hb_buffer_get_glyph_infos(buf, &count)
+		pos_arr := hb_buffer_get_glyph_positions(buf, &count)
+		n := int(count)
+		seg_x0 := pen_x_px
+		bm_scale := render.ft_bitmap_scale(seg.face.ft)
+		scale_f := bm_scale > 0 ? bm_scale : 1.0
+
+		for i in 0 ..< n {
+			gid := infos[i].codepoint
+			gp := pos_arr[i]
+			adv_px := (f32(gp.x_advance) / 64.0) * scale_f
+			ox_px := (f32(gp.x_offset) / 64.0) * scale_f
+			oy_px := (f32(gp.y_offset) / 64.0) * scale_f
+
+			if positions {
+				if g, gok := render.ft_glyph(seg.face.ft, gid); gok && g.mask.width > 0 && g.mask.height > 0 {
+					gw := f32(g.mask.width) * scale_f
+					gh := f32(g.mask.height) * scale_f
+					gx := (math.round(pen_x_px + ox_px) + f32(g.left) * scale_f) / density
+					gy := (math.round(ascent_px - oy_px) - f32(g.top) * scale_f) / density
+					tg := Text_Glyph{
+						key         = {font = seg.handle, index = gid, pixel_size = pixel_size},
+						text_offset = i32(infos[i].cluster),
+						source      = {0, 0, f32(g.mask.width), f32(g.mask.height)},
+						bounds      = {gx, gy, gw / density, gh / density},
+					}
+					if editable != nil {append(&editable.glyphs, tg)} else {append(&glyphs_dyn, tg)}
 				}
-				g_out += 1
+			}
+			pen_x_px += adv_px
+			if i + 1 < n || seg_i + 1 < len(segs) {pen_x_px += spacing * density}
+		}
+
+		if editable != nil && n > 0 {
+			x_px := seg_x0
+			i := 0
+			for i < n {
+				cl_start := int(infos[i].cluster)
+				cl_adv: f32 = 0
+				j := i
+				for j < n && int(infos[j].cluster) == cl_start {
+					cl_adv += (f32(pos_arr[j].x_advance) / 64.0) * scale_f
+					if j + 1 < n || seg_i + 1 < len(segs) {cl_adv += spacing * density}
+					j += 1
+				}
+				cl_end := seg.end
+				if j < n {
+					next_cl := int(infos[j].cluster)
+					if !right_to_left && next_cl > cl_start {
+						cl_end = next_cl
+					} else if right_to_left && i > 0 {
+						prev_cl := int(infos[i - 1].cluster)
+						if prev_cl > cl_start {cl_end = prev_cl}
+					}
+				}
+				vis_idx := len(editable.clusters)
+				append(&editable.clusters, Text_Cluster{
+					first        = cl_start,
+					last         = clamp(cl_end, cl_start, len(value)),
+					visual_index = vis_idx,
+					left         = x_px / density,
+					right        = (x_px + cl_adv) / density,
+					rtl          = right_to_left,
+				})
+				append(&editable.visual_order, vis_idx)
+				x_px += cl_adv
+				i = j
 			}
 		}
-		pen_x_px += adv_px
-		if i + 1 < n {pen_x_px += spacing * density}
 	}
 
 	run.width = pen_x_px / density
 	if positions {
-		run.glyphs = glyphs[:g_out]
+		run.glyphs = editable != nil ? editable.glyphs[:] : glyphs_dyn[:]
+	}
+	if editable != nil && len(editable.clusters) > 0 {
+		if right_to_left && len(editable.clusters) > 1 {
+			for a in 0 ..< len(editable.clusters) {
+				for b := a + 1; b < len(editable.clusters); b += 1 {
+					if editable.clusters[b].first < editable.clusters[a].first {
+						editable.clusters[a], editable.clusters[b] = editable.clusters[b], editable.clusters[a]
+					}
+				}
+			}
+			for cl, log_i in editable.clusters {
+				if cl.visual_index >= 0 && cl.visual_index < len(editable.visual_order) {
+					editable.visual_order[cl.visual_index] = log_i
+				}
+			}
+		}
+		run.clusters = editable.clusters[:]
+		run.visual_order = editable.visual_order[:]
 	}
 	return run, true
 }
@@ -224,22 +347,22 @@ rasterize_cpu_glyph :: proc(data: rawptr, key: render.Glyph_Key, pixels: ^[dynam
 	fonts := cast(^Fonts)data
 	if fonts == nil || pixels == nil {return {}, false}
 
-	if key.font == SYSTEM_EMOJI_FONT || key.style != {} || key.pixel_size == 0 {
-		return font_rasterize(fonts, key, pixels)
+	if key.font == SYSTEM_EMOJI_FONT || key.pixel_size == 0 {
+		return {}, false
 	}
 	entry := font_entry(fonts, key.font)
-	if entry == nil || entry.path == nil {
-		return font_rasterize(fonts, key, pixels)
+	if entry == nil || (entry.path == nil && len(entry.memory_bytes) == 0) {
+		return {}, false
 	}
 
 	face, ok := cpu_font_cache_get(fonts, entry, key.pixel_size)
 	if !ok {
-		return font_rasterize(fonts, key, pixels)
+		return {}, false
 	}
 
-	g, gok := render.ft_glyph(face.ft, key.index)
+	g, gok := render.ft_glyph_styled(face.ft, key.index, .Bold in key.style, .Italic in key.style)
 	if !gok {
-		return font_rasterize(fonts, key, pixels)
+		return {}, false
 	}
 	if g.mask.width <= 0 || g.mask.height <= 0 || len(g.mask.pixels) == 0 {
 		return {}, false
@@ -248,5 +371,5 @@ rasterize_cpu_glyph :: proc(data: rawptr, key: render.Glyph_Key, pixels: ^[dynam
 		return {}, false
 	}
 	copy(pixels^[:], g.mask.pixels)
-	return {pixels = pixels^[:], width = g.mask.width, height = g.mask.height, color = false}, true
+	return {pixels = pixels^[:], width = g.mask.width, height = g.mask.height, color = g.color}, true
 }

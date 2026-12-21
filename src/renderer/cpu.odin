@@ -2891,8 +2891,10 @@ CPU_Renderer :: struct {
 	path_scratch:     [dynamic]Path_Element,
 	layers:           map[u64]Layer_Buffer,
 	barrier_stack:    [dynamic]Barrier_State,
+	barrier_pool:     [dynamic][dynamic]u32,
 	tile_hashes:      [dynamic]u64,
 	prev_tile_hashes: [dynamic]u64,
+	dirty_rects:      [dynamic]Clip,
 	tile_w, tile_h:   int,
 	tiles_valid:      bool,
 }
@@ -2900,6 +2902,9 @@ CPU_Renderer :: struct {
 @(private)
 Barrier_State :: struct {
 	saved_target: Target,
+	saved_ox:     f64,
+	saved_oy:     f64,
+	dst_clip:     Clip,
 	pixels:       [dynamic]u32,
 	opacity:      f32,
 }
@@ -2914,8 +2919,10 @@ cpu_init :: proc(allocator := context.allocator) -> CPU_Renderer {
 	r.path_scratch.allocator = allocator
 	r.layers = make(map[u64]Layer_Buffer, 16, allocator)
 	r.barrier_stack.allocator = allocator
+	r.barrier_pool.allocator = allocator
 	r.tile_hashes.allocator = allocator
 	r.prev_tile_hashes.allocator = allocator
+	r.dirty_rects.allocator = allocator
 	return r
 }
 
@@ -2934,8 +2941,13 @@ cpu_destroy :: proc(r: ^CPU_Renderer) {
 		delete(b.pixels)
 	}
 	delete(r.barrier_stack)
+	for &buf in r.barrier_pool {
+		delete(buf)
+	}
+	delete(r.barrier_pool)
 	delete(r.tile_hashes)
 	delete(r.prev_tile_hashes)
+	delete(r.dirty_rects)
 	r^ = {}
 }
 
@@ -2949,18 +2961,43 @@ cpu_render_frame :: proc(
 	images: Image_Resolver = {},
 	damage_clip: Maybe(Clip) = nil,
 ) -> bool {
+	if dc, has_dc := damage_clip.?; has_dc {
+		clips := [1]Clip{dc}
+		return cpu_render_frame_rects(r, target, frame, clips[:], glyphs, images)
+	}
+	return cpu_render_frame_rects(r, target, frame, nil, glyphs, images)
+}
+
+// Render a Paint_Frame into only the specified disjoint damage_clips (or the
+// full target when damage_clips is empty).
+cpu_render_frame_rects :: proc(
+	r: ^CPU_Renderer,
+	target: Target,
+	frame: ^Paint_Frame,
+	damage_clips: []Clip,
+	glyphs: Glyph_Rasterizer = {},
+	images: Image_Resolver = {},
+) -> bool {
 	if r == nil || frame == nil || target.width <= 0 || target.height <= 0 {return false}
 	scale := f64(frame.pixel_density > 0 ? frame.pixel_density : 1.0)
-	paint_clip := target_clip(target)
-	if dc, has_dc := damage_clip.?; has_dc {
-		paint_clip = {
-			max(0, dc.left),
-			max(0, dc.top),
-			min(target.width, dc.right),
-			min(target.height, dc.bottom),
-		}
-		if paint_clip.left >= paint_clip.right || paint_clip.top >= paint_clip.bottom {return true}
+	full_clip := target_clip(target)
+	single_clip: [1]Clip
+	clips := damage_clips
+	if len(clips) == 0 {
+		single_clip[0] = full_clip
+		clips = single_clip[:]
 	}
+
+	// Verify at least one clamped clip is non-empty.
+	any_non_empty := false
+	for dc in clips {
+		l := max(0, dc.left)
+		t := max(0, dc.top)
+		ri := min(target.width, dc.right)
+		b := min(target.height, dc.bottom)
+		if l < ri && t < b {any_non_empty = true; break}
+	}
+	if !any_non_empty {return true}
 
 	// 1. Render any offscreen layer passes first.
 	for pass in frame.layer_passes {
@@ -2982,18 +3019,93 @@ cpu_render_frame :: proc(
 		end := min(len(frame.layer_commands), start + int(pass.command_count))
 		if start < end {
 			layer_target := Target{layer.pixels[:], w, h, w}
-			execute_commands(r, layer_target, frame, frame.layer_commands[start:end], pass.origin, scale, glyphs, images, target_clip(layer_target))
+			layer_clip := [1]Clip{target_clip(layer_target)}
+			execute_commands(r, layer_target, frame, frame.layer_commands[start:end], pass.origin, scale, glyphs, images, layer_clip[:])
 		}
 	}
 
-	// 2. Clear only paint_clip on main target and execute intersecting commands.
+	// 2. Clear only the damaged rectangles on the main target and execute intersecting commands.
 	clear_px := rgba_to_argb(frame.clear_color, frame.opaque_backdrop)
-	for y in paint_clip.top..<paint_clip.bottom {
-		row := target.pixels[y * target.stride + paint_clip.left : y * target.stride + paint_clip.right]
-		slice.fill(row, clear_px)
+	for dc in clips {
+		l := max(0, dc.left)
+		t := max(0, dc.top)
+		ri := min(target.width, dc.right)
+		b := min(target.height, dc.bottom)
+		if l >= ri || t >= b {continue}
+		for y in t..<b {
+			row := target.pixels[y * target.stride + l : y * target.stride + ri]
+			slice.fill(row, clear_px)
+		}
 	}
-	execute_commands(r, target, frame, frame.commands[:], frame.origin, scale, glyphs, images, paint_clip)
+	execute_commands(r, target, frame, frame.commands[:], frame.origin, scale, glyphs, images, clips)
 	return true
+}
+
+// Fast row-wise pixel copy from src to dst for each clamped rect (front-buffer slot repair).
+cpu_copy_rects :: proc(dst, src: Target, rects: []Clip) {
+	if len(dst.pixels) == 0 || len(src.pixels) == 0 || len(rects) == 0 {return}
+	w := min(dst.width, src.width)
+	h := min(dst.height, src.height)
+	if w <= 0 || h <= 0 {return}
+	for rc in rects {
+		l := max(0, rc.left)
+		t := max(0, rc.top)
+		ri := min(w, rc.right)
+		b := min(h, rc.bottom)
+		if l >= ri || t >= b {continue}
+		row_bytes := (ri - l) * size_of(u32)
+		for y in t..<b {
+			mem.copy(&dst.pixels[y * dst.stride + l], &src.pixels[y * src.stride + l], row_bytes)
+		}
+	}
+}
+
+// Geometric rectangle subtraction: out = union(a) \ union(b), clamped to [0, width) x [0, height).
+// Output rectangles are disjoint when input a rectangles are disjoint.
+cpu_subtract_rects :: proc(a, b: []Clip, width, height: int, out: ^[dynamic]Clip) {
+	clear(out)
+	if len(a) == 0 || width <= 0 || height <= 0 {return}
+	for r in a {
+		l := max(0, r.left)
+		t := max(0, r.top)
+		ri := min(width, r.right)
+		bo := min(height, r.bottom)
+		if l < ri && t < bo {
+			append(out, Clip{l, t, ri, bo})
+		}
+	}
+	for sub in b {
+		sl := max(0, sub.left)
+		st := max(0, sub.top)
+		sr := min(width, sub.right)
+		sb := min(height, sub.bottom)
+		if sl >= sr || st >= sb {continue}
+		i := 0
+		for i < len(out^) {
+			r := out^[i]
+			if r.right <= sl || r.left >= sr || r.bottom <= st || r.top >= sb {
+				i += 1
+				continue
+			}
+			last := len(out^) - 1
+			out^[i] = out^[last]
+			pop(out)
+			if r.top < st {
+				append(out, Clip{r.left, r.top, r.right, st})
+			}
+			if r.bottom > sb {
+				append(out, Clip{r.left, sb, r.right, r.bottom})
+			}
+			mid_t := max(r.top, st)
+			mid_b := min(r.bottom, sb)
+			if r.left < sl {
+				append(out, Clip{r.left, mid_t, sl, mid_b})
+			}
+			if r.right > sr {
+				append(out, Clip{sr, mid_t, r.right, mid_b})
+			}
+		}
+	}
 }
 
 @(private)
@@ -3006,102 +3118,220 @@ execute_commands :: proc(
 	scale: f64,
 	glyphs: Glyph_Rasterizer,
 	images: Image_Resolver,
-	paint_clip: Clip,
+	damage_clips: []Clip,
 ) {
 	active_target := root_target
 	r.clip_mask_id = 0
 	r.clip_mask_used = false
 	ox, oy := f64(origin.x), f64(origin.y)
 
-	for cmd in commands {
-		raw_clip := resolve_clip_rect(cmd.clip, ox, oy, scale, active_target)
-		clip := Clip{
-			max(raw_clip.left, paint_clip.left),
-			max(raw_clip.top, paint_clip.top),
-			min(raw_clip.right, paint_clip.right),
-			min(raw_clip.bottom, paint_clip.bottom),
+	// Compute union of damage_clips clamped to root_target for O(1) fast rejection.
+	union_clip := Clip{root_target.width, root_target.height, 0, 0}
+	for dc in damage_clips {
+		l := max(0, dc.left)
+		t := max(0, dc.top)
+		ri := min(root_target.width, dc.right)
+		b := min(root_target.height, dc.bottom)
+		if l < ri && t < b {
+			union_clip.left = min(union_clip.left, l)
+			union_clip.top = min(union_clip.top, t)
+			union_clip.right = max(union_clip.right, ri)
+			union_clip.bottom = max(union_clip.bottom, b)
 		}
-		// Never skip barrier begin/end commands; skip all ordinary draw commands outside paint_clip.
-		switch _ in cmd.data {
-		case Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End:
-		case Paint_Rect, Paint_Border, Paint_Line, Paint_Polyline, Paint_Circle,
-		     Paint_Ring, Paint_Triangle, Paint_Diamond, Paint_Arc, Paint_Shadow,
-		     Paint_Text, Paint_Image, Paint_Layer_Draw, Paint_Shape_Group_Begin, Paint_Shape_Group_End:
-			if clip.left >= clip.right || clip.top >= clip.bottom {continue}
-			bbox := command_pixel_bounds(frame, cmd, ox, oy, scale, active_target.width, active_target.height)
-			if bbox.right <= clip.left || bbox.left >= clip.right || bbox.bottom <= clip.top || bbox.top >= clip.bottom {
+	}
+	if union_clip.left >= union_clip.right || union_clip.top >= union_clip.bottom {return}
+	multi_clip := len(damage_clips) > 1
+	skip_barrier_depth := 0
+
+	for cmd in commands {
+		switch d in cmd.data {
+		case Paint_Alpha_Barrier_Begin:
+			if skip_barrier_depth > 0 {
+				skip_barrier_depth += 1
 				continue
 			}
+			parent_clip := len(r.barrier_stack) == 0 ? union_clip : target_clip(active_target)
+			raw_b := command_pixel_bounds(frame, cmd, ox, oy, scale, active_target.width, active_target.height)
+			bclip := Clip{
+				max(raw_b.left, parent_clip.left),
+				max(raw_b.top, parent_clip.top),
+				min(raw_b.right, parent_clip.right),
+				min(raw_b.bottom, parent_clip.bottom),
+			}
+			bw := bclip.right - bclip.left
+			bh := bclip.bottom - bclip.top
+			if bw <= 0 || bh <= 0 {
+				skip_barrier_depth = 1
+				continue
+			}
+			buf: [dynamic]u32
+			if len(r.barrier_pool) > 0 {
+				buf = pop(&r.barrier_pool)
+			} else {
+				buf.allocator = r.allocator
+			}
+			if resize(&buf, bw * bh) == nil {
+				slice.fill(buf[:], 0)
+				state := Barrier_State{
+					saved_target = active_target,
+					saved_ox     = ox,
+					saved_oy     = oy,
+					dst_clip     = bclip,
+					pixels       = buf,
+					opacity      = d.opacity,
+				}
+				if _, err := append(&r.barrier_stack, state); err == nil {
+					active_target = Target{r.barrier_stack[len(r.barrier_stack) - 1].pixels[:], bw, bh, bw}
+					ox += f64(bclip.left) / scale
+					oy += f64(bclip.top) / scale
+					r.clip_mask_id = 0
+					r.clip_mask_used = false
+				} else {
+					append(&r.barrier_pool, buf)
+				}
+			} else {
+				append(&r.barrier_pool, buf)
+			}
+			continue
+		case Paint_Alpha_Barrier_End:
+			if skip_barrier_depth > 0 {
+				skip_barrier_depth -= 1
+				continue
+			}
+			if len(r.barrier_stack) > 0 {
+				top := pop(&r.barrier_stack)
+				op := u8(clamp(int(math.round(f64(top.opacity) * 255.0)), 0, 255))
+				bw := top.dst_clip.right - top.dst_clip.left
+				bh := top.dst_clip.bottom - top.dst_clip.top
+				src := Target{top.pixels[:bw * bh], bw, bh, bw}
+				src_rect := Rect{0, 0, f64(bw), f64(bh)}
+				dst_rect := Rect{f64(top.dst_clip.left), f64(top.dst_clip.top), f64(bw), f64(bh)}
+				if len(r.barrier_stack) == 0 && multi_clip {
+					for dc in damage_clips {
+						c := Clip{
+							max(top.dst_clip.left, max(0, dc.left)),
+							max(top.dst_clip.top, max(0, dc.top)),
+							min(top.dst_clip.right, min(top.saved_target.width, dc.right)),
+							min(top.dst_clip.bottom, min(top.saved_target.height, dc.bottom)),
+						}
+						if c.left < c.right && c.top < c.bottom {
+							_ = blit_image_scaled(top.saved_target, src, dst_rect, src_rect, .Nearest, .Source_Over, c, op)
+						}
+					}
+				} else {
+					_ = blit_image_scaled(top.saved_target, src, dst_rect, src_rect, .Nearest, .Source_Over, top.dst_clip, op)
+				}
+				active_target = top.saved_target
+				ox = top.saved_ox
+				oy = top.saved_oy
+				r.clip_mask_id = 0
+				r.clip_mask_used = false
+				if _, err := append(&r.barrier_pool, top.pixels); err != nil {
+					delete(top.pixels)
+				}
+			}
+			continue
+		case Paint_Shape_Group_Begin, Paint_Shape_Group_End:
+			continue
+		case Paint_Rect, Paint_Border, Paint_Line, Paint_Polyline, Paint_Circle,
+		     Paint_Ring, Paint_Triangle, Paint_Diamond, Paint_Arc, Paint_Shadow,
+		     Paint_Text, Paint_Image, Paint_Layer_Draw:
+			if skip_barrier_depth > 0 {continue}
+		}
+
+		raw_clip := resolve_clip_rect(cmd.clip, ox, oy, scale, active_target)
+		active_union := len(r.barrier_stack) == 0 ? union_clip : target_clip(active_target)
+		uclip := Clip{
+			max(raw_clip.left, active_union.left),
+			max(raw_clip.top, active_union.top),
+			min(raw_clip.right, active_union.right),
+			min(raw_clip.bottom, active_union.bottom),
+		}
+		if uclip.left >= uclip.right || uclip.top >= uclip.bottom {continue}
+		bbox := command_pixel_bounds(frame, cmd, ox, oy, scale, active_target.width, active_target.height)
+		if bbox.right <= uclip.left || bbox.left >= uclip.right || bbox.bottom <= uclip.top || bbox.top >= uclip.bottom {
+			continue
 		}
 		mask := resolve_clip_mask(r, frame, cmd.clip_index, ox, oy, scale, active_target)
 
-		switch d in cmd.data {
-		case Paint_Rect:
-			draw_rect_cmd(r, active_target, frame, cmd, d, ox, oy, scale, clip, mask)
-		case Paint_Border:
-			draw_border_cmd(r, active_target, frame, cmd, d, ox, oy, scale, clip, mask)
-		case Paint_Line:
-			draw_line_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
-		case Paint_Polyline:
-			draw_polyline_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
-		case Paint_Circle:
-			draw_circle_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
-		case Paint_Ring:
-			draw_ring_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
-		case Paint_Triangle:
-			draw_triangle_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
-		case Paint_Diamond:
-			draw_diamond_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
-		case Paint_Arc:
-			draw_arc_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
-		case Paint_Shadow:
-			draw_shadow_cmd(r, active_target, frame, cmd, d, ox, oy, scale, clip, mask)
-		case Paint_Text:
-			draw_text_cmd(r, active_target, frame, cmd, d, ox, oy, scale, clip, mask, glyphs)
-		case Paint_Image:
-			draw_image_cmd(r, active_target, frame, cmd, d, ox, oy, scale, clip, mask, images)
-		case Paint_Layer_Draw:
-			if layer, ok := r.layers[d.key]; ok {
-				dst := to_raster_rect(cmd.bounds, ox, oy, scale)
-				src_target := Target{layer.pixels[:], layer.width, layer.height, layer.width}
-				op := u8(clamp(int(math.round(f64(d.opacity) * 255.0)), 0, 255))
-				comp: Composition = d.opaque && op == 255 ? .Source : .Source_Over
-				if int(math.round(dst.width)) == layer.width && int(math.round(dst.height)) == layer.height && op == 255 {
-					_ = blit_image(active_target, src_target, int(math.round(dst.x)), int(math.round(dst.y)), comp, clip, mask)
-				} else {
-					_ = blit_image_scaled(active_target, src_target, dst, {0, 0, f64(layer.width), f64(layer.height)}, .Bilinear, comp, clip, op, mask)
+		if !multi_clip || len(r.barrier_stack) > 0 {
+			dispatch_draw_cmd(r, active_target, frame, cmd, ox, oy, scale, uclip, mask, glyphs, images)
+		} else {
+			for dc in damage_clips {
+				clip := Clip{
+					max(raw_clip.left, max(0, dc.left)),
+					max(raw_clip.top, max(0, dc.top)),
+					min(raw_clip.right, min(active_target.width, dc.right)),
+					min(raw_clip.bottom, min(active_target.height, dc.bottom)),
 				}
-			}
-		case Paint_Alpha_Barrier_Begin:
-			state := Barrier_State{saved_target = active_target, opacity = d.opacity}
-			state.pixels.allocator = r.allocator
-			if resize(&state.pixels, active_target.width * active_target.height) == nil {
-				slice.fill(state.pixels[:], 0)
-				if _, err := append(&r.barrier_stack, state); err == nil {
-					active_target = Target{r.barrier_stack[len(r.barrier_stack) - 1].pixels[:], active_target.width, active_target.height, active_target.width}
-				} else {
-					delete(state.pixels)
+				if clip.left >= clip.right || clip.top >= clip.bottom {continue}
+				if bbox.right <= clip.left || bbox.left >= clip.right || bbox.bottom <= clip.top || bbox.top >= clip.bottom {
+					continue
 				}
+				dispatch_draw_cmd(r, active_target, frame, cmd, ox, oy, scale, clip, mask, glyphs, images)
 			}
-		case Paint_Alpha_Barrier_End:
-			if len(r.barrier_stack) > 0 {
-				top := pop(&r.barrier_stack)
-				defer delete(top.pixels)
-				op := u8(clamp(int(math.round(f64(top.opacity) * 255.0)), 0, 255))
-				src := Target{top.pixels[:], top.saved_target.width, top.saved_target.height, top.saved_target.width}
-				dst_rect := Rect{0, 0, f64(src.width), f64(src.height)}
-				_ = blit_image_scaled(top.saved_target, src, dst_rect, dst_rect, .Nearest, .Source_Over, target_clip(top.saved_target), op)
-				active_target = top.saved_target
-			}
-		case Paint_Shape_Group_Begin, Paint_Shape_Group_End:
-			// Shape groups are SDF-combined on the GPU; individual members paint directly on CPU.
 		}
 	}
 
 	// Clean up any unmatched barriers safely.
 	for len(r.barrier_stack) > 0 {
 		top := pop(&r.barrier_stack)
-		delete(top.pixels)
+		if _, err := append(&r.barrier_pool, top.pixels); err != nil {
+			delete(top.pixels)
+		}
+	}
+}
+
+@(private)
+dispatch_draw_cmd :: proc(
+	r: ^CPU_Renderer,
+	active_target: Target,
+	frame: ^Paint_Frame,
+	cmd: Render_Command,
+	ox, oy, scale: f64,
+	clip: Clip,
+	mask: ^Clip_Mask,
+	glyphs: Glyph_Rasterizer,
+	images: Image_Resolver,
+) {
+	switch d in cmd.data {
+	case Paint_Rect:
+		draw_rect_cmd(r, active_target, frame, cmd, d, ox, oy, scale, clip, mask)
+	case Paint_Border:
+		draw_border_cmd(r, active_target, frame, cmd, d, ox, oy, scale, clip, mask)
+	case Paint_Line:
+		draw_line_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
+	case Paint_Polyline:
+		draw_polyline_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
+	case Paint_Circle:
+		draw_circle_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
+	case Paint_Ring:
+		draw_ring_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
+	case Paint_Triangle:
+		draw_triangle_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
+	case Paint_Diamond:
+		draw_diamond_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
+	case Paint_Arc:
+		draw_arc_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
+	case Paint_Shadow:
+		draw_shadow_cmd(r, active_target, frame, cmd, d, ox, oy, scale, clip, mask)
+	case Paint_Text:
+		draw_text_cmd(r, active_target, frame, cmd, d, ox, oy, scale, clip, mask, glyphs)
+	case Paint_Image:
+		draw_image_cmd(r, active_target, frame, cmd, d, ox, oy, scale, clip, mask, images)
+	case Paint_Layer_Draw:
+		if layer, ok := r.layers[d.key]; ok {
+			dst := to_raster_rect(cmd.bounds, ox, oy, scale)
+			src_target := Target{layer.pixels[:], layer.width, layer.height, layer.width}
+			op := u8(clamp(int(math.round(f64(d.opacity) * 255.0)), 0, 255))
+			comp: Composition = d.opaque && op == 255 ? .Source : .Source_Over
+			if int(math.round(dst.width)) == layer.width && int(math.round(dst.height)) == layer.height && op == 255 {
+				_ = blit_image(active_target, src_target, int(math.round(dst.x)), int(math.round(dst.y)), comp, clip, mask)
+			} else {
+				_ = blit_image_scaled(active_target, src_target, dst, {0, 0, f64(layer.width), f64(layer.height)}, .Bilinear, comp, clip, op, mask)
+			}
+		}
+	case Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End, Paint_Shape_Group_Begin, Paint_Shape_Group_End:
 	}
 }
 
@@ -3604,14 +3834,26 @@ draw_text_cmd :: proc(
 		ink := g.ink.? or_else default_color
 
 		if bm.color {
-			// RGBA8 color glyph (e.g. color emoji) -> premultiplied 0xAARRGGBB.
+			// Premultiplied RGBA8 color glyph (e.g. CBDT/CBLC color emoji) -> premultiplied 0xAARRGGBB.
 			if resize(&r.image_scratch, bm.width * bm.height) != nil {continue}
 			for i in 0..<bm.width * bm.height {
 				p := bm.pixels[i * 4 : i * 4 + 4]
-				r.image_scratch[i] = argb(p[0], p[1], p[2], p[3])
+				r.image_scratch[i] = (u32(p[3]) << 24) | (u32(p[0]) << 16) | (u32(p[1]) << 8) | u32(p[2])
 			}
 			src := Target{r.image_scratch[:bm.width * bm.height], bm.width, bm.height, bm.width}
-			_ = blit_image(target, src, gx, gy, .Source_Over, clip, mask)
+			dst_w := f64(g.bounds.width) * scale
+			dst_h := f64(g.bounds.height) * scale
+			if dst_w > 0 && dst_h > 0 && (int(math.round(dst_w)) != bm.width || int(math.round(dst_h)) != bm.height) {
+				dst_rect := Rect{
+					x      = (f64(cmd.bounds.x + g.bounds.x) - ox) * scale,
+					y      = (f64(cmd.bounds.y + g.bounds.y) - oy) * scale,
+					width  = dst_w,
+					height = dst_h,
+				}
+				_ = blit_image_scaled(target, src, dst_rect, {0, 0, f64(bm.width), f64(bm.height)}, .Bilinear, .Source_Over, clip, 255, mask)
+			} else {
+				_ = blit_image(target, src, gx, gy, .Source_Over, clip, mask)
+			}
 		} else {
 			a8 := A8_Mask{bm.pixels, bm.width, bm.height, bm.width}
 			brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, cmd.overlay_index, ink)), .Source_Over}
@@ -3899,7 +4141,12 @@ command_pixel_bounds :: proc(frame: ^Paint_Frame, cmd: Render_Command, ox, oy, s
 		hy := f64(d.half_size.y) * scale + f64(d.stroke_width) * scale + 2.0
 		x0, y0, x1, y1 = cx - hx, cy - hy, cx + hx, cy + hy
 	case Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End, Paint_Shape_Group_Begin, Paint_Shape_Group_End:
-		return {cl_l, cl_t, cl_r, cl_b}
+		if cmd.bounds.width > 0 && cmd.bounds.height > 0 {
+			r := to_raster_rect(cmd.bounds, ox, oy, scale)
+			x0, y0, x1, y1 = r.x - 2.0, r.y - 2.0, r.x + r.width + 2.0, r.y + r.height + 2.0
+		} else {
+			return {cl_l, cl_t, cl_r, cl_b}
+		}
 	}
 
 	l := max(cl_l, int(math.floor(x0)))
@@ -3910,16 +4157,18 @@ command_pixel_bounds :: proc(frame: ^Paint_Frame, cmd: Render_Command, ox, oy, s
 	return {l, t, r, b}
 }
 
-// Compute the tight pixel bounding box of all 64x64 tiles whose command hash
-// changed since the previous frame.
-cpu_compute_dirty_rect :: proc(r: ^CPU_Renderer, frame: ^Paint_Frame, width, height: int) -> (damage: Clip, has_damage: bool) {
-	if r == nil || frame == nil || width <= 0 || height <= 0 {return {}, false}
+// Compute the disjoint Y-X banded pixel rectangles covering all 64x64 tiles
+// whose command hash changed since the previous frame.
+cpu_compute_dirty_rects :: proc(r: ^CPU_Renderer, frame: ^Paint_Frame, width, height: int) -> (rects: []Clip, has_damage: bool) {
+	if r == nil || frame == nil || width <= 0 || height <= 0 {return nil, false}
+	clear(&r.dirty_rects)
 	cols := (width + CPU_TILE_SIZE - 1) / CPU_TILE_SIZE
 	rows := (height + CPU_TILE_SIZE - 1) / CPU_TILE_SIZE
 	total := cols * rows
 	if resize(&r.tile_hashes, total) != nil {
 		r.tiles_valid = false
-		return {0, 0, width, height}, true
+		append(&r.dirty_rects, Clip{0, 0, width, height})
+		return r.dirty_rects[:], true
 	}
 
 	base := FNV64_OFFSET
@@ -3953,7 +4202,8 @@ cpu_compute_dirty_rect :: proc(r: ^CPU_Renderer, frame: ^Paint_Frame, width, hei
 	full_dirty := !r.tiles_valid || r.tile_w != width || r.tile_h != height || len(r.prev_tile_hashes) != total
 	if resize(&r.prev_tile_hashes, total) != nil {
 		r.tiles_valid = false
-		return {0, 0, width, height}, true
+		append(&r.dirty_rects, Clip{0, 0, width, height})
+		return r.dirty_rects[:], true
 	}
 
 	if full_dirty {
@@ -3961,26 +4211,63 @@ cpu_compute_dirty_rect :: proc(r: ^CPU_Renderer, frame: ^Paint_Frame, width, hei
 		r.tile_w = width
 		r.tile_h = height
 		r.tiles_valid = true
-		return {0, 0, width, height}, true
+		append(&r.dirty_rects, Clip{0, 0, width, height})
+		return r.dirty_rects[:], true
 	}
 
-	min_x, min_y := width, height
-	max_x, max_y := 0, 0
+	// Y-X banded decomposition: merge contiguous dirty tiles into horizontal spans,
+	// and merge adjacent rows that share identical (left, right) spans.
 	for ty in 0..<rows {
 		row_off := ty * cols
-		for tx in 0..<cols {
-			idx := row_off + tx
-			if r.tile_hashes[idx] != r.prev_tile_hashes[idx] {
-				r.prev_tile_hashes[idx] = r.tile_hashes[idx]
-				min_x = min(min_x, tx * CPU_TILE_SIZE)
-				min_y = min(min_y, ty * CPU_TILE_SIZE)
-				max_x = max(max_x, min(width, (tx + 1) * CPU_TILE_SIZE))
-				max_y = max(max_y, min(height, (ty + 1) * CPU_TILE_SIZE))
+		row_top := ty * CPU_TILE_SIZE
+		row_bottom := min(height, (ty + 1) * CPU_TILE_SIZE)
+		cur_row_start := len(r.dirty_rects)
+
+		tx := 0
+		for tx < cols {
+			if r.tile_hashes[row_off + tx] == r.prev_tile_hashes[row_off + tx] {
+				tx += 1
+				continue
+			}
+			run_start := tx
+			for tx < cols && r.tile_hashes[row_off + tx] != r.prev_tile_hashes[row_off + tx] {
+				r.prev_tile_hashes[row_off + tx] = r.tile_hashes[row_off + tx]
+				tx += 1
+			}
+			left := run_start * CPU_TILE_SIZE
+			right := min(width, tx * CPU_TILE_SIZE)
+			merged := false
+			for j := cur_row_start - 1; j >= 0; j -= 1 {
+				if r.dirty_rects[j].bottom == row_top &&
+				   r.dirty_rects[j].left == left &&
+				   r.dirty_rects[j].right == right {
+					r.dirty_rects[j].bottom = row_bottom
+					merged = true
+					break
+				}
+			}
+			if !merged {
+				append(&r.dirty_rects, Clip{left, row_top, right, row_bottom})
 			}
 		}
 	}
-	if min_x >= max_x || min_y >= max_y {return {}, false}
-	return {min_x, min_y, max_x, max_y}, true
+	if len(r.dirty_rects) == 0 {return nil, false}
+	return r.dirty_rects[:], true
+}
+
+// Compute the tight pixel bounding box of all 64x64 tiles whose command hash
+// changed since the previous frame.
+cpu_compute_dirty_rect :: proc(r: ^CPU_Renderer, frame: ^Paint_Frame, width, height: int) -> (damage: Clip, has_damage: bool) {
+	rects, ok := cpu_compute_dirty_rects(r, frame, width, height)
+	if !ok || len(rects) == 0 {return {}, false}
+	bounds := rects[0]
+	for rc in rects[1:] {
+		bounds.left = min(bounds.left, rc.left)
+		bounds.top = min(bounds.top, rc.top)
+		bounds.right = max(bounds.right, rc.right)
+		bounds.bottom = max(bounds.bottom, rc.bottom)
+	}
+	return bounds, true
 }
 
 cpu_invalidate_tiles :: proc(r: ^CPU_Renderer) {
@@ -4015,11 +4302,18 @@ when ODIN_OS == .Linux {
 	}
 
 	@(private)
+	FT_Bitmap_Size :: struct {
+		height, width: i16,
+		size:          c.long,
+		x_ppem, y_ppem: c.long,
+	}
+
+	@(private)
 	FT_Face :: struct {
 		num_faces, face_index, face_flags, style_flags, num_glyphs: c.long,
 		family_name, style_name: cstring,
 		num_fixed_sizes: c.int,
-		available_sizes: rawptr,
+		available_sizes: [^]FT_Bitmap_Size,
 		num_charmaps: c.int,
 		charmaps: rawptr,
 		generic: FT_Generic,
@@ -4063,12 +4357,16 @@ when ODIN_OS == .Linux {
 		FT_Init_FreeType :: proc "c" (library: ^rawptr) -> c.int ---
 		FT_Done_FreeType :: proc "c" (library: rawptr) -> c.int ---
 		FT_New_Face :: proc "c" (library: rawptr, filename: cstring, face_index: c.long, face: ^^FT_Face) -> c.int ---
+		FT_New_Memory_Face :: proc "c" (library: rawptr, file_base: rawptr, file_size: c.long, face_index: c.long, face: ^^FT_Face) -> c.int ---
 		FT_Done_Face :: proc "c" (face: ^FT_Face) -> c.int ---
 		FT_Set_Char_Size :: proc "c" (face: ^FT_Face, width, height: c.long, horizontal_dpi, vertical_dpi: c.uint) -> c.int ---
+		FT_Select_Size :: proc "c" (face: ^FT_Face, strike_index: c.int) -> c.int ---
 		FT_Set_Transform :: proc "c" (face: ^FT_Face, transform: rawptr, delta: ^FT_Vector) ---
 		FT_Get_Char_Index :: proc "c" (face: ^FT_Face, char_code: c.ulong) -> c.uint ---
 		FT_Load_Glyph :: proc "c" (face: ^FT_Face, glyph: c.uint, flags: i32) -> c.int ---
 		FT_Render_Glyph :: proc "c" (slot: ^FT_Glyph_Slot, render_mode: c.int) -> c.int ---
+		FT_GlyphSlot_Embolden :: proc "c" (slot: ^FT_Glyph_Slot) ---
+		FT_GlyphSlot_Oblique :: proc "c" (slot: ^FT_Glyph_Slot) ---
 	}
 
 	// --- src/raster/freetype/font_linux.odin ---
@@ -4076,10 +4374,12 @@ when ODIN_OS == .Linux {
 	// A single file, face and 26.6 pixel size, with a bounded cache of A8 masks.
 	// Use on the thread that owns the face.
 	FT_Font :: struct {
-		allocator: mem.Allocator,
-		library: rawptr,
-		face: ^FT_Face,
-		cache: [128]FT_Cache_Entry,
+		allocator:    mem.Allocator,
+		library:      rawptr,
+		face:         ^FT_Face,
+		bitmap_scale: f32,
+		has_color:    bool,
+		cache:        [128]FT_Cache_Entry,
 	}
 
 	FT_Glyph :: struct {
@@ -4087,6 +4387,7 @@ when ODIN_OS == .Linux {
 		// Bitmap bearing relative to the glyph origin and baseline, respectively.
 		left, top: int,
 		advance_26_6: int,
+		color: bool,
 	}
 
 	@(private)
@@ -4103,6 +4404,39 @@ when ODIN_OS == .Linux {
 		valid: bool,
 	}
 
+	@(private)
+	ft_configure_size :: proc(font: ^FT_Font, pixel_size_26_6: int) -> bool {
+		if font == nil || font.face == nil {return false}
+		FT_FACE_FLAG_SCALABLE :: c.long(1 << 0)
+		FT_FACE_FLAG_COLOR :: c.long(1 << 14)
+		font.has_color = (font.face.face_flags & FT_FACE_FLAG_COLOR) != 0
+		if (font.face.face_flags & FT_FACE_FLAG_SCALABLE) != 0 {
+			font.bitmap_scale = 0
+			return FT_Set_Char_Size(font.face, 0, c.long(pixel_size_26_6), 0, 0) == 0
+		}
+		// Bitmap-only font (e.g. NotoColorEmoji CBDT/CBLC): match Qt QFreetypeFace::computeSize.
+		n := int(font.face.num_fixed_sizes)
+		if n <= 0 || font.face.available_sizes == nil {return false}
+		sizes := font.face.available_sizes[:n]
+		best := 0
+		desired := c.long(pixel_size_26_6)
+		for i in 1 ..< n {
+			if sizes[i].y_ppem < desired {
+				if sizes[i].y_ppem > sizes[best].y_ppem {best = i}
+			} else if sizes[best].y_ppem < desired {
+				best = i
+			} else if sizes[i].y_ppem < sizes[best].y_ppem {
+				best = i
+			}
+		}
+		if FT_Select_Size(font.face, c.int(best)) != 0 {return false}
+		strike_h := sizes[best].height > 0 ? f32(sizes[best].height) : f32(sizes[best].y_ppem) / 64.0
+		if strike_h > 0 {
+			font.bitmap_scale = (f32(pixel_size_26_6) / 64.0) / strike_h
+		}
+		return true
+	}
+
 	ft_open :: proc(filename: cstring, pixel_size_26_6: int, face_index := 0, allocator := context.allocator) -> (^FT_Font, bool) {
 		if filename == nil || pixel_size_26_6 <= 0 || pixel_size_26_6 > 512 * 64 || face_index < 0 {return nil, false}
 		font, err := new(FT_Font, allocator)
@@ -4112,9 +4446,27 @@ when ODIN_OS == .Linux {
 		defer if !opened {ft_close(font)}
 		if FT_Init_FreeType(&font.library) != 0 {return nil, false}
 		if FT_New_Face(font.library, filename, c.long(face_index), &font.face) != 0 {return nil, false}
-		if FT_Set_Char_Size(font.face, 0, c.long(pixel_size_26_6), 0, 0) != 0 {return nil, false}
+		if !ft_configure_size(font, pixel_size_26_6) {return nil, false}
 		opened = true
 		return font, true
+	}
+
+	ft_open_memory :: proc(data: []u8, pixel_size_26_6: int, face_index := 0, allocator := context.allocator) -> (^FT_Font, bool) {
+		if len(data) == 0 || pixel_size_26_6 <= 0 || pixel_size_26_6 > 512 * 64 || face_index < 0 {return nil, false}
+		font, err := new(FT_Font, allocator)
+		if err != nil {return nil, false}
+		font.allocator = allocator
+		opened := false
+		defer if !opened {ft_close(font)}
+		if FT_Init_FreeType(&font.library) != 0 {return nil, false}
+		if FT_New_Memory_Face(font.library, raw_data(data), c.long(len(data)), c.long(face_index), &font.face) != 0 {return nil, false}
+		if !ft_configure_size(font, pixel_size_26_6) {return nil, false}
+		opened = true
+		return font, true
+	}
+
+	ft_bitmap_scale :: proc(font: ^FT_Font) -> f32 {
+		return font != nil ? font.bitmap_scale : 0
 	}
 
 	ft_close :: proc(font: ^FT_Font) {
@@ -4144,19 +4496,33 @@ when ODIN_OS == .Linux {
 	// are already-quantized offsets in 1/64 device pixels; y increases downwards.
 	// Pass a shaped glyph ID, not a Unicode codepoint.
 	ft_glyph :: proc(font: ^FT_Font, id: u32, phase_x: u8 = 0, phase_y: u8 = 0) -> (FT_Glyph, bool) {
+		return ft_glyph_styled(font, id, false, false, phase_x, phase_y)
+	}
+
+	ft_glyph_styled :: proc(font: ^FT_Font, id: u32, bold, italic: bool, phase_x: u8 = 0, phase_y: u8 = 0) -> (FT_Glyph, bool) {
 		if font == nil || phase_x >= 64 || phase_y >= 64 {return {}, false}
-		key := FT_Cache_Key{id, phase_x, phase_y}
-		index := (id * 131 + u32(phase_x) * 17 + u32(phase_y)) % u32(len(font.cache))
+		style_bits := (u8(bold ? 1 : 0) << 6) | (u8(italic ? 1 : 0) << 7)
+		key := FT_Cache_Key{id, phase_x | style_bits, phase_y}
+		index := (id * 131 + u32(key.phase_x) * 17 + u32(phase_y)) % u32(len(font.cache))
 		entry := &font.cache[index]
 		if entry.valid && entry.key == key {return entry.glyph, true}
 
 		delta := FT_Vector{c.long(phase_x), -c.long(phase_y)}
 		FT_Set_Transform(font.face, nil, &delta)
-		// Qt's HintLight A8 load: LIGHT target, NO_BITMAP and
-		// IGNORE_GLOBAL_ADVANCE_WIDTH. The render mode is NORMAL (numeric 0), matching QFontEngineFT.
-		if FT_Load_Glyph(font.face, c.uint(id), 0x10208) != 0 {return {}, false}
+		// Qt's HintLight A8 load: LIGHT target, NO_BITMAP and IGNORE_GLOBAL_ADVANCE_WIDTH.
+		// For color/bitmap fonts (FT_HAS_COLOR), include FT_LOAD_COLOR (0x100000) and allow bitmaps.
+		load_flags: i32 = 0x10208
+		if font.has_color {
+			load_flags = (font.face.face_flags & 1) == 0 ? i32(0x100000) : i32(0x100000 | 0x10200)
+		}
+		if FT_Load_Glyph(font.face, c.uint(id), load_flags) != 0 {return {}, false}
 		slot := font.face.glyph
-		if slot == nil || FT_Render_Glyph(slot, 0) != 0 {return {}, false}
+		if slot == nil {return {}, false}
+		if bold && !font.has_color {FT_GlyphSlot_Embolden(slot)}
+		if italic && !font.has_color {FT_GlyphSlot_Oblique(slot)}
+		if slot.bitmap.pixel_mode != 7 {
+			if FT_Render_Glyph(slot, 0) != 0 {return {}, false}
+		}
 
 		bitmap := slot.bitmap
 		width, height, pitch := int(bitmap.width), int(bitmap.rows), int(bitmap.pitch)
@@ -4167,14 +4533,35 @@ when ODIN_OS == .Linux {
 		}
 		if width > 1024 || height > 1024 {return {}, false}
 		if width != 0 && height != 0 {
-			if bitmap.pixel_mode != 2 || bitmap.num_grays != 256 || bitmap.buffer == nil || abs(pitch) < width {return {}, false}
-			if entry.pixels.allocator.procedure == nil {entry.pixels.allocator = font.allocator}
-			if resize(&entry.pixels, width * height) != nil {return {}, false}
-			for row in 0..<height {
-				offset := pitch >= 0 ? row * pitch : (height - 1 - row) * -pitch
-				copy(entry.pixels[row * width:][:width], bitmap.buffer[offset:][:width])
+			if bitmap.buffer == nil {return {}, false}
+			if bitmap.pixel_mode == 7 { // FT_PIXEL_MODE_BGRA (premultiplied BGRA8)
+				if abs(pitch) < width * 4 {return {}, false}
+				if entry.pixels.allocator.procedure == nil {entry.pixels.allocator = font.allocator}
+				if resize(&entry.pixels, width * height * 4) != nil {return {}, false}
+				for row in 0 ..< height {
+					offset := pitch >= 0 ? row * pitch : (height - 1 - row) * -pitch
+					src := bitmap.buffer[offset:]
+					dst := entry.pixels[row * width * 4:]
+					for x in 0 ..< width {
+						s := x * 4
+						dst[s + 0] = src[s + 2] // R
+						dst[s + 1] = src[s + 1] // G
+						dst[s + 2] = src[s + 0] // B
+						dst[s + 3] = src[s + 3] // A (already premultiplied)
+					}
+				}
+				result.color = true
+				result.mask = {entry.pixels[:], width, height, width * 4}
+			} else {
+				if bitmap.pixel_mode != 2 || bitmap.num_grays != 256 || abs(pitch) < width {return {}, false}
+				if entry.pixels.allocator.procedure == nil {entry.pixels.allocator = font.allocator}
+				if resize(&entry.pixels, width * height) != nil {return {}, false}
+				for row in 0..<height {
+					offset := pitch >= 0 ? row * pitch : (height - 1 - row) * -pitch
+					copy(entry.pixels[row * width:][:width], bitmap.buffer[offset:][:width])
+				}
+				result.mask = {entry.pixels[:], width, height, width}
 			}
-			result.mask = {entry.pixels[:], width, height, width}
 		}
 		entry.key, entry.glyph, entry.valid = key, result, true
 		return result, true

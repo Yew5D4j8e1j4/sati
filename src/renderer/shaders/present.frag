@@ -8,16 +8,17 @@ layout(std430, set = 2, binding = 1) readonly buffer TilePaintFrame {
 
 layout(std140, set = 3, binding = 0) uniform PresentParams {
     uvec4 info; // fine_x, fine_y, frame_seq, highlight_dirty_tiles
+    uvec4 extent; // active width and height, excluding texture headroom
 } params;
 
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
 void main() {
-    vec4 pixel = texture(scene, in_uv);
+    uvec2 size = params.extent.xy;
+    uvec2 px = min(uvec2(in_uv * vec2(size)), size - 1u);
+    vec4 pixel = texelFetch(scene, ivec2(px), 0);
     if (params.info.w != 0u) {
-        vec2 tex_size = vec2(textureSize(scene, 0));
-        uvec2 px = min(uvec2(in_uv * tex_size), uvec2(max(tex_size - 1.0, vec2(0.0))));
         uvec2 tile = px >> 4u;
         uint tile_id = tile.y * params.info.x + tile.x;
         uint last_frame = tile_frames.frames[tile_id];

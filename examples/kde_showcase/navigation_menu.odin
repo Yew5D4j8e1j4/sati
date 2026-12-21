@@ -1,6 +1,7 @@
 package main
 
 import "core:fmt"
+import "core:math"
 import sati "../../src"
 
 Showcase_Menu :: enum {None, Go, View}
@@ -24,31 +25,46 @@ draw_menu_bar :: proc(ctx: ^sati.Context) {
 		}
 		if sati.shortcut_pressed(.Escape, {}, ctx) {g.menu = .None}
 	}
-	// A mnemonic and Return may be in one frame, before the menu panel has
-	// a target in the published layout. Suppress the old anchor's activation
-	// when that Return is selecting a row in the new menu.
+	// Breeze SH_Menu_SpaceActivatesItem is false; only Enter/Keypad_Enter activate.
 	select_row := g.menu != .None && (sati.shortcut_pressed(.Enter, {}, ctx) ||
-	              sati.shortcut_pressed(.Keypad_Enter, {}, ctx) || sati.shortcut_pressed(.Space, {}, ctx))
+	              sati.shortcut_pressed(.Keypad_Enter, {}, ctx))
 
 	anchors: [Showcase_Menu]sati.Element_ID
-	if sati.box({width = sati.grow(), height = sati.fixed(24), color = sati.kde_menu_bar_color(p, ctx),
-	             layout_direction = .LeftToRight, alignment = {y = .Center}, padding = {left = 4}}, "menu", ctx) {
-		for title, i in ([2]string{"Go", "View"}) {
+	// Breeze QMainWindow tools area: header bg + 1px bottom separator, 0 bar margins.
+	if sati.box({width = sati.grow(), height = sati.fit(min = 28), color = sati.kde_menu_bar_color(p, ctx),
+	             layout_direction = .LeftToRight, alignment = {y = .Center},
+	             border = {{width = {bottom = 1}, color = p.outline}}}, "menu", ctx) {
+		for raw_title, i in ([2]string{"&Go", "&View"}) {
 			menu := Showcase_Menu(i+1)
-			anchor, response, opened := sati.open_control(sati.ID(title), ctx = ctx)
+			m := sati.kde_parse_mnemonic(raw_title)
+			anchor, response, opened := sati.open_control(sati.ID(m.display), {activate_on = .Press}, ctx)
 			if !opened {continue}
 			anchors[menu] = anchor
-			if response.activated && !open_go && !open_view && !select_row {
+			if response.pressed && !open_go && !open_view && !select_row {
 				g.menu, g.menu_row = g.menu == menu ? .None : menu, -1
 				g.menu_pointer = sati.get_pointer_position(ctx)
 			}
+			is_open := g.menu == menu
+			is_hot := response.hovered
 			fill: sati.Color
-			if g.menu == menu || response.hovered {fill = p.selection}
-			if sati.configure_box({width = sati.fixed(i == 0 ? 32 : 41), height = sati.grow(),
-			                       color = fill, corner_radius = sati.corners(4),
-			                       alignment = {x = .Center, y = .Center}}, ctx) {label(title, ctx)}
+			ink := p.ink
+			if is_open {
+				fill = sati.kde_focus_color(p)
+				ink = sati.kde_highlighted_text_color(p)
+			} else if is_hot {
+				fill = sati.kde_hover_color(p)
+				ink = sati.kde_highlighted_text_color(p)
+			}
+			// Breeze MenuBarItem_MarginWidth = 10, MenuBarItem_MarginHeight = 6, radius 4.5.
+			item_w := math.ceil(sati.kde_text_width(m.display, g.style, ctx)) + 20
+			if sati.configure_box({width = sati.fixed(item_w), height = sati.fixed(f32(g.style.font_size) + 14),
+			                       color = fill, corner_radius = sati.corners(4.5),
+			                       alignment = {x = .Center, y = .Center}}, ctx) {
+				sati.kde_mnemonic_text(raw_title, g.style, ctx, ink)
+			}
 			sati.close_box(ctx)
 		}
+		if g.menu == .None {sati.window_drag_region(ctx)}
 	}
 	if g.menu == .None {return}
 
@@ -68,9 +84,9 @@ draw_menu_bar :: proc(ctx: ^sati.Context) {
 	if g.trace_input && active != previous_menu {fmt.printf("menu opened=%v\n", active)}
 	open := true
 	appearance := sati.DEFAULT_POPOVER
-	appearance.width = sati.fixed(active == .Go ? 158 : 142)
+	appearance.width = sati.fixed(active == .Go ? 168 : 150)
 	appearance.padding, appearance.child_gap, appearance.offset = sati.insets(4), 0, {}
-	appearance.color, appearance.corner_radius = p.view, sati.corners(4)
+	appearance.color, appearance.corner_radius = p.group, sati.corners(5)
 	appearance.border = {{width = sati.insets(1), color = p.outline}}
 	popup := sati.open_popover(&open, anchors[active], appearance, "menu-popup", ctx)
 	if popup.opened {
@@ -78,8 +94,14 @@ draw_menu_bar :: proc(ctx: ^sati.Context) {
 		_ = sati.interact(panel, {}, ctx)
 		if sati.get_focus(ctx) != panel {sati.set_focus(panel, false, ctx)}
 		n := active == .Go ? len(PAGE_NAMES) : 1
-		if sati.shortcut_pressed(.Down, {}, ctx) {g.menu_row = (g.menu_row+1) % n}
-		if sati.shortcut_pressed(.Up, {}, ctx) {g.menu_row = g.menu_row <= 0 ? n-1 : g.menu_row-1}
+		if sati.shortcut_pressed(.Down, {}, ctx) || sati.shortcut_pressed(.Tab, {}, ctx) {
+			g.menu_row = (g.menu_row + 1) % n
+		}
+		if sati.shortcut_pressed(.Up, {}, ctx) || sati.shortcut_pressed(.Tab, {.Shift}, ctx) {
+			g.menu_row = g.menu_row <= 0 ? n - 1 : g.menu_row - 1
+		}
+		if sati.shortcut_pressed(.Home, {}, ctx) {g.menu_row = 0}
+		if sati.shortcut_pressed(.End, {}, ctx)  {g.menu_row = n - 1}
 		for i in 0..<n {
 			title := active == .Go ? PAGE_NAMES[Page(i)] : "Inspector"
 			if draw_menu_row(title, active, i, ctx) || (select_row && i == g.menu_row) {
@@ -97,17 +119,42 @@ draw_menu_bar :: proc(ctx: ^sati.Context) {
 draw_menu_row :: proc(title: string, menu: Showcase_Menu, index: int, ctx: ^sati.Context) -> bool {
 	_, response, opened := sati.open_control(sati.id("menu-row", u64(index)), {keep_focus = true, pointer_only = true}, ctx)
 	if !opened {return false}
+	if response.hovered {g.menu_row = index}
+	p := g.style.palette
+	focus := sati.kde_focus_color(p)
+	is_selected := index == g.menu_row || response.hovered
+	is_sunken := response.held
 	fill: sati.Color
-	if response.hovered || index == g.menu_row {fill = g.style.palette.selection}
-	if sati.configure_box({width = sati.grow(), height = sati.fixed(26), color = fill,
-	                       layout_direction = .LeftToRight, child_gap = 6, padding = {left = 6, right = 6},
-	                       corner_radius = sati.corners(4), alignment = {y = .Center}}, ctx) {
+	bd := [1]sati.Border{{width = sati.insets(1), color = focus}}
+	ink := p.ink
+	if is_sunken {
+		fill = focus
+		ink = sati.kde_highlighted_text_color(p)
+	} else if is_selected {
+		fill = sati.kde_alpha(focus, 0.3)
+	}
+	if sati.configure_box({width = sati.grow(), height = sati.fixed(29), color = fill,
+	                       border = (is_selected || is_sunken) ? bd[:] : nil,
+	                       layout_direction = .LeftToRight, child_gap = 6, padding = {left = 8, right = 8},
+	                       corner_radius = sati.corners(4.5), alignment = {y = .Center}}, ctx) {
 		if menu == .Go {
 			sati.kde_icon(g.icons[Icon(index)], 16, ctx)
-		} else if sati.box({width = sati.fixed(16), height = sati.fixed(16)}, ctx = ctx) {
-			if g.show_inspector {sati.kde_icon(g.icons[.Ok], 16, ctx)}
+		} else {
+			// Breeze checkable QMenu item: 20x20 Breeze checkbox indicator (not checkmark icon).
+			if sati.box({width = sati.fixed(20), height = sati.fixed(20), padding = sati.insets(2)}, ctx = ctx) {
+				base_btn := p.button.a > 0 ? p.button : p.window
+				chk_fill := g.show_inspector ? sati.kde_alpha(focus, 0.3) : base_btn
+				chk_bd := g.show_inspector ? focus : p.outline
+				if sati.box({width = sati.fixed(16), height = sati.fixed(16), color = chk_fill,
+				             corner_radius = sati.corners(4),
+				             border = {{width = sati.insets(1), color = chk_bd}}}, ctx = ctx) {
+					if g.show_inspector {
+						sati.draw_polyline({{4, 8}, {7, 11}, {12.5, 5.5}}, p.ink, 2.0, ctx = ctx)
+					}
+				}
+			}
 		}
-		label(title, ctx)
+		sati.kde_text(title, g.style, ctx, ink)
 	}
 	sati.close_box(ctx)
 	return response.activated
@@ -117,28 +164,24 @@ draw_inspector :: proc(ctx: ^sati.Context) {
 	p := g.style.palette
 	available := sati.get_viewport_size(ctx).x
 	dividing_edge := available - g.inspector_width
-	split := sati.Splitter_Config{thickness = 4, color = p.window, color_hovered = p.accent}
-	if sati.splitter(&dividing_edge, .Horizontal, min(available-136, 560), available-136, split, "inspector-split", ctx) {
+	min_edge := max(f32(200), available - 560)
+	max_edge := max(min_edge, available - 136)
+	split := sati.Splitter_Config{thickness = 1, color = p.outline, color_hovered = p.outline, color_pressed = p.outline}
+	if sati.splitter(&dividing_edge, .Horizontal, min_edge, max_edge, split, "inspector-split", ctx) {
 		g.inspector_width = available - dividing_edge
 	}
+	// Breeze docked QDockWidget: 0px outer frame, transparent p.window title bar + 1px bottom line.
 	if sati.box({width = sati.fixed(g.inspector_width), height = sati.grow(), color = p.window,
-	             layout_direction = .TopToBottom, border = {{width = sati.insets(1), color = p.outline}}}, "inspector", ctx) {
-		if sati.box({width = sati.grow(), height = sati.fixed(26), color = p.group, padding = {left = 6, right = 4},
-		             layout_direction = .LeftToRight, alignment = {y = .Center}}, "inspector-header", ctx) {
+	             layout_direction = .TopToBottom}, "inspector", ctx) {
+		if sati.box({width = sati.grow(), height = sati.fixed(30), color = p.window, padding = {left = 6, right = 2},
+		             layout_direction = .LeftToRight, alignment = {y = .Center},
+		             border = {{width = {bottom = 1}, color = p.outline}}}, "inspector-header", ctx) {
 			label("Inspector", ctx)
 			if sati.box({width = sati.grow()}, ctx = ctx) {}
-			_, close, opened := sati.open_control("inspector-close", ctx = ctx)
-			if opened {
-				if sati.configure_box({width = sati.fixed(22), height = sati.grow(),
-				                       alignment = {x = .Center, y = .Center}}, ctx) {
-					sati.kde_icon(g.icons[.Close], 16, ctx)
-				}
-				sati.close_box(ctx)
-				if close.activated {
-					g.show_inspector = false
-					if g.trace_input {fmt.println("inspector closed")}
-					sati.request_frame(ctx)
-				}
+			if sati.kde_button("", g.style, {width = sati.fixed(28), icon = g.icons[.Close], flat = true}, "inspector-close", ctx) {
+				g.show_inspector = false
+				if g.trace_input {fmt.println("inspector closed")}
+				sati.request_frame(ctx)
 			}
 		}
 		if sati.box({width = sati.grow(), padding = sati.insets(12)}, ctx = ctx) {

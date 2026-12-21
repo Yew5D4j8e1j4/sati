@@ -5,12 +5,12 @@ import "core:encoding/json"
 import "core:math"
 import "core:mem"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
 import "core:unicode/utf8"
-import SDL "../vendor/sdl3"
-import SDL_TTF "../vendor/sdl3/ttf"
+import plat "platform"
 import layout_engine "layout"
 import render "renderer"
 
@@ -1734,10 +1734,7 @@ platform_input_shortcuts_secondary_click_cursor_and_clipboard :: proc(test: ^tes
 }
 
 @(test)
-draggable_cursor_and_sdl_mapping :: proc(test: ^testing.T) {
-	testing.expect(test, sdl_system_cursor(.Grab) == .GRAB)
-	testing.expect(test, sdl_system_cursor(.Grabbing) == .GRABBING)
-
+draggable_cursor_sets_grab_and_grabbing :: proc(test: ^testing.T) {
 	ctx: Context
 	if !testing.expect(test, init_headless(200, 100, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
@@ -2344,9 +2341,16 @@ text_edit_font_cluster_geometry_and_selection_rects :: proc(test: ^testing.T) {
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
 	// Verify cluster-backed run metrics, round-trip hit-testing, and merged selection rects.
-	scratch := scratch_allocator(&state.scratch)
+	scratch := scratch_allocator(state.layout.building.scratch)
 	run := text_edit_shape_line(state, string(buf[:]), font, 16, 0, &state.text_edit.run_buffer, scratch)
 	testing.expect(test, run.width > 0 && run.height > 0 && len(run.clusters) == 12)
+	stats := state.fonts.stats
+	reused := text_edit_shape_line(state, string(buf[:]), font, 16, 0, &state.text_edit.run_buffer, scratch)
+	testing.expect_value(test, state.fonts.stats.cache_hits, stats.cache_hits + 1)
+	testing.expect_value(test, state.fonts.stats.cache_misses, stats.cache_misses)
+	testing.expect(test, slice.equal(run.clusters, reused.clusters))
+	testing.expect(test, slice.equal(run.visual_order, reused.visual_order))
+	testing.expect(test, slice.equal(run.glyphs, reused.glyphs))
 	x_comma := text_run_x_for_offset(run, 5)
 	x_cafe := text_run_x_for_offset(run, 10)
 	testing.expect(test, x_comma > 0 && x_cafe > x_comma && x_cafe < run.width)
@@ -2901,10 +2905,15 @@ dnd_internal_deadzone_hover_drop_order_independence_and_escape_cancel :: proc(te
 	testing.expect(test, dr.dragging)
 
 	input_push(&state.interaction, {kind = .Key_Down, key = .Escape})
-	input_push(&state.interaction, {kind = .Pointer_Up, position = {140, 25}, click_count = 1})
 	testing.expect(test, run_frame(false, false, &ctx, &dr, &dp))
 	active_esc, _, _ := is_dragging(ctx = &ctx)
-	testing.expect(test, !active_esc && !dp.dropped)
+	testing.expect(test, !dr.dragging && !active_esc && !dp.dropped)
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {150, 25}})
+	testing.expect(test, run_frame(false, false, &ctx, &dr, &dp))
+	testing.expect(test, !dr.dragging && !dp.dropped, "Escape must cancel until the button is released")
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {150, 25}, click_count = 1})
+	testing.expect(test, run_frame(false, false, &ctx, &dr, &dp))
+	testing.expect(test, !dr.dragging && !dp.dropped)
 
 	// Modal pointer_blocker over drop target blocks hovering/dropping behind it.
 	input_push(&state.interaction, {kind = .Pointer_Down, position = {20, 20}, click_count = 1})
@@ -3066,6 +3075,8 @@ splitter_anchored_overshoot_safe_drag_and_keyboard :: proc(test: ^testing.T) {
 		{box({width = fixed(w^), height = grow()}, "left", ctx)}
 		cfg := DEFAULT_SPLITTER
 		cfg.resize_target = "left"
+		cfg.skip_drag_followup = true
+		cfg.thickness = 1
 		changed := splitter(w, .Horizontal, 50, 200, cfg, "spl", ctx)
 		{box({width = grow(), height = grow()}, "right", ctx)}
 		return changed
@@ -3075,14 +3086,23 @@ splitter_anchored_overshoot_safe_drag_and_keyboard :: proc(test: ^testing.T) {
 	_ = declare(&split_w, &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
-	// Grab off-center at x=104 (right edge of 6px splitter 100..106) -> zero jump; drag to +300 (overshoot cap 200),
-	// drag back left to 250 (still past cap!) -> must remain 200 until crossing back <= 204!
-	input_push(&state.interaction, {kind = .Pointer_Down, position = {104, 40}, click_count = 1})
+	// Grab at x=102, outside the painted 100..101 strip but within its 5px hit area.
+	// Reversing after an overshoot must stay clamped until the pointer crosses x=202.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {102, 40}, click_count = 1})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	c0 := declare(&split_w, &ctx)
 	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Resize_Horizontal)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, !c0 && split_w == 100)
+
+	// A motion-only drag settles its sibling in one publication, even when
+	// the next pointer position was outside the old handle's bounds.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {112, 40}})
+	if !testing.expect(test, begin_frame(&ctx)) {return}
+	testing.expect(test, declare(&split_w, &ctx))
+	if !testing.expect(test, end_frame(&ctx)) {return}
+	testing.expect_value(test, split_w, f32(110))
+	testing.expect_value(test, state.redraw_frames, u8(0))
 
 	input_push(&state.interaction, {kind = .Pointer_Move, position = {304, 40}})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
@@ -3091,15 +3111,18 @@ splitter_anchored_overshoot_safe_drag_and_keyboard :: proc(test: ^testing.T) {
 	testing.expect(test, c1 && split_w == 200)
 	left, found := previous_bounds(child_id("row", "left", ctx = &ctx), &ctx)
 	testing.expect(test, found && left.width == 200)
+	testing.expect_value(test, state.redraw_frames, u8(0))
 
 	input_push(&state.interaction, {kind = .Pointer_Move, position = {240, 40}})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	c2 := declare(&split_w, &ctx)
+	request_frame(&ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, !c2 && split_w == 200)
+	testing.expect_value(test, state.redraw_frames, u8(2))
 
-	input_push(&state.interaction, {kind = .Pointer_Move, position = {184, 40}})
-	input_push(&state.interaction, {kind = .Pointer_Up, position = {184, 40}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {182, 40}})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {182, 40}, click_count = 1})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	c3 := declare(&split_w, &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
@@ -5404,19 +5427,16 @@ navigation_back_precedence_and_intercept :: proc(t: ^testing.T) {
 }
 
 @(test)
-low_memory_trims_renderer_scratch_and_font_runs :: proc(t: ^testing.T) {
+low_memory_trims_font_runs :: proc(t: ^testing.T) {
 	ctx: Context
 	if !testing.expect(t, init_headless(320, 200, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
 	state := get_context_state(&ctx)
 
-	resize(&state.renderer.atlas.raster_pixels, 1024)
 	state.fonts.runs[{pixel_size = 16}] = {}
 
 	platform_handle_low_memory(state)
 
-	testing.expect_value(t, len(state.renderer.atlas.raster_pixels), 0)
-	testing.expect_value(t, cap(state.renderer.atlas.raster_pixels), 0)
 	testing.expect_value(t, len(state.fonts.runs), 0)
 }
 
@@ -5462,16 +5482,13 @@ platform_helpers_and_headless_mocks :: proc(t: ^testing.T) {
 }
 
 @(test)
-sdl_ac_back_scancode_translates_to_navigation_back :: proc(t: ^testing.T) {
+platform_navigation_back_event_pushes_navigation_back :: proc(t: ^testing.T) {
 	ctx: Context
 	if !testing.expect(t, init_headless(320, 200, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
 	state := get_context_state(&ctx)
 
-	ev: SDL.Event
-	ev.type = .KEY_DOWN
-	ev.key.scancode = .AC_BACK
-	handle_event(&ev, &ctx)
+	push_event(plat.Event{payload = plat.Event_Navigation_Back{}}, &ctx)
 
 	testing.expect_value(t, len(state.interaction.input.events), 1)
 	testing.expect_value(t, state.interaction.input.events[0].kind, Input_Event_Kind.Navigation_Back)
@@ -5513,6 +5530,35 @@ failed_submission_does_not_publish_or_replay_click :: proc(t: ^testing.T) {
 	testing.expect_value(t, count, 1)
 	new_target, _ := get_target_at_pointer(state, {80, 16})
 	testing.expect(t, new_target.id != 0 && new_target == get_element_id("new", &ctx))
+}
+
+@(test)
+failed_submission_preserves_published_text_storage :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(160, 100, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	text("published", ctx = &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	before := get_internal_stats(&ctx)
+
+	reject :: proc(_: ^State, _: ^Element_Frame) -> bool {return false}
+	for _ in 0 ..< 3 {
+		if !testing.expect(t, begin_frame(&ctx)) {return}
+		text("candidate", ctx = &ctx)
+		testing.expect(t, !end_frame_with_present(&ctx, reject))
+		testing.expect_value(t, state.layout.completed.elements[1].text.value, "published")
+		after := get_internal_stats(&ctx)
+		testing.expect_value(t, after.text_elements, before.text_elements)
+		testing.expect_value(t, after.text_lines, before.text_lines)
+	}
+
+	if !testing.expect(t, begin_frame(&ctx)) {return}
+	text("recovered", ctx = &ctx)
+	if !testing.expect(t, end_frame(&ctx)) {return}
+	testing.expect_value(t, state.layout.completed.elements[1].text.value, "recovered")
 }
 
 @(test)
@@ -5593,12 +5639,7 @@ failed_submission_does_not_leak_focus_scope :: proc(t: ^testing.T) {
 }
 
 @(test)
-start_hidden_only_when_not_explicitly_hidden_or_minimized :: proc(t: ^testing.T) {
-	testing.expect(t, start_hidden(DEFAULT_WINDOW.window_flags))
-	testing.expect(t, start_hidden({}))
-	testing.expect(t, !start_hidden(DEFAULT_WINDOW.window_flags + {.HIDDEN}))
-	testing.expect(t, !start_hidden(DEFAULT_WINDOW.window_flags + {.MINIMIZED}))
-
+headless_context_does_not_defer_first_frame_show :: proc(t: ^testing.T) {
 	ctx: Context
 	if !testing.expect(t, init_headless(ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
@@ -5712,9 +5753,6 @@ transient_resize_skip_does_not_increment_frame_failures :: proc(t: ^testing.T) {
 	testing.expect_value(t, state.frame_failures, u32(0))
 	testing.expect(t, !state.close_requested)
 	testing.expect_value(t, state.frame_retry_at_ns, u64(0))
-
-	zero_renderer: render.Renderer
-	testing.expect_value(t, sdl_gpu_backend_render(&zero_renderer, &render.Paint_Frame{pixel_density = 1}, nil, false), Render_Result.Failed)
 }
 
 @(test)
@@ -5792,36 +5830,6 @@ image_premultiply_rgba_handles_opaque_transparent_and_translucent :: proc(t: ^te
 	testing.expect_value(t, pixels[7], u8(0))
 	testing.expect(t, pixels[8] > 128 && pixels[8] < 255)
 	testing.expect_value(t, pixels[11], u8(128))
-}
-
-@(test)
-font_graphemes_skip_unmapped_zero_length_cluster :: proc(t: ^testing.T) {
-	line := "e\u0301"
-	clusters := [3]SDL_TTF.SubString{
-		{offset = 0, length = 1, rect = {x = 0}},
-		{offset = 1, length = 0, rect = {x = 10}},
-		{offset = 1, length = 2, rect = {x = 10}},
-	}
-	editable: Text_Run_Buffer
-	defer delete(editable.clusters)
-	defer delete(editable.visual_order)
-	defer delete(editable.glyphs)
-
-	run := Text_Run{width = 20}
-	ok := font_cluster_advances(&run, &editable, clusters[:], len(line), 1, 0)
-	testing.expect(t, ok)
-	testing.expect_value(t, editable.clusters[0].visual_index, 0)
-	testing.expect_value(t, editable.clusters[1].visual_index, -1)
-	testing.expect_value(t, editable.clusters[2].visual_index, 1)
-	testing.expect_value(t, len(run.visual_order), 2)
-
-	replacements: [3]Text_Cluster_Fallback
-	replacements[0].incomplete = true
-	replacements[2].incomplete = true
-	merged, added_ops, resolve_ok := font_graphemes_resolve(nil, nil, line, clusters[:], &run, replacements[:], 16, 1)
-	testing.expect(t, resolve_ok)
-	testing.expect_value(t, merged, 0)
-	testing.expect_value(t, added_ops, 0)
 }
 
 @(test)
@@ -6913,14 +6921,14 @@ window_options_default_to_adaptive_low_latency_and_late_sampling :: proc(t: ^tes
 	defer deinit(&ctx)
 	state := get_context_state(&ctx)
 	testing.expect(t, state.late_input_sampling)
-	testing.expect_value(t, state.renderer.allowed_frames_in_flight, u32(1))
+	testing.expect_value(t, state.allowed_frames_in_flight, u32(1))
 
 	testing.expect(t, set_allowed_frames_in_flight(2, &ctx))
-	testing.expect_value(t, state.renderer.allowed_frames_in_flight, u32(2))
+	testing.expect_value(t, state.allowed_frames_in_flight, u32(2))
 	testing.expect(t, set_allowed_frames_in_flight(0, &ctx))
-	testing.expect_value(t, state.renderer.allowed_frames_in_flight, u32(1))
+	testing.expect_value(t, state.allowed_frames_in_flight, u32(1))
 	testing.expect(t, set_allowed_frames_in_flight(9, &ctx))
-	testing.expect_value(t, state.renderer.allowed_frames_in_flight, u32(3))
+	testing.expect_value(t, state.allowed_frames_in_flight, u32(3))
 }
 
 @(test)
@@ -6975,10 +6983,7 @@ release_stuck_pointer_clears_capture_on_hit_test_without_activating :: proc(t: ^
 	testing.expect(t, state.interaction.pointer_gesture.captured_target_id.id != 0)
 
 	// OS hit-test swallows button release
-	ev: SDL.Event
-	ev.type = .WINDOW_HIT_TEST
-	ev.window.windowID = state.window_id
-	handle_event(&ev, &ctx)
+	push_event(plat.Event{payload = plat.Event_Window_Hit_Test{}}, &ctx)
 
 	testing.expect(t, !state.interaction.input.pointer.down)
 	testing.expect_value(t, state.interaction.pointer_gesture.captured_target_id.id, u64(0))
@@ -7127,30 +7132,6 @@ custom_cursor_lifecycle_and_headless_switching :: proc(t: ^testing.T) {
 	testing.expect(t, destroy_custom_cursor(cur, &ctx))
 	testing.expect(t, !destroy_custom_cursor(cur, &ctx))
 	testing.expect(t, destroy_custom_cursor(anim, &ctx))
-}
-
-@(test)
-external_gpu_texture_registry_lifecycle :: proc(t: ^testing.T) {
-	ctx: Context
-	if !testing.expect(t, init_headless(200, 120, {fps = Frame_Mode.OnDemand}, ctx = &ctx) == .None) {return}
-	defer deinit(&ctx)
-
-	testing.expect_value(t, register_gpu_texture(nil, 0, 100, &ctx), INVALID_IMAGE_HANDLE)
-	handle := register_gpu_texture(nil, 128, 64, &ctx)
-	if !testing.expect(t, handle != INVALID_IMAGE_HANDLE) {return}
-
-	w, h := get_image_size(handle, &ctx)
-	testing.expect_value(t, w, f32(128))
-	testing.expect_value(t, h, f32(64))
-	testing.expect_value(t, get_image_status(handle, &ctx), Image_Status.Ready)
-
-	testing.expect(t, update_gpu_texture(handle, nil, 256, 128, &ctx))
-	w2, h2 := get_image_size(handle, &ctx)
-	testing.expect_value(t, w2, f32(256))
-	testing.expect_value(t, h2, f32(128))
-
-	unregister_gpu_texture(handle, &ctx)
-	testing.expect_value(t, get_image_status(handle, &ctx), Image_Status.Invalid)
 }
 
 @(test)
@@ -7422,14 +7403,14 @@ painter_stats_debug_and_cache_invalidation_apis :: proc(t: ^testing.T) {
 	testing.expect(t, dbg.highlight_dirty_tiles)
 
 	state := get_context_state(&ctx)
-	state.renderer.stats = {tiles_total = 64, tiles_painted = 4, tiles_cached = 60, commands_count = 12}
+	state.painter_stats = {tiles_total = 64, tiles_painted = 4, tiles_cached = 60, commands_count = 12}
 	stats := get_painter_stats(&ctx)
 	testing.expect_value(t, stats.tiles_total, u32(64))
 	testing.expect_value(t, stats.tiles_painted, u32(4))
 
-	state.renderer.prev_frame_hash = 0x12345
+	state.cpu_surface.cpu.tiles_valid = true
 	invalidate_paint_cache(&ctx)
-	testing.expect_value(t, state.renderer.prev_frame_hash, u64(0))
+	testing.expect(t, !state.cpu_surface.cpu.tiles_valid)
 }
 
 @(test)
@@ -7609,7 +7590,7 @@ deferred_external_drag_flushes_at_end_frame_and_blocks_midframe_capture :: proc(
 		if box({width = fixed(140), height = fixed(32), color = RGBA{0.2, 0.4, 0.6, 1}}, "drag_btn", &ctx) {
 			text("Drag Me", ctx = &ctx)
 		}
-		// Guardrail: capture_element_pixels mid-frame must reject because previous text scratch was reset.
+		// Captures are rejected while a candidate is open.
 		_, _, mid_ok := capture_element_pixels("drag_btn", &buf, &ctx)
 		testing.expect(t, !mid_ok, "capture_element_pixels must reject while a frame is open")
 
@@ -7656,5 +7637,1727 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		defer delete(scratch)
 		bm, rok := tb.rasterize_glyph(tb.data, run.glyphs[0].key, &scratch)
 		testing.expect(t, rok && bm.width > 0 && bm.height > 0 && !bm.color)
+	}
+}
+
+@(test)
+kde_spin_box_arrows_repeat_acceleration_and_drag_switch :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	val: i32 = 50
+	cfg := KDE_Spin_Config{accelerated = true}
+
+	frame :: proc(v: ^i32, style: KDE_Style, cfg: KDE_Spin_Config, ctx: ^Context, dt_sec: f32 = 0) -> (bool, bool) {
+		if dt_sec > 0 {advance_time(dt_sec, ctx)}
+		if !begin_frame(ctx) {return false, false}
+		changed := kde_spin_box(v, 0, 100, style, "sp", ctx, config = cfg)
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, ok0 := frame(&val, style, cfg, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	arr_id := child_id("sp", "arrows", ctx = &ctx)
+	ab, ab_ok := previous_bounds(arr_id, &ctx)
+	if !testing.expect(t, ab_ok) {return}
+	up_pt := [2]f32{ab.x + ab.width * 0.5, ab.y + ab.height * 0.25}
+	dn_pt := [2]f32{ab.x + ab.width * 0.5, ab.y + ab.height * 0.75}
+	out_pt := [2]f32{ab.x + ab.width + 20, ab.y + ab.height * 0.5}
+
+	// Immediate +1 on press down.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = up_pt, click_count = 1})
+	ch1, ok1 := frame(&val, style, cfg, &ctx)
+	testing.expect(t, ok1 && ch1 && val == 51)
+
+	// Still held at +400ms: below 500ms repeat threshold, no repeat yet.
+	ch2, ok2 := frame(&val, style, cfg, &ctx, 0.40)
+	testing.expect(t, ok2 && !ch2 && val == 51)
+
+	// At +510ms: initial 500ms repeat fires -> 52.
+	ch3, ok3 := frame(&val, style, cfg, &ctx, 0.11)
+	testing.expect(t, ok3 && ch3 && val == 52)
+
+	// At +665ms (+155ms): first interval fires -> 53 (accelerated reduces next interval below 150ms).
+	ch4, ok4 := frame(&val, style, cfg, &ctx, 0.155)
+	testing.expect(t, ok4 && ch4 && val == 53)
+
+	// Drag into the DOWN arrow half while still holding -> switches direction to -1.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = dn_pt})
+	ch5, ok5 := frame(&val, style, cfg, &ctx, 0.155)
+	testing.expect(t, ok5 && ch5 && val == 52)
+
+	// Drag outside the arrows while still holding -> stops repeating.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = out_pt})
+	ch6, ok6 := frame(&val, style, cfg, &ctx, 0.25)
+	testing.expect(t, ok6 && !ch6 && val == 52)
+
+	// Release.
+	input_push(&state.interaction, {kind = .Pointer_Up, position = out_pt, click_count = 1})
+	_, ok7 := frame(&val, style, cfg, &ctx, 0.01)
+	testing.expect(t, ok7)
+
+	// Ctrl+click Up steps by 10.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = up_pt, modifiers = {.Ctrl}, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = up_pt, modifiers = {.Ctrl}, click_count = 1})
+	ch8, ok8 := frame(&val, style, cfg, &ctx, 0.05)
+	testing.expect(t, ok8 && ch8 && val == 62)
+
+	// No_Buttons omits the arrows element.
+	no_btn_cfg := KDE_Spin_Config{button_symbols = .No_Buttons}
+	_, ok9 := frame(&val, style, no_btn_cfg, &ctx, 0.05)
+	testing.expect(t, ok9)
+	_, has_arr := previous_bounds(arr_id, &ctx)
+	testing.expect(t, !has_arr)
+}
+
+@(test)
+kde_spin_box_wheel_and_scroll_isolation :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 160, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	val: i32 = 20
+	scroll_y: f32 = 0
+
+	frame :: proc(v: ^i32, sy: ^f32, style: KDE_Style, ctx: ^Context) -> (bool, bool) {
+		if !begin_frame(ctx) {return false, false}
+		changed := false
+		if scroll_pane({width = fixed(300), height = fixed(120)}, "pane", ctx) {
+			sy^ = get_scroll_info(get_element_id({}, ctx), ctx).offset.y
+			if box({width = grow(), height = fixed(400), layout_direction = .TopToBottom, padding = {8, 8, 8, 8}}, "inner", ctx) {
+				changed = kde_spin_box(v, 0, 100, style, "sp", ctx)
+			}
+		}
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, ok0 := frame(&val, &scroll_y, style, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	vp_id := child_id(child_id("pane", "row", ctx = &ctx), "viewport", ctx = &ctx)
+	inner_id := child_id(vp_id, "inner", ctx = &ctx)
+	sp_id := child_id(inner_id, "sp", ctx = &ctx)
+	edit_b, eb_ok := previous_bounds(child_id(sp_id, "edit", ctx = &ctx), &ctx)
+	arr_b, ab_ok := previous_bounds(child_id(sp_id, "arrows", ctx = &ctx), &ctx)
+	if !testing.expect(t, eb_ok && ab_ok) {return}
+
+	edit_pt := [2]f32{edit_b.x + edit_b.width * 0.5, edit_b.y + edit_b.height * 0.5}
+	arr_pt := [2]f32{arr_b.x + arr_b.width * 0.5, arr_b.y + arr_b.height * 0.5}
+
+	// Wheel over edit field steps value and does NOT scroll parent scroll_pane.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = edit_pt})
+	input_push(&state.interaction, {kind = .Wheel, position = edit_pt, wheel_delta = {0, 1}})
+	ch1, ok1 := frame(&val, &scroll_y, style, &ctx)
+	testing.expect(t, ok1 && ch1 && val == 21 && scroll_y == 0)
+
+	// Ctrl+wheel over arrows steps by -10 and still does NOT scroll parent.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = arr_pt})
+	input_push(&state.interaction, {kind = .Wheel, position = arr_pt, wheel_delta = {0, -1}, modifiers = {.Ctrl}})
+	ch2, ok2 := frame(&val, &scroll_y, style, &ctx)
+	testing.expect(t, ok2 && ch2 && val == 11 && scroll_y == 0)
+
+	// Fractional wheel deltas accumulate in wheel_rem (0.4 + 0.4 + 0.4 = 1.2 -> +1 on 3rd).
+	input_push(&state.interaction, {kind = .Wheel, position = edit_pt, wheel_delta = {0, 0.4}})
+	ch3, _ := frame(&val, &scroll_y, style, &ctx)
+	testing.expect(t, !ch3 && val == 11)
+
+	input_push(&state.interaction, {kind = .Wheel, position = edit_pt, wheel_delta = {0, 0.4}})
+	ch4, _ := frame(&val, &scroll_y, style, &ctx)
+	testing.expect(t, !ch4 && val == 11)
+
+	input_push(&state.interaction, {kind = .Wheel, position = edit_pt, wheel_delta = {0, 0.4}})
+	ch5, _ := frame(&val, &scroll_y, style, &ctx)
+	testing.expect(t, ch5 && val == 12 && scroll_y == 0)
+}
+
+@(test)
+kde_spin_box_keyboard_wrapping_and_undo :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	val: i32 = 10
+	wrapping := false
+
+	frame :: proc(v: ^i32, wrap: bool, style: KDE_Style, ctx: ^Context) -> (bool, bool) {
+		if !begin_frame(ctx) {return false, false}
+		changed := kde_spin_box(v, 0, 10, style, "sp", ctx, wrapping = wrap)
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, ok0 := frame(&val, wrapping, style, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	edit_id := child_id("sp", "edit", ctx = &ctx)
+	set_focus(edit_id, true, &ctx)
+	_, _ = frame(&val, wrapping, style, &ctx)
+
+	// At max without wrapping: Up stays clamped at 10.
+	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+	ch1, _ := frame(&val, false, style, &ctx)
+	testing.expect(t, !ch1 && val == 10)
+
+	// With wrapping: Up from 10 wraps to 0; Down from 0 wraps back to 10.
+	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+	ch2, _ := frame(&val, true, style, &ctx)
+	testing.expect(t, ch2 && val == 0)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	ch3, _ := frame(&val, true, style, &ctx)
+	testing.expect(t, ch3 && val == 10)
+
+	// Page_Down / Ctrl+Down steps by -10 -> 0.
+	input_push(&state.interaction, {kind = .Key_Down, key = .Page_Down})
+	ch4, _ := frame(&val, false, style, &ctx)
+	testing.expect(t, ch4 && val == 0)
+
+	// Typing a digit pushes undo history; pressing Enter commits and clears undo stack.
+	input_push_text(&state.interaction, "7")
+	_, _ = frame(&val, false, style, &ctx)
+	testing.expect(t, val == 7)
+	testing.expect(t, len(state.text_edit.undo_entries) > 0)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	_, _ = frame(&val, false, style, &ctx)
+	testing.expect(t, len(state.text_edit.undo_entries) == 0)
+}
+
+@(test)
+kde_spin_box_validation_and_correction_modes :: proc(t: ^testing.T) {
+	// Direct validator parity checks matching QSpinBox / QDoubleSpinBox validateAndInterpret.
+	int_cfg := KDE_Spin_Config{minimum = 10, maximum = 100, decimals = 0}
+	s1, v1 := kde_spin_validate("42", int_cfg)
+	testing.expect(t, s1 == .Acceptable && v1 == 42)
+	s2, _ := kde_spin_validate("abc", int_cfg)
+	testing.expect(t, s2 == .Invalid)
+	s3, _ := kde_spin_validate("101", int_cfg)
+	testing.expect(t, s3 == .Invalid)
+	s4, _ := kde_spin_validate("-", int_cfg)
+	testing.expect(t, s4 == .Invalid) // min >= 0 disallows '-'
+	s5, _ := kde_spin_validate("1", int_cfg)
+	testing.expect(t, s5 == .Intermediate) // could become 10..19
+	s6, _ := kde_spin_validate("", int_cfg)
+	testing.expect(t, s6 == .Intermediate)
+
+	neg_cfg := KDE_Spin_Config{minimum = -50, maximum = 50, decimals = 0}
+	sn, _ := kde_spin_validate("-", neg_cfg)
+	testing.expect(t, sn == .Intermediate)
+
+	dbl_cfg := KDE_Spin_Config{minimum = -10, maximum = 10, decimals = 2}
+	d1, dv1 := kde_spin_validate("1.25", dbl_cfg)
+	testing.expect(t, d1 == .Acceptable && abs(dv1 - 1.25) < 1e-9)
+	d2, _ := kde_spin_validate("1.234", dbl_cfg)
+	testing.expect(t, d2 == .Invalid) // > decimals
+	d3, _ := kde_spin_validate("-.", dbl_cfg)
+	testing.expect(t, d3 == .Intermediate)
+
+	// Interactive test for correctionMode & no_keyboard_tracking.
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	val: i32 = 42
+	cfg := KDE_Spin_Config{
+		correction_mode      = .Correct_To_Previous_Value,
+		no_keyboard_tracking = true,
+	}
+
+	frame :: proc(v: ^i32, style: KDE_Style, cfg: KDE_Spin_Config, ctx: ^Context) -> (bool, bool) {
+		if !begin_frame(ctx) {return false, false}
+		changed := kde_spin_box(v, 10, 100, style, "sp", ctx, config = cfg)
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, _ = frame(&val, style, cfg, &ctx)
+	edit_id := child_id("sp", "edit", ctx = &ctx)
+	set_focus(edit_id, true, &ctx)
+	_, _ = frame(&val, style, cfg, &ctx)
+
+	// Select all and type "75" with no_keyboard_tracking = true -> value stays 42 until Enter.
+	input_push(&state.interaction, {kind = .Key_Down, key = .A, modifiers = {.Ctrl}})
+	input_push_text(&state.interaction, "75")
+	ch_defer, _ := frame(&val, style, cfg, &ctx)
+	testing.expect(t, !ch_defer && val == 42)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	ch_commit, _ := frame(&val, style, cfg, &ctx)
+	testing.expect(t, ch_commit && val == 75)
+
+	// Type intermediate "1" (below min 10) and blur with Correct_To_Previous_Value -> stays 75.
+	input_push(&state.interaction, {kind = .Key_Down, key = .A, modifiers = {.Ctrl}})
+	input_push_text(&state.interaction, "1")
+	_, _ = frame(&val, style, cfg, &ctx)
+	state.interaction.focus = {}
+	_, _ = frame(&val, style, cfg, &ctx)
+	testing.expect(t, val == 75)
+
+	// Repeat with Correct_To_Nearest_Value -> clamps to 10 on blur.
+	cfg.correction_mode = .Correct_To_Nearest_Value
+	set_focus(edit_id, true, &ctx)
+	_, _ = frame(&val, style, cfg, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .A, modifiers = {.Ctrl}})
+	input_push_text(&state.interaction, "1")
+	_, _ = frame(&val, style, cfg, &ctx)
+	state.interaction.focus = {}
+	ch_near, _ := frame(&val, style, cfg, &ctx)
+	testing.expect(t, ch_near && val == 10)
+}
+
+@(test)
+kde_spin_box_properties_and_double_formatting :: proc(t: ^testing.T) {
+	// Prefix, suffix, specialValueText, group separator, hex base, double rounding, adaptive step.
+	p_cfg := KDE_Spin_Config{minimum = 0, maximum = 10000, decimals = 0, prefix = "$", suffix = " kg", special_value_text = "Auto", show_group_separator = true}
+	testing.expect_value(t, kde_spin_format_string(0, p_cfg), "Auto")
+	testing.expect_value(t, kde_spin_format_string(1234, p_cfg), "$1,234 kg")
+
+	hex_cfg := KDE_Spin_Config{minimum = 0, maximum = 255, decimals = 0, display_integer_base = 16}
+	testing.expect_value(t, kde_spin_format_string(255, hex_cfg), "ff")
+	hs, hv := kde_spin_validate("1a", hex_cfg)
+	testing.expect(t, hs == .Acceptable && hv == 26)
+
+	dbl_cfg := KDE_Spin_Config{minimum = 0, maximum = 100, decimals = 2}
+	testing.expect_value(t, kde_spin_format_string(1.5, dbl_cfg), "1.50")
+	testing.expect_value(t, kde_spin_format_string(kde_spin_round(0.1 + 0.2, 2), dbl_cfg), "0.30")
+
+	// Adaptive decimal step (int & double).
+	testing.expect_value(t, kde_spin_adaptive_step(50, 1, 0), f64(1))
+	testing.expect_value(t, kde_spin_adaptive_step(100, 1, 0), f64(10))
+	testing.expect_value(t, kde_spin_adaptive_step(100, -1, 0), f64(1))
+	testing.expect(t, abs(kde_spin_adaptive_step(10.0, 1, 2) - 1.0) < 1e-9)
+	testing.expect(t, abs(kde_spin_adaptive_step(10.0, -1, 2) - 0.1) < 1e-9)
+
+	// Ctrl+A selects numeric body excluding prefix/suffix; read_only & disabled block stepping.
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	val: i32 = 42
+	ps_cfg := KDE_Spin_Config{prefix = "$", suffix = " USD"}
+
+	frame :: proc(v: ^i32, style: KDE_Style, cfg: KDE_Spin_Config, ctx: ^Context) -> (bool, bool) {
+		if !begin_frame(ctx) {return false, false}
+		changed := kde_spin_box(v, 0, 100, style, "sp", ctx, config = cfg)
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, _ = frame(&val, style, ps_cfg, &ctx)
+	edit_id := child_id("sp", "edit", ctx = &ctx)
+	set_focus(edit_id, true, &ctx)
+	_, _ = frame(&val, style, ps_cfg, &ctx)
+
+	// "$42 USD" -> body is bytes [1..3] ("42").
+	input_push(&state.interaction, {kind = .Key_Down, key = .A, modifiers = {.Ctrl}})
+	_, _ = frame(&val, style, ps_cfg, &ctx)
+	testing.expect_value(t, state.text_edit.selection.anchor, 1)
+	testing.expect_value(t, state.text_edit.selection.cursor, 3)
+
+	// read_only blocks Up arrow stepping.
+	ro_cfg := KDE_Spin_Config{read_only = true}
+	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+	ch_ro, _ := frame(&val, style, ro_cfg, &ctx)
+	testing.expect(t, !ch_ro && val == 42)
+}
+
+@(test)
+kde_spin_box_context_menu :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(360, 320, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	val: i32 = 100 // At maximum so Step up is disabled, Step down is enabled.
+
+	frame :: proc(v: ^i32, style: KDE_Style, ctx: ^Context) -> (bool, bool) {
+		if !begin_frame(ctx) {return false, false}
+		changed := kde_spin_box(v, 0, 100, style, "sp", ctx)
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, ok0 := frame(&val, style, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	edit_id := child_id("sp", "edit", ctx = &ctx)
+	eb, eb_ok := previous_bounds(edit_id, &ctx)
+	if !testing.expect(t, eb_ok) {return}
+	pt := [2]f32{eb.x + eb.width * 0.5, eb.y + eb.height * 0.5}
+
+	// Right-click opens context menu.
+	input_push(&state.interaction, {kind = .Pointer_Down, button = .Right, position = pt, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, button = .Right, position = pt, click_count = 1})
+	_, ok1 := frame(&val, style, &ctx)
+	testing.expect(t, ok1)
+
+	cm, _ := element_state(Context_Menu_State, edit_id, &ctx)
+	testing.expect(t, cm != nil && cm.open, "right-click should open spinbox context menu")
+
+	// Render one frame so menu panel holds focus, then Up (selects last enabled item: "Step down"), then Enter.
+	_, _ = frame(&val, style, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+	_, _ = frame(&val, style, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	ch2, ok2 := frame(&val, style, &ctx)
+	testing.expect(t, ok2 && ch2 && val == 99)
+}
+
+@(test)
+kde_spin_box_locale_frame_alignment_and_special_value_typing :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	// Context-level locale (de_DE: ',' decimal, '.' group separator).
+	set_locale(LOCALE_DE_DE, &ctx)
+	testing.expect_value(t, get_locale(&ctx).decimal_point, ",")
+	testing.expect_value(t, get_locale(&ctx).group_separator, ".")
+
+	de_cfg := KDE_Spin_Config{minimum = 0, maximum = 10000, decimals = 2, show_group_separator = true}
+	testing.expect_value(t, kde_spin_format_string(1234.5, de_cfg, &ctx), "1.234,50")
+	ds1, dv1 := kde_spin_validate("1.234,50", de_cfg, &ctx)
+	testing.expect(t, ds1 == .Acceptable && abs(dv1 - 1234.5) < 1e-9)
+	ds2, dv2 := kde_spin_validate("12,5", de_cfg, &ctx)
+	testing.expect(t, ds2 == .Acceptable && abs(dv2 - 12.5) < 1e-9)
+	ds3, _ := kde_spin_validate(",", de_cfg, &ctx)
+	testing.expect(t, ds3 == .Intermediate)
+
+	// Per-widget locale override (fr_FR: NBSP group separator, ',' decimal).
+	fr_cfg := KDE_Spin_Config{minimum = 0, maximum = 10000, decimals = 2, show_group_separator = true, locale = LOCALE_FR_FR}
+	testing.expect_value(t, kde_spin_format_string(1234.5, fr_cfg, &ctx), "1\u00a0234,50")
+
+	// Typing a digit while special_value_text ("Auto") is displayed replaces it cleanly.
+	set_locale(LOCALE_EN_US, &ctx)
+	val: i32 = 0
+	sv_cfg := KDE_Spin_Config{
+		special_value_text = "Auto",
+		no_frame           = true,
+		alignment          = .Right,
+	}
+
+	frame :: proc(v: ^i32, style: KDE_Style, cfg: KDE_Spin_Config, ctx: ^Context) -> (bool, bool) {
+		if !begin_frame(ctx) {return false, false}
+		changed := kde_spin_box(v, 0, 100, style, "sp", ctx, config = cfg)
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, ok0 := frame(&val, style, sv_cfg, &ctx)
+	if !testing.expect(t, ok0) {return}
+	edit_id := child_id("sp", "edit", ctx = &ctx)
+	set_focus(edit_id, true, &ctx)
+	_, _ = frame(&val, style, sv_cfg, &ctx)
+
+	// Cursor is at end of "Auto"; typing "5" must replace "Auto" with "5" instead of failing validation on "Auto5".
+	input_push_text(&state.interaction, "5")
+	ch1, ok1 := frame(&val, style, sv_cfg, &ctx)
+	testing.expect(t, ok1 && ch1 && val == 5)
+}
+
+@(test)
+kde_combo_box_keyboard_typeahead_disabled_and_separators :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(360, 320, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	items := [?]KDE_Combo_Item{
+		{label = "Apple"},
+		{separator = true},
+		{label = "Apricot", disabled = true},
+		{label = "Banana"},
+		{label = "Blueberry"},
+		{label = "Cherry"},
+	}
+	selected := 0
+
+	frame :: proc(sel: ^int, items: []KDE_Combo_Item, style: KDE_Style, ctx: ^Context, dt: f32 = 0) -> (bool, bool) {
+		if dt > 0 {advance_time(dt, ctx)}
+		if !begin_frame(ctx) {return false, false}
+		changed := kde_combo_box(sel, nil, style, "cb", ctx, items_override = items)
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, ok0 := frame(&selected, items[:], style, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	cb_id := get_element_id("cb", &ctx)
+	set_focus(cb_id, true, &ctx)
+	_, _ = frame(&selected, items[:], style, &ctx)
+
+	// Down skips separator (1) and disabled Apricot (2) -> lands on Banana (3).
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	ch1, _ := frame(&selected, items[:], style, &ctx)
+	testing.expect(t, ch1 && selected == 3)
+
+	// End jumps to Cherry (5); Home jumps back to Apple (0).
+	input_push(&state.interaction, {kind = .Key_Down, key = .End})
+	ch2, _ := frame(&selected, items[:], style, &ctx)
+	testing.expect(t, ch2 && selected == 5)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Home})
+	ch3, _ := frame(&selected, items[:], style, &ctx)
+	testing.expect(t, ch3 && selected == 0)
+
+	// Type-ahead: "b" -> Banana (3); repeating "b" within 400ms cycles to Blueberry (4).
+	input_push_text(&state.interaction, "b")
+	ch4, _ := frame(&selected, items[:], style, &ctx, 0.05)
+	testing.expect(t, ch4 && selected == 3)
+
+	input_push_text(&state.interaction, "b")
+	ch5, _ := frame(&selected, items[:], style, &ctx, 0.10)
+	testing.expect(t, ch5 && selected == 4)
+
+	// After 500ms timeout, typing "ch" jumps to Cherry (5).
+	input_push_text(&state.interaction, "c")
+	_, _ = frame(&selected, items[:], style, &ctx, 0.50)
+	testing.expect(t, selected == 5)
+
+	// Space opens popup; Home -> Apple (0); Escape closes without changing selected (stays 5) and restores focus.
+	input_push(&state.interaction, {kind = .Key_Down, key = .Space})
+	_, _ = frame(&selected, items[:], style, &ctx)
+	cs, _ := element_state(KDE_Combo_State, cb_id, &ctx)
+	testing.expect(t, cs != nil && cs.open)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Home})
+	_, _ = frame(&selected, items[:], style, &ctx)
+	cs, _ = element_state(KDE_Combo_State, cb_id, &ctx)
+	testing.expect(t, cs != nil && cs.highlighted == 0)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Escape})
+	ch_esc, _ := frame(&selected, items[:], style, &ctx)
+	cs, _ = element_state(KDE_Combo_State, cb_id, &ctx)
+	testing.expect(t, !ch_esc && cs != nil && !cs.open && selected == 5)
+
+	// Next frame restores focus back to cb_id after popover scope ends.
+	_, _ = frame(&selected, items[:], style, &ctx)
+	testing.expect(t, get_focus(&ctx) == cb_id)
+
+	// F4 opens popup; Home -> Apple (0); Enter commits Apple (0).
+	input_push(&state.interaction, {kind = .Key_Down, key = .F4})
+	_, _ = frame(&selected, items[:], style, &ctx)
+	cs, _ = element_state(KDE_Combo_State, cb_id, &ctx)
+	testing.expect(t, cs != nil && cs.open)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Home})
+	_, _ = frame(&selected, items[:], style, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	ch_ent, _ := frame(&selected, items[:], style, &ctx)
+	cs, _ = element_state(KDE_Combo_State, cb_id, &ctx)
+	testing.expect(t, ch_ent && cs != nil && !cs.open && selected == 0)
+}
+
+@(test)
+kde_combo_box_mouse_press_drag_release_and_wheel_isolation :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(360, 260, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	options := [?]string{"Personal", "Work", "Archive"}
+	sel_ro := 0
+	sel_ed := 0
+	draft := make([dynamic]u8)
+	defer delete(draft)
+	append(&draft, "Personal")
+	scroll_y: f32 = 0
+
+	frame :: proc(sel_ro, sel_ed: ^int, draft: ^[dynamic]u8, opts: []string, sy: ^f32, style: KDE_Style, ctx: ^Context) -> (bool, bool) {
+		if !begin_frame(ctx) {return false, false}
+		changed := false
+		if scroll_pane({width = fixed(320), height = fixed(180)}, "pane", ctx) {
+			sy^ = get_scroll_info(get_element_id({}, ctx), ctx).offset.y
+			if box({width = grow(), height = fixed(420), layout_direction = .TopToBottom, child_gap = 8, padding = {8, 8, 8, 8}}, "inner", ctx) {
+				if kde_combo_box(sel_ro, opts, style, "cb_ro", ctx) {changed = true}
+				if kde_editable_combo(draft, sel_ed, opts, style, "cb_ed", ctx).changed {changed = true}
+			}
+		}
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, ok0 := frame(&sel_ro, &sel_ed, &draft, options[:], &scroll_y, style, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	vp_id := child_id(child_id("pane", "row", ctx = &ctx), "viewport", ctx = &ctx)
+	inner_id := child_id(vp_id, "inner", ctx = &ctx)
+	ro_id := child_id(inner_id, "cb_ro", ctx = &ctx)
+	ed_id := child_id(inner_id, "cb_ed", ctx = &ctx)
+	ed_edit_id := child_id(ed_id, "edit", ctx = &ctx)
+
+	ro_b, ro_ok := previous_bounds(ro_id, &ctx)
+	ed_b, ed_ok := previous_bounds(ed_edit_id, &ctx)
+	if !testing.expect(t, ro_ok && ed_ok) {return}
+
+	// Wheel down over non-editable combo steps to Work (1) without scrolling parent scroll_pane.
+	ro_pt := [2]f32{ro_b.x + ro_b.width * 0.5, ro_b.y + ro_b.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Move, position = ro_pt})
+	input_push(&state.interaction, {kind = .Wheel, position = ro_pt, wheel_delta = {0, -1}})
+	ch1, _ := frame(&sel_ro, &sel_ed, &draft, options[:], &scroll_y, style, &ctx)
+	testing.expect(t, ch1 && sel_ro == 1 && scroll_y == 0)
+
+	// Wheel down over editable combo's TEXT FIELD steps to Work (1) without scrolling parent scroll_pane.
+	ed_pt := [2]f32{ed_b.x + ed_b.width * 0.5, ed_b.y + ed_b.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Move, position = ed_pt})
+	input_push(&state.interaction, {kind = .Wheel, position = ed_pt, wheel_delta = {0, -1}})
+	ch2, _ := frame(&sel_ro, &sel_ed, &draft, options[:], &scroll_y, style, &ctx)
+	testing.expect(t, ch2 && sel_ed == 1 && string(draft[:]) == "Work" && scroll_y == 0)
+
+	// Press on non-editable combo opens popup; drag down onto "Archive" (row 2) and release selects Archive (2).
+	input_push(&state.interaction, {kind = .Pointer_Down, position = ro_pt, click_count = 1})
+	_, _ = frame(&sel_ro, &sel_ed, &draft, options[:], &scroll_y, style, &ctx)
+	cs, _ := element_state(KDE_Combo_State, ro_id, &ctx)
+	testing.expect(t, cs != nil && cs.open)
+
+	// Popup sits right below ro_b: row 2 ("Archive") is ~4 + 2*28 + 14 = 74px below ro_b bottom.
+	row2_pt := [2]f32{ro_b.x + ro_b.width * 0.5, ro_b.y + ro_b.height + 74}
+	input_push(&state.interaction, {kind = .Pointer_Move, position = row2_pt})
+	_, _ = frame(&sel_ro, &sel_ed, &draft, options[:], &scroll_y, style, &ctx)
+	input_push(&state.interaction, {kind = .Pointer_Up, position = row2_pt, click_count = 1})
+	ch3, _ := frame(&sel_ro, &sel_ed, &draft, options[:], &scroll_y, style, &ctx)
+	cs, _ = element_state(KDE_Combo_State, ro_id, &ctx)
+	testing.expect(t, ch3 && cs != nil && !cs.open && sel_ro == 2)
+}
+
+@(test)
+kde_editable_combo_resync_scroll_and_insert_policies :: proc(t: ^testing.T) {
+	// Test kde_combo_apply_insert policies directly.
+	list := make([dynamic]string)
+	defer {
+		for s in list {delete(s)}
+		delete(list)
+	}
+	append(&list, strings.clone("Beta"), strings.clone("Delta"))
+	sel := 0
+
+	// Insert_At_Bottom (default)
+	testing.expect(t, kde_combo_apply_insert(&list, &sel, "Epsilon", {}))
+	testing.expect(t, len(list) == 3 && list[2] == "Epsilon" && sel == 2)
+
+	// Duplicate rejected when duplicates_enabled == false -> selects existing index (0) without inserting.
+	testing.expect(t, kde_combo_apply_insert(&list, &sel, "Beta", {}))
+	testing.expect(t, len(list) == 3 && sel == 0)
+
+	// Insert_At_Top
+	testing.expect(t, kde_combo_apply_insert(&list, &sel, "Alpha", {insert_policy = .Insert_At_Top}))
+	testing.expect(t, len(list) == 4 && list[0] == "Alpha" && sel == 0)
+
+	// Insert_Alphabetically
+	testing.expect(t, kde_combo_apply_insert(&list, &sel, "Charlie", {insert_policy = .Insert_Alphabetically}))
+	testing.expect(t, len(list) == 5 && list[2] == "Charlie" && sel == 2)
+
+	// No_Insert rejects
+	testing.expect(t, !kde_combo_apply_insert(&list, &sel, "Zeta", {insert_policy = .No_Insert}))
+	testing.expect(t, len(list) == 5)
+
+	// max_count enforcement
+	testing.expect(t, !kde_combo_apply_insert(&list, &sel, "Zeta", {max_count = 5}))
+	testing.expect(t, len(list) == 5)
+
+	// Re-selecting same item in editable combo resets edited draft text (qcombobox.cpp:1662-1665)
+	// and popup with > max_visible_items opens cleanly with scroll_pane.
+	ctx: Context
+	if !testing.expect(t, init_headless(360, 260, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	draft := make([dynamic]u8)
+	defer delete(draft)
+	append(&draft, "Custom Edited")
+	ed_sel := 0
+	cfg := KDE_Combo_Config{max_visible_items = 3}
+
+	frame :: proc(draft: ^[dynamic]u8, sel: ^int, opts: []string, style: KDE_Style, cfg: KDE_Combo_Config, ctx: ^Context) -> (Text_Input_Result, bool) {
+		if !begin_frame(ctx) {return {}, false}
+		res := kde_editable_combo(draft, sel, opts, style, "ed", ctx, config = cfg)
+		ok := end_frame(ctx)
+		return res, ok
+	}
+
+	_, ok0 := frame(&draft, &ed_sel, list[:], style, cfg, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	ed_id := get_element_id("ed", &ctx)
+	field_id := child_id(ed_id, "edit", ctx = &ctx)
+	set_focus(field_id, true, &ctx)
+	_, _ = frame(&draft, &ed_sel, list[:], style, cfg, &ctx)
+
+	// F4 opens scrollable popup (5 items > max_visible_items 3); Enter re-selects index 0 ("Alpha") -> resets draft.
+	input_push(&state.interaction, {kind = .Key_Down, key = .F4})
+	_, _ = frame(&draft, &ed_sel, list[:], style, cfg, &ctx)
+	cs, _ := element_state(KDE_Combo_State, ed_id, &ctx)
+	testing.expect(t, cs != nil && cs.open)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	res, _ := frame(&draft, &ed_sel, list[:], style, cfg, &ctx)
+	testing.expect(t, res.changed && !cs.open && ed_sel == 0 && string(draft[:]) == "Alpha")
+}
+
+@(test)
+kde_editable_combo_completer_and_icons :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(360, 260, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	options := [?]string{"Personal", "Projects", "Work"}
+	draft := make([dynamic]u8)
+	defer delete(draft)
+	sel := 0
+	cfg := KDE_Combo_Config{completion_mode = .Inline_Completion}
+
+	frame :: proc(draft: ^[dynamic]u8, sel: ^int, opts: []string, style: KDE_Style, cfg: KDE_Combo_Config, ctx: ^Context) -> (Text_Input_Result, bool) {
+		if !begin_frame(ctx) {return {}, false}
+		res := kde_editable_combo(draft, sel, opts, style, "ed", ctx, config = cfg)
+		ok := end_frame(ctx)
+		return res, ok
+	}
+
+	_, ok0 := frame(&draft, &sel, options[:], style, cfg, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	ed_id := get_element_id("ed", &ctx)
+	field_id := child_id(ed_id, "edit", ctx = &ctx)
+	set_focus(field_id, true, &ctx)
+	_, _ = frame(&draft, &sel, options[:], style, cfg, &ctx)
+
+	// Inline_Completion: typing "pe" auto-completes to "Personal" with suffix [2..8] selected.
+	input_push_text(&state.interaction, "pe")
+	_, _ = frame(&draft, &sel, options[:], style, cfg, &ctx)
+	testing.expect_value(t, string(draft[:]), "Personal")
+	testing.expect_value(t, state.text_edit.selection.anchor, 2)
+	testing.expect_value(t, state.text_edit.selection.cursor, 8)
+
+	// Popup_Completion: typing "p" opens filtered popup ["Personal", "Projects"]; Down + Enter picks "Projects" (1).
+	clear(&draft)
+	cfg.completion_mode = .Popup_Completion
+	_, _ = frame(&draft, &sel, options[:], style, cfg, &ctx)
+	input_push_text(&state.interaction, "p")
+	_, _ = frame(&draft, &sel, options[:], style, cfg, &ctx)
+	cs, _ := element_state(KDE_Combo_State, ed_id, &ctx)
+	testing.expect(t, cs != nil && cs.completer_open)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	_, _ = frame(&draft, &sel, options[:], style, cfg, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	res, _ := frame(&draft, &sel, options[:], style, cfg, &ctx)
+	testing.expect(t, res.changed && sel == 1 && string(draft[:]) == "Projects")
+}
+
+@(test)
+kde_time_edit_sections_locale_wrapping_and_wheel :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(360, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	tm := KDE_Time{hour = 9, minute = 30}
+	cfg := KDE_Date_Time_Config{wrapping = true}
+	scroll_y: f32 = 0
+
+	frame :: proc(v: ^KDE_Time, sy: ^f32, style: KDE_Style, cfg: KDE_Date_Time_Config, ctx: ^Context) -> (bool, bool) {
+		if !begin_frame(ctx) {return false, false}
+		changed := false
+		if scroll_pane({width = fixed(320), height = fixed(120)}, "pane", ctx) {
+			sy^ = get_scroll_info(get_element_id({}, ctx), ctx).offset.y
+			if box({width = grow(), height = fixed(360), layout_direction = .TopToBottom, padding = {8, 8, 8, 8}}, "inner", ctx) {
+				changed = kde_time_edit(v, style, "tm", ctx, cfg)
+			}
+		}
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, ok0 := frame(&tm, &scroll_y, style, cfg, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	vp_id := child_id(child_id("pane", "row", ctx = &ctx), "viewport", ctx = &ctx)
+	tm_id := child_id(child_id(vp_id, "inner", ctx = &ctx), "tm", ctx = &ctx)
+	set_focus(tm_id, true, &ctx)
+	_, _ = frame(&tm, &scroll_y, style, cfg, &ctx)
+
+	// Tab advances Hour (0) -> Minute (1) -> AM/PM (2); 'P' switches to PM (21:30).
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
+	_, _ = frame(&tm, &scroll_y, style, cfg, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
+	_, _ = frame(&tm, &scroll_y, style, cfg, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .P})
+	ch_pm, _ := frame(&tm, &scroll_y, style, cfg, &ctx)
+	testing.expect(t, ch_pm && tm.hour == 21 && tm.minute == 30)
+
+	// Shift+Tab moves back to Minute (1); Shift+Tab again back to Hour (0).
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab, modifiers = {.Shift}})
+	_, _ = frame(&tm, &scroll_y, style, cfg, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab, modifiers = {.Shift}})
+	_, _ = frame(&tm, &scroll_y, style, cfg, &ctx)
+
+	// Wrapping hour: 21 + 3 -> 0 (via 3 Up steps, or wheel over section).
+	tm.hour = 23
+	_, _ = frame(&tm, &scroll_y, style, cfg, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+	ch_wrap, _ := frame(&tm, &scroll_y, style, cfg, &ctx)
+	testing.expect(t, ch_wrap && tm.hour == 0)
+
+	// Wheel over time edit steps hour and does NOT scroll parent scroll_pane.
+	tm_b, tb_ok := previous_bounds(tm_id, &ctx)
+	if !testing.expect(t, tb_ok) {return}
+	pt := [2]f32{tm_b.x + 14, tm_b.y + tm_b.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Move, position = pt})
+	input_push(&state.interaction, {kind = .Wheel, position = pt, wheel_delta = {0, 1}})
+	ch_whl, _ := frame(&tm, &scroll_y, style, cfg, &ctx)
+	testing.expect(t, ch_whl && tm.hour == 1 && scroll_y == 0)
+
+	// 24h German locale formatting, seconds/msec custom format, & min/max clamping.
+	testing.expect_value(t, kde_time_text({hour = 18, minute = 5}, LOCALE_DE_DE), "18:05")
+	testing.expect_value(t, kde_time_text({14, 7, 9, 42}, LOCALE_EN_US, "HH:mm:ss.zzz"), "14:07:09.042")
+	testing.expect_value(t, kde_date_text({2026, 12, 19}, LOCALE_EN_US, "ddd MMM d yyyy"), "Sat Dec 19 2026")
+	cfg_clamped := KDE_Date_Time_Config{
+		locale       = LOCALE_DE_DE,
+		min_time     = {hour = 8, minute = 0},
+		max_time     = {hour = 17, minute = 0},
+		has_min_time = true,
+		has_max_time = true,
+	}
+	tm = {hour = 20, minute = 0}
+	_, _ = frame(&tm, &scroll_y, style, cfg_clamped, &ctx)
+	testing.expect(t, tm.hour == 17 && tm.minute == 0)
+}
+
+@(test)
+kde_date_edit_sections_locale_popup_and_spin_arrows :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(420, 360, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	testing.expect_value(t, kde_date_text({2026, 12, 19}, LOCALE_EN_US), "12/19/26")
+	testing.expect_value(t, kde_date_text({2026, 12, 19}, LOCALE_DE_DE), "19.12.26")
+	testing.expect_value(t, kde_date_text({2026, 12, 19}, LOCALE_C), "2026-12-19")
+
+	d := KDE_Date{2026, 12, 19}
+	popup: KDE_Date_Popup
+	defer kde_date_popup_destroy(&popup)
+	cfg := KDE_Date_Time_Config{wrapping = true}
+
+	frame :: proc(v: ^KDE_Date, pop: ^KDE_Date_Popup, style: KDE_Style, cfg: KDE_Date_Time_Config, ctx: ^Context) -> (bool, bool) {
+		if !begin_frame(ctx) {return false, false}
+		changed := kde_date_edit(v, pop, style, "dt", ctx, cfg)
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, ok0 := frame(&d, &popup, style, cfg, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	dt_id := get_element_id("dt", &ctx)
+	set_focus(dt_id, true, &ctx)
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+
+	// Month 12 + Up with wrapping -> Month 1 (2026-01-19).
+	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+	ch1, _ := frame(&d, &popup, style, cfg, &ctx)
+	testing.expect(t, ch1 && d == KDE_Date{2026, 1, 19})
+
+	// Alt+Down opens calendar popup; Right moves +1 day (2026-01-20); Escape cancels back to 2026-01-19.
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down, modifiers = {.Alt}})
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	testing.expect(t, popup.open)
+
+	// One frame for calendar-keyboard to claim focus, then Right -> 2026-01-20.
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Right})
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	testing.expect(t, d == KDE_Date{2026, 1, 20})
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Escape})
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	testing.expect(t, !popup.open && d == KDE_Date{2026, 1, 19})
+
+	// Next frame restores focus to dt_id; F4 opens calendar popup; Right + Enter commits 2026-01-20.
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	testing.expect(t, get_focus(&ctx) == dt_id)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .F4})
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	testing.expect(t, popup.open)
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Right})
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	testing.expect(t, !popup.open && d == KDE_Date{2026, 1, 20})
+
+	// no_calendar_popup = true renders spin arrows instead of calendar dropdown.
+	spin_cfg := KDE_Date_Time_Config{no_calendar_popup = true, locale = LOCALE_DE_DE}
+	_, _ = frame(&d, &popup, style, spin_cfg, &ctx)
+	_, has_arrows := previous_bounds(child_id(dt_id, "arrows", ctx = &ctx), &ctx)
+	testing.expect(t, has_arrows)
+}
+
+@(test)
+kde_calendar_widget_iso_weeks_locale_bounds_and_year_escape :: proc(t: ^testing.T) {
+	// ISO week number verification (QDate::weekNumber parity).
+	testing.expect_value(t, kde_iso_week_number({2026, 1, 1}), 1)
+	testing.expect_value(t, kde_iso_week_number({2026, 12, 19}), 51)
+	testing.expect_value(t, kde_iso_week_number({2020, 12, 31}), 53)
+
+	ctx: Context
+	if !testing.expect(t, init_headless(400, 320, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	d := KDE_Date{2026, 6, 15}
+	popup: KDE_Date_Popup
+	defer kde_date_popup_destroy(&popup)
+	cfg := KDE_Calendar_Config{
+		min_date     = {2026, 6, 10},
+		max_date     = {2026, 6, 20},
+		locale       = LOCALE_DE_DE,
+		grid_visible = true,
+	}
+
+	frame :: proc(v: ^KDE_Date, pop: ^KDE_Date_Popup, style: KDE_Style, cfg: KDE_Calendar_Config, ctx: ^Context) -> (bool, bool) {
+		if !begin_frame(ctx) {return false, false}
+		chosen := kde_calendar_widget(v, pop, style, "cal", ctx, cfg)
+		ok := end_frame(ctx)
+		return chosen, ok
+	}
+
+	_, ok0 := frame(&d, &popup, style, cfg, &ctx)
+	if !testing.expect(t, ok0) {return}
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+
+	// Down (+7 days -> June 22) must clamp to max_date (June 20).
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	testing.expect(t, d == KDE_Date{2026, 6, 20})
+
+	// Home (June 1) must clamp to min_date (June 10).
+	input_push(&state.interaction, {kind = .Key_Down, key = .Home})
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	testing.expect(t, d == KDE_Date{2026, 6, 10})
+
+	// Escape while in .Year header cancels year editing back to .Calendar.
+	popup.header = .Year
+	input_push(&state.interaction, {kind = .Key_Down, key = .Escape})
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	testing.expect(t, popup.header == .Calendar)
+
+	// Enter activates/chooses current date.
+	_, _ = frame(&d, &popup, style, cfg, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	chosen, _ := frame(&d, &popup, style, cfg, &ctx)
+	testing.expect(t, chosen)
+}
+
+@(test)
+kde_slider_page_repeat_stop_tracking_vertical_ticks_and_wheel :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	val: i32 = 0
+	cfg := KDE_Slider_Config{tick_position = .Ticks_Both_Sides}
+
+	frame :: proc(v: ^i32, style: KDE_Style, cfg: KDE_Slider_Config, ctx: ^Context, dt: f32 = 0) -> (bool, bool) {
+		if dt > 0 {advance_time(dt, ctx)}
+		if !begin_frame(ctx) {return false, false}
+		changed := false
+		if box({width = fixed(220), height = fixed(120), layout_direction = .TopToBottom}, "wrap", ctx) {
+			changed = kde_slider(v, 0, 100, style, page_step = 10, id = "sl", ctx = ctx, config = cfg)
+		}
+		ok := end_frame(ctx)
+		return changed, ok
+	}
+
+	_, ok0 := frame(&val, style, cfg, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	sl_id := child_id("wrap", "sl", ctx = &ctx)
+	sb, sb_ok := previous_bounds(sl_id, &ctx)
+	if !testing.expect(t, sb_ok) {return}
+
+	// Travel = 220 - 20 = 200. Click on track at value 30 (thumb center = sb.x + 10 + 60 = sb.x + 70):
+	// must jump immediately to 30 and begin dragging on pointer move!
+	groove_30 := [2]f32{sb.x + 70, sb.y + sb.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = groove_30, click_count = 1})
+	ch1, _ := frame(&val, style, cfg, &ctx)
+	testing.expect(t, ch1 && val == 30)
+
+	// Continue dragging from 30 -> 60 (x = sb.x + 10 + 120 = sb.x + 130) without releasing.
+	groove_60 := [2]f32{sb.x + 130, sb.y + sb.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Move, position = groove_60})
+	ch2, _ := frame(&val, style, cfg, &ctx, 0.016)
+	testing.expect(t, ch2 && val == 60)
+	input_push(&state.interaction, {kind = .Pointer_Up, position = groove_60, click_count = 1})
+	_, _ = frame(&val, style, cfg, &ctx, 0.01)
+
+	// Middle-click jumps directly to ~75 (x = sb.x + 9 + 150 = sb.x + 159).
+	mid_75 := [2]f32{sb.x + 159, sb.y + sb.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Down, button = .Middle, position = mid_75, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, button = .Middle, position = mid_75, click_count = 1})
+	ch_mid, _ := frame(&val, style, cfg, &ctx)
+	testing.expect(t, ch_mid && val == 75)
+
+	// no_tracking = true: dragging thumb from 75 to 25 does NOT update val until release.
+	nt_cfg := KDE_Slider_Config{no_tracking = true}
+	_, _ = frame(&val, style, nt_cfg, &ctx)
+	sb, _ = previous_bounds(sl_id, &ctx)
+	thumb_75 := [2]f32{sb.x + 10 + 150, sb.y + sb.height * 0.5}
+	drag_25  := [2]f32{sb.x + 10 + 50, sb.y + sb.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = thumb_75, click_count = 1})
+	_, _ = frame(&val, style, nt_cfg, &ctx)
+	input_push(&state.interaction, {kind = .Pointer_Move, position = drag_25})
+	ch_drag, _ := frame(&val, style, nt_cfg, &ctx)
+	testing.expect(t, !ch_drag && val == 75) // Still 75 while dragging!
+	input_push(&state.interaction, {kind = .Pointer_Up, position = drag_25, click_count = 1})
+	ch_rel, _ := frame(&val, style, nt_cfg, &ctx)
+	testing.expect(t, ch_rel && val == 25) // Committed on release!
+
+	// inverted_controls = true reverses Right/Left keys & wheel.
+	inv_cfg := KDE_Slider_Config{inverted_controls = true}
+	set_focus(sl_id, true, &ctx)
+	_, _ = frame(&val, style, inv_cfg, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Right})
+	ch_inv, _ := frame(&val, style, inv_cfg, &ctx)
+	testing.expect(t, ch_inv && val == 24)
+
+	// Vertical orientation renders cleanly without errors.
+	vert_cfg := KDE_Slider_Config{orientation = .Vertical, tick_position = .Ticks_Below}
+	_, ok_v := frame(&val, style, vert_cfg, &ctx)
+	testing.expect(t, ok_v)
+}
+
+@(test)
+kde_dial_wrapping_tracking_and_progress_formats :: proc(t: ^testing.T) {
+	// QProgressBar::text() formatting checks.
+	testing.expect_value(t, kde_progress_format_text(0.429, 0, 0, 0, false, ""), "42%")
+	testing.expect_value(t, kde_progress_format_text(0.25, 50, 0, 200, true, "%v / %m (%p%)"), "50 / 200 (25%)")
+
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 220, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	dial_val: i32 = 100
+	dcfg := KDE_Dial_Config{}
+
+	frame :: proc(v: ^i32, style: KDE_Style, dcfg: KDE_Dial_Config, ctx: ^Context) -> (bool, bool) {
+		if !begin_frame(ctx) {return false, false}
+		ch := kde_dial(v, 0, 100, style, "dl", ctx, wrapping = true, config = dcfg)
+		kde_progress(50, style, "pb_h", ctx, config = {has_range = true, minimum = 0, maximum = 200, format = "%v/%m", inverted_appearance = true})
+		kde_progress(0, style, "pb_busy", ctx, config = {has_range = true, minimum = 0, maximum = 0})
+		kde_progress(0.5, style, "pb_v", ctx, config = {orientation = .Vertical})
+		ok := end_frame(ctx)
+		return ch, ok
+	}
+
+	_, ok0 := frame(&dial_val, style, dcfg, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	dl_id := get_element_id("dl", &ctx)
+	set_focus(dl_id, true, &ctx)
+	_, _ = frame(&dial_val, style, dcfg, &ctx)
+
+	// Wrapping Up from 100 -> 0; Wrapping Down from 0 -> 100.
+	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
+	ch1, _ := frame(&dial_val, style, dcfg, &ctx)
+	testing.expect(t, ch1 && dial_val == 0)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	ch2, _ := frame(&dial_val, style, dcfg, &ctx)
+	testing.expect(t, ch2 && dial_val == 100)
+
+	// no_tracking = true defers commit until release.
+	dcfg.no_tracking = true
+	db, db_ok := previous_bounds(dl_id, &ctx)
+	if !testing.expect(t, db_ok) {return}
+	top_pt := [2]f32{db.x + db.width * 0.5, db.y + 10}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = top_pt, click_count = 1})
+	ch_d, _ := frame(&dial_val, style, dcfg, &ctx)
+	testing.expect(t, !ch_d && dial_val == 100)
+	input_push(&state.interaction, {kind = .Pointer_Up, position = top_pt, click_count = 1})
+	ch_r, _ := frame(&dial_val, style, dcfg, &ctx)
+	testing.expect(t, ch_r && dial_val != 100)
+}
+
+@(test)
+kde_shortcut_max_length_backspace_clear_and_readonly :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	rec: KDE_Shortcut_Recorder
+	cfg := KDE_Shortcut_Config{max_sequence_length = 2, clear_button_enabled = true}
+
+	frame :: proc(r: ^KDE_Shortcut_Recorder, style: KDE_Style, cfg: KDE_Shortcut_Config, ctx: ^Context, dt: f32 = 0) -> (ch, pend, ok: bool) {
+		if dt > 0 {advance_time(dt, ctx)}
+		if !begin_frame(ctx) {return}
+		ch, pend = kde_shortcut(r, style, "sc", ctx, cfg)
+		ok = end_frame(ctx)
+		return
+	}
+
+	_, _, ok0 := frame(&rec, style, cfg, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	sc_id := get_element_id("sc", &ctx)
+	set_focus(sc_id, true, &ctx)
+	_, _, _ = frame(&rec, style, cfg, &ctx) // arms recorder
+
+	// Record chord 1: Ctrl+K (pending = true until 1s or 2nd chord).
+	input_push(&state.interaction, {kind = .Key_Down, key = .K, modifiers = {.Ctrl}})
+	input_push(&state.interaction, {kind = .Key_Up, key = .K, modifiers = {.Ctrl}})
+	ch1, pend1, _ := frame(&rec, style, cfg, &ctx, 0.05)
+	testing.expect(t, ch1 && pend1 && rec.value.count == 1)
+
+	// Record chord 2: Ctrl+C -> hits max_sequence_length = 2 -> finishes immediately (!pending).
+	input_push(&state.interaction, {kind = .Key_Down, key = .C, modifiers = {.Ctrl}})
+	input_push(&state.interaction, {kind = .Key_Up, key = .C, modifiers = {.Ctrl}})
+	ch2, pend2, _ := frame(&rec, style, cfg, &ctx, 0.05)
+	testing.expect(t, ch2 && !pend2 && rec.value.count == 2)
+	testing.expect_value(t, kde_shortcut_text(rec.value), "Ctrl+K, Ctrl+C")
+
+	// Backspace when idle clears the recorded sequence.
+	input_push(&state.interaction, {kind = .Key_Down, key = .Backspace})
+	ch_bs, _, _ := frame(&rec, style, cfg, &ctx, 0.05)
+	testing.expect(t, ch_bs && rec.value.count == 0)
+
+	// Re-record Ctrl+A, then click the clear button.
+	input_push(&state.interaction, {kind = .Key_Down, key = .A, modifiers = {.Ctrl}})
+	input_push(&state.interaction, {kind = .Key_Up, key = .A, modifiers = {.Ctrl}})
+	_, _, _ = frame(&rec, style, cfg, &ctx, 0.05)
+	_, _, _ = frame(&rec, style, cfg, &ctx, 1.10) // finish 1s delay
+	testing.expect(t, rec.value.count == 1)
+
+	clr_b, clr_ok := previous_bounds(child_id(sc_id, "clear", ctx = &ctx), &ctx)
+	if !testing.expect(t, clr_ok) {return}
+	cpt := [2]f32{clr_b.x + clr_b.width * 0.5, clr_b.y + clr_b.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = cpt, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = cpt, click_count = 1})
+	ch_clr, _, _ := frame(&rec, style, cfg, &ctx, 0.05)
+	testing.expect(t, ch_clr && rec.value.count == 0)
+
+	// read_only blocks recording.
+	ro_cfg := KDE_Shortcut_Config{read_only = true}
+	input_push(&state.interaction, {kind = .Key_Down, key = .Z, modifiers = {.Ctrl}})
+	ch_ro, _, _ := frame(&rec, style, ro_cfg, &ctx, 0.05)
+	testing.expect(t, !ch_ro && rec.value.count == 0)
+}
+
+@(test)
+kde_tabs_closable_ctrl_tab_home_end_and_drag :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(360, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	tabs := [3]KDE_Tab{
+		{key = 1, label = "One", width = 100},
+		{key = 2, label = "Two", width = 100, disabled = true},
+		{key = 3, label = "Three", width = 100},
+	}
+	selected: u64 = 1
+	cfg := KDE_Tab_Config{movable = true, closable = true, drag_distance = 10, handle_ctrl_tab = true}
+
+	frame :: proc(tabs: []KDE_Tab, sel: ^u64, style: KDE_Style, cfg: KDE_Tab_Config, ctx: ^Context) -> (ch, mv: bool, closed: u64, ok: bool) {
+		if !begin_frame(ctx) {return}
+		ch, mv, closed = kde_tabs(tabs, sel, style, cfg, "tb", ctx)
+		ok = end_frame(ctx)
+		return
+	}
+
+	_, _, _, ok0 := frame(tabs[:], &selected, style, cfg, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	// Ctrl+Tab wraps across enabled tabs (1 -> skips disabled 2 -> 3 -> wraps to 1).
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab, modifiers = {.Ctrl}})
+	ch1, _, _, _ := frame(tabs[:], &selected, style, cfg, &ctx)
+	testing.expect(t, ch1 && selected == 3)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Tab, modifiers = {.Ctrl, .Shift}})
+	ch2, _, _, _ := frame(tabs[:], &selected, style, cfg, &ctx)
+	testing.expect(t, ch2 && selected == 1)
+
+	// Home / End on focused tab bar.
+	tb_id := get_element_id("tb", &ctx)
+	set_focus(tb_id, true, &ctx)
+	_, _, _, _ = frame(tabs[:], &selected, style, cfg, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .End})
+	ch3, _, _, _ := frame(tabs[:], &selected, style, cfg, &ctx)
+	testing.expect(t, ch3 && selected == 3)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Home})
+	ch4, _, _, _ := frame(tabs[:], &selected, style, cfg, &ctx)
+	testing.expect(t, ch4 && selected == 1)
+
+	// Clicking tab 3's close button returns closed_key == 3 without changing selected.
+	tb_b, tb_ok := previous_bounds(tb_id, &ctx)
+	if !testing.expect(t, tb_ok) {return}
+	close3_pt := [2]f32{tb_b.x + 288, tb_b.y + 15}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = close3_pt, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = close3_pt, click_count = 1})
+	ch_c, _, closed_k, _ := frame(tabs[:], &selected, style, cfg, &ctx)
+	testing.expect(t, !ch_c && closed_k == 3 && selected == 1)
+}
+
+@(test)
+kde_splitter_and_toolbox_interactions :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(360, 220, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	split_w: f32 = 120
+	tb_idx := 0
+	tb_items := [3]KDE_Toolbox_Item{
+		{title = "General"},
+		{title = "Disabled", disabled = true},
+		{title = "Advanced"},
+	}
+
+	frame :: proc(sw: ^f32, ti: ^int, items: []KDE_Toolbox_Item, style: KDE_Style, ctx: ^Context) -> (sp_ch, tb_ch, ok: bool) {
+		if !begin_frame(ctx) {return}
+		if box({width = grow(), height = fixed(80), layout_direction = .LeftToRight}, "row", ctx) {
+			if box({width = fixed(sw^), height = grow()}, "left", ctx) {}
+			sp_ch = kde_splitter(sw, .Horizontal, 60, 260, style, {thickness = 6, resize_target = "left"}, "sp", ctx)
+			if box({width = grow(), height = grow()}, "right", ctx) {}
+		}
+		for _, i in items {
+			if kde_toolbox_header(items, ti, i, style, id("tb", u64(i)), ctx) {tb_ch = true}
+		}
+		ok = end_frame(ctx)
+		return
+	}
+
+	_, _, ok0 := frame(&split_w, &tb_idx, tb_items[:], style, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	// Drag splitter right by 40px -> split_w becomes 160.
+	sp_id := child_id("row", "sp", ctx = &ctx)
+	sp_b, sp_ok := previous_bounds(sp_id, &ctx)
+	if !testing.expect(t, sp_ok) {return}
+	p0 := [2]f32{sp_b.x + sp_b.width * 0.5, sp_b.y + sp_b.height * 0.5}
+	p1 := [2]f32{p0.x + 40, p0.y}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = p0, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Move, position = p1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = p1, click_count = 1})
+	sp_ch, _, _ := frame(&split_w, &tb_idx, tb_items[:], style, &ctx)
+	testing.expect(t, sp_ch && abs(split_w - 160) < 1)
+
+	// Toolbox keyboard Down skips disabled item (1) and lands on Advanced (2).
+	tb0_id := get_element_id(id("tb", u64(0)), &ctx)
+	set_focus(tb0_id, true, &ctx)
+	_, _, _ = frame(&split_w, &tb_idx, tb_items[:], style, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	_, tb_ch, _ := frame(&split_w, &tb_idx, tb_items[:], style, &ctx)
+	testing.expect(t, tb_ch && tb_idx == 2)
+}
+
+@(test)
+kde_kf6_rating_password_message_collapsible_and_date_combo :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(420, 360, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	rating := 4
+	pw := make([dynamic]u8)
+	defer delete(pw)
+	append(&pw, "secret")
+	msg_vis := true
+	expanded := false
+	d := KDE_Date{2026, 5, 10}
+	d_draft := make([dynamic]u8)
+	defer delete(d_draft)
+	d_pop: KDE_Date_Popup
+	defer kde_date_popup_destroy(&d_pop)
+	actions := [?]string{"Save", "Discard"}
+
+	frame :: proc(rating: ^int, pw: ^[dynamic]u8, msg_vis, expanded: ^bool, d: ^KDE_Date, d_draft: ^[dynamic]u8,
+	              d_pop: ^KDE_Date_Popup, actions: []string, style: KDE_Style, ctx: ^Context) -> (act_idx: int, ok: bool) {
+		if !begin_frame(ctx) {return -1, false}
+		if box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 6, padding = {6, 6, 6, 6}}, "root", ctx) {
+			kde_title_widget("KF6 Demo", style, "Subtitle", id = "title", ctx = ctx)
+			kde_rating(rating, 5, 20, {}, "rat", ctx, {half_steps = true})
+			kde_password_field(pw, style, "pw", ctx, reveal_mode = .Only_New)
+			act_idx = kde_message_widget(msg_vis, "Unsaved changes", .Warning, style, id = "msg", ctx = ctx, actions = actions)
+			if kde_collapsible_group_box_open("&Details", expanded, style, "col", ctx) {
+				kde_text("Body", style, ctx)
+				kde_collapsible_group_box_close(ctx)
+			}
+			kde_date_combo(d, d_draft, d_pop, style, "dc", ctx)
+		}
+		ok = end_frame(ctx)
+		return
+	}
+
+	_, ok0 := frame(&rating, &pw, &msg_vis, &expanded, &d, &d_draft, &d_pop, actions[:], style, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	root_id := get_element_id("root", &ctx)
+	// KRatingWidget half-steps keyboard: End -> 10, Left -> 9.
+	rat_id := child_id(root_id, "rat", ctx = &ctx)
+	set_focus(rat_id, true, &ctx)
+	_, _ = frame(&rating, &pw, &msg_vis, &expanded, &d, &d_draft, &d_pop, actions[:], style, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .End})
+	_, _ = frame(&rating, &pw, &msg_vis, &expanded, &d, &d_draft, &d_pop, actions[:], style, &ctx)
+	testing.expect_value(t, rating, 10)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Left})
+	_, _ = frame(&rating, &pw, &msg_vis, &expanded, &d, &d_draft, &d_pop, actions[:], style, &ctx)
+	testing.expect_value(t, rating, 9)
+
+	// KPasswordLineEdit .Only_On_New hides reveal toggle when pre-populated; shows after clearing + retyping.
+	pw_id := child_id(root_id, "pw", ctx = &ctx)
+	_, has_rev1 := previous_bounds(child_id(pw_id, "reveal", ctx = &ctx), &ctx)
+	testing.expect(t, !has_rev1)
+	clear(&pw)
+	_, _ = frame(&rating, &pw, &msg_vis, &expanded, &d, &d_draft, &d_pop, actions[:], style, &ctx)
+	append(&pw, "newpw")
+	_, _ = frame(&rating, &pw, &msg_vis, &expanded, &d, &d_draft, &d_pop, actions[:], style, &ctx)
+	_, has_rev2 := previous_bounds(child_id(pw_id, "reveal", ctx = &ctx), &ctx)
+	testing.expect(t, has_rev2)
+
+	// KMessageWidget action button click returns index 0 ("Save").
+	msg_id := child_id(root_id, "msg", ctx = &ctx)
+	act0_b, act0_ok := previous_bounds(child_id(msg_id, "msg-act", 0, &ctx), &ctx)
+	if !testing.expect(t, act0_ok) {return}
+	apt := [2]f32{act0_b.x + act0_b.width * 0.5, act0_b.y + act0_b.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = apt, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = apt, click_count = 1})
+	act_idx, _ := frame(&rating, &pw, &msg_vis, &expanded, &d, &d_draft, &d_pop, actions[:], style, &ctx)
+	testing.expect_value(t, act_idx, 0)
+
+	// KCollapsibleGroupBox Alt+D mnemonic toggles expanded -> true.
+	input_push(&state.interaction, {kind = .Key_Down, key = .D, modifiers = {.Alt}})
+	_, _ = frame(&rating, &pw, &msg_vis, &expanded, &d, &d_draft, &d_pop, actions[:], style, &ctx)
+	testing.expect(t, expanded)
+
+	// KDateComboBox wheel steps day +1 (May 10 -> May 11).
+	dc_edit_id := child_id(child_id(root_id, "dc", ctx = &ctx), "edit", ctx = &ctx)
+	dc_b, dc_ok := previous_bounds(dc_edit_id, &ctx)
+	if !testing.expect(t, dc_ok) {return}
+	dpt := [2]f32{dc_b.x + dc_b.width * 0.5, dc_b.y + dc_b.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Move, position = dpt})
+	input_push(&state.interaction, {kind = .Wheel, position = dpt, wheel_delta = {0, 1}})
+	_, _ = frame(&rating, &pw, &msg_vis, &expanded, &d, &d_draft, &d_pop, actions[:], style, &ctx)
+	testing.expect(t, d == KDE_Date{2026, 5, 11})
+}
+
+@(test)
+kde_views_list_tree_and_table_interactions :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(360, 260, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	labels := [?]string{"Alpha", "Beta", "Gamma"}
+	sel := 0
+	tree_exp := false
+	sort_col := 0
+	sort_desc := false
+	tbl_sel := -1
+
+	frame :: proc(sel: ^int, labels: []string, tree_exp: ^bool, sort_col: ^int, sort_desc: ^bool, tbl_sel: ^int,
+	              style: KDE_Style, ctx: ^Context, dt: f32 = 0) -> (nav_ch, nav_act, tree_tog, ok: bool) {
+		if dt > 0 {advance_time(dt, ctx)}
+		if !begin_frame(ctx) {return}
+		if box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 4}, "vroot", ctx) {
+			lv_id, _, lv_op := open_control("lv", {}, ctx)
+			if lv_op {
+				if configure_box({width = grow(), height = fit(), layout_direction = .TopToBottom}, ctx) {
+					nav_ch, nav_act = kde_item_view_nav(sel, labels, lv_id, ctx)
+					for lbl, i in labels {
+						if c, _ := kde_list_item(lbl, sel^ == i, style, id("li", u64(i)), ctx); c {sel^ = i}
+					}
+				}
+				close_box(ctx)
+			}
+			_, tree_tog = kde_tree_item("Branch", true, true, tree_exp, 0, style, "tr", ctx)
+			if box({width = grow(), height = fixed(30), layout_direction = .LeftToRight}, "th", ctx) {
+				kde_table_header_cell("Name", 0, sort_col, sort_desc, style, "h0", ctx)
+				kde_table_header_cell("Kind", 1, sort_col, sort_desc, style, "h1", ctx, show_right_border = false)
+			}
+			if op, clk, _ := kde_table_row_open(tbl_sel^ == 0, 0, style, "r0", ctx); op {
+				if clk {tbl_sel^ = 0}
+				kde_table_cell("notes.txt", tbl_sel^ == 0, style, ctx)
+				kde_table_cell("Text", tbl_sel^ == 0, style, ctx, show_right_border = false)
+				kde_table_row_close(ctx)
+			}
+		}
+		ok = end_frame(ctx)
+		return
+	}
+
+	_, _, _, ok0 := frame(&sel, labels[:], &tree_exp, &sort_col, &sort_desc, &tbl_sel, style, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	vroot := get_element_id("vroot", &ctx)
+	lv_id := child_id(vroot, "lv", ctx = &ctx)
+	set_focus(lv_id, true, &ctx)
+	_, _, _, _ = frame(&sel, labels[:], &tree_exp, &sort_col, &sort_desc, &tbl_sel, style, &ctx)
+
+	// Type-ahead "g" jumps to Gamma (2); Enter activates.
+	input_push_text(&state.interaction, "g")
+	ch1, _, _, _ := frame(&sel, labels[:], &tree_exp, &sort_col, &sort_desc, &tbl_sel, style, &ctx, 0.05)
+	testing.expect(t, ch1 && sel == 2)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	_, act1, _, _ := frame(&sel, labels[:], &tree_exp, &sort_col, &sort_desc, &tbl_sel, style, &ctx, 0.05)
+	testing.expect(t, act1)
+
+	// Tree item Right expands, Left collapses.
+	tr_lbl := child_id(child_id(vroot, "tr", ctx = &ctx), "label", ctx = &ctx)
+	set_focus(tr_lbl, true, &ctx)
+	_, _, _, _ = frame(&sel, labels[:], &tree_exp, &sort_col, &sort_desc, &tbl_sel, style, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Right})
+	_, _, tog1, _ := frame(&sel, labels[:], &tree_exp, &sort_col, &sort_desc, &tbl_sel, style, &ctx)
+	testing.expect(t, tog1 && tree_exp)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Left})
+	_, _, tog2, _ := frame(&sel, labels[:], &tree_exp, &sort_col, &sort_desc, &tbl_sel, style, &ctx)
+	testing.expect(t, tog2 && !tree_exp)
+
+	// Table header click sorts by column 1; row click selects row 0.
+	h1_b, h1_ok := previous_bounds(child_id(child_id(vroot, "th", ctx = &ctx), "h1", ctx = &ctx), &ctx)
+	if !testing.expect(t, h1_ok) {return}
+	hpt := [2]f32{h1_b.x + h1_b.width * 0.5, h1_b.y + h1_b.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = hpt, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = hpt, click_count = 1})
+	_, _, _, _ = frame(&sel, labels[:], &tree_exp, &sort_col, &sort_desc, &tbl_sel, style, &ctx)
+	testing.expect(t, sort_col == 1 && !sort_desc)
+
+	r0_b, r0_ok := previous_bounds(child_id(vroot, "r0", ctx = &ctx), &ctx)
+	if !testing.expect(t, r0_ok) {return}
+	rpt := [2]f32{r0_b.x + r0_b.width * 0.5, r0_b.y + r0_b.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = rpt, click_count = 1})
+	input_push(&state.interaction, {kind = .Pointer_Up, position = rpt, click_count = 1})
+	_, _, _, _ = frame(&sel, labels[:], &tree_exp, &sort_col, &sort_desc, &tbl_sel, style, &ctx)
+	testing.expect_value(t, tbl_sel, 0)
+}
+
+@(test)
+kde_dialog_button_box_and_menu_bar_interactions :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(420, 260, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+
+	file_items := [?]KDE_Menu_Action{
+		{label = "New", shortcut = "Ctrl+N"},
+		{separator = true},
+		{label = "Disabled", disabled = true},
+		{label = "Quit", shortcut = "Ctrl+Q"},
+	}
+	view_items := [?]KDE_Menu_Action{
+		{label = "Inspector", checkable = true, checked = true},
+	}
+	menus := [?]KDE_Menu_Bar_Menu{
+		{title = "&File", items = file_items[:]},
+		{title = "&View", items = view_items[:]},
+	}
+
+	frame :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, ctx: ^Context) -> (mi, ii: int, m_act, ok_hit, cancel_hit, ok: bool) {
+		if !begin_frame(ctx) {return -1, -1, false, false, false, false}
+		if box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 12}, "mroot", ctx) {
+			mi, ii, m_act = kde_menu_bar(menus, style, "mb", ctx)
+			dbb := kde_dialog_button_box_begin(style, "dbb", ctx)
+			if dbb.opened {
+				ok_hit = kde_dialog_button_box_button(&dbb, "OK", true, id = "ok", ctx = ctx)
+				cancel_hit = kde_dialog_button_box_button(&dbb, "Cancel", false, id = "cancel", ctx = ctx, is_cancel = true)
+				kde_dialog_button_box_end(&dbb, ctx)
+			}
+		}
+		ok = end_frame(ctx)
+		return
+	}
+
+	_, _, _, _, _, ok0 := frame(menus[:], style, &ctx)
+	if !testing.expect(t, ok0) {return}
+
+	// DialogButtonBox: Enter triggers default "OK" when nothing in box focused; Escape triggers "Cancel".
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	_, _, _, ok1, can1, _ := frame(menus[:], style, &ctx)
+	testing.expect(t, ok1 && !can1)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Escape})
+	_, _, _, ok2, can2, _ := frame(menus[:], style, &ctx)
+	testing.expect(t, !ok2 && can2)
+
+	// DialogButtonBox: when "Cancel" has focus, Enter activates "Cancel" (not "OK")!
+	mroot := get_element_id("mroot", &ctx)
+	can_id := child_id(child_id(mroot, "dbb", ctx = &ctx), "cancel", ctx = &ctx)
+	set_focus(can_id, true, &ctx)
+	_, _, _, _, _, _ = frame(menus[:], style, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	_, _, _, ok3, can3, _ := frame(menus[:], style, &ctx)
+	testing.expect(t, !ok3 && can3)
+
+	// QMenuBar: Alt+F opens File menu (row 0 = "New"); Down skips separator (1) & disabled (2) -> lands on "Quit" (3).
+	input_push(&state.interaction, {kind = .Key_Down, key = .F, modifiers = {.Alt}})
+	_, _, _, _, _, _ = frame(menus[:], style, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	_, _, _, _, _, _ = frame(menus[:], style, &ctx)
+
+	// Breeze SH_Menu_SpaceActivatesItem = false: Space must NOT activate.
+	input_push(&state.interaction, {kind = .Key_Down, key = .Space})
+	_, _, act_sp, _, _, _ := frame(menus[:], style, &ctx)
+	testing.expect(t, !act_sp)
+
+	// Enter activates menu 0, item 3 ("Quit").
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	mi, ii, act_ent, _, _, _ := frame(menus[:], style, &ctx)
+	testing.expect(t, act_ent && mi == 0 && ii == 3)
+
+	// F10 opens File menu; Right switches to View menu (1); Enter activates item 0 ("Inspector").
+	input_push(&state.interaction, {kind = .Key_Down, key = .F10})
+	_, _, _, _, _, _ = frame(menus[:], style, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Right})
+	_, _, _, _, _, _ = frame(menus[:], style, &ctx)
+	input_push(&state.interaction, {kind = .Key_Down, key = .Enter})
+	mi2, ii2, act2, _, _, _ := frame(menus[:], style, &ctx)
+	testing.expect(t, act2 && mi2 == 1 && ii2 == 0)
+}
+
+@(test)
+text_input_aligns_visuals_and_ime_on_the_first_resized_frame :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(360, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	if !testing.expect(t, init_builtin_font(state) == .None) {return}
+
+	buf: [dynamic]u8
+	defer delete(buf)
+	append(&buf, ..transmute([]u8)string("Sample"))
+	cfg := DEFAULT_TEXT_INPUT
+	cfg.text_alignment = .Center
+	cfg.placeholder = "Placeholder"
+
+	draw_field :: proc(t: ^testing.T, ctx: ^Context, buf: ^[dynamic]u8, cfg: Text_Input_Config) -> bool {
+		if !testing.expect(t, begin_frame(ctx)) {return false}
+		_ = text_input(buf, cfg, "aligned-field", ctx)
+		return testing.expect(t, end_frame(ctx))
+	}
+	if !draw_field(t, &ctx, &buf, cfg) {return}
+	set_focus("aligned-field", visible = true, ctx = &ctx)
+
+	for alignment in ([2]Text_Alignment{.Center, .Right}) {
+		cfg.text_alignment = alignment
+		cfg.width = fixed(300)
+		if alignment == .Right {
+			cfg.width = fixed(240)
+			clear(&buf)
+		}
+		if !draw_field(t, &ctx, &buf, cfg) {return}
+		field := text_bridge_read_snapshot(state, context.temp_allocator)
+		area := state.platform_output.text_input
+		if !testing.expect(t, field.active && area.active) {return}
+		testing.expect_value(t, area.bounds.width, field.field_bounds_px[2])
+		testing.expect_value(t, area.bounds.x + area.cursor_x, field.caret_rect_px[0])
+		testing.expect_value(t, area.bounds.y, field.caret_rect_px[1])
+		testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
+		found := false
+		for cmd in state.paint_frame.commands {
+			if _, is_text := cmd.data.(render.Paint_Text); !is_text {continue}
+			field_right := field.field_bounds_px[0] + field.field_bounds_px[2]
+			if alignment == .Center {
+				testing.expect_value(t, cmd.bounds.x + cmd.bounds.width * 0.5, field.field_bounds_px[0] + field.field_bounds_px[2] * 0.5)
+			} else {
+				testing.expect_value(t, cmd.bounds.x + cmd.bounds.width, field_right)
+				testing.expect_value(t, field.caret_rect_px[0], field_right)
+			}
+			found = true
+		}
+		testing.expect(t, found)
+	}
+}
+
+@(test)
+controls_paint_from_solved_bounds_on_first_frame_and_resize :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(200, 300, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	if !testing.expect(t, init_builtin_font(state) == .None) {return}
+	style := KDE_Style{palette = kde_reference_palette(), font_size = 13}
+	sl_val: i32 = 50
+	dial_val: i32 = 50
+
+	run_and_check :: proc(t: ^testing.T, ctx: ^Context, state: ^State, style: KDE_Style, sl_val, dial_val: ^i32, w: f32) {
+		state.layout.viewport = {w, 300}
+		if !testing.expect(t, begin_frame(ctx)) {return}
+		if box({width = grow(), height = grow(), layout_direction = .TopToBottom}, "root", ctx) {
+			_ = kde_slider(sl_val, 0, 100, style, id = "sl", ctx = ctx)
+			_ = kde_dial(dial_val, 0, 100, style, id = "dl", ctx = ctx)
+			kde_progress(0.5, style, id = "pg", ctx = ctx, config = {inverted_appearance = true})
+		}
+		if !testing.expect(t, end_frame(ctx)) {return}
+		testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
+
+		// Verify kde_slider handle circle is centered at 10 + 0.5*(w - 20) on THIS frame (no 1-frame lag).
+		expected_slider_x := 10 + math.round(0.5 * (w - 20))
+		// Verify kde_dial arc is centered at w * 0.5 on THIS frame.
+		expected_dial_x := w * 0.5
+		found_slider_handle := false
+		found_dial_arc := false
+		for cmd in state.paint_frame.commands {
+			#partial switch d in cmd.data {
+			case render.Paint_Circle:
+				if abs(d.center.x - expected_slider_x) < 0.5 && abs(d.radius - 8.5) < 0.1 {
+					found_slider_handle = true
+				}
+			case render.Paint_Arc:
+				if abs(d.center.x - expected_dial_x) < 0.5 {
+					found_dial_arc = true
+				}
+			}
+		}
+		testing.expect(t, found_slider_handle, "kde_slider handle must paint at current-frame solved x")
+		testing.expect(t, found_dial_arc, "kde_dial arc must paint at current-frame solved x")
+	}
+
+	// Frame 1 (first ever frame — no previous_bounds yet!).
+	run_and_check(t, &ctx, state, style, &sl_val, &dial_val, 200)
+	// Frame 2 (immediate single-frame resize 200 -> 400).
+	run_and_check(t, &ctx, state, style, &sl_val, &dial_val, 400)
+	// Frame 3 (immediate single-frame shrink 400 -> 140).
+	run_and_check(t, &ctx, state, style, &sl_val, &dial_val, 140)
+}
+
+when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+
+	@(test)
+	wayland_external_drop_routes_local_files_and_utf8_text :: proc(t: ^testing.T) {
+		ctx: Context
+		if !testing.expect(t, init_headless(200, 120, ctx = &ctx) == .None) {return}
+		defer deinit(&ctx)
+
+		deliver :: proc(ctx: ^Context, mime, data: string) {
+			push_event({payload = plat.Event_Drop_Begin{x = 32, y = 40}}, ctx)
+			push_event({payload = plat.Event_Drop_Perform{
+				x = 34, y = 42, mime_type = mime, data = transmute([]u8)data,
+			}}, ctx)
+		}
+		expect_drop :: proc(t: ^testing.T, ctx: ^Context, kind: External_Drop_Kind, data := "") {
+			event, ok := poll_external_drop(ctx)
+			testing.expect(t, ok)
+			testing.expect_value(t, event.kind, kind)
+			testing.expect_value(t, event.data, data)
+		}
+
+		deliver(&ctx, "text/uri-list", "# comment\r\nfile:///tmp/first%20file\r\nfile://localhost/tmp/second%23file\nfile://remote/tmp/file\nhttps://example.com\nfile:///tmp/bad%00file")
+		if !testing.expect(t, begin_frame(&ctx)) {return}
+		expect_drop(t, &ctx, .Begin)
+		expect_drop(t, &ctx, .File, "/tmp/first file")
+		expect_drop(t, &ctx, .File, "/tmp/second#file")
+		expect_drop(t, &ctx, .Complete)
+		_, extra := poll_external_drop(&ctx)
+		testing.expect(t, !extra)
+		if !testing.expect(t, end_frame(&ctx)) {return}
+
+		deliver(&ctx, "text/plain;charset=utf-8", "café\r\nsecond line")
+		if !testing.expect(t, begin_frame(&ctx)) {return}
+		expect_drop(t, &ctx, .Begin)
+		expect_drop(t, &ctx, .Text, "café\nsecond line")
+		expect_drop(t, &ctx, .Complete)
+		if !testing.expect(t, end_frame(&ctx)) {return}
+
+		deliver(&ctx, "text/plain", "embedded\x00nul")
+		if !testing.expect(t, begin_frame(&ctx)) {return}
+		expect_drop(t, &ctx, .Begin)
+		expect_drop(t, &ctx, .Leave)
+		testing.expect(t, end_frame(&ctx))
+	}
+
+	@(test)
+	linux_portal_color_scheme_and_uri_decode :: proc(t: ^testing.T) {
+		decoded := portal_decode_file_uri("file:///home/user/My%20Docs/test%231.txt", context.allocator)
+		defer delete(decoded)
+		testing.expect_value(t, decoded, "/home/user/My Docs/test#1.txt")
+
+		// Verify live xdg-desktop-portal Settings color-scheme query does not crash or leak.
+		mode, ok := portal_read_color_scheme()
+		if ok {
+			testing.expect(t, mode == .Dark || mode == .Light)
+		}
+	}
+
+	@(test)
+	linux_color_bitmap_emoji_shaping_and_rasterization :: proc(t: ^testing.T) {
+		emoji_path :: "/usr/share/fonts/noto/NotoColorEmoji.ttf"
+		if !os.is_file(emoji_path) {return}
+
+		ctx: Context
+		if !testing.expect(t, init_headless(200, 80, ctx = &ctx) == .None) {return}
+		defer deinit(&ctx)
+		state := get_context_state(&ctx)
+
+		primary, perr := load_test_font(&ctx)
+		if !testing.expect(t, perr == .None && primary != INVALID_FONT) {return}
+
+		run, sok := shape_text(&state.fonts, primary, 16, 1.0, 0, "Hi 😀!", context.temp_allocator, positions = true)
+		if !testing.expect(t, sok && len(run.glyphs) >= 4) {return}
+
+		found_emoji := false
+		for g in run.glyphs {
+			pix: [dynamic]u8
+			defer delete(pix)
+			bm, rok := rasterize_cpu_glyph(&state.fonts, g.key, &pix)
+			if !rok || !bm.color {continue}
+			found_emoji = true
+			// Scaled to ~16px (not raw 109px CBDT strike).
+			testing.expect(t, g.bounds.width > 8 && g.bounds.width < 28)
+			testing.expect(t, g.bounds.height > 8 && g.bounds.height < 28)
+			testing.expect(t, bm.width > 0 && bm.height > 0)
+			testing.expect_value(t, len(bm.pixels), bm.width * bm.height * 4)
+
+			// Verify at least one genuinely colored (non-grayscale, non-transparent) pixel.
+			has_color := false
+			for i := 0; i < len(bm.pixels); i += 4 {
+				r, gr, b, a := bm.pixels[i], bm.pixels[i + 1], bm.pixels[i + 2], bm.pixels[i + 3]
+				if a > 0 && (r != gr || gr != b) {
+					has_color = true
+					break
+				}
+			}
+			testing.expect(t, has_color)
+		}
+		testing.expect(t, found_emoji)
 	}
 }

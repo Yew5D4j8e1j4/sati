@@ -6,7 +6,6 @@ import "core:slice"
 import "core:strings"
 import "core:time"
 import sati "../../src"
-import SDL "../../vendor/sdl3"
 
 VIEWPORT_W :: 1920
 VIEWPORT_H :: 1080
@@ -660,7 +659,6 @@ main :: proc() {
 		}
 	}
 
-	_ = SDL.GetTicks()
 	if !write_json_results(cfg.out_path, cfg.gpu_label, drv_name, drv_info, results[:]) {
 		os.exit(1)
 	}

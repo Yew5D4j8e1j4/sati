@@ -79,6 +79,41 @@ embedded_host_backend_works_without_window_procs :: proc(t: ^testing.T) {
 
 when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 	@(test)
+	wayland_mouse_clicks_use_time_distance_button_and_surface :: proc(t: ^testing.T) {
+		wb := Wayland_Backend{pointer_focus = 1, pointer_x = 22, pointer_y = 30}
+		testing.expect_value(t, wb_pointer_click(&wb, .Left, 100), u8(1))
+		wb.pointer_y += WB_DOUBLE_CLICK_DISTANCE
+		testing.expect_value(t, wb_pointer_click(&wb, .Left, 101), u8(2))
+		testing.expect_value(t, wb_pointer_click(&wb, .Left, 102), u8(1))
+		testing.expect_value(t, wb_pointer_click(&wb, .Left, 102 + WB_DOUBLE_CLICK_INTERVAL_MS), u8(1))
+		wb.pointer_x += WB_DOUBLE_CLICK_DISTANCE + 1
+		testing.expect_value(t, wb_pointer_click(&wb, .Left, 503), u8(1))
+		testing.expect_value(t, wb_pointer_click(&wb, .Right, 504), u8(1))
+		wb.pointer_focus = 2
+		testing.expect_value(t, wb_pointer_click(&wb, .Right, max(u32)), u8(1))
+		testing.expect_value(t, wb_pointer_click(&wb, .Right, 0), u8(2))
+	}
+
+	@(test)
+	wayland_ime_surrounding_text_is_utf8_and_bounded :: proc(t: ^testing.T) {
+		text := "Aé候😀Z"
+		selected, cursor, anchor := wb_ime_surrounding_text(text, 6, 3)
+		testing.expect_value(t, selected, text)
+		testing.expect_value(t, cursor, i32(6))
+		testing.expect_value(t, anchor, i32(3))
+
+		bytes: [6000]u8
+		for i in 0 ..< len(bytes) / 3 {copy(bytes[i * 3:][:3], "候")}
+		text = string(bytes[:])
+		selected, cursor, anchor = wb_ime_surrounding_text(text, 5997, 0)
+		testing.expect(t, len(selected) <= 4000 && len(selected) >= 3996)
+		testing.expect_value(t, len(selected) % 3, 0)
+		testing.expect_value(t, int(cursor) % 3, 0)
+		testing.expect_value(t, int(anchor) % 3, 0)
+		testing.expect(t, cursor > anchor && int(cursor) <= len(selected))
+	}
+
+	@(test)
 	wayland_keysym_and_cursor_shape_mapping :: proc(t: ^testing.T) {
 		testing.expect_value(t, xkb_keysym_to_key('k'), Key.K)
 		testing.expect_value(t, xkb_keysym_to_key('K'), Key.K)
@@ -104,6 +139,11 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		testing.expect(t, wb.seat != nil)
 		testing.expect(t, wb.data_device != nil)
 		testing.expect(t, wb.cursor_shape_manager != nil)
+		testing.expect(t, wb.fractional_scale_manager != nil)
+		testing.expect(t, wb.viewporter != nil)
+		testing.expect(t, wb.xdg_exporter != nil)
+		testing.expect(t, wb.xdg_activation != nil)
+		testing.expect(t, wb.linux_dmabuf != nil)
 		testing.expect(t, wb.wm_dialog != nil)
 		testing.expect(t, wb.text_input != nil)
 
@@ -111,7 +151,7 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		win_h, win_ok := b.create_window(b.data, {
 			title = "Sati Native Wayland Test",
 			app_id = "org.sati.native-test",
-			width = 320,
+			width = 321,
 			height = 200,
 			role = .Toplevel,
 			flags = {.Resizable},
@@ -138,18 +178,41 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		b.wake_up(b.data)
 		_ = b.wait_events(b.data, 100, queue_sink(&q))
 
-		// Acquire & present a real SHM buffer through Surface_Presenter
+		// A window must receive its initial configure before it can attach.
 		pres, pres_ok := b.create_presenter(b.data, win_h)
 		testing.expect(t, pres_ok)
-		if pres_ok {
-			buf, _, _, acq_ok := pres.acquire_target(pres.data, 320, 200)
-			testing.expect(t, acq_ok && len(buf.pixels) == 320 * 200)
-			if acq_ok {
-				for &px in buf.pixels {px = 0xffeff0f1}
-				res := pres.present_target(pres.data, buf, {0, 0, 320, 200}, true)
-				testing.expect_value(t, res, Presenter_Result.Presented)
-			}
+		if !pres_ok {return}
+		for i in 0..<10 {
+			if pres.ready(pres.data) {break}
+			_ = b.wait_events(b.data, 100, queue_sink(&q))
 		}
+		testing.expect(t, pres.ready(pres.data))
+		testing.expect(t, wayland_backend_exported_handle(wb, win_h) != "")
+		g := b.window_geometry(b.data, win_h)
+		// No event dispatch inside acquire: each commit keeps its slot busy
+		// until the event loop processes a compositor release.
+		for i in 0..<BUFFER_COUNT {
+			buf, front, slot_dirty, full, acq_ok := pres.acquire_target(pres.data, int(g.pixel_w), int(g.pixel_h))
+			testing.expect(t, acq_ok)
+			if i == 0 {
+				testing.expect(t, full && len(front.pixels) == 0)
+			} else {
+				testing.expect(t, !full && len(front.pixels) == buf.stride * int(g.pixel_h) && len(slot_dirty) > 0)
+			}
+			if !acq_ok {return}
+			testing.expect_value(t, buf.stride, (int(g.pixel_w) + 63) & ~int(63))
+			testing.expect_value(t, len(buf.pixels), buf.stride * int(g.pixel_h))
+			for &px in buf.pixels {px = 0xffeff0f1}
+			dmg := [1]Damage_Rect{{0, 0, buf.width, buf.height}}
+			res := pres.present_target(pres.data, buf, dmg[:], true)
+			testing.expect_value(t, res, Presenter_Result.Presented)
+		}
+		testing.expect(t, !pres.ready(pres.data))
+		for i in 0..<10 {
+			if pres.ready(pres.data) {break}
+			_ = b.wait_events(b.data, 100, queue_sink(&q))
+		}
+		testing.expect(t, pres.ready(pres.data))
 
 		// Exercise cursor + IME output application
 		out := Output{
@@ -158,5 +221,56 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		}
 		b.apply_output(b.data, win_h, &out)
 		b.poll_events(b.data, queue_sink(&q))
+	}
+
+	@(test)
+	wayland_fractional_scale_rounding_and_touch_state :: proc(t: ^testing.T) {
+		// Verify halfway-away-from-zero pixel rounding per fractional-scale-v1 spec.
+		w := WL_Window{width = 101, height = 51, scale = 1, viewport = Proxy(uintptr(1)), fractional_scale_120 = 180} // 1.5x
+		g15 := wb_window_geom(&w)
+		testing.expect_value(t, g15.pixel_w, i32(152)) // 101 * 1.5 = 151.5 -> 152
+		testing.expect_value(t, g15.pixel_h, i32(77))  // 51 * 1.5 = 76.5 -> 77
+		testing.expect_value(t, g15.scale, f32(1.5))
+
+		w.fractional_scale_120 = 150 // 1.25x
+		g125 := wb_window_geom(&w)
+		testing.expect_value(t, g125.pixel_w, i32(126)) // 101 * 1.25 = 126.25 -> 126
+		testing.expect_value(t, g125.pixel_h, i32(64))  // 51 * 1.25 = 63.75 -> 64
+
+		// Verify wl_touch down -> motion -> up -> cancel dispatch.
+		wb: Wayland_Backend
+		wb.windows.allocator = context.allocator
+		defer delete(wb.windows)
+		tw := WL_Window{handle = Window_Handle(7), surface = Proxy(uintptr(0x1000))}
+		append(&wb.windows, &tw)
+
+		q: Event_Queue
+		queue_init(&q)
+		defer queue_destroy(&q)
+		wb.active_sink = queue_sink(&q)
+
+		wb_touch_down(&wb, nil, 10, 100, tw.surface, 3, 25600, 51200) // (100.0, 200.0)
+		wb_touch_motion(&wb, nil, 116, 3, 28160, 53760)              // (110.0, 210.0)
+		wb_touch_up(&wb, nil, 11, 132, 3)
+		wb_touch_down(&wb, nil, 12, 140, tw.surface, 4, 12800, 12800)
+		wb_touch_cancel(&wb, nil)
+
+		got: [dynamic]Event
+		defer delete(got)
+		n := queue_drain(&q, &got)
+		if !testing.expect_value(t, n, 5) {return}
+		t0, ok0 := got[0].payload.(Event_Touch)
+		t1, ok1 := got[1].payload.(Event_Touch)
+		t2, ok2 := got[2].payload.(Event_Touch)
+		t4, ok4 := got[4].payload.(Event_Touch)
+		testing.expect(t, ok0 && ok1 && ok2 && ok4)
+		testing.expect_value(t, t0.phase, Touch_Phase.Down)
+		testing.expect_value(t, t0.x, f32(100))
+		testing.expect_value(t, t0.y, f32(200))
+		testing.expect_value(t, t1.phase, Touch_Phase.Move)
+		testing.expect_value(t, t1.x, f32(110))
+		testing.expect_value(t, t2.phase, Touch_Phase.Up)
+		testing.expect_value(t, t2.x, f32(110))
+		testing.expect_value(t, t4.phase, Touch_Phase.Cancel)
 	}
 }

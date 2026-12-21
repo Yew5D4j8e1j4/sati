@@ -10,15 +10,20 @@
 | `open_window(build_ui, title, width, height, options, ctx) -> Error` | Registers an additional native window with a required `build_ui` callback on a distinct `^Context` for `sati.run()` or `next_window_frame()`. |
 | `init_headless(width, height, options, ctx) -> Error` | Initializes an offscreen headless context (`320×200` default) with no SDL window or GPU device for deterministic testing. |
 | `set_headless_viewport(size, ctx) -> bool`, `set_headless_pixel_density(density, ctx) -> bool` | Updates headless logical viewport or DPI scale between frames and requests redraw on change. |
-| `next_frame(ctx) -> bool` | Single-window loop helper: pumps SDL events, waits up to the next deadline, and returns `true` when ready for `begin_frame`, `false` to exit. |
-| `next_window_frame() -> ^Context` | Shared SDL event pump across all open native windows; returns the next `^Context` ready for `begin_frame`, or `nil` when all windows close. |
+| `next_frame(ctx) -> bool` | Single-window loop helper: pumps platform events, waits up to the next deadline, and returns `true` when ready for `begin_frame`, `false` to exit. |
+| `next_window_frame() -> ^Context` | Shared platform event pump across open windows; returns the next `^Context` ready for `begin_frame`, or `nil` when all windows close. |
 | `run() -> bool` | Runs the managed event loop for all windows initialized with `build_ui`, automatically freeing `context.temp_allocator` after each window frame. |
 | `begin_frame(ctx) -> bool`, `end_frame(ctx) -> bool` | Begins declaration (`completed` input routed) and finishes/prepaint/paints/presents (`building` swaps into `completed` on success). |
 | `close_window(ctx)`, `request_close(ctx)`, `deinit(ctx)` | Closes a native window (deferred past open frame), requests close on next turn, or frees manual/headless context state. |
 | `request_frame(ctx)`, `set_fps(fps, ctx) -> bool` | Schedules a demand-driven wakeup or updates `Frame_Rate` (`f32` cap or `Frame_Mode`: `.Vsync`, `.Adaptive`, `.Uncapped`, `.OnDemand`, `.LowLatency`). |
 | `handle_event(event, ctx)` | Feeds an SDL event from a host-owned event loop into `ctx`. |
-| `get_window_id`, `set_window_title`, `get_window_size`, `set_window_size`, `get_window_position`, `set_window_position` | Window identity, title, logical size, and position wrappers around SDL (position calls fail on Wayland). |
-| `show_window`, `hide_window`, `raise_window`, `maximize_window`, `minimize_window`, `restore_window` | Window visibility/state wrappers around SDL. Note `DEFAULT_WINDOW` auto-reveals on first successful frame unless `.HIDDEN` or `.MINIMIZED` is set. |
+| `get_window_id`, `set_window_title`, `get_window_size`, `set_window_size`, `get_window_position`, `set_window_position` | Window identity, title, logical size, and position. Programmatic sizing requires SDL; position calls fail on Wayland. Treat a native Wayland window ID as opaque. |
+| `show_window`, `hide_window`, `raise_window`, `maximize_window`, `minimize_window`, `restore_window` | Window visibility and state. Native Wayland supports show and hide; the other state wrappers require SDL. |
+
+On desktop Linux, set `Window_Options.native_wayland = true` and `gpu = .CPU`
+to use the native Wayland SHM path. Use `.LowLatency` for demand-driven
+frames. A single app loop uses one window backend, and modal children inherit
+their owner's backend.
 
 `.LowLatency` uses the same demand-driven scheduling as `.OnDemand`. Where
 SDL supports mailbox presentation, it skips the pre-input fence wait, uses
@@ -35,8 +40,8 @@ a modal top-level window in a separate context. Render each context through
 `next_window_frame()` or `run()`; load the child's fonts and images into the
 child's context. While a child is open, Sati discards input routed to the owner.
 Closing the owner also closes its modal children. Use `get_window_id(child)`
-to detect a window-manager close in a manual loop. Native decoration, placement
-and focus transitions are controlled by SDL and the window manager.
+to detect a window-manager close in a manual loop. Decoration, placement and
+focus transitions are controlled by the window backend and window manager.
 
 ### Transparent Vulkan windows
 
@@ -129,4 +134,7 @@ Call `interact(id, config, ctx) -> Response` inside or alongside a box declarati
 | `drag_source(kind, payload, id, ctx) -> Drag_Source_Result` | Starts an internal drag after pointer travel reaches `DRAG_START_DISTANCE` (`5`), clones `payload`, sets `.Grabbing`, and returns `{dragging}`. |
 | `drop_target(kind, id, ctx) -> Drop_Target_Result` | Checks if active drag of matching nonzero `kind` hovers or dropped on `id`; delivers `payload` once (`dropped = true`). |
 | `is_dragging(kind, ctx) -> (active, position, drag_kind)` | Reports whether an internal drag (optionally matching `kind != 0`) is currently active. |
-| `poll_external_drop(ctx) -> (External_Drop_Event, bool)` | Drains OS drop events (`.Begin`, `.Position`, `.File`, `.Text`, `.Complete`) in arrival order during the frame. |
+| `drag_preview(config, id, ctx)` | Draws an in-window preview that follows an active widget drag. |
+| `start_external_drag(req, ctx)`, `poll_external_drag_result(ctx)` | Offers MIME data to another application. On Windows, call from the initiating primary mouse drag; Sati starts the Shell drag after publishing the frame. A supplied image or `icon_element` is optional. Poll for a negotiated Copy/Move or cancellation. |
+| `set_external_drop_enabled(enabled, ctx)` | Enables or disables incoming native file/text drops for a Windows window. Enabled by default; returns `false` where the backend does not implement the toggle. |
+| `poll_external_drop(ctx) -> (External_Drop_Event, bool)` | Drains incoming native drop events in frame order. On Windows, `.Begin`/`.Position` describe hover, `.Leave` ends a rejected or interrupted drop, and `.File`/`.Text` are followed by `.Complete` on delivery. Clone the string if retaining it beyond the frame. |

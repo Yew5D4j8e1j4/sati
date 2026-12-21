@@ -86,6 +86,11 @@ Font_Catalog_Entry :: struct {
 
 font_catalog_discover :: proc(dialog: ^Font_Dialog) {
 	append(&dialog.systems, Font_System{"Any", "AaBbYyZz"})
+	when ODIN_OS == .Windows {
+		if font_catalog_discover_windows(dialog) {
+			return
+		}
+	}
 	state, data, diagnostics, err := os.process_exec({
 		command = {
 			"fc-list", ":variable=False", "-f",
@@ -376,11 +381,11 @@ draw_font_dialog :: proc(ctx: ^sati.Context) {
 	}
 	accept := false
 	viewport := sati.get_viewport_size(ctx)
-	if dialog.viewport != viewport {
-		dialog.viewport = viewport
-		// The virtual lists use the previous layout's viewport to reveal rows.
+	if dialog.viewport.y != viewport.y {
+		// The virtual lists use the previous height to determine their visible rows.
 		sati.request_frame(ctx)
 	}
+	dialog.viewport = viewport
 	widths := font_dialog_columns(viewport.x)
 	if density := sati.get_pixel_density(ctx); density != dialog.width_density {
 		dialog.width_density = density

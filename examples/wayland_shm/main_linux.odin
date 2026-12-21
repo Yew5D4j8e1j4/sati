@@ -40,7 +40,7 @@ run :: proc() -> bool {
 
 paint :: proc(frame: shm.Frame, data: rawptr) {
 	width, height := int(frame.width), int(frame.height)
-	target := raster.Target{frame.pixels, width, height, width}
+	target := raster.Target{frame.pixels, width, height, frame.stride}
 	clip := raster.target_clip(target)
 	// Clear the entire borrowed buffer, even if a shape cannot be drawn.
 	for &pixel in frame.pixels {pixel = 0xff18212b}

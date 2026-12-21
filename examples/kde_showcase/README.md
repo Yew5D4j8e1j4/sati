@@ -3,10 +3,10 @@
 From the repository root:
 
 ```sh
-odin run examples/kde_showcase
+odin run examples/kde_showcase -o:speed
 ```
 
-Or run `odin run .` from this directory. The six-page demo ships its Breeze
+Or run `odin run . -o:speed` from this directory. The six-page demo ships its Breeze
 images and uses the installed fonts. Qt, KDE development headers, and an asset
 export step are unnecessary to run it.
 
@@ -17,7 +17,38 @@ use the older screenshot colors without changing the icon assets. The separate
 for regenerating assets or comparing another desktop theme. Screen-color
 picking uses KWin's color picker through `busctl` when available.
 The title, question, color and font dialogs open as separate modal windows.
-File selection uses Sati's native file-dialog provider.
+On Windows, drag the empty space beside **Go** and **View** or the page heading
+to move the window. Menu items, editors, and other controls keep their own input.
+
+## Drag and drop
+
+Open **Drag and drop** in the sidebar to move items between **To review**
+and **Reviewed**. On Windows, drag the release-notes text into another app
+that accepts dropped text,
+or drop files or selected text from another app onto the showcase window.
+`--trace-input` prints drag results.
+
+The interactive CPU showcase uses Sati's native Wayland backend when
+`WAYLAND_DISPLAY` is set. Pass `--sdl` for the SDL CPU backend, including its
+desktop file picker. GPU modes, `--capture`, and the SDL event-injection
+benchmark below use SDL.
+
+## Live-window benchmark
+
+```sh
+odin build examples/kde_showcase -o:speed -linker:lld -out:/tmp/opencode/kde-showcase
+/tmp/opencode/kde-showcase --cpu --bench-live layouts_divider --bench-out /tmp/opencode/layouts.csv
+```
+
+The other scenarios are `views_divider`, `window_resize`, and
+`window_resize_views`. Pass `--igpu` to exercise the SDL GPU path. Divider
+steps inject SDL events and record release separately; resize steps change the
+client size programmatically. Use `drain_limit` to identify steps cut short
+by the attempt cap. `published` describes Sati geometry;
+`render_result` and `cpu_output` identify backend work. A GPU `Unchanged`
+frame can publish geometry without submitting a new image. GPU intervals time
+CPU calls into the driver. For compositor-driven resize and presentation
+measurements, see [showcase latency](../../docs/kde-showcase-latency.md).
 
 ## Verification
 
