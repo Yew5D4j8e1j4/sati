@@ -5,11 +5,13 @@ import "core:strings"
 import sati "../../src"
 
 trace_geometry :: proc(control: Trace_Control, id: sati.ID, ctx: ^sati.Context) {
-	if !g.trace_input || control in g.traced {return}
+	if !g.trace_input {return}
 	if bounds, ok := sati.previous_bounds(id, ctx); ok {
-		fmt.printf("bounds %v %d %d %d %d\n", control, int(bounds.x), int(bounds.y),
-		           int(bounds.width), int(bounds.height))
-		g.traced += {control}
+		geometry := [4]int{int(bounds.x), int(bounds.y), int(bounds.width), int(bounds.height)}
+		if g.traced_bounds[control] != geometry {
+			g.traced_bounds[control] = geometry
+			fmt.printf("bounds %v %d %d %d %d\n", control, geometry.x, geometry.y, geometry.z, geometry.w)
+		}
 	} else {
 		sati.request_frame(ctx)
 	}
@@ -579,7 +581,7 @@ draw_title_dialog :: proc(ctx: ^sati.Context) {
 			set_dialog_result(string(g.dialog_text[:]))
 			g.input_dialog = false
 		}
-		if sati.kde_dialog_button_box_button(&dbb, "Cancel", false, icon_for(.Cancel, ctx), "cancel-title", ctx) {
+		if sati.kde_dialog_button_box_button(&dbb, "Cancel", false, icon_for(.Cancel, ctx), "cancel-title", ctx, is_cancel = true) {
 			g.input_dialog = false
 		}
 		sati.kde_dialog_button_box_end(&dbb, ctx)
@@ -601,7 +603,7 @@ draw_question_dialog :: proc(ctx: ^sati.Context) {
 		if sati.kde_dialog_button_box_button(&dbb, "Yes", true, icon_for(.Ok, ctx), "yes", ctx) || yes_key {
 			g.question = false; set_dialog_result("Draft kept")
 		}
-		if sati.kde_dialog_button_box_button(&dbb, "No", false, icon_for(.Cancel, ctx), "no", ctx) || no_key {
+		if sati.kde_dialog_button_box_button(&dbb, "No", false, icon_for(.Cancel, ctx), "no", ctx, is_cancel = true) || no_key {
 			g.question = false; set_dialog_result("Draft discarded")
 		}
 		sati.kde_dialog_button_box_end(&dbb, ctx)

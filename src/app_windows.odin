@@ -55,9 +55,6 @@ init_native_win32 :: proc(
 
 	state.platform_backend = backend
 	state.native_window = handle
-	plat.win32_set_move_hit_test(backend.data, handle, state, proc(user: rawptr, position: [2]f32) -> bool {
-		return hit_test_window_region(cast(^State)user, position) == .Draggable
-	})
 	state.native_thread = sync.current_thread_id()
 	state.native_hidden = .Hidden in desc.flags
 	state.native_transparent = .Transparent in desc.flags

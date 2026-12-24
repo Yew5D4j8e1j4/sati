@@ -88,7 +88,7 @@ Gallery :: struct {
 	selected_tab: u64,
 	split_width, editor_width, views_width, inspector_width: f32,
 	show_inspector, trace_input, screenshot_palette: bool,
-	traced: bit_set[Trace_Control],
+	traced_bounds: [Trace_Control][4]int,
 }
 
 g := Gallery{
@@ -266,6 +266,7 @@ main :: proc() {
 		case "--dialogs": g.page = .Dialogs
 		case "--kde-widgets": g.page = .KDE_Widgets
 		case "--benchmarks": g.page = .Benchmarks
+		case "--drag-and-drop": g.page = .Drag_And_Drop
 		case "--trace-input": g.trace_input = true
 		case "--screenshot-palette": g.screenshot_palette = true
 		case "--cpu": showcase_gpu = .CPU

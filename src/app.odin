@@ -688,6 +688,12 @@ init_context :: proc(title: cstring,
 		return .Renderer_Init
 	}
 	plat.queue_init(&state.event_queue, 64, state.allocator)
+	if state.platform_backend.set_window_hit_test != nil {
+		backend := &state.platform_backend
+		backend.set_window_hit_test(backend.data, state.native_window, state, proc(user: rawptr, position: [2]f32) -> plat.Window_Hit_Region {
+			return hit_test_window_region(cast(^State)user, position)
+		})
+	}
 	state.popup_parent = native_popup_parent
 	if modal_parent != nil {
 		if !state.platform_backend.set_modal(
@@ -1189,15 +1195,25 @@ get_window_size :: proc(ctx: ^Context = nil) -> (size: [2]i32, ok: bool) {
 }
 
 set_window_size :: proc(size: [2]i32, ctx: ^Context = nil) -> bool {
-	return false
+	state := window_state(ctx)
+	if state == nil || state.is_frame_open || state.is_frame_prepared || !on_window_thread(state) {return false}
+	backend := &state.platform_backend
+	return backend.set_client_size != nil && backend.set_client_size(backend.data, state.native_window, size)
 }
 
 get_window_position :: proc(ctx: ^Context = nil) -> (position: [2]i32, ok: bool) {
-	return
+	state := window_state(ctx)
+	if state == nil || !on_window_thread(state) {return}
+	backend := &state.platform_backend
+	if backend.window_position == nil {return}
+	return backend.window_position(backend.data, state.native_window)
 }
 
 set_window_position :: proc(position: [2]i32, ctx: ^Context = nil) -> bool {
-	return false
+	state := window_state(ctx)
+	if state == nil || state.is_frame_open || state.is_frame_prepared || !on_window_thread(state) {return false}
+	backend := &state.platform_backend
+	return backend.set_window_position != nil && backend.set_window_position(backend.data, state.native_window, position)
 }
 
 show_window :: proc(ctx: ^Context = nil) -> bool {
@@ -1661,13 +1677,11 @@ flush_pending_external_drag :: proc(state: ^State, frame: ^Element_Frame) {
 	if len(icon) == 0 && p.elem_id != 0 {
 		if iw, ih, ok := capture_element_pixels_from_frame(state, frame, p.elem_id, &icon_buf); ok {
 			icon = icon_buf[:]
-			when ODIN_OS == .Windows {
-				// The renderer reads back premultiplied pixels; the drag API accepts straight RGBA.
-				for i := 0; i < len(icon); i += 4 {
-					alpha := u32(icon[i+3])
-					if alpha == 0 || alpha == 255 {continue}
-					for j in i ..< i+3 {icon[j] = u8(min((u32(icon[j])*255 + alpha/2)/alpha, 255))}
-				}
+			// The renderer reads back premultiplied pixels; the drag API accepts straight RGBA.
+			for i := 0; i < len(icon); i += 4 {
+				alpha := u32(icon[i+3])
+				if alpha == 0 || alpha == 255 {continue}
+				for j in i ..< i+3 {icon[j] = u8(min((u32(icon[j])*255 + alpha/2)/alpha, 255))}
 			}
 			size = {iw, ih}
 			scale = frame.pixel_density > 0 ? frame.pixel_density : 1
@@ -1688,10 +1702,8 @@ flush_pending_external_drag :: proc(state: ^State, frame: ^Element_Frame) {
 	if state.platform.start_external_drag(state, req) {
 		if !state.headless {release_stuck_pointer(state)}
 	} else {
-		when ODIN_OS == .Windows {
-			set_external_drag_state(state, .Cancelled, .None, "", emit_result = true)
-			request_frame(state.ctx)
-		}
+		set_external_drag_state(state, .Cancelled, .None, "", emit_result = true)
+		request_frame(state.ctx)
 	}
 }
 

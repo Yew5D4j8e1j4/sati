@@ -7508,7 +7508,7 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		read_pipe_for_mime :: proc(dnd: ^Wayland_DnD_State, mime: cstring) -> string {
 			fds: [2]posix.FD
 			if posix.pipe(&fds) != .OK {return ""}
-			wl_on_source_send(dnd, nil, mime, i32(fds[1]))
+			wl_on_source_send(dnd, dnd.active_source, mime, i32(fds[1]))
 			buf: [128]u8
 			n := posix.read(fds[0], raw_data(buf[:]), len(buf))
 			posix.close(fds[0])
@@ -9261,49 +9261,6 @@ controls_paint_from_solved_bounds_on_first_frame_and_resize :: proc(t: ^testing.
 }
 
 when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
-
-	@(test)
-	wayland_external_drop_routes_local_files_and_utf8_text :: proc(t: ^testing.T) {
-		ctx: Context
-		if !testing.expect(t, init_headless(200, 120, ctx = &ctx) == .None) {return}
-		defer deinit(&ctx)
-
-		deliver :: proc(ctx: ^Context, mime, data: string) {
-			push_event({payload = plat.Event_Drop_Begin{x = 32, y = 40}}, ctx)
-			push_event({payload = plat.Event_Drop_Perform{
-				x = 34, y = 42, mime_type = mime, data = transmute([]u8)data,
-			}}, ctx)
-		}
-		expect_drop :: proc(t: ^testing.T, ctx: ^Context, kind: External_Drop_Kind, data := "") {
-			event, ok := poll_external_drop(ctx)
-			testing.expect(t, ok)
-			testing.expect_value(t, event.kind, kind)
-			testing.expect_value(t, event.data, data)
-		}
-
-		deliver(&ctx, "text/uri-list", "# comment\r\nfile:///tmp/first%20file\r\nfile://localhost/tmp/second%23file\nfile://remote/tmp/file\nhttps://example.com\nfile:///tmp/bad%00file")
-		if !testing.expect(t, begin_frame(&ctx)) {return}
-		expect_drop(t, &ctx, .Begin)
-		expect_drop(t, &ctx, .File, "/tmp/first file")
-		expect_drop(t, &ctx, .File, "/tmp/second#file")
-		expect_drop(t, &ctx, .Complete)
-		_, extra := poll_external_drop(&ctx)
-		testing.expect(t, !extra)
-		if !testing.expect(t, end_frame(&ctx)) {return}
-
-		deliver(&ctx, "text/plain;charset=utf-8", "café\r\nsecond line")
-		if !testing.expect(t, begin_frame(&ctx)) {return}
-		expect_drop(t, &ctx, .Begin)
-		expect_drop(t, &ctx, .Text, "café\nsecond line")
-		expect_drop(t, &ctx, .Complete)
-		if !testing.expect(t, end_frame(&ctx)) {return}
-
-		deliver(&ctx, "text/plain", "embedded\x00nul")
-		if !testing.expect(t, begin_frame(&ctx)) {return}
-		expect_drop(t, &ctx, .Begin)
-		expect_drop(t, &ctx, .Leave)
-		testing.expect(t, end_frame(&ctx))
-	}
 
 	@(test)
 	linux_portal_color_scheme_and_uri_decode :: proc(t: ^testing.T) {

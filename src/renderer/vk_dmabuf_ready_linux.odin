@@ -14,6 +14,8 @@ VK_DMABUF_Readiness :: struct {
 	dmabuf_waiter: ^VK_DMABUF_Waiter,
 	dmabuf_submitted, dmabuf_completed: u64,
 	dmabuf_blocked: bool,
+	dmabuf_trace: bool,
+	dmabuf_sync_file_failed: bool,
 	dmabuf_retired: [dynamic]VK_Retired_Resource,
 }
 
@@ -60,6 +62,7 @@ vk_dmabuf_init_readiness :: proc(p: ^VK_Painter, presenter: plat.DMABUF_Presente
 	waiter := new(VK_DMABUF_Waiter, p.allocator)
 	if waiter == nil {return false}
 	p.dmabuf_waiter = waiter
+	p.dmabuf_trace = posix.getenv("SATI_DMABUF_TRACE") != nil
 	p.dmabuf_retired.allocator = p.allocator
 	waiter.device = p.shared.dev.device
 	waiter.wake, waiter.wake_data = presenter.wake, presenter.data

@@ -58,8 +58,8 @@ Win32_Window :: struct {
 	presenter:        ^Win32_DIB_Presenter,
 	drop_target:      ^Win32_Drop_Target,
 	drop_enabled:     bool,
-	move_hit_test:    proc(user: rawptr, position: [2]f32) -> bool,
-	move_hit_user:    rawptr,
+	hit_test:         Window_Hit_Test,
+	hit_user:    rawptr,
 }
 
 WIN32_TRAY_CALLBACK_MSG :: win32.WM_APP + 100
@@ -156,12 +156,16 @@ win32_backend :: proc(b: ^Win32_Backend) -> Backend {
 		create_window        = win32_create_window,
 		destroy_window       = win32_destroy_window,
 		window_geometry      = win32_window_geometry,
+		set_client_size      = win32_set_client_size,
+		window_position      = win32_get_window_position,
+		set_window_position  = win32_set_window_position,
 		is_window_focused    = win32_is_window_focused,
 		set_visible          = win32_set_visible,
 		set_title            = win32_set_title,
 		set_size_hints       = win32_set_size_hints,
 		set_modal            = win32_set_modal,
 		set_window_state     = win32_set_window_state,
+		set_window_hit_test  = win32_set_window_hit_test,
 		capture_pointer      = win32_capture_pointer,
 		start_system_move    = win32_start_system_move,
 		start_system_resize  = win32_start_system_resize,
@@ -583,6 +587,41 @@ win32_window_geometry :: proc(data: rawptr, handle: Window_Handle) -> Window_Geo
 }
 
 @(private)
+win32_set_client_size :: proc(data: rawptr, handle: Window_Handle, size: [2]i32) -> bool {
+	w := win32_find_window(cast(^Win32_Backend)data, handle)
+	if w == nil || w.hwnd == nil || size.x <= 0 || size.y <= 0 {return false}
+	width := clamp(size.x, max(w.min_w, 1), w.max_w > 0 ? max(w.max_w, w.min_w) : max(i32))
+	height := clamp(size.y, max(w.min_h, 1), w.max_h > 0 ? max(w.max_h, w.min_h) : max(i32))
+	dpi := max(w.dpi, 96)
+	scale := f64(dpi) / 96
+	pixel_w, pixel_h := math.round(f64(width) * scale), math.round(f64(height) * scale)
+	if pixel_w >= f64(max(i32)) || pixel_h >= f64(max(i32)) {return false}
+	rect := win32.RECT{0, 0, win32.LONG(pixel_w), win32.LONG(pixel_h)}
+	style := win32.DWORD(win32.GetWindowLongPtrW(w.hwnd, win32.GWL_STYLE))
+	ex_style := win32.DWORD(win32.GetWindowLongPtrW(w.hwnd, win32.GWL_EXSTYLE))
+	if !win32.AdjustWindowRectExForDpi(&rect, style, false, ex_style, win32.UINT(dpi)) {return false}
+	return bool(win32.SetWindowPos(w.hwnd, nil, 0, 0, rect.right - rect.left, rect.bottom - rect.top,
+		win32.SWP_NOMOVE | win32.SWP_NOZORDER | win32.SWP_NOACTIVATE))
+}
+
+@(private)
+win32_get_window_position :: proc(data: rawptr, handle: Window_Handle) -> ([2]i32, bool) {
+	w := win32_find_window(cast(^Win32_Backend)data, handle)
+	if w == nil || w.hwnd == nil {return {}, false}
+	rect: win32.RECT
+	if !win32.GetWindowRect(w.hwnd, &rect) {return {}, false}
+	return {i32(rect.left), i32(rect.top)}, true
+}
+
+@(private)
+win32_set_window_position :: proc(data: rawptr, handle: Window_Handle, position: [2]i32) -> bool {
+	w := win32_find_window(cast(^Win32_Backend)data, handle)
+	if w == nil || w.hwnd == nil {return false}
+	return bool(win32.SetWindowPos(w.hwnd, nil, position.x, position.y, 0, 0,
+		win32.SWP_NOSIZE | win32.SWP_NOZORDER | win32.SWP_NOACTIVATE))
+}
+
+@(private)
 win32_is_window_focused :: proc(data: rawptr, handle: Window_Handle) -> bool {
 	w := win32_find_window(cast(^Win32_Backend)data, handle)
 	if w == nil {return false}
@@ -683,12 +722,13 @@ win32_capture_pointer :: proc(data: rawptr, enabled: bool) -> bool {
 	return true
 }
 
-win32_set_move_hit_test :: proc(
-	data: rawptr, handle: Window_Handle, user: rawptr, hit_test: proc(user: rawptr, position: [2]f32) -> bool,
+@(private)
+win32_set_window_hit_test :: proc(
+	data: rawptr, handle: Window_Handle, user: rawptr, hit_test: Window_Hit_Test,
 ) {
 	if w := win32_find_window(cast(^Win32_Backend)data, handle); w != nil {
-		w.move_hit_user = user
-		w.move_hit_test = hit_test
+		w.hit_user = user
+		w.hit_test = hit_test
 	}
 }
 
@@ -1597,11 +1637,13 @@ win32_wnd_proc :: proc "system" (hwnd: win32.HWND, msg: win32.UINT, wparam: win3
 		if win32_is_synthesized_mouse() {return 0}
 		x, y := win32_lparam_pos(w, lparam)
 		mods := win32_current_modifiers(b)
-		if msg == win32.WM_LBUTTONDOWN && mods == {} && w.move_hit_test != nil &&
+		if msg == win32.WM_LBUTTONDOWN && mods == {} && w.hit_test != nil &&
 		   (wparam & (win32.MK_RBUTTON | win32.MK_MBUTTON | win32.MK_XBUTTON1 | win32.MK_XBUTTON2)) == 0 &&
-		   b.captured_hwnd == nil && w.move_hit_test(w.move_hit_user, {x, y}) &&
-		   win32_start_system_move(b, w.handle) {
-			return 0
+		   b.captured_hwnd == nil {
+			region := w.hit_test(w.hit_user, {x, y})
+			if region == .Draggable && win32_start_system_move(b, w.handle) {return 0}
+			if edge, resize := window_hit_resize_edge(region); resize && .Resizable in w.flags &&
+			   win32_start_system_resize(b, w.handle, edge) {return 0}
 		}
 		btn: Mouse_Button
 		pressed: bool

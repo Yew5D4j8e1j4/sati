@@ -534,6 +534,9 @@ start_external_drag :: proc(req: External_Drag_Request, ctx: ^Context = nil) -> 
 	state := get_context_state(ctx)
 	has_offers := len(req.offers) > 0 || req.mime_type != "" || req.provide_cb != nil
 	if state == nil || !has_offers || state.platform.start_external_drag == nil {return false}
+	if !state.headless && (state.external_drag_state.status == .Active || state.external_drag_state.status == .Dropped) {
+		return false
+	}
 
 	// An icon requested during the build uses the candidate's geometry once layout is complete.
 	capture_icon := req.icon_element != nil && len(req.icon_rgba) == 0
@@ -2193,7 +2196,7 @@ handle_platform_event :: proc(ev: plat.Event, ctx: ^Context = nil) {
 	     plat.Event_Pointer_Move, plat.Event_Pointer_Button, plat.Event_Pointer_Wheel,
 	     plat.Event_Touch, plat.Event_Pinch,
 	     plat.Event_Drop_Begin, plat.Event_Drop_Motion, plat.Event_Drop_File, plat.Event_Drop_Text,
-	     plat.Event_Drop_Complete, plat.Event_Drop_Leave, plat.Event_Drop_Perform:
+	     plat.Event_Drop_Complete, plat.Event_Drop_Leave:
 		for child := native_windows; child != state && child != nil; child = child.next_native_window {
 			if child.modal_parent == state {return}
 		}
@@ -2359,10 +2362,6 @@ handle_platform_event :: proc(ev: plat.Event, ctx: ^Context = nil) {
 		input_push_external_drop(&state.interaction, .Text, {p.x, p.y}, p.text)
 	case plat.Event_Drop_Leave:
 		input_push_external_drop(&state.interaction, .Leave, {})
-	case plat.Event_Drop_Perform:
-		when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
-			wayland_deliver_drop(state, p)
-		}
 	case plat.Event_Drop_Complete:
 		input_push_external_drop(&state.interaction, .Complete, {p.x, p.y}, "")
 	}

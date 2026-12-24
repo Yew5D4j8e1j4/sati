@@ -3,6 +3,7 @@ package platform
 
 import "base:runtime"
 import "core:c"
+import "core:encoding/entity"
 import "core:mem"
 import "core:strings"
 import "core:time"
@@ -76,7 +77,7 @@ foreign wayland {
 
 @(private)
 Surface_Request :: enum u32 {
-	Destroy = 0, Attach = 1, Damage = 2, Commit = 6, Set_Buffer_Scale = 8, Damage_Buffer = 9,
+	Destroy = 0, Attach = 1, Damage = 2, Commit = 6, Set_Buffer_Scale = 8, Damage_Buffer = 9, Offset = 10,
 }
 
 // Version 1 of the stable xdg-shell and optional xdg-decoration protocols.
@@ -1349,6 +1350,10 @@ WL_Window :: struct {
 	role:        Window_Role,
 	transparent: bool,
 	drop_enabled: bool,
+	modal_parent: Window_Handle,
+	resizable:   bool,
+	hit_test:    Window_Hit_Test,
+	hit_user:    rawptr,
 	surface:     Proxy,
 	xdg_surface: Proxy,
 	toplevel:    Proxy,
@@ -1417,6 +1422,7 @@ WL_Touch_Point :: struct {
 	id:     i32,
 	window: Window_Handle,
 	x, y:   f32,
+	serial: u32,
 }
 
 @(private)
@@ -1476,6 +1482,9 @@ Wayland_Backend :: struct {
 	last_input_serial:    u32,
 	pointer_x, pointer_y: f32,
 	pointer_left_down:    bool,
+	pointer_primary_grab: bool,
+	pointer_grab_serial:  u32,
+	pointer_buttons:      int,
 	previous_click:       WL_Click,
 	pointer_frame:        WL_Pointer_Frame,
 	last_cursor:          Cursor_Kind,
@@ -1506,7 +1515,9 @@ Wayland_Backend :: struct {
 	dnd_mime:           string,
 	dnd_transfer:       WL_Drop_Transfer,
 	dnd_cancel_window:  Window_Handle,
-	outbound_drag:      bool,
+	outbound_drag_window: Window_Handle,
+	cancel_outbound_drag: proc(data: rawptr) -> bool,
+	cancel_outbound_drag_data: rawptr,
 	dnd_x, dnd_y:       f32,
 	clipboard_source:   ^WL_Source,
 	primary_source:     ^WL_Source,
@@ -1591,6 +1602,7 @@ wayland_backend :: proc(wb: ^Wayland_Backend) -> Backend {
 		set_size_hints      = wb_set_size_hints,
 		set_modal           = wb_set_modal,
 		set_window_state    = wb_set_window_state,
+		set_window_hit_test = wb_set_window_hit_test,
 		start_system_move   = wb_start_system_move,
 		start_system_resize = wb_start_system_resize,
 		apply_output        = wb_apply_output,
@@ -1822,6 +1834,10 @@ wb_seat_capabilities :: proc "c" (data: rawptr, seat: Proxy, caps: u32) {
 		wb.cursor_shape = nil
 		wl_proxy_destroy(wb.pointer)
 		wb.pointer = nil
+		wb.pointer_focus = INVALID_WINDOW
+		wb.pointer_left_down = false
+		wb.pointer_primary_grab = false
+		wb.pointer_buttons = 0
 		wb.previous_click = {}
 	}
 
@@ -1865,13 +1881,14 @@ wb_touch_down :: proc "c" (data: rawptr, _: Proxy, serial, time_ms: u32, surface
 	if w == nil {return}
 	wb.last_input_serial = serial
 	x, y := wl_fixed_to_f32(sx), wl_fixed_to_f32(sy)
+	if wb_begin_window_gesture(w, {x, y}, serial) {return}
 	slot := -1
 	for i in 0 ..< len(wb.touch_points) {
 		if wb.touch_points[i].active && wb.touch_points[i].id == id {slot = i; break}
 		if !wb.touch_points[i].active && slot < 0 {slot = i}
 	}
 	if slot >= 0 {
-		wb.touch_points[slot] = {active = true, id = id, window = w.handle, x = x, y = y}
+		wb.touch_points[slot] = {active = true, id = id, window = w.handle, x = x, y = y, serial = serial}
 	}
 	wb_emit(wb, Event{
 		window       = w.handle,
@@ -1993,6 +2010,9 @@ wb_pointer_leave :: proc "c" (data: rawptr, _: Proxy, serial: u32, surface: Prox
 	wb.pointer_enter_serial = 0
 	if w != nil && wb.pointer_focus == w.handle {
 		wb.pointer_focus = INVALID_WINDOW
+		wb.pointer_left_down = false
+		wb.pointer_primary_grab = false
+		wb.pointer_buttons = 0
 		wb.previous_click = {}
 		wb_emit(wb, Event{window = w.handle, payload = Event_Pointer_Leave{kind = .Mouse}})
 	}
@@ -2019,9 +2039,27 @@ wb_pointer_button :: proc "c" (data: rawptr, _: Proxy, serial, time_ms, button, 
 	wb.last_input_serial = serial
 	if wb.pointer_focus == INVALID_WINDOW {return}
 	btn, ok := linux_btn_to_mouse_button(button)
+	primary := ok && btn == .Left
+	pressed := state != 0
+	if pressed {
+		if wb.pointer_buttons == 0 {
+			wb.pointer_primary_grab = primary
+			wb.pointer_grab_serial = serial
+		}
+		wb.pointer_buttons += 1
+	} else {
+		wb.pointer_buttons = max(wb.pointer_buttons - 1, 0)
+		if primary {wb.pointer_primary_grab = false}
+	}
 	if !ok {return}
 	wb_flush_pointer_motion(wb)
-	pressed := state != 0
+	if primary && pressed && wb.pointer_buttons == 1 && wb.modifiers == {} {
+		if w := wb_find_window(wb, wb.pointer_focus); wb_begin_window_gesture(w, {wb.pointer_x, wb.pointer_y}, serial) {
+			wb.pointer_primary_grab = false
+			wb.previous_click = {}
+			return
+		}
+	}
 	clicks := u8(1)
 	if pressed {clicks = wb_pointer_click(wb, btn, time_ms)}
 	if btn == .Left {wb.pointer_left_down = pressed}
@@ -2238,6 +2276,8 @@ wb_keyboard_key :: proc "c" (data: rawptr, _: Proxy, serial, time_ms, key_code, 
 
 @(private)
 wb_emit_key :: proc(wb: ^Wayland_Backend, key: ^Event_Key, timestamp_ns: u64) {
+	if key.key == .Escape && key.pressed && !key.repeat && wb.outbound_drag_window == wb.keyboard_focus &&
+	   wb.cancel_outbound_drag != nil && wb.cancel_outbound_drag(wb.cancel_outbound_drag_data) {return}
 	if key.key != .None {
 		wb_emit(wb, Event{window = wb.keyboard_focus, timestamp_ns = timestamp_ns, payload = key^})
 	}
@@ -2426,17 +2466,116 @@ wayland_set_external_drop_enabled :: proc(data: rawptr, handle: Window_Handle, e
 	return true
 }
 
-wayland_start_drag :: proc(data, source, surface, icon: rawptr, serial: u32) -> bool {
+wayland_drag_serial :: proc(data: rawptr, handle: Window_Handle) -> (u32, bool) {
 	wb := cast(^Wayland_Backend)data
-	if wb == nil || wb.data_device == nil || wb.outbound_drag {return false}
-	wb.outbound_drag = true
-	send(wb.data_device, Data_Device_Request.Start_Drag, {o = Proxy(source)}, {o = Proxy(surface)}, {o = Proxy(icon)}, {u = serial})
+	if wb == nil || handle == INVALID_WINDOW || wb.outbound_drag_window != INVALID_WINDOW {return 0, false}
+	if wb.pointer_focus == handle && wb.pointer_left_down && wb.pointer_primary_grab {
+		return wb.pointer_grab_serial, true
+	}
+	count := 0
+	serial: u32
+	for point in wb.touch_points {
+		if !point.active {continue}
+		if point.window != handle {return 0, false}
+		count += 1
+		serial = point.serial
+	}
+	return serial, count == 1
+}
+
+wayland_create_drag_source :: proc(data, listener, listener_data: rawptr) -> rawptr {
+	wb := cast(^Wayland_Backend)data
+	// Source versions before 3 have no successful completion notification.
+	if wb == nil || wb.data_device == nil || wl_proxy_get_version(wb.data_device) < 3 {return nil}
+	source := create_proxy(wb.data_device_manager, Data_Device_Manager_Request.Create_Data_Source, &wl_data_source_interface, {})
+	if source == nil {return nil}
+	if wl_proxy_add_listener(source, listener, listener_data) != 0 {
+		destroy_proxy(source, Data_Source_Request.Destroy)
+		return nil
+	}
+	return rawptr(source)
+}
+
+wayland_offer_drag_mime :: proc(source: rawptr, mime: cstring) {
+	send(Proxy(source), Data_Source_Request.Offer, {s = mime})
+}
+
+Wayland_Drag_Icon :: struct {
+	surface, viewport: Proxy,
+	buffer: Buffer,
+}
+
+wayland_begin_drag :: proc(
+	data: rawptr, handle: Window_Handle, source: rawptr, actions: u32,
+	icon: ^Wayland_Drag_Icon, rgba: []u8, size, logical_size, hotspot: [2]i32,
+	cancel: proc(data: rawptr) -> bool, cancel_data: rawptr,
+) -> bool {
+	wb := cast(^Wayland_Backend)data
+	serial, grabbed := wayland_drag_serial(wb, handle)
+	w := wb_find_window(wb, handle)
+	if !grabbed || w == nil || wb.data_device == nil || source == nil {return false}
+
+	if size.x > 0 && size.y > 0 && logical_size.x > 0 && logical_size.y > 0 && i64(size.x)*i64(size.y) <= i64(len(rgba)/4) &&
+	   prepare_buffer(&icon.buffer, wb.shm, size.x, size.y, true) {
+		icon.surface = create_proxy(wb.compositor, 0, &wl_surface_interface, {})
+	}
+	send(Proxy(source), Data_Source_Request.Set_Actions, {u = actions})
+	send(wb.data_device, Data_Device_Request.Start_Drag, {o = Proxy(source)}, {o = w.surface}, {o = icon.surface}, {u = serial})
+	wb.outbound_drag_window = handle
+	wb.cancel_outbound_drag = cancel
+	wb.cancel_outbound_drag_data = cancel_data
+	wb.pointer_primary_grab = false
+	wb.pointer_left_down = false
+	wb.pointer_buttons = 0
+
+	if icon.surface != nil {
+		buf := &icon.buffer
+		for y in 0..<int(buf.height) {
+			for x in 0..<int(buf.width) {
+				i := (y * int(buf.width) + x) * 4
+				a := u32(rgba[i+3])
+				r := (u32(rgba[i]) * a + 127) / 255
+				g := (u32(rgba[i+1]) * a + 127) / 255
+				b := (u32(rgba[i+2]) * a + 127) / 255
+				buf.pixels[y*buf.stride + x] = a<<24 | r<<16 | g<<8 | b
+			}
+		}
+		if wb.viewporter != nil && logical_size != size {
+			icon.viewport = create_proxy(wb.viewporter, Viewporter_Request.Get_Viewport, &wp_viewport_interface, {}, {o = icon.surface})
+		}
+		if icon.viewport != nil {
+			send(icon.viewport, Viewport_Request.Set_Destination, {i = logical_size.x}, {i = logical_size.y})
+		} else if wl_proxy_get_version(icon.surface) >= 3 && size.x % logical_size.x == 0 && size.y % logical_size.y == 0 &&
+		          size.x / logical_size.x == size.y / logical_size.y {
+			send(icon.surface, Surface_Request.Set_Buffer_Scale, {i = size.x / logical_size.x})
+		}
+		if wl_proxy_get_version(icon.surface) >= 5 {
+			send(icon.surface, Surface_Request.Attach, {o = buf.handle}, {i = 0}, {i = 0})
+			send(icon.surface, Surface_Request.Offset, {i = -hotspot.x}, {i = -hotspot.y})
+		} else {
+			send(icon.surface, Surface_Request.Attach, {o = buf.handle}, {i = -hotspot.x}, {i = -hotspot.y})
+		}
+		send(icon.surface, Surface_Request.Damage, {i = 0}, {i = 0}, {i = max(size.x, logical_size.x)}, {i = max(size.y, logical_size.y)})
+		send(icon.surface, Surface_Request.Commit)
+	}
+	_ = wl_display_flush(wb.display)
 	return true
 }
 
-wayland_end_drag :: proc(data: rawptr) {
+wayland_destroy_drag_source :: proc(data, source: rawptr, icon: ^Wayland_Drag_Icon, started: bool) {
 	wb := cast(^Wayland_Backend)data
-	if wb != nil {wb.outbound_drag = false}
+	if wb == nil || source == nil {return}
+	destroy_proxy(Proxy(source), Data_Source_Request.Destroy)
+	destroy_proxy(icon.viewport, Viewport_Request.Destroy)
+	destroy_proxy(icon.surface, Surface_Request.Destroy)
+	release_storage(&icon.buffer)
+	icon^ = {}
+	if started {
+		wb.outbound_drag_window = INVALID_WINDOW
+		wb.cancel_outbound_drag = nil
+		wb.cancel_outbound_drag_data = nil
+	}
+	_ = wl_display_flush(wb.display)
 }
 
 @(private)
@@ -2463,7 +2602,7 @@ wb_data_device_enter :: proc "c" (data: rawptr, _: Proxy, serial: u32, surface: 
 	w := wb_find_window_by_surface(wb, surface)
 	modern := wl_proxy_get_version(offer.proxy) >= 3
 	mime: cstring
-	if w != nil && w.drop_enabled && !wb.outbound_drag && wb.dnd_transfer.offer == nil &&
+	if wb_accepts_drop(wb, w) && wb.outbound_drag_window == INVALID_WINDOW && wb.dnd_transfer.offer == nil &&
 	   (!modern || offer.source_actions & WB_DND_COPY != 0) {
 		mime = wb_drop_mime(offer.mimes[:])
 	}
@@ -2500,7 +2639,7 @@ wb_data_device_drop :: proc "c" (data: rawptr, _: Proxy) {
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
 	offer := wb.dnd_offer
-	if wb.dnd_window == INVALID_WINDOW || offer == nil || wb.dnd_transfer.offer != nil ||
+	if offer == nil || !wb_accepts_drop(wb, wb_find_window(wb, wb.dnd_window)) || wb.dnd_transfer.offer != nil ||
 	   (wl_proxy_get_version(offer.proxy) >= 3 && offer.action != WB_DND_COPY) {
 		wb_drag_leave(wb)
 		return
@@ -2532,15 +2671,59 @@ wb_data_device_drop :: proc "c" (data: rawptr, _: Proxy) {
 }
 
 @(private)
+wb_accepts_drop :: proc(wb: ^Wayland_Backend, w: ^WL_Window) -> bool {
+	if w == nil || !w.drop_enabled || !w.visible {return false}
+	for child in wb.windows {
+		if child.modal_parent == w.handle {return false}
+	}
+	return true
+}
+
+@(private)
+wb_deliver_drop :: proc(wb: ^Wayland_Backend, transfer: WL_Drop_Transfer) -> bool {
+	if wb.active_sink.push == nil || !wb_accepts_drop(wb, wb_find_window(wb, transfer.window)) {return false}
+	text := string(transfer.bytes[:])
+	x, y := transfer.x, transfer.y
+	delivered := false
+	switch transfer.mime {
+	case "text/uri-list":
+		for uri in strings.split_lines_iterator(&text) {
+			encoded: string
+			if strings.has_prefix(uri, "file:///") {
+				encoded = uri[len("file://"):]
+			} else if strings.has_prefix(uri, "file://localhost/") {
+				encoded = uri[len("file://localhost"):]
+			} else {
+				continue
+			}
+			if strings.contains_any(encoded, "?#") {continue}
+			path, allocated, err := entity.percent_decode(encoded, wb.allocator)
+			if err != nil {continue}
+			defer if allocated {delete(path, wb.allocator)}
+			if strings.contains(path, "\x00") {continue}
+			wb_emit(wb, Event{window = transfer.window, payload = Event_Drop_File{x = x, y = y, path = path}})
+			delivered = true
+		}
+	case "text/plain;charset=utf-8", "text/plain":
+		if utf8.valid_string(text) && !strings.contains(text, "\x00") {
+			normalized, allocated := strings.replace_all(text, "\r\n", "\n", wb.allocator)
+			if normalized == "" && text != "" {return false}
+			defer if allocated {delete(normalized, wb.allocator)}
+			wb_emit(wb, Event{window = transfer.window, payload = Event_Drop_Text{x = x, y = y, text = normalized}})
+			delivered = true
+		}
+	}
+	return delivered
+}
+
+@(private)
 wb_end_drop_transfer :: proc(wb: ^Wayland_Backend, received: bool) {
 	transfer := wb.dnd_transfer
 	if transfer.offer == nil {return}
 	wb.dnd_transfer = {}
 	_ = posix.close(transfer.fd)
-	if received {
-		wb_emit(wb, Event{window = transfer.window, payload = Event_Drop_Perform{
-			x = transfer.x, y = transfer.y, mime_type = transfer.mime, data = transfer.bytes[:],
-		}})
+	if received && wb_deliver_drop(wb, transfer) {
+		wb_emit(wb, Event{window = transfer.window, payload = Event_Drop_Complete{x = transfer.x, y = transfer.y}})
 		if wl_proxy_get_version(transfer.offer.proxy) >= 3 {
 			send(transfer.offer.proxy, Data_Offer_Request.Finish)
 		}
@@ -2550,7 +2733,6 @@ wb_end_drop_transfer :: proc(wb: ^Wayland_Backend, received: bool) {
 	delete(transfer.bytes)
 	wb_remove_offer(wb, transfer.offer)
 }
-
 @(private)
 wb_read_drop_transfer :: proc(wb: ^Wayland_Backend) {
 	// Keep input dispatch responsive while a source streams the selection.
@@ -3155,6 +3337,7 @@ wb_create_window :: proc(data: rawptr, requested: Window_Desc) -> (Window_Handle
 	wb.next_handle += 1
 	w.backend = wb
 	w.drop_enabled = true
+	w.resizable = .Resizable in desc.flags
 	w.role = desc.role
 	w.transparent = .Transparent in desc.flags
 	w.width = desc.width > 0 ? desc.width : 640
@@ -3234,6 +3417,7 @@ wb_create_window :: proc(data: rawptr, requested: Window_Desc) -> (Window_Handle
 					send(w.decoration, Decoration_Request.Set_Mode, {u = 2}) // server-side
 				}
 			}
+			if .Modal in desc.flags {w.modal_parent = desc.parent}
 			if .Modal in desc.flags && wb.wm_dialog != nil {
 				w.dialog = create_proxy(wb.wm_dialog, Wm_Dialog_Request.Get_Xdg_Dialog, &xdg_dialog_v1_interface, {}, {o = w.toplevel})
 				if w.dialog != nil {send(w.dialog, Xdg_Dialog_Request.Set_Modal)}
@@ -3264,7 +3448,13 @@ wb_destroy_window :: proc(data: rawptr, handle: Window_Handle) {
 	_ = wayland_set_external_drop_enabled(wb, handle, false)
 	if wb.dnd_cancel_window == handle {wb.dnd_cancel_window = INVALID_WINDOW}
 	unordered_remove(&wb.windows, idx)
-	if wb.pointer_focus == handle {wb.pointer_focus = INVALID_WINDOW; wb.pointer_frame = {}}
+	if wb.pointer_focus == handle {
+		wb.pointer_focus = INVALID_WINDOW
+		wb.pointer_frame = {}
+		wb.pointer_left_down = false
+		wb.pointer_primary_grab = false
+		wb.pointer_buttons = 0
+	}
 	if wb.previous_click.window == handle {wb.previous_click = {}}
 	if wb.keyboard_focus == handle {
 		wb.keyboard_focus = INVALID_WINDOW
@@ -3368,6 +3558,7 @@ wb_set_modal :: proc(data: rawptr, handle: Window_Handle, parent: Window_Handle,
 			send(w.toplevel, Toplevel_Request.Set_Parent, {o = pw.toplevel})
 		}
 	}
+	w.modal_parent = modal ? parent : INVALID_WINDOW
 	if wb.wm_dialog != nil {
 		if w.dialog == nil && modal {
 			w.dialog = create_proxy(wb.wm_dialog, Wm_Dialog_Request.Get_Xdg_Dialog, &xdg_dialog_v1_interface, {}, {o = w.toplevel})
@@ -3434,6 +3625,32 @@ wb_set_window_state :: proc(data: rawptr, handle: Window_Handle, action: Window_
 	}
 	_ = wl_display_flush(wb.display)
 	return true
+}
+
+@(private)
+wb_set_window_hit_test :: proc(data: rawptr, handle: Window_Handle, user: rawptr, hit_test: Window_Hit_Test) {
+	if w := wb_find_window(cast(^Wayland_Backend)data, handle); w != nil {
+		w.hit_test, w.hit_user = hit_test, user
+	}
+}
+
+@(private)
+wb_begin_window_gesture :: proc(w: ^WL_Window, position: [2]f32, serial: u32) -> bool {
+	if w == nil || w.toplevel == nil || w.hit_test == nil || w.backend.seat == nil {return false}
+	for child in w.backend.windows {
+		if child.modal_parent == w.handle {return false}
+	}
+	wb := w.backend
+	region := w.hit_test(w.hit_user, position)
+	if region == .Draggable {
+		send(w.toplevel, Toplevel_Request.Move, {o = wb.seat}, {u = serial})
+		return true
+	}
+	if edge, resize := window_hit_resize_edge(region); resize && w.resizable {
+		send(w.toplevel, Toplevel_Request.Resize, {o = wb.seat}, {u = serial}, {u = resize_edge_to_xdg(edge)})
+		return true
+	}
+	return false
 }
 
 @(private)

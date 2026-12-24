@@ -1,6 +1,7 @@
 package platform
 
 import "core:os"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -95,6 +96,138 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 	}
 
 	@(test)
+	wayland_drag_requires_the_live_primary_grab_on_the_origin :: proc(t: ^testing.T) {
+		wb := Wayland_Backend{pointer_focus = 1}
+		wb_pointer_button(&wb, nil, 10, 100, 0x110, 1)
+		wb_pointer_button(&wb, nil, 11, 101, 0x111, 1)
+		serial, ok := wayland_drag_serial(&wb, 1)
+		testing.expect(t, ok)
+		testing.expect_value(t, serial, u32(10))
+		_, ok = wayland_drag_serial(&wb, 2)
+		testing.expect(t, !ok)
+		wb.outbound_drag_window = 1
+		_, ok = wayland_drag_serial(&wb, 1)
+		testing.expect(t, !ok)
+		wb.outbound_drag_window = INVALID_WINDOW
+		wb_pointer_button(&wb, nil, 12, 102, 0x110, 0)
+		_, ok = wayland_drag_serial(&wb, 1)
+		testing.expect(t, !ok)
+		wb_pointer_button(&wb, nil, 13, 103, 0x110, 1)
+		_, ok = wayland_drag_serial(&wb, 1)
+		testing.expect(t, !ok)
+		wb_pointer_button(&wb, nil, 14, 104, 0x111, 0)
+		wb_pointer_button(&wb, nil, 15, 105, 0x110, 0)
+		_, ok = wayland_drag_serial(&wb, 1)
+		testing.expect(t, !ok)
+
+		wb.touch_points[0] = {active = true, window = 1, serial = 16}
+		serial, ok = wayland_drag_serial(&wb, 1)
+		testing.expect(t, ok)
+		testing.expect_value(t, serial, u32(16))
+		_, ok = wayland_drag_serial(&wb, 2)
+		testing.expect(t, !ok)
+		wb.touch_points[1] = {active = true, window = 1, serial = 17}
+		_, ok = wayland_drag_serial(&wb, 1)
+		testing.expect(t, !ok)
+		wb_touch_cancel(&wb, nil)
+		_, ok = wayland_drag_serial(&wb, 1)
+		testing.expect(t, !ok)
+	}
+
+	@(test)
+	wayland_escape_routes_to_the_active_drag_source :: proc(t: ^testing.T) {
+		cancelled := 0
+		wb := Wayland_Backend{
+			keyboard_focus = 2,
+			outbound_drag_window = 1,
+			cancel_outbound_drag_data = &cancelled,
+			cancel_outbound_drag = proc(data: rawptr) -> bool {
+				(cast(^int)data)^ += 1
+				return true
+			},
+		}
+		q: Event_Queue
+		queue_init(&q)
+		defer queue_destroy(&q)
+		wb.active_sink = queue_sink(&q)
+
+		key := Event_Key{key = .Escape, pressed = true}
+		wb_emit_key(&wb, &key, 1)
+		testing.expect_value(t, cancelled, 0)
+		testing.expect_value(t, queue_len(&q), 1)
+
+		wb.keyboard_focus = 1
+		wb_emit_key(&wb, &key, 2)
+		testing.expect_value(t, cancelled, 1)
+		testing.expect_value(t, queue_len(&q), 1)
+
+		key = {key = .K, pressed = true}
+		wb_emit_key(&wb, &key, 3)
+		testing.expect_value(t, queue_len(&q), 2)
+	}
+
+	@(test)
+	wayland_drop_delivery_validates_and_normalizes_offers :: proc(t: ^testing.T) {
+		Delivery :: struct {
+			files: [dynamic]string,
+			text: string,
+			text_count: int,
+		}
+		delivery: Delivery
+		defer {
+			for path in delivery.files {delete(path)}
+			delete(delivery.files)
+			delete(delivery.text)
+		}
+
+		wb := Wayland_Backend{allocator = context.allocator}
+		window := WL_Window{handle = 1, visible = true, drop_enabled = true}
+		windows := [?]^WL_Window{&window}
+		append(&wb.windows, ..windows[:])
+		defer delete(wb.windows)
+		wb.active_sink = {
+			data = &delivery,
+			push = proc(data: rawptr, event: Event) {
+				d := cast(^Delivery)data
+				#partial switch p in event.payload {
+				case Event_Drop_File: append(&d.files, strings.clone(p.path))
+				case Event_Drop_Text:
+					d.text = strings.clone(p.text)
+					d.text_count += 1
+				}
+			},
+		}
+
+		deliver :: proc(wb: ^Wayland_Backend, mime, data: string) -> bool {
+			bytes: [dynamic]u8
+			append(&bytes, ..transmute([]u8)data)
+			defer delete(bytes)
+			return wb_deliver_drop(wb, {window = 1, mime = mime, bytes = bytes})
+		}
+		testing.expect(t, deliver(&wb, "text/uri-list", "# comment\r\nfile:///tmp/first%20file\r\nfile://localhost/tmp/second%23file\nfile://remote/tmp/file\nhttps://example.com\nfile:///tmp/bad%00file\nfile:///tmp/bad%2\nfile:///tmp/file?query"))
+		testing.expect_value(t, len(delivery.files), 2)
+		if len(delivery.files) == 2 {
+			testing.expect_value(t, delivery.files[0], "/tmp/first file")
+			testing.expect_value(t, delivery.files[1], "/tmp/second#file")
+		}
+		testing.expect(t, deliver(&wb, "text/plain;charset=utf-8", "café\r\nsecond line"))
+		testing.expect_value(t, delivery.text, "café\nsecond line")
+		testing.expect(t, !deliver(&wb, "text/plain", "invalid \xff"))
+		testing.expect(t, !deliver(&wb, "text/plain", "embedded\x00nul"))
+		testing.expect(t, !deliver(&wb, "text/uri-list", "https://example.com"))
+		testing.expect(t, !deliver(&wb, "application/octet-stream", "arbitrary bytes"))
+		testing.expect_value(t, delivery.text_count, 1)
+		testing.expect_value(t, len(delivery.files), 2)
+
+		window.drop_enabled = false
+		testing.expect(t, !deliver(&wb, "text/plain", "disabled"))
+		window.drop_enabled = true
+		modal := WL_Window{handle = 2, modal_parent = 1}
+		append(&wb.windows, &modal)
+		testing.expect(t, !deliver(&wb, "text/plain", "blocked by modal"))
+		testing.expect_value(t, delivery.text_count, 1)
+	}
+	@(test)
 	wayland_ime_surrounding_text_is_utf8_and_bounded :: proc(t: ^testing.T) {
 		text := "Aé候😀Z"
 		selected, cursor, anchor := wb_ime_surrounding_text(text, 6, 3)
@@ -144,7 +277,6 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		testing.expect(t, wb.xdg_exporter != nil)
 		testing.expect(t, wb.xdg_activation != nil)
 		testing.expect(t, wb.linux_dmabuf != nil)
-		testing.expect(t, wb.wm_dialog != nil)
 		testing.expect(t, wb.text_input != nil)
 
 		// Create a real toplevel window + modal dialog child
@@ -170,6 +302,9 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		})
 		testing.expect(t, dlg_ok && dlg_h != INVALID_WINDOW)
 		if dlg_ok {defer b.destroy_window(b.data, dlg_h)}
+		if dlg_ok && wb.wm_dialog != nil {
+			testing.expect(t, wb_find_window(wb, dlg_h).dialog != nil)
+		}
 
 		// Wake up pipe + wait_events must return promptly without blocking
 		q: Event_Queue

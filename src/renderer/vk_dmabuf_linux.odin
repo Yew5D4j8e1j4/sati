@@ -2,6 +2,8 @@
 package renderer
 
 import "core:c"
+import "core:fmt"
+import "core:sys/linux"
 import "core:math"
 import "core:strings"
 import "core:sys/posix"
@@ -321,6 +323,64 @@ vk_create_syncobj_timeline :: proc(dev: ^VK_Device) -> (sem: vk.Semaphore, fd: i
 	return sem, i32(raw_fd), true
 }
 
+@(private)
+vk_create_dmabuf_write_semaphore :: proc(dev: ^VK_Device) -> vk.Semaphore {
+	export_info := vk.ExportSemaphoreCreateInfo{
+		sType = .EXPORT_SEMAPHORE_CREATE_INFO, handleTypes = {.SYNC_FD},
+	}
+	info := vk.SemaphoreCreateInfo{sType = .SEMAPHORE_CREATE_INFO, pNext = &export_info}
+	sem: vk.Semaphore
+	if vk.CreateSemaphore(dev.device, &info, nil, &sem) != .SUCCESS {return 0}
+	return sem
+}
+
+@(private)
+vk_dmabuf_import_write_fence :: proc(dev: ^VK_Device, slot: ^VK_DMABUF_Slot) -> bool {
+	info := vk.SemaphoreGetFdInfoKHR{
+		sType = .SEMAPHORE_GET_FD_INFO_KHR, semaphore = slot.write_sem, handleType = {.SYNC_FD},
+	}
+	fd: c.int = -1
+	if vk.GetSemaphoreFdKHR(dev.device, &info, &fd) != .SUCCESS {return false}
+	// Vulkan represents an already-signaled SYNC_FD with -1.
+	if fd == -1 {return true}
+	defer _ = posix.close(posix.FD(fd))
+
+	// Linux dma-buf.h: _IOW('b', 3, struct dma_buf_import_sync_file).
+	// All exported planes of this image share the same DMA-BUF file.
+	DMA_BUF_IOCTL_IMPORT_SYNC_FILE :: u32(0x40086203)
+	DMA_BUF_SYNC_WRITE :: u32(2)
+	fence := struct {flags: u32, fd: i32}{DMA_BUF_SYNC_WRITE, i32(fd)}
+	return linux.ioctl(linux.Fd(slot.dmabuf.planes[0].fd), DMA_BUF_IOCTL_IMPORT_SYNC_FILE, uintptr(&fence)) == 0
+}
+
+@(private)
+vk_dmabuf_finish_write :: proc(p: ^VK_Painter, slot: ^VK_DMABUF_Slot, submitted: u64, signaled_extra: bool, index, damage_count: int) -> bool {
+	waiter := p.dmabuf_waiter
+	completed: u64
+	if p.dmabuf_trace {
+		_ = vk.GetSemaphoreCounterValue(waiter.device, waiter.completed, &completed)
+	}
+	if slot.explicit_sync {
+		if p.dmabuf_trace {fmt.eprintf("dmabuf slot=%d submit=%d completed=%d damage=%d handoff=syncobj\n", index, submitted, completed, damage_count)}
+		return true
+	}
+	if signaled_extra && vk_dmabuf_import_write_fence(&p.shared.dev, slot) {
+		if p.dmabuf_trace {fmt.eprintf("dmabuf slot=%d submit=%d completed=%d damage=%d handoff=sync-file\n", index, submitted, completed, damage_count)}
+		return true
+	}
+	if signaled_extra {p.dmabuf_sync_file_failed = true}
+
+	// Without a fence the compositor can consume, publish only after this
+	// submission completes. wl_buffer.release covers reuse, not producer writes.
+	point := submitted
+	info := vk.SemaphoreWaitInfo{
+		sType = .SEMAPHORE_WAIT_INFO, semaphoreCount = 1,
+		pSemaphores = &waiter.completed, pValues = &point,
+	}
+	if vk.WaitSemaphores(waiter.device, &info, max(u64)) != .SUCCESS {return false}
+	if p.dmabuf_trace {fmt.eprintf("dmabuf slot=%d submit=%d completed_before_wait=%d damage=%d handoff=wait\n", index, submitted, completed, damage_count)}
+	return true
+}
 vk_render_dmabuf :: proc(
 	p: ^VK_Painter,
 	frame: ^Paint_Frame,
@@ -466,6 +526,16 @@ vk_render_dmabuf :: proc(
 	semaphores := [2]vk.Semaphore{p.dmabuf_waiter.completed, slot.acq_sem}
 	points := [2]u64{submitted, slot.acq_pt + 1}
 	count := slot.explicit_sync ? u32(2) : u32(1)
+	if !slot.explicit_sync && p.shared.dev.has_sync_file && !p.dmabuf_sync_file_failed {
+		if slot.write_sem == 0 {slot.write_sem = vk_create_dmabuf_write_semaphore(&p.shared.dev)}
+		if slot.write_sem != 0 {
+			semaphores[1] = slot.write_sem
+			points[1] = 0 // The write fence semaphore is binary.
+			count = 2
+		} else {
+			p.dmabuf_sync_file_failed = true
+		}
+	}
 	tl_si := vk.TimelineSemaphoreSubmitInfo{
 		sType = .TIMELINE_SEMAPHORE_SUBMIT_INFO,
 		signalSemaphoreValueCount = count, pSignalSemaphoreValues = raw_data(points[:]),
@@ -485,6 +555,7 @@ vk_render_dmabuf :: proc(
 	p.dmabuf_submitted = submitted
 	slot.gpu_point = submitted
 	if slot.explicit_sync {slot.acq_pt = points[1]}
+	if !vk_dmabuf_finish_write(p, slot, submitted, count == 2, chosen, len(p.damage_rects)) {return .Failed}
 	p.last_submit_us = f64(time.tick_since(t_sub)) / 1000.0
 
 	slot.needs_full_blit = false

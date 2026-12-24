@@ -51,6 +51,37 @@ Window_Geometry :: struct {
 	scale:     f32,
 }
 
+Window_Hit_Region :: enum {
+	Normal,
+	Draggable,
+	Resize_Top_Left,
+	Resize_Top,
+	Resize_Top_Right,
+	Resize_Right,
+	Resize_Bottom_Right,
+	Resize_Bottom,
+	Resize_Bottom_Left,
+	Resize_Left,
+}
+
+Window_Hit_Test :: proc(user: rawptr, position: [2]f32) -> Window_Hit_Region
+
+@(private)
+window_hit_resize_edge :: proc(region: Window_Hit_Region) -> (Resize_Edge, bool) {
+	switch region {
+	case .Normal, .Draggable: return {}, false
+	case .Resize_Top_Left:     return .Top_Left, true
+	case .Resize_Top:          return .Top, true
+	case .Resize_Top_Right:    return .Top_Right, true
+	case .Resize_Right:        return .Right, true
+	case .Resize_Bottom_Right: return .Bottom_Right, true
+	case .Resize_Bottom:       return .Bottom, true
+	case .Resize_Bottom_Left:  return .Bottom_Left, true
+	case .Resize_Left:         return .Left, true
+	}
+	return {}, false
+}
+
 Resize_Edge :: enum u8 {
 	Top,
 	Bottom,
@@ -356,7 +387,6 @@ Event_Drop_Enter    :: struct {x, y: f32, mime_types: []string}
 Event_Drop_Motion   :: struct {x, y: f32}
 Event_Drop_File     :: struct {x, y: f32, path: string}
 Event_Drop_Text     :: struct {x, y: f32, text: string}
-Event_Drop_Perform  :: struct {x, y: f32, mime_type: string, data: []u8}
 Event_Drop_Complete :: struct {x, y: f32}
 Event_Drop_Leave    :: struct {}
 
@@ -391,7 +421,6 @@ Event_Payload :: union {
 	Event_Drop_Motion,
 	Event_Drop_File,
 	Event_Drop_Text,
-	Event_Drop_Perform,
 	Event_Drop_Complete,
 	Event_Drop_Leave,
 	Event_Theme_Changed,
@@ -625,11 +654,15 @@ Backend :: struct {
 	create_window:       proc(data: rawptr, desc: Window_Desc) -> (Window_Handle, bool),
 	destroy_window:      proc(data: rawptr, handle: Window_Handle),
 	window_geometry:     proc(data: rawptr, handle: Window_Handle) -> Window_Geometry,
+	set_client_size:     proc(data: rawptr, handle: Window_Handle, size: [2]i32) -> bool,
+	window_position:     proc(data: rawptr, handle: Window_Handle) -> ([2]i32, bool),
+	set_window_position: proc(data: rawptr, handle: Window_Handle, position: [2]i32) -> bool,
 	is_window_focused:   proc(data: rawptr, handle: Window_Handle) -> bool,
 	set_visible:         proc(data: rawptr, handle: Window_Handle, visible: bool),
 	set_title:           proc(data: rawptr, handle: Window_Handle, title: string),
 	set_size_hints:      proc(data: rawptr, handle: Window_Handle, min_w, min_h, max_w, max_h: i32) -> bool,
 	set_modal:           proc(data: rawptr, handle: Window_Handle, parent: Window_Handle, modal: bool) -> bool,
+	set_window_hit_test: proc(data: rawptr, handle: Window_Handle, user: rawptr, hit_test: Window_Hit_Test),
 	set_window_state:    proc(data: rawptr, handle: Window_Handle, action: Window_State_Action) -> bool,
 	capture_pointer:     proc(data: rawptr, enabled: bool) -> bool,
 	start_system_move:   proc(data: rawptr, handle: Window_Handle) -> bool,

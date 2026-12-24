@@ -1,6 +1,7 @@
 package sati
 
 import render "renderer"
+import plat "platform"
 import "core:math"
 import "core:slice"
 import "core:strings"
@@ -141,18 +142,7 @@ Text_Config :: struct {
 	unscaled_text:  bool, // Use logical units rather than the user's text size.
 }
 
-Window_Hit_Region :: enum {
-	Normal,
-	Draggable,
-	Resize_Top_Left,
-	Resize_Top,
-	Resize_Top_Right,
-	Resize_Right,
-	Resize_Bottom_Right,
-	Resize_Bottom,
-	Resize_Bottom_Left,
-	Resize_Left,
-}
+Window_Hit_Region :: plat.Window_Hit_Region
 
 Window_Resize_Edge :: enum {
 	Top_Left, Top, Top_Right, Right, Bottom_Right, Bottom, Bottom_Left, Left,

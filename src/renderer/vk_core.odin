@@ -26,6 +26,7 @@ VK_Device :: struct {
 	has_drm_mod:       bool,
 	has_dmabuf_ext:    bool,
 	has_explicit_sync: bool,
+	has_sync_file:     bool,
 	has_win32_ext_mem: bool,
 	has_win32_ext_sem: bool,
 	device_luid:       [8]u8,
@@ -199,9 +200,15 @@ vk_device_init :: proc(pref: VK_GPU_Preference = .Integrated, allocator := conte
 		drv_props := vk.PhysicalDeviceDriverProperties{sType = .PHYSICAL_DEVICE_DRIVER_PROPERTIES}
 		props2 := vk.PhysicalDeviceProperties2{sType = .PHYSICAL_DEVICE_PROPERTIES_2, pNext = &drv_props}
 		vk.GetPhysicalDeviceProperties2(dev.phys, &props2)
-		if has_sem_fd && drv_props.driverID != .NVIDIA_PROPRIETARY {
+		if has_sem_fd {
 			append(&enabled_exts, "VK_KHR_external_semaphore_fd")
-			dev.has_explicit_sync = true
+			dev.has_explicit_sync = drv_props.driverID != .NVIDIA_PROPRIETARY
+			info := vk.PhysicalDeviceExternalSemaphoreInfo{
+				sType = .PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO, handleType = {.SYNC_FD},
+			}
+			props := vk.ExternalSemaphoreProperties{sType = .EXTERNAL_SEMAPHORE_PROPERTIES}
+			vk.GetPhysicalDeviceExternalSemaphoreProperties(dev.phys, &info, &props)
+			dev.has_sync_file = .EXPORTABLE in props.externalSemaphoreFeatures
 		}
 	} else when ODIN_OS == .Windows {
 		id_props := vk.PhysicalDeviceIDProperties{sType = .PHYSICAL_DEVICE_ID_PROPERTIES}

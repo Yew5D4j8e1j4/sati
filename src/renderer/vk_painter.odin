@@ -93,6 +93,7 @@ VK_DMABUF_Slot :: struct {
 	res:             VK_Frame_Resources,
 	acq_sem:         vk.Semaphore,
 	rel_sem:         vk.Semaphore,
+	write_sem:       vk.Semaphore,
 	wl_acq_tl:       plat.Sync_Timeline,
 	wl_rel_tl:       plat.Sync_Timeline,
 	acq_pt:          u64,
@@ -421,6 +422,7 @@ vk_painter_destroy :: proc(p: ^VK_Painter) {
 				}
 				if slot.acq_sem != 0 {vk.DestroySemaphore(p.shared.dev.device, slot.acq_sem, nil); slot.acq_sem = 0}
 				if slot.rel_sem != 0 {vk.DestroySemaphore(p.shared.dev.device, slot.rel_sem, nil); slot.rel_sem = 0}
+				if slot.write_sem != 0 {vk.DestroySemaphore(p.shared.dev.device, slot.write_sem, nil); slot.write_sem = 0}
 				if slot.wl_buf != 0 && p.presenter_bound.destroy_buffer != nil {
 					p.presenter_bound.destroy_buffer(p.presenter_bound.data, slot.wl_buf)
 					slot.wl_buf = 0

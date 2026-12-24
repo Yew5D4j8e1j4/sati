@@ -22,16 +22,15 @@ to move the window. Menu items, editors, and other controls keep their own input
 
 ## Drag and drop
 
-Open **Drag and drop** in the sidebar to move items between **To review**
-and **Reviewed**. On Windows, drag the release-notes text into another app
-that accepts dropped text,
-or drop files or selected text from another app onto the showcase window.
-`--trace-input` prints drag results.
+Open **Drag and drop** in the sidebar or launch with `--drag-and-drop`. Move
+items between **To review** and **Reviewed**. On Windows and native Wayland,
+drag the release-notes text into an app that accepts dropped text, or drop
+files or selected text onto the showcase window. The example accepts Copy
+drops while this page is open. On Wayland it reads local paths from
+`text/uri-list` and UTF-8 from the text MIME offers. `--trace-input` prints
+drag results.
 
-The interactive CPU showcase uses Sati's native Wayland backend when
-`WAYLAND_DISPLAY` is set. Pass `--sdl` for the SDL CPU backend, including its
-desktop file picker. GPU modes, `--capture`, and the SDL event-injection
-benchmark below use SDL.
+On Linux, the showcase uses Sati's native Wayland backend.
 
 ## Live-window benchmark
 
@@ -50,33 +49,38 @@ frame can publish geometry without submitting a new image. GPU intervals time
 CPU calls into the driver. For compositor-driven resize and presentation
 measurements, see [showcase latency](../../docs/kde-showcase-latency.md).
 
-## Verification
+## Native Wayland input replay on Niri
 
 ```sh
 out=/tmp/opencode/sati-kde
-mkdir -p "$out/sati"
-odin build examples/kde_showcase -out:"$out/kde-showcase"
-"$out/kde-showcase" --capture "$out/sati"
-examples/kde_showcase/verify-input.sh "$out/kde-showcase" "$out/input"
+mkdir -p "$out"
+for renderer in cpu igpu dgpu; do
+    odin build examples/kde_showcase -o:speed -linker:lld \
+        -define:SATI_SHOWCASE_GPU="$renderer" -out:"examples/kde_showcase/kde-showcase_$renderer"
+done
+examples/kde_showcase/verify-input.sh examples/kde_showcase/kde-showcase_cpu "$out/input"
 ```
 
-The replay uses `xdotool` and ImageMagick's `import` against an actual XWayland
-window. It checks tab selection on press, no reorder below threshold, reorder
-while held, selection after release, and keyboard navigation. It also checks
-slider page-repeat, left and middle dragging, release outside the slider,
-dial values across the bottom gap, editable fields, calendar navigation and Escape,
-shortcut recording and completion, dialog results, editor undo, and KDE date,
-indicator, swatch, and editable-list interactions.
-It also checks sidebar search across page content and combo choices, no-match
-and clear behavior, and opening, using, and dismissing the Go and View menus
-by mouse and keyboard. View opens a menu with a checkable Inspector action.
-The Inspector shows the current page heading and supports closing and resizing
-in place.
-On Editors it also checks splitting and unlisting a bullet, Undo/Redo of
-block changes, structured copy/paste, toolbar Bold, and splitter dragging.
-The dialog portion checks the child window dimensions, transient parent,
-modality, title-dialog movement and focus return. It also resizes the font
-picker, edits the centered sample, and checks font-size navigation and cancel.
+Run from a Niri session with one scale-1 output and an empty workspace other
+than workspace 1. The replay uses the running compositor, opens the showcase on
+that spare workspace, then returns focus to the original window. Keep the
+replay workspace focused until it finishes. It requires Python 3, a C compiler,
+`pkg-config`, `wayland-scanner`, and the Wayland and xkbcommon development
+libraries. It injects real Wayland pointer and keyboard events and saves
+screenshots, app logs, and compositor/protocol traces in the output directory.
+Niri's screenshot action also puts the captured image on the clipboard.
+
+Set `SATI_REPLAY_CASE` to a comma-separated list to run selected scenarios:
+`controls,layouts,dialogs,editors,views,kde-widgets,navigation,drag-and-drop,window-move`.
+The coordinates and expected widget text target the 1010×690 Noto Sans fixture
+with a US keyboard layout and US date/time formatting.
+
+For separate page captures without the replay:
+
+```sh
+mkdir -p "$out/pages"
+examples/kde_showcase/kde-showcase_cpu --capture "$out/pages"
+```
 
 The reference showcase defaults to stationary tabs. The drag comparison
 explicitly enables `setMovable(true)`; [QTabBar's implementation](https://github.com/qt/qtbase/blob/v6.12.1/src/widgets/widgets/qtabbar.cpp)

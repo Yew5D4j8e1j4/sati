@@ -17,7 +17,7 @@
 | `close_window(ctx)`, `request_close(ctx)`, `deinit(ctx)` | Closes a native window (deferred past open frame), requests close on next turn, or frees manual/headless context state. |
 | `request_frame(ctx)`, `set_fps(fps, ctx) -> bool` | Schedules a demand-driven wakeup or updates `Frame_Rate` (`f32` cap or `Frame_Mode`: `.Vsync`, `.Adaptive`, `.Uncapped`, `.OnDemand`, `.LowLatency`). |
 | `handle_event(event, ctx)` | Feeds an SDL event from a host-owned event loop into `ctx`. |
-| `get_window_id`, `set_window_title`, `get_window_size`, `set_window_size`, `get_window_position`, `set_window_position` | Window identity, title, logical size, and position. Programmatic sizing requires SDL; position calls fail on Wayland. Treat a native Wayland window ID as opaque. |
+| `get_window_id`, `set_window_title`, `get_window_size`, `set_window_size`, `get_window_position`, `set_window_position` | Window identity, title, logical client size, and position. Windows accepts a requested client size and uses screen pixels for the outer window position. Wayland doesn't expose absolute toplevel position or a request to force a toplevel size; use size hints and compositor-driven move/resize there. Treat native window IDs as opaque. |
 | `show_window`, `hide_window`, `raise_window`, `maximize_window`, `minimize_window`, `restore_window` | Window visibility and state. Native Wayland supports show and hide; the other state wrappers require SDL. |
 
 On desktop Linux, set `Window_Options.native_wayland = true` and `gpu = .CPU`
@@ -135,6 +135,6 @@ Call `interact(id, config, ctx) -> Response` inside or alongside a box declarati
 | `drop_target(kind, id, ctx) -> Drop_Target_Result` | Checks if active drag of matching nonzero `kind` hovers or dropped on `id`; delivers `payload` once (`dropped = true`). |
 | `is_dragging(kind, ctx) -> (active, position, drag_kind)` | Reports whether an internal drag (optionally matching `kind != 0`) is currently active. |
 | `drag_preview(config, id, ctx)` | Draws an in-window preview that follows an active widget drag. |
-| `start_external_drag(req, ctx)`, `poll_external_drag_result(ctx)` | Offers MIME data to another application. On Windows, call from the initiating primary mouse drag; Sati starts the Shell drag after publishing the frame. A supplied image or `icon_element` is optional. Poll for a negotiated Copy/Move or cancellation. |
-| `set_external_drop_enabled(enabled, ctx)` | Enables or disables incoming native file/text drops for a Windows window. Enabled by default; returns `false` where the backend does not implement the toggle. |
-| `poll_external_drop(ctx) -> (External_Drop_Event, bool)` | Drains incoming native drop events in frame order. On Windows, `.Begin`/`.Position` describe hover, `.Leave` ends a rejected or interrupted drop, and `.File`/`.Text` are followed by `.Complete` on delivery. Clone the string if retaining it beyond the frame. |
+| `start_external_drag(req, ctx)`, `poll_external_drag_result(ctx)` | Offers MIME data to another application. On Windows and Wayland, call during the initiating primary mouse drag. A supplied image or `icon_element` is optional. Poll for the negotiated result or cancellation. Wayland outbound drags require `wl_data_device` version 3 or later. |
+| `set_external_drop_enabled(enabled, ctx)` | Enables or disables incoming native file/text drops on Windows and Wayland. Enabled by default; returns `false` if the toggle is unavailable. |
+| `poll_external_drop(ctx) -> (External_Drop_Event, bool)` | Drains incoming native drop events in frame order. `.Begin`/`.Position` describe hover, `.Leave` ends an interrupted transfer, and `.File`/`.Text` are followed by `.Complete` on delivery. Clone the string if retaining it beyond the frame. |
