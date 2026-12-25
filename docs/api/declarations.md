@@ -199,8 +199,12 @@ flow_element :: proc(elements: []$Element, index: int) -> int
 
 ```odin
 Mouse_Button :: enum u8 {Left, Middle, Right, X1, X2}
-Modifier     :: enum u8 {Shift, Ctrl, Alt, Super}
+Modifier     :: enum u8 {Shift, Ctrl, Alt, Super, Caps_Lock, Num_Lock, Alt_Graph}
 Modifiers    :: bit_set[Modifier; u8]
+Scancode     :: distinct u32
+Raw_Key_Event_Kind :: enum u8 {Key_Down, Key_Up, Text_Commit}
+Raw_Key_Event :: struct {kind: Raw_Key_Event_Kind, key: Key, scancode: Scancode, modifiers: Modifiers, repeat: bool, timestamp_ns: u64, text: string}
+raw_key_events :: proc(out: []Raw_Key_Event, ctx: ^Context = nil) -> int
 PRIMARY_MODIFIER :: Modifier.Super when ODIN_OS == .Darwin else Modifier.Ctrl
 WORD_MODIFIER    :: Modifier.Alt   when ODIN_OS == .Darwin else Modifier.Ctrl
 Cursor_Kind :: enum u8 {
@@ -485,18 +489,28 @@ linear_gradient     :: proc{gradient_linear_solids, gradient_linear_colors, grad
 Shape_Space     :: enum u8 {Local, Normalized}
 Shape_Direction :: enum u8 {Up, Down, Left, Right}
 Shape_Layer     :: enum u8 {Background, Foreground}
-draw_rect :: proc(bounds: Bounds, color: Color, radii: Corner_Radius = {}, space: Shape_Space = .Local, layer: Shape_Layer = .Background, ctx: ^Context = nil)
-draw_line :: proc(a, b: [2]f32, color: Color, thickness: f32 = 1, cap: bool = true, space: Shape_Space = .Local, ctx: ^Context = nil)
-draw_polyline :: proc(points: [][2]f32, color: Color, thickness: f32 = 1, space: Shape_Space = .Local, ctx: ^Context = nil)
-draw_triangle :: proc(p0, p1, p2: [2]f32, color: Color, stroke_width: f32 = 0, corner_radius: f32 = 0, space: Shape_Space = .Local, ctx: ^Context = nil)
-draw_arc :: proc(center: [2]f32, radius: f32, start_angle, sweep_angle: f32, color: Color, thickness: f32 = 2, space: Shape_Space = .Local, ctx: ^Context = nil)
+draw_rect :: proc(bounds: Bounds, color: Color, radii: Corner_Radius = {}, space: Shape_Space = .Local, layer: Shape_Layer = .Background, ctx: ^Context = nil, op: Shape_Combine_Op = .Union, smooth_radius: f32 = 0)
+draw_custom :: proc(paint: Custom_Paint_Proc, data: $T, layer: Shape_Layer = .Background, ctx: ^Context = nil)
+paint_canvas_rect :: proc(canvas: ^Paint_Canvas, bounds: Bounds, color: Color, radii: Corner_Radius = {}, space: Shape_Space = .Local)
+paint_canvas_border :: proc(canvas: ^Paint_Canvas, bounds: Bounds, radii: Corner_Radius, border: Border)
+paint_canvas_line :: proc(canvas: ^Paint_Canvas, a, b: [2]f32, color: Color, thickness: f32 = 1, cap: bool = true, space: Shape_Space = .Local)
+paint_canvas_arc :: proc(canvas: ^Paint_Canvas, center: [2]f32, radius, start_angle, sweep_angle: f32, color: Color, thickness: f32 = 2, space: Shape_Space = .Local)
+paint_canvas_circle :: proc(canvas: ^Paint_Canvas, center: [2]f32, radius: f32, color: Color, stroke_width: f32 = 0, space: Shape_Space = .Local)
+draw_line :: proc(a, b: [2]f32, color: Color, thickness: f32 = 1, cap: bool = true, space: Shape_Space = .Local, ctx: ^Context = nil, op: Shape_Combine_Op = .Union, smooth_radius: f32 = 0)
+draw_polyline :: proc(points: [][2]f32, color: Color, thickness: f32 = 2, space: Shape_Space = .Local, ctx: ^Context = nil)
+draw_triangle :: proc(p0, p1, p2: [2]f32, color: Color, stroke_width: f32 = 0, corner_radius: f32 = 0, space: Shape_Space = .Local, ctx: ^Context = nil, op: Shape_Combine_Op = .Union, smooth_radius: f32 = 0)
+draw_arc :: proc(center: [2]f32, radius: f32, start_angle, sweep_angle: f32, color: Color, thickness: f32 = 2, space: Shape_Space = .Local, ctx: ^Context = nil, op: Shape_Combine_Op = .Union, smooth_radius: f32 = 0)
+draw_circle :: proc(center: [2]f32, radius: f32, color: Color, stroke_width: f32 = 0, space: Shape_Space = .Local, layer: Shape_Layer = .Background, ctx: ^Context = nil, op: Shape_Combine_Op = .Union, smooth_radius: f32 = 0)
+draw_ring :: proc(center: [2]f32, radius: f32, color: Color, thickness: f32 = 2, space: Shape_Space = .Local, layer: Shape_Layer = .Background, ctx: ^Context = nil, op: Shape_Combine_Op = .Union, smooth_radius: f32 = 0)
+draw_diamond :: proc(center, half_size: [2]f32, color: Color, corner_radius: f32 = 0, stroke_width: f32 = 0, space: Shape_Space = .Local, layer: Shape_Layer = .Background, ctx: ^Context = nil, op: Shape_Combine_Op = .Union, smooth_radius: f32 = 0)
+shape_group :: proc(config: Shape_Group_Config = {}, layer: Shape_Layer = .Background, ctx: ^Context = nil) -> bool
 draw_checkmark :: proc(color: Color, thickness: f32 = 2, ctx: ^Context = nil)
 draw_chevron :: proc(direction: Shape_Direction, color: Color, thickness: f32 = 1.75, ctx: ^Context = nil)
 draw_cross :: proc(color: Color, thickness: f32 = 1.75, ctx: ^Context = nil)
 
 Text_Wrap_Mode :: enum {Words, Newlines, None}
 Text_Alignment :: enum {Left, Center, Right}
-Text_Config    :: struct {color: Color, font: Font, font_size, letter_spacing, line_height: u16, wrap_mode: Text_Wrap_Mode, alignment: Text_Alignment}
+Text_Config    :: struct {color: Color, font: Font, font_size, letter_spacing, line_height: u16, wrap_mode: Text_Wrap_Mode, alignment: Text_Alignment, ellipsis, unscaled_text, right_to_left: bool}
 text :: proc(value: string, config: Text_Config = {}, ctx: ^Context = nil)
 
 Font :: u16
@@ -518,6 +532,7 @@ Image_Status         :: enum {Invalid, Loading, Ready, Failed}
 Image_Fit            :: enum u8 {Stretch, Cover}
 image_fit :: proc(image: Image_Handle, width_max: f32 = 200.0, height_max: f32 = 200.0, width_min: f32 = 0.0, height_min: f32 = 0.0, ctx: ^Context = nil) -> Sizing
 load_image :: proc(path: cstring, mipmaps := true, ctx: ^Context = nil) -> Image_Handle
+load_image_rgba :: proc(pixels: []u8, width, height: i32, premultiplied := false, ctx: ^Context = nil) -> Image_Handle
 load_images :: proc(paths: []string, mipmaps := true, ctx: ^Context = nil) -> []Image_Handle
 get_image_status :: proc(handle: Image_Handle, ctx: ^Context = nil) -> Image_Status
 destroy_image :: proc(handle: Image_Handle, ctx: ^Context = nil)

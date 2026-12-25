@@ -1,51 +1,34 @@
-# Widget API
+# Widgets, Rich Text, KDE Widgets & Locale
 
-[Reference index](README.md) · [Declarations](declarations.md) · [Per-Widget Behavior Specs](../widgets/README.md)
+Verified against `src/widgets.odin`, `src/widgets_kde.odin`, `src/text_edit.odin`, `src/rich_blocks.odin`, and `src/locale.odin`.
 
-All widgets store mutable domain values in application memory and take optional `config = DEFAULT_*`, `id = {}`, and `ctx = nil`. Always start from `DEFAULT_*` when customizing structs.
+## Controls & Navigation (`src/widgets.odin`)
+- **Buttons:** `button` (`Button_Config`, `Button_Variant`, `DEFAULT_BUTTON`), custom child content via `button_content` / `open_button` / `close_button` (`Button_Scope`), and `icon_button` / `icon_button_content` / `open_icon_button` (`Icon_Button_Config`, `DEFAULT_ICON_BUTTON`).
+- **Toggles & Choice:** `checkbox`, `tri_state_checkbox` (`Check_State`), `toggle`, `radio_group`, `segmented_control` (`Segmented_Control_Config`), `chip` (`Chip_Config`, `Chip_Result`).
+- **Ranges & Progress:** `slider` (`Slider_Orientation`, `Slider_Config`), `range_slider` (`Range_Slider_Config`), `progress_bar`, `spinner` (`Spinner_Config`).
+- **Navigation & Structure:** `tabs`, `disclosure`, `breadcrumb` (`Breadcrumb_Config`), `divider` (`Divider_Orientation`, `Divider_Config`), `card` / `open_card` / `close_card` (`Card_Config`), `toolbar` / `open_toolbar` / `close_toolbar` (`Toolbar_Config`), `splitter` (`Splitter_Resize_Mode`, `Splitter_Config`).
+- **Feedback & Status:** `badge` (`Badge_Variant`, `Badge_Config`), `banner` (`Banner_Variant`, `Banner_Config`, `Banner_Result`), `toast_stack` / `toast_push` / `toast_dismiss` (`Toast_Item`, `Toast_Queue`, `Toast_Stack_Config`, `Toast_Result`), `truncated_text`.
+- **Pickers:** `dropdown`, `searchable_picker` (`Picker_Option`, `Picker_Config`, `DEFAULT_PICKER`), `color_picker` (`Color_Picker_Config`, `DEFAULT_COLOR_PICKER`).
 
-## Controls and navigation
+## Text, Rich Text & Numeric Inputs (`src/text_edit.odin`, `src/rich_blocks.odin`, `src/widgets.odin`)
+- **Single/Multi-line inputs:** `text_input` (`Text_Input_Config`, including `unscaled_text`, `password_mask`, `input_kind`, `capitalization`, `autocorrect`, `return_key`, `rich: ^Rich_Text`, `rich_layout: Rich_Text_Layout`), `selectable_text` (`Selectable_Text_Config` with `wrap_words`), `search_input`, `number_input`.
+- **Editing helpers:** `text_clear_undo`, `Text_Canvas`.
+- **Rich Text:** `Rich_Mark` (`.Bold`, `.Italic`, `.Underline`, `.Strike`, `.Link`), `Rich_Marks`, `Rich_Span`, `Rich_Text`, `Rich_Block_Kind`, `Rich_Block`, `Rich_Text_Layout`; `rich_text_clear`, `rich_text_destroy`, `rich_text_assign`, `rich_text_assign_blocks`, `rich_text_toggle`, `rich_text_insert`, `rich_text_list_item`, `rich_text_view`. *(Note: `Rich_Text` does not support arbitrary per-span text colors or per-span background highlights; only `.Link` overrides glyph color.)*
 
-| Widget | API & Behavior | Behavior Spec |
-| --- | --- | --- |
-| **Button** | `button(label, config = DEFAULT_BUTTON, id, ctx) -> bool` — Returns `true` on activation (pointer release, `Enter` down, or `Space` up). Embeds `Box_Config`, `Interaction_Config`, `Control_Colors`. | [button](../widgets/button.md) |
-| **Checkbox** | `checkbox(label, value: ^bool, config = DEFAULT_CHECKBOX, id, ctx) -> bool` — Toggles `value^` and returns `changed: bool`; renders `box_size` (`16`) square with SDF checkmark. | [checkbox](../widgets/checkbox.md) |
-| **Toggle** | `toggle(label, value: ^bool, config = DEFAULT_TOGGLE, id, ctx) -> bool` — Toggles `value^` and returns `changed: bool`; renders `32×16` track with start/end thumb. | [toggle](../widgets/toggle.md) |
-| **Slider** | `slider(value: ^f32, value_min = 0, value_max = 1, value_step = 0, config = DEFAULT_SLIDER, id, ctx) -> bool` — Quantized/continuous drag (`thumb_width = 12`), horizontal by default or vertical with `config.orientation = .Vertical` (minimum at bottom), plus axis-aware arrows and `Home`/`End`; returns `changed: bool`. | [slider](../widgets/slider.md) |
-| **Tabs** | `tabs(selected: ^int, labels: []string, config = DEFAULT_TABS, id, ctx) -> bool` — Horizontal tab bar (`tab_height = 28`), arrow navigation, returns `changed: bool`. | [tabs](../widgets/tabs.md) |
-| **Radio Group** | `radio_group(selected: ^int, labels: []string, config = DEFAULT_RADIO_GROUP, id, ctx) -> bool` — Single-Tab-stop group with SDF radio circles and arrow selection; returns `changed: bool`. | [radio_group](../widgets/radio_group.md) |
-| **Disclosure** | `disclosure(label, expanded: ^bool, config = DEFAULT_DISCLOSURE, id, ctx) -> bool` — Collapsible header with chevron (`Right`/`Down`); toggles `expanded^` and returns `expanded^`. | [disclosure](../widgets/disclosure.md) |
-| **Splitter** | `splitter(value: ^f32, axis: Splitter_Axis, min_value, max_value: f32, config = DEFAULT_SPLITTER, id, ctx) -> bool` — Anchored `.Horizontal`/`.Vertical` drag divider (`thickness = 6`) + arrow stepping (`step = 16`); returns `changed: bool`. | [splitter](../widgets/splitter.md) |
-| **Progress** | `progress(fraction: f32, config = DEFAULT_PROGRESS, id, ctx)` and `progress_circle(fraction: f32, config = DEFAULT_PROGRESS_CIRCLE, id, ctx)` — Clamped `0..1` linear bar and 12-o'clock clockwise SDF ring. | [progress](../widgets/progress.md) |
-| **Scrollbar / Scroll Pane** | `scrollbar(target, axis, config = DEFAULT_SCROLLBAR, id, ctx) -> bool` and scoped `scroll_pane(config = DEFAULT_SCROLL_PANE, id, ctx) -> bool` (plus `open_scroll_pane`/`close_scroll_pane`/`scroll_pane_viewport_id`) with 0-frame-lag drag sync. | [scrollbar](../widgets/scrollbar.md), [scroll_pane](../widgets/scroll_pane.md) |
+## Collections (`src/widgets.odin`)
+- `scroll_pane`, `scrollbar` (`Scrollbar_Config` with `thumb_inset`, `thumb_radius`).
+- `virtual_list` / `list_row` (`Virtual_List_Config` with `row_keys`, `anchor_scroll`), `table` / `table_row` / `table_cell`, `tree` / `tree_row`.
 
-## Text and numeric inputs
+## Overlays (`src/widgets.odin`)
+- `popover` / `open_popover` / `close_popover` (default `z_index = 100`), `tooltip` (default `z_index = 150`), `modal` / `open_modal` / `close_modal` (default `z_index = 200`), `dialog` / `open_dialog` / `close_dialog` (`Dialog_Config`), `context_menu` (default `z_index = 220`, `Menu_Item.checked`, `draw_leading`/`draw_trailing` callbacks).
 
-| Widget | State, Config & Return | Behavior Spec |
-| --- | --- | --- |
-| **Text Input** | `text_input(buffer: ^[dynamic]u8, config = DEFAULT_TEXT_INPUT, id, ctx) -> Text_Input_Result` — UTF-8 single-line & multiline editing, char/word/triple-click selection, preferred X, clipboard, undo/redo (`TEXT_UNDO_MAX = 64`), password mask, `read_only`, `disabled`, `revision`, and inline IME `preedit_text` composition (`result.composing`). `submitted` fires on `Enter` (single-line) or `Primary+Enter` (multiline). | [text_input](../widgets/text_input.md) |
-| **Selectable Text** | `selectable_text(value: string, config = DEFAULT_SELECTABLE_TEXT, id, ctx) -> Text_Input_Result` — Read-only transparent selectable/copyable text with `.Fit` intrinsic sizing and word/line selection. | [selectable_text](../widgets/selectable_text.md) |
-| **Search Input** | `search_input(buffer: ^[dynamic]u8, config = DEFAULT_SEARCH_INPUT, id, ctx) -> Search_Input_Result` — Wraps `text_input` with `show_clear` SDF `×` button and `Escape`-to-clear; returns `using text: Text_Input_Result` and `cleared: bool`. | [search_input](../widgets/search_input.md) |
-| **Number Input** | `number_input(value: ^f64, edit_state: ^Number_Input_State, config = DEFAULT_NUMBER_INPUT, id, ctx) -> Number_Input_Result` — Draft-vs-committed numeric field with `min_value`/`max_value: Maybe(f64)`, `step`, `precision`, `integer`, `show_steppers`, `Up`/`Down`, `Escape` revert, returning `{changed, draft_changed, submitted, invalid, focused}`. | [number_input](../widgets/number_input.md) |
+## KDE / Breeze Widget Suite (`src/widgets_kde.odin`)
+Full Breeze-styled desktop widget set sharing `KDE_Palette` / `KDE_Style`:
+- **Palette & helpers:** `kde_reference_palette`, `kde_widget_palette`, `kde_srgb`, `kde_focus_color`, `kde_hover_color`, `kde_parse_mnemonic`, `kde_mnemonic_text`, `kde_text`, `kde_text_width`, `kde_icon`, `kde_document_layout`.
+- **Controls:** `kde_button`, `kde_tool_button`, `kde_check`, `kde_radio`, `kde_radio_group`, `kde_field`, `kde_clearable_field`, `kde_select_field`, `kde_password_field`, `kde_progress`, `kde_tabs`, `kde_slider`, `kde_rating`, `kde_dial`, `kde_spin_box`, `kde_double_spin_box`, `kde_combo_box`, `kde_editable_combo`, `kde_color_button`, `kde_color_plane`, `kde_splitter`.
+- **Shortcuts & Date/Time:** `kde_shortcut` / `kde_shortcut_attach` / `detach` / `blur` / `text` (`KDE_Shortcut_Recorder`); `kde_local_date`, `kde_time_edit`, `kde_date_edit`, `kde_calendar_widget`, `kde_date_combo`, `kde_date_popup_destroy`.
+- **Chrome, Forms & Views:** `kde_menu_bar`, `kde_message_widget`, `kde_title_widget`, `kde_group_box_open/close`, `kde_collapsible_group_box_open/close`, `kde_form_begin/row_open/row_close/end`, `kde_dialog_button_box_begin/button/end`, `kde_toolbox_header`, `kde_item_view_nav`, `kde_list_item`, `kde_tree_item`, `kde_table_header_cell/row_open/row_close/cell`.
 
-Keep `[dynamic]u8` text buffers and `Number_Input_State.draft` on an allocator outliving the widget, and `delete` them when tearing down your view/app. Increment `Text_Input_Config.revision` if mutating buffers externally while focused.
-
-## Collections
-
-All collections use caller-owned storage and submit only `[result.first ..< result.last]` visible rows (plus `overscan`) via scoped `@(deferred_in_out)` builders or explicit `open_*` / `close_*` pairs.
-
-| Widget | API & Submission Model | Behavior Spec |
-| --- | --- | --- |
-| **Virtual List** | `virtual_list(&scope, count, &selected, config = DEFAULT_VIRTUAL_LIST, id, ctx) -> Virtual_List_Result`, `list_row(&scope, row, &ink) -> bool`. Supports uniform `row_height`, variable cumulative `row_offsets` (`count + 1` entries), `source_rows` mapping, `multi_selection: ^Multi_Selection` (`Shift`/`Primary+Click`/`Primary+A`), `load_more_threshold` (`near_end`), `virtual_row_span`, `virtual_total_height`, `virtual_visible_range`, and `virtual_scroll_to_row` (`Scroll_Strategy`: `.Nearest`, `.Top`, `.Center`, `.Bottom`). | [virtual_list](../widgets/virtual_list.md) |
-| **Table** | `table(&scope, count, &selected, &sort_col, &sort_desc, config = DEFAULT_TABLE, id, ctx) -> Table_Result`, `table_row(&scope, row, &ink) -> bool`, `table_cell(&scope, col) -> bool`, `table_source_row(&scope, display_row) -> int`. Adds sticky horizontally synced header, sortable `Table_Column` toggles (`res.sort_changed`), 6px column resize dividers mutating `column_widths`, and auto horizontal scrolling. | [table](../widgets/table.md) |
-| **Tree** | `tree(&scope, nodes: []Tree_Node, expanded: []bool, &selected_node, config = DEFAULT_TREE, id, ctx) -> Tree_Result`, `tree_row(&scope, row, &ink) -> bool`, `tree_node_index(&scope, row)`, `tree_node_depth(&scope, row)`. Flattens preorder `{parent, has_children}` nodes, supports chevron clicks, branch double-click, and `Left`/`Right` expand/collapse/parent-jump. | [tree](../widgets/tree.md) |
-
-## Overlays
-
-| Widget | API & Usage | Behavior Spec |
-| --- | --- | --- |
-| **Popover** | `popover(&open, target, config = DEFAULT_POPOVER, id, ctx) -> Overlay_Scope` (or `open_popover`/`close_popover`) — Anchors above/below an earlier-declared `target` (`z_index = 100`), flips on overflow, clamps to viewport, creates `Focus_Scope`, and sets `open^ = false` on outside click / Escape. | [popover](../widgets/popover.md) |
-| **Modal** | `modal(&open, config = DEFAULT_MODAL, id, ctx) -> Overlay_Scope` (or `open_modal`/`close_modal`) — Centered dialog (`width = 320`, `z_index = 200`) over dark backdrop scrim; traps Tab focus, restores focus on close, dismisses on Escape / outside click. | [modal](../widgets/modal.md) |
-| **Tooltip** | `tooltip(target, label, config = DEFAULT_TOOLTIP, id, ctx)` — Hover-delayed (`0.4s`) non-blocking callout (`z_index = 150`) anchored to `target` with overflow flip and OnDemand wake timer. | [tooltip](../widgets/tooltip.md) |
-| **Dropdown** | `dropdown(&selected, options: []string, config = DEFAULT_DROPDOWN, id, ctx) -> bool` — Trigger + chevron composing `open_popover` and `virtual_list` with keyboard highlight. | [dropdown](../widgets/dropdown.md) |
-| **Context Menu** | `context_menu(target, items: []Menu_Item, config = DEFAULT_CONTEXT_MENU, id, ctx) -> (clicked_index: int, clicked: bool)` — Opens at pointer on `target`'s `secondary_pressed` (`z_index = 220`), supports separators, disabled entries, shortcut hint labels, and keyboard navigation. | [context_menu](../widgets/context_menu.md) |
+## Locale (`src/locale.odin`)
+- `Locale`, presets `LOCALE_C`, `LOCALE_EN_US`, `LOCALE_DE_DE`, `LOCALE_FR_FR`, `DEFAULT_LOCALE`.
+- `get_locale`, `set_locale`, `locale_normalized`, `locale_resolve`, `locale_format_int`, `locale_format_float`.
