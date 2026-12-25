@@ -9366,3 +9366,41 @@ test_svg_rasterizer :: proc(t: ^testing.T) {
 	testing.expect(t, img != INVALID_IMAGE_HANDLE)
 	testing.expect_value(t, get_image_status(img, &ctx), Image_Status.Ready)
 }
+
+@(test)
+test_svg_document_gradients :: proc(t: ^testing.T) {
+	svg := `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+		<defs>
+			<linearGradient id="base" x1="0" y1="0" x2="100" y2="0" gradientUnits="userSpaceOnUse">
+				<stop offset="0" stop-color="#ff0000"/>
+				<stop offset="1" stop-color="#0000ff"/>
+			</linearGradient>
+			<radialGradient id="rg" cx="50" cy="50" r="50" gradientUnits="userSpaceOnUse">
+				<stop offset="0" stop-color="#ffffff"/>
+				<stop offset="1" stop-color="#000000"/>
+			</radialGradient>
+			<style>.dot{fill:#00ff00;opacity:.5}</style>
+		</defs>
+		<path fill="url(#base)" d="M0 0h100v100H0z"/>
+		<circle cx="50" cy="50" r="20" class="dot"/>
+	</svg>`
+
+	pix := rasterize_svg_document(svg, 100, 100, context.allocator)
+	defer delete(pix)
+	testing.expect_value(t, len(pix), 100 * 100 * 4)
+	// Left edge (1, 1) is nearly pure red
+	testing.expect(t, pix[(1 * 100 + 1) * 4 + 0] > 240)
+	testing.expect(t, pix[(1 * 100 + 1) * 4 + 2] < 15)
+	// Right edge (98, 1) is nearly pure blue
+	testing.expect(t, pix[(1 * 100 + 98) * 4 + 0] < 15)
+	testing.expect(t, pix[(1 * 100 + 98) * 4 + 2] > 240)
+	// Center (50, 50) has green circle blended at 50% opacity over purple (~128, 128, 128)
+	testing.expect(t, pix[(50 * 100 + 50) * 4 + 1] > 110)
+
+	// Radial gradient test
+	rsvg := `<svg viewBox="0 0 100 100"><radialGradient id="a" cx="50" cy="50" r="50"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#000000"/></radialGradient><rect x="0" y="0" width="100" height="100" fill="url(#a)"/></svg>`
+	rpix := rasterize_svg_document(rsvg, 100, 100, context.allocator)
+	defer delete(rpix)
+	testing.expect(t, rpix[(50 * 100 + 50) * 4 + 0] > 245) // white center
+	testing.expect(t, rpix[(0 * 100 + 0) * 4 + 0] < 10)    // black corner
+}

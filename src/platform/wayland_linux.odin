@@ -1232,6 +1232,7 @@ cursor_kind_to_wp_shape :: proc(kind: Cursor_Kind) -> u32 {
 	case .All_Scroll:                 return 32
 	case .Zoom_In:                    return 33
 	case .Zoom_Out:                   return 34
+	case .None:                       return 0
 	}
 	return 1
 }
@@ -3711,6 +3712,13 @@ wb_apply_output :: proc(data: rawptr, handle: Window_Handle, out: ^Output) {
 					wb.last_custom_pixels = pix_ptr
 					wb.has_last_cursor = false
 				}
+			}
+		} else if out.cursor == .None {
+			if !wb.has_last_cursor || wb.last_cursor != .None || wb.last_custom_pixels != nil {
+				send(wb.pointer, Pointer_Request.Set_Cursor, {u = wb.pointer_enter_serial}, {o = nil}, {i = 0}, {i = 0})
+				wb.last_cursor = .None
+				wb.has_last_cursor = true
+				wb.last_custom_pixels = nil
 			}
 		} else if wb.cursor_shape != nil {
 			if !wb.has_last_cursor || wb.last_cursor != out.cursor || wb.last_custom_pixels != nil {

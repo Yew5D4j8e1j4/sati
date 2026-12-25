@@ -782,6 +782,7 @@ win32_cursor_resource_id :: proc(kind: Cursor_Kind) -> uintptr {
 	case .Crosshair, .Cell:                                      return 32515 // IDC_CROSS
 	case .Help:                                                  return 32651 // IDC_HELP
 	case .Context_Menu, .Alias, .Copy, .Zoom_In, .Zoom_Out:      return 32512 // IDC_ARROW
+	case .None:                                                  return 0
 	}
 	return 32512
 }
@@ -871,7 +872,11 @@ win32_apply_output :: proc(data: rawptr, handle: Window_Handle, out: ^Output) {
 			w.custom_cur_len = 0
 		}
 		w.current_cursor = out.cursor
-		w.current_hcursor = win32.LoadCursorW(nil, win32_make_int_resource(win32_cursor_resource_id(out.cursor)))
+		if out.cursor == .None {
+			w.current_hcursor = nil
+		} else {
+			w.current_hcursor = win32.LoadCursorW(nil, win32_make_int_resource(win32_cursor_resource_id(out.cursor)))
+		}
 		if w.pointer_inside {
 			win32.SetCursor(w.current_hcursor)
 		}

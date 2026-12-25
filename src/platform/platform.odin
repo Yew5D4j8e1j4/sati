@@ -182,6 +182,7 @@ Cursor_Kind :: enum u8 {
 	All_Scroll,
 	Zoom_In,
 	Zoom_Out,
+	None,
 }
 
 Pointer_Kind :: enum u8 {

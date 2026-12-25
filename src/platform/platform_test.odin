@@ -257,6 +257,7 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		testing.expect_value(t, cursor_kind_to_wp_shape(.Pointer), u32(4))
 		testing.expect_value(t, cursor_kind_to_wp_shape(.Text), u32(9))
 		testing.expect_value(t, cursor_kind_to_wp_shape(.Resize_Horizontal), u32(26))
+		testing.expect_value(t, cursor_kind_to_wp_shape(.None), u32(0))
 	}
 
 	@(test)
