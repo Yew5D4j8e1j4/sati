@@ -856,6 +856,10 @@ paint_canvas_circle :: proc(canvas: ^Paint_Canvas, center: [2]f32, radius: f32, 
 	canvas_circle(canvas, center, radius, color, stroke_width, space)
 }
 
+paint_canvas_triangle :: proc(canvas: ^Paint_Canvas, p0, p1, p2: [2]f32, color: Color, stroke_width: f32 = 0, corner_radius: f32 = 0, space: Shape_Space = .Local) {
+	canvas_triangle(canvas, p0, p1, p2, color, stroke_width, corner_radius, space)
+}
+
 draw_line :: proc(
 	a, b: [2]f32,
 	color: Color,

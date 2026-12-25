@@ -736,6 +736,11 @@ canvas_circle :: proc(canvas: ^Paint_Canvas, center: [2]f32, radius: f32, color:
 	canvas.ok = emit_box_shape(canvas.build, canvas.box, Shape_Circle{center = center, radius = radius, color = color, stroke_width = stroke_width, space = space})
 }
 
+canvas_triangle :: proc(canvas: ^Paint_Canvas, p0, p1, p2: [2]f32, color: Color, stroke_width: f32 = 0, corner_radius: f32 = 0, space: Shape_Space = .Local) {
+	if canvas == nil || !canvas.ok {return}
+	canvas.ok = emit_box_shape(canvas.build, canvas.box, Shape_Triangle{p0 = p0, p1 = p1, p2 = p2, color = color, stroke_width = stroke_width, corner_radius = corner_radius, space = space})
+}
+
 @(private)
 emit_element_visuals :: proc(
 	build: ^Paint_Build,
