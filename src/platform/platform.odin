@@ -137,6 +137,9 @@ Modifier :: enum u8 {
 	Ctrl,
 	Alt,
 	Super,
+	Caps_Lock,
+	Num_Lock,
+	Alt_Graph,
 }
 
 Modifiers :: bit_set[Modifier; u8]

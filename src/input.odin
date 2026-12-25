@@ -81,6 +81,7 @@ Input_Event :: struct {
 	pinch_scale:  f32,
 	timestamp_ns: u64,
 	key:          Key,
+	scancode:     Scancode,
 	modifiers:    Modifiers,
 	repeat:       bool,
 	click_count:  u8,
@@ -98,7 +99,24 @@ Input_Event :: struct {
 	resume_tab_from: Element_ID,
 }
 
-Key :: plat.Key
+Key      :: plat.Key
+Scancode :: plat.Scancode
+
+Raw_Key_Event_Kind :: enum u8 {
+	Key_Down,
+	Key_Up,
+	Text_Commit,
+}
+
+Raw_Key_Event :: struct {
+	kind:         Raw_Key_Event_Kind,
+	key:          Key,
+	scancode:     Scancode,
+	modifiers:    Modifiers,
+	repeat:       bool,
+	timestamp_ns: u64,
+	text:         string,
+}
 
 Element_ID :: struct {
 	id: u64,
@@ -443,7 +461,7 @@ input_push :: proc(interaction: ^Interaction, event: Input_Event) {
 }
 
 @(private)
-input_push_text :: proc(interaction: ^Interaction, text: string, owner: Element_ID = {}, before: u32 = 0, after: u32 = 0) {
+input_push_text :: proc(interaction: ^Interaction, text: string, owner: Element_ID = {}, before: u32 = 0, after: u32 = 0, timestamp_ns: u64 = 0) {
 	input := &interaction.input
 	if input.cancel_pending || (text == "" && before == 0 && after == 0) {return}
 	if len(text) > int(max(u32)) - len(input.text_buffer) {
@@ -456,12 +474,13 @@ input_push_text :: proc(interaction: ^Interaction, text: string, owner: Element_
 		return
 	}
 	input_push(interaction, {
-		kind       = .Text_Input,
-		text_owner = owner,
+		kind          = .Text_Input,
+		timestamp_ns  = timestamp_ns,
+		text_owner    = owner,
 		delete_before = before,
-		delete_after = after,
-		text_start = start,
-		text_len   = u32(len(text)),
+		delete_after  = after,
+		text_start    = start,
+		text_len      = u32(len(text)),
 	})
 }
 
@@ -857,7 +876,7 @@ key_pressed :: proc(key: Key, id: ID = {}, modifiers: Modifiers = {}, ctx: ^Cont
 		   (key != .Escape || !event.repeat) &&
 		   event.target == element &&
 		   event.key == key &&
-		   event.modifiers == modifiers {
+		   (event.modifiers & {.Shift, .Ctrl, .Alt, .Super}) == (modifiers & {.Shift, .Ctrl, .Alt, .Super}) {
 			event.consumed = true
 			return true
 		}
@@ -873,12 +892,59 @@ shortcut_pressed :: proc(key: Key, modifiers: Modifiers, ctx: ^Context = nil) ->
 		   !event.consumed &&
 		   !event.ime_escape &&
 		   event.key == key &&
-		   event.modifiers == modifiers {
+		   (event.modifiers & {.Shift, .Ctrl, .Alt, .Super}) == (modifiers & {.Shift, .Ctrl, .Alt, .Super}) {
 			event.consumed = true
 			return true
 		}
 	}
 	return false
+}
+
+// Copies all raw keyboard & text-commit events from the current frame into `out`,
+// returning the number of events written. Zero allocations.
+raw_key_events :: proc(out: []Raw_Key_Event, ctx: ^Context = nil) -> int {
+	state := get_context_state(ctx)
+	if state == nil || !state.is_frame_open || state.layout.layout_failed || len(out) == 0 {
+		return 0
+	}
+	count := 0
+	text_buf := state.interaction.input.text_buffer[:]
+	for event in state.interaction.input.events {
+		if count >= len(out) {break}
+		#partial switch event.kind {
+		case .Key_Down:
+			out[count] = Raw_Key_Event{
+				kind         = .Key_Down,
+				key          = event.key,
+				scancode     = event.scancode,
+				modifiers    = event.modifiers,
+				repeat       = event.repeat,
+				timestamp_ns = event.timestamp_ns,
+			}
+			count += 1
+		case .Key_Up:
+			out[count] = Raw_Key_Event{
+				kind         = .Key_Up,
+				key          = event.key,
+				scancode     = event.scancode,
+				modifiers    = event.modifiers,
+				repeat       = event.repeat,
+				timestamp_ns = event.timestamp_ns,
+			}
+			count += 1
+		case .Text_Input:
+			end := int(event.text_start) + int(event.text_len)
+			txt := end <= len(text_buf) ? string(text_buf[event.text_start:end]) : ""
+			out[count] = Raw_Key_Event{
+				kind         = .Text_Commit,
+				modifiers    = event.modifiers,
+				timestamp_ns = event.timestamp_ns,
+				text         = txt,
+			}
+			count += 1
+		}
+	}
+	return count
 }
 
 @(private)

@@ -2330,17 +2330,18 @@ handle_platform_event :: proc(ev: plat.Event, ctx: ^Context = nil) {
 		input_push(&state.interaction, {kind = .Navigation_Back, timestamp_ns = ev.timestamp_ns})
 
 	case plat.Event_Key:
-		if p.key == .None {return}
+		if p.key == .None && p.scancode == 0 {return}
 		input_push(&state.interaction, {
 			kind         = p.pressed ? .Key_Down : .Key_Up,
 			key          = p.key,
+			scancode     = p.scancode,
 			modifiers    = p.mods,
 			repeat       = p.repeat,
 			timestamp_ns = ev.timestamp_ns,
 		})
 
 	case plat.Event_Text_Commit:
-		input_push_text(&state.interaction, p.text, {p.owner}, p.delete_before, p.delete_after)
+		input_push_text(&state.interaction, p.text, {p.owner}, p.delete_before, p.delete_after, ev.timestamp_ns)
 
 	case plat.Event_Text_Preedit:
 		start, length := i32(-1), i32(-1)

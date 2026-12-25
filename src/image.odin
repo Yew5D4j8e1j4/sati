@@ -163,6 +163,46 @@ load_image :: proc(path: cstring, mipmaps := true, ctx: ^Context = nil) -> Image
 	return handle
 }
 
+// Uploads an in-memory 8-bit RGBA image directly without touching disk.
+// When `premultiplied` is false, straight sRGB RGBA pixels are premultiplied in linear space.
+load_image_rgba :: proc(pixels: []u8, width, height: i32, premultiplied := false, ctx: ^Context = nil) -> Image_Handle {
+	state := get_context_state(ctx)
+	if state == nil || width <= 0 || height <= 0 {
+		log_error("Image: cannot load RGBA image", "a valid context and positive dimensions are required", "")
+		return INVALID_IMAGE_HANDLE
+	}
+	expected_bytes := int(width) * int(height) * IMAGE_BYTES_PER_PIXEL
+	if len(pixels) < expected_bytes {
+		log_error("Image: cannot load RGBA image", "pixel buffer is smaller than width * height * 4", "")
+		return INVALID_IMAGE_HANDLE
+	}
+	handle := images_acquire_external(&state.images, u32(width), u32(height))
+	if handle == INVALID_IMAGE_HANDLE {return INVALID_IMAGE_HANDLE}
+	entry := image_entry(&state.images, handle)
+	if entry == nil {return INVALID_IMAGE_HANDLE}
+
+	img_pixels := render.Image_Pixels{
+		pixels          = raw_data(pixels),
+		width           = int(width),
+		height          = int(height),
+		row_pitch_bytes = int(width) * IMAGE_BYTES_PER_PIXEL,
+		premultiplied   = true,
+	}
+	if !image_store_cpu(&state.images, entry, img_pixels) {
+		image_release(&state.images, entry, handle)
+		return INVALID_IMAGE_HANDLE
+	}
+	if !premultiplied {
+		image_premultiply_rgba(Decoded_Image{
+			pixels = raw_data(entry.cpu_pixels),
+			width  = int(width),
+			height = int(height),
+		})
+	}
+	request_frame(state.ctx)
+	return handle
+}
+
 load_images :: proc(paths: []string, mipmaps := true, ctx: ^Context = nil) -> []Image_Handle {
 	if len(paths) == 0 {return nil}
 	handles, error := make([]Image_Handle, len(paths), context.allocator)

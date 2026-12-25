@@ -2278,7 +2278,7 @@ wb_keyboard_key :: proc "c" (data: rawptr, _: Proxy, serial, time_ms, key_code, 
 wb_emit_key :: proc(wb: ^Wayland_Backend, key: ^Event_Key, timestamp_ns: u64) {
 	if key.key == .Escape && key.pressed && !key.repeat && wb.outbound_drag_window == wb.keyboard_focus &&
 	   wb.cancel_outbound_drag != nil && wb.cancel_outbound_drag(wb.cancel_outbound_drag_data) {return}
-	if key.key != .None {
+	if key.key != .None || key.scancode != 0 {
 		wb_emit(wb, Event{window = wb.keyboard_focus, timestamp_ns = timestamp_ns, payload = key^})
 	}
 	if key.pressed && key.text_len > 0 && key.mods & {.Ctrl, .Alt, .Super} == {} &&
@@ -2316,6 +2316,9 @@ wb_keyboard_modifiers :: proc "c" (data: rawptr, _: Proxy, _: u32, depressed, la
 	if xkb_state_mod_name_is_active(wb.xkb_state, "Control", XKB_STATE_MODS_EFFECTIVE) > 0 {mods += {.Ctrl}}
 	if xkb_state_mod_name_is_active(wb.xkb_state, "Mod1", XKB_STATE_MODS_EFFECTIVE) > 0 {mods += {.Alt}}
 	if xkb_state_mod_name_is_active(wb.xkb_state, "Mod4", XKB_STATE_MODS_EFFECTIVE) > 0 {mods += {.Super}}
+	if xkb_state_mod_name_is_active(wb.xkb_state, "Lock", XKB_STATE_MODS_EFFECTIVE) > 0 {mods += {.Caps_Lock}}
+	if xkb_state_mod_name_is_active(wb.xkb_state, "Mod2", XKB_STATE_MODS_EFFECTIVE) > 0 {mods += {.Num_Lock}}
+	if xkb_state_mod_name_is_active(wb.xkb_state, "Mod5", XKB_STATE_MODS_EFFECTIVE) > 0 {mods += {.Alt_Graph}}
 	wb.modifiers = mods
 }
 

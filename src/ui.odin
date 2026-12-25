@@ -140,6 +140,7 @@ Text_Config :: struct {
 	alignment:      Text_Alignment,
 	ellipsis:       bool,
 	unscaled_text:  bool, // Use logical units rather than the user's text size.
+	right_to_left:  bool,
 }
 
 Window_Hit_Region :: plat.Window_Hit_Region
@@ -835,6 +836,26 @@ draw_custom :: proc(paint: Custom_Paint_Proc, data: $T, layer: Shape_Layer = .Ba
 	append_open_shape(state, Shape_Custom{paint = paint, data = slot}, layer)
 }
 
+paint_canvas_rect :: proc(canvas: ^Paint_Canvas, bounds: Bounds, color: Color, radii: Corner_Radius = {}, space: Shape_Space = .Local) {
+	canvas_rect(canvas, bounds, color, radii, space)
+}
+
+paint_canvas_border :: proc(canvas: ^Paint_Canvas, bounds: Bounds, radii: Corner_Radius, border: Border) {
+	canvas_border(canvas, bounds, radii, border)
+}
+
+paint_canvas_line :: proc(canvas: ^Paint_Canvas, a, b: [2]f32, color: Color, thickness: f32 = 1, cap: bool = true, space: Shape_Space = .Local) {
+	canvas_line(canvas, a, b, color, thickness, cap, space)
+}
+
+paint_canvas_arc :: proc(canvas: ^Paint_Canvas, center: [2]f32, radius, start_angle, sweep_angle: f32, color: Color, thickness: f32 = 2, space: Shape_Space = .Local) {
+	canvas_arc(canvas, center, radius, start_angle, sweep_angle, color, thickness, space)
+}
+
+paint_canvas_circle :: proc(canvas: ^Paint_Canvas, center: [2]f32, radius: f32, color: Color, stroke_width: f32 = 0, space: Shape_Space = .Local) {
+	canvas_circle(canvas, center, radius, color, stroke_width, space)
+}
+
 draw_line :: proc(
 	a, b: [2]f32,
 	color: Color,
@@ -1165,7 +1186,7 @@ frame_shape :: proc(text: ^Frame_Text, value: string, glyphs: bool) -> (Text_Run
 		allocator = scratch_allocator(&state.text_scratch)
 	}
 	return shape_text(&state.fonts, text.config.font, text.config.font_size, state.layout.pixel_density,
-		f32(text.config.letter_spacing), value, allocator, glyphs)
+		f32(text.config.letter_spacing), value, allocator, glyphs, nil, text.config.right_to_left)
 }
 
 @(private)
