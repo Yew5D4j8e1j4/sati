@@ -43,6 +43,7 @@ Actual `DEFAULT_WINDOW` (`src/app.odin`):
 
 ### Boxes & Scopes
 - `box(config = {}, id = {}, ctx = nil) -> bool` (`@(deferred_in_out)`), or explicit `open_box` / `close_box`.
+  - **CRITICAL `@(deferred_in_out)` RULE:** Never write `_ = sati.box(cfg)` as a standalone statement for an empty/spacer box! Odin runs `box_end` at the end of the *enclosing* block, so the spacer stays open and traps all subsequent siblings inside it. Always write `if sati.box(cfg) {}` so it opens and closes immediately.
 - `layer_box(config = DEFAULT_LAYER_BOX, id = {}, ctx = nil) -> bool` / `open_layer_box` / `close_layer_box`: Cached offscreen layer pass (`live = false`) with optional `opacity` and `opaque` flags.
 - `open_control`, `configure_box`, `drag_icon_box`.
 
