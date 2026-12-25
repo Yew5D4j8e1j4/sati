@@ -9318,3 +9318,51 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		testing.expect(t, found_emoji)
 	}
 }
+
+@(test)
+test_svg_rasterizer :: proc(t: ^testing.T) {
+	// 1. Filled square M 4 4 H 20 V 20 H 4 Z in 24x24 viewBox -> 24x24 pixels
+	sq_layers := [1]Svg_Layer{{
+		path  = "M 4 4 H 20 V 20 H 4 Z",
+		color = color_from_srgb({1, 0, 0, 1}),
+	}}
+	pix := rasterize_svg_layers(sq_layers[:], {0, 0, 24, 24}, 24, 24, context.allocator)
+	defer delete(pix)
+	testing.expect_value(t, len(pix), 24 * 24 * 4)
+	// Outside pixel (1,1) is transparent
+	testing.expect_value(t, pix[(1 * 24 + 1) * 4 + 3], u8(0))
+	// Inside pixel (12,12) is solid red
+	testing.expect_value(t, pix[(12 * 24 + 12) * 4 + 0], u8(255))
+	testing.expect_value(t, pix[(12 * 24 + 12) * 4 + 1], u8(0))
+	testing.expect_value(t, pix[(12 * 24 + 12) * 4 + 3], u8(255))
+
+	// 2. Compact arc flags + cubic bezier (like Avatar.tsx / ZonesLayer.tsx)
+	circ_layers := [1]Svg_Layer{{
+		path  = "M12 2a10 10 0 110 20 10 10 0 010-20z",
+		color = color_from_srgb({0, 1, 0, 1}),
+	}}
+	cpix := rasterize_svg_layers(circ_layers[:], {0, 0, 24, 24}, 48, 48, context.allocator)
+	defer delete(cpix)
+	testing.expect_value(t, cpix[(24 * 48 + 24) * 4 + 1], u8(255))
+	testing.expect_value(t, cpix[(24 * 48 + 24) * 4 + 3], u8(255))
+	testing.expect_value(t, cpix[(0 * 48 + 0) * 4 + 3], u8(0))
+
+	// 3. Even-Odd hole cutout (outer square + inner square)
+	hole_layers := [1]Svg_Layer{{
+		path      = "M2 2H22V22H2ZM8 8H16V16H8Z",
+		color     = color_from_srgb({0, 0, 1, 1}),
+		fill_rule = .Even_Odd,
+	}}
+	hpix := rasterize_svg_layers(hole_layers[:], {0, 0, 24, 24}, 24, 24, context.allocator)
+	defer delete(hpix)
+	testing.expect_value(t, hpix[(4 * 24 + 4) * 4 + 3], u8(255))   // ring is solid
+	testing.expect_value(t, hpix[(12 * 24 + 12) * 4 + 3], u8(0))  // center hole is transparent
+
+	// 4. Upload via load_svg_path on headless context
+	ctx: Context
+	testing.expect_value(t, init_headless(64, 64, {}, &ctx), Error.None)
+	defer deinit(&ctx)
+	img := load_svg_path("M 2 2 L 22 12 L 2 22 Z", color_from_srgb({1, 1, 1, 1}), 24, 24, {0, 0, 24, 24}, .Non_Zero, &ctx)
+	testing.expect(t, img != INVALID_IMAGE_HANDLE)
+	testing.expect_value(t, get_image_status(img, &ctx), Image_Status.Ready)
+}

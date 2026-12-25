@@ -58,6 +58,7 @@ All `draw_*` primitives work on **both** Vulkan GPU and CPU renderers (except `s
 - `INVALID_IMAGE_HANDLE :: 0`.
 - `load_image(path: cstring, mipmaps = true, ctx = nil) -> Image_Handle`: Async disk decode (rejects headless contexts). Poll `get_image_status(handle)` (`.Loading`, `.Ready`, `.Failed`).
 - `load_image_rgba(pixels: []u8, width, height: i32, premultiplied = false, ctx = nil) -> Image_Handle`: Synchronous in-memory 8-bit RGBA upload (works on headless & windowed contexts, immediately `.Ready`).
+- `rasterize_svg_layers(layers: []Svg_Layer, viewbox: Svg_ViewBox, width, height: i32, allocator) -> []u8`, `load_svg_layers(...) -> Image_Handle`, `load_svg_path(path, color, width, height, viewbox = {0,0,24,24}, fill_rule = .Non_Zero, ctx = nil) -> Image_Handle`: Qt `qgrayraster.c`-derived analytic 256-level anti-aliased W3C SVG 1.1 path rasterizer (all commands `M/L/H/V/C/S/Q/T/A/Z`, compact arc flags, nonzero & even-odd fill rules, multi-layer alpha compositing).
 - `load_images`, `image_fit`, `destroy_image`.
 
 ## Animation & Motion
