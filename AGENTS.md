@@ -129,3 +129,49 @@ Run this audit before marking any task complete:
    - Put native protocol negotiation, platform-owned shortcuts and grabs, payload decoding, and resource cleanup in the backend. Shared input dispatch and widgets consume normalized events and use backend capabilities or operations; do not add OS branches or native payload types to shared event routing.
    - For external drops, enforce the destination's acceptance policy, validate the transferred data, and deliver normalized file/text events before acknowledging success. Test successful and rejected transfers against a separate native client, including cancellation and teardown.
    - Build fresh showcase executables in `examples/kde_showcase/`: `kde-showcase_cpu`, `kde-showcase_igpu`, and `kde-showcase_dgpu` (append `.exe` on Windows). Compile each with the matching `-define:SATI_SHOWCASE_GPU=cpu|igpu|dgpu`. For CPU-only verification, run only the freshly built CPU executable and report the other two as compile-only. Use an empty workspace on the running compositor for desktop replay.
+
+## 6. Porting External Apps & 1:1 UI/UX Parity in Sati
+
+When building or porting an existing application's UI into Sati (from Web/CSS/React, Qt, Flutter, etc.), follow this mandatory protocol so nothing is approximated, invented, or silently lost.
+
+### What MUST Be Done (Before Writing GUI Code)
+
+1. **Read Every UI, Style, Widget, and Controller File Line-by-Line:**
+   - Read every layout shell, page, component, stylesheet, theme file, custom widget, and input/state controller in full before writing a single line of Sati GUI code.
+   - Never assume what a widget does from its name (e.g., `OptionList`, `CheckBox`, `TabList`, `Zoomer`, `Popup`, `Tour`, `Explainer` each have exact visual geometry, icons, focus rules, and keyboard/mouse state machines that differ from generic defaults).
+2. **Produce Two Zero-Interpretation Specs Before Coding:**
+   - **Visual Spec:**
+     - Compute exact final sRGB hex values programmatically from preprocessor rules (LESS/Sass `darken`, `lighten`, `mix`, CSS variable overrides, and mixin order). Never eyeball colors.
+     - Record exact responsive root sizing (`rem`/`em`/media-query breakpoints), font families, font fallbacks (e.g., symbol/whitespace fonts), line heights, paddings, gaps, borders, outlines, shadows, radii, and SVG/canvas viewBox coordinates and formulas.
+   - **Behavior & Interaction Spec:**
+     - Map every keyboard shortcut, focus/blur/window-visibility handler, idle timeout, hover/leave grace timer (e.g., 300ms enter/leave popups), drag/wheel/zoom gesture, animation curve/duration, toast/alert trigger, modal/dialog/popover dismissal rule, draft-vs-commit form flow, and every widget's exact keyboard/pointer interaction.
+3. **Map Source-to-Sati Engine Differences Upfront:**
+   - **Color space:** `sati.RGBA` is **linear RGB, straight alpha**. Every CSS/sRGB hex or RGB value MUST be converted via `sati.color_from_srgb(...)`. Never pass raw sRGB values directly into `sati.RGBA`.
+   - **Box model & borders:** Sati borders take **zero layout space** and paint inside `bounds` (`inset = 0`) before children. Add `border.width` to `padding` on bordered containers so children do not overlap borders. Use negative `inset = -w` for CSS `outline`.
+   - **Layout primitives:** Sati has no CSS `margin`, `flex-wrap`, `baseline` alignment, or 2D CSS transforms (`rotate`/`scale`). Translate these explicitly with `child_gap`/padding/spacers, manual row chunking, and manual vertex math. Remember `Grow` uses water-filling (`size / weight`), not additive `flex-grow`, and `Percent` is relative to `inner - gaps` and returns `0` during bottom-up measure.
+   - **Typography:** Set `Text_Config.unscaled_text = true` when applying exact CSS `rem` pixel sizes so system `font_scale` does not double-scale. Attach symbol/fallback fonts via `sati.add_font_fallback`.
+   - **Scoping & frame lifecycle:**
+     - Inside `if sati.box(..., id)`, call `sati.interact()` with **no `id`** to target the open box itself (passing `id` again searches for a nested child).
+     - Never call `free_all(context.temp_allocator)` inside `build_ui` — `sati.run()` manages per-frame temp arena scope automatically.
+     - Set `opts.fps = .OnDemand` or `.LowLatency` (not `.Adaptive`) to avoid spinning CPU while idle, and re-arm `schedule_frame_in` whenever woken early (it resets every frame).
+     - Floating layers (`Floating_Config`) sort by global `z_index`; `anchor = .Element` requires the target element to be declared before the floating box.
+   - **GPU vs CPU parity:** `shape_group` is GPU-only; use `draw_custom` + `paint_canvas_*` or portable `draw_*` primitives when CPU rendering must match. Offset axis-aligned 1px `draw_line` strokes by `+0.5` logical px at `1x` scale.
+4. **Verify Sati Docs Against `src/` & Extend Sati Cleanly When Needed:**
+   - Always check Sati's `docs/api/` (and `src/` when in doubt) rather than guessing signatures or behavior.
+   - If Sati lacks a genuine engine primitive needed for 1:1 parity (e.g., raw key events with scancodes/timestamps, lock modifier flags, RTL shaping, in-memory RGBA image upload, or canvas helpers), add it cleanly to Sati and test it first instead of hacking around it in the app.
+
+### What MUST NOT Be Done
+
+- **Never invent a "simplified" or "inspired-by" UI** when 1:1 fidelity is requested (e.g., moving a right sidebar to the left, replacing dropdowns with cycle buttons, inventing manual Save/Restore buttons not present in the source, or substituting custom icons/layouts).
+- **Never skip reading secondary pages, widgets, or state controllers** because you assume you know how they work from their filenames.
+- **Never guess preprocessor color math, font sizes, or SVG formulas** from screenshots when the exact source code is available.
+- **Never leave ambiguity in specs or hide gaps:** explicitly list every unavoidable platform/renderer difference and every unported interaction rather than claiming 1:1 parity prematurely.
+
+### How to Execute (Step-by-Step)
+
+1. Audit and read 100% of upstream UI/UX source files directly (layouts, themes, widgets, pages, controllers, assets).
+2. Write the Visual Spec and Behavior/Interaction Spec with exact computed values and zero room for interpretation.
+3. Audit Sati's capabilities against the specs; add any missing engine primitives to Sati with unit tests and commit them.
+4. Implement the Sati UI component-by-component strictly following the specs (exact themes, exact layout shell, exact widgets, exact interactive state machines).
+5. Compile with strict flags (`-vet -strict-style -vet-tabs -disallow-do -warnings-as-errors`), run the real binary, and verify both visually and interactively against every flow in the Behavior Spec.
+
