@@ -1895,6 +1895,12 @@ touch_handle_up :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u64)
 					touch.last_tap_target = {}
 					touch.last_tap_count = 0
 				}
+			} else if target_id == touch.target_id && target_id.id == 0 {
+				// Tapping empty background blurs any focused text input and dismisses the soft keyboard.
+				route_pointer_down(interaction, {}, nil, touch.origin, 1)
+				route_pointer_up(interaction, {})
+				touch.last_tap_target = {}
+				touch.last_tap_count = 0
 			}
 		}
 

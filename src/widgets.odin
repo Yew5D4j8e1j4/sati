@@ -2209,7 +2209,11 @@ splitter :: proc(
 	if element.id == 0 {return false}
 	defer close_element(state)
 
-	response := interact(element, {disabled = config.disabled, captures_touch_drag = true}, ctx)
+	response := interact(element, {
+		disabled            = config.disabled,
+		captures_touch_drag = true,
+		touch_drag_axis     = axis == .Horizontal ? .Horizontal : .Vertical,
+	}, ctx)
 	ws := resolve_widget_style(.Splitter, ctx)
 	thick := config.thickness > 0 ? config.thickness : 6
 	if config.thickness == DEFAULT_SPLITTER.thickness {
@@ -2847,7 +2851,12 @@ context_menu :: proc(
 	cm, _ := element_state(Context_Menu_State, target_id, ctx)
 	if cm == nil {return -1, false}
 	keyboard := key_pressed(.F10, target_id, {.Shift}, ctx)
-	if get_response(target_id, ctx).secondary_pressed || keyboard {
+	target_resp := get_response(target_id, ctx)
+	target_is_text := false
+	if idx := get_target_index(&state.interaction, target_id); idx >= 0 {
+		target_is_text = state.interaction.targets[idx].text_input
+	}
+	if target_resp.secondary_pressed || (!target_is_text && target_resp.long_pressed) || keyboard {
 		cm.open = true
 		cm.position = get_pointer_position(ctx)
 		cm.last_pointer = cm.position
@@ -4693,7 +4702,15 @@ open_table :: proc(
 						if can_resize {
 							if open_box({width = fixed(6), height = grow(), border = div_border[:]}, "resize", ctx) {
 								handle_id := get_element_id({}, ctx)
-								h_resp := interact(handle_id, {pointer_only = true, keep_focus = true}, ctx)
+								if .Touch_Screen in get_platform_capabilities(ctx) {
+									state.layout.building.elements[state.layout.open].pointer_hit_slop[0] = 9
+								}
+								h_resp := interact(handle_id, {
+									pointer_only        = true,
+									keep_focus          = true,
+									captures_touch_drag = true,
+									touch_drag_axis     = .Horizontal,
+								}, ctx)
 								if h_resp.hovered || h_resp.captured || h_resp.dragging {
 									set_cursor(.Resize_Horizontal, ctx)
 								}

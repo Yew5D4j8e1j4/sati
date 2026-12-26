@@ -1181,12 +1181,20 @@ kde_slider :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, page_st
                    id: ID = {}, ctx: ^Context = nil, single_step: i32 = 1, disabled := false,
                    config: KDE_Slider_Config = {}) -> bool {
 	if value == nil || maximum <= minimum || page_step < 0 {return false}
-	elem, resp, opened := open_control(id, {disabled = disabled, captures_wheel = true}, ctx)
+	vertical := config.orientation == .Vertical
+	elem, resp, opened := open_control(id, {
+		disabled            = disabled,
+		captures_wheel      = true,
+		captures_touch_drag = true,
+		touch_drag_axis     = vertical ? .Vertical : .Horizontal,
+	}, ctx)
 	if !opened {return false}
 	defer close_box(ctx)
-	vertical := config.orientation == .Vertical
 	has_ticks := config.tick_position != .No_Ticks
 	cross_dim: f32 = has_ticks ? 28 : 20
+	if .Touch_Screen in get_platform_capabilities(ctx) {
+		cross_dim = max(cross_dim, 32)
+	}
 	if vertical {
 		if !configure_box({width = fixed(cross_dim), height = grow(min = 20)}, ctx) {return false}
 	} else {
@@ -1428,7 +1436,11 @@ kde_rating :: proc(value: ^int, count: int, size: f32, icons: KDE_Rating_Icons,
                    id: ID = {}, ctx: ^Context = nil, config: KDE_Rating_Config = {}) -> bool {
 	if value == nil || count <= 0 || !(size > 0) || math.is_inf(size) {return false}
 	max_rating := config.half_steps ? count * 2 : count
-	elem, resp, opened := open_control(id, {disabled = config.disabled}, ctx)
+	elem, resp, opened := open_control(id, {
+		disabled            = config.disabled,
+		captures_touch_drag = !config.read_only,
+		touch_drag_axis     = .Horizontal,
+	}, ctx)
 	if !opened {return false}
 	defer close_box(ctx)
 	w := size * f32(count)
@@ -1438,9 +1450,9 @@ kde_rating :: proc(value: ^int, count: int, size: f32, icons: KDE_Rating_Icons,
 	value^ = old
 	hover := -1
 	if !config.disabled && !config.read_only {
-		if bounds, ok := previous_bounds(elem, ctx); ok && (resp.hovered || resp.pressed) {
-			point := (resp.pressed ? resp.press_origin : resp.pointer_position) - [2]f32{bounds.x, bounds.y}
-			if point.x >= 0 && point.x < w && point.y >= 0 && point.y < size {
+		if bounds, ok := previous_bounds(elem, ctx); ok && (resp.hovered || resp.pressed || resp.captured) {
+			point := (resp.pressed && !resp.captured ? resp.press_origin : resp.pointer_position) - [2]f32{bounds.x, bounds.y}
+			if (resp.captured || (point.x >= 0 && point.x < w && point.y >= 0 && point.y < size)) {
 				if config.half_steps {
 					hover = clamp(int(point.x / (size * 0.5) + 0.5), 0, max_rating)
 				} else {
@@ -1450,6 +1462,8 @@ kde_rating :: proc(value: ^int, count: int, size: f32, icons: KDE_Rating_Icons,
 		}
 		if resp.pressed && hover >= 0 {
 			value^ = hover == value^ ? 0 : hover
+		} else if resp.captured && hover >= 0 {
+			value^ = hover
 		}
 		if get_focus(ctx) == elem {
 			if key_pressed(.Right, elem, ctx = ctx) || key_pressed(.Up, elem, ctx = ctx) {
@@ -1538,7 +1552,7 @@ kde_dial :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, id: ID = 
                  wrapping := false, single_step: i32 = 1, page_step: i32 = 10, disabled := false,
                  config: KDE_Dial_Config = {}) -> bool {
 	if value == nil || maximum <= minimum {return false}
-	elem, resp, opened := open_control(id, {disabled = disabled, captures_wheel = true}, ctx)
+	elem, resp, opened := open_control(id, {disabled = disabled, captures_wheel = true, captures_touch_drag = true}, ctx)
 	if !opened {return false}
 	defer close_box(ctx)
 	if !configure_box({width = grow(), height = fixed(100)}, ctx) {return false}
@@ -2343,7 +2357,10 @@ kde_time_edit :: proc(value: ^KDE_Time, style: KDE_Style, id: ID = {}, ctx: ^Con
 	can_up := !config.read_only && (config.wrapping || cur_ms < max_ms)
 	can_down := !config.read_only && (config.wrapping || cur_ms > min_ms)
 	arrow_step, arrow_wheel, arrow_mods := kde_spin_arrows(can_up, can_down, config.disabled, style, "arrows", ctx, kb_dir = keys.step)
-	if arrow_step != 0 && !config.read_only {step += arrow_step; set_focus(elem, true, ctx)}
+	if arrow_step != 0 && !config.read_only {
+		step += arrow_step
+		if .Touch_Screen not_in get_platform_capabilities(ctx) {set_focus(elem, true, ctx)}
+	}
 
 	wheel_y := resp.wheel_delta.y + sec_wheel_y + arrow_wheel
 	wheel_mods := resp.wheel_delta.y != 0 ? resp.wheel_modifiers : (sec_wheel_y != 0 ? sec_wheel_mods : arrow_mods)
@@ -2465,7 +2482,10 @@ kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style
 		can_up := !config.read_only && (config.wrapping || cur_ord < kde_date_ordinal(hi_d))
 		can_down := !config.read_only && (config.wrapping || cur_ord > kde_date_ordinal(lo_d))
 		a_step, a_wheel, a_mods := kde_spin_arrows(can_up, can_down, config.disabled, style, "arrows", ctx, kb_dir = keys.step)
-		if a_step != 0 && !config.read_only {step += a_step; set_focus(elem, true, ctx)}
+		if a_step != 0 && !config.read_only {
+			step += a_step
+			if .Touch_Screen not_in get_platform_capabilities(ctx) {set_focus(elem, true, ctx)}
+		}
 		arr_wheel, arr_mods = a_wheel, a_mods
 	} else {
 		_, arr_resp, arr_open := open_control("calendar-arrow", {
@@ -2871,7 +2891,7 @@ kde_color_plane :: proc(color: ^KDE_Color_Selection, plane: Image_Handle, style:
 	previous := color^
 	if box({width = fixed(256), height = fixed(210), layout_direction = .LeftToRight,
 	        alignment = {y = .Center}, child_gap = 16}, "color-plane-and-value", ctx) {
-		elem, resp, opened := open_control("hue-saturation", ctx = ctx)
+		elem, resp, opened := open_control("hue-saturation", {captures_touch_drag = true}, ctx)
 		if opened {
 			if configure_box({width = fixed(222), height = fixed(202), padding = insets(1),
 			                  clip = {horizontal = true, vertical = true},
@@ -2891,9 +2911,14 @@ kde_color_plane :: proc(color: ^KDE_Color_Selection, plane: Image_Handle, style:
 			}
 			close_box(ctx)
 		}
-		elem, resp, opened = open_control("value-strip", ctx = ctx)
+		elem, resp, opened = open_control("value-strip", {captures_touch_drag = true, touch_drag_axis = .Vertical}, ctx)
 		if opened {
 			if configure_box({width = fixed(18), height = fixed(210)}, ctx) {
+				if .Touch_Screen in get_platform_capabilities(ctx) {
+					if st := get_context_state(ctx); st != nil && st.layout.open >= 0 {
+						st.layout.building.elements[st.layout.open].pointer_hit_slop[0] = 10
+					}
+				}
 				if bounds, known := previous_bounds(elem, ctx); known && (resp.pressed || resp.captured || resp.released) {
 					y := clamp(int(resp.pointer_position.y-bounds.y)-5, 0, 199)
 					kde_color_set_hsv(color, {color.hsv[0], color.hsv[1], 255-y*255/199})
@@ -3245,7 +3270,7 @@ kde_combo_popup :: proc(cs: ^KDE_Combo_State, owner, focus_back: Element_ID, ite
 		if n := kde_combo_last_enabled(items); n >= 0 {cs.highlighted = n}
 		request_frame(ctx)
 	}
-	if shortcut_pressed(.Escape, {}, ctx) {
+	if shortcut_pressed(.Escape, {}, ctx) || navigation_back_targeted(scope.focus_scope.id, ctx) {
 		cs.open = false
 		cs.open_from_press = false
 		cs.dragged_from_open = false
@@ -3336,7 +3361,9 @@ kde_combo_popup :: proc(cs: ^KDE_Combo_State, owner, focus_back: Element_ID, ite
 	close_popover(scope, ctx)
 	if restore_focus || !cs.open {
 		cs.restore_focus = true
-		set_focus(focus_back, true, ctx)
+		if .Touch_Screen not_in get_platform_capabilities(ctx) {
+			set_focus(focus_back, true, ctx)
+		}
 	}
 	return
 }
@@ -3358,7 +3385,9 @@ kde_combo_box :: proc(selected: ^int, options: []string, style: KDE_Style, widge
 	cs, _ := element_state(KDE_Combo_State, owner, ctx)
 	if cs == nil {return false}
 	if cs.restore_focus && !cs.open && !config.disabled {
-		set_focus(owner, true, ctx)
+		if .Touch_Screen not_in get_platform_capabilities(ctx) {
+			set_focus(owner, true, ctx)
+		}
 		cs.restore_focus = false
 	}
 
@@ -3636,7 +3665,7 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 			if pscope.opened {
 				if shortcut_pressed(.Up, {}, ctx)   {cs.completer_hi = max(0, cs.completer_hi - 1)}
 				if shortcut_pressed(.Down, {}, ctx) {cs.completer_hi = min(len(matches) - 1, cs.completer_hi + 1)}
-				if shortcut_pressed(.Escape, {}, ctx) {
+				if shortcut_pressed(.Escape, {}, ctx) || navigation_back_targeted(pscope.focus_scope.id, ctx) {
 					cs.completer_open = false
 					cs.restore_focus = true
 				} else if shortcut_pressed(.Enter, {}, ctx) || shortcut_pressed(.Keypad_Enter, {}, ctx) {
@@ -3735,7 +3764,9 @@ kde_spin_arrows :: proc(can_up, can_down, disabled: bool, style: KDE_Style, id: 
 	}, ctx)
 	if !opened {return}
 	defer close_box(ctx)
-	if !configure_box({width = fixed(20), height = fixed(20), padding = {right = 2},
+	arr_w: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 36 : 20
+	arr_h: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 28 : 20
+	if !configure_box({width = fixed(arr_w), height = fixed(arr_h), padding = {right = 2},
 	                   layout_direction = .TopToBottom, alignment = {.Center, .Center}}, ctx) {return}
 
 	rep, _ := element_state(KDE_Spin_Repeat, elem, ctx)
@@ -4227,8 +4258,10 @@ kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id
 		kde_spin_set_buf(&st.prev_buf, &st.prev_len, formatted)
 		st.last_val = value^
 		st.pending_emit = false
-		set_focus(field, true, ctx)
-		kde_spin_select_body(field, st.draft_len, config, st, ctx)
+		if .Touch_Screen not_in get_platform_capabilities(ctx) || key_steps != 0 {
+			set_focus(field, true, ctx)
+			kde_spin_select_body(field, st.draft_len, config, st, ctx)
+		}
 		request_frame(ctx)
 	}
 
@@ -4350,7 +4383,9 @@ kde_password_field :: proc(buffer: ^[dynamic]u8, style: KDE_Style, id: ID = {}, 
 			if resp.hovered {set_cursor(.Default, ctx)}
 			p := style.palette
 			ink := resp.hovered || resp.held ? kde_hover_color(p) : kde_mix_srgb(p.ink, p.view, 0.2)
-			if configure_box({width = fixed(22), height = fixed(18), padding = {right = 4},
+			rev_w: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 36 : 22
+			rev_h: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 28 : 18
+			if configure_box({width = fixed(rev_w), height = fixed(rev_h), padding = {right = 4},
 			                  alignment = {.Center, .Center}}, ctx) {
 				draw_circle({9, 9}, 5.5, ink, 1.25, ctx = ctx)
 				draw_circle({9, 9}, 2.2, ink, ctx = ctx)
@@ -4361,7 +4396,9 @@ kde_password_field :: proc(buffer: ^[dynamic]u8, style: KDE_Style, id: ID = {}, 
 			close_box(ctx)
 			if resp.activated {
 				pst.revealed = !pst.revealed
-				set_focus("edit", true, ctx)
+				if .Touch_Screen not_in get_platform_capabilities(ctx) {
+					set_focus("edit", true, ctx)
+				}
 				request_frame(ctx)
 			}
 		}
@@ -4641,7 +4678,7 @@ kde_date_combo :: proc(value: ^KDE_Date, draft: ^[dynamic]u8, popup: ^KDE_Date_P
 		cfg.dismiss_on_escape = false
 		scope := open_popover(&popup.open, get_element_id({}, ctx), cfg, "kde-date-menu", ctx)
 		if scope.opened {
-			if popup.header == .Calendar && shortcut_pressed(.Escape, {}, ctx) {
+			if popup.header == .Calendar && (shortcut_pressed(.Escape, {}, ctx) || navigation_back_targeted(scope.focus_scope.id, ctx)) {
 				value^ = popup.original
 				popup.open = false
 				request_frame(ctx)
@@ -5431,8 +5468,9 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 	if st.open_menu < 0 {return}
 
 	// Hover-switch between open menus when pointer moves onto another top-level menu item.
+	st_ctx := get_context_state(ctx)
 	pointer := get_pointer_position(ctx)
-	if pointer != st.last_pointer {
+	if (st_ctx == nil || st_ctx.interaction.input.pointer.last_kind != .Touch) && pointer != st.last_pointer {
 		st.last_pointer = pointer
 		for i in 0 ..< len(menus) {
 			if i == st.open_menu || menus[i].disabled {continue}
@@ -5464,6 +5502,9 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 		panel := get_element_id({}, ctx)
 		_ = interact(panel, {}, ctx)
 		if get_focus(ctx) != panel {set_focus(panel, false, ctx)}
+		if navigation_back_targeted(popup.focus_scope.id, ctx) {
+			open = false
+		}
 		if shortcut_pressed(.Down, {}, ctx) || shortcut_pressed(.Tab, {}, ctx) {
 			st.active_row = kde_menu_step_enabled(cur_menu.items, st.active_row, 1)
 			request_frame(ctx)

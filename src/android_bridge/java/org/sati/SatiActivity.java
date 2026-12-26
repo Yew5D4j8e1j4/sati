@@ -287,7 +287,10 @@ public class SatiActivity extends Activity {
             }
             if (keycode == KeyEvent.KEYCODE_BACK) {
                 if (backIntercepted) {
-                    if (event.getAction() == KeyEvent.ACTION_DOWN) nativeOnBackPressed();
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                        nativeOnBackPressed();
+                        scheduleFrame();
+                    }
                     return true;
                 }
                 return super.dispatchKeyEvent(event);
@@ -331,6 +334,7 @@ public class SatiActivity extends Activity {
     public void onBackPressed() {
         if (backIntercepted) {
             nativeOnBackPressed();
+            scheduleFrame();
             return;
         }
         super.onBackPressed();
@@ -708,7 +712,10 @@ public class SatiActivity extends Activity {
                 OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
                 if (intercept) {
                     if (backCallback == null) {
-                        backCallback = (OnBackInvokedCallback) SatiActivity::nativeOnBackPressed;
+                        backCallback = (OnBackInvokedCallback) () -> {
+                            nativeOnBackPressed();
+                            scheduleFrame();
+                        };
                     }
                     dispatcher.registerOnBackInvokedCallback(
                         OnBackInvokedDispatcher.PRIORITY_DEFAULT, (OnBackInvokedCallback) backCallback);
@@ -756,14 +763,14 @@ public class SatiActivity extends Activity {
             if (title != null && !title.isEmpty()) builder.setTitle(title);
             if (message != null && !message.isEmpty()) builder.setMessage(message);
             String[] labels = (buttons != null && buttons.length > 0) ? buttons : new String[]{"OK"};
-            builder.setPositiveButton(labels[0], (d, w) -> nativeOnAlertResult(handle, 0));
+            builder.setPositiveButton(labels[0], (d, w) -> { nativeOnAlertResult(handle, 0); scheduleFrame(); });
             if (labels.length > 1) {
-                builder.setNegativeButton(labels[1], (d, w) -> nativeOnAlertResult(handle, 1));
+                builder.setNegativeButton(labels[1], (d, w) -> { nativeOnAlertResult(handle, 1); scheduleFrame(); });
             }
             if (labels.length > 2) {
-                builder.setNeutralButton(labels[2], (d, w) -> nativeOnAlertResult(handle, 2));
+                builder.setNeutralButton(labels[2], (d, w) -> { nativeOnAlertResult(handle, 2); scheduleFrame(); });
             }
-            builder.setOnCancelListener(d -> nativeOnAlertResult(handle, cancelBtn >= 0 ? cancelBtn : -1));
+            builder.setOnCancelListener(d -> { nativeOnAlertResult(handle, cancelBtn >= 0 ? cancelBtn : -1); scheduleFrame(); });
             builder.show();
         });
     }
@@ -773,6 +780,7 @@ public class SatiActivity extends Activity {
         runOnUiThread(() -> {
             if (mLayout == null || labels == null || labels.length == 0) {
                 nativeOnPopupMenuResult(handle, -1);
+                scheduleFrame();
                 return;
             }
             View anchor = new View(SatiActivity.this);
@@ -788,11 +796,13 @@ public class SatiActivity extends Activity {
             }
             popup.setOnMenuItemClickListener(item -> {
                 nativeOnPopupMenuResult(handle, item.getItemId());
+                scheduleFrame();
                 return true;
             });
             popup.setOnDismissListener(p -> {
                 mLayout.removeView(anchor);
                 nativeWakeFrame();
+                scheduleFrame();
             });
             popup.show();
         });
