@@ -8690,14 +8690,18 @@ kde_dial_wrapping_tracking_and_progress_formats :: proc(t: ^testing.T) {
 	set_focus(dl_id, true, &ctx)
 	_, _ = frame(&dial_val, style, dcfg, &ctx)
 
-	// Wrapping Up from 100 -> 0; Wrapping Down from 0 -> 100.
+	// Qt QDial wrapping: Up from 100 -> 1; Down from 1 -> 0; Down from 0 -> 99.
 	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
 	ch1, _ := frame(&dial_val, style, dcfg, &ctx)
-	testing.expect(t, ch1 && dial_val == 0)
+	testing.expect(t, ch1 && dial_val == 1)
 
 	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
 	ch2, _ := frame(&dial_val, style, dcfg, &ctx)
-	testing.expect(t, ch2 && dial_val == 100)
+	testing.expect(t, ch2 && dial_val == 0)
+
+	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
+	ch3, _ := frame(&dial_val, style, dcfg, &ctx)
+	testing.expect(t, ch3 && dial_val == 99)
 
 	// no_tracking = true defers commit until release.
 	dcfg.no_tracking = true
@@ -8706,10 +8710,10 @@ kde_dial_wrapping_tracking_and_progress_formats :: proc(t: ^testing.T) {
 	top_pt := [2]f32{db.x + db.width * 0.5, db.y + 10}
 	input_push(&state.interaction, {kind = .Pointer_Down, position = top_pt, click_count = 1})
 	ch_d, _ := frame(&dial_val, style, dcfg, &ctx)
-	testing.expect(t, !ch_d && dial_val == 100)
+	testing.expect(t, !ch_d && dial_val == 99)
 	input_push(&state.interaction, {kind = .Pointer_Up, position = top_pt, click_count = 1})
 	ch_r, _ := frame(&dial_val, style, dcfg, &ctx)
-	testing.expect(t, ch_r && dial_val != 100)
+	testing.expect(t, ch_r && dial_val != 99)
 }
 
 @(test)

@@ -35,7 +35,7 @@ setUsesScrollButtons	Yes	pass	no-equivalent		Tests retained QTabBar tab-list mut
 removeLastTab		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
 removeLastVisibleTab		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
 closeButton		pass	pass	qtabbar.close_button	Clicking the close button on a closable kde_tabs item returns closed_key without mutating the caller's tab slice.
-requestCloseOnMiddleClick		pass	fail	qtabbar.request_close_on_middle_click	Middle-clicking a closable kde_tabs item does not report closed_key in Sati.
+requestCloseOnMiddleClick		pass	pass	qtabbar.request_close_on_middle_click	Matches Qt expected behavior after Sati widget fix.
 tabButton	left	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
 tabButton	right	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
 selectionBehaviorOnRemove	left-1	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.

@@ -44,8 +44,8 @@ setWrapping	data1	pass	pass	qspinbox.set_wrapping_data1	kde_spin_box wrapping/cl
 setWrapping	data2	pass	pass	qspinbox.set_wrapping_data2	kde_spin_box wrapping/clamping key sequence matches Qt expected value stream.
 setWrapping	data3	pass	pass	qspinbox.set_wrapping_data3	kde_spin_box wrapping/clamping key sequence matches Qt expected value stream.
 setWrapping	data4	pass	pass	qspinbox.set_wrapping_data4	kde_spin_box wrapping/clamping key sequence matches Qt expected value stream.
-setWrapping	data5	pass	fail	qspinbox.set_wrapping_data5	kde_spin_box disagreed with Qt wrapping/clamping expected value sequence.
-setWrapping	data6	pass	fail	qspinbox.set_wrapping_data6	kde_spin_box disagreed with Qt wrapping/clamping expected value sequence.
+setWrapping	data5	pass	pass	qspinbox.set_wrapping_data5	Matches Qt expected behavior after Sati widget fix.
+setWrapping	data6	pass	pass	qspinbox.set_wrapping_data6	Matches Qt expected behavior after Sati widget fix.
 setSpecialValueText	data0	pass	blocked		Requires public lineEdit()/text() query, QStyle stepModifier/press-and-hold customization, or dedicated editingFinished/textChanged signals not exposed on kde_spin_box.
 setSpecialValueText	data1	pass	blocked		Requires public lineEdit()/text() query, QStyle stepModifier/press-and-hold customization, or dedicated editingFinished/textChanged signals not exposed on kde_spin_box.
 setSpecialValueText	data2	pass	blocked		Requires public lineEdit()/text() query, QStyle stepModifier/press-and-hold customization, or dedicated editingFinished/textChanged signals not exposed on kde_spin_box.

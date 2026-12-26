@@ -19,7 +19,7 @@ overrideMenuAction		pass	no-equivalent		Tests retained QMenu/QAction list APIs, 
 statusTip		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
 widgetActionFocus		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
 widgetActionFocusReason		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
-mouseActivation		pass	fail	qmenu.mouse_activation	Left-click activates context_menu item; right-click on item does not activate/close in Sati.
+mouseActivation		pass	pass	qmenu.mouse_activation	Matches Qt expected behavior after Sati widget fix.
 tearOff		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
 submenuTearOffDontClose		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
 layoutDirection		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.

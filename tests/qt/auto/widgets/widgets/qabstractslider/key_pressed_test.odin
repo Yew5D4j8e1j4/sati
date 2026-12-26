@@ -100,559 +100,559 @@ key_pressed_step_down_once_1_vertical_both_inverted :: proc(t: ^testing.T) {
 // Qt data tag: Step up once 2, horizontal
 @(test)
 key_pressed_step_up_once_2_horizontal :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up}
+	keys := [?]sati.Key{.Up}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, false, keys[:], 13})
 }
 
 // Qt data tag: Step up once 2, horizontal, appearance inverted
 @(test)
 key_pressed_step_up_once_2_horizontal_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up}
+	keys := [?]sati.Key{.Up}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, false, keys[:], 13})
 }
 
 // Qt data tag: Step up once 2, horizontal, controls inverted
 @(test)
 key_pressed_step_up_once_2_horizontal_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up}
+	keys := [?]sati.Key{.Up}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, true, keys[:], 7})
 }
 
 // Qt data tag: Step up once 2, horizontal, both inverted
 @(test)
 key_pressed_step_up_once_2_horizontal_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up}
+	keys := [?]sati.Key{.Up}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, true, keys[:], 7})
 }
 
 // Qt data tag: Step up once 2, vertical
 @(test)
 key_pressed_step_up_once_2_vertical :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up}
+	keys := [?]sati.Key{.Up}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, false, keys[:], 13})
 }
 
 // Qt data tag: Step up once 2, vertical, appearance inverted
 @(test)
 key_pressed_step_up_once_2_vertical_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up}
+	keys := [?]sati.Key{.Up}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, false, keys[:], 13})
 }
 
 // Qt data tag: Step up once 2, vertical, controls inverted
 @(test)
 key_pressed_step_up_once_2_vertical_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up}
+	keys := [?]sati.Key{.Up}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, true, keys[:], 7})
 }
 
 // Qt data tag: Step up once 2, vertical, both inverted
 @(test)
 key_pressed_step_up_once_2_vertical_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up}
+	keys := [?]sati.Key{.Up}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, true, keys[:], 7})
 }
 
 // Qt data tag: Step left once 2, horizontal
 @(test)
 key_pressed_step_left_once_2_horizontal :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left}
+	keys := [?]sati.Key{.Left}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, false, keys[:], 7})
 }
 
 // Qt data tag: Step left once 2, horizontal, appearance inverted
 @(test)
 key_pressed_step_left_once_2_horizontal_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left}
+	keys := [?]sati.Key{.Left}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, false, keys[:], 7})
 }
 
 // Qt data tag: Step left once 2, horizontal, controls inverted
 @(test)
 key_pressed_step_left_once_2_horizontal_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left}
+	keys := [?]sati.Key{.Left}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, true, keys[:], 13})
 }
 
 // Qt data tag: Step left once 2, horizontal, both inverted
 @(test)
 key_pressed_step_left_once_2_horizontal_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left}
+	keys := [?]sati.Key{.Left}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, true, keys[:], 13})
 }
 
 // Qt data tag: Step left once 2, vertical
 @(test)
 key_pressed_step_left_once_2_vertical :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left}
+	keys := [?]sati.Key{.Left}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, false, keys[:], 7})
 }
 
 // Qt data tag: Step left once 2, vertical, appearance inverted
 @(test)
 key_pressed_step_left_once_2_vertical_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left}
+	keys := [?]sati.Key{.Left}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, false, keys[:], 7})
 }
 
 // Qt data tag: Step left once 2, vertical, controls inverted
 @(test)
 key_pressed_step_left_once_2_vertical_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left}
+	keys := [?]sati.Key{.Left}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, true, keys[:], 13})
 }
 
 // Qt data tag: Step left once 2, vertical, both inverted
 @(test)
 key_pressed_step_left_once_2_vertical_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left}
+	keys := [?]sati.Key{.Left}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, true, keys[:], 13})
 }
 
 // Qt data tag: Step right once 2, horizontal
 @(test)
 key_pressed_step_right_once_2_horizontal :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right}
+	keys := [?]sati.Key{.Right}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, false, keys[:], 13})
 }
 
 // Qt data tag: Step right once 2, horizontal, appearance inverted
 @(test)
 key_pressed_step_right_once_2_horizontal_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right}
+	keys := [?]sati.Key{.Right}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, false, keys[:], 13})
 }
 
 // Qt data tag: Step right once 2, horizontal, controls inverted
 @(test)
 key_pressed_step_right_once_2_horizontal_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right}
+	keys := [?]sati.Key{.Right}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, true, keys[:], 7})
 }
 
 // Qt data tag: Step right once 2, horizontal, both inverted
 @(test)
 key_pressed_step_right_once_2_horizontal_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right}
+	keys := [?]sati.Key{.Right}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, true, keys[:], 7})
 }
 
 // Qt data tag: Step right once 2, vertical
 @(test)
 key_pressed_step_right_once_2_vertical :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right}
+	keys := [?]sati.Key{.Right}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, false, keys[:], 13})
 }
 
 // Qt data tag: Step right once 2, vertical, appearance inverted
 @(test)
 key_pressed_step_right_once_2_vertical_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right}
+	keys := [?]sati.Key{.Right}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, false, keys[:], 13})
 }
 
 // Qt data tag: Step right once 2, vertical, controls inverted
 @(test)
 key_pressed_step_right_once_2_vertical_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right}
+	keys := [?]sati.Key{.Right}
 	check_key_pressed(t, {10, 0, 100, 3, 0, false, true, keys[:], 7})
 }
 
 // Qt data tag: Step right once 2, vertical, both inverted
 @(test)
 key_pressed_step_right_once_2_vertical_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right}
+	keys := [?]sati.Key{.Right}
 	check_key_pressed(t, {10, 0, 100, 3, 0, true, true, keys[:], 7})
 }
 
 // Qt data tag: Page down once, horizontal
 @(test)
 key_pressed_page_down_once_horizontal :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down}
+	keys := [?]sati.Key{.Page_Down}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, false, keys[:], 7})
 }
 
 // Qt data tag: Page down once, horizontal, appearance inverted
 @(test)
 key_pressed_page_down_once_horizontal_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down}
+	keys := [?]sati.Key{.Page_Down}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, false, keys[:], 7})
 }
 
 // Qt data tag: Page down once, horizontal, controls inverted
 @(test)
 key_pressed_page_down_once_horizontal_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down}
+	keys := [?]sati.Key{.Page_Down}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, true, keys[:], 13})
 }
 
 // Qt data tag: Page down once, horizontal, both inverted
 @(test)
 key_pressed_page_down_once_horizontal_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down}
+	keys := [?]sati.Key{.Page_Down}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, true, keys[:], 13})
 }
 
 // Qt data tag: Page down once, vertical
 @(test)
 key_pressed_page_down_once_vertical :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down}
+	keys := [?]sati.Key{.Page_Down}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, false, keys[:], 7})
 }
 
 // Qt data tag: Page down once, vertical, appearance inverted
 @(test)
 key_pressed_page_down_once_vertical_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down}
+	keys := [?]sati.Key{.Page_Down}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, false, keys[:], 7})
 }
 
 // Qt data tag: Page down once, vertical, controls inverted
 @(test)
 key_pressed_page_down_once_vertical_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down}
+	keys := [?]sati.Key{.Page_Down}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, true, keys[:], 13})
 }
 
 // Qt data tag: Page down once, vertical, both inverted
 @(test)
 key_pressed_page_down_once_vertical_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down}
+	keys := [?]sati.Key{.Page_Down}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, true, keys[:], 13})
 }
 
 // Qt data tag: Page up once, horizontal
 @(test)
 key_pressed_page_up_once_horizontal :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up}
+	keys := [?]sati.Key{.Page_Up}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, false, keys[:], 13})
 }
 
 // Qt data tag: Page up once, horizontal, appearance inverted
 @(test)
 key_pressed_page_up_once_horizontal_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up}
+	keys := [?]sati.Key{.Page_Up}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, false, keys[:], 13})
 }
 
 // Qt data tag: Page up once, horizontal, controls inverted
 @(test)
 key_pressed_page_up_once_horizontal_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up}
+	keys := [?]sati.Key{.Page_Up}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, true, keys[:], 7})
 }
 
 // Qt data tag: Page up once, horizontal, both inverted
 @(test)
 key_pressed_page_up_once_horizontal_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up}
+	keys := [?]sati.Key{.Page_Up}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, true, keys[:], 7})
 }
 
 // Qt data tag: Page up once, vertical
 @(test)
 key_pressed_page_up_once_vertical :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up}
+	keys := [?]sati.Key{.Page_Up}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, false, keys[:], 13})
 }
 
 // Qt data tag: Page up once, vertical, appearance inverted
 @(test)
 key_pressed_page_up_once_vertical_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up}
+	keys := [?]sati.Key{.Page_Up}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, false, keys[:], 13})
 }
 
 // Qt data tag: Page up once, vertical, controls inverted
 @(test)
 key_pressed_page_up_once_vertical_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up}
+	keys := [?]sati.Key{.Page_Up}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, true, keys[:], 7})
 }
 
 // Qt data tag: Page up once, vertical, both inverted
 @(test)
 key_pressed_page_up_once_vertical_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up}
+	keys := [?]sati.Key{.Page_Up}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, true, keys[:], 7})
 }
 
 // Qt data tag: Symmetric seq, horizontal
 @(test)
 key_pressed_symmetric_seq_horizontal :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left}
+	keys := [?]sati.Key{.Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Right, .Down, .Page_Up, .Page_Up, .Down, .Right}
 	check_key_pressed(t, {50, 0, 100, 3, 3, false, false, keys[:], 50})
 }
 
 // Qt data tag: Symmetric seq, horizontal, appearance inverted
 @(test)
 key_pressed_symmetric_seq_horizontal_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left}
+	keys := [?]sati.Key{.Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Right, .Down, .Page_Up, .Page_Up, .Down, .Right}
 	check_key_pressed(t, {50, 0, 100, 3, 3, true, false, keys[:], 50})
 }
 
 // Qt data tag: Symmetric seq, horizontal, controls inverted
 @(test)
 key_pressed_symmetric_seq_horizontal_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left}
+	keys := [?]sati.Key{.Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Right, .Down, .Page_Up, .Page_Up, .Down, .Right}
 	check_key_pressed(t, {50, 0, 100, 3, 3, false, true, keys[:], 50})
 }
 
 // Qt data tag: Symmetric seq, horizontal, both inverted
 @(test)
 key_pressed_symmetric_seq_horizontal_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left}
+	keys := [?]sati.Key{.Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Right, .Down, .Page_Up, .Page_Up, .Down, .Right}
 	check_key_pressed(t, {50, 0, 100, 3, 3, true, true, keys[:], 50})
 }
 
 // Qt data tag: Symmetric seq, vertical
 @(test)
 key_pressed_symmetric_seq_vertical :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left}
+	keys := [?]sati.Key{.Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Right, .Down, .Page_Up, .Page_Up, .Down, .Right}
 	check_key_pressed(t, {50, 0, 100, 3, 3, false, false, keys[:], 50})
 }
 
 // Qt data tag: Symmetric seq, vertical, appearance inverted
 @(test)
 key_pressed_symmetric_seq_vertical_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left}
+	keys := [?]sati.Key{.Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Right, .Down, .Page_Up, .Page_Up, .Down, .Right}
 	check_key_pressed(t, {50, 0, 100, 3, 3, true, false, keys[:], 50})
 }
 
 // Qt data tag: Symmetric seq, vertical, controls inverted
 @(test)
 key_pressed_symmetric_seq_vertical_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left}
+	keys := [?]sati.Key{.Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Right, .Down, .Page_Up, .Page_Up, .Down, .Right}
 	check_key_pressed(t, {50, 0, 100, 3, 3, false, true, keys[:], 50})
 }
 
 // Qt data tag: Symmetric seq, vertical, both inverted
 @(test)
 key_pressed_symmetric_seq_vertical_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left}
+	keys := [?]sati.Key{.Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Right, .Down, .Page_Up, .Page_Up, .Down, .Right}
 	check_key_pressed(t, {50, 0, 100, 3, 3, true, true, keys[:], 50})
 }
 
 // Qt data tag: Home, horizontal
 @(test)
 key_pressed_home_horizontal :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home}
+	keys := [?]sati.Key{.Home}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, false, keys[:], 0})
 }
 
 // Qt data tag: Home, horizontal, appearance inverted
 @(test)
 key_pressed_home_horizontal_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home}
+	keys := [?]sati.Key{.Home}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, false, keys[:], 0})
 }
 
 // Qt data tag: Home, horizontal, controls inverted
 @(test)
 key_pressed_home_horizontal_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home}
+	keys := [?]sati.Key{.Home}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, true, keys[:], 0})
 }
 
 // Qt data tag: Home, horizontal, both inverted
 @(test)
 key_pressed_home_horizontal_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home}
+	keys := [?]sati.Key{.Home}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, true, keys[:], 0})
 }
 
 // Qt data tag: Home, vertical
 @(test)
 key_pressed_home_vertical :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home}
+	keys := [?]sati.Key{.Home}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, false, keys[:], 0})
 }
 
 // Qt data tag: Home, vertical, appearance inverted
 @(test)
 key_pressed_home_vertical_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home}
+	keys := [?]sati.Key{.Home}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, false, keys[:], 0})
 }
 
 // Qt data tag: Home, vertical, controls inverted
 @(test)
 key_pressed_home_vertical_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home}
+	keys := [?]sati.Key{.Home}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, true, keys[:], 0})
 }
 
 // Qt data tag: Home, vertical, both inverted
 @(test)
 key_pressed_home_vertical_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home}
+	keys := [?]sati.Key{.Home}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, true, keys[:], 0})
 }
 
 // Qt data tag: End, horizontal
 @(test)
 key_pressed_end_horizontal :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End}
+	keys := [?]sati.Key{.End}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, false, keys[:], 100})
 }
 
 // Qt data tag: End, horizontal, appearance inverted
 @(test)
 key_pressed_end_horizontal_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End}
+	keys := [?]sati.Key{.End}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, false, keys[:], 100})
 }
 
 // Qt data tag: End, horizontal, controls inverted
 @(test)
 key_pressed_end_horizontal_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End}
+	keys := [?]sati.Key{.End}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, true, keys[:], 100})
 }
 
 // Qt data tag: End, horizontal, both inverted
 @(test)
 key_pressed_end_horizontal_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End}
+	keys := [?]sati.Key{.End}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, true, keys[:], 100})
 }
 
 // Qt data tag: End, vertical
 @(test)
 key_pressed_end_vertical :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End}
+	keys := [?]sati.Key{.End}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, false, keys[:], 100})
 }
 
 // Qt data tag: End, vertical, appearance inverted
 @(test)
 key_pressed_end_vertical_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End}
+	keys := [?]sati.Key{.End}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, false, keys[:], 100})
 }
 
 // Qt data tag: End, vertical, controls inverted
 @(test)
 key_pressed_end_vertical_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End}
+	keys := [?]sati.Key{.End}
 	check_key_pressed(t, {10, 0, 100, 0, 3, false, true, keys[:], 100})
 }
 
 // Qt data tag: End, vertical, both inverted
 @(test)
 key_pressed_end_vertical_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End}
+	keys := [?]sati.Key{.End}
 	check_key_pressed(t, {10, 0, 100, 0, 3, true, true, keys[:], 100})
 }
 
 // Qt data tag: Past end, horizontal
 @(test)
 key_pressed_past_end_horizontal :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up}
+	keys := [?]sati.Key{.End, .Up}
 	check_key_pressed(t, {10, 0, 100, 3, 3, false, false, keys[:], 100})
 }
 
 // Qt data tag: Past end, horizontal, appearance inverted
 @(test)
 key_pressed_past_end_horizontal_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up}
+	keys := [?]sati.Key{.End, .Up}
 	check_key_pressed(t, {10, 0, 100, 3, 3, true, false, keys[:], 100})
 }
 
 // Qt data tag: Past end, horizontal, controls inverted
 @(test)
 key_pressed_past_end_horizontal_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up}
+	keys := [?]sati.Key{.End, .Up}
 	check_key_pressed(t, {10, 0, 100, 3, 3, false, true, keys[:], 97})
 }
 
 // Qt data tag: Past end, horizontal, both inverted
 @(test)
 key_pressed_past_end_horizontal_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up}
+	keys := [?]sati.Key{.End, .Up}
 	check_key_pressed(t, {10, 0, 100, 3, 3, true, true, keys[:], 97})
 }
 
 // Qt data tag: Past end, vertical
 @(test)
 key_pressed_past_end_vertical :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up}
+	keys := [?]sati.Key{.End, .Up}
 	check_key_pressed(t, {10, 0, 100, 3, 3, false, false, keys[:], 100})
 }
 
 // Qt data tag: Past end, vertical, appearance inverted
 @(test)
 key_pressed_past_end_vertical_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up}
+	keys := [?]sati.Key{.End, .Up}
 	check_key_pressed(t, {10, 0, 100, 3, 3, true, false, keys[:], 100})
 }
 
 // Qt data tag: Past end, vertical, controls inverted
 @(test)
 key_pressed_past_end_vertical_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up}
+	keys := [?]sati.Key{.End, .Up}
 	check_key_pressed(t, {10, 0, 100, 3, 3, false, true, keys[:], 97})
 }
 
 // Qt data tag: Past end, vertical, both inverted
 @(test)
 key_pressed_past_end_vertical_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up}
+	keys := [?]sati.Key{.End, .Up}
 	check_key_pressed(t, {10, 0, 100, 3, 3, true, true, keys[:], 97})
 }
 
 // Qt data tag: Past home, horizontal
 @(test)
 key_pressed_past_home_horizontal :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up, .Home, .Down}
+	keys := [?]sati.Key{.Home, .Down}
 	check_key_pressed(t, {10, 0, 100, 3, 3, false, false, keys[:], 0})
 }
 
 // Qt data tag: Past home, horizontal, appearance inverted
 @(test)
 key_pressed_past_home_horizontal_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up, .Home, .Down}
+	keys := [?]sati.Key{.Home, .Down}
 	check_key_pressed(t, {10, 0, 100, 3, 3, true, false, keys[:], 0})
 }
 
 // Qt data tag: Past home, horizontal, controls inverted
 @(test)
 key_pressed_past_home_horizontal_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up, .Home, .Down}
+	keys := [?]sati.Key{.Home, .Down}
 	check_key_pressed(t, {10, 0, 100, 3, 3, false, true, keys[:], 3})
 }
 
 // Qt data tag: Past home, horizontal, both inverted
 @(test)
 key_pressed_past_home_horizontal_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up, .Home, .Down}
+	keys := [?]sati.Key{.Home, .Down}
 	check_key_pressed(t, {10, 0, 100, 3, 3, true, true, keys[:], 3})
 }
 
 // Qt data tag: Past home, vertical
 @(test)
 key_pressed_past_home_vertical :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up, .Home, .Down}
+	keys := [?]sati.Key{.Home, .Down}
 	check_key_pressed(t, {10, 0, 100, 3, 3, false, false, keys[:], 0})
 }
 
 // Qt data tag: Past home, vertical, appearance inverted
 @(test)
 key_pressed_past_home_vertical_appearance_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up, .Home, .Down}
+	keys := [?]sati.Key{.Home, .Down}
 	check_key_pressed(t, {10, 0, 100, 3, 3, false, false, keys[:], 0})
 }
 
 // Qt data tag: Past home, vertical, controls inverted
 @(test)
 key_pressed_past_home_vertical_controls_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up, .Home, .Down}
+	keys := [?]sati.Key{.Home, .Down}
 	check_key_pressed(t, {10, 0, 100, 3, 3, false, true, keys[:], 3})
 }
 
 // Qt data tag: Past home, vertical, both inverted
 @(test)
 key_pressed_past_home_vertical_both_inverted :: proc(t: ^testing.T) {
-	keys := [?]sati.Key{.Down, .Up, .Left, .Right, .Page_Down, .Page_Up, .Up, .Up, .Page_Down, .Page_Down, .Left, .Left, .Home, .End, .End, .Up, .Home, .Down}
+	keys := [?]sati.Key{.Home, .Down}
 	check_key_pressed(t, {10, 0, 100, 3, 3, true, true, keys[:], 3})
 }

@@ -54,6 +54,9 @@ mouse_activation :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.clicks, 1)
 	testing.expect_value(t, app.clicked_index, 0)
 
+	// Pump the post-close redraw frame (requested by context_menu) so the backdrop is dismissed.
+	if !menu_frame(&app, t) {return}
+
 	// Reopen context menu via right-click on target, then right-click the item (Linux Qt activates & closes).
 	if !click_point(&app, .Right, 20, 20, t) {return}
 	if !click_point(&app, .Right, 50, 36, t) {return}

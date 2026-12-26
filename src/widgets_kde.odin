@@ -516,16 +516,18 @@ kde_radio_group :: proc(selected: ^int, labels: []string, style: KDE_Style, id: 
 	old := selected^
 	focused := get_focus(ctx)
 
+	moved_to := -1
 	for _, i in labels {
 		item_id := child_id(group_id, "radio", u64(i), ctx)
-		if focused == item_id {
+		item_elem := get_element_id(item_id, ctx)
+		if focused == item_elem {
 			dir := 0
-			if key_pressed(.Left, item_id, ctx = ctx) || key_pressed(.Up, item_id, ctx = ctx) {dir = -1}
-			if key_pressed(.Right, item_id, ctx = ctx) || key_pressed(.Down, item_id, ctx = ctx) {dir = 1}
+			if key_pressed(.Left, item_elem, ctx = ctx) || key_pressed(.Up, item_elem, ctx = ctx) {dir = -1}
+			if key_pressed(.Right, item_elem, ctx = ctx) || key_pressed(.Down, item_elem, ctx = ctx) {dir = 1}
 			next := clamp(i + dir, 0, len(labels) - 1)
 			if dir != 0 && next != i {
 				selected^ = next
-				set_focus(child_id(group_id, "radio", u64(next), ctx), true, ctx)
+				moved_to = next
 			}
 			break
 		}
@@ -539,6 +541,9 @@ kde_radio_group :: proc(selected: ^int, labels: []string, style: KDE_Style, id: 
 			selected^ = i
 			set_focus(item_id, false, ctx)
 		}
+	}
+	if moved_to >= 0 {
+		set_focus(child_id(group_id, "radio", u64(moved_to), ctx), true, ctx)
 	}
 	return selected^ != old
 }
@@ -922,6 +927,14 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 
 	// Hit-test close button on press before starting tab selection/drag.
 	close_hit_tab := -1
+	if has_bounds && resp.middle_pressed {
+		px := resp.middle_origin.x - bounds.x
+		i := kde_tab_at(items, px)
+		if i >= 0 && !items[i].disabled && (config.closable || items[i].closable) {
+			closed_key = items[i].key
+			request_frame(ctx)
+		}
+	}
 	if has_bounds && resp.pressed {
 		px := resp.press_origin.x - bounds.x
 		py := resp.press_origin.y - bounds.y
@@ -1140,8 +1153,12 @@ kde_apply_range_wheel :: proc(
 @(private)
 kde_slider_step :: proc(value, delta, minimum, maximum: i32, wrapping := false) -> i32 {
 	if wrapping && maximum > minimum {
-		span := i64(maximum) - i64(minimum) + 1
-		return i32(i64(minimum) + ((i64(value) + i64(delta) - i64(minimum)) %% span))
+		// QDial wrapping: minimum and maximum coincide on the circle, so wrap modulo (max - min)
+		// while preserving an exact landing on maximum when stepping upward.
+		span := i64(maximum) - i64(minimum)
+		raw := i64(value) + i64(delta)
+		if delta > 0 && raw == i64(maximum) {return maximum}
+		return i32(i64(minimum) + ((raw - i64(minimum)) %% span))
 	}
 	return i32(clamp(i64(value) + i64(delta), i64(minimum), i64(maximum)))
 }
@@ -1158,7 +1175,7 @@ kde_slider_value_at :: proc(left, travel: f32, minimum, maximum: i32, inverted :
 kde_slider :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, page_step: i32 = 10,
                    id: ID = {}, ctx: ^Context = nil, single_step: i32 = 1, disabled := false,
                    config: KDE_Slider_Config = {}) -> bool {
-	if value == nil || maximum <= minimum || page_step <= 0 {return false}
+	if value == nil || maximum <= minimum || page_step < 0 {return false}
 	elem, resp, opened := open_control(id, {disabled = disabled, captures_wheel = true}, ctx)
 	if !opened {return false}
 	defer close_box(ctx)
@@ -1255,8 +1272,8 @@ kde_slider :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, page_st
 				}
 			}
 		}
-		kde_apply_range_wheel(&state.wheel_accum, value, minimum, maximum, max(single_step, 1), page_step, resp, config.inverted_controls)
-		kde_range_key(value, minimum, maximum, max(single_step, 1), page_step, elem, ctx, config.inverted_controls, false)
+		kde_apply_range_wheel(&state.wheel_accum, value, minimum, maximum, max(single_step, 1), max(page_step, 1), resp, config.inverted_controls)
+		kde_range_key(value, minimum, maximum, max(single_step, 0), max(page_step, 0), elem, ctx, config.inverted_controls, false)
 	}
 	value^ = clamp(value^, minimum, maximum)
 	draw_val := (config.no_tracking && (state.mode == .Thumb || state.mode == .Middle_Thumb)) ? state.drag_value : value^
@@ -4184,9 +4201,11 @@ kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id
 		}
 		next := value^ + f64(total_steps) * step_size
 		if config.wrapping {
-			span := config.maximum - config.minimum + step_size
-			if span > 0 && (next > config.maximum || next < config.minimum) {
-				next = config.minimum + math.mod(math.mod(next - config.minimum, span) + span, span)
+			// Mirror QAbstractSpinBoxPrivate::bound: clamp to boundary first unless already at boundary.
+			if next > config.maximum + 1e-9 {
+				next = abs(value^ - config.maximum) <= 1e-9 ? config.minimum : config.maximum
+			} else if next < config.minimum - 1e-9 {
+				next = abs(value^ - config.minimum) <= 1e-9 ? config.maximum : config.minimum
 			}
 		}
 		value^ = clamp(kde_spin_round(next, config.decimals), config.minimum, config.maximum)

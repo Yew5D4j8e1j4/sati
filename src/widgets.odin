@@ -541,7 +541,11 @@ tri_state_checkbox :: proc(
 
 	changed := false
 	if check_state != nil && response.activated && !config.disabled {
-		check_state^ = check_state^ == .Checked ? .Unchecked : .Checked
+		switch check_state^ {
+		case .Unchecked:     check_state^ = .Indeterminate
+		case .Indeterminate: check_state^ = .Checked
+		case .Checked:       check_state^ = .Unchecked
+		}
 		changed = true
 		request_frame(ctx)
 	}
@@ -2992,7 +2996,7 @@ context_menu :: proc(
 					hover_col := ws.item.hovered_color != nil ? ws.item.hovered_color : Color(palette.color_hovered)
 					elem.color = iresp.held ? Color(palette.color_pressed) : hover_col
 				}
-				if !item.disabled && iresp.activated {
+				if !item.disabled && (iresp.activated || iresp.secondary_pressed) {
 					clicked_index = idx
 					clicked = true
 					cm.open = false
