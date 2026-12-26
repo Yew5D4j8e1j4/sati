@@ -2907,6 +2907,7 @@ Barrier_State :: struct {
 	dst_clip:     Clip,
 	pixels:       [dynamic]u32,
 	opacity:      f32,
+	blur:         f32,
 }
 
 cpu_init :: proc(allocator := context.allocator) -> CPU_Renderer {
@@ -3179,6 +3180,7 @@ execute_commands :: proc(
 					dst_clip     = bclip,
 					pixels       = buf,
 					opacity      = d.opacity,
+					blur         = d.blur,
 				}
 				if _, err := append(&r.barrier_stack, state); err == nil {
 					active_target = Target{r.barrier_stack[len(r.barrier_stack) - 1].pixels[:], bw, bh, bw}
@@ -3203,6 +3205,17 @@ execute_commands :: proc(
 				op := u8(clamp(int(math.round(f64(top.opacity) * 255.0)), 0, 255))
 				bw := top.dst_clip.right - top.dst_clip.left
 				bh := top.dst_clip.bottom - top.dst_clip.top
+				if top.blur > 0.0 {
+					sigma := top.blur * f32(scale)
+					tmp: [dynamic]u32
+					if len(r.barrier_pool) > 0 {
+						tmp = pop(&r.barrier_pool)
+					} else {
+						tmp.allocator = r.allocator
+					}
+					cpu_gaussian_blur_argb(top.pixels[:bw * bh], bw, bh, sigma, &tmp)
+					append(&r.barrier_pool, tmp)
+				}
 				src := Target{top.pixels[:bw * bh], bw, bh, bw}
 				src_rect := Rect{0, 0, f64(bw), f64(bh)}
 				dst_rect := Rect{f64(top.dst_clip.left), f64(top.dst_clip.top), f64(bw), f64(bh)}
@@ -3235,7 +3248,7 @@ execute_commands :: proc(
 			continue
 		case Paint_Rect, Paint_Border, Paint_Line, Paint_Polyline, Paint_Circle,
 		     Paint_Ring, Paint_Triangle, Paint_Diamond, Paint_Arc, Paint_Shadow,
-		     Paint_Text, Paint_Image, Paint_Layer_Draw:
+		     Paint_Text, Paint_Image, Paint_Layer_Draw, Paint_Backdrop_Blur:
 			if skip_barrier_depth > 0 {continue}
 		}
 
@@ -3331,6 +3344,8 @@ dispatch_draw_cmd :: proc(
 				_ = blit_image_scaled(active_target, src_target, dst, {0, 0, f64(layer.width), f64(layer.height)}, .Bilinear, comp, clip, op, mask)
 			}
 		}
+	case Paint_Backdrop_Blur:
+		draw_backdrop_blur_cmd(r, active_target, cmd, d, ox, oy, scale, clip, mask)
 	case Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End, Paint_Shape_Group_Begin, Paint_Shape_Group_End:
 	}
 }
@@ -3974,6 +3989,142 @@ draw_shadow_cmd :: proc(
 	_ = blit_mask(target, a8, x0, y0, brush, clip, mask)
 }
 
+// Fast 2-pass separable Gaussian blur over premultiplied ARGB8888 pixels.
+@(private = "file")
+cpu_gaussian_blur_argb :: proc(pixels: []u32, w, h: int, sigma: f32, scratch: ^[dynamic]u32) {
+	if w <= 0 || h <= 0 || sigma <= 0.1 || len(pixels) < w * h {return}
+	rad := clamp(int(math.ceil(sigma * 3.0)), 1, 64)
+	if resize(scratch, w * h) != nil {return}
+
+	weights: [129]f32
+	klen := rad * 2 + 1
+	inv_2s2 := -0.5 / (sigma * sigma)
+	wsum: f32 = 0
+	for i in -rad ..= rad {
+		v := math.exp(f32(i * i) * inv_2s2)
+		weights[i + rad] = v
+		wsum += v
+	}
+	inv_w := 1.0 / wsum
+	for i in 0 ..< klen {
+		weights[i] *= inv_w
+	}
+
+	// Pass 1: horizontal (pixels -> scratch)
+	for y in 0 ..< h {
+		row := y * w
+		for x in 0 ..< w {
+			a, cr, cg, cb: f32
+			for k in -rad ..= rad {
+				sx := clamp(x + k, 0, w - 1)
+				px := pixels[row + sx]
+				wt := weights[k + rad]
+				a  += f32((px >> 24) & 0xFF) * wt
+				cr += f32((px >> 16) & 0xFF) * wt
+				cg += f32((px >> 8) & 0xFF) * wt
+				cb += f32(px & 0xFF) * wt
+			}
+			scratch[row + x] = (u32(clamp(a + 0.5, 0, 255)) << 24) |
+				(u32(clamp(cr + 0.5, 0, 255)) << 16) |
+				(u32(clamp(cg + 0.5, 0, 255)) << 8) |
+				u32(clamp(cb + 0.5, 0, 255))
+		}
+	}
+
+	// Pass 2: vertical (scratch -> pixels)
+	for y in 0 ..< h {
+		row := y * w
+		for x in 0 ..< w {
+			a, cr, cg, cb: f32
+			for k in -rad ..= rad {
+				sy := clamp(y + k, 0, h - 1)
+				px := scratch[sy * w + x]
+				wt := weights[k + rad]
+				a  += f32((px >> 24) & 0xFF) * wt
+				cr += f32((px >> 16) & 0xFF) * wt
+				cg += f32((px >> 8) & 0xFF) * wt
+				cb += f32(px & 0xFF) * wt
+			}
+			pixels[row + x] = (u32(clamp(a + 0.5, 0, 255)) << 24) |
+				(u32(clamp(cr + 0.5, 0, 255)) << 16) |
+				(u32(clamp(cg + 0.5, 0, 255)) << 8) |
+				u32(clamp(cb + 0.5, 0, 255))
+		}
+	}
+}
+
+@(private)
+draw_backdrop_blur_cmd :: proc(
+	r: ^CPU_Renderer, target: Target,
+	cmd: Render_Command, d: Paint_Backdrop_Blur, ox, oy, scale: f64,
+	clip: Clip, mask: ^Clip_Mask,
+) {
+	sigma := d.radius * f32(scale)
+	if sigma <= 0.1 || !valid_target(target) {return}
+
+	rect := to_raster_rect(cmd.bounds, ox, oy, scale)
+	x0 := max(max(clip.left, 0), int(math.floor(rect.x)))
+	y0 := max(max(clip.top, 0), int(math.floor(rect.y)))
+	x1 := min(min(clip.right, target.width), int(math.ceil(rect.x + rect.width)))
+	y1 := min(min(clip.bottom, target.height), int(math.ceil(rect.y + rect.height)))
+	if x0 >= x1 || y0 >= y1 {return}
+
+	pad := clamp(int(math.ceil(sigma * 3.0)), 1, 64)
+	sx0 := max(0, x0 - pad)
+	sy0 := max(0, y0 - pad)
+	sx1 := min(target.width, x1 + pad)
+	sy1 := min(target.height, y1 + pad)
+	sw := sx1 - sx0
+	sh := sy1 - sy0
+	if sw <= 0 || sh <= 0 {return}
+
+	src_buf: [dynamic]u32
+	if len(r.barrier_pool) > 0 {
+		src_buf = pop(&r.barrier_pool)
+	} else {
+		src_buf.allocator = r.allocator
+	}
+	defer append(&r.barrier_pool, src_buf)
+
+	tmp_buf: [dynamic]u32
+	if len(r.barrier_pool) > 0 {
+		tmp_buf = pop(&r.barrier_pool)
+	} else {
+		tmp_buf.allocator = r.allocator
+	}
+	defer append(&r.barrier_pool, tmp_buf)
+
+	if resize(&src_buf, sw * sh) != nil {return}
+	for y in 0 ..< sh {
+		src_row := (sy0 + y) * target.stride + sx0
+		dst_row := y * sw
+		copy(src_buf[dst_row : dst_row + sw], target.pixels[src_row : src_row + sw])
+	}
+
+	cpu_gaussian_blur_argb(src_buf[:sw * sh], sw, sh, sigma, &tmp_buf)
+
+	for row in y0 ..< y1 {
+		whole_row := [1]Span{{row, x0, x1, 255}}
+		spans := mask == nil ? whole_row[:] : clip_row(mask, row)
+		for span in spans {
+			l := max(x0, span.left)
+			ri := min(x1, span.right)
+			if l >= ri {continue}
+			if span.alpha == 255 {
+				src_off := (row - sy0) * sw + (l - sx0)
+				dst_off := row * target.stride + l
+				copy(target.pixels[dst_off : dst_off + (ri - l)], src_buf[src_off : src_off + (ri - l)])
+			} else {
+				for col in l ..< ri {
+					spx := src_buf[(row - sy0) * sw + (col - sx0)]
+					dpx := target.pixels[row * target.stride + col]
+					target.pixels[row * target.stride + col] = multiply(spx, span.alpha) + multiply(dpx, 255 - span.alpha)
+				}
+			}
+		}
+	}
+}
+
 @(private)
 draw_text_cmd :: proc(
 	r: ^CPU_Renderer, target: Target, frame: ^Paint_Frame,
@@ -4225,6 +4376,9 @@ hash_command :: proc(frame: ^Paint_Frame, cmd: Render_Command) -> u64 {
 	case Paint_Shape_Group_End:
 		h = hash_u64(h, 17)
 		h = hash_val(h, d)
+	case Paint_Backdrop_Blur:
+		h = hash_u64(h, 18)
+		h = hash_val(h, d)
 	}
 	return h
 }
@@ -4298,6 +4452,10 @@ command_pixel_bounds :: proc(frame: ^Paint_Frame, cmd: Render_Command, ox, oy, s
 		hx := f64(d.half_size.x) * scale + f64(d.stroke_width) * scale + 2.0
 		hy := f64(d.half_size.y) * scale + f64(d.stroke_width) * scale + 2.0
 		x0, y0, x1, y1 = cx - hx, cy - hy, cx + hx, cy + hy
+	case Paint_Backdrop_Blur:
+		r := to_raster_rect(cmd.bounds, ox, oy, scale)
+		pad := f64(max(0.0, d.radius)) * scale * 3.0 + 2.0
+		x0, y0, x1, y1 = r.x - pad, r.y - pad, r.x + r.width + pad, r.y + r.height + pad
 	case Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End, Paint_Shape_Group_Begin, Paint_Shape_Group_End:
 		if cmd.bounds.width > 0 && cmd.bounds.height > 0 {
 			r := to_raster_rect(cmd.bounds, ox, oy, scale)

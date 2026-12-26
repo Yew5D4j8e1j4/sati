@@ -1040,7 +1040,7 @@ gpu_collect_primitive :: proc(
 			p1   = {cr, sw, pack_half2(data.color.solid.r, data.color.solid.g), pack_half2(data.color.solid.b, data.color.solid.a)},
 		})
 
-	case Paint_Shape_Group_Begin, Paint_Shape_Group_End, Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End:
+	case Paint_Shape_Group_Begin, Paint_Shape_Group_End, Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End, Paint_Backdrop_Blur:
 		return true
 	}
 	return true

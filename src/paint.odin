@@ -758,6 +758,11 @@ emit_element_visuals :: proc(
 			placeholder_delta = text_x_alignment(canvas.alignment, bounds.width, width) - offset.x
 		}
 	}
+	if element.backdrop_blur > 0 && bounds.width > 0 && bounds.height > 0 {
+		if !paint_append(build, render_command(bounds, element.radii, render.Paint_Backdrop_Blur{radius = element.backdrop_blur})) {
+			return false
+		}
+	}
 	if element.overlay_color != nil &&
 	   !paint_overlay_start(build, element.overlay_color, bounds, element.subtree_end) {return false}
 	if !emit_box_commands(build, images, element, bounds) {return false}
@@ -906,10 +911,11 @@ emit_order_range :: proc(
 			int(element.clip_index) < len(scratch.clip_rects) &&
 			render.clip_rect_empty(scratch.clip_rects[element.clip_index]) &&
 			subtree_end > order_index
-		if element_opacity < 1.0 {
+		element_blur := element.blur
+		if element_opacity < 1.0 || element_blur > 0.0 {
 			target := build.target_commands != nil ? build.target_commands : &out.commands
 			barrier_begin_idx := len(target^)
-			if !paint_append(build, render_command(bounds, {}, render.Paint_Alpha_Barrier_Begin{opacity = element_opacity})) {
+			if !paint_append(build, render_command(bounds, {}, render.Paint_Alpha_Barrier_Begin{opacity = element_opacity, blur = element_blur})) {
 				return false
 			}
 			if !render.clip_rect_empty(build.clip) {
@@ -930,8 +936,15 @@ emit_order_range :: proc(
 				for ci in barrier_begin_idx + 2 ..< len(target^) {
 					ub = bounds_union(ub, cmd_visual_bounds(target[ci]))
 				}
+				if element_blur > 0.0 {
+					pad := math.ceil(element_blur * 3.0)
+					ub.x -= pad
+					ub.y -= pad
+					ub.width += pad * 2.0
+					ub.height += pad * 2.0
+				}
 				target[barrier_begin_idx].bounds = ub
-				if !paint_append(build, render_command(ub, {}, render.Paint_Alpha_Barrier_End{opacity = element_opacity})) {
+				if !paint_append(build, render_command(ub, {}, render.Paint_Alpha_Barrier_End{opacity = element_opacity, blur = element_blur})) {
 					return false
 				}
 			}

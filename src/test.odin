@@ -3698,6 +3698,7 @@ paint_culls_offscreen_elements_shapes_text_and_empty_clip_subtrees :: proc(test:
 		case render.Paint_Shape_Group_End:
 		case render.Paint_Alpha_Barrier_Begin:
 		case render.Paint_Alpha_Barrier_End:
+		case render.Paint_Backdrop_Blur:
 		}
 	}
 	testing.expect_value(test, rect_count, 1)

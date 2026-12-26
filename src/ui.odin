@@ -160,6 +160,8 @@ Box_Config :: struct {
 	color:             Color,
 	overlay_color:     Color,
 	opacity:           Maybe(f32),
+	blur:              f32,
+	backdrop_blur:     f32,
 	corner_radius:     Corner_Radius,
 	border:            []Border,
 	shadow:            []Shadow,
@@ -454,6 +456,8 @@ configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
 	} else {
 		element.opacity = nil
 	}
+	element.blur = is_finite_f32(config.blur) && config.blur > 0 ? config.blur : 0
+	element.backdrop_blur = is_finite_f32(config.backdrop_blur) && config.backdrop_blur > 0 ? config.backdrop_blur : 0
 	element.image = config.image
 	element.image_fit = config.image_fit
 	element.image_focus = config.image_focus
@@ -1016,6 +1020,8 @@ Element :: struct {
 	pointer_hit_slop:     [2]f32,
 	color, overlay_color: Color,
 	opacity:              Maybe(f32),
+	blur:                 f32,
+	backdrop_blur:        f32,
 	shape_group_open:     bool,
 	shape_group_layer:    Shape_Layer,
 	borders:              []Border,

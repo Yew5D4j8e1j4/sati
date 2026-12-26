@@ -248,10 +248,16 @@ Paint_Shape_Group_End :: struct {
 
 Paint_Alpha_Barrier_Begin :: struct {
 	opacity: f32,
+	blur:    f32,
 }
 
 Paint_Alpha_Barrier_End :: struct {
 	opacity: f32,
+	blur:    f32,
+}
+
+Paint_Backdrop_Blur :: struct {
+	radius: f32,
 }
 
 Paint_Layer_Draw :: struct {
@@ -287,6 +293,7 @@ Paint_Data :: union {
 	Paint_Shape_Group_End,
 	Paint_Alpha_Barrier_Begin,
 	Paint_Alpha_Barrier_End,
+	Paint_Backdrop_Blur,
 	Paint_Layer_Draw,
 }
 
