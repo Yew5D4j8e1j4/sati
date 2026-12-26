@@ -836,7 +836,19 @@ route_key_down :: proc(
 				return
 			}
 		}
+		prev_focus := interaction.focus.id
 		focus_step(interaction, event.modifiers)
+		if prev_focus.id != 0 && interaction.focus.id != prev_focus {
+			gesture := &interaction.pointer_gesture
+			if gesture.captured_target_id == prev_focus && !gesture.cancelled {
+				gesture.captured_target_id = {}
+				gesture.anchor = {}
+				gesture.cancelled = true
+				if result := get_or_add_result(interaction, prev_focus); result != nil {
+					result.released = true
+				}
+			}
+		}
 		return
 	}
 	if event.key == .Escape && event.modifiers == {} {
@@ -884,7 +896,10 @@ route_key_down :: proc(
 			result.press_modifiers = event.modifiers
 		}
 	} else if result := get_or_add_result(interaction, interaction.focus.id); result != nil {
+		result.press_count = max(result.press_count, 1)
+		result.released = true
 		result.activated = true
+		result.press_modifiers = event.modifiers
 	}
 }
 
@@ -1165,7 +1180,16 @@ interact :: proc(id: ID = {}, config: Interaction_Config = {}, ctx: ^Context = n
 	if entry == nil {return {}}
 	entry.config = config
 	entry.scope = interaction.registration_scope_id
-	if entry.disabled || !is_target_in_scope(interaction, entry) {return {}}
+	if entry.disabled || !is_target_in_scope(interaction, entry) {
+		gesture := &interaction.pointer_gesture
+		if gesture.captured_target_id == entry.id && !gesture.cancelled {
+			gesture.captured_target_id = {}
+			gesture.anchor = {}
+			gesture.cancelled = true
+			return Response{released = true}
+		}
+		return {}
+	}
 	hw := is_element_descendant(state, interaction.hovered_target_id, entry.id)
 	fw := interaction.focus.visible && is_element_descendant(state, interaction.focus.id, entry.id)
 	return get_resolved_response(interaction, entry.id, hw, fw)
@@ -1661,6 +1685,13 @@ touch_handle_down :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u6
 	if !stopped_fling && target_id.id != 0 {
 		interaction.touch_held_target_id = target_id
 		interaction.hovered_target_id = target_id
+		if !touch.target_captures_drag {
+			if result := get_or_add_result(interaction, target_id); result != nil {
+				result.press_count = max(result.press_count, 1)
+				result.press_pointer_kind = .Touch
+				result.press_origin = pos
+			}
+		}
 	} else {
 		interaction.touch_held_target_id = {}
 		interaction.hovered_target_id = {}
@@ -1835,9 +1866,18 @@ touch_handle_up :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u64)
 				   math.hypot(pos.x - touch.last_tap_pos.x, pos.y - touch.last_tap_pos.y) <= DOUBLE_TAP_SLOP_DP {
 					click_count = min(touch.last_tap_count + 1, 3)
 				}
+				prev_press_count: u8
+				if !touch.target_captures_drag {
+					if existing, ok := interaction.results[target_id]; ok {
+						prev_press_count = existing.press_count
+					}
+				}
 				route_pointer_down(interaction, target_id, entry, touch.origin, click_count)
 				if target_id.id != 0 {
 					if result := get_or_add_result(interaction, target_id); result != nil {
+						if !touch.target_captures_drag {
+							result.press_count = prev_press_count
+						}
 						result.press_pointer_kind = .Touch
 					}
 				}
