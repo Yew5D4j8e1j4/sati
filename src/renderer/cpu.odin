@@ -3779,41 +3779,199 @@ draw_arc_cmd :: proc(
 	_ = stroke_path(target, &r.scratch, r.path_scratch[:], style, brush, clip, true, mask)
 }
 
+@(private = "file")
+CPU_Prepared_Blurred_Rect :: struct {
+	half_size: [2]f32,
+	s_inv:     f32,
+	min_edge:  f32,
+	r1:        [4]f32,
+	exponent:  [4]f32,
+	scale:     [4]f32,
+}
+
+@(private = "file")
+cpu_erf7 :: proc "contextless" (value: f32) -> f32 {
+	x := clamp(value, f32(-10.0), f32(10.0)) * f32(2.0 / 1.772453850905516) // 2 / sqrt(PI)
+	xx := x * x
+	y := x + (0.24295 + (0.03395 + 0.0104 * xx) * xx) * (x * xx)
+	return y / math.sqrt(1.0 + y * y)
+}
+
+@(private = "file")
+cpu_pick_radius :: proc "contextless" (p: [2]f32, r: [4]f32) -> f32 {
+	// r = {top_left, top_right, bottom_right, bottom_left}
+	if p.y < 0 {
+		return p.x < 0 ? r[0] : r[1]
+	}
+	return p.x < 0 ? r[3] : r[2]
+}
+
+@(private = "file")
+cpu_rounded_box_distance :: proc "contextless" (p: [2]f32, radius: f32, half_size: [2]f32) -> f32 {
+	q := [2]f32{abs(p.x) - (half_size.x - radius), abs(p.y) - (half_size.y - radius)}
+	ox := max(q.x, f32(0.0))
+	oy := max(q.y, f32(0.0))
+	return math.sqrt(ox * ox + oy * oy) + min(max(q.x, q.y), f32(0.0)) - radius
+}
+
+// Exact 1:1 port of paint_tiles.comp prepare_blurred_rounded_rect().
+@(private = "file")
+cpu_prepare_blurred_rect :: proc "contextless" (size: [2]f32, radii: [4]f32, sigma: f32) -> CPU_Prepared_Blurred_Rect {
+	s := max(sigma * f32(1.4142135623730951), f32(1e-6))
+	s_inv := 1.0 / s
+	min_edge := min(size.x, size.y)
+	r_max := 0.5 * min_edge
+
+	r, r0, r1, exp_v, sc_v: [4]f32
+	for i in 0 ..< 4 {
+		r[i] = clamp(radii[i], f32(0.0), r_max)
+		r0[i] = min(math.sqrt(r[i] * r[i] + 1.15 * 1.15 * s * s), r_max)
+		r1[i] = min(math.sqrt(r[i] * r[i] + 4.0 * s * s), r_max)
+	}
+
+	hx := 0.5 * s_inv * size.x
+	hy := 0.5 * s_inv * size.y
+	delta := 1.25 * s * (math.exp(-hx * hx) - math.exp(-hy * hy))
+	adj_x := size.x + min(delta, f32(0.0))
+	adj_y := size.y - max(delta, f32(0.0))
+	max_adj := max(adj_x, adj_y)
+
+	for i in 0 ..< 4 {
+		peak := s_inv * 0.5 * (max_adj - 0.5 * r[i])
+		exp_v[i] = 2.0 * r1[i] / max(r0[i], f32(1e-6))
+		sc_v[i] = 0.5 * cpu_erf7(peak)
+	}
+
+	return CPU_Prepared_Blurred_Rect{
+		half_size = {0.5 * adj_x, 0.5 * adj_y},
+		s_inv     = s_inv,
+		min_edge  = min_edge,
+		r1        = r1,
+		exponent  = exp_v,
+		scale     = sc_v,
+	}
+}
+
+// Exact 1:1 port of paint_tiles.comp blurred_rounded_rect() + shadow_coverage().
+@(private = "file")
+cpu_shadow_coverage :: proc "contextless" (
+	p: [2]f32,
+	shape_size: [2]f32,
+	radii: [4]f32,
+	sigma: f32,
+	prep: CPU_Prepared_Blurred_Rect,
+) -> f32 {
+	if sigma > 0.0 {
+		if min(shape_size.x, shape_size.y) <= 0.0 do return 0.0
+		r1 := cpu_pick_radius(p, prep.r1)
+		exponent := cpu_pick_radius(p, prep.exponent)
+		sc := cpu_pick_radius(p, prep.scale)
+
+		p0x := abs(p.x) - (prep.half_size.x - r1)
+		p0y := abs(p.y) - (prep.half_size.y - r1)
+		p1x := max(p0x, f32(0.0))
+		p1y := max(p0y, f32(0.0))
+		d_pos: f32
+		if p1x > 0.0 && p1y > 0.0 {
+			d_pos = math.pow(math.pow(p1x, exponent) + math.pow(p1y, exponent), 1.0 / exponent)
+		} else {
+			d_pos = p1x + p1y
+		}
+		d_neg := min(max(p0x, p0y), f32(0.0))
+		d := d_pos + d_neg - r1
+		return clamp(sc * (cpu_erf7(prep.s_inv * (prep.min_edge + d)) - cpu_erf7(prep.s_inv * d)), f32(0.0), f32(1.0))
+	}
+	half_size := shape_size * 0.5
+	radius := min(cpu_pick_radius(p, radii), min(half_size.x, half_size.y))
+	return clamp(0.5 - cpu_rounded_box_distance(p, radius, half_size), f32(0.0), f32(1.0))
+}
+
 @(private)
 draw_shadow_cmd :: proc(
 	r: ^CPU_Renderer, target: Target, frame: ^Paint_Frame,
 	cmd: Render_Command, d: Paint_Shadow, ox, oy, scale: f64,
 	clip: Clip, mask: ^Clip_Mask,
 ) {
-	if d.inset {return}
+	col := apply_overlay_rgba(frame, cmd.overlay_index, d.color.solid)
+	if col.a <= 0 {return}
+
 	base := to_raster_rect(cmd.bounds, ox, oy, scale)
-	base.x += f64(d.offset.x) * scale
-	base.y += f64(d.offset.y) * scale
-	spread := f64(d.spread) * scale
-	blur := max(0.0, f64(d.blur) * scale)
+	sf := f32(scale)
+	spread := f32(d.spread) * sf
+	sigma := max(f32(d.blur) * sf * 0.5, f32(0.0))
 
-	steps := blur <= 0.5 ? 1 : min(6, max(2, int(math.ceil(blur * 0.5))))
-	base_alpha := f64(d.color.solid.a)
-	if base_alpha <= 0 {return}
-
-	for s in 0..<steps {
-		frac := steps == 1 ? 0.0 : f64(s) / f64(steps - 1)
-		expand := spread + blur * frac
-		rect := Rect{base.x - expand, base.y - expand, base.width + expand * 2, base.height + expand * 2}
-		if rect.width <= 0 || rect.height <= 0 {continue}
-		step_alpha := base_alpha * (1.0 - frac * 0.75) / f64(steps)
-		c := d.color.solid
-		c.a = f32(clamp(step_alpha, 0.0, 1.0))
-		brush := Brush{rgba_to_argb(c), .Source_Over}
-		radii := Corner_Radius{
-			top_left     = cmd.radii.top_left + f32(expand / scale),
-			top_right    = cmd.radii.top_right + f32(expand / scale),
-			bottom_right = cmd.radii.bottom_right + f32(expand / scale),
-			bottom_left  = cmd.radii.bottom_left + f32(expand / scale),
-		}
-		path := build_per_corner_rounded_rect(r, rect, radii, scale)
-		_ = fill_path(target, &r.scratch, path, brush, .Odd_Even, clip, true, mask)
+	outer_cx := f32(base.x + base.width * 0.5)
+	outer_cy := f32(base.y + base.height * 0.5)
+	outer_size := [2]f32{f32(base.width), f32(base.height)}
+	outer_radii := [4]f32{
+		cmd.radii.top_left * sf,
+		cmd.radii.top_right * sf,
+		cmd.radii.bottom_right * sf,
+		cmd.radii.bottom_left * sf,
 	}
+
+	cx := outer_cx + f32(d.offset.x) * sf
+	cy := outer_cy + f32(d.offset.y) * sf
+	sign: f32 = d.inset ? -1.0 : 1.0
+	shape_size := [2]f32{
+		max(f32(0.0), outer_size.x + sign * spread * 2.0),
+		max(f32(0.0), outer_size.y + sign * spread * 2.0),
+	}
+	shape_radii := [4]f32{
+		max(f32(0.0), outer_radii[0] + sign * spread),
+		max(f32(0.0), outer_radii[1] + sign * spread),
+		max(f32(0.0), outer_radii[2] + sign * spread),
+		max(f32(0.0), outer_radii[3] + sign * spread),
+	}
+
+	// Tight clipped pixel bounds matching vk_collect.odin blur_pad = 3 * sigma + 1.
+	x0, y0, x1, y1: int
+	if d.inset {
+		x0 = max(clip.left, int(math.floor(base.x)))
+		y0 = max(clip.top, int(math.floor(base.y)))
+		x1 = min(clip.right, int(math.ceil(base.x + base.width)))
+		y1 = min(clip.bottom, int(math.ceil(base.y + base.height)))
+	} else {
+		pad := math.ceil(3.0 * sigma + 1.0)
+		x0 = max(clip.left, int(math.floor(cx - shape_size.x * 0.5 - pad)))
+		y0 = max(clip.top, int(math.floor(cy - shape_size.y * 0.5 - pad)))
+		x1 = min(clip.right, int(math.ceil(cx + shape_size.x * 0.5 + pad)))
+		y1 = min(clip.bottom, int(math.ceil(cy + shape_size.y * 0.5 + pad)))
+	}
+	x0 = max(x0, 0)
+	y0 = max(y0, 0)
+	x1 = min(x1, target.width)
+	y1 = min(y1, target.height)
+	w := x1 - x0
+	h := y1 - y0
+	if w <= 0 || h <= 0 {return}
+
+	if resize(&r.glyph_scratch, w * h) != nil {return}
+	prep: CPU_Prepared_Blurred_Rect
+	if sigma > 0.0 && min(shape_size.x, shape_size.y) > 0.0 {
+		prep = cpu_prepare_blurred_rect(shape_size, shape_radii, sigma)
+	}
+
+	outer_half := outer_size * 0.5
+	for py in 0 ..< h {
+		fy := f32(y0 + py) + 0.5
+		row_off := py * w
+		for px in 0 ..< w {
+			fx := f32(x0 + px) + 0.5
+			cov := cpu_shadow_coverage({fx - cx, fy - cy}, shape_size, shape_radii, sigma, prep)
+			if d.inset {
+				op := [2]f32{fx - outer_cx, fy - outer_cy}
+				orad := min(cpu_pick_radius(op, outer_radii), min(outer_half.x, outer_half.y))
+				inside := clamp(0.5 - cpu_rounded_box_distance(op, orad, outer_half), f32(0.0), f32(1.0))
+				cov = (1.0 - cov) * inside
+			}
+			r.glyph_scratch[row_off + px] = u8(clamp(math.round(cov * 255.0), f32(0.0), f32(255.0)))
+		}
+	}
+
+	brush := Brush{rgba_to_argb(col), .Source_Over}
+	a8 := A8_Mask{pixels = r.glyph_scratch[:w * h], width = w, height = h, stride = w}
+	_ = blit_mask(target, a8, x0, y0, brush, clip, mask)
 }
 
 @(private)
@@ -4089,7 +4247,7 @@ command_pixel_bounds :: proc(frame: ^Paint_Frame, cmd: Render_Command, ox, oy, s
 		x0, y0, x1, y1 = r.x - pad, r.y - pad, r.x + r.width + pad, r.y + r.height + pad
 	case Paint_Shadow:
 		r := to_raster_rect(cmd.bounds, ox, oy, scale)
-		ex := (f64(abs(d.spread)) + f64(max(0.0, d.blur)) + 2.0) * scale
+		ex := (f64(abs(d.spread)) + 1.5 * f64(max(0.0, d.blur)) + 2.0) * scale
 		x0 = r.x + f64(d.offset.x) * scale - ex
 		y0 = r.y + f64(d.offset.y) * scale - ex
 		x1 = r.x + r.width + f64(d.offset.x) * scale + ex
