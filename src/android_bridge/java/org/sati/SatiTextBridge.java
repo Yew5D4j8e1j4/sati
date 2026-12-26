@@ -81,6 +81,7 @@ public class SatiTextBridge extends View {
         boolean canSelectAll;
         boolean showHandles;
         boolean showEditMenu;
+        boolean longPressDragging;
         int inputKind;
         int capitalization;
         int returnKey;
@@ -114,6 +115,7 @@ public class SatiTextBridge extends View {
             s.canSelectAll = (f2 & (1 << 0)) != 0;
             s.showHandles = (f2 & (1 << 1)) != 0;
             s.showEditMenu = (f2 & (1 << 2)) != 0;
+            s.longPressDragging = (f2 & (1 << 3)) != 0;
             s.inputKind = bb.get(18) & 0xFF;
             s.capitalization = bb.get(19) & 0xFF;
             s.returnKey = bb.get(20) & 0xFF;
@@ -156,6 +158,7 @@ public class SatiTextBridge extends View {
     private final Map<Integer, RemoteAction> smartActions = new HashMap<>();
     private String lastClassifiedText = "";
     private TextClassification lastClassification;
+    private long lastSmartSelRevision = -1;
     private final java.util.concurrent.ExecutorService classifierExecutor =
             java.util.concurrent.Executors.newSingleThreadExecutor();
 
@@ -675,7 +678,46 @@ public class SatiTextBridge extends View {
         }
     }
 
+    private void suggestSmartSelectionIfNeeded() {
+        if (Build.VERSION.SDK_INT < 28) return;
+        TextSnapshot s = cachedSnapshot;
+        if (!s.active || s.password || !s.showEditMenu || s.text == null || s.text.isEmpty()) return;
+        if (s.revision == lastSmartSelRevision) return;
+        int start = clamp(Math.min(s.selStartU16, s.selEndU16), 0, s.text.length());
+        int end = clamp(Math.max(s.selStartU16, s.selEndU16), start, s.text.length());
+        if (start == end || (end - start) > 200) return;
+        lastSmartSelRevision = s.revision;
+        final long owner = s.owner;
+        final long rev = s.revision;
+        final String fullText = s.text;
+        final int fStart = start;
+        final int fEnd = end;
+        classifierExecutor.execute(() -> {
+            try {
+                TextClassificationManager tcm = getContext().getSystemService(TextClassificationManager.class);
+                if (tcm == null) return;
+                TextClassifier tc = tcm.getTextClassifier();
+                android.view.textclassifier.TextSelection.Request req =
+                        new android.view.textclassifier.TextSelection.Request.Builder(fullText, fStart, fEnd)
+                                .setDefaultLocales(LocaleList.getAdjustedDefault())
+                                .build();
+                android.view.textclassifier.TextSelection sel = tc.suggestSelection(req);
+                int ns = sel.getSelectionStartIndex();
+                int ne = sel.getSelectionEndIndex();
+                if ((ns != fStart || ne != fEnd) && ns >= 0 && ne <= fullText.length() && ns < ne) {
+                    post(() -> {
+                        if (cachedSnapshot.owner == owner && cachedSnapshot.revision == rev) {
+                            pushCmdAtRevision(CMD_SET_SELECTION_UTF16, owner, rev, null, ns, ne, 0);
+                        }
+                    });
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
     private void showFloatingActionMode() {
+        suggestSmartSelectionIfNeeded();
         requestTextClassificationIfNeeded();
         if (floatingActionMode != null) {
             floatingActionMode.invalidate();

@@ -1620,6 +1620,7 @@ Text_Bridge_Snapshot :: struct {
 	sel_union_rect_px:   [4]f32,
 	show_handles:        bool,
 	show_edit_menu:      bool,
+	long_press_dragging: bool,
 }
 
 @(private)
@@ -1895,6 +1896,7 @@ text_bridge_pack_snapshot :: proc(snap: ^Text_Bridge_Snapshot, allocator: mem.Al
 	if snap.can_select_all {flags2 |= 1 << 0}
 	if snap.show_handles {flags2 |= 1 << 1}
 	if snap.show_edit_menu {flags2 |= 1 << 2}
+	if snap.long_press_dragging {flags2 |= 1 << 3}
 	buf[17] = flags2
 
 	buf[18] = u8(snap.input_kind)
@@ -2608,6 +2610,10 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 	@(private)
 	g_mid_open_url: jmethodID
 	@(private)
+	g_mid_show_file_dialog: jmethodID
+	@(private)
+	g_mid_set_pointer_icon: jmethodID
+	@(private)
 	g_mid_shape_text: jmethodID
 	@(private)
 	g_mid_rasterize_glyph: jmethodID
@@ -2688,6 +2694,10 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 			if jni_exception_check(env) {jni_exception_clear(env); g_mid_text_preferences = nil}
 			g_mid_open_url = jni_get_method_id(env, cls, "openUrl", "(Ljava/lang/String;)Z")
 			if jni_exception_check(env) {jni_exception_clear(env); g_mid_open_url = nil}
+			g_mid_show_file_dialog = jni_get_method_id(env, cls, "showFileDialogAsync", "(JIZLjava/lang/String;)Z")
+			if jni_exception_check(env) {jni_exception_clear(env); g_mid_show_file_dialog = nil}
+			g_mid_set_pointer_icon = jni_get_method_id(env, cls, "setPointerIconKind", "(I)V")
+			if jni_exception_check(env) {jni_exception_clear(env); g_mid_set_pointer_icon = nil}
 			g_mid_shape_text = jni_get_method_id(env, cls, "measureAndShapeText", "(Ljava/lang/String;F[BZ)[B")
 			if jni_exception_check(env) {jni_exception_clear(env); g_mid_shape_text = nil}
 			g_mid_rasterize_glyph = jni_get_method_id(env, cls, "rasterizeGlyph", "(Ljava/lang/String;FII)[B")
@@ -2739,6 +2749,8 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 		g_mid_get_styled_clipboard_payload = nil
 		g_mid_text_preferences = nil
 		g_mid_open_url = nil
+		g_mid_show_file_dialog = nil
+		g_mid_set_pointer_icon = nil
 		g_mid_shape_text = nil
 		g_mid_rasterize_glyph = nil
 		g_text_preferences_pending = false
@@ -3118,6 +3130,78 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 		res := jni_call_boolean_method_a(env, g_android_activity, g_mid_open_url, raw_data(&args))
 		if jni_exception_check(env) {jni_exception_clear(env); return false}
 		return res != 0
+	}
+
+	@(private)
+	android_show_file_dialog :: proc(_: ^State, req: File_Dialog_Request) -> bool {
+		if g_android_activity == nil || g_mid_show_file_dialog == nil {return false}
+		env, attached, ok := android_with_env()
+		if !ok {return false}
+		defer if attached {g_android_vm^.DetachCurrentThread(g_android_vm)}
+		j_name: jstring = nil
+		if len(req.config.default_location) > 0 {
+			if c_name, err := strings.clone_to_cstring(req.config.default_location, context.temp_allocator); err == nil {
+				j_name = jni_new_string_utf(env, c_name)
+				if jni_exception_check(env) {jni_exception_clear(env); j_name = nil}
+			}
+		}
+		defer if j_name != nil {jni_delete_local_ref(env, jobject(j_name))}
+		args := [4]jvalue{
+			{j = jlong(req.handle)},
+			{i = jint(req.kind)},
+			{z = req.config.allow_many ? 1 : 0},
+			{l = jobject(j_name)},
+		}
+		res := jni_call_boolean_method_a(env, g_android_activity, g_mid_show_file_dialog, raw_data(&args))
+		if jni_exception_check(env) {jni_exception_clear(env); return false}
+		return res != 0
+	}
+
+	@(export)
+	Java_org_sati_SatiActivity_nativeOnFileDialogResult :: proc "c" (
+		env: ^JNIEnv, _: jclass, handle: jlong, uris: jobjectArray,
+	) {
+		context = runtime.default_context()
+		sync.mutex_guard(&g_android_mutex)
+		state := g_android_state
+		if state == nil || handle == 0 {return}
+		if env == nil || uris == nil {
+			dialog_complete_file(state, Dialog_Handle(handle), .Cancelled, nil)
+			return
+		}
+		count := int(jni_get_array_length(env, jobject(uris)))
+		if count <= 0 {
+			dialog_complete_file(state, Dialog_Handle(handle), .Cancelled, nil)
+			return
+		}
+		get_obj_elem := cast(proc "c" (^JNIEnv, jobjectArray, jsize) -> jobject)env^.table[173]
+		paths := make([dynamic]string, 0, count, context.temp_allocator)
+		for i in 0 ..< count {
+			jstr := cast(jstring)get_obj_elem(env, uris, jsize(i))
+			if jni_exception_check(env) {jni_exception_clear(env); continue}
+			if jstr == nil {continue}
+			chars := jni_get_string_utf_chars(env, jstr)
+			if chars != nil {
+				if cloned, err := strings.clone(string(chars), context.temp_allocator); err == nil && len(cloned) > 0 {
+					append(&paths, cloned)
+				}
+				jni_release_string_utf_chars(env, jstr, chars)
+			}
+			jni_delete_local_ref(env, jobject(jstr))
+		}
+		status: Dialog_Status = len(paths) > 0 ? .Accepted : .Cancelled
+		dialog_complete_file(state, Dialog_Handle(handle), status, paths[:])
+	}
+
+	@(private)
+	android_set_pointer_icon :: proc(kind: Cursor_Kind) {
+		if g_android_activity == nil || g_mid_set_pointer_icon == nil {return}
+		env, attached, ok := android_with_env()
+		if !ok {return}
+		defer if attached {g_android_vm^.DetachCurrentThread(g_android_vm)}
+		args := [1]jvalue{{i = jint(kind)}}
+		jni_call_void_method_a(env, g_android_activity, g_mid_set_pointer_icon, raw_data(&args))
+		if jni_exception_check(env) {jni_exception_clear(env)}
 	}
 
 	@(private)

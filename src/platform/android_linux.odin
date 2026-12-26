@@ -455,7 +455,7 @@ android_jni_touch_event :: proc "c" (_env: ^JNIEnv, _cls: rawptr, pointer_id, ac
 android_jni_mouse_event :: proc "c" (
 	_env: ^JNIEnv, _cls: rawptr,
 	action: i32, x_px, y_px: f32, button, button_state, meta_state: i32,
-	hscroll, vscroll: f32, _ts_ns: i64,
+	hscroll, vscroll: f32, _ts_ns: i64, pointer_kind_raw: i32,
 ) {
 	context = runtime.default_context()
 	sync.mutex_lock(&g_android_host.mutex)
@@ -467,22 +467,23 @@ android_jni_mouse_event :: proc "c" (
 	ly := y_px / scale
 	mods := android_meta_to_mods(meta_state)
 	now := android_now_ns()
+	pkind: Pointer_Kind = pointer_kind_raw == 2 ? .Pen : .Mouse
 
 	switch action {
 	case ANDROID_MOUSE_ENTER:
-		android_push_event_locked({window = win, timestamp_ns = now, payload = Event_Pointer_Enter{x = lx, y = ly, kind = .Mouse}})
+		android_push_event_locked({window = win, timestamp_ns = now, payload = Event_Pointer_Enter{x = lx, y = ly, kind = pkind}})
 	case ANDROID_MOUSE_LEAVE:
-		android_push_event_locked({window = win, timestamp_ns = now, payload = Event_Pointer_Leave{kind = .Mouse}})
+		android_push_event_locked({window = win, timestamp_ns = now, payload = Event_Pointer_Leave{kind = pkind}})
 	case ANDROID_MOUSE_MOVE:
 		left_down := (button_state & ANDROID_BUTTON_PRIMARY) != 0
-		android_push_event_locked({window = win, timestamp_ns = now, payload = Event_Pointer_Move{x = lx, y = ly, kind = .Mouse, left_down = left_down}})
+		android_push_event_locked({window = win, timestamp_ns = now, payload = Event_Pointer_Move{x = lx, y = ly, kind = pkind, left_down = left_down}})
 	case ANDROID_MOUSE_PRESS:
 		android_push_event_locked({window = win, timestamp_ns = now, payload = Event_Pointer_Button{
-			x = lx, y = ly, button = android_button_to_mouse(button), mods = mods, pressed = true, clicks = 1, kind = .Mouse,
+			x = lx, y = ly, button = android_button_to_mouse(button), mods = mods, pressed = true, clicks = 1, kind = pkind,
 		}})
 	case ANDROID_MOUSE_RELEASE:
 		android_push_event_locked({window = win, timestamp_ns = now, payload = Event_Pointer_Button{
-			x = lx, y = ly, button = android_button_to_mouse(button), mods = mods, pressed = false, clicks = 1, kind = .Mouse,
+			x = lx, y = ly, button = android_button_to_mouse(button), mods = mods, pressed = false, clicks = 1, kind = pkind,
 		}})
 	case ANDROID_MOUSE_SCROLL:
 		android_push_event_locked({window = win, timestamp_ns = now, payload = Event_Pointer_Wheel{

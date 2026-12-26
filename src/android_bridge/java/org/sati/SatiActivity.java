@@ -31,8 +31,10 @@ import android.util.TypedValue;
 import android.view.Choreographer;
 import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.PointerIcon;
 import android.view.Surface;
 import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
@@ -85,6 +87,10 @@ public class SatiActivity extends Activity {
     private SatiAccessibilityView accessibilityView;
     private Object backCallback;
     private boolean backIntercepted;
+    private int pendingDeadAccent;
+    private long pendingFileDialogHandle;
+    private int lastPointerIconKind = -1;
+    private static final int REQUEST_FILE_DIALOG = 0x5342;
     private boolean nativeInitialized;
     private boolean frameScheduled;
     private final Choreographer.FrameCallback frameCallback = new Choreographer.FrameCallback() {
@@ -122,7 +128,7 @@ public class SatiActivity extends Activity {
     public static native void nativeOnTouchEvent(int pointerId, int action, float xPx, float yPx, long timestampNs);
     public static native void nativeOnMouseEvent(
             int action, float xPx, float yPx, int button, int buttonState,
-            int metaState, float hscroll, float vscroll, long timestampNs);
+            int metaState, float hscroll, float vscroll, long timestampNs, int pointerKind);
     public static native void nativeOnKeyEvent(
             int keycode, int scancode, int metaState, int unicodeChar,
             boolean pressed, boolean repeat, long timestampNs);
@@ -134,6 +140,7 @@ public class SatiActivity extends Activity {
     // Native Sati service entrypoints (src/platform.odin)
     public static native void nativeOnInsetsChanged(int left, int top, int right, int bottom, int imeBottomPx);
     public static native void nativeOnAlertResult(long handle, int buttonIndex);
+    public static native void nativeOnFileDialogResult(long handle, String[] uris);
     public static native void nativeOnPopupMenuResult(long handle, int index);
     public static native void nativeWakeFrame();
     public static native void nativeOnTextPreferencesChanged();
@@ -294,6 +301,16 @@ public class SatiActivity extends Activity {
             if (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) {
                 boolean pressed = (action == KeyEvent.ACTION_DOWN);
                 int unicode = pressed ? event.getUnicodeChar(event.getMetaState()) : 0;
+                if (pressed) {
+                    if ((unicode & KeyCharacterMap.COMBINING_ACCENT) != 0) {
+                        pendingDeadAccent = unicode & KeyCharacterMap.COMBINING_ACCENT_MASK;
+                        unicode = 0;
+                    } else if (pendingDeadAccent != 0 && unicode != 0) {
+                        int combined = KeyCharacterMap.getDeadChar(pendingDeadAccent, unicode);
+                        pendingDeadAccent = 0;
+                        if (combined != 0) unicode = combined;
+                    }
+                }
                 nativeOnKeyEvent(
                         keycode,
                         event.getScanCode(),
@@ -545,7 +562,99 @@ public class SatiActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_FILE_DIALOG && pendingFileDialogHandle != 0) {
+            long handle = pendingFileDialogHandle;
+            pendingFileDialogHandle = 0;
+            String[] uris = null;
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                    int n = data.getClipData().getItemCount();
+                    uris = new String[n];
+                    for (int i = 0; i < n; i++) {
+                        Uri u = data.getClipData().getItemAt(i).getUri();
+                        uris[i] = u != null ? u.toString() : "";
+                    }
+                } else if (data.getData() != null) {
+                    uris = new String[]{data.getData().toString()};
+                }
+            }
+            nativeOnFileDialogResult(handle, uris);
+            scheduleFrame();
+            return;
+        }
         if (textBridge != null) textBridge.onProcessTextResult(requestCode, resultCode, data);
+    }
+
+    public boolean showFileDialogAsync(long handle, int kind, boolean allowMultiple, String suggestedName) {
+        if (handle == 0) return false;
+        runOnUiThread(() -> {
+            pendingFileDialogHandle = handle;
+            Intent intent;
+            if (kind == 2) { // Open_Folder
+                intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            } else if (kind == 1) { // Save_File
+                intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                if (suggestedName != null && !suggestedName.isEmpty()) {
+                    intent.putExtra(Intent.EXTRA_TITLE, suggestedName);
+                }
+            } else { // Open_File
+                intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                if (allowMultiple) {
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
+            }
+            try {
+                startActivityForResult(intent, REQUEST_FILE_DIALOG);
+            } catch (Exception e) {
+                pendingFileDialogHandle = 0;
+                nativeOnFileDialogResult(handle, null);
+                scheduleFrame();
+            }
+        });
+        return true;
+    }
+
+    public void setPointerIconKind(int kind) {
+        if (Build.VERSION.SDK_INT < 24 || mSurface == null || kind == lastPointerIconKind) return;
+        lastPointerIconKind = kind;
+        int sysType = PointerIcon.TYPE_ARROW;
+        switch (kind) {
+            case 1: sysType = PointerIcon.TYPE_HAND; break;
+            case 2: sysType = PointerIcon.TYPE_TEXT; break;
+            case 3: sysType = PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW; break;
+            case 4: sysType = PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW; break;
+            case 5: sysType = PointerIcon.TYPE_GRAB; break;
+            case 6: sysType = PointerIcon.TYPE_GRABBING; break;
+            case 7: sysType = PointerIcon.TYPE_NO_DROP; break;
+            case 8: sysType = PointerIcon.TYPE_WAIT; break;
+            case 9: sysType = PointerIcon.TYPE_CROSSHAIR; break;
+            case 10: sysType = PointerIcon.TYPE_WAIT; break;
+            case 11: sysType = PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW; break;
+            case 12: sysType = PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW; break;
+            case 13: sysType = PointerIcon.TYPE_ALL_SCROLL; break;
+            case 23: sysType = PointerIcon.TYPE_CONTEXT_MENU; break;
+            case 24: sysType = PointerIcon.TYPE_HELP; break;
+            case 25: sysType = PointerIcon.TYPE_CELL; break;
+            case 26: sysType = PointerIcon.TYPE_VERTICAL_TEXT; break;
+            case 27: sysType = PointerIcon.TYPE_ALIAS; break;
+            case 28: sysType = PointerIcon.TYPE_COPY; break;
+            case 29: sysType = PointerIcon.TYPE_NO_DROP; break;
+            case 32: sysType = PointerIcon.TYPE_ALL_SCROLL; break;
+            case 33: sysType = PointerIcon.TYPE_ZOOM_IN; break;
+            case 34: sysType = PointerIcon.TYPE_ZOOM_OUT; break;
+            case 35: sysType = PointerIcon.TYPE_NULL; break;
+            default: sysType = PointerIcon.TYPE_ARROW; break;
+        }
+        final int finalType = sysType;
+        runOnUiThread(() -> {
+            if (mSurface != null) {
+                mSurface.setPointerIcon(PointerIcon.getSystemIcon(this, finalType));
+            }
+        });
     }
 
     public void setBackIntercept(final boolean intercept) {
@@ -882,16 +991,19 @@ public class SatiActivity extends Activity {
             if (event == null) return false;
             long tsNs = event.getEventTime() * 1_000_000L;
             int toolType = event.getToolType(0);
-            if (toolType == MotionEvent.TOOL_TYPE_MOUSE) {
+            boolean isStylus = (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER);
+            if (toolType == MotionEvent.TOOL_TYPE_MOUSE || isStylus) {
+                int pkind = isStylus ? 2 : 0;
                 int masked = event.getActionMasked();
                 int btn = event.getActionButton() != 0 ? event.getActionButton() : MotionEvent.BUTTON_PRIMARY;
                 if (masked == MotionEvent.ACTION_DOWN) {
-                    nativeOnMouseEvent(MOUSE_PRESS, event.getX(), event.getY(), btn, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                    nativeOnMouseEvent(MOUSE_PRESS, event.getX(), event.getY(), btn, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs, pkind);
                 } else if (masked == MotionEvent.ACTION_UP) {
-                    nativeOnMouseEvent(MOUSE_RELEASE, event.getX(), event.getY(), btn, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                    nativeOnMouseEvent(MOUSE_RELEASE, event.getX(), event.getY(), btn, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs, pkind);
                 } else if (masked == MotionEvent.ACTION_MOVE) {
-                    nativeOnMouseEvent(MOUSE_MOVE, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                    nativeOnMouseEvent(MOUSE_MOVE, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs, pkind);
                 }
+                scheduleFrame();
                 return true;
             }
             int masked = event.getActionMasked();
@@ -936,19 +1048,25 @@ public class SatiActivity extends Activity {
                 return super.onGenericMotionEvent(event);
             }
             long tsNs = event.getEventTime() * 1_000_000L;
+            int toolType = event.getToolType(0);
+            int pkind = (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) ? 2 : 0;
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_HOVER_ENTER:
-                    nativeOnMouseEvent(MOUSE_ENTER, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                    nativeOnMouseEvent(MOUSE_ENTER, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs, pkind);
+                    scheduleFrame();
                     return true;
                 case MotionEvent.ACTION_HOVER_MOVE:
-                    nativeOnMouseEvent(MOUSE_MOVE, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                    nativeOnMouseEvent(MOUSE_MOVE, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs, pkind);
+                    scheduleFrame();
                     return true;
                 case MotionEvent.ACTION_HOVER_EXIT:
-                    nativeOnMouseEvent(MOUSE_LEAVE, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                    nativeOnMouseEvent(MOUSE_LEAVE, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs, pkind);
+                    scheduleFrame();
                     return true;
                 case MotionEvent.ACTION_SCROLL:
                     nativeOnMouseEvent(MOUSE_SCROLL, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(),
-                            event.getAxisValue(MotionEvent.AXIS_HSCROLL), event.getAxisValue(MotionEvent.AXIS_VSCROLL), tsNs);
+                            event.getAxisValue(MotionEvent.AXIS_HSCROLL), event.getAxisValue(MotionEvent.AXIS_VSCROLL), tsNs, pkind);
+                    scheduleFrame();
                     return true;
             }
             return super.onGenericMotionEvent(event);

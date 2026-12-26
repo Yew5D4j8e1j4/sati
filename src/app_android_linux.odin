@@ -69,6 +69,11 @@ init_native_android :: proc(
 		capabilities = proc(_: rawptr) -> Platform_Capabilities {
 			return android_platform_capabilities()
 		},
+		apply_output = proc(state: ^State) {
+			if state != nil {
+				android_set_pointer_icon(state.platform_output.cursor)
+			}
+		},
 		drain_async = android_sync_text_preferences,
 		set_clipboard_text = proc(data: rawptr, text: string) -> bool {
 			b := &(cast(^State)data).platform_backend
@@ -93,6 +98,7 @@ init_native_android :: proc(
 		text_bridge_edit_menu = android_text_bridge_edit_menu,
 		set_back_intercept    = android_set_back_intercept,
 		trigger_haptic        = android_trigger_haptic,
+		show_file_dialog      = android_show_file_dialog,
 		show_alert            = android_show_alert,
 		show_popup_menu       = android_show_popup_menu,
 		open_url              = android_open_url,

@@ -2527,6 +2527,23 @@ text_input_impl :: proc(
 		scroll.x = clamp(scroll.x, 0, max(max_width + 2 - viewport_bounds.width, 0))
 		scroll.y = cfg.multiline ? clamp(scroll.y, 0, max(total_height - viewport_bounds.height, 0)) : 0
 		if view != nil {view.scroll = scroll}
+
+		// Bring focused text caret into view above soft keyboard when IME is visible.
+		if has_focus && state.metrics.keyboard_visible && state.metrics.keyboard_inset > 0 && state.layout.viewport.y > 0 {
+			vis_bottom := state.layout.viewport.y - state.metrics.keyboard_inset - 12
+			caret_bottom := origin.y + (caret_y - scroll.y) + caret_h
+			if caret_bottom > vis_bottom {
+				overshoot := caret_bottom - vis_bottom
+				clip := scroll_target_clip(state, {origin.x + 1, origin.y + 1})
+				if clip != 0 && int(clip) < len(state.layout.completed.clips) {
+					owner_id := state.layout.completed.clips[clip].element_id
+					if owner_id != element.id {
+						_ = scroll_dispatch(&state.layout, clip, {origin.x + 1, origin.y + 1}, {0, overshoot}, .Touch, .Pre_Scroll)
+						request_frame(ctx)
+					}
+				}
+			}
+		}
 	}
 
 
@@ -2813,6 +2830,7 @@ text_input_impl :: proc(
 			sel_union_rect_px   = {ux0, uy0, max(ux1 - ux0, 1), max(uy1 - uy0, 1)},
 			show_handles        = state.text_bridge.show_handles,
 			show_edit_menu      = state.text_bridge.show_edit_menu,
+			long_press_dragging = edit.long_press_dragging,
 		})
 	}
 

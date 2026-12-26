@@ -69,6 +69,13 @@ public class SatiSelectionOverlay extends View {
         invalidate();
         if (activeHandle != HANDLE_NONE && this.snapshot.active && this.snapshot.showHandles) {
             showMagnifier(clampDragX(lastRawX), magnifierY(clampDragY(lastRawY)));
+        } else if (this.snapshot.active && this.snapshot.longPressDragging) {
+            float cx = clampDragX(this.snapshot.caretRectPx[0]);
+            float cy = this.snapshot.caretRectPx[1] + this.snapshot.caretRectPx[3] * 0.5f;
+            lastRawX = cx;
+            showMagnifier(cx, cy);
+        } else if (activeHandle == HANDLE_NONE) {
+            dismissMagnifier();
         }
     }
 
