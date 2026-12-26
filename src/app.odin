@@ -1107,7 +1107,7 @@ step_frame :: proc() -> bool {
 		state = next
 	}
 	for state := native_windows; state != nil; state = state.next_native_window {
-		if state.redraw_frames > 0 || state.frame_retry_at_ns != 0 || state.fps_deadline_ns != 0 {
+		if state.redraw_frames > 0 || state.frame_retry_at_ns != 0 || state.fps_deadline_ns != 0 || state.frame_wake_at_ns != 0 {
 			return true
 		}
 	}

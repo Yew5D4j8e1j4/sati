@@ -882,7 +882,11 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 	for tab in items {
 		if !(tab.width > 0) || math.is_inf(tab.width) {return}
 	}
-	owner, resp, opened := open_control(id, {captures_wheel = true}, ctx)
+	owner, resp, opened := open_control(id, {
+		captures_wheel      = true,
+		captures_touch_drag = config.movable,
+		touch_drag_axis     = .Horizontal,
+	}, ctx)
 	if !opened {return}
 	defer close_box(ctx)
 	strip_width := kde_tab_x(items, len(items))
@@ -949,6 +953,7 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 			} else {
 				changed = selected^ != items[i].key
 				selected^ = items[i].key
+				if changed {request_frame(ctx)}
 				if config.movable {
 					drag^ = {.Pressed, selected^, resp.press_origin}
 				}
@@ -2408,7 +2413,9 @@ kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style
 	if edit == nil {return false}
 
 	if edit.restore_focus && (popup == nil || !popup.open) && !config.disabled {
-		set_focus(elem, true, ctx)
+		if .Touch_Screen not_in get_platform_capabilities(ctx) {
+			set_focus(elem, true, ctx)
+		}
 		edit.restore_focus = false
 	}
 
@@ -2471,7 +2478,9 @@ kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style
 		if arr_open {
 			arr_col := (config.disabled || config.read_only) ? p.disabled :
 			           ((arr_resp.hovered || popup.open) ? kde_hover_color(p) : kde_mix_srgb(p.ink, p.window, 0.15))
-			if configure_box({width = fixed(20), height = fixed(20), padding = {right = 2}, alignment = {.Center, .Center}}, ctx) {
+			arr_w: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 36 : 20
+			arr_h: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 28 : 20
+			if configure_box({width = fixed(arr_w), height = fixed(arr_h), padding = {right = 2}, alignment = {.Center, .Center}}, ctx) {
 				if box({width = fixed(10), height = fixed(10)}, ctx = ctx) {draw_chevron(.Down, arr_col, 1, ctx)}
 			}
 			close_box(ctx)
@@ -3493,7 +3502,9 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 	result := kde_field_inner(draft, style, cfg.placeholder_text, ctx, disabled = cfg.disabled, captures_wheel = true)
 	field := get_element_id("edit", ctx)
 	if cs.restore_focus && !cs.open && !cs.completer_open && !cfg.disabled {
-		set_focus(field, true, ctx)
+		if .Touch_Screen not_in get_platform_capabilities(ctx) {
+			set_focus(field, true, ctx)
+		}
 		cs.restore_focus = false
 	}
 
@@ -3541,7 +3552,9 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 		arrow_hover_anim := animate_bool(child_id(owner, "arr_hov", ctx = ctx), !cfg.disabled && len(items) > 0 && (arrow_resp.hovered || cs.open), 100, ctx)
 		arrow_col := (cfg.disabled || len(items) == 0) ? p.disabled :
 		             kde_mix_srgb(kde_mix_srgb(p.ink, p.window, 0.15), kde_hover_color(p), arrow_hover_anim)
-		if configure_box({width = fixed(20), height = fixed(20), padding = {right = 2},
+		arr_w: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 36 : 20
+		arr_h: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 28 : 20
+		if configure_box({width = fixed(arr_w), height = fixed(arr_h), padding = {right = 2},
 		                  alignment = {x = .Center, y = .Center}}, ctx) {
 			if box({width = fixed(10), height = fixed(10)}, ctx = ctx) {
 				draw_chevron(.Down, arrow_col, 1, ctx)
