@@ -5,6 +5,7 @@ import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:mem"
+import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:dynlib"
@@ -262,7 +263,7 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 	}
 	state := &context_state.fonts
 	size := point_size > 0 ? point_size : DEFAULT_FONT_POINT_SIZE
-	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+	when ODIN_OS == .Linux {
 		if state.text_backend.shape_run != nil {
 			// Native HarfBuzz + FreeType path: zero SDL_ttf / SDL_IOStream overhead.
 			ft_check: ^render.FT_Font

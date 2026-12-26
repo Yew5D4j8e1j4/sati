@@ -347,7 +347,20 @@ rasterize_cpu_glyph :: proc(data: rawptr, key: render.Glyph_Key, pixels: ^[dynam
 	fonts := cast(^Fonts)data
 	if fonts == nil || pixels == nil {return {}, false}
 
-	if key.font == SYSTEM_EMOJI_FONT || key.pixel_size == 0 {
+	if key.font == SYSTEM_EMOJI_FONT {
+		when ODIN_PLATFORM_SUBTARGET == .Android {
+			emoji_str, has := fonts.system_emojis[key.index]
+			if !has || len(emoji_str) == 0 || key.pixel_size == 0 {return {}, false}
+			rgba, w, h, ok := android_rasterize_system_emoji(emoji_str, i32(key.pixel_size), context.temp_allocator)
+			if !ok || w <= 0 || h <= 0 || len(rgba) == 0 {return {}, false}
+			if non_zero_resize(pixels, len(rgba)) != nil {return {}, false}
+			copy(pixels^[:], rgba)
+			return {pixels = pixels^[:], width = int(w), height = int(h), color = true}, true
+		} else {
+			return {}, false
+		}
+	}
+	if key.pixel_size == 0 {
 		return {}, false
 	}
 	entry := font_entry(fonts, key.font)

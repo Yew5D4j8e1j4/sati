@@ -188,7 +188,9 @@ initialize :: proc(assets, font_path, bold_path: string, ctx: ^sati.Context) -> 
 }
 
 add_password_mask_fallback :: proc(style: ^sati.KDE_Style, ctx: ^sati.Context) {
-	when ODIN_OS == .Windows {
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		return
+	} else when ODIN_OS == .Windows {
 		// Segoe UI / Segoe UI Symbol already covers U+25CF (black circle).
 		if os.is_file(`C:\Windows\Fonts\seguisym.ttf`) {
 			font, load_err := sati.load_font(`C:\Windows\Fonts\seguisym.ttf`, ctx = ctx)
@@ -398,7 +400,9 @@ draw :: proc(ctx: ^sati.Context) {
 	p := g.style.palette
 	header := sati.kde_menu_bar_color(p, ctx)
 	if g.page != .Controls {sati.kde_shortcut_blur(&g.shortcut)}
+	sa := sati.get_platform_metrics(ctx).safe_area
 	if !sati.open_box({width = sati.grow(), height = sati.grow(), color = p.window,
+	              padding = {left = sa.left, top = sa.top, right = sa.right, bottom = sa.bottom},
 	              layout_direction = .TopToBottom}, "window", ctx) {return}
 	defer sati.close_box(ctx)
 	draw_menu_bar(ctx)

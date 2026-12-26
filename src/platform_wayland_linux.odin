@@ -9,6 +9,8 @@ import "core:strings"
 import "core:sys/posix"
 import plat "platform"
 
+when ODIN_PLATFORM_SUBTARGET != .Android {
+
 @(private)
 WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY :: u32(1)
 @(private)
@@ -319,3 +321,5 @@ wl_on_source_action :: proc "c" (data: rawptr, source: rawptr, dnd_action: u32) 
 		request_frame(dnd.state.ctx)
 	}
 }
+
+} // when ODIN_PLATFORM_SUBTARGET != .Android

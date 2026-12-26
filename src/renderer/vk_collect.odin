@@ -6,8 +6,6 @@ import "core:mem"
 import "core:slice"
 import vk "vendor:vulkan"
 
-when ODIN_PLATFORM_SUBTARGET != .Android {
-
 @(private)
 VK_FRect :: struct {
 	x, y, w, h: f32,
@@ -1200,5 +1198,3 @@ gpu_prepare_overlays :: proc(renderer: ^VK_Painter, overlays: []Paint_Overlay_No
 }
 
 ATLAS_PAGE_SIZE_PX :: 1024
-
-}

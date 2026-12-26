@@ -2478,7 +2478,7 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 	}
 	@(private)
 	jni_exception_check :: proc "c" (env: ^JNIEnv) -> bool {
-		fn := cast(proc "c" (^JNIEnv) -> jboolean)env^.table[15]
+		fn := cast(proc "c" (^JNIEnv) -> jboolean)env^.table[228]
 		return fn(env) != 0
 	}
 	@(private)
@@ -2606,7 +2606,17 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 	@(private)
 	g_mid_text_preferences: jmethodID
 	@(private)
+	g_mid_open_url: jmethodID
+	@(private)
+	g_mid_shape_text: jmethodID
+	@(private)
+	g_mid_rasterize_glyph: jmethodID
+	@(private)
 	g_text_preferences_pending: bool
+	@(private)
+	g_android_insets_valid: bool
+	@(private)
+	g_android_insets_px: [5]jint
 
 	@(private)
 	android_with_env :: proc() -> (env: ^JNIEnv, attached: bool, ok: bool) {
@@ -2642,12 +2652,17 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 	android_platform_init :: proc(state: ^State) {
 		sync.mutex_guard(&g_android_mutex)
 		g_android_state = state
-		env: ^JNIEnv = nil
-		act: jobject = nil
-		if env == nil || act == nil {return}
-		defer jni_delete_local_ref(env, act)
+		vm_raw, act_raw := plat.android_get_java_vm_and_activity()
+		if vm_raw == nil || act_raw == nil {return}
+		g_android_vm = cast(^JavaVM)vm_raw
+		env, attached, ok := android_with_env()
+		if !ok || env == nil {return}
+		defer if attached {g_android_vm^.DetachCurrentThread(g_android_vm)}
 
-		_ = jni_get_java_vm(env, &g_android_vm)
+		act := jobject(act_raw)
+		if g_android_activity != nil {
+			jni_delete_global_ref(env, g_android_activity)
+		}
 		g_android_activity = jni_new_global_ref(env, act)
 		cls := jni_get_object_class(env, act)
 		if cls != nil {
@@ -2671,12 +2686,29 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 			if jni_exception_check(env) {jni_exception_clear(env); g_mid_get_styled_clipboard_payload = nil}
 			g_mid_text_preferences = jni_get_method_id(env, cls, "getTextPreferences", "()[F")
 			if jni_exception_check(env) {jni_exception_clear(env); g_mid_text_preferences = nil}
+			g_mid_open_url = jni_get_method_id(env, cls, "openUrl", "(Ljava/lang/String;)Z")
+			if jni_exception_check(env) {jni_exception_clear(env); g_mid_open_url = nil}
+			g_mid_shape_text = jni_get_method_id(env, cls, "measureAndShapeText", "(Ljava/lang/String;F[BZ)[B")
+			if jni_exception_check(env) {jni_exception_clear(env); g_mid_shape_text = nil}
+			g_mid_rasterize_glyph = jni_get_method_id(env, cls, "rasterizeGlyph", "(Ljava/lang/String;FII)[B")
+			if jni_exception_check(env) {jni_exception_clear(env); g_mid_rasterize_glyph = nil}
 			g_text_preferences_pending = true
 		}
 		str_cls := jni_find_class(env, "java/lang/String")
 		if str_cls != nil {
 			g_android_string_class = cast(jclass)jni_new_global_ref(env, jobject(str_cls))
 			jni_delete_local_ref(env, jobject(str_cls))
+		}
+		if g_android_insets_valid && state != nil {
+			scale := state.metrics.ui_scale > 0 ? state.metrics.ui_scale : 1
+			state.metrics.safe_area = {
+				left   = f32(max(g_android_insets_px[0], 0)) / scale,
+				top    = f32(max(g_android_insets_px[1], 0)) / scale,
+				right  = f32(max(g_android_insets_px[2], 0)) / scale,
+				bottom = f32(max(g_android_insets_px[3], 0)) / scale,
+			}
+			state.metrics.keyboard_inset = f32(max(g_android_insets_px[4], 0)) / scale
+			state.metrics.keyboard_visible = g_android_insets_px[4] > 0
 		}
 	}
 
@@ -2706,6 +2738,9 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 		g_mid_set_rich_clipboard = nil
 		g_mid_get_styled_clipboard_payload = nil
 		g_mid_text_preferences = nil
+		g_mid_open_url = nil
+		g_mid_shape_text = nil
+		g_mid_rasterize_glyph = nil
 		g_text_preferences_pending = false
 	}
 
@@ -2874,6 +2909,8 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 	) {
 		context = runtime.default_context()
 		sync.mutex_guard(&g_android_mutex)
+		g_android_insets_px = {l, t, r, b, ime_bottom_px}
+		g_android_insets_valid = true
 		state := g_android_state
 		if state == nil {return}
 		scale := state.metrics.ui_scale > 0 ? state.metrics.ui_scale : 1
@@ -3061,5 +3098,109 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 		if alloc_err != nil {return nil, 0, 0, false}
 		jni_get_byte_array_region(env, out_arr, 0, jsize(out_len), cast([^]jbyte)raw_data(buf))
 		return buf, size, size, true
+	}
+
+	@(private)
+	android_open_url :: proc(_: rawptr, url: string) -> bool {
+		if len(url) == 0 || g_android_activity == nil || g_mid_open_url == nil {return false}
+		env, attached, ok := android_with_env()
+		if !ok {return false}
+		defer if attached {g_android_vm^.DetachCurrentThread(g_android_vm)}
+		c_url, err := strings.clone_to_cstring(url, context.temp_allocator)
+		if err != nil {return false}
+		j_url := jni_new_string_utf(env, c_url)
+		if j_url == nil {
+			if jni_exception_check(env) {jni_exception_clear(env)}
+			return false
+		}
+		defer jni_delete_local_ref(env, jobject(j_url))
+		args := [1]jvalue{{l = jobject(j_url)}}
+		res := jni_call_boolean_method_a(env, g_android_activity, g_mid_open_url, raw_data(&args))
+		if jni_exception_check(env) {jni_exception_clear(env); return false}
+		return res != 0
+	}
+
+	@(private)
+	android_shape_text_jni :: proc(font_path: cstring, pixel_size: f32, text: string, right_to_left: bool, allocator := context.temp_allocator) -> ([]u8, bool) {
+		if len(text) == 0 || pixel_size <= 0 || g_android_activity == nil || g_mid_shape_text == nil {return nil, false}
+		env, attached, ok := android_with_env()
+		if !ok {return nil, false}
+		defer if attached {g_android_vm^.DetachCurrentThread(g_android_vm)}
+
+		j_path: jstring = nil
+		if font_path != nil {
+			j_path = jni_new_string_utf(env, font_path)
+			if jni_exception_check(env) {jni_exception_clear(env); return nil, false}
+		}
+		defer if j_path != nil {jni_delete_local_ref(env, jobject(j_path))}
+
+		in_arr := jni_new_byte_array(env, jsize(len(text)))
+		if in_arr == nil {
+			if jni_exception_check(env) {jni_exception_clear(env)}
+			return nil, false
+		}
+		defer jni_delete_local_ref(env, jobject(in_arr))
+		jni_set_byte_array_region(env, in_arr, 0, jsize(len(text)), cast([^]jbyte)raw_data(text))
+
+		args := [4]jvalue{
+			{l = jobject(j_path)},
+			{f = jfloat(pixel_size)},
+			{l = jobject(in_arr)},
+			{z = right_to_left ? 1 : 0},
+		}
+		out_obj := jni_call_object_method_a(env, g_android_activity, g_mid_shape_text, raw_data(&args))
+		if jni_exception_check(env) {
+			jni_exception_clear(env)
+			if out_obj != nil {jni_delete_local_ref(env, out_obj)}
+			return nil, false
+		}
+		if out_obj == nil {return nil, false}
+		defer jni_delete_local_ref(env, out_obj)
+
+		out_len := int(jni_get_array_length(env, out_obj))
+		if out_len < 12 {return nil, false}
+		buf, alloc_err := make([]u8, out_len, allocator)
+		if alloc_err != nil {return nil, false}
+		jni_get_byte_array_region(env, cast(jbyteArray)out_obj, 0, jsize(out_len), cast([^]jbyte)raw_data(buf))
+		if jni_exception_check(env) {jni_exception_clear(env); delete(buf, allocator); return nil, false}
+		return buf, true
+	}
+
+	@(private)
+	android_rasterize_glyph_jni :: proc(font_path: cstring, pixel_size: f32, codepoint: u32, style_flags: i32, allocator := context.temp_allocator) -> ([]u8, bool) {
+		if pixel_size <= 0 || codepoint == 0 || g_android_activity == nil || g_mid_rasterize_glyph == nil {return nil, false}
+		env, attached, ok := android_with_env()
+		if !ok {return nil, false}
+		defer if attached {g_android_vm^.DetachCurrentThread(g_android_vm)}
+
+		j_path: jstring = nil
+		if font_path != nil {
+			j_path = jni_new_string_utf(env, font_path)
+			if jni_exception_check(env) {jni_exception_clear(env); return nil, false}
+		}
+		defer if j_path != nil {jni_delete_local_ref(env, jobject(j_path))}
+
+		args := [4]jvalue{
+			{l = jobject(j_path)},
+			{f = jfloat(pixel_size)},
+			{i = jint(codepoint)},
+			{i = jint(style_flags)},
+		}
+		out_obj := jni_call_object_method_a(env, g_android_activity, g_mid_rasterize_glyph, raw_data(&args))
+		if jni_exception_check(env) {
+			jni_exception_clear(env)
+			if out_obj != nil {jni_delete_local_ref(env, out_obj)}
+			return nil, false
+		}
+		if out_obj == nil {return nil, false}
+		defer jni_delete_local_ref(env, out_obj)
+
+		out_len := int(jni_get_array_length(env, out_obj))
+		if out_len < 12 {return nil, false}
+		buf, alloc_err := make([]u8, out_len, allocator)
+		if alloc_err != nil {return nil, false}
+		jni_get_byte_array_region(env, cast(jbyteArray)out_obj, 0, jsize(out_len), cast([^]jbyte)raw_data(buf))
+		if jni_exception_check(env) {jni_exception_clear(env); delete(buf, allocator); return nil, false}
+		return buf, true
 	}
 }

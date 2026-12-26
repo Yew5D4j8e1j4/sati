@@ -609,7 +609,7 @@ cpu_renderer_overlay_nodes_tint_and_invalidate_dirty_tiles :: proc(t: ^testing.T
 	testing.expect_value(t, pixels[16 * w + 16], argb(0, 188, 188, 255))
 }
 
-when ODIN_OS == .Linux {
+when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 
 
 	@(test)

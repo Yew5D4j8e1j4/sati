@@ -4,8 +4,6 @@ package renderer
 import "base:runtime"
 import vk "vendor:vulkan"
 
-when ODIN_PLATFORM_SUBTARGET != .Android {
-
 VK_Shared_Context :: struct {
 	dev: VK_Device,
 	pref: VK_GPU_Preference,
@@ -193,6 +191,4 @@ vk_shared_release :: proc(shared: ^VK_Shared_Context) {
 	if shared.pt_set2 != 0 {vk.DestroyDescriptorSetLayout(shared.dev.device, shared.pt_set2, nil)}
 	if shared.pipeline_cache != 0 {vk.DestroyPipelineCache(shared.dev.device, shared.pipeline_cache, nil)}
 	vk_device_destroy(&shared.dev)
-}
-
 }

@@ -1,5 +1,7 @@
 package org.sati;
 
+import android.app.PendingIntent;
+import android.app.RemoteAction;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -10,12 +12,16 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.os.Build;
+import android.os.LocaleList;
 import android.text.InputType;
 import android.view.ActionMode;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.textclassifier.TextClassification;
+import android.view.textclassifier.TextClassificationManager;
+import android.view.textclassifier.TextClassifier;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.CursorAnchorInfo;
 import android.view.inputmethod.EditorInfo;
@@ -147,6 +153,11 @@ public class SatiTextBridge extends View {
     private int processStart;
     private int processEnd;
     private final Map<Integer, ComponentName> processTargets = new HashMap<>();
+    private final Map<Integer, RemoteAction> smartActions = new HashMap<>();
+    private String lastClassifiedText = "";
+    private TextClassification lastClassification;
+    private final java.util.concurrent.ExecutorService classifierExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
 
     // Optimistic UI-thread editable mirror (prevents Samsung Keyboard races against SDLThread).
     private final StringBuilder localText = new StringBuilder();
@@ -236,7 +247,70 @@ public class SatiTextBridge extends View {
         lastSentSeq = seq;
         byte[] utf8 = (text != null && !text.isEmpty()) ? text.getBytes(StandardCharsets.UTF_8) : null;
         nativePushTextCommand(kind, owner, revision, seq, utf8, startU16, endU16, flags);
+        if (getContext() instanceof SatiActivity) {
+            ((SatiActivity) getContext()).requestChoreographerFrame();
+        }
         return seq;
+    }
+
+    private void requestTextClassificationIfNeeded() {
+        if (Build.VERSION.SDK_INT < 28) return;
+        TextSnapshot s = cachedSnapshot;
+        if (!s.active || s.password || !s.canCopy || s.text == null || s.text.isEmpty()) {
+            lastClassifiedText = "";
+            lastClassification = null;
+            return;
+        }
+        int start = clamp(Math.min(s.selStartU16, s.selEndU16), 0, s.text.length());
+        int end = clamp(Math.max(s.selStartU16, s.selEndU16), start, s.text.length());
+        if (start == end || (end - start) > 500) {
+            lastClassifiedText = "";
+            lastClassification = null;
+            return;
+        }
+        String selected = s.text.substring(start, end);
+        if (selected.equals(lastClassifiedText)) return;
+        lastClassifiedText = selected;
+        lastClassification = null;
+        final String fullText = s.text;
+        final int fStart = start;
+        final int fEnd = end;
+        classifierExecutor.execute(() -> {
+            try {
+                TextClassificationManager tcm = getContext().getSystemService(TextClassificationManager.class);
+                if (tcm == null) return;
+                TextClassifier tc = tcm.getTextClassifier();
+                TextClassification.Request req = new TextClassification.Request.Builder(fullText, fStart, fEnd)
+                        .setDefaultLocales(LocaleList.getAdjustedDefault())
+                        .build();
+                TextClassification result = tc.classifyText(req);
+                post(() -> {
+                    if (selected.equals(lastClassifiedText)) {
+                        lastClassification = result;
+                        if (floatingActionMode != null) {
+                            floatingActionMode.invalidate();
+                        }
+                    }
+                });
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private void addSmartActionItems(Menu menu) {
+        smartActions.clear();
+        if (Build.VERSION.SDK_INT < 28 || lastClassification == null) return;
+        int itemId = 0x5500;
+        for (RemoteAction action : lastClassification.getActions()) {
+            if (action == null) continue;
+            int id = itemId++;
+            MenuItem mi = menu.add(0, id, 0, action.getTitle());
+            if (action.shouldShowIcon() && action.getIcon() != null) {
+                mi.setIcon(action.getIcon().loadDrawable(getContext()));
+            }
+            mi.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+            smartActions.put(id, action);
+        }
     }
 
     private void addProcessTextItems(Menu menu) {
@@ -602,6 +676,7 @@ public class SatiTextBridge extends View {
     }
 
     private void showFloatingActionMode() {
+        requestTextClassificationIfNeeded();
         if (floatingActionMode != null) {
             floatingActionMode.invalidate();
             floatingActionMode.invalidateContentRect();
@@ -611,15 +686,16 @@ public class SatiTextBridge extends View {
             @Override
             public boolean onCreateActionMode(ActionMode mode, Menu menu) {
                 TextSnapshot s = cachedSnapshot;
-                if (s.canCut) menu.add(0, android.R.id.cut, 0, android.R.string.cut);
-                if (s.canCopy) menu.add(0, android.R.id.copy, 1, android.R.string.copy);
+                addSmartActionItems(menu);
+                if (s.canCut) menu.add(0, android.R.id.cut, 1, android.R.string.cut);
+                if (s.canCopy) menu.add(0, android.R.id.copy, 2, android.R.string.copy);
                 if (s.canPaste || (s.editable && hasClipboardPlainText())) {
-                    menu.add(0, android.R.id.paste, 2, android.R.string.paste);
+                    menu.add(0, android.R.id.paste, 3, android.R.string.paste);
                     if (s.editable && hasClipboardRichText()) {
-                        menu.add(0, android.R.id.pasteAsPlainText, 3, "Paste as plain text");
+                        menu.add(0, android.R.id.pasteAsPlainText, 4, "Paste as plain text");
                     }
                 }
-                if (s.canSelectAll) menu.add(0, android.R.id.selectAll, 3, android.R.string.selectAll);
+                if (s.canSelectAll) menu.add(0, android.R.id.selectAll, 5, android.R.string.selectAll);
                 addProcessTextItems(menu);
                 return menu.size() > 0;
             }
@@ -629,21 +705,33 @@ public class SatiTextBridge extends View {
                 menu.clear();
                 processTargets.clear();
                 TextSnapshot s = cachedSnapshot;
-                if (s.canCut) menu.add(0, android.R.id.cut, 0, android.R.string.cut);
-                if (s.canCopy) menu.add(0, android.R.id.copy, 1, android.R.string.copy);
+                addSmartActionItems(menu);
+                if (s.canCut) menu.add(0, android.R.id.cut, 1, android.R.string.cut);
+                if (s.canCopy) menu.add(0, android.R.id.copy, 2, android.R.string.copy);
                 if (s.canPaste || (s.editable && hasClipboardPlainText())) {
-                    menu.add(0, android.R.id.paste, 2, android.R.string.paste);
+                    menu.add(0, android.R.id.paste, 3, android.R.string.paste);
                     if (s.editable && hasClipboardRichText()) {
-                        menu.add(0, android.R.id.pasteAsPlainText, 3, "Paste as plain text");
+                        menu.add(0, android.R.id.pasteAsPlainText, 4, "Paste as plain text");
                     }
                 }
-                if (s.canSelectAll) menu.add(0, android.R.id.selectAll, 3, android.R.string.selectAll);
+                if (s.canSelectAll) menu.add(0, android.R.id.selectAll, 5, android.R.string.selectAll);
                 addProcessTextItems(menu);
                 return menu.size() > 0;
             }
 
             @Override
             public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                if (Build.VERSION.SDK_INT >= 28 && smartActions.containsKey(item.getItemId())) {
+                    RemoteAction action = smartActions.get(item.getItemId());
+                    if (action != null && action.getActionIntent() != null) {
+                        try {
+                            action.getActionIntent().send();
+                        } catch (PendingIntent.CanceledException ignored) {
+                        }
+                    }
+                    mode.finish();
+                    return true;
+                }
                 if (processTargets.containsKey(item.getItemId())) { launchProcessText(item); mode.finish(); return true; }
                 int id = item.getItemId();
                 long owner = cachedSnapshot.owner;

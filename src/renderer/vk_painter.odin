@@ -8,8 +8,6 @@ import "core:time"
 import plat "../platform"
 import vk "vendor:vulkan"
 
-when ODIN_PLATFORM_SUBTARGET != .Android {
-
 @(private)
 VK_BIN_COARSE_SPIRV  :: #load("shaders/bin_coarse.comp.spv")
 @(private)
@@ -313,12 +311,12 @@ vk_painter_init :: proc(
 	for &slot in p.slots {
 		slot.stale_rects.allocator = allocator
 		slot.needs_full_blit = true
-		when ODIN_OS == .Linux {
+		when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 			for &plane in slot.dmabuf.planes {plane.fd = -1}
 		}
 	}
 
-	when ODIN_OS == .Linux {
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		p.drm_format = transparent ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_XRGB8888
 	}
 	p.dmabuf_vk_format = .B8G8R8A8_UNORM
@@ -395,7 +393,7 @@ vk_invalidate_tiles :: proc(p: ^VK_Painter) {
 vk_painter_destroy :: proc(p: ^VK_Painter) {
 	if p == nil {return}
 	if p.shared != nil {
-		when ODIN_OS == .Linux {vk_dmabuf_destroy_readiness(p)}
+		when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {vk_dmabuf_destroy_readiness(p)}
 		for &slot in p.slots {
 			if slot.in_flight {_ = vk.WaitForFences(p.shared.dev.device, 1, &slot.fence, true, max(u64))}
 		}
@@ -411,7 +409,7 @@ vk_painter_destroy :: proc(p: ^VK_Painter) {
 			if res.desc_pool != 0 {vk.DestroyDescriptorPool(dev.device, res.desc_pool, nil); res.desc_pool = 0}
 		}
 		for &slot in p.slots {
-			when ODIN_OS == .Linux {
+			when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 				if slot.wl_acq_tl != 0 && p.presenter_bound.destroy_timeline != nil {
 					p.presenter_bound.destroy_timeline(p.presenter_bound.data, slot.wl_acq_tl)
 					slot.wl_acq_tl = 0
@@ -490,11 +488,15 @@ vk_painter_destroy :: proc(p: ^VK_Painter) {
 @(private)
 vk_retire_shared :: proc(p: ^VK_Painter, resource: ^$T) -> bool {
 	if resource.handle == 0 {return true}
-	when ODIN_OS == .Linux {
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		if p.dmabuf_submitted > p.dmabuf_completed {
 			if _, err := append(&p.dmabuf_retired, VK_Retired_Resource{resource^, p.dmabuf_submitted}); err != nil {return false}
 			resource^ = {}
 			return true
+		}
+	} else when ODIN_PLATFORM_SUBTARGET == .Android {
+		if p.shared != nil && p.shared.dev.device != nil {
+			_ = vk.DeviceWaitIdle(p.shared.dev.device)
 		}
 	}
 	when T == VK_Buffer {vk_destroy_buffer(&p.shared.dev, resource)}
@@ -1379,6 +1381,4 @@ vk_render_to_pixels :: proc(
 
 	mem.copy(raw_data(out_rgba), p.readback_buf.mapped, needed)
 	return true
-}
-
 }

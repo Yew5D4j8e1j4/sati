@@ -11,6 +11,8 @@ import "core:unicode/utf8"
 import "core:sys/posix"
 import "core:sys/linux"
 
+when ODIN_PLATFORM_SUBTARGET != .Android {
+
 // --- src/presentation/wayland_shm/protocol_linux.odin ---
 
 foreign import wayland "system:wayland-client"
@@ -4355,3 +4357,5 @@ wb_dmabuf_present :: proc(data: rawptr, id: DMABUF_Buffer, active_w, active_h: i
 	_ = wl_display_flush(w.backend.display)
 	return .Presented
 }
+
+} // when ODIN_PLATFORM_SUBTARGET != .Android

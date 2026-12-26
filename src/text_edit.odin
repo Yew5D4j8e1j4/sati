@@ -1111,8 +1111,13 @@ text_shape_display_lines :: proc(
 	fs: u16,
 	sp: f32,
 	alloc: mem.Allocator,
+	owner := Element_ID{},
 ) -> (src, disp: string, lines: [dynamic]Text_Edit_Line, max_w, total_h: f32) {
-	src = text_compose_display_source(real, edit, alloc)
+	if owner.id == 0 || edit.owner == owner {
+		src = text_compose_display_source(real, edit, alloc)
+	} else {
+		src = real
+	}
 	disp = cfg.password ? text_mask_password(src, &edit.masked_scratch, cfg.password_mask) : src
 	wrap_width: f32
 	if cfg.multiline && !cfg.password && (cfg.wrap_words || cfg.rich != nil) {
@@ -1784,7 +1789,7 @@ text_input_impl :: proc(
 	scroll := view != nil ? view.scroll : [2]f32{}
 
 	shape_display_lines :: text_shape_display_lines
-	source_text, display_text, lines, max_width, total_height := shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch)
+	source_text, display_text, lines, max_width, total_height := shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch, element)
 
 	content_y_offset :: proc(cfg: Text_Input_Config, vp: Bounds, has_vp: bool, total_h: f32) -> f32 {
 		if cfg.multiline {return 0}

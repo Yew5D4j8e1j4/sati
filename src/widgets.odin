@@ -2226,7 +2226,8 @@ splitter :: proc(
 	changed := false
 	axis_idx := axis == .Horizontal ? 0 : 1
 	if !config.disabled {
-		state.layout.building.elements[state.layout.open].pointer_hit_slop[axis_idx] = max(0, (5 - thick) / 2)
+		min_hit := f32(.Touch_Screen in get_platform_capabilities(ctx) ? 24 : 5)
+		state.layout.building.elements[state.layout.open].pointer_hit_slop[axis_idx] = max(0, (min_hit - thick) / 2)
 	}
 	split_state, state_created := element_state(Splitter_State, element, ctx = ctx)
 	if split_state != nil {

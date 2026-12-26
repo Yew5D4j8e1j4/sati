@@ -244,6 +244,9 @@ public class SatiSelectionOverlay extends View {
                 }
                 float dragY = snapshot.multiline ? (lastRawY - dragOffsetY) : clampDragY(lastRawY);
                 nativeTextHandleDrag(snapshot.owner, activeHandle, lastRawX, dragY, false);
+                if (getContext() instanceof SatiActivity) {
+                    ((SatiActivity) getContext()).requestChoreographerFrame();
+                }
                 showMagnifier(clampDragX(lastRawX), magnifierY(clampDragY(lastRawY)));
                 return true;
             }

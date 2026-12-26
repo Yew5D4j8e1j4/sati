@@ -1,52 +1,137 @@
 package org.sati;
 
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.HapticFeedbackConstants;
-import android.view.KeyEvent;
-import android.view.View;
-import android.view.ViewGroup;
-import android.view.WindowInsets;
-import android.view.WindowInsetsAnimation;
-import android.widget.PopupMenu;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Intent;
-import android.content.res.Configuration;
 import android.text.Html;
-import android.text.Spanned;
 import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.style.StrikethroughSpan;
 import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
-import android.graphics.Typeface;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
-import org.json.JSONArray;
-import org.json.JSONObject;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
+import android.view.Choreographer;
+import android.view.HapticFeedbackConstants;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.SurfaceControl;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
+import android.widget.FrameLayout;
+import android.widget.PopupMenu;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
+import java.io.File;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
-import org.libsdl.app.SDLActivity;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-public class SatiActivity extends SDLActivity {
+public class SatiActivity extends Activity {
     private static final String RICH_TEXT_PAYLOAD_EXTRA = "org.satiphoenix.extra.RICH_TEXT_PAYLOAD";
+
+    private static final int TOUCH_DOWN = 0;
+    private static final int TOUCH_MOVE = 1;
+    private static final int TOUCH_UP = 2;
+    private static final int TOUCH_CANCEL = 3;
+
+    private static final int MOUSE_ENTER = 0;
+    private static final int MOUSE_MOVE = 1;
+    private static final int MOUSE_LEAVE = 2;
+    private static final int MOUSE_PRESS = 3;
+    private static final int MOUSE_RELEASE = 4;
+    private static final int MOUSE_SCROLL = 5;
+
+    private static final int LIFECYCLE_RESUMED = 0;
+    private static final int LIFECYCLE_PAUSED = 1;
+    private static final int LIFECYCLE_STOPPED = 2;
+    private static final int LIFECYCLE_DESTROYED = 3;
+
+    protected FrameLayout mLayout;
+    protected SatiSurfaceView mSurface;
+    private ClipboardManager clipboardManager;
     private SatiTextBridge textBridge;
     private SatiSelectionOverlay selectionOverlay;
     private SatiAccessibilityView accessibilityView;
     private Object backCallback;
     private boolean backIntercepted;
+    private boolean nativeInitialized;
+    private boolean frameScheduled;
+    private final Choreographer.FrameCallback frameCallback = new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            frameScheduled = false;
+            if (!nativeInitialized) return;
+            if (nativeStepFrame(frameTimeNanos)) {
+                scheduleFrame();
+            }
+        }
+    };
+    private final HashMap<String, Typeface> typefaceCache = new HashMap<>();
+    private final HashMap<String, Paint> paintCache = new HashMap<>();
 
+    public void scheduleFrame() {
+        if (!nativeInitialized || frameScheduled) return;
+        frameScheduled = true;
+        Choreographer.getInstance().postFrameCallback(frameCallback);
+    }
+
+    public void requestChoreographerFrame() {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            scheduleFrame();
+        } else {
+            runOnUiThread(this::scheduleFrame);
+        }
+    }
+
+    // Native platform backend entrypoints (src/platform/android_linux.odin)
+    public static native void nativeAttachActivity(SatiActivity activity, float density, boolean darkMode, boolean isTablet);
+    public static native void nativeOnSurfaceCreated(Surface surface, int width, int height, float density);
+    public static native void nativeOnSurfaceChanged(int width, int height, float density);
+    public static native void nativeOnSurfaceDestroyed();
+    public static native void nativeOnTouchEvent(int pointerId, int action, float xPx, float yPx, long timestampNs);
+    public static native void nativeOnMouseEvent(
+            int action, float xPx, float yPx, int button, int buttonState,
+            int metaState, float hscroll, float vscroll, long timestampNs);
+    public static native void nativeOnKeyEvent(
+            int keycode, int scancode, int metaState, int unicodeChar,
+            boolean pressed, boolean repeat, long timestampNs);
+    public static native void nativeOnBackPressed();
+    public static native void nativeOnFocusChanged(boolean focused);
+    public static native void nativeOnLifecycleChanged(int state);
+    public static native void nativeOnThemeChanged(boolean darkMode, boolean isTablet, float density);
+
+    // Native Sati service entrypoints (src/platform.odin)
     public static native void nativeOnInsetsChanged(int left, int top, int right, int bottom, int imeBottomPx);
     public static native void nativeOnAlertResult(long handle, int buttonIndex);
     public static native void nativeOnPopupMenuResult(long handle, int index);
@@ -54,62 +139,184 @@ public class SatiActivity extends SDLActivity {
     public static native void nativeOnTextPreferencesChanged();
     public static native boolean nativeOnAccessibilityAction(long targetId, int action, int a, int b, byte[] text);
 
+    // Application entrypoints exported by the Odin app shared library (run synchronously on UI thread).
+    public static native boolean nativeInit();
+    public static native boolean nativeStepFrame(long frameTimeNanos);
+    public static native void nativeShutdown();
+
+    protected String getNativeLibraryName() {
+        try {
+            ActivityInfo ai = getPackageManager().getActivityInfo(getComponentName(), PackageManager.GET_META_DATA);
+            if (ai.metaData != null) {
+                String libName = ai.metaData.getString("android.app.lib_name");
+                if (libName != null && !libName.isEmpty()) return libName;
+            }
+        } catch (Exception ignored) {
+        }
+        return "sati_app";
+    }
+
+    private boolean isDarkMode(Configuration cfg) {
+        return (cfg.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private boolean isTabletConfig(Configuration cfg) {
+        return cfg.smallestScreenWidthDp >= 600;
+    }
+
+    private float currentDensity() {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        return dm.density > 0f ? dm.density : 1f;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (mLayout != null) {
-            textBridge = new SatiTextBridge(this);
-            selectionOverlay = new SatiSelectionOverlay(this, textBridge, mSurface);
-            textBridge.setSelectionOverlay(selectionOverlay);
-            accessibilityView = new SatiAccessibilityView(this);
-            if (mSurface != null) mSurface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            textBridge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            selectionOverlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            mLayout.addView(textBridge, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            mLayout.addView(selectionOverlay, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            mLayout.addView(accessibilityView, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            mLayout.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
-                @Override
-                public void onChildViewAdded(View parent, View child) {
-                    if (child != null && child == mTextEdit) {
-                        child.setFocusable(false);
-                        child.setFocusableInTouchMode(false);
-                        child.setVisibility(View.GONE);
-                        if (textBridge != null && textBridge.onCheckIsTextEditor()) {
-                            textBridge.post(() -> textBridge.ensureImeFocus());
-                        }
-                    }
-                }
-                @Override
-                public void onChildViewRemoved(View parent, View child) {}
-            });
-            mLayout.getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> {
-                if (textBridge != null && textBridge.onCheckIsTextEditor() && newFocus != textBridge) {
-                    if (mTextEdit != null) {
-                        mTextEdit.setFocusable(false);
-                        mTextEdit.setFocusableInTouchMode(false);
-                        mTextEdit.setVisibility(View.GONE);
-                    }
-                    textBridge.post(() -> textBridge.ensureImeFocus());
-                }
-            });
-            installInsetsListener(mLayout);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
         }
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+
+        System.loadLibrary(getNativeLibraryName());
+
+        clipboardManager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        Configuration cfg = getResources().getConfiguration();
+        nativeAttachActivity(this, currentDensity(), isDarkMode(cfg), isTabletConfig(cfg));
+
+        mLayout = new FrameLayout(this);
+        mSurface = new SatiSurfaceView(this);
+        textBridge = new SatiTextBridge(this);
+        selectionOverlay = new SatiSelectionOverlay(this, textBridge, mSurface);
+        textBridge.setSelectionOverlay(selectionOverlay);
+        accessibilityView = new SatiAccessibilityView(this);
+
+        mSurface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        textBridge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        selectionOverlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
+        ViewGroup.LayoutParams match = new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        mLayout.addView(mSurface, match);
+        mLayout.addView(textBridge, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mLayout.addView(selectionOverlay, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mLayout.addView(accessibilityView, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        mLayout.getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> {
+            if (textBridge != null && textBridge.onCheckIsTextEditor() && newFocus != textBridge) {
+                textBridge.post(() -> textBridge.ensureImeFocus());
+            }
+        });
+        setContentView(mLayout);
+        installInsetsListener(mLayout);
     }
 
     @Override
     public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
+        nativeOnThemeChanged(isDarkMode(configuration), isTabletConfig(configuration), currentDensity());
         if (mLayout != null) nativeOnTextPreferencesChanged();
+        scheduleFrame();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        nativeOnLifecycleChanged(LIFECYCLE_RESUMED);
         if (mLayout != null) nativeOnTextPreferencesChanged();
+        scheduleFrame();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (frameScheduled) {
+            Choreographer.getInstance().removeFrameCallback(frameCallback);
+            frameScheduled = false;
+        }
+        nativeOnLifecycleChanged(LIFECYCLE_PAUSED);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        nativeOnLifecycleChanged(LIFECYCLE_STOPPED);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (frameScheduled) {
+            Choreographer.getInstance().removeFrameCallback(frameCallback);
+            frameScheduled = false;
+        }
+        nativeOnLifecycleChanged(LIFECYCLE_DESTROYED);
+        if (nativeInitialized) {
+            nativeInitialized = false;
+            nativeShutdown();
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        nativeOnFocusChanged(hasFocus);
+        scheduleFrame();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event != null) {
+            int keycode = event.getKeyCode();
+            if (keycode == KeyEvent.KEYCODE_VOLUME_UP
+                    || keycode == KeyEvent.KEYCODE_VOLUME_DOWN
+                    || keycode == KeyEvent.KEYCODE_VOLUME_MUTE
+                    || keycode == KeyEvent.KEYCODE_POWER) {
+                return super.dispatchKeyEvent(event);
+            }
+            if (keycode == KeyEvent.KEYCODE_BACK) {
+                if (backIntercepted) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) nativeOnBackPressed();
+                    return true;
+                }
+                return super.dispatchKeyEvent(event);
+            }
+            // When SatiTextBridge is active, let it handle editor keys via its own InputConnection/dispatchKeyEvent
+            // so hardware and soft keyboard keys never double-fire.
+            if (textBridge != null && textBridge.onCheckIsTextEditor()) {
+                return super.dispatchKeyEvent(event);
+            }
+            int action = event.getAction();
+            if (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) {
+                boolean pressed = (action == KeyEvent.ACTION_DOWN);
+                int unicode = pressed ? event.getUnicodeChar(event.getMetaState()) : 0;
+                nativeOnKeyEvent(
+                        keycode,
+                        event.getScanCode(),
+                        event.getMetaState(),
+                        unicode,
+                        pressed,
+                        event.getRepeatCount() > 0,
+                        event.getEventTime() * 1_000_000L);
+                scheduleFrame();
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        if (backIntercepted) {
+            nativeOnBackPressed();
+            return;
+        }
+        super.onBackPressed();
     }
 
     public float[] getTextPreferences() {
@@ -155,6 +362,7 @@ public class SatiActivity extends SDLActivity {
             Insets ime = insets.getInsets(WindowInsets.Type.ime());
             int imeBottom = Math.max(0, ime.bottom - sys.bottom);
             nativeOnInsetsChanged(sys.left, sys.top, sys.right, sys.bottom, imeBottom);
+            scheduleFrame();
         } else {
             nativeOnInsetsChanged(
                 insets.getSystemWindowInsetLeft(),
@@ -167,19 +375,59 @@ public class SatiActivity extends SDLActivity {
 
     public void syncTextBridge(final long revision, final boolean active, final int imeShowSeq) {
         runOnUiThread(() -> {
-            if (mTextEdit != null) {
-                mTextEdit.setVisibility(View.GONE);
-            }
             if (textBridge != null) {
                 textBridge.onSnapshotUpdated(revision, active, imeShowSeq);
             }
         });
     }
 
+    public String getClipboardText() {
+        try {
+            if (clipboardManager != null && clipboardManager.hasPrimaryClip()) {
+                ClipData clip = clipboardManager.getPrimaryClip();
+                if (clip != null && clip.getItemCount() > 0) {
+                    CharSequence seq = clip.getItemAt(0).coerceToText(this);
+                    if (seq != null) return seq.toString();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    public boolean setClipboardText(final String text) {
+        if (clipboardManager == null) return false;
+        try {
+            clipboardManager.setPrimaryClip(ClipData.newPlainText("Text", text != null ? text : ""));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public boolean hasClipboardText() {
+        try {
+            return clipboardManager != null && clipboardManager.hasPrimaryClip();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public boolean openUrl(final String url) {
+        if (url == null || url.isEmpty()) return false;
+        runOnUiThread(() -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception ignored) {
+            }
+        });
+        return true;
+    }
+
     public boolean setRichClipboardPayload(final byte[] payloadUtf8) {
         final String payload = new String(payloadUtf8 == null ? new byte[0] : payloadUtf8, StandardCharsets.UTF_8);
         FutureTask<Boolean> task = new FutureTask<>(() -> {
-            ClipboardManager clipboard = (ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             if (clipboard == null) return false;
             JSONObject object = new JSONObject(payload);
             String text = object.getString("text");
@@ -214,7 +462,7 @@ public class SatiActivity extends SDLActivity {
 
     public byte[] getStyledClipboardPayload() {
         try {
-            ClipboardManager clipboard = (ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             if (clipboard == null || !clipboard.hasPrimaryClip()) return null;
             ClipData clip = clipboard.getPrimaryClip();
             if (clip == null || clip.getItemCount() == 0) return null;
@@ -231,7 +479,7 @@ public class SatiActivity extends SDLActivity {
                 }
             }
             if (plain instanceof Spanned) {
-                byte[] payload = serializeRichClipboardPayload(text, (Spanned)plain);
+                byte[] payload = serializeRichClipboardPayload(text, (Spanned) plain);
                 JSONObject object = new JSONObject(new String(payload, StandardCharsets.UTF_8));
                 if (object.getJSONArray("spans").length() > 0) return payload;
             }
@@ -252,7 +500,7 @@ public class SatiActivity extends SDLActivity {
             int start = styled.getSpanStart(span);
             int end = styled.getSpanEnd(span);
             if (span instanceof StyleSpan) {
-                int style = ((StyleSpan)span).getStyle();
+                int style = ((StyleSpan) span).getStyle();
                 if ((style & Typeface.BOLD) != 0) addUtf8Span(spans, text, start, end, 0);
                 if ((style & Typeface.ITALIC) != 0) addUtf8Span(spans, text, start, end, 1);
             } else if (span instanceof UnderlineSpan) {
@@ -295,23 +543,20 @@ public class SatiActivity extends SDLActivity {
     }
 
     @Override
-    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (textBridge != null) textBridge.onProcessTextResult(requestCode, resultCode, data);
     }
 
     public void setBackIntercept(final boolean intercept) {
         runOnUiThread(() -> {
+            if (intercept == backIntercepted) return;
+            backIntercepted = intercept;
             if (Build.VERSION.SDK_INT >= 33) {
-                if (intercept == backIntercepted) return;
-                backIntercepted = intercept;
                 OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
                 if (intercept) {
                     if (backCallback == null) {
-                        backCallback = (OnBackInvokedCallback) () -> {
-                            SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_BACK);
-                            SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_BACK);
-                        };
+                        backCallback = (OnBackInvokedCallback) SatiActivity::nativeOnBackPressed;
                     }
                     dispatcher.registerOnBackInvokedCallback(
                         OnBackInvokedDispatcher.PRIORITY_DEFAULT, (OnBackInvokedCallback) backCallback);
@@ -323,7 +568,7 @@ public class SatiActivity extends SDLActivity {
     }
 
     public boolean performHaptic(final int kind) {
-        final View target = mSurface != null ? mSurface : (mLayout != null ? mLayout : null);
+        final View target = mSurface != null ? mSurface : mLayout;
         if (target == null) return false;
         int flag = HapticFeedbackConstants.KEYBOARD_TAP;
         switch (kind) {
@@ -401,6 +646,127 @@ public class SatiActivity extends SDLActivity {
         });
     }
 
+    private synchronized Typeface resolveTypeface(String fontPath) {
+        if (fontPath == null || fontPath.isEmpty()) return Typeface.DEFAULT;
+        Typeface cached = typefaceCache.get(fontPath);
+        if (cached != null) return cached;
+        Typeface loaded = Typeface.DEFAULT;
+        try {
+            File f = new File(fontPath);
+            if (f.isFile()) loaded = Typeface.createFromFile(f);
+        } catch (Exception ignored) {
+            loaded = Typeface.DEFAULT;
+        }
+        typefaceCache.put(fontPath, loaded);
+        return loaded;
+    }
+
+    private synchronized Paint buildTextPaint(String fontPath, float pixelSize, int styleFlags) {
+        String key = (fontPath == null ? "" : fontPath) + "|" + Math.round(pixelSize * 4f) + "|" + styleFlags;
+        Paint cached = paintCache.get(key);
+        if (cached != null) return cached;
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        paint.setTypeface(resolveTypeface(fontPath));
+        paint.setTextSize(pixelSize);
+        if ((styleFlags & 1) != 0) paint.setFakeBoldText(true);
+        if ((styleFlags & 2) != 0) paint.setTextSkewX(-0.25f);
+        paint.setColor(Color.WHITE);
+        paintCache.put(key, paint);
+        return paint;
+    }
+
+    public byte[] measureAndShapeText(String fontPath, float pixelSize, byte[] utf8Text, boolean rightToLeft) {
+        Paint paint = buildTextPaint(fontPath, pixelSize, 0);
+        Paint.FontMetrics fm = paint.getFontMetrics();
+        float ascentPx = -fm.ascent;
+        float heightPx = Math.max(1f, fm.descent - fm.ascent);
+
+        if (utf8Text == null || utf8Text.length == 0) {
+            ByteBuffer empty = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
+            empty.putFloat(ascentPx);
+            empty.putFloat(heightPx);
+            empty.putInt(0);
+            return empty.array();
+        }
+
+        String text = new String(utf8Text, StandardCharsets.UTF_8);
+        int len = text.length();
+        char[] chars = text.toCharArray();
+        float[] advances = new float[len];
+        paint.getTextRunAdvances(chars, 0, len, 0, len, rightToLeft, advances, 0);
+
+        int cpCount = text.codePointCount(0, len);
+        ByteBuffer out = ByteBuffer.allocate(12 + cpCount * 36).order(ByteOrder.LITTLE_ENDIAN);
+        out.putFloat(ascentPx);
+        out.putFloat(heightPx);
+        out.putInt(cpCount);
+
+        Rect bounds = new Rect();
+        int byteOffset = 0;
+        int charIndex = 0;
+        while (charIndex < len) {
+            int cp = Character.codePointAt(chars, charIndex);
+            int charLen = Character.charCount(cp);
+            int byteLen = cp <= 0x7F ? 1 : (cp <= 0x7FF ? 2 : (cp <= 0xFFFF ? 3 : 4));
+            float adv = advances[charIndex];
+            if (charLen == 2 && charIndex + 1 < len) adv += advances[charIndex + 1];
+
+            paint.getTextBounds(chars, charIndex, charLen, bounds);
+            int gw = bounds.width();
+            int gh = bounds.height();
+            float left = bounds.left;
+            float top = bounds.top;
+            if (gw > 0 && gh > 0) {
+                left -= 1f;
+                top -= 1f;
+                gw += 2;
+                gh += 2;
+            }
+            out.putInt(cp);
+            out.putInt(byteOffset);
+            out.putInt(byteOffset + byteLen);
+            out.putFloat(adv);
+            out.putFloat(left);
+            out.putFloat(top);
+            out.putFloat((float) gw);
+            out.putFloat((float) gh);
+            out.putFloat(0f);
+
+            byteOffset += byteLen;
+            charIndex += charLen;
+        }
+        return out.array();
+    }
+
+    public byte[] rasterizeGlyph(String fontPath, float pixelSize, int codepoint, int styleFlags) {
+        if (pixelSize <= 0f || codepoint <= 0) return null;
+        char[] chars = Character.toChars(codepoint);
+        Paint paint = buildTextPaint(fontPath, pixelSize, styleFlags);
+        Rect bounds = new Rect();
+        paint.getTextBounds(chars, 0, chars.length, bounds);
+        int bw = bounds.width();
+        int bh = bounds.height();
+        if (bw <= 0 || bh <= 0) return null;
+
+        int w = Math.min(bw + 2, 512);
+        int h = Math.min(bh + 2, 512);
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8);
+        bmp.eraseColor(Color.TRANSPARENT);
+        Canvas canvas = new Canvas(bmp);
+        canvas.drawText(chars, 0, chars.length, 1f - bounds.left, 1f - bounds.top, paint);
+
+        ByteBuffer alphaBuf = ByteBuffer.allocate(w * h);
+        bmp.copyPixelsToBuffer(alphaBuf);
+        bmp.recycle();
+
+        ByteBuffer out = ByteBuffer.allocate(12 + w * h).order(ByteOrder.LITTLE_ENDIAN);
+        out.putInt(w);
+        out.putInt(h);
+        out.putInt(0);
+        out.put(alphaBuf.array());
+        return out.array();
+    }
+
     public byte[] rasterizeSystemEmoji(byte[] utf8Bytes, int pixelSize) {
         if (utf8Bytes == null || utf8Bytes.length == 0 || pixelSize <= 0) {
             return null;
@@ -436,11 +802,167 @@ public class SatiActivity extends SDLActivity {
         for (int i = 0; i < count; i++) {
             int argb = pixels[i];
             int o = i * 4;
-            rgba[o]     = (byte)((argb >>> 16) & 0xFF);
-            rgba[o + 1] = (byte)((argb >>> 8) & 0xFF);
-            rgba[o + 2] = (byte)(argb & 0xFF);
-            rgba[o + 3] = (byte)((argb >>> 24) & 0xFF);
+            rgba[o]     = (byte) ((argb >>> 16) & 0xFF);
+            rgba[o + 1] = (byte) ((argb >>> 8) & 0xFF);
+            rgba[o + 2] = (byte) (argb & 0xFF);
+            rgba[o + 3] = (byte) ((argb >>> 24) & 0xFF);
         }
         return rgba;
+    }
+
+    private final class SatiSurfaceView extends SurfaceView implements SurfaceHolder.Callback2 {
+        private SurfaceControl renderControl;
+        private Surface renderSurface;
+
+        SatiSurfaceView(SatiActivity activity) {
+            super(activity);
+            setFocusable(true);
+            setFocusableInTouchMode(true);
+            SurfaceHolder holder = getHolder();
+            holder.setFormat(PixelFormat.RGBA_8888);
+            holder.addCallback(this);
+        }
+
+        @Override
+        public void surfaceCreated(SurfaceHolder holder) {
+            Rect frame = holder.getSurfaceFrame();
+            int w = frame != null && frame.width() > 0 ? frame.width() : Math.max(1, getWidth());
+            int h = frame != null && frame.height() > 0 ? frame.height() : Math.max(1, getHeight());
+            if (Build.VERSION.SDK_INT >= 29) {
+                SurfaceControl control = new SurfaceControl.Builder()
+                        .setName("SatiSurface")
+                        .setParent(getSurfaceControl())
+                        .setBufferSize(w, h)
+                        .setFormat(PixelFormat.RGBA_8888)
+                        .build();
+                try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
+                    tx.setVisibility(control, true).apply();
+                }
+                renderControl = control;
+                renderSurface = new Surface(control);
+            }
+            nativeOnSurfaceCreated(renderSurface != null ? renderSurface : holder.getSurface(), w, h, currentDensity());
+            if (!nativeInitialized) {
+                nativeInitialized = nativeInit();
+            }
+            scheduleFrame();
+        }
+
+        @Override
+        public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+            if (renderControl != null && width > 0 && height > 0) {
+                try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
+                    tx.setBufferSize(renderControl, width, height).apply();
+                }
+            }
+            if (width > 0 && height > 0) {
+                nativeOnSurfaceChanged(width, height, currentDensity());
+                scheduleFrame();
+            }
+        }
+
+        @Override
+        public void surfaceRedrawNeeded(SurfaceHolder holder) {}
+
+        @Override
+        public void surfaceRedrawNeededAsync(SurfaceHolder holder, Runnable drawingFinished) {
+            drawingFinished.run();
+        }
+
+        @Override
+        public void surfaceDestroyed(SurfaceHolder holder) {
+            Surface surf = renderSurface;
+            SurfaceControl ctrl = renderControl;
+            renderSurface = null;
+            renderControl = null;
+            try {
+                if (ctrl != null) {
+                    try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
+                        tx.reparent(ctrl, null).apply();
+                    }
+                }
+            } finally {
+                nativeOnSurfaceDestroyed();
+                if (surf != null) surf.release();
+                if (ctrl != null) ctrl.release();
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (event == null) return false;
+            long tsNs = event.getEventTime() * 1_000_000L;
+            int toolType = event.getToolType(0);
+            if (toolType == MotionEvent.TOOL_TYPE_MOUSE) {
+                int masked = event.getActionMasked();
+                int btn = event.getActionButton() != 0 ? event.getActionButton() : MotionEvent.BUTTON_PRIMARY;
+                if (masked == MotionEvent.ACTION_DOWN) {
+                    nativeOnMouseEvent(MOUSE_PRESS, event.getX(), event.getY(), btn, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                } else if (masked == MotionEvent.ACTION_UP) {
+                    nativeOnMouseEvent(MOUSE_RELEASE, event.getX(), event.getY(), btn, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                } else if (masked == MotionEvent.ACTION_MOVE) {
+                    nativeOnMouseEvent(MOUSE_MOVE, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                }
+                return true;
+            }
+            int masked = event.getActionMasked();
+            switch (masked) {
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_POINTER_DOWN: {
+                    int idx = event.getActionIndex();
+                    nativeOnTouchEvent(event.getPointerId(idx), TOUCH_DOWN, event.getX(idx), event.getY(idx), tsNs);
+                    scheduleFrame();
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    int count = event.getPointerCount();
+                    for (int i = 0; i < count; i++) {
+                        nativeOnTouchEvent(event.getPointerId(i), TOUCH_MOVE, event.getX(i), event.getY(i), tsNs);
+                    }
+                    scheduleFrame();
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_POINTER_UP: {
+                    int idx = event.getActionIndex();
+                    nativeOnTouchEvent(event.getPointerId(idx), TOUCH_UP, event.getX(idx), event.getY(idx), tsNs);
+                    scheduleFrame();
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL: {
+                    int count = event.getPointerCount();
+                    for (int i = 0; i < count; i++) {
+                        nativeOnTouchEvent(event.getPointerId(i), TOUCH_CANCEL, event.getX(i), event.getY(i), tsNs);
+                    }
+                    scheduleFrame();
+                    return true;
+                }
+            }
+            return super.onTouchEvent(event);
+        }
+
+        @Override
+        public boolean onGenericMotionEvent(MotionEvent event) {
+            if (event == null || (event.getSource() & InputDevice.SOURCE_CLASS_POINTER) == 0) {
+                return super.onGenericMotionEvent(event);
+            }
+            long tsNs = event.getEventTime() * 1_000_000L;
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_HOVER_ENTER:
+                    nativeOnMouseEvent(MOUSE_ENTER, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                    return true;
+                case MotionEvent.ACTION_HOVER_MOVE:
+                    nativeOnMouseEvent(MOUSE_MOVE, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                    return true;
+                case MotionEvent.ACTION_HOVER_EXIT:
+                    nativeOnMouseEvent(MOUSE_LEAVE, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(), 0f, 0f, tsNs);
+                    return true;
+                case MotionEvent.ACTION_SCROLL:
+                    nativeOnMouseEvent(MOUSE_SCROLL, event.getX(), event.getY(), 0, event.getButtonState(), event.getMetaState(),
+                            event.getAxisValue(MotionEvent.AXIS_HSCROLL), event.getAxisValue(MotionEvent.AXIS_VSCROLL), tsNs);
+                    return true;
+            }
+            return super.onGenericMotionEvent(event);
+        }
     }
 }

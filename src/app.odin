@@ -585,7 +585,7 @@ init_context :: proc(title: cstring,
 
 	state.fonts.fonts.allocator = allocator
 	state.fonts.runs = make(map[Font_Run_Key]Font_Run_Entry, allocator)
-	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+	when ODIN_OS == .Linux {
 		if headless {
 			state.fonts.text_backend = hb_ft_text_backend(&state.fonts)
 		}
@@ -607,6 +607,10 @@ init_context :: proc(title: cstring,
 	} else {
 		when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 			if error := init_native_wayland(state, title, width, height, options, owner, native_popup_parent != nil, popup_offset); error != .None {
+				return error
+			}
+		} else when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
+			if error := init_native_android(state, title, width, height, options, owner, native_popup_parent != nil, popup_offset); error != .None {
 				return error
 			}
 		} else when ODIN_OS == .Windows {
@@ -659,6 +663,15 @@ init_context :: proc(title: cstring,
 						state.render_backend = vk_render_backend(&state.vk_surface)
 						vk_started = true
 					}
+				}
+			}
+		} else when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
+			if options.gpu != .CPU {
+				if init_vk_android_backend(&state.vk_surface, options.gpu, state.transparent_window, &state.images, state.allocator) {
+					state.using_cpu_backend = false
+					state.gpu_preference = options.gpu
+					state.render_backend = vk_render_backend(&state.vk_surface)
+					vk_started = true
 				}
 			}
 		} else when ODIN_OS == .Windows {
@@ -722,6 +735,8 @@ deinit_platform :: proc(state: ^State) {
 		portal_trays_shutdown(state)
 		portal_theme_watcher_stop(state)
 		wayland_dnd_shutdown(state)
+	} else when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
+		android_platform_shutdown(state)
 	} else when ODIN_OS == .Windows {
 		win32_trays_shutdown(state)
 	}
@@ -1061,6 +1076,42 @@ run :: proc() -> bool {
 		get_context_state(ctx).build_ui(ctx)
 		end_frame(ctx)
 	}
+}
+
+// Non-blocking single VSync frame step (used by Android Choreographer on the UI thread).
+// Returns true if another frame should be scheduled on the next VSync.
+step_frame :: proc() -> bool {
+	if native_windows == nil || !window_loop_valid(true) {return false}
+	temp := runtime.default_temp_allocator_temp_begin()
+	defer runtime.default_temp_allocator_temp_end(temp)
+
+	poll_all_window_platform_events()
+	for state := native_windows; state != nil; state = state.next_native_window {
+		if state.platform.drain_async != nil {
+			_ = state.platform.drain_async(state)
+		}
+	}
+	now := monotonic_now_ns()
+	for state := native_windows; state != nil; {
+		next := state.next_native_window
+		if window_chain_closing(state) {
+			deinit(state.ctx)
+		} else if deadline, wants_frame := get_frame_deadline_at(state, now); wants_frame && deadline <= now {
+			if prepare_frame(state) {
+				if begin_frame(state.ctx) {
+					state.build_ui(state.ctx)
+					end_frame(state.ctx)
+				}
+			}
+		}
+		state = next
+	}
+	for state := native_windows; state != nil; state = state.next_native_window {
+		if state.redraw_frames > 0 || state.frame_retry_at_ns != 0 || state.fps_deadline_ns != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 @(private)
@@ -1652,7 +1703,7 @@ capture_element_pixels_from_frame :: proc(
 			out_rgba^[:],
 		)
 	} else {
-		when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .Windows {
+		when ODIN_OS == .Linux || ODIN_OS == .Windows {
 			pix_ok = vk_backend_render_to_rgba(&state.vk_surface, &sub_frame, &state.fonts, out_rgba^[:])
 		}
 	}
@@ -1877,7 +1928,7 @@ present_frame :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
 		state.frame_timings.full_paint = cs.last_full_paint
 		state.frame_timings.cpu_output = cs.last_output
 	} else {
-		when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .Windows {
+		when ODIN_OS == .Linux || ODIN_OS == .Windows {
 			vk := &state.vk_surface.vk
 			state.frame_timings.gpu_collect_us = vk.last_collect_us
 			state.frame_timings.dirty_hash_us = vk.last_dirty_hash_us
@@ -2023,7 +2074,7 @@ invalidate_paint_cache :: proc(ctx: ^Context = nil) {
 	if state.using_cpu_backend || state.headless {
 		render.cpu_invalidate_tiles(&state.cpu_surface.cpu)
 	} else {
-		when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .Windows {
+		when ODIN_OS == .Linux || ODIN_OS == .Windows {
 			render.vk_invalidate_tiles(&state.vk_surface.vk)
 		}
 	}
@@ -2072,7 +2123,7 @@ present_offscreen :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
 		if state.using_cpu_backend || state.headless {
 			pix_ok = cpu_backend_render_to_rgba(&state.cpu_surface, &state.paint_frame, &state.fonts, int(w_px), int(h_px), state.pixel_capture_out^[:])
 		} else {
-			when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .Windows {
+			when ODIN_OS == .Linux || ODIN_OS == .Windows {
 				pix_ok = vk_backend_render_to_rgba(&state.vk_surface, &state.paint_frame, &state.fonts, state.pixel_capture_out^[:])
 			}
 		}
@@ -2116,7 +2167,7 @@ has_pending_redraw :: proc(ctx: ^Context = nil) -> bool {
 get_gpu_device_info :: proc(ctx: ^Context = nil) -> (driver_name: string, driver_info: string) {
 	state := get_context_state(ctx)
 	if state != nil && !state.using_cpu_backend {
-		when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .Windows {
+		when ODIN_OS == .Linux || ODIN_OS == .Windows {
 			return "vulkan", render.vk_device_name(&state.vk_surface.vk.shared.dev)
 		}
 	}
@@ -2155,6 +2206,15 @@ set_gpu_preference :: proc(pref: GPU_Preference, ctx: ^Context = nil) -> bool {
 					state.render_backend = vk_render_backend(&state.vk_surface)
 					started = true
 				}
+			}
+		}
+	} else when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
+		if pref != .CPU {
+			if init_vk_android_backend(&state.vk_surface, pref, state.transparent_window, &state.images, state.allocator) {
+				state.using_cpu_backend = false
+				state.gpu_preference = pref
+				state.render_backend = vk_render_backend(&state.vk_surface)
+				started = true
 			}
 		}
 	} else when ODIN_OS == .Windows {

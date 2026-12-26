@@ -5,8 +5,6 @@ import "core:dynlib"
 import "core:mem"
 import vk "vendor:vulkan"
 
-when ODIN_PLATFORM_SUBTARGET != .Android {
-
 VK_GPU_Preference :: enum {
 	Default,
 	Integrated,
@@ -61,6 +59,8 @@ vk_device_init :: proc(pref: VK_GPU_Preference = .Integrated, allocator := conte
 	if vk_cached_lib == nil {
 		when ODIN_OS == .Windows {
 			lib, lib_ok := dynlib.load_library("vulkan-1.dll")
+		} else when ODIN_PLATFORM_SUBTARGET == .Android {
+			lib, lib_ok := dynlib.load_library("libvulkan.so")
 		} else {
 			lib, lib_ok := dynlib.load_library("libvulkan.so.1")
 		}
@@ -81,15 +81,20 @@ vk_device_init :: proc(pref: VK_GPU_Preference = .Integrated, allocator := conte
 		applicationVersion = vk.MAKE_VERSION(0, 1, 0),
 		pEngineName        = "Sati",
 		engineVersion      = vk.MAKE_VERSION(0, 1, 0),
-		apiVersion         = vk.API_VERSION_1_2,
+		apiVersion         = vk.API_VERSION_1_1 when ODIN_PLATFORM_SUBTARGET == .Android else vk.API_VERSION_1_2,
 	}
 	inst_ci := vk.InstanceCreateInfo{
 		sType            = .INSTANCE_CREATE_INFO,
 		pApplicationInfo = &app_info,
 	}
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		android_inst_exts := [2]cstring{"VK_KHR_surface", "VK_KHR_android_surface"}
+		inst_ci.enabledExtensionCount = len(android_inst_exts)
+		inst_ci.ppEnabledExtensionNames = raw_data(android_inst_exts[:])
+	}
 
 	dev_count: u32
-	when ODIN_OS == .Linux {
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		if pref == .Integrated {
 			if inst, cnt, iok := vk_create_linux_igpu_instance(&inst_ci); iok {
 				dev.instance = inst
@@ -184,7 +189,10 @@ vk_device_init :: proc(pref: VK_GPU_Preference = .Integrated, allocator := conte
 	}
 
 	enabled_exts := make([dynamic]cstring, 0, 4, context.temp_allocator)
-	when ODIN_OS == .Linux {
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
+		if !has_ext(exts, "VK_KHR_swapchain") {return}
+		append(&enabled_exts, "VK_KHR_swapchain")
+	} else when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		has_mem_fd := has_ext(exts, "VK_KHR_external_memory_fd")
 		has_dmabuf := has_ext(exts, "VK_EXT_external_memory_dma_buf")
 		has_drm_mod := has_ext(exts, "VK_EXT_image_drm_format_modifier")
@@ -241,7 +249,7 @@ vk_device_init :: proc(pref: VK_GPU_Preference = .Integrated, allocator := conte
 	}
 	dev_ci := vk.DeviceCreateInfo{
 		sType                   = .DEVICE_CREATE_INFO,
-		pNext                   = &vk12_feats,
+		pNext                   = nil when ODIN_PLATFORM_SUBTARGET == .Android else &vk12_feats,
 		queueCreateInfoCount    = 1,
 		pQueueCreateInfos       = &queue_ci,
 		enabledExtensionCount   = u32(len(enabled_exts)),
@@ -457,6 +465,4 @@ vk_cmd_transition_image :: proc(
 		},
 	}
 	vk.CmdPipelineBarrier(cmd, src_stage, dst_stage, {}, 0, nil, 0, nil, 1, &barrier)
-}
-
 }

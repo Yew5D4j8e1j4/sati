@@ -282,6 +282,12 @@ when ODIN_OS == .Windows {
 		dcomp_presenter: plat.Win32_DComp_Presenter,
 		images:          render.Image_Resolver,
 	}
+} else when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
+	VK_Backend_Surface :: struct {
+		vk:     render.VK_Painter,
+		swap:   render.VK_Android_Swapchain,
+		images: render.Image_Resolver,
+	}
 } else when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 	VK_Backend_Surface :: struct {
 		vk:        render.VK_Painter,
@@ -290,7 +296,7 @@ when ODIN_OS == .Windows {
 	}
 }
 
-when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .Windows {
+when ODIN_OS == .Linux || ODIN_OS == .Windows {
 
 	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		init_vk_presenter_backend :: proc(
@@ -314,6 +320,31 @@ when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .W
 			if !render.vk_painter_init(&surface.vk, vk_pref, transparent, allocator) ||
 			   !render.vk_dmabuf_init_readiness(&surface.vk, presenter) {
 				render.vk_painter_destroy(&surface.vk)
+				surface^ = {}
+				return false
+			}
+			return true
+		}
+	}
+
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
+		init_vk_android_backend :: proc(
+			surface: ^VK_Backend_Surface,
+			pref: GPU_Preference,
+			transparent: bool,
+			images: ^Images,
+			allocator: mem.Allocator,
+		) -> bool {
+			if surface == nil {return false}
+			vk_pref: render.VK_GPU_Preference = .Default
+			#partial switch pref {
+			case .Integrated: vk_pref = .Integrated
+			case .Discrete:   vk_pref = .Discrete
+			}
+			surface^ = {
+				images = {images, image_resolve_cpu},
+			}
+			if !render.vk_painter_init(&surface.vk, vk_pref, transparent, allocator) {
 				surface^ = {}
 				return false
 			}
@@ -390,6 +421,8 @@ when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .W
 		glyphs := cpu_glyph_rasterizer(fonts)
 		when ODIN_OS == .Windows {
 			return render.vk_render_win32_dcomp(&surface.vk, paint_frame, glyphs, surface.images, surface.dcomp_presenter, reveal_window)
+		} else when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
+			return render.vk_render_android(&surface.vk, &surface.swap, paint_frame, glyphs, surface.images)
 		} else {
 			return render.vk_render_dmabuf(&surface.vk, paint_frame, glyphs, surface.images, surface.presenter, reveal_window)
 		}
@@ -411,6 +444,9 @@ when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .W
 	vk_backend_shutdown :: proc(data: rawptr) {
 		surface := cast(^VK_Backend_Surface)data
 		if surface == nil {return}
+		when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
+			render.vk_android_swapchain_destroy(&surface.vk, &surface.swap)
+		}
 		render.vk_painter_destroy(&surface.vk)
 		when ODIN_OS == .Windows {
 			if surface.dcomp_presenter.destroy != nil {
