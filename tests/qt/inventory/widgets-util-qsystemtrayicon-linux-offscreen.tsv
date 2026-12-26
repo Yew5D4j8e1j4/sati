@@ -1,0 +1,6 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		fail	no-equivalent		Tests retained Qt qsystemtrayicon widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+showHide		pass	blocked		Requires Qt qsystemtrayicon feature or observation hook not yet present in Sati.
+showMessage		pass	blocked		Requires Qt qsystemtrayicon feature or observation hook not yet present in Sati.
+supportsMessages		skip	blocked		Requires Qt qsystemtrayicon feature or observation hook not yet present in Sati.
+lastWindowClosed		pass	blocked		Requires Qt qsystemtrayicon feature or observation hook not yet present in Sati.

@@ -1,0 +1,5 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+hideAndShowOnWindowStateChange	Qt::Window	pass	blocked		Requires Qt qsizegrip feature or observation hook not yet present in Sati.
+hideAndShowOnWindowStateChange	Qt::SubWindow	pass	blocked		Requires Qt qsizegrip feature or observation hook not yet present in Sati.
+orientation		pass	blocked		Requires Qt qsizegrip feature or observation hook not yet present in Sati.
+dontCrashOnTLWChange		pass	blocked		Requires Qt qsizegrip feature or observation hook not yet present in Sati.

@@ -1,0 +1,94 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+standardButtons		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor1		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor2	horizontal	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor2	vertical	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor3	nothing	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor3	only 1	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor3	only 1.. twice	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor3	only 2	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor3	two different things	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor3	three	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor3	everything	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor4	nothing	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor4	only 1	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor4	only 1.. twice	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor4	only 2	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor4	two different things	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor4	three	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testConstructor4	everything	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+setOrientation	Horizontal	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+setOrientation	Vertical	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton1	InvalidRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton1	AcceptRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton1	RejectRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton1	DestructiveRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton1	ActionRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton1	HelpRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton1	WackyValue	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton2	InvalidRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton2	AcceptRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton2	RejectRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton2	DestructiveRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton2	ActionRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton2	HelpRole	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton2	WackyValue	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton3	Ok	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton3	Open	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton3	Save	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton3	Cancel	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton3	Close	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton3	Discard	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton3	Apply	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton3	Reset	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton3	Help	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+addButton3	noButton	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+clear	nothing	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+clear	one	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+clear	all	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+removeButton	no button added	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+removeButton	a button	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+hideAndShowStandardButton		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+buttonRole	AcceptRole stuff	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+buttonRole	Nothing	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+buttonRole	bad stuff	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+setStandardButtons	Nothing	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+setStandardButtons	Everything	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+setStandardButtons	Simple thing	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+setStandardButtons	Standard thing	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+layoutReuse		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testDelete		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testSignalEmissionAfterDelete_QTBUG_45835		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testRemove		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testMultipleAdd		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testStandardButtonMapping	QDialogButtonBox::Ok	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testStandardButtonMapping	QDialogButtonBox::Open	fail	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testStandardButtonMapping	QDialogButtonBox::Save	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testStandardButtonMapping	QDialogButtonBox::Cancel	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testStandardButtonMapping	QDialogButtonBox::Close	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testStandardButtonMapping	QDialogButtonBox::Discard	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testStandardButtonMapping	QDialogButtonBox::Apply	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testStandardButtonMapping	QDialogButtonBox::Reset	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testStandardButtonMapping	QDialogButtonBox::Help	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testSignals	nothing	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testSignals	accept	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testSignals	reject	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testSignals	destructive	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testSignals	Action	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testSignals	Help	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testSignalOrder		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testDefaultButton	do nothing First Accept implicit	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testDefaultButton	First accept explicit before add	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testDefaultButton	First accept explicit after add	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testDefaultButton	second accept explicit before add	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testDefaultButton	second accept explicit after add	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testDefaultButton	third accept explicit befare add	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testDefaultButton	third accept explicit after add	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+task191642_default		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+testDeletedStandardButton		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+automaticDefaultButton		pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+initialFocus	TabFocus	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+initialFocus	StrongFocus	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+initialFocus	NoFocus	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+initialFocus	ClickFocus	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.
+initialFocus	WheelFocus	pass	blocked		Requires Qt qdialogbuttonbox feature or observation hook not yet present in Sati.

@@ -1,0 +1,70 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+postincrement		pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+preincrement		pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+postdecrement		pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+predecrement		pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+plus_eq	+=0	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+plus_eq	+=1	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+plus_eq	+=2	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+plus_eq	+=(-1)	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+plus_eq	+=(-2)	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+minus_eq	0-=0	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+minus_eq	2-=1	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+minus_eq	4-=2	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+minus_eq	0-=(-1)	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+minus_eq	0-=(-2)	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+minus_eq	18-=1	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+minus_eq	1-=1	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match all	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match hidden	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match not hidden	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match selected	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match selectable	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match DragEnabled	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match DragDisabled	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match DropEnabled	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match HasChildren	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match Checked	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match NotChecked	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match Disabled	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match Editable	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match mutually exclusive Hidden|NotHidden	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match mutually exclusive Selected|Unselected	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match mutually exclusive Selectable|NotSelectable	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match mutually exclusive DragEnabled|DragDisabled	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match mutually exclusive DropEnabled|DropDisabled	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match mutually exclusive HasChildren|NoChildren	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match mutually exclusive Checked|NotChecked	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match mutually exclusive Disabled|Enabled	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+iteratorflags	Match mutually exclusive Editable|NotEditable	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove 3, check 1	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove 1, check 0	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove 2, check 2	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove 0, check 0	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove top1, check top1	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove top0, check top1	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove (top0,child1), check (top0,child1)	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove (t0,c0) check (t0,c0)	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove (t0,c1) check (t0,c1)	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove (t0) check (t0,c1)	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove (t0) check (t0,c0,g1)	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove (top2), check if top2 is null	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	Remove last item, check if iterator::current returns 0	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+updateIfModifiedFromWidget	remove 1, iterator points to 3, should move to 1	pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+constructIteratorWithItem	index 0	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+constructIteratorWithItem	index 1	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+constructIteratorWithItem	index 2	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+constructIteratorWithItem	index 30	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+constructIteratorWithItem	305 (last item)	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+constructIteratorWithItem	index 0, advance to next matching node	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+updateIteratorAfterDeletedItem_and_ContinueIteration	Remove 13, it points to 25, it-=1. We should get top0,child2,grandchild2	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+updateIteratorAfterDeletedItem_and_ContinueIteration	Remove 0, it points to 12, it+=1. We should get top1,child0	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+updateIteratorAfterDeletedItem_and_ContinueIteration	Remove 0, it points to 12, it-=1. We should get 0	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+updateIteratorAfterDeletedItem_and_ContinueIteration	Remove 0, it points to 1, it+=1. We should get top2	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+updateIteratorAfterDeletedItem_and_ContinueIteration	Remove 2, it points to 1, it+=0. We should get top1	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+updateIteratorAfterDeletedItem_and_ContinueIteration	Remove 2, it points to 1, it+=1. We should get top3	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+updateIteratorAfterDeletedItem_and_ContinueIteration	Remove 1, it points to 2, it+=1. We should get top0,child2	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+updateIteratorAfterDeletedItem_and_ContinueIteration	Remove 1, it points to 2, it+=0. We should get top0,child1	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+updateIteratorAfterDeletedItem_and_ContinueIteration	Remove 1, it points to 2, it-=1. We should get top0	pass	no-equivalent		Tests retained Qt qtreewidgetitemiterator widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+initializeIterator		pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.
+sortingEnabled		pass	blocked		Requires Qt qtreewidgetitemiterator feature or observation hook not yet present in Sati.

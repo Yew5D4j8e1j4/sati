@@ -1,0 +1,311 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+noDelegate		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+noModel		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+emptyModel		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeRows	2x2	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+removeRows	10x10	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+removeColumns	2x2	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+removeColumns	10x10	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+keyboardNavigation	16x16 model	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+keyboardNavigation	no tab	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+headerSections		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+moveCursor	MoveRight (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveRight (3,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveRight (3,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveRight, hidden column 1 (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveRight, hidden column 3 (0,2)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveNext (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveNext (0,2)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveNext, wrap (0,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveNext, wrap (3,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveNext, hidden column 1 (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveNext, wrap, hidden column 3 (0,2)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveNext, wrap, hidden column 3 (3,2)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveNext, wrapy, wrapx, hidden column 3, hidden row 3 (2,2)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveNext, wrap, hidden column 2, moved column from 3 to 0. (0,2)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveLeft (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveLeft (0,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveLeft (1,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveLeft, hidden column 0 (0,2)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveLeft, hidden column 0 (0,1)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePrevious (0,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePrevious (0,1)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePrevious, wrap (1,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePrevious, wrap, (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePrevious, hidden column 1 (0,2)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePrevious, wrap, hidden column 3 (0,2)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePrevious, wrapy, hidden column 0 (0,1)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePrevious, wrap, hidden column 0, hidden row 0 (1,1)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePrevious, wrap, hidden column 1, moved column from 0 to 3. (1,2)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveDown (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveDown (3,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveDown (3,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveDown, hidden row 1 (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveDown, hidden row 3 (2,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveDown, hidden row 0 hidden column 0 (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveUp (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveUp (3, 0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveUp (0,1)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveUp, hidden row 1 (2,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveUp, hidden row (1,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveHome (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveHome (3,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveHome, hidden column 0 (3,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveHome + Ctrl (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveHome + Ctrl (3,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveHome + Ctrl, hidden column 0, hidden row 0 (3,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveEnd (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveEnd (3,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveEnd, hidden column (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveEnd + Ctrl (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveEnd + Ctrl (3,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveEnd + Ctrl, hidden column 3 (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MoveEnd + Ctrl, hidden column 3, hidden row 3 (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePageUp (0,0)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePageUp (3,3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePageDown (3, 3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursor	MovePageDown (0, 3)	pass	pass	qtableview.move_cursor	Up/Down/Home/End keyboard navigation across sati.table rows matches Qt.
+moveCursorStrikesBack	Last column disabled. Task QTBUG-3878	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	Last column disabled 2. Task QTBUG-3878	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	Span, anchor column hidden	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	Span, anchor column disabled	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	Span, anchor row hidden	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	Span, anchor row disabled	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	Move through span right	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	Move through span left	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	Move through span down	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	Move through span up	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	All disabled, wrap forward. => invalid index	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	All disabled, wrap backwards. => invalid index	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	Last column disabled, MoveEnd. QTBUG-72400	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	First column disabled, MoveHome. QTBUG-72400	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	First row disabled, MovePageUp. QTBUG-72400	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorStrikesBack	Last row disabled, MovePageDown. QTBUG-72400	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+moveCursorBiggerJump		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hideRows	show row 0, hide row 3, no span	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hideRows	show row 0, hide row 3, span	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hideColumns	show col 0, hide col 3, no span	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hideColumns	show col 0, hide col 3, span	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selection	no span, no hidden, no moved, 3x3 select	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selection	row span, no hidden, no moved, 3x3 select	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selection	col span, no hidden, no moved, 3x3 select	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selection	no span, row hidden, no moved, 3x3 select	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selection	no span, col hidden, no moved, 3x3 select	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selection	no span, no hidden, row moved, 3x3 select	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selection	no span, no hidden, col moved, 3x3 select	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	SingleSelection and SelectItems	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	SingleSelection and SelectRows	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	SingleSelection and SelectColumns	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	MultiSelection and SelectItems	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	MultiSelection and SelectRows	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	MultiSelection and SelectColumns	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	ExtendedSelection and SelectItems	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	ExtendedSelection and SelectRows	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	ExtendedSelection and SelectColumns	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	ContiguousSelection and SelectItems	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	ContiguousSelection and SelectRows	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRow	ContiguousSelection and SelectColumns	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	SingleSelection and SelectItems	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	SingleSelection and SelectRows	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	SingleSelection and SelectColumns	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	MultiSelection and SelectItems	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	MultiSelection and SelectRows	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	MultiSelection and SelectColumns	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	ExtendedSelection and SelectItems	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	ExtendedSelection and SelectRows	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	ExtendedSelection and SelectColumns	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	ContiguousSelection and SelectItems	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	ContiguousSelection and SelectRows	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumn	ContiguousSelection and SelectColumns	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectall	no span, no hidden, no moved	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectall	row span, no hidden, no moved	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectall	col span, no hidden, no moved	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectall	no span, row hidden, no moved	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectall	no span, col hidden, no moved	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectall	no span, no hidden, row moved	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectall	no span, no hidden, col moved	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+visualRect	(0,0)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+visualRect	(0,0) hidden row	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+visualRect	(0,0) hidden column	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+visualRect	(0,0) hidden row and column	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+visualRect	(0,0) out of bounds	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+visualRect	(5,5), hidden row	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+visualRect	(9,9)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+fetchMore		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+setHeaders		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+resizeRowsToContents	10x10 grid not shown	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+resizeRowsToContents	10x10 grid shown	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+resizeColumnsToContents	10x10 grid not shown	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+resizeColumnsToContents	10x10 grid shown	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 0, scroll per item 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 1, scroll per item, 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 1, scroll per item, 1	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 5, scroll per item, 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 5, scroll per item, 5	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 9, scroll per item, 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 9, scroll per item, 5	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 0, scroll per pixel 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 1, scroll per pixel, 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 1, scroll per pixel, 1	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 5, scroll per pixel, 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 5, scroll per pixel, 5	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 9, scroll per pixel, 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowViewportPosition	row 9, scroll per pixel, 5	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowAt	row at 100	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowAt	row at 180	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowAt	row at 20	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowHeight	increasing	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowHeight	decreasing	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowHeight	random	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 0, scroll per item 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 1, scroll per item, 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 1, scroll per item, 1	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 5, scroll per item, 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 5, scroll per item, 5	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 9, scroll per item, 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 9, scroll per item, 5	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 0, scroll per pixel 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 1, scroll per pixel 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 1, scroll per pixel 1	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 5, scroll per pixel 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 5, scroll per pixel 5	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 9, scroll per pixel 0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnViewportPosition	column 9, scroll per pixel 5	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnAt	column at 100	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnAt	column at 180	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnAt	column at 20	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnWidth	increasing	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnWidth	decreasing	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+columnWidth	random	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hiddenRow	first hidden	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hiddenRow	last hidden	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hiddenRow	none hidden	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hiddenRow	all hidden	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hiddenColumn	first hidden	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hiddenColumn	last hidden	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hiddenColumn	none hidden	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+hiddenColumn	all hidden	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+sortingEnabled		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+sortByColumn	sorting enabled	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+sortByColumn	sorting disabled	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+scrollTo	no hidden, no span, no scroll, per item	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+scrollTo	no hidden, no span, no scroll, per pixel	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+scrollTo	hidden, no span, no scroll, per item	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+indexAt	no hidden, no span, no scroll, (20,20)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+indexAt	row hidden, no span, no scroll, at (20,20)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+indexAt	col hidden, no span, no scroll, at (20,20)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+indexAt	no hidden, row span, no scroll, at (60,20)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+indexAt	no hidden, col span, no scroll, at (60,20)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+indexAt	no hidden, no span, scroll (5,0), at (20,20)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+indexAt	no hidden, no span, scroll (0,5), at (20,20)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+indexAt	no hidden, no span, scroll (5,5), at (20,20)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+span	top left 2x2	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+span	top left 1x2	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+span	top left 2x1	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+span	invalid 2x2	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+span	top left 2x2	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+span	bottom right 2x2	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+span	invalid span 2x2	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+span	invalid span 3x3	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	1x3 span, query 3,0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	1x3 span, query 3,1	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	1x3 span, query 3,2	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	two 1x2 spans at the same column, query at 3,0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	two 1x2 spans at the same column, query at 4,0	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	how to order spans (1,1)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	how to order spans (2,1)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	how to order spans (3,1)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	how to order spans (1,2)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	how to order spans (2,2)	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	spans with hidden rows	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	QTBUG-6004: No failing assertion, then it passes.	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	QTBUG-6004 (follow-up): No failing assertion, then it passes.	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spans	QTBUG-9631: remove one span	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spansAfterRowInsertion		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spansAfterColumnInsertion		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spansAfterRowRemoval		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spansAfterColumnRemoval		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spanWithMovedSections	noSectionMove	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spanWithMovedSections	horizontalSectionMove	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spanWithMovedSections	verticalSectionMove	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+spanWithMovedSections	horizontalAndVerticallSectionMove	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+editSpanFromDirections	row span, bottom up	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+editSpanFromDirections	row span, top down	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+editSpanFromDirections	row span, right to left	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+editSpanFromDirections	row span, left to right	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+editSpanFromDirections	col span, bottom up	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+editSpanFromDirections	col span, bottom up #2	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+editSpanFromDirections	col span, top down	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkHeaderReset		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+checkHeaderMinSize		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+resizeToContents		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+resizeToContentsSpans		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+resizeToContentsEarly		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+tabFocus		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+bigModel		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectionSignal		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+setCurrentIndex		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple columns, LeftToRight	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple rows, LeftToRight	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	hidden row, LeftToRight	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	row outside viewport, LeftToRight	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple columns, LeftToRight, rowsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple rows, LeftToRight, rowsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	hidden row, LeftToRight, rowsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	row outside viewport, LeftToRight, rowsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple columns, LeftToRight, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple rows, LeftToRight, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	hidden row, LeftToRight, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	row outside viewport, LeftToRight, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple columns, LeftToRight, rowsSwapped, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple rows, LeftToRight, rowsSwapped, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	hidden row, LeftToRight, rowsSwapped, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	row outside viewport, LeftToRight, rowsSwapped, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple columns, RightToLeft	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple rows, RightToLeft	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	hidden row, RightToLeft	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	row outside viewport, RightToLeft	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple columns, RightToLeft, rowsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple rows, RightToLeft, rowsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	hidden row, RightToLeft, rowsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	row outside viewport, RightToLeft, rowsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple columns, RightToLeft, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple rows, RightToLeft, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	hidden row, RightToLeft, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	row outside viewport, RightToLeft, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple columns, RightToLeft, rowsSwapped, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple rows, RightToLeft, rowsSwapped, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	hidden row, RightToLeft, rowsSwapped, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+checkIntersectedRect	row outside viewport, RightToLeft, rowsSwapped, colsSwapped	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+task173773_updateVerticalHeader		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task227953_setRootIndex		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+task240266_veryBigColumn		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+task248688_autoScrollNavigation		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+task259308_scrollVerticalHeaderSwappedSections		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task191545_dragSelectRows		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+taskQTBUG_5062_spansInconsistency		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+taskQTBUG_4516_clickOnRichTextLabel		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+taskQTBUG_5237_wheelEventOnHeader		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_8585_crashForNoGoodReason		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+taskQTBUG_7774_RtoLVisualRegionForSelection		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+taskQTBUG_8777_scrollToSpans		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+taskQTBUG_10169_sizeHintForRow		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_30653_doItemsLayout		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_50171_selectRowAfterSwapColumns		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+deselectRow		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectRowsAndCells		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectColumnsAndCells		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+selectWithHeader	horizontal	pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectWithHeader	vertical	pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+resetDefaultSectionSize		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+mouseWheel	scroll up per item	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+mouseWheel	scroll down per item	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+mouseWheel	scroll down per pixel	pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+addColumnWhileEditing		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+task234926_setHeaderSorting		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+changeHeaderData		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+viewOptions		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+taskQTBUG_7232_AllowUserToControlSingleStep		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.
+rowsInVerticalHeader		pass	no-equivalent		Tests retained Qt qtableview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+markdownWriter		pass	blocked		Requires Qt qtableview feature or observation hook not yet present in Sati.

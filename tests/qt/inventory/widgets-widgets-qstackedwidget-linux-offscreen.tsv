@@ -1,0 +1,5 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qstackedwidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testMinimumSize		pass	blocked		Requires Qt qstackedwidget feature or observation hook not yet present in Sati.
+dynamicPages		pass	blocked		Requires Qt qstackedwidget feature or observation hook not yet present in Sati.
+widgetAdded		pass	blocked		Requires Qt qstackedwidget feature or observation hook not yet present in Sati.

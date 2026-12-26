@@ -1,0 +1,3 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qfocusframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+focusFrameInsideScrollview		skip	blocked		Requires Qt qfocusframe feature or observation hook not yet present in Sati.

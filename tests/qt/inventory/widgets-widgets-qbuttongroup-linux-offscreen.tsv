@@ -1,0 +1,12 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+arrowKeyNavigation		pass	fail	qbuttongroup.arrow_key_navigation	kde_radio_group arrow keys did not move keyboard focus between radio items as Qt QButtonGroup does.
+tabKeyNavigation		pass	blocked		Requires Qt qbuttongroup feature or observation hook not yet present in Sati.
+keyNavigationPushButtons		pass	blocked		Requires Qt qbuttongroup feature or observation hook not yet present in Sati.
+exclusive		pass	pass	qbuttongroup.exclusive	Mutual exclusion across kde_radio_group items matches Qt.
+exclusiveWithActions		pass	blocked		Requires Qt qbuttongroup feature or observation hook not yet present in Sati.
+testSignals		pass	blocked		Requires Qt qbuttongroup feature or observation hook not yet present in Sati.
+checkedButton		pass	blocked		Requires Qt qbuttongroup feature or observation hook not yet present in Sati.
+task106609		pass	blocked		Requires Qt qbuttongroup feature or observation hook not yet present in Sati.
+autoIncrementId		pass	blocked		Requires Qt qbuttongroup feature or observation hook not yet present in Sati.
+task209485_removeFromGroupInEventHandler	buttonPress 1	pass	blocked		Requires Qt qbuttongroup feature or observation hook not yet present in Sati.
+task209485_removeFromGroupInEventHandler	buttonPress 2	pass	blocked		Requires Qt qbuttongroup feature or observation hook not yet present in Sati.

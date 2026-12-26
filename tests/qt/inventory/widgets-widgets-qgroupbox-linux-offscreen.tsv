@@ -1,0 +1,35 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+setTitle	empty_title	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+setTitle	normal_title	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+setTitle	special_chars_title	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+setTitle	spaces_title	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+setCheckable	checkable_true	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+setCheckable	checkable_false	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+setChecked	checkable_false_checked_true	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+setChecked	checkable_true_checked_true	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+setChecked	checkable_true_checked_false	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+enabledPropagation		pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+enabledChildPropagation		pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+sizeHint		pass	no-equivalent		Tests retained Qt qgroupbox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+toggled		pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit nothing, not checkable	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit frame, not checkable	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit content, not checkable	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit label, not checkable	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit checkbox, not checkable	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit nothing, checkable	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit frame, checkable	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit content, checkable	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit label, checkable	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit checkbox, checkable	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit nothing, checkable, but unchecked	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit frame, checkable, but unchecked	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit content, checkable, but unchecked	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit label, checkable, but unchecked	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+clicked	hit checkbox, checkable, but unchecked	pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+toggledVsClicked		pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+childrenAreDisabled		pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+propagateFocus		pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+task_QTBUG_19170_ignoreMouseReleaseEvent		pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+task_QTBUG_15519_propagateMouseEvents		pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.
+buttonPressKeys		pass	blocked		Requires Qt qgroupbox feature or observation hook not yet present in Sati.

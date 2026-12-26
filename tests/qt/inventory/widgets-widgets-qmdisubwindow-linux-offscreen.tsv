@@ -1,0 +1,76 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+sizeHint		pass	no-equivalent		Tests retained Qt qmdisubwindow widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+minimumSizeHint		pass	no-equivalent		Tests retained Qt qmdisubwindow widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+minimumSize		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWidget		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowState	maximized	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowState	minimized	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowState	normalized	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+mainWindowSupport		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+emittingOfSignals	windowMaximized	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+emittingOfSignals	windowMinimized	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+emittingOfSignals	windowRestored	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+emittingOfSignals	aboutToActivate	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+emittingOfSignals	windowActivated	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+emittingOfSignals	windowDeactivated	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+showShaded		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+showNormal	showMinimized	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+showNormal	showMaximized	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+showNormal	showShaded	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setOpaqueResizeAndMove	normal mode	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setOpaqueResizeAndMove	rubberband mode	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Qt::Widget	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Qt::Window	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Qt::Dialog	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Qt::Sheet	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Qt::Drawer	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Qt::Popup	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Qt::Tool	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Qt::ToolTip	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Qt::SplashScreen	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Qt::SubWindow	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Title	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	TitleAndMin	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	TitleAndMax	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	TitleAndMinMax	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Standard	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	StandardAndShade	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	StandardAndContext	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	StandardAndStaysOnTop	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	StandardAndFrameless	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	StandardAndFramelessAndStaysOnTop	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Shade	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	ShadeAndCustomize	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	Context	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	ContextAndCustomize	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	ShadeAndContext	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	ShadeAndContextAndCustomize	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowFlags	OnlyCustomize	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+mouseDoubleClick		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setSystemMenu		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+restoreFocus		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+restoreFocusOverCreation		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+changeFocusWithTab		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+closeEvent		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setWindowTitle		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+resizeEvents	minimized	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+resizeEvents	maximized	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+resizeEvents	shaded	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+hideAndShow		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+keepWindowMaximizedState		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+explicitlyHiddenWidget		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+resizeTimer		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+fixedMinMaxSize		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+replaceMenuBarWhileMaximized		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+closeOnDoubleClick	close	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+closeOnDoubleClick	disabled-restore-action	pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+setFont		pass	no-equivalent		Tests retained Qt qmdisubwindow widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task_188849		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+mdiArea		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+task_182852		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+task_233197		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+task_226929		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+styleChange		pass	no-equivalent		Tests retained Qt qmdisubwindow widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testFullScreenState		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+testRemoveBaseWidget		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.
+testRespectMinimumSize		pass	blocked		Requires Qt qmdisubwindow feature or observation hook not yet present in Sati.

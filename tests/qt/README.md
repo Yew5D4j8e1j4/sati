@@ -114,6 +114,27 @@ for pkg in xdgshell seat seatv4 seatv7 surface scaling xdgdecorationv1 cursor da
 done
 ```
 
+## Remaining widgets, dialogs, item views, and utilities
+
+Enumerated all 51 remaining standalone-buildable Qt 6.12.1 suites across `widgets/widgets/` (26 suites), `widgets/dialogs/` (7 suites), `widgets/itemviews/` (15 suites), and `widgets/util/` (3 suites) — **4,881 additional rows** across 51 new inventory TSVs (115 total inventories under `tests/qt/inventory/`). Nine suites (`qmainwindow`, `qopenglwidget`, `qrhiwidget`, `qtoolbar`, `qfiledialog`, `qsidebar`, `qwizard`, `qcolumnview`, `qlistwidget`) failed standalone compilation/linking against release headers/libs.
+
+New Odin behavioral test ports:
+- `qtabwidget` (`keyboard_navigation`): **pass** (`Ctrl+Tab` / `Ctrl+Shift+Tab` wrapping + disabled-tab skipping on `kde_tabs`).
+- `qbuttongroup` (`exclusive`, `arrow_key_navigation`): **1 pass, 1 fail** (`exclusive` passes; `arrow_key_navigation` fails because `kde_radio_group` arrow keys do not move focus between radio items as Qt does).
+- `qdialog` (`reject`): **pass** (Escape dismisses `sati.dialog`).
+- `qlistview` (`move_cursor`): **pass** (`Up`/`Down`/`Home`/`End` on `sati.virtual_list`).
+- `qtableview` (`move_cursor`): **pass** (`Up`/`Down`/`Home`/`End` on `sati.table`).
+- `qtreeview` (`expand_and_collapse`): **pass** (`Right` expands, `Left` collapses, `Down` visits expanded children on `sati.tree`).
+
+```sh
+odin test tests/qt/auto/widgets/widgets/qtabwidget -collection:sati=src -linker:lld -warnings-as-errors
+odin test tests/qt/auto/widgets/widgets/qbuttongroup -collection:sati=src -linker:lld -warnings-as-errors
+odin test tests/qt/auto/widgets/dialogs/qdialog -collection:sati=src -linker:lld -warnings-as-errors
+odin test tests/qt/auto/widgets/itemviews/qlistview -collection:sati=src -linker:lld -warnings-as-errors
+odin test tests/qt/auto/widgets/itemviews/qtableview -collection:sati=src -linker:lld -warnings-as-errors
+odin test tests/qt/auto/widgets/itemviews/qtreeview -collection:sati=src -linker:lld -warnings-as-errors
+```
+
 ## Line editor (paused)
 
 See [the plan](PLAN.md) for overall scope. The headless line-editor suite is pinned to Qt Base `5af1a37e31a869cd6eb8a73d82e2c71a450e6634` (6.12.1). The [case inventory](inventory/qlineedit-linux-offscreen.tsv) follows the original suite's order and preserves the exact data tags emitted by the unmodified Qt Test binary.

@@ -1,0 +1,177 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+emptyModels	QListView	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+emptyModels	QTreeView	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+emptyModels	QTableView	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+emptyModels	QHeaderView	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setModel	QListView	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setModel	QTreeView	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setModel	QTableView	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setModel	QHeaderView	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+noModel		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+dragSelect		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+rowDelegate		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+columnDelegate		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectAll		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+ctrlA		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+persistentEditorFocus		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+pressClosesReleaseDoesntOpenEditor		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setItemDelegate	4 columndelegates	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemDelegate	2 identical rowdelegates on the same row	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemDelegate	2 identical columndelegates on the same column	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemDelegate	2 duplicate delegates, 1 row and 1 column	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemDelegate	4 duplicate delegates, 2 row and 2 column	pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+noFallbackToRoot		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QListView: no flags	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QListView: checkable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QListView: selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QListView: enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QListView: enabled|selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QTreeView: no flags	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QTreeView: checkable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QTreeView: selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QTreeView: enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QTreeView: enabled|selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QTableView: no flags	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QTableView: checkable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QTableView: selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QTableView: enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QTableView: enabled|selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QHeaderView: no flags	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QHeaderView: checkable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QHeaderView: selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QHeaderView: enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+setCurrentIndex	QHeaderView: enabled|selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple columns	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple rows	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+checkIntersectedRect	hidden rows	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+checkIntersectedRect	rows outside viewport	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+task221955_selectedEditor		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+task250754_fontChange		fail	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task200665_itemEntered		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task257481_emptyEditor		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+shiftArrowSelectionAfterScrolling		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+shiftSelectionAfterRubberbandSelection		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+ctrlRubberbandSelection		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+QTBUG6407_extendedSelection		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+QTBUG6753_selectOnSelection		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+testDelegateDestroyEditor		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testDelegateDestroyEditorChild		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testClickedSignal		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+testChangeEditorState		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+deselectInSingleSelection		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+testNoActivateOnDisabledItem		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testFocusPolicy	QStyledItemDelegate	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+testFocusPolicy	QItemDelegate	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+QTBUG31411_noSelection		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+QTBUG39324_settingSameInstanceOfIndexWidget		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+sizeHintChangeTriggersLayout		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+shiftSelectionAfterChangingModelContents		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+QTBUG48968_reentrant_updateEditorGeometries		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+QTBUG50102_SH_ItemView_ScrollMode		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+QTBUG50535_update_on_new_selection_model		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testSelectionModelInSyncWithView		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testClickToSelect		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+testDialogAsEditor		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+QTBUG46785_mouseout_hover_state		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+testClearModelInClickedSignal		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+inputMethodEnabled	QListView: no flags	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QListView: checkable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QListView: selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QListView: enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QListView: selectable|enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QListView: editable|enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QListView: editable|enabled|selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTreeView: no flags	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTreeView: checkable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTreeView: selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTreeView: enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTreeView: selectable|enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTreeView: editable|enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTreeView: editable|enabled|selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTableView: no flags	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTableView: checkable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTableView: selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTableView: enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTableView: selectable|enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTableView: editable|enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodEnabled	QTableView: editable|enabled|selectable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+currentFollowsIndexWidget	QListView	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+currentFollowsIndexWidget	QTreeView	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+currentFollowsIndexWidget	QTableView	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+checkFocusAfterActivationChanges	QListView	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+checkFocusAfterActivationChanges	QTreeView	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+checkFocusAfterActivationChanges	QTableView	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+dragSelectAfterNewPress		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+dragWithSecondClick	QListView: DoubleClick	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+dragWithSecondClick	QListView: Two Single Clicks	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+dragWithSecondClick	QTreeView: DoubleClick	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+dragWithSecondClick	QTreeView: Two Single Clicks	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+clickAfterDoubleClick		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	NoSelection - NoModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	NoSelection - ShiftModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	NoSelection - ControlModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	NoSelection - AltModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	SingleSelection - NoModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	SingleSelection - ShiftModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	SingleSelection - ControlModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	SingleSelection - AltModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	MultiSelection - NoModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	MultiSelection - ShiftModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	MultiSelection - ControlModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	MultiSelection - AltModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	ExtendedSelection - NoModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	ExtendedSelection - ShiftModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	ExtendedSelection - ControlModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	ExtendedSelection - AltModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	ContiguousSelection - NoModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	ContiguousSelection - ShiftModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	ContiguousSelection - ControlModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionCommand	ContiguousSelection - AltModifier	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Single:Press	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Single:Click	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Single:Press+Drag	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Single:Shift+Click	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Single:Press;Ctrl+Press	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Single:Ctrl+Click	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Single:Click;Ctrl+Click	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Multi:Press	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Multi:Press twice	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Multi:Press twice with drag enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Multi:Press and click with drag enabled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Multi:Press,Press	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Multi:Press,Drag	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Multi:Press,Drag,Deselect	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Multi:Press,Drag;Surround	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Multi:Press,Drag;Expand	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Multi:Press-Drag selection	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Press	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Press twice	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Press,Press	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Press,Toggle	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Press,Add	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Press,Range	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Press,Range,Fix Range	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Press,Drag	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Press,Drag;Ctrl-Press,Drag	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Ctrl-Drag selection,no deselect	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Ctrl-Drag selection	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Click,Toggle,editable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Click,Toggle,dragable,editable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Range,Click,editable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+mouseSelection	Extended:Range,Click,dragable,editable	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+keepSingleSelectionOnEmptyAreaClick		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+scrollerSmoothScroll		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodOpensEditor	IM accepted	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+inputMethodOpensEditor	IM cancelled	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionAutoScrolling	scroll up	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionAutoScrolling	scroll left	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionAutoScrolling	scroll down	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+selectionAutoScrolling	scroll right	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+autoScrollStopsOnMouseRelease		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+testSpinBoxAsEditor	true	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+testSpinBoxAsEditor	false	pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+removeIndexWhileEditing		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+focusNextOnHide		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.
+shiftSelectionAfterModelSetCurrentIndex		pass	no-equivalent		Tests retained Qt qabstractitemview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+QTBUG72333_isPersistentEditorOpen		pass	blocked		Requires Qt qabstractitemview feature or observation hook not yet present in Sati.

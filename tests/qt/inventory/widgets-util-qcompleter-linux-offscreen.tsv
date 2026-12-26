@@ -1,0 +1,274 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+multipleWidgets		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+focusIn		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+csMatchingOnCsSortedModel	() 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	()F 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	()L 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	()N 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P) 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P)F 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P)L 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p) 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p)N 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p)NN 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p)NNN 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p)NNNN 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p1) 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p11) 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P0,) 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P0,c) 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P0,c1) 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P0,c3P0) 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,c)F 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,c)L 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,c)N 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,c)NN 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,,c) 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,c0P3,) 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P,) 0	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	FILTERING_OFF	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	() 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	()F 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	()L 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	()N 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P) 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P)F 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P)L 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p) 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p)N 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p)NN 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p)NNN 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p)NNNN 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p1) 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(p11) 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P0,) 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P0,c) 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P0,c1) 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P0,c3P0) 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,c)F 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,c)L 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,c)N 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,c)NN 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,,c) 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P3,c0P3,) 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCsSortedModel	(P,) 1	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	()	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	()F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	()L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	()N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(P)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(P)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(P)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p)NNN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p1)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p11)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p0,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p0,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p0,c1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p0,c3P0)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,c)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,c)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,c)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,c)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,c0P3,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	FILTERING_OFF	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	()	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	()F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	()L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	()N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(P)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(P)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(P)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p)NNN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p1)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p11)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p0,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p0,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p0,c1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p0,c3P0)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,c)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,c)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,c)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,c)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p3,c0P3,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCiSortedModel	(p,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	()	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	()F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	()L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(P)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(P)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(P)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p)NNN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p1)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p11)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p0,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p0,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p0,c1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p0,c3P0)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,c)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,c)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,c)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,c)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,c0P3,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	FILTERING_OFF	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	()	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	()F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	()L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(P)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(P)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(P)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p)NNN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p1)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p11)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p0,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p0,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p0,c1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p0,c3P0)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,c)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,c)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,c)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,c)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p3,c0P3,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ciMatchingOnCsSortedModel	(p,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	()	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	()F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	()L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	()N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(P)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(P)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(P)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p)NNN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p11)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p0,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p0,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p0,c1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p0,c3P0)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,c)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,c)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,c)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,c)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,c0P3,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	FILTERING_OFF	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	FILTERING_OFF	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	()	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	()F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	()L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	()N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(P)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(P)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(P)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p)NNN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p11)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p0,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p0,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p0,c1)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p0,c3P0)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,c)F	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,c)L	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,c)N	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,c)NN	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,,c)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p3,c0P3,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	(p,)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+csMatchingOnCiSortedModel	FILTERING_OFF	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fileSystemModel	()	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fileSystemModel	(/h)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fileSystemModel	(/et)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fileSystemModel	(/etc/passw)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fileSystemModel	FILTERING_OFF	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fileSystemModel	()	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fileSystemModel	(/h)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fileSystemModel	(/et)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fileSystemModel	(/etc/passw)	pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fileDialog	()	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+fileDialog	(/h)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+fileDialog	(/et)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+fileDialog	(/etc/passw)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+fileDialog	FILTERING_OFF	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+fileDialog	()	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+fileDialog	(/h)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+fileDialog	(/et)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+fileDialog	(/etc/passw)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+changingModel		pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortedEngineRowCount	whatever	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineRowCount	p	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineRowCount	p1	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineRowCount	P1,	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineRowCount	P1,c	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineRowCount	P1,cc	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineRowCount	FILTERING_OFF	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineRowCount	whatever(filter off)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineRowCount	p1(filter off)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineRowCount	p1,(filter off)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineRowCount	p1,c(filter off)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineRowCount	P1,cc(filter off)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	whatever	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	p	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	p1	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	P1,	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	P1,c	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	P1,cc	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	FILTERING_OFF	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	whatever(filter off)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	p1(filter off)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	p1,(filter off)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	p1,c(filter off)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineRowCount	P1,cc(filter off)	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+currentRow		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+sortedEngineMapFromSource		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+unsortedEngineMapFromSource		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+historySearch		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+modelDeletion		pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setters		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+dynamicSortOrder		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+disabledItems		pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+hideWidget		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+task178797_activatedOnReturn		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+task189564_omitNonSelectableItems		pass	no-equivalent		Tests retained Qt qcompleter widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task246056_setCompletionPrefix		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+task250064_lostFocus		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+task253125_lineEditCompletion	Inline	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+task253125_lineEditCompletion	Filtered	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+task253125_lineEditCompletion	Unfiltered	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+task247560_keyboardNavigation		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+QTBUG_14292_filesystem		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+completeComponentInUnlistedDir	empty root	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+completeComponentInUnlistedDir	filesystem root	pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+completeIntoUnlistedDir		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+QTBUG_52028_tabAutoCompletes		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+QTBUG_51889_activatedSentTwice		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+showPopupInGraphicsView		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.
+inheritedEventFilter		pass	blocked		Requires Qt qcompleter feature or observation hook not yet present in Sati.

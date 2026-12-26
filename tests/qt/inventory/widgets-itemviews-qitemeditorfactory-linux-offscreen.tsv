@@ -1,0 +1,4 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+createEditor		pass	blocked		Requires Qt qitemeditorfactory feature or observation hook not yet present in Sati.
+createCustomEditor		pass	blocked		Requires Qt qitemeditorfactory feature or observation hook not yet present in Sati.
+uintValues		pass	blocked		Requires Qt qitemeditorfactory feature or observation hook not yet present in Sati.

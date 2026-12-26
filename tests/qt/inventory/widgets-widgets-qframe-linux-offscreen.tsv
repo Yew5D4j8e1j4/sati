@@ -1,0 +1,146 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+testDefaults		pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testInitStyleOption	box_noshadow_0_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_plain_0_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_raised_0_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_sunken_0_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_noshadow_0_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_plain_0_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_raised_0_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_sunken_0_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_noshadow_0_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_plain_0_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_raised_0_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_sunken_0_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_noshadow_0_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_plain_0_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_raised_0_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_sunken_0_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_noshadow_0_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_plain_0_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_raised_0_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_sunken_0_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_noshadow_0_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_plain_0_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_raised_0_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_sunken_0_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_noshadow_1_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_plain_1_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_raised_1_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_sunken_1_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_noshadow_1_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_plain_1_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_raised_1_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_sunken_1_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_noshadow_1_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_plain_1_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_raised_1_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_sunken_1_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_noshadow_1_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_plain_1_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_raised_1_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_sunken_1_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_noshadow_1_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_plain_1_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_raised_1_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_sunken_1_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_noshadow_1_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_plain_1_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_raised_1_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_sunken_1_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_noshadow_2_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_plain_2_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_raised_2_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_sunken_2_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_noshadow_2_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_plain_2_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_raised_2_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_sunken_2_0	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_noshadow_2_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_plain_2_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_raised_2_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_sunken_2_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_noshadow_2_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_plain_2_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_raised_2_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_sunken_2_1	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_noshadow_2_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_plain_2_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_raised_2_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	box_sunken_2_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_noshadow_2_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_plain_2_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_raised_2_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testInitStyleOption	winpanel_sunken_2_2	pass	no-equivalent		Tests retained Qt qframe widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testPainting	box_noshadow_0_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_plain_0_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_raised_0_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_sunken_0_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_noshadow_0_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_plain_0_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_raised_0_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_sunken_0_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_noshadow_0_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_plain_0_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_raised_0_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_sunken_0_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_noshadow_0_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_plain_0_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_raised_0_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_sunken_0_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_noshadow_0_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_plain_0_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_raised_0_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_sunken_0_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_noshadow_0_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_plain_0_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_raised_0_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_sunken_0_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_noshadow_1_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_plain_1_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_raised_1_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_sunken_1_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_noshadow_1_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_plain_1_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_raised_1_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_sunken_1_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_noshadow_1_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_plain_1_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_raised_1_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_sunken_1_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_noshadow_1_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_plain_1_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_raised_1_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_sunken_1_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_noshadow_1_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_plain_1_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_raised_1_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_sunken_1_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_noshadow_1_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_plain_1_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_raised_1_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_sunken_1_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_noshadow_2_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_plain_2_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_raised_2_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_sunken_2_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_noshadow_2_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_plain_2_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_raised_2_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_sunken_2_0	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_noshadow_2_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_plain_2_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_raised_2_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_sunken_2_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_noshadow_2_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_plain_2_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_raised_2_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_sunken_2_1	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_noshadow_2_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_plain_2_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_raised_2_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	box_sunken_2_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_noshadow_2_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_plain_2_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_raised_2_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.
+testPainting	winpanel_sunken_2_2	pass	blocked		Requires Qt qframe feature or observation hook not yet present in Sati.

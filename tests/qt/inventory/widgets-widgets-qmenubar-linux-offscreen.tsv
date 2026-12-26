@@ -1,0 +1,44 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qmenubar widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+clear		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+removeItemAt	first	pass	no-equivalent		Tests retained Qt qmenubar widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeItemAt	middle	pass	no-equivalent		Tests retained Qt qmenubar widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeItemAt	last	pass	no-equivalent		Tests retained Qt qmenubar widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeItem	first	pass	no-equivalent		Tests retained Qt qmenubar widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeItem	middle	pass	no-equivalent		Tests retained Qt qmenubar widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeItem	last	pass	no-equivalent		Tests retained Qt qmenubar widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+count		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+insertItem_QString_QObject		pass	no-equivalent		Tests retained Qt qmenubar widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+accel		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+activatedCount	forcing non-native menubar	pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+activatedCount	not forcing non-native menubar	pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+check_accelKeys		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+check_cursorKeys1		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+check_cursorKeys2		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+check_cursorKeys3		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+check_escKey		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+allowActiveAndDisabled		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+taskQTBUG56860_focus		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+check_altPress		skip	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+check_altClosePress		skip	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+check_shortcutPress		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+check_menuPosition		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+taskQTBUG46812_doNotLeaveMenubarHighlighted		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+task223138_triggered		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+task256322_highlight		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+menubarSizeHint		pass	no-equivalent		Tests retained Qt qmenubar widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG4965_escapeEaten		fail	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+taskQTBUG11823_crashwithInvisibleActions		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+closeOnSecondClickAndOpenOnThirdClick		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+cornerWidgets	left	pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+cornerWidgets	right	pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+taskQTBUG53205_crashReparentNested		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+QTBUG_25669_menubarActionDoubleTriggered		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+taskQTBUG55966_subMenuRemoved		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+QTBUG_58344_invalidIcon		pass	no-equivalent		Tests retained Qt qmenubar widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+platformMenu		skip	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+addActionQt5connect		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+QTBUG_65488_hiddenActionTriggered		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+pressDragRelease	mouse	pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+pressDragRelease	touchscreen	pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.
+setActiveAction_disablesSloppyTimer		pass	blocked		Requires Qt qmenubar feature or observation hook not yet present in Sati.

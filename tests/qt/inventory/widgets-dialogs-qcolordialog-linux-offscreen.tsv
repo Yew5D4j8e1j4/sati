@@ -1,0 +1,12 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+defaultOkButton		skip	blocked		Requires Qt qcolordialog feature or observation hook not yet present in Sati.
+native_activeModalWidget		skip	blocked		Requires Qt qcolordialog feature or observation hook not yet present in Sati.
+task247349_alpha		fail	blocked		Requires Qt qcolordialog feature or observation hook not yet present in Sati.
+QTBUG_43548_initialColor		pass	blocked		Requires Qt qcolordialog feature or observation hook not yet present in Sati.
+noCrashWhenParentIsDeleted		pass	blocked		Requires Qt qcolordialog feature or observation hook not yet present in Sati.
+hexColor	White-#	pass	blocked		Requires Qt qcolordialog feature or observation hook not yet present in Sati.
+hexColor	White	pass	blocked		Requires Qt qcolordialog feature or observation hook not yet present in Sati.
+hexColor	Blue-#	pass	blocked		Requires Qt qcolordialog feature or observation hook not yet present in Sati.
+hexColor	Blue	pass	blocked		Requires Qt qcolordialog feature or observation hook not yet present in Sati.
+hideNativeByDestruction		pass	blocked		Requires Qt qcolordialog feature or observation hook not yet present in Sati.
+optionsEmptyByDefault		pass	blocked		Requires Qt qcolordialog feature or observation hook not yet present in Sati.

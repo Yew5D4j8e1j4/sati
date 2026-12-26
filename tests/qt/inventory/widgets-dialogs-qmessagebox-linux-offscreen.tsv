@@ -1,0 +1,95 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+sanityTest	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+sanityTest	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+baseClassSetVisible	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+baseClassSetVisible	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+defaultButton	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+defaultButton	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+escapeButton	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+escapeButton	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+clickedButton	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+clickedButton	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+button	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+button	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+statics	information __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+statics	critical __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+statics	question __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+statics	warning __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+statics	information __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+statics	critical __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+statics	question __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+statics	warning __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parented-Qt::Key_Escape __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parented-Qt::Key_Escape __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parentless-Qt::Key_Escape __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parentless-Qt::Key_Escape __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parented-Qt::Key_Enter __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parented-Qt::Key_Enter __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parentless-Qt::Key_Enter __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parentless-Qt::Key_Enter __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parented-ExecCloseHelper::CloseWindow __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parented-ExecCloseHelper::CloseWindow __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parentless-ExecCloseHelper::CloseWindow __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parentless-ExecCloseHelper::CloseWindow __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parented-ExecCloseHelper::DeleteParent __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parented-ExecCloseHelper::DeleteParent __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parented-Qt::Key_Escape __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parented-Qt::Key_Escape __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parentless-Qt::Key_Escape __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parentless-Qt::Key_Escape __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parented-Qt::Key_Enter __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parented-Qt::Key_Enter __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parentless-Qt::Key_Enter __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parentless-Qt::Key_Enter __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parented-ExecCloseHelper::CloseWindow __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parented-ExecCloseHelper::CloseWindow __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parentless-ExecCloseHelper::CloseWindow __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parentless-ExecCloseHelper::CloseWindow __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	about-parented-ExecCloseHelper::DeleteParent __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+about	aboutQt-parented-ExecCloseHelper::DeleteParent __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+detailsText	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+detailsText	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+detailsButtonText	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+detailsButtonText	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+expandDetailsWithoutMoving	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+expandDetailsWithoutMoving	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+optionsEmptyByDefault	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+optionsEmptyByDefault	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+changeNativeOption	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+changeNativeOption	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+shortcut	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+shortcut	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+staticSourceCompat	with parent __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+staticSourceCompat	without parent __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+staticSourceCompat	with parent __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+staticSourceCompat	without parent __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+instanceSourceCompat	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+instanceSourceCompat	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+incorrectDefaultButton	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+incorrectDefaultButton	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+updateSize	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+updateSize	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+setInformativeText	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+setInformativeText	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+iconPixmap	__global__ widget	timeout	no-equivalent		Tests retained Qt qmessagebox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconPixmap	__global__ native	timeout	no-equivalent		Tests retained Qt qmessagebox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+acceptedRejectedSignals	Accepted_StandardButtons __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+acceptedRejectedSignals	Rejected_StandardButtons __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+acceptedRejectedSignals	Accepted_CustomButtons __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+acceptedRejectedSignals	Rejected_CustomButtons __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+acceptedRejectedSignals	Accepted_StandardButtons __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+acceptedRejectedSignals	Rejected_StandardButtons __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+acceptedRejectedSignals	Accepted_CustomButtons __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+acceptedRejectedSignals	Rejected_CustomButtons __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+overrideDone	close __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+overrideDone	yes __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+overrideDone	no __global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+overrideDone	close __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+overrideDone	yes __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+overrideDone	no __global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+hideNativeByDestruction	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+hideNativeByDestruction	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+explicitDoneAfterButtonClicked	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+explicitDoneAfterButtonClicked	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+legacyApiReturnValue	__global__ widget	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.
+legacyApiReturnValue	__global__ native	timeout	blocked		Requires Qt qmessagebox feature or observation hook not yet present in Sati.

@@ -1,0 +1,57 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+subWindowActivated	data0	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+subWindowActivated	data1	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+subWindowActivated	data2	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+subWindowActivated2		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+subWindowActivatedWithMinimize		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+showWindows		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+changeWindowTitle		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+changeModified		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+childSize		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+fixedSize		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+minimumSizeHint		pass	no-equivalent		Tests retained Qt qmdiarea widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sizeHint		pass	no-equivalent		Tests retained Qt qmdiarea widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setActiveSubWindow		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+activeSubWindow		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+currentSubWindow		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+addAndRemoveWindows		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+addAndRemoveWindowsWithReparenting		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+removeSubWindow_2		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+closeWindows		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+activateNextAndPreviousWindow		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+subWindowList	CreationOrder	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+subWindowList	StackingOrder	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+subWindowList	ActivationHistoryOrder	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setBackground		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setViewport		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+tileSubWindows		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+cascadeAndTileSubWindows		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+resizeMaximizedChildWindows	multiple children	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+focusWidgetAfterAddSubWindow		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+dontMaximizeSubWindowOnActivation		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+delayedPlacement		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+iconGeometryInMenuBar		pass	no-equivalent		Tests retained Qt qmdiarea widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+resizeTimer		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+updateScrollBars		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setActivationOrder	CreationOrder	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setActivationOrder	StackingOrder	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setActivationOrder	ActivationHistoryOrder	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+tabBetweenSubWindows		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setViewMode		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setTabsClosable		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setTabsMovable		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setTabShape		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setTabPosition	North	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setTabPosition	South	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setTabPosition	East	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+setTabPosition	West	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+nativeSubWindows		skip	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+task_209615		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+task_236750		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+qtbug92240_title	default	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+qtbug92240_title	dontMaximize	pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+tabbedview_singleSubWindow		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+tabbedview_activefirst		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+tabbedview_activesecond		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+tabbedview_activethird		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.
+tabbedview_closeInactive		pass	blocked		Requires Qt qmdiarea feature or observation hook not yet present in Sati.

@@ -1,0 +1,5 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qtoolbox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+populate		pass	blocked		Requires Qt qtoolbox feature or observation hook not yet present in Sati.
+change		pass	blocked		Requires Qt qtoolbox feature or observation hook not yet present in Sati.
+clear		pass	blocked		Requires Qt qtoolbox feature or observation hook not yet present in Sati.

@@ -1,0 +1,13 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+staticScrollers		pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.
+scrollerProperties		pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.
+scrollTo		pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.
+scroll		pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.
+overshoot	scrollable good case	pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.
+overshoot	scrollable bad case	pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.
+overshoot	overshoot always on	pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.
+overshoot	overshoot always off	pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.
+overshoot	max overshoot null	pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.
+overshoot_segments		pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.
+multipleWindows		pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.
+mouseEventTimestamp		pass	blocked		Requires Qt qscroller feature or observation hook not yet present in Sati.

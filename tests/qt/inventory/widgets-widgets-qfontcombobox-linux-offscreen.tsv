@@ -1,0 +1,645 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+qfontcombobox		pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	default	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	default2	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Adwaita Mono	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Adwaita Sans	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Fastfetch Flowers	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	FreeMono	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	FreeSans	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	FreeSerif	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Hack	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMono Nerd Font	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMono Nerd Font Mono	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMono Nerd Font Propo	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMono NF	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMono NFM	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMono NFP	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMonoNL Nerd Font	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMonoNL Nerd Font Mono	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMonoNL Nerd Font Propo	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMonoNL NF	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMonoNL NFM	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	JetBrainsMonoNL NFP	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Liberation Mono	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Liberation Sans	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Liberation Serif	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Monospace	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Color Emoji	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Fangsong KSS Rotated	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Fangsong KSS Vertical	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Kufi Arabic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Kufi Arabic Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Kufi Arabic Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Kufi Arabic Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Kufi Arabic Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Music	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Naskh Arabic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Naskh Arabic Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Naskh Arabic UI	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Naskh Arabic UI Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Nastaliq Urdu	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Rashi Hebrew	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Rashi Hebrew Blk	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Rashi Hebrew Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Rashi Hebrew Med	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Rashi Hebrew Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Adlam	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Adlam Unjoined	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Anatolian Hieroglyphs	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Arabic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Arabic Blk	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Arabic Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Arabic Med	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Arabic Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Arabic UI	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Arabic UI Bk	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Arabic UI Lt	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Arabic UI Md	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Arabic UI Th	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Armenian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Armenian Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Armenian Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Armenian Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Armenian Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Avestan	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Balinese	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Balinese Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bamum	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bamum Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bassa Vah	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bassa Vah Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Batak	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bengali	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bengali Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bengali Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bengali Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bengali Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bengali UI	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bengali UI Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bengali UI Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bengali UI Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bengali UI Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Bhaiksuki	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Brahmi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Buginese	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Buhid	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Canadian Aboriginal	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Canadian Aboriginal Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Canadian Aboriginal Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Canadian Aboriginal Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Canadian Aboriginal Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Carian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Caucasian Albanian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Chakma	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cham	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cham Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cham Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cham Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cham Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cherokee	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cherokee Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cherokee Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cherokee Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cherokee Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Chorasmian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK HK	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK HK Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK HK DemiLight	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK HK Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK HK Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK HK Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK JP	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK JP Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK JP DemiLight	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK JP Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK JP Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK JP Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK KR	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK KR Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK KR DemiLight	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK KR Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK KR Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK KR Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK SC	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK SC Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK SC DemiLight	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK SC Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK SC Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK SC Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK TC	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK TC Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK TC DemiLight	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK TC Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK TC Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans CJK TC Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Coptic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cuneiform	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cypriot	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Cypro Minoan	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Deseret	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Devanagari	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Devanagari Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Devanagari Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Devanagari Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Devanagari Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Devanagari UI	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Devanagari UI Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Devanagari UI Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Devanagari UI Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Devanagari UI Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Duployan	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Egyptian Hieroglyphs	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Elbasan	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Elymaic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Ethiopic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Ethiopic Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Ethiopic Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Ethiopic Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Ethiopic Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Georgian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Georgian Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Georgian Bold	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Georgian Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Georgian Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Georgian Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Glagolitic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gothic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Grantha	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gujarati	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gujarati Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gujarati Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gujarati Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gujarati Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gujarati UI	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gujarati UI Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gujarati UI Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gujarati UI Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gujarati UI Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gunjala Gondi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gunjala Gondi Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gurmukhi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gurmukhi Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gurmukhi Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gurmukhi Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gurmukhi Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gurmukhi UI	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gurmukhi UI Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gurmukhi UI Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gurmukhi UI Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Gurmukhi UI Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Hanifi Rohingya	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Hanifi Rohingya Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Hanunoo	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Hatran	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Hebrew	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Hebrew Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Hebrew Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Hebrew Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Hebrew Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Imperial Aramaic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Indic Siyaq Numbers	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Inscriptional Pahlavi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Inscriptional Parthian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Javanese	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kaithi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kannada	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kannada Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kannada Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kannada Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kannada Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kannada UI	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kannada UI Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kannada UI Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kannada UI Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kannada UI Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kawi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kayah Li	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kayah Li Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Kharoshthi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Khmer	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Khmer Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Khmer Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Khmer Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Khmer Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Khojki	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Khudawadi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lao	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lao Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lao Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lao Looped	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lao Looped Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lao Looped Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lao Looped Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lao Looped Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lao Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lao Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lepcha	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Limbu	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Linear A	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Linear B	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lisu	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lisu Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lycian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Lydian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mahajani	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Malayalam	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Malayalam Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Malayalam Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Malayalam Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Malayalam Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Malayalam UI	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Malayalam UI Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Malayalam UI Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Malayalam UI Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Malayalam UI Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mandaic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Manichaean	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Marchen	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Masaram Gondi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Math	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mayan Numerals	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Medefaidrin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Medefaidrin Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Meetei Mayek	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Meetei Mayek Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Meetei Mayek Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Meetei Mayek Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Meetei Mayek Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mende Kikakui	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Meroitic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Miao	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Modi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mongolian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mono	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mono Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mono CJK HK	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mono CJK JP	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mono CJK KR	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mono CJK SC	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mono CJK TC	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mono Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mono Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mono Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Mro	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Multani	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Myanmar	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Myanmar Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Myanmar Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Myanmar Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Myanmar Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Nabataean	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Nag Mundari	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Nandinagari	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans New Tai Lue	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans New Tai Lue Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Newa	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans NKo	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans NKo Unjoined	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Nushu	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Ogham	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Ol Chiki	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Ol Chiki Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Old Hungarian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Old Italic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Old North Arabian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Old Permic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Old Persian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Old Sogdian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Old South Arabian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Old Turkic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Oriya	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Oriya Blk	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Oriya Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Osage	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Osmanya	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Pahawh Hmong	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Palmyrene	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Pau Cin Hau	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans PhagsPa	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Phoenician	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Psalter Pahlavi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Rejang	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Runic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Samaritan	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Saurashtra	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sharada	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Shavian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Siddham	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans SignWriting	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala Black Condensed	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala Thin Condensed	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala UI	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala UI Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala UI Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala UI Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sinhala UI Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sogdian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sora Sompeng	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sora Sompeng Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Soyombo	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sundanese	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Sunuwar	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Syloti Nagri	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Symbols	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Symbols 2	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Symbols Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Symbols Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Symbols Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Symbols Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Syriac	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Syriac Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Syriac Eastern	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Syriac Eastern Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Syriac Eastern Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Syriac Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Syriac Western	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Syriac Western Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Syriac Western Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tagalog	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tagbanwa	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tai Le	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tai Tham	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tai Tham Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tai Viet	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Takri	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tamil	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tamil Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tamil Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tamil Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tamil Supplement	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tamil Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tamil UI	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tamil UI Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tamil UI Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tamil UI Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tamil UI Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tangsa	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tangsa Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Telugu	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Telugu Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Telugu Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Telugu Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Telugu Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Telugu UI	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Telugu UI Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Telugu UI Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Telugu UI Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Telugu UI Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Test	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thaana	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thaana Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thaana Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thaana Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thaana Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thai	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thai Blk	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thai Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thai Looped	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thai Looped Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thai Looped Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thai Looped Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thai Looped Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thai Med	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thai Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh Adrar	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh Agraw Imazighen	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh Ahaggar	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh Air	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh APT	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh Azawagh	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh Ghat	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh Hawad	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh Rhissa Ixa	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh SIL	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tifinagh Tawellemmet	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Tirhuta	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Ugaritic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Vai	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Vithkuqi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Vithkuqi Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Wancho	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Warang Citi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Yi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Sans Zanabazar Square	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Ahom	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Armenian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Armenian Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Armenian Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Armenian Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Armenian Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Balinese	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Bengali	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Bengali Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Bengali Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Bengali Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Bengali Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK HK	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK HK Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK HK ExtraLight	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK HK Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK HK Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK HK SemiBold	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK JP	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK JP Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK JP ExtraLight	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK JP Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK JP Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK JP SemiBold	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK KR	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK KR Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK KR ExtraLight	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK KR Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK KR Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK KR SemiBold	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK SC	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK SC Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK SC ExtraLight	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK SC Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK SC Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK SC SemiBold	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK TC	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK TC Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK TC ExtraLight	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK TC Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK TC Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif CJK TC SemiBold	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Devanagari	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Devanagari Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Devanagari Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Devanagari Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Devanagari Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Display	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Display Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Display Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Display Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Display Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Dives Akuru	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Dogra	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Ethiopic	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Ethiopic Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Ethiopic Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Ethiopic Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Ethiopic Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Georgian	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Georgian Bk	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Georgian Lt	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Georgian Md	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Georgian Th	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Grantha	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Gujarati	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Gujarati Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Gujarati Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Gujarati Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Gujarati Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Gurmukhi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Gurmukhi Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Gurmukhi Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Gurmukhi Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Gurmukhi Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Hebrew	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Hebrew Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Hebrew Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Hebrew Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Hebrew Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Hentaigana	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Hentaigana Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Hentaigana Bold	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Hentaigana Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Hentaigana Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Kannada	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Kannada Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Kannada Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Kannada Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Kannada Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Khitan Small Script	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Khmer	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Khmer Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Khmer Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Khmer Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Khmer Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Khojki	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Lao	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Lao Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Lao Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Lao Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Lao Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Makasar	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Malayalam	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Malayalam Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Malayalam Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Malayalam Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Malayalam Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Myanmar	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Myanmar Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Myanmar Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Myanmar Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Myanmar Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif NP Hmong	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif NP Hmong Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Old Uyghur	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Oriya	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Oriya Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Ottoman Siyaq	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Sinhala	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Sinhala Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Sinhala Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Sinhala Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Sinhala Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Tamil	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Tamil Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Tamil Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Tamil Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Tamil Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Tangut	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Telugu	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Telugu Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Telugu Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Telugu Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Telugu Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Test	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Thai	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Thai Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Thai Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Thai Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Thai Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Tibetan	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Tibetan Black	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Tibetan Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Tibetan Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Tibetan Thin	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Todhri	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Toto	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Toto Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Vithkuqi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Vithkuqi Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Yezidi	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Serif Yezidi Medium	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Traditional Nushu	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Traditional Nushu Light	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Noto Znamenny Musical Notation	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Sans Serif	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentFont	Serif	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fontFilters	AllFonts	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fontFilters	ScalableFonts	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fontFilters	NonScalableFonts	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fontFilters	MonospacedFonts	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fontFilters	ProportionalFonts	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fontFilters	ProportionalFonts | NonScalableFonts	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+fontFilters	ScalableFonts | NonScalableFonts	pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sizeHint		pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+writingSystem	Any	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	Latin	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	Lao	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	TraditionalChinese	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	Ogham	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	Runic	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 0	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 1	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 2	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 3	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 4	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 5	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 6	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 7	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 8	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 9	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 10	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 11	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 12	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 13	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 14	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 15	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 16	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 17	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 18	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 19	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 20	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 21	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 22	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 23	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 24	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 25	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 26	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 27	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 28	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 29	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+writingSystem	enum 30	pass	blocked		Requires Qt qfontcombobox feature or observation hook not yet present in Sati.
+currentFontChanged		pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+emptyFont		pass	no-equivalent		Tests retained Qt qfontcombobox widget/model/delegate/sizeHint API with no immediate-mode equivalent.

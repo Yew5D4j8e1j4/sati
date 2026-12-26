@@ -1,0 +1,59 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qlabel widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setText	data0	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+setText	data1	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+setText	data2	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+setText	data3	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+setText	data4	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+setTextFormat		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+setBuddy		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+setNum		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+clear		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+wordWrap	Plain text	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+wordWrap	Rich text	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+wordWrap	Long text	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+eventPropagation	plain text1	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+eventPropagation	plain text2	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+eventPropagation	plain text3	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+eventPropagation	plain text4	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+eventPropagation	rich text1	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+eventPropagation	rich text2	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+eventPropagation	rich text3	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+eventPropagation	rich text4	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+eventPropagation	rich text5	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+focusPolicy		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+task190318_sizes		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+sizeHint		pass	no-equivalent		Tests retained Qt qlabel widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task226479_movieResize		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+emptyPixmap		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+unicodeText	english	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+unicodeText	thai	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+unicodeText	chinese	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+unicodeText	arabic	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+unicodeText	russian	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+unicodeText	korean	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+unicodeText	greek	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+unicodeText	german	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+unicodeText	thai_long	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mnemonic	1	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mnemonic	2	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mnemonic	3	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mnemonic	4	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mnemonic	5	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mnemonic	6	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+selection		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+taskQTBUG_7902_contextMenuCrash		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+contextMenu	Read-only	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+contextMenu	Selectable	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+contextMenu	Link	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+contextMenu	Rich text	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+taskQTBUG_48157_dprPixmap		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+taskQTBUG_48157_dprMovie		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+resourceProvider		pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mouseEventPropagation	RichText	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mouseEventPropagation	PlainText	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mouseEventPropagation	PlainTextConsume	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mouseEventPropagation	RichTextConsume	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mouseEventPropagation	PlainTextNoInteraction	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+mouseEventPropagation	RichTextNoInteraction	pass	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.
+linkHoverLeave		skip	blocked		Requires Qt qlabel feature or observation hook not yet present in Sati.

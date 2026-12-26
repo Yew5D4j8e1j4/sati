@@ -1,0 +1,133 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectionRange		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+clear		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+clearContents		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+rowCount		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+columnCount		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+itemAssignment		pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+item	0x0 take [0,0]	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+item	0x0 take [4,4]	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+item	4x4 take [0,0]	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+item	4x4 take [4,4]	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+item	4x4 take [2,2]	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	0x0 take [0,0]	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	0x0 take [4,4]	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	4x4 take [0,0]	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	4x4 take [4,4]	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	4x4 take [2,2]	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	3x3 empty cells, no hidden rows/columns, none selected	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	3x3 empty cells,no hidden rows/columnms, all selected	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	3x3 (1,1) exists, no hidden rows/columnms, all selected	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	3x3 (1,1) exists, row 1 hidden, all selected	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	3x3 (1,1) exists, column 1 hidden, all selected	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	3x3 all exists, no hidden rows/columns, all selected	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	3x3 all exists, row 1 hidden, all selected	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	3x3 all exists, column 1 hidden, all selected	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	3x3 none exists, no hidden rows/columns, all selected	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	3x3 none exists,  row 1 hidden, all selected, filling empty cells	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	3x3 none exists,  column 1 hidden, all selected	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedSpannedCells	merge 2 cells in column, select adjacent left	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+selectedSpannedCells	merge 2 cells in column, select those and one more	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+selectedSpannedCells	merge 2 cells in column, select rows above	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+selectedSpannedCells	merge 4 cells in column, select adjacent right	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+selectedSpannedCells	merge 3 cells in row, select those and one more	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+selectedSpannedCells	merge 3 cells in row, select adjacent to right	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+selectedSpannedCells	merge 3 cells in row, select adjacent above	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+removeRow	Empty	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+removeRow	1x1:0	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+removeRow	3x3:0	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+removeRow	3x3:1	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+removeRow	3x3:2	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+removeColumn	Empty	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+removeColumn	1x1:0	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+removeColumn	3x3:0	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+removeColumn	3x3:1	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+removeColumn	3x3:2	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertRow	Empty	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertRow	1x1:0	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertRow	3x3:-1	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertRow	3x3:0	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertRow	3x3:1	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertRow	3x3:2	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertRow	3x3:3	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertRow	3x3:4	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertColumn	Empty	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertColumn	1x1:0	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertColumn	3x3:-1	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertColumn	3x3:0	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertColumn	3x3:1	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertColumn	3x3:2	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertColumn	3x3:3	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+insertColumn	3x3:4	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+itemStreaming	Data	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+itemOwnership		pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	ascending	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	descending	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	empty table	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	half-empty table	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	empty column, should not sort.	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	descending with null cell, the null cell should be placed at the bottom	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	ascending with null cell, the null cell should be placed at the bottom	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	ascending with null cells, the null cells should be placed at the bottom	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	ascending... Check a bug in PersistentIndexes	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	ascending with some null cells inbetween	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	ascending hidden	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	descending hidden	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemWithSorting	2x1 no change (ascending)	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemWithSorting	2x1 no change (descending)	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemWithSorting	2x1 reorder (ascending)	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemWithSorting	2x1 reorder (descending)	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemWithSorting	2x2 no change (ascending)	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemWithSorting	2x2 reorder (ascending)	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemWithSorting	2x2 reorder (ascending, sortColumn = 1)	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemWithSorting	2x2 no change (column != sortColumn)	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemWithSorting	8x4 reorder (ascending, sortColumn = 3)	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+itemData		pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemData		pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+cellWidget		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+cellWidgetGeometry		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+sizeHint	ScrollBarAlwaysOn	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sizeHint	ScrollBarAlwaysOff	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sizeHint	ScrollBarAsNeeded (40x40)	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sizeHint	ScrollBarAsNeeded (1000x1000)	pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task231094		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+task219380_removeLastRow		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+task262056_sortDuplicate		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+itemWithHeaderItems		pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+checkHeaderItemFlagsConflict		pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+mimeData		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+selectedRowAfterSorting		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+search		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+clearItemData		pass	no-equivalent		Tests retained Qt qtablewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+createPersistentOnLayoutAboutToBeChanged		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+createPersistentOnLayoutAboutToBeChangedAutoSort		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	1_Item_from_top_to_middle	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	1_Item_from_top_to_bottom	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	1_Item_from_middle_to_top	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	1_Item_from_bottom_to_middle	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	1_Item_from_bottom to_top	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	1_Item_from_middle_to_bottom	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	1_Item_from_middle_to_middle_before	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	1_Item_from_middle_to_middle_after	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	2_Items_from_top_to_middle	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	2_Items_from_top_to_bottom	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	2_Items_from_middle_to_top	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	2_Items_from_bottom_to_middle	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	2_Items_from_bottom_to_top	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	2_Items_from_middle_to_bottom	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	2_Items_from_middle_to_middle_before	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRows	2_Items_from_middle_to_middle_after	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	destination_equal_source	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	count_equal_0	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	move_child	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	move_to_child	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	negative_count	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	negative_source_row	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	negative_destination_row	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	source_row_equal_rowCount	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	source_row_equal_destination_row	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	source_row_equal_destination_row_plus1	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	destination_row_greater_rowCount	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+moveRowsInvalid	move_row_within_source_range	pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.
+supportedDragActions		pass	blocked		Requires Qt qtablewidget feature or observation hook not yet present in Sati.

@@ -1,0 +1,27 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qdialog widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+defaultButtons		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+showMaximized		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+showMinimized		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+showFullScreen		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+showAsTool		skip	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+showWithoutActivating	showWithoutActivating	pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+showWithoutActivating	showWithActivating	pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+toolDialogPosition		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+deleteMainDefault		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+deleteInExec		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+execBlocksEvenIfRecreated		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+showSizeGrip		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+setVisible		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+reject		pass	pass	qdialog.reject	Escape dismisses sati.dialog across open/close cycles.
+snapToDefaultButton		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+transientParent	Non-native	pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+transientParent	Native	pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+dialogInGraphicsView		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+keepPositionOnClose		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+virtualsOnClose		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+deleteOnDone		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+quitOnDone		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+focusWidgetAfterOpen		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+closeParentOfVisibleDialog		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.
+popupBasedTransientParent		pass	blocked		Requires Qt qdialog feature or observation hook not yet present in Sati.

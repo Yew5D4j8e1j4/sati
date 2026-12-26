@@ -1,0 +1,158 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+visualIndex		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+visualIndexAt	no hidden, no moved sections	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+visualIndexAt	no hidden, moved sections	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+visualIndexAt	hidden, no moved sections	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+noModel		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+emptyModel		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeRows		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+removeCols		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+clickable		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+movable		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+hidden		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+stretch		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+sectionSize	data set one	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+length		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+offset		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+sectionSizeHint		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+logicalIndex		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+logicalIndexAt		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+swapSections		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+moveSection	bad args, no hidden	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+moveSection	good args, no hidden	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+moveSection	hidden sections	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeMode		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeSection	bad args	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeAndMoveSection	resizeAndMove-1	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeAndMoveSection	resizeAndMove-2	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeAndMoveSection	resizeAndMove-3	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeAndMoveSection	resizeAndMove-4	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeAndMoveSection	resizeAndMove-5	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeHiddenSection	section 0 resize 50 to 20	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeHiddenSection	section 1 resize 50 to 20	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeHiddenSection	section 2 resize 50 to 20	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeHiddenSection	section 3 resize 50 to 20	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeAndInsertSection	section 0 size 50 insert 0	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeAndInsertSection	section 1 size 50 insert 1	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeAndInsertSection	section 1 size 50 insert 0	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeWithResizeModes	stretch first section	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+moveAndInsertSection	move from 1 to 3, insert 0	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+highlightSections		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+showSortIndicator		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+clearSectionSorting		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+sortIndicatorTracking		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+removeAndInsertRow		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+unhideSection		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+testEvent		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+headerDataChanged		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentChanged		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+horizontalOffset		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+verticalOffset		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+stretchSectionCount		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+hiddenSectionCount		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+focusPolicy		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+moveSectionAndReset		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+moveSectionAndRemove		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+saveRestore		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+QTBUG99487_saveRestoreQt5Compat		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+restoreToMoreColumns		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+restoreToMoreColumnsNoMovedColumns		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+restoreBeforeSetModel		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+defaultSectionSizeTest		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+defaultSectionSizeTestStyles		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+defaultAlignment	horizontal right aligned	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+defaultAlignment	horizontal left aligned	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+defaultAlignment	vertical right aligned	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+defaultAlignment	vertical left aligned	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+globalResizeMode	horizontal ResizeToContents 0	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+sectionPressedSignal	horizontal unclickable 0	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+sectionPressedSignal	horizontal clickable 1	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+sectionClickedSignal	horizontal unclickable 0	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+sectionClickedSignal	horizontal clickable 1	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+defaultSectionSize	horizontal, 0	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+defaultSectionSize	horizontal, 5	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+defaultSectionSize	horizontal,25	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+oneSectionSize		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+hideAndInsert	horizontal, 0, 0	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+removeSection		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+preserveHiddenSectionWidth		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+invisibleStretchLastSection		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+noSectionsWithNegativeSize		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+emptySectionSpan		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+task236450_hidden	set 1	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+task236450_hidden	set 2	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+task236450_hidden	set 3	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+task248050_hideRow		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+QTBUG6058_reset		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+QTBUG7833_sectionClicked		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+checkLayoutChangeEmptyModel		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+QTBUG8650_crashOnInsertSections		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+QTBUG12268_hiddenMovedSectionSorting		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+QTBUG14242_hideSectionAutoSize		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+QTBUG50171_visualRegionForSwappedItems		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+QTBUG53221_assertShiftHiddenRow		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+QTBUG75615_sizeHintWithStylesheet		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+ensureNoIndexAtLength		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+offsetConsistent		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+sectionsDontSortWhenNotClickingInThem		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+initialSortOrderRole		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+logicalIndexAtTest	no_updates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+logicalIndexAtTest	hasupdates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+logicalIndexAtTest	no_updates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+logicalIndexAtTest	hasupdates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+visualIndexAtTest	no_updates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+visualIndexAtTest	hasupdates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+visualIndexAtTest	no_updates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+visualIndexAtTest	hasupdates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+hideShowTest	no_updates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+hideShowTest	hasupdates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+hideShowTest	no_updates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+hideShowTest	hasupdates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+swapSectionsTest	no_updates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+swapSectionsTest	hasupdates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+swapSectionsTest	no_updates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+swapSectionsTest	hasupdates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+moveSectionTest	no_updates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+moveSectionTest	hasupdates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+moveSectionTest	no_updates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+moveSectionTest	hasupdates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+defaultSizeTest	no_updates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+defaultSizeTest	hasupdates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+defaultSizeTest	no_updates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+defaultSizeTest	hasupdates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+removeTest	no_updates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+removeTest	hasupdates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+removeTest	no_updates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+removeTest	hasupdates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+insertTest	no_updates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+insertTest	hasupdates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+insertTest	no_updates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+insertTest	hasupdates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeToContentTest	no_updates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeToContentTest	hasupdates+normal	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeToContentTest	no_updates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+resizeToContentTest	hasupdates+special	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+testStreamWithHide		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+testStylePosition		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+stretchAndRestoreLastSection		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+testMinMaxSectionSize	stretched	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+testMinMaxSectionSize	not stretched	pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+sizeHintCrash		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testResetCachedSizeHint		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+statusTips		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+testRemovingColumnsViaLayoutChanged		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+testModelMovingColumns		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testModelMovingRows		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+lowMemoryUsageInBasicMode		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+lowMememoryUsageOnSetDefaultSectionSize		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+normalMemoryUsageOnSwap		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+normalMemoryUsageOnMove		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+normalMemoryUsageOnResize		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+normalMemoryUsageOnHide		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+storeRestoreLowMemoryMode		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+setSectionResizeModeWithSectionWillTakeMemory		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+setModelWithAutoSizeWillSwitchToMemoryMode		pass	no-equivalent		Tests retained Qt qheaderview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+tableViewResizeSectionsWillSwitchToMemoryMode		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+noMemoryUsageOnNonResize		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.
+setDefaultSectionSizeRespectsColumnWidth		pass	blocked		Requires Qt qheaderview feature or observation hook not yet present in Sati.

@@ -1,0 +1,9 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+defaultOkButton		pass	blocked		Requires Qt qfontdialog feature or observation hook not yet present in Sati.
+setFont		pass	no-equivalent		Tests retained Qt qfontdialog widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task256466_wrongStyle		pass	no-equivalent		Tests retained Qt qfontdialog widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setNonStandardFontSize		pass	no-equivalent		Tests retained Qt qfontdialog widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+qtbug_41513_stylesheetStyle		skip	no-equivalent		Tests retained Qt qfontdialog widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+noCrashWhenParentIsDeleted		pass	blocked		Requires Qt qfontdialog feature or observation hook not yet present in Sati.
+hideNativeByDestruction		pass	blocked		Requires Qt qfontdialog feature or observation hook not yet present in Sati.
+optionsEmptyByDefault		pass	blocked		Requires Qt qfontdialog feature or observation hook not yet present in Sati.

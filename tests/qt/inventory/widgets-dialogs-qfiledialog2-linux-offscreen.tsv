@@ -1,0 +1,36 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+heapCorruption		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+filter		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+showNameFilterDetails		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+unc		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+emptyUncPath		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task143519_deleteAndRenameActionBehavior		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task178897_minimumSize		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task180459_lastDirectory	path+file	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task180459_lastDirectory	no path	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task180459_lastDirectory	file	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task180459_lastDirectory	path	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task180459_lastDirectory	path not existing	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task227930_correctNavigationKeyboardBehavior		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+completionOnLevelAfterRoot		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task233037_selectingDirectory		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task235069_hideOnEscape	listView	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task235069_hideOnEscape	fileNameEdit	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task235069_hideOnEscape	treeView	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task203703_returnProperSeparator		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task228844_ensurePreviousSorting		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task239706_editableFilterCombo		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task218353_relativePaths		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task254490_selectFileMultipleTimes		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+task259105_filtersCornerCases		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+QTBUG4419_lineEditSelectAll		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+QTBUG6558_showDirsOnly		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+QTBUG4842_selectFilterWithHideNameFilterDetails		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+noCrashWhenParentIsDeleted		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+dontShowCompleterOnRoot		pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+nameFilterParsing	text	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+nameFilterParsing	html	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+settingsCompatibility	6.2.3	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+settingsCompatibility	6.5	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+settingsCompatibility	15.5.2	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.
+settingsCompatibility	15.5.9	pass	blocked		Requires Qt qfiledialog2 feature or observation hook not yet present in Sati.

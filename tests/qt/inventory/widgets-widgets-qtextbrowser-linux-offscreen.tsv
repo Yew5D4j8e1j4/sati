@@ -1,0 +1,26 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+noReloadOnAnchorJump		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+bgColorOnSourceChange		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+forwardButton		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+viewportPositionInHistory		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+relativeLinks		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+anchors		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+resourceAutoDetection		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+forwardBackwardAvailable		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+clearHistory		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+sourceInsideLoadResource		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+textInteractionFlags_vs_readOnly		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+inputMethodAttribute_vs_readOnly		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+anchorsWithSelfBuiltHtml		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+relativeNonLocalUrls		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+adjacentAnchors		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+loadResourceOnRelativeLocalFiles		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+focusIndicator		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+focusHistory		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+urlEncoding		pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+sourceType	markdown detected	pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+sourceType	markdown specified	pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+sourceType	markdown not identified	pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+sourceType	html detected	pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+sourceType	html specified	pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.
+unicode	markdown with quotes and fractions	pass	blocked		Requires Qt qtextbrowser feature or observation hook not yet present in Sati.

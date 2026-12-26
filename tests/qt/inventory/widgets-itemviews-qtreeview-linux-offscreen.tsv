@@ -1,0 +1,191 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		fail	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+construction		fail	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+alternatingRowColors		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	-1, -1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	-1, 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	0, -1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	0, 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	0, 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	1, 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	1, 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	2, 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	2, 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	3, -1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	3, 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+currentIndex	3, 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropMode	NoDragDrop	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropMode	DragOnly	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropMode	DropOnly	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropMode	DragDrop	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropMode	InternalMove	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	NoDragDrop -1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	NoDragDrop 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	NoDragDrop 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	NoDragDrop 2	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	NoDragDrop 3	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	NoDragDrop 4	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragOnly -1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragOnly 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragOnly 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragOnly 2	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragOnly 3	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragOnly 4	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DropOnly -1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DropOnly 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DropOnly 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DropOnly 2	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DropOnly 3	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DropOnly 4	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragDrop -1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragDrop 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragDrop 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragDrop 2	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragDrop 3	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragDrop 4	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropModeFromDragEnabledAndAcceptDrops	DragDrop 5	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+dragDropOverwriteMode		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+editTriggers	NoEditTriggers 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	NoEditTriggers 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	NoEditTriggers 2	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	NoEditTriggers 3	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	NoEditTriggers 4	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	CurrentChanged 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	CurrentChanged 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	CurrentChanged 2	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	CurrentChanged 3	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	CurrentChanged 4	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	DoubleClicked 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	DoubleClicked 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	DoubleClicked 2	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	DoubleClicked 3	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	DoubleClicked 4	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	SelectedClicked 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	SelectedClicked 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	SelectedClicked 2	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	SelectedClicked 3	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	SelectedClicked 4	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	EditKeyPressed 0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	EditKeyPressed 1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	EditKeyPressed 2	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	EditKeyPressed 3	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+editTriggers	EditKeyPressed 4	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+hasAutoScroll		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+horizontalScrollMode		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+iconSize		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+indexAt		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+indexWidget		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+itemDelegate		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+itemDelegateForColumnOrRow		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+keyboardSearch		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+keyboardSearchMultiColumn		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+setModel		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+openPersistentEditor		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+rootIndex		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+setHeader		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+columnHidden		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+rowHidden		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+noDelegate		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+noModel		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+emptyModel		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeRows		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+removeCols		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+limitedExpand		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+expandAndCollapse	normal	pass	pass	qtreeview.expand_and_collapse	Right expands, Left collapses, and Down navigates into expanded children on sati.tree.
+expandAndCollapse	animated	pass	pass	qtreeview.expand_and_collapse	Right expands, Left collapses, and Down navigates into expanded children on sati.tree.
+expandAndCollapseAll		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+expandWithNoChildren		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+quickExpandCollapse		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+keyboardNavigation		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+headerSections		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+moveCursor	uniformRowHeights = false, scrollPerPixel = false	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+moveCursor	uniformRowHeights = true, scrollPerPixel = false	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+moveCursor	uniformRowHeights = false, scrollPerPixel = true	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+moveCursor	uniformRowHeights = true, scrollPerPixel = true	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+setSelection	(0,0,50,20),rows	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+setSelection	(0,0,50,90),rows	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+setSelection	(50,0,0,90),rows,invalid rect	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+setSelection	(0,-20,20,50),rows	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+setSelection	(0,-50,20,90),rows	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+extendedSelection	select	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+extendedSelection	unselect	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+indexAbove		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+indexBelow		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+clicked		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+mouseDoubleClick		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+rowsAboutToBeRemoved		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+headerSections_unhideSection		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+columnAt		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+scrollTo		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+rowsAboutToBeRemoved_move		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+resizeColumnToContents		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+insertAfterSelect		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+removeAfterSelect		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+hiddenItems		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+spanningItems		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+rowSizeHint		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setSortingEnabledTopLevel		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+setSortingEnabledChild		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+headerHidden		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+indentation		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+selection		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+removeAndInsertExpandedCol0		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+selectionWithHiddenItems		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectAll		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+disabledButCheckable		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+sortByColumn	sorting enabled	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+sortByColumn	sorting disabled	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+evilModel	visible	pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+evilModel	visible	pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+indexRowSizeHint		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+addRowsWhileSectionsAreHidden		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+filterProxyModelCrash		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+renderToPixmap	row-0	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+renderToPixmap	row-1	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+styleOptionViewItem		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+keyboardNavigationWithDisabled		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+saveRestoreState		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+statusTip	noIntermediate	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+statusTip	intermediate	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+fetchMoreOnScroll		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple columns	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+checkIntersectedRect	multiple rows	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+checkIntersectedRect	child row	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+checkIntersectedRect	hidden row	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+checkIntersectedRect	hidden child row	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+checkIntersectedRect	row outside viewport	pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task174627_moveLeftToRoot		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task171902_expandWith1stColHidden		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task203696_hidingColumnsAndRowsn		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task211293_removeRootIndex		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task216717_updateChildren		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task220298_selectColumns		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task224091_appendColumns		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task225539_deleteModel		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task230123_setItemsExpandable		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task202039_closePersistentEditor		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task238873_avoidAutoReopening		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task244304_clickOnDecoration		fail	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task246536_scrollbarsNotWorking		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task250683_wrongSectionSize		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task239271_addRowsWithFirstColumnHidden		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task254234_proxySort		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task248022_changeSelection		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+task245654_changeModelAndExpandAll		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+doubleClickedWithSpans		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_6450_selectAllWith1stColumnHidden		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_9216_setSizeAndUniformRowHeightsWrongRepaint		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_11466_keyboardNavigationRegression		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_13567_removeLastItemRegression		pass	no-equivalent		Tests retained Qt qtreeview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_25333_adjustViewOptionsForIndex		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_18539_emitLayoutChanged		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_8176_emitOnExpandAll		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_37813_crash		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_45697_crash		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_7232_AllowUserToControlSingleStep		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_8376		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_61476		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+taskQTBUG_42469_crash		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+testInitialFocus		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+fetchUntilScreenFull		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.
+expandAfterTake		pass	blocked		Requires Qt qtreeview feature or observation hook not yet present in Sati.

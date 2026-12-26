@@ -1,0 +1,13 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+testSetters		pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.
+testKeys	1	pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.
+testKeys	2	pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.
+testKeys	3	pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.
+testKeys	4	pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.
+testLineEditContents		pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.
+testMaximumSequenceLength		pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.
+testFinishingKeyCombinations	1	pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.
+testFinishingKeyCombinations	2	pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.
+testFinishingKeyCombinations	3	pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.
+testFinishingKeyCombinations	4	pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.
+testFinishingKeyCombinations	5	pass	blocked		Requires Qt qkeysequenceedit feature or observation hook not yet present in Sati.

@@ -1,0 +1,37 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qdockwidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+widget		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+features		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+setFloating		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+setFloatingReparenting		skip	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+allowedAreas		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+toggleViewAction		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+visibilityChanged		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+eventsOnDestruction	Explicit, docked	pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+eventsOnDestruction	Explicit, floating	pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+eventsOnDestruction	Implicit, docked	pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+eventsOnDestruction	Implicit, floating	pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+updateTabBarOnVisibilityChanged		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+dockLocationChanged		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+setTitleBarWidget		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+titleBarDoubleClick		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+restoreStateOfFloating		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+restoreDockWidget		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+restoreStateWhileStillFloating		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+setWindowTitle		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+windowIcon		pass	no-equivalent		Tests retained Qt qdockwidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task165177_deleteFocusWidget		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+task169808_setFloating		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+task237438_setFloatingCrash		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+task248604_infiniteResize		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+task258459_visibilityChanged		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+taskQTBUG_1665_closableChanged		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+taskQTBUG_9758_undockedGeometry		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+dockPermissions		skip	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+floatingTabs		skip	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+hoverWithoutDrop		skip	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+deleteFloatingTabWithSingleDockWidget		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+hideAndShow		skip	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+closeAndDelete		skip	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+closeUnclosable		pass	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.
+saveAndRestore		skip	blocked		Requires Qt qdockwidget feature or observation hook not yet present in Sati.

@@ -1,0 +1,10 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+tempMessage		pass	blocked		Requires Qt qstatusbar feature or observation hook not yet present in Sati.
+insertWidget		pass	blocked		Requires Qt qstatusbar feature or observation hook not yet present in Sati.
+insertPermanentWidget		pass	blocked		Requires Qt qstatusbar feature or observation hook not yet present in Sati.
+removeWidget		pass	blocked		Requires Qt qstatusbar feature or observation hook not yet present in Sati.
+setSizeGripEnabled		pass	blocked		Requires Qt qstatusbar feature or observation hook not yet present in Sati.
+task194017_hiddenWidget		pass	blocked		Requires Qt qstatusbar feature or observation hook not yet present in Sati.
+QTBUG4334_hiddenOnMaximizedWindow		pass	blocked		Requires Qt qstatusbar feature or observation hook not yet present in Sati.
+QTBUG25492_msgtimeout		pass	blocked		Requires Qt qstatusbar feature or observation hook not yet present in Sati.
+messageChangedSignal		pass	blocked		Requires Qt qstatusbar feature or observation hook not yet present in Sati.

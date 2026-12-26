@@ -1,0 +1,5 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qlcdnumber widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+displayEdgeCases	INT_MIN	pass	blocked		Requires Qt qlcdnumber feature or observation hook not yet present in Sati.
+displayEdgeCases	INT_MAX	pass	blocked		Requires Qt qlcdnumber feature or observation hook not yet present in Sati.
+displayEdgeCases	Zero	pass	blocked		Requires Qt qlcdnumber feature or observation hook not yet present in Sati.

@@ -1,0 +1,10 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+setModel		pass	no-equivalent		Tests retained Qt qdatawidgetmapper widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+navigate		pass	blocked		Requires Qt qdatawidgetmapper feature or observation hook not yet present in Sati.
+addMapping		pass	blocked		Requires Qt qdatawidgetmapper feature or observation hook not yet present in Sati.
+currentIndexChanged		pass	blocked		Requires Qt qdatawidgetmapper feature or observation hook not yet present in Sati.
+changingValues		pass	blocked		Requires Qt qdatawidgetmapper feature or observation hook not yet present in Sati.
+setData		pass	blocked		Requires Qt qdatawidgetmapper feature or observation hook not yet present in Sati.
+mappedWidgetAt		pass	blocked		Requires Qt qdatawidgetmapper feature or observation hook not yet present in Sati.
+comboBox		pass	blocked		Requires Qt qdatawidgetmapper feature or observation hook not yet present in Sati.
+textEditDoesntChangeFocusOnTab_qtbug3305		pass	blocked		Requires Qt qdatawidgetmapper feature or observation hook not yet present in Sati.

@@ -1,0 +1,144 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qtextedit widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+inlineAttributesOnInsert		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+inlineAttributesOnSelection		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+inlineAttributeSymmetry		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+inlineAttributeSymmetryWithSelection		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+autoBulletList1		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+autoBulletList2		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+preserveCharFormatAfterNewline		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+clearMustNotChangeClipboard		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+clearMustNotResetRootFrameMarginToDefault		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+clearShouldPreserveTheCurrentCharFormat		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+clearShouldClearExtraSelections		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+paragSeparatorOnPlaintextAppend		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+layoutingLoop		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectAllSetsNotSelection		skip	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+asciiTab		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+setDocument		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+setDocument_shared		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+mergeCurrentCharFormat		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+mergeCurrentBlockCharFormat		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+emptyAppend		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+appendOnEmptyDocumentShouldReuseInitialParagraph		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+cursorPositionChanged		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+setTextCursor		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+undoAvailableAfterPaste		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+undoRedoAvailableRepetition		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+appendShouldUseCurrentFormat		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+appendShouldNotTouchTheSelection		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+backspace		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+shiftBackspace		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+undoRedo		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+preserveCharFormatInAppend		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+copyAndSelectAllInReadonly		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+noPropertiesOnDefaultTextEditCharFormat		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+setPlainTextShouldUseCurrentCharFormat		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+setPlainTextShouldEmitTextChangedOnce		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+overwriteMode		pass	no-equivalent		Tests retained Qt qtextedit widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+shiftDownInLineLastShouldSelectToEnd	1	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+shiftDownInLineLastShouldSelectToEnd	2	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+undoRedoShouldRepositionTextEditCursor		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+lineWrapModes		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+mouseCursorShape		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+implicitClear		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+undoRedoAfterSetContent		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+numPadKeyNavigation		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+moveCursor		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+mimeDataReimplementations		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+mimeTypesAvailableFromRichText		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+mimeTypesAvailableFromMarkdown		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+ctrlEnterShouldInsertLineSeparator_NOT		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+shiftEnterShouldInsertLineSeparator		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: .	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: ,	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: ?	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: !	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: :	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: ;	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: -	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: <	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: >	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: [	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: ]	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: (	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: )	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: {	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: }	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: =	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: 0x9	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+selectWordsFromStringsContainingSeparators	separator: 0xa0	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+canPaste		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+copyAvailable	Case1 B,B, <- + shift | signals: true	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+copyAvailable	Case2 T,A,A, <- + shift, cut() | signals: true, false	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+copyAvailable	Case3 T,A,A, <- + shift, <- + shift, <- + shift, copy() | signals: true	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+copyAvailable	Case4 T,A,A, <- + shift, <- + shift, <- + shift, ctrl + x, paste() | signals: true, false	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+copyAvailable	Case5 B,B, <- + shift, <- | signals: true, false	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+copyAvailable	Case6 B,A, <- + shift, ->, <- + shift | signals: true, false, true, false	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+copyAvailable	Case7 T,A,A, <- + shift, <- + shift, <- + shift, ctrl + x, undo() | signals: true, false, true	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+ensureCursorVisibleOnInitialShow		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+setHtmlInsideResizeEvent		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+colorfulAppend		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+ensureVisibleWithRtl		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+preserveCharFormatAfterSetPlainText		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+extraSelections		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+adjustScrollbars		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+currentCharFormatChanged		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+textObscuredByScrollbars		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+setTextPreservesUndoRedoEnabled		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+wordWrapProperty		pass	no-equivalent		Tests retained Qt qtextedit widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+lineWrapProperty		pass	no-equivalent		Tests retained Qt qtextedit widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectionChanged		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+copyPasteBackgroundImage		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+copyPasteForegroundImage		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+setText		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+cursorRect		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+pasteFromQt3RichText		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+pasteFromMarkdown		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+noWrapBackgrounds		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+preserveCharFormatAfterUnchangingSetPosition		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+twoSameInputMethodEvents		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+taskQTBUG_7902_contextMenuCrash		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiVisualMovement	Latin text	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiVisualMovement	Hebrew text, one item	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiVisualMovement	Hebrew text after Latin text	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiVisualMovement	Latin text after Hebrew text	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiVisualMovement	LTR, 3 items	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiVisualMovement	RTL, 3 items	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiVisualMovement	LTR, 4 items	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiVisualMovement	RTL, 4 items	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiLogicalMovement	Latin text	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiLogicalMovement	Hebrew text, one item	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiLogicalMovement	Hebrew text after Latin text	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiLogicalMovement	Latin text after Hebrew text	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiLogicalMovement	LTR, 3 items	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiLogicalMovement	RTL, 3 items	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiLogicalMovement	LTR, 4 items	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+bidiLogicalMovement	RTL, 4 items	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+inputMethodEvent		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+inputMethodSelection		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+inputMethodQuery		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+inputMethodQueryImHints	None	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+inputMethodQueryImHints	Password	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+inputMethodQueryImHints	Normal	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+inputMethodCursorRect		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+highlightLongLine		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+countTextChangedOnRemove		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+findWithRegularExpression		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+findBackwardWithRegularExpression		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+findWithRegularExpressionReturnsFalseIfNoMoreResults		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+wheelEvent		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+preeditCharFormat	Two formats, middle, in order	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+preeditCharFormat	Two formats, middle, out of order	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+preeditCharFormat	Two formats, front, in order	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+preeditCharFormat	Two formats, front, out of order	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+nextFormatAfterEnterPressed	bottom margin after ordered list	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+nextFormatAfterEnterPressed	double enter after list: default format	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+nextFormatAfterEnterPressed	continue block quote	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+nextFormatAfterEnterPressed	double enter after block quote	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+nextFormatAfterEnterPressed	bottom margin after bullet list	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+nextFormatAfterEnterPressed	paragraph after heading	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+nextFormatAfterEnterPressed	paragraph after hrule	pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+dontCrashWithCss		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+linkSelectionArtifact		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.
+linkSelectionHighlightArtifact		pass	blocked		Requires Qt qtextedit feature or observation hook not yet present in Sati.

@@ -1,0 +1,14 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qcommandlinkbutton widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+pressed		pass	blocked		Requires Qt qcommandlinkbutton feature or observation hook not yet present in Sati.
+setAccel		pass	blocked		Requires Qt qcommandlinkbutton feature or observation hook not yet present in Sati.
+isCheckable		pass	blocked		Requires Qt qcommandlinkbutton feature or observation hook not yet present in Sati.
+setDown		pass	blocked		Requires Qt qcommandlinkbutton feature or observation hook not yet present in Sati.
+popupCrash		pass	blocked		Requires Qt qcommandlinkbutton feature or observation hook not yet present in Sati.
+isChecked		pass	blocked		Requires Qt qcommandlinkbutton feature or observation hook not yet present in Sati.
+toggle		pass	blocked		Requires Qt qcommandlinkbutton feature or observation hook not yet present in Sati.
+clicked		pass	blocked		Requires Qt qcommandlinkbutton feature or observation hook not yet present in Sati.
+toggled		pass	blocked		Requires Qt qcommandlinkbutton feature or observation hook not yet present in Sati.
+defaultAndAutoDefault		pass	blocked		Requires Qt qcommandlinkbutton feature or observation hook not yet present in Sati.
+setAutoRepeat		pass	blocked		Requires Qt qcommandlinkbutton feature or observation hook not yet present in Sati.
+heightForWithWithIcon		pass	no-equivalent		Tests retained Qt qcommandlinkbutton widget/model/delegate/sizeHint API with no immediate-mode equivalent.

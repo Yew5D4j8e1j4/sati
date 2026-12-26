@@ -1,0 +1,21 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+autoShow	50_to_100_slow_shown	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShow	50_to_100_fast_not_shown	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShow	50_to_60_high_minDuration_not_shown	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShow	50_to_100_slow_0_compat	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShow	50_to_100_fast_0_compat	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShow	50_to_60_high_minDuration_0_compat	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShow	0_to_100_slow_shown	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShow	0_to_10_slow_shown	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShow	0_to_10_high_minDuration_not_shown	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShow	-1_to_1_slow_shown	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShow	-1_to_1_fast_not_shown	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShow	-1_to_1_high_minDuration_not_shown	pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+autoShowCtor		pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+getSetCheck		pass	no-equivalent		Tests retained Qt qprogressdialog widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task198202		pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+QTBUG_31046		pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+QTBUG_19983		pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+settingCustomWidgets		pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+i18n		pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.
+setValueReentrancyGuard		pass	blocked		Requires Qt qprogressdialog feature or observation hook not yet present in Sati.

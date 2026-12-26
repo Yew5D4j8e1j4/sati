@@ -1,0 +1,5 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qabstractspinbox widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task183108_clear		pass	blocked		Requires Qt qabstractspinbox feature or observation hook not yet present in Sati.
+task228728_cssselector		pass	blocked		Requires Qt qabstractspinbox feature or observation hook not yet present in Sati.
+inputMethodUpdate		pass	blocked		Requires Qt qabstractspinbox feature or observation hook not yet present in Sati.

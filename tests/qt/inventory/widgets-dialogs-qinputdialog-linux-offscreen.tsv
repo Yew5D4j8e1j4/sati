@@ -1,0 +1,37 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getInt	getInt() - -	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getInt	getInt() - 0	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getInt	getInt() - +	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getInt	getInt() 0 +	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getInt	getInt() + +	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() - - d0	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() - 0 d0	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() - + d0	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() 0 + d0	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() + + d0	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() - - d1	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() - 0 d1	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() - + d1	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() 0 + d1	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() + + d1	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() - - d2	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() - 0 d2	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() - + d2	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() 0 + d2	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getDouble	getDouble() + + d2	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+taskQTBUG_54693_crashWhenParentIsDeletedWhileDialogIsOpen		pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+task255502getDouble		pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getText	getText() 1	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getText	getText() 2	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getText	getText() 3	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getText	getText() 4	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getText	getText() 5	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+getItem	getItem() 1 true	pass	no-equivalent		Tests retained Qt qinputdialog widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+getItem	getItem() 2 true	pass	no-equivalent		Tests retained Qt qinputdialog widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+getItem	getItem() 1 false	pass	no-equivalent		Tests retained Qt qinputdialog widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+getItem	getItem() 2 false	pass	no-equivalent		Tests retained Qt qinputdialog widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task256299_getTextReturnNullStringOnRejected		pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+inputMethodHintsOfChildWidget		pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+setDoubleStep	step 2.0	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+setDoubleStep	step 2.5	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.
+setDoubleStep	step 2.25	pass	blocked		Requires Qt qinputdialog feature or observation hook not yet present in Sati.

@@ -1,0 +1,32 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qtabwidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testChild		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+addRemoveTab		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+tabPosition		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+tabEnabled		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+tabHidden		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+checkHiddenTab		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+tabText		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+tabShape		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+tabTooltip		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+tabIcon		pass	no-equivalent		Tests retained Qt qtabwidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+indexOf		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+currentWidget		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+currentIndex		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+cornerWidget		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+removeTab		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+clear		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+keyboardNavigation		pass	pass	qtabwidget.keyboard_navigation	Ctrl+Tab / Ctrl+Shift+Tab wrapping and disabled-tab skipping on kde_tabs matches Qt.
+paintEventCount		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+minimumSizeHint		pass	no-equivalent		Tests retained Qt qtabwidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+heightForWidth	West	pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+heightForWidth	North	pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+heightForWidth	East	pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+heightForWidth	South	pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+tabBarClicked		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+moveCurrentTab		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+autoHide		pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+setCurrentBeforeShow	West	pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+setCurrentBeforeShow	North	pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+setCurrentBeforeShow	East	pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.
+setCurrentBeforeShow	South	pass	blocked		Requires Qt qtabwidget feature or observation hook not yet present in Sati.

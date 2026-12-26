@@ -1,0 +1,65 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qitemdelegate widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+textRectangle	empty	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+sizeHint	empty	pass	no-equivalent		Tests retained Qt qitemdelegate widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+editorKeyPress	foo bar	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+doubleEditorNegativeInput		pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+font	foo italic	pass	no-equivalent		Tests retained Qt qitemdelegate widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+font	foo bold	pass	no-equivalent		Tests retained Qt qitemdelegate widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+font	foo family	pass	no-equivalent		Tests retained Qt qitemdelegate widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+doLayout	top, left to right, hint	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+doLayout	top, right to left, hint	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+doLayout	bottom, left to right, hint	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+doLayout	bottom, right to left, hint	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+doLayout	left, left to right, hint	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+doLayout	left, right to left, hint	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+doLayout	right, left to right, hint	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+doLayout	right, right to left, hint	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+rect	pixmap	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+rect	image	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+rect	icon	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+rect	color	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+rect	double	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+testEventFilter		pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+dateTimeEditor	data	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+dateAndTimeEditorTest2		pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+uintEdit		pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+decoration	pixmap 30x30	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+decoration	image 30x30	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+decoration	icon 30x30	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+decoration	color 30x30	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	unchecked, checkable, release	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	checked, checkable, release	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	unchecked, checkable, release	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	unchecked, checkable, release, right button	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	unchecked, checkable, release outside	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	unchecked, checkable, dblclick	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	unchecked, tristate, release	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	partially checked, tristate, release	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	checked, tristate, release	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	unchecked, user-tristate, release	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	partially checked, user-tristate, release	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+editorEvent	checked, user-tristate, release	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	lineedit enter	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	lineedit return	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	lineedit tab	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	lineedit backtab	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	textedit enter	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	textedit return	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	textedit tab	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	textedit backtab	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	plaintextedit enter	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	plaintextedit return	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	plaintextedit tab	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+enterKey	plaintextedit backtab	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+comboBox		pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+testLineEditValidation	enter	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+testLineEditValidation	return	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+testLineEditValidation	tab	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+testLineEditValidation	backtab	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+testLineEditValidation	escape	pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+task257859_finalizeEdit		pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+QTBUG4435_keepSelectionOnCheck		pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+QTBUG16469_textForRole		skip	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+dateTextForRole		skip	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.
+reuseEditor		pass	blocked		Requires Qt qitemdelegate feature or observation hook not yet present in Sati.

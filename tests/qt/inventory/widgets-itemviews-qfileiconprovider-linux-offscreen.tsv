@@ -1,0 +1,19 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+qfileiconprovider		pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconType	computer	pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconType	desktop	pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconType	trashcan	pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconType	network	pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconType	drive	pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconType	folder	pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconType	file	pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconInfo	null	pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconInfo	drive	pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconInfo	home	pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+iconInfo	current	pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+type	null	pass	blocked		Requires Qt qfileiconprovider feature or observation hook not yet present in Sati.
+type	drive	pass	blocked		Requires Qt qfileiconprovider feature or observation hook not yet present in Sati.
+type	home	pass	blocked		Requires Qt qfileiconprovider feature or observation hook not yet present in Sati.
+type	current	pass	blocked		Requires Qt qfileiconprovider feature or observation hook not yet present in Sati.
+type	exe	pass	blocked		Requires Qt qfileiconprovider feature or observation hook not yet present in Sati.
+iconPixmaps		pass	no-equivalent		Tests retained Qt qfileiconprovider widget/model/delegate/sizeHint API with no immediate-mode equivalent.

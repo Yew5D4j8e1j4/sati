@@ -1,0 +1,146 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+noDelegate		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+noModel		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+emptyModel		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeRows		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+cursorMove		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+hideRows		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+moveCursor		pass	pass	qlistview.move_cursor	Up/Down/Home/End keyboard navigation across sati.virtual_list rows matches Qt.
+moveCursor2		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+moveCursor3		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+moveCursor4		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+moveCursor5		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+indexAt		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+clicked		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+singleSelectionRemoveRow		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+singleSelectionRemoveColumn		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+modelColumn		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+hideFirstRow		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+batchedMode		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+setCurrentIndex		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select all	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select below, (on viewport)	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select below 2, (on viewport)	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select to the right, (on viewport)	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select to the right 2, (on viewport)	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select inside contents, (on viewport)	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select a tall rect in LeftToRight flow, wrap items	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select a wide rect in LeftToRight, wrap items	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select a wide negative rect in LeftToRight flow, wrap items	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select a tall rect in TopToBottom flow, wrap items	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select a tall negative rect in TopToBottom flow, wrap items	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+selection	select a wide rect in TopToBottom, wrap items	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollTo		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollBarRanges		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollBarAsNeeded	TopToBottom, count:0	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollBarAsNeeded	TopToBottom, count:1	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollBarAsNeeded	TopToBottom, count:20	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollBarAsNeeded	TopToBottom, fixed size, count:4	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollBarAsNeeded	TopToBottom, fixed size, vertical margins, count:4	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollBarAsNeeded	TopToBottom, fixed size, horizontal margins, count:4	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollBarAsNeeded	LeftToRight, count:0	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollBarAsNeeded	LeftToRight, count:1	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollBarAsNeeded	LeftToRight, count:20	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+moveItems		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+wordWrap		fail	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+emptyItemSize		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task203585_selectAll		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+task228566_infiniteRelayout		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+task248430_crashWith0SizedItem		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task250446_scrollChanged		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+task196118_visualRegionForSelection		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+task254449_draggingItemToNegativeCoordinates		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+keyboardSearch		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+shiftSelectionWithNonUniformItemSizes		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+shiftSelectionWithItemAlignment		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+clickOnViewportClearsSelection		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+task262152_setModelColumnNavigate		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_2233_scrollHiddenItems	TopToBottom	pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_2233_scrollHiddenItems	LeftToRight	pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_633_changeModelData		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_435_deselectOnViewportClick		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_2678_spacingAndWrappedText		fail	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_5877_skippingItemInPageDownUp		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_9455_wrongScrollbarRanges		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+styleOptionViewItem		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_12308_artihmeticException		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_12308_wrongFlowLayout		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_21115_scrollToAndHiddenItems	flow TopToBottom	pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_21115_scrollToAndHiddenItems	flow LeftToRight	pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+draggablePaintPairs	row-0	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-1	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-2	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-3	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-4	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-5	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-6	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-7	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-8	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-9	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-10	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-11	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-12	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-13	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-14	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-15	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-16	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-17	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-18	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-19	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-20	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-21	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-22	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-23	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-24	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-25	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-26	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-27	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-28	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+draggablePaintPairs	row-29	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_21804_hiddenItemsAndScrollingWithKeys	flow TopToBottom no spacing	pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_21804_hiddenItemsAndScrollingWithKeys	flow TopToBottom with spacing	pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_21804_hiddenItemsAndScrollingWithKeys	flow LeftToRight no spacing	pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+taskQTBUG_21804_hiddenItemsAndScrollingWithKeys	flow LeftToRight with spacing	pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+spacing	flow=TopToBottom spacing=0	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+spacing	flow=TopToBottom spacing=10	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+spacing	flow=LeftToRight spacing=0	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+spacing	flow=LeftToRight spacing=10	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+testScrollToWithHidden		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+testViewOptions		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_39902_mutualScrollBars	per item / per item	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_39902_mutualScrollBars	per pixel / per item	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_39902_mutualScrollBars	per item / per pixel	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_39902_mutualScrollBars	per pixel / per pixel	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+horizontalScrollingByVerticalWheelEvents		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_7232_AllowUserToControlSingleStep		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_58749_adjustToContent		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_51086_skippingIndexesInSelectedIndexes		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+taskQTBUG_47694_indexOutOfBoundBatchLayout		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+moveLastRow		pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+itemAlignment		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+internalDragDropMove	icon, model moves, copy&move	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+internalDragDropMove	icon, model moves, only move	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+internalDragDropMove	icon, model moves, replace item	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+internalDragDropMove	icon, model doesn't move, copy&move	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+internalDragDropMove	icon, model doesn't move, only move	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+internalDragDropMove	icon, model doesn't move, replace item	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+internalDragDropMove	list, model moves, copy&move	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+internalDragDropMove	list, model moves, only move	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+internalDragDropMove	list, model moves, replace item	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+internalDragDropMove	list, model doesn't move, copy&move	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+internalDragDropMove	list, model doesn't move, only move	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+internalDragDropMove	list, model doesn't move, replace item	skip	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+spacingWithWordWrap	Without overlap	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+spacingWithWordWrap	With overlap	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollOnRemove	ListMode, NoSelection	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollOnRemove	ListMode, SingleSelection	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollOnRemove	ListMode, MultiSelection	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollOnRemove	ListMode, ExtendedSelection	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollOnRemove	ListMode, ContiguousSelection	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollOnRemove	IconMode, NoSelection	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollOnRemove	IconMode, SingleSelection	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollOnRemove	IconMode, MultiSelection	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollOnRemove	IconMode, ExtendedSelection	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+scrollOnRemove	IconMode, ContiguousSelection	pass	blocked		Requires Qt qlistview feature or observation hook not yet present in Sati.
+wordWrapNullIcon		pass	no-equivalent		Tests retained Qt qlistview widget/model/delegate/sizeHint API with no immediate-mode equivalent.

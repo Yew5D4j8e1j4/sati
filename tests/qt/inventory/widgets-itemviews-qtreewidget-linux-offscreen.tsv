@@ -1,0 +1,137 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+addTopLevelItem		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentItem	only top-level items, 2 columns	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+currentItem	hierarchy, 2 columns	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+editItem	2 columns, only even items editable	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	First, topLevel	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	Last, topLevel	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	Middle, topLevel	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	Out of bounds, toplevel, (index: -1)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	Out of bounds, toplevel, (index: 3)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	First, child of topLevel	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	Last, child of topLevel	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	Middle, child of topLevel	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	Out of bounds, child of toplevel, (index: -1)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+takeItem	Out of bounds, child of toplevel, (index: 3)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeChild	10 remove 3	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+setItemHidden		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setItemHidden2		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	2 top with 2 children, closed, top0 selected, no hidden	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	2 top with 2 children, closed, top0child0 selected, no hidden	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	2 top with 2 children, open, top0child0 selected, no hidden	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	2 top with 2 children, closed, top0 selected, top0 hidden	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	2 top with 2 children, closed, top0child0 selected, top0 hidden	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	2 top with 2 children, closed, all selected, no hidden	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	2 top with 2 children, closed, all selected, top0 hidden	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+selectedItems	2 top with 2 children, closed, all selected, top0child1 and top1	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+itemAssignment		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+clone	clone parent with child	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+clone	clone child	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+expand	the only test data for now	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+checkState		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+findItems	find in toplevel	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+findItems	find child	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+findItemsInColumn		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	ascending order	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortItems	descending order	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+deleteItems	start with 10, delete 1	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+deleteItems	start with 10, delete 5	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+deleteItems	mixed	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+deleteItems	all	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+itemAboveOrBelow		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+itemStreaming	Data	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertTopLevelItems	Insert at count	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertTopLevelItems	Insert in the middle	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertTopLevelItems	Insert less than 0	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertTopLevelItems	Insert beyond count	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+keyboardNavigation		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+keyboardNavigationWithHidden		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+scrollToItem		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setSortingEnabled		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+match		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+columnCount		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+setHeaderLabels		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setHeaderItem		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+itemWidget	2 columns, only even items editable	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	() + (a) = (a)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	() + (c, b, a) = (a, b, c)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	() + (a, b, c) = (c, b, a)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	(a) + (b) = (a, b)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	(a) + (b) = (b, a)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	(a, c, b) + (d) = (a, b, c, d)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	(b, c, a) + (d) = (d, c, b, a)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	() + (sorted items) = (sorted items)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	(sorted items) + () = (sorted items)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	() + (ascending items) = (reverse items)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	(reverse items) + () = (ascending items)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertItemsWithSorting	(reverse items) + () = (reverse items)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+insertExpandedItemsWithSorting	test 1	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+changeDataWithSorting	change a to b in (a)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithSorting	change a to b in (a, c)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithSorting	change a to c in (a, b)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithSorting	change c to a in (c, b)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithSorting	change e to i in (a, c, e, g)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithSorting	change e to a in (c, e, g, i)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithSorting	change e to f in (c, e, g, i)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change a to c in (a, c, c, c, e)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change e to c in (a, c, c, c, e)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 1st c to c in (a, c, c, c, e)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 2nd c to c in (a, c, c, c, e)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 3rd c to c in (a, c, c, c, e)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 1st c to c in (e, c, c, c, a)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 2nd c to c in (e, c, c, c, a)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 3rd c to c in (e, c, c, c, a)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 1st c to b in (a, c, c, c, e)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 2nd c to b in (a, c, c, c, e)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 3rd c to b in (a, c, c, c, e)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 1st c to d in (a, c, c, c, e)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 2nd c to d in (a, c, c, c, e)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+changeDataWithStableSorting	change 3rd c to d in (a, c, c, c, e)	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+sizeHint	ScrollBarAlwaysOn	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sizeHint	ScrollBarAlwaysOff	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sizeHint	ScrollBarAsNeeded (40x40)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sizeHint	ScrollBarAsNeeded (1000x1000)	pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+sortedIndexOfChild	three ascending	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+sortedIndexOfChild	three descending	pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+defaultRowSizes		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+task191552_rtl		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+task203673_selection		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+rootItemFlags		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task218661_setHeaderData		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task245280_sortChildren		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+task253109_itemHeight		fail	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+nonEditableTristate		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+itemOperatorLessThan		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+addChild		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+setData		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+enableDisable		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+expandAndCallapse		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+itemData		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setDisabled		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+setSpanned		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+removeSelectedItem		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeCurrentItem		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+removeCurrentItem_task186451		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+randomExpand		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+crashTest		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+sortAndSelect		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+task206367_duplication		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+selectionOrder		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+setSelectionModel		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task217309		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+setCurrentItemExpandsParent		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+task239150_editorWidth		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+setTextUpdate		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+taskQTBUG2844_visualItemRect		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+setChildIndicatorPolicy		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+taskQTBUG_34717_collapseAtBottom		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+task20345_sortChildren		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+getMimeDataWithInvalidItem		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+testVisualItemRect		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+reparentHiddenItem		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+persistentChildIndex		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+createPersistentOnLayoutAboutToBeChanged		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+createPersistentOnLayoutAboutToBeChangedAutoSort		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.
+clearItemData		pass	no-equivalent		Tests retained Qt qtreewidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+supportedDragActions		pass	blocked		Requires Qt qtreewidget feature or observation hook not yet present in Sati.

@@ -1,0 +1,21 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained Qt qcalendarwidget widget/model/delegate/sizeHint API with no immediate-mode equivalent.
+buttonClickCheck		pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+setTextFormat		pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+resetTextFormat		pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+setWeekdayFormat		pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showNextMonth	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showPrevMonth	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showNextYear	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showPrevYear	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showNextMonth limit	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showPreviousMonth limit	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showNextMonth now	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showNextYear now	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showPrevieousMonth now	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showPreviousYear now	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showToday now	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	showNextMonth 31	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+showPrevNext	selectedDate	pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+firstDayOfWeek		pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.
+contentsMargins		pass	blocked		Requires Qt qcalendarwidget feature or observation hook not yet present in Sati.

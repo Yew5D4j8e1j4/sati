@@ -1,0 +1,7 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+dontShowAgain	__global__ widget	pass	blocked		Requires Qt qerrormessage feature or observation hook not yet present in Sati.
+dontShowAgain	__global__ native	pass	blocked		Requires Qt qerrormessage feature or observation hook not yet present in Sati.
+dontShowCategoryAgain	__global__ widget	pass	blocked		Requires Qt qerrormessage feature or observation hook not yet present in Sati.
+dontShowCategoryAgain	__global__ native	pass	blocked		Requires Qt qerrormessage feature or observation hook not yet present in Sati.
+baseClassSetVisible	__global__ widget	pass	blocked		Requires Qt qerrormessage feature or observation hook not yet present in Sati.
+baseClassSetVisible	__global__ native	pass	blocked		Requires Qt qerrormessage feature or observation hook not yet present in Sati.

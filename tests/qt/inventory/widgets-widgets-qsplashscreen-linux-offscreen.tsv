@@ -1,0 +1,3 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+checkCloseTime		pass	blocked		Requires Qt qsplashscreen feature or observation hook not yet present in Sati.
+checkConstructorAndShow		pass	blocked		Requires Qt qsplashscreen feature or observation hook not yet present in Sati.

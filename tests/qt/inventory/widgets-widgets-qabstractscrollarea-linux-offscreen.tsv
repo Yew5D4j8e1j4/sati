@@ -1,0 +1,14 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+scrollBarWidgets		pass	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+setScrollBars		pass	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+setScrollBars2		pass	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+objectNaming		pass	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+patternBackground		fail	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+viewportCrash		pass	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+task214488_layoutDirection	LTR left	pass	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+task214488_layoutDirection	LTR right	pass	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+task214488_layoutDirection	RTL left	pass	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+task214488_layoutDirection	RTL right	pass	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+margins		pass	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+resizeWithOvershoot		pass	blocked		Requires Qt qabstractscrollarea feature or observation hook not yet present in Sati.
+sizeHint		pass	no-equivalent		Tests retained Qt qabstractscrollarea widget/model/delegate/sizeHint API with no immediate-mode equivalent.
