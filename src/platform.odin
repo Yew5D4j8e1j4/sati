@@ -2614,6 +2614,8 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 	@(private)
 	g_mid_set_pointer_icon: jmethodID
 	@(private)
+	g_mid_set_refresh_rate: jmethodID
+	@(private)
 	g_mid_shape_text: jmethodID
 	@(private)
 	g_mid_rasterize_glyph: jmethodID
@@ -2698,6 +2700,8 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 			if jni_exception_check(env) {jni_exception_clear(env); g_mid_show_file_dialog = nil}
 			g_mid_set_pointer_icon = jni_get_method_id(env, cls, "setPointerIconKind", "(I)V")
 			if jni_exception_check(env) {jni_exception_clear(env); g_mid_set_pointer_icon = nil}
+			g_mid_set_refresh_rate = jni_get_method_id(env, cls, "setPreferredRefreshRate", "(F)V")
+			if jni_exception_check(env) {jni_exception_clear(env); g_mid_set_refresh_rate = nil}
 			g_mid_shape_text = jni_get_method_id(env, cls, "measureAndShapeText", "(Ljava/lang/String;F[BZ)[B")
 			if jni_exception_check(env) {jni_exception_clear(env); g_mid_shape_text = nil}
 			g_mid_rasterize_glyph = jni_get_method_id(env, cls, "rasterizeGlyph", "(Ljava/lang/String;FII)[B")
@@ -2751,6 +2755,7 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 		g_mid_open_url = nil
 		g_mid_show_file_dialog = nil
 		g_mid_set_pointer_icon = nil
+		g_mid_set_refresh_rate = nil
 		g_mid_shape_text = nil
 		g_mid_rasterize_glyph = nil
 		g_text_preferences_pending = false
@@ -3201,6 +3206,17 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
 		defer if attached {g_android_vm^.DetachCurrentThread(g_android_vm)}
 		args := [1]jvalue{{i = jint(kind)}}
 		jni_call_void_method_a(env, g_android_activity, g_mid_set_pointer_icon, raw_data(&args))
+		if jni_exception_check(env) {jni_exception_clear(env)}
+	}
+
+	@(private)
+	android_set_preferred_refresh_rate :: proc(hz: f32) {
+		if g_android_activity == nil || g_mid_set_refresh_rate == nil {return}
+		env, attached, ok := android_with_env()
+		if !ok {return}
+		defer if attached {g_android_vm^.DetachCurrentThread(g_android_vm)}
+		args := [1]jvalue{{f = jfloat(hz)}}
+		jni_call_void_method_a(env, g_android_activity, g_mid_set_refresh_rate, raw_data(&args))
 		if jni_exception_check(env) {jni_exception_clear(env)}
 	}
 

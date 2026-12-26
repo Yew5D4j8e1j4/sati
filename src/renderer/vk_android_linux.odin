@@ -147,7 +147,22 @@ vk_android_ensure_swapchain :: proc(
 		}
 	}
 
-	img_count := max(caps.minImageCount, u32(3))
+	pm_count: u32
+	_ = vk.GetPhysicalDeviceSurfacePresentModesKHR(dev.phys, swap.surface, &pm_count, nil)
+	present_mode := vk.PresentModeKHR.FIFO
+	if pm_count > 0 {
+		pms := make([]vk.PresentModeKHR, int(pm_count), context.temp_allocator)
+		_ = vk.GetPhysicalDeviceSurfacePresentModesKHR(dev.phys, swap.surface, &pm_count, raw_data(pms))
+		for pm in pms {
+			if pm == .MAILBOX {
+				present_mode = .MAILBOX
+				break
+			}
+		}
+	}
+
+	// Keep swapchain queue depth minimal so SurfaceFlinger presents the freshest frame.
+	img_count := present_mode == .MAILBOX ? max(caps.minImageCount, u32(3)) : max(caps.minImageCount, u32(2))
 	if caps.maxImageCount > 0 && img_count > caps.maxImageCount {
 		img_count = caps.maxImageCount
 	}
@@ -179,7 +194,7 @@ vk_android_ensure_swapchain :: proc(
 		imageSharingMode = .EXCLUSIVE,
 		preTransform     = pre_transform,
 		compositeAlpha   = comp_alpha,
-		presentMode      = .FIFO, // Hardware VSync pacing (60/120Hz) with zero tearing
+		presentMode      = present_mode,
 		clipped          = true,
 		oldSwapchain     = old_sc,
 	}

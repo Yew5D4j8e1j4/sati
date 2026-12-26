@@ -657,6 +657,49 @@ public class SatiActivity extends Activity {
         });
     }
 
+    public void setPreferredRefreshRate(final float hz) {
+        runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT >= 30 && mSurface != null) {
+                Surface s = mSurface.getHolder().getSurface();
+                if (s != null && s.isValid()) {
+                    float target = hz > 0f ? hz : 0f;
+                    int compat = hz > 0f
+                            ? Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+                            : Surface.FRAME_RATE_COMPATIBILITY_DEFAULT;
+                    s.setFrameRate(target, compat);
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 23 && getWindow() != null) {
+                android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+                int chosenId = 0;
+                if (hz > 0f) {
+                    android.view.Display disp = Build.VERSION.SDK_INT >= 30
+                            ? getDisplay()
+                            : getWindowManager().getDefaultDisplay();
+                    if (disp != null) {
+                        android.view.Display.Mode cur = disp.getMode();
+                        float bestDiff = Float.MAX_VALUE;
+                        for (android.view.Display.Mode mode : disp.getSupportedModes()) {
+                            if (cur != null && (mode.getPhysicalWidth() != cur.getPhysicalWidth()
+                                    || mode.getPhysicalHeight() != cur.getPhysicalHeight())) {
+                                continue;
+                            }
+                            float diff = Math.abs(mode.getRefreshRate() - hz);
+                            if (diff < bestDiff) {
+                                bestDiff = diff;
+                                chosenId = mode.getModeId();
+                            }
+                        }
+                    }
+                }
+                if (lp.preferredDisplayModeId != chosenId) {
+                    lp.preferredDisplayModeId = chosenId;
+                    getWindow().setAttributes(lp);
+                }
+            }
+        });
+    }
+
     public void setBackIntercept(final boolean intercept) {
         runOnUiThread(() -> {
             if (intercept == backIntercepted) return;
@@ -1010,6 +1053,9 @@ public class SatiActivity extends Activity {
             switch (masked) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_POINTER_DOWN: {
+                    if (masked == MotionEvent.ACTION_DOWN) {
+                        requestUnbufferedDispatch(event);
+                    }
                     int idx = event.getActionIndex();
                     nativeOnTouchEvent(event.getPointerId(idx), TOUCH_DOWN, event.getX(idx), event.getY(idx), tsNs);
                     scheduleFrame();

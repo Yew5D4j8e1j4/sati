@@ -2184,6 +2184,15 @@ get_fps :: proc(ctx: ^Context = nil) -> Frame_Rate {
 	return state != nil ? state.fps : Frame_Mode.LowLatency
 }
 
+// Opt-in hint for the platform display refresh rate in Hz (e.g. 120.0 on Android).
+// Pass 0 to restore the system default adaptive refresh rate.
+set_preferred_refresh_rate :: proc(hz: f32, ctx: ^Context = nil) {
+	_ = ctx
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
+		android_set_preferred_refresh_rate(hz)
+	}
+}
+
 // Hot-swap the active render backend (CPU SHM vs Vulkan iGPU/dGPU) on a live window.
 set_gpu_preference :: proc(pref: GPU_Preference, ctx: ^Context = nil) -> bool {
 	state := get_context_state(ctx)

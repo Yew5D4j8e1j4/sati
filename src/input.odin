@@ -1785,6 +1785,7 @@ touch_handle_move :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u6
 				result.capture_anchor = gesture.anchor
 			}
 		}
+		state.redraw_frames = max(state.redraw_frames, 1)
 
 	case .Scroll_Drag:
 		touch_scroll_drag(state, touch.last_pos - pos)
@@ -1908,6 +1909,7 @@ touch_handle_up :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u64)
 				result.capture_anchor = gesture.anchor
 			}
 		}
+		state.redraw_frames = max(state.redraw_frames, 1)
 		target_id, _ := get_target_at_pointer(state, pos)
 		gesture.velocity = touch_compute_velocity(touch, now_ns)
 		route_pointer_up(interaction, target_id)
