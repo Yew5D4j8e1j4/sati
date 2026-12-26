@@ -828,20 +828,9 @@ public class SatiActivity extends Activity {
             Rect frame = holder.getSurfaceFrame();
             int w = frame != null && frame.width() > 0 ? frame.width() : Math.max(1, getWidth());
             int h = frame != null && frame.height() > 0 ? frame.height() : Math.max(1, getHeight());
-            if (Build.VERSION.SDK_INT >= 29) {
-                SurfaceControl control = new SurfaceControl.Builder()
-                        .setName("SatiSurface")
-                        .setParent(getSurfaceControl())
-                        .setBufferSize(w, h)
-                        .setFormat(PixelFormat.RGBA_8888)
-                        .build();
-                try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
-                    tx.setVisibility(control, true).apply();
-                }
-                renderControl = control;
-                renderSurface = new Surface(control);
-            }
-            nativeOnSurfaceCreated(renderSurface != null ? renderSurface : holder.getSurface(), w, h, currentDensity());
+            // Render directly to SurfaceView's own Surface so Android's native Magnifier
+            // (PixelCopy on SurfaceView) captures the live Vulkan framebuffer.
+            nativeOnSurfaceCreated(holder.getSurface(), w, h, currentDensity());
             if (!nativeInitialized) {
                 nativeInitialized = nativeInit();
             }

@@ -1524,9 +1524,9 @@ set_text_input_area :: proc(
 
 TOUCH_SLOP_DP      :: 8.0
 LONG_PRESS_NS      :: 450_000_000
-DOUBLE_TAP_NS      :: 300_000_000
+DOUBLE_TAP_NS      :: 350_000_000
 DOUBLE_TAP_MIN_NS  :: 40_000_000
-DOUBLE_TAP_SLOP_DP :: 24.0
+DOUBLE_TAP_SLOP_DP :: 48.0
 FLING_MIN_VELOCITY :: 60.0
 FLING_MAX_VELOCITY :: 6000.0
 FLING_FRICTION     :: 4.2
@@ -1875,8 +1875,11 @@ touch_handle_up :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u64)
 				route_pointer_down(interaction, target_id, entry, touch.origin, click_count)
 				if target_id.id != 0 {
 					if result := get_or_add_result(interaction, target_id); result != nil {
-						if !touch.target_captures_drag {
+						is_text := entry != nil && entry.text_input
+						if !touch.target_captures_drag && !is_text && click_count == 1 {
 							result.press_count = prev_press_count
+						} else {
+							result.press_count = click_count
 						}
 						result.press_pointer_kind = .Touch
 					}
