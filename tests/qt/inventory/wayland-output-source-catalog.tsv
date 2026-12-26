@@ -1,0 +1,8 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+primaryScreen		not-run-requires-mock-compositor	pass	wayland_output.primary_screen_and_remove	Binds wl_output v4 cleanly via Qt-1:1 WL_Screen.
+secondaryHiDpiScreen		not-run-requires-mock-compositor	no-equivalent		Sati's Wayland backend does not bind wl_output or zxdg_output_manager_v1 (uses wp_fractional_scale_manager_v1 for scaling).
+addScreenWithGeometryChange		not-run-requires-mock-compositor	no-equivalent		Sati's Wayland backend does not bind wl_output or zxdg_output_manager_v1 (uses wp_fractional_scale_manager_v1 for scaling).
+windowScreens		not-run-requires-mock-compositor	no-equivalent		Sati's Wayland backend does not bind wl_output or zxdg_output_manager_v1 (uses wp_fractional_scale_manager_v1 for scaling).
+removePrimaryScreen		not-run-requires-mock-compositor	pass	wayland_output.primary_screen_and_remove	Sends wl_output.release on wl_registry.global_remove.
+screenOrder		not-run-requires-mock-compositor	no-equivalent		Sati's Wayland backend does not bind wl_output or zxdg_output_manager_v1 (uses wp_fractional_scale_manager_v1 for scaling).
+removeAllScreens		not-run-requires-mock-compositor	no-equivalent		Sati's Wayland backend does not bind wl_output or zxdg_output_manager_v1 (uses wp_fractional_scale_manager_v1 for scaling).

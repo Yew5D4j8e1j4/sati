@@ -1,0 +1,104 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+movable		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+namedColorSpaces	sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+namedColorSpaces	sRGB Linear	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+namedColorSpaces	Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+namedColorSpaces	Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+namedColorSpaces	ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+namedColorSpaces	BT.2020	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+namedColorSpaces	BT.2100 PQ	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+namedColorSpaces	BT.2100 HLG	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+namedColorSpaces	0	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+namedColorSpaces	1027	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+toIccProfile	sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+toIccProfile	sRGB Linear	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+toIccProfile	Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+toIccProfile	Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+toIccProfile	ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+toIccProfile	BT.2020	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+toIccProfile	BT.2100 PQ	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+toIccProfile	BT.2100 HLG	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+toIccProfile	0	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+toIccProfile	1027	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+fromIccProfile	sRGB2014 (ICCv2)	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+fromIccProfile	HP ZR30w (ICCv4)	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+fromIccProfile	VideoHD	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+fromIccProfile	sRGB ICCv4 Appearance	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+fromIccProfile	sGrey-v4	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+fromIccProfile	CGATS compat	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+fromIccProfile	BT.2100 PQ	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+fromIccProfile	BT.2100 PQ, Lab PCS (libjxl)	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+fromIccProfile	BT.2100 HLG, Lab PCS (libjxl)	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+cicpWithLabPcs		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion	sRGB -> Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion	sRGB -> Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion	Adobe RGB -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion	Adobe RGB -> Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion	Display-P3 -> Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion	Display-P3 -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion	sRGB -> sRGB Linear	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion	sRGB Linear -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64	sRGB -> Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64	sRGB -> Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64	Display-P3 -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64	Display-P3 -> Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64	sRGB -> sRGB Linear	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64	sRGB Linear -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64PM	sRGB -> Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64PM	sRGB -> Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64PM	Display-P3 -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64PM	Display-P3 -> Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64PM	sRGB -> sRGB Linear	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversion64PM	sRGB Linear -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverLargerGamut	sRGB -> Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverLargerGamut	sRGB -> Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverLargerGamut	sRGB -> ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverLargerGamut	Display-P3 -> ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverLargerGamut	Adobe RGB -> ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverLargerGamut2	rgbx16x4	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverLargerGamut2	rgba16x4	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverLargerGamut2	rgba16x4PM	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverLargerGamut2	rgbx32x4	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverLargerGamut2	rgba32x4	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverLargerGamut2	rgba32x4PM	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP	sRGB -> Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP	sRGB -> Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP	sRGB -> ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP	Adobe RGB -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP	Adobe RGB -> Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP	Adobe RGB -> ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP	Display-P3 -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP	Display-P3 -> Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP	Display-P3 -> ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP2	sRGB -> Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP2	sRGB -> Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP2	sRGB -> ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP2	Adobe RGB -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP2	Adobe RGB -> Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP2	Adobe RGB -> ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP2	Display-P3 -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP2	Display-P3 -> Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverAnyGamutFP2	Display-P3 -> ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverNonThreeComponentMatrix	sRGB PCSLab -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverNonThreeComponentMatrix	sRGB -> sRGB PCSLab	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverNonThreeComponentMatrix	HDTV -> sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverNonThreeComponentMatrix	sRGB -> HDTV	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverNonThreeComponentMatrix	sRGB PCSLab -> HDTV	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+imageConversionOverNonThreeComponentMatrix	HDTV -> sRGB PCSLab	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+loadImage		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+primaries		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+primariesXyz		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+invalidPrimaries		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+changeTransferFunction		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+changePrimaries		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+transferFunctionTable		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+description		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+whitePoint	sRGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+whitePoint	Adobe RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+whitePoint	Display-P3	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+whitePoint	ProPhoto RGB	pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+setWhitePoint		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+grayColorSpace		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+grayColorSpaceEffectivelySRgb		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+scaleAlphaValue		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.
+hdrColorSpaces		pass	no-equivalent		Tests Qt QColorSpace ICC profile and transfer-function C++ APIs.

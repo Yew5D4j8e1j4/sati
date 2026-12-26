@@ -1,0 +1,23 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+setAutoRepeat	mode 0	pass	no-equivalent		Retained isCheckable query; Sati uses separate button and checkbox declarations.
+setAutoRepeat	mode 1	pass	blocked		No configurable button autorepeat or getter.
+setAutoRepeat	mode 2	pass	pass	qabstractbutton.auto_repeat_mode_2	Space reports press and release; only activates on release.
+setAutoRepeat	mode 3	pass	blocked		No button autorepeat timer while Space is held.
+setAutoRepeat	mode 4	pass	pass	qabstractbutton.auto_repeat_mode_4	Qt offscreen excludes keypad Enter; fixture selects Sati's existing disable_enter_activation policy. Sati's default is tested separately.
+setAutoRepeat	mode 5	pass	blocked		No button autorepeat setting for the enabled-repeat branch.
+setAutoRepeat	mode 6	pass	no-equivalent		No retained autoRepeat property to query.
+pressed		pass	pass	qabstractbutton.pressed	Space down produces Response.pressed.
+released		pass	pass	qabstractbutton.released	Space up produces Response.released.
+setText		pass	deferred		Text and mnemonic coverage paused at the user's request.
+setIcon		pass	blocked		No retained button icon getter to verify source pixmap round-trip; render comparison is separate.
+setShortcut		pass	blocked		No per-button assigned shortcut that delivers both press and release notifications.
+animateClick		pass	blocked		No equivalent public programmatic timed press/release/click feature.
+isCheckable		pass	no-equivalent		Retained isCheckable query; Sati uses separate button and checkbox declarations.
+setDown		pass	blocked		No public button setDown operation independent of input.
+isChecked		pass	no-equivalent		A Sati button has no retained check state or programmatic toggle method.
+toggled		pass	no-equivalent		The case switches a retained push button to checkable and programmatically toggles it; Sati uses different control types.
+setEnabled		pass	no-equivalent		Enabled state is supplied in app config; reading that same flag would not test a retained widget getter.
+shortcutEvents		pass	blocked		No per-button programmatic shortcut event that emits timed press, release and click.
+stopRepeatTimer		pass	blocked		No mouse/keyboard button autorepeat timer to observe.
+mouseReleased		pass	pass	qabstractbutton.mouse_released	Dragging outside releases the held button while retaining capture for re-entry.
+buttonPressKeys		pass	blocked		Qt offscreen activates on Space and Select; Select has no Sati key enum value.

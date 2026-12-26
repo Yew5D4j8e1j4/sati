@@ -1,0 +1,114 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setIconSize	default	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setIconSize	zero	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setIconSize	same as default	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setIconSize	large	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setIconSize	small	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+testCurrentChanged	pressAntotherTab	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+testCurrentChanged	pressTheSameTab	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+insertAtCurrentIndex		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+insertAfterCurrentIndex		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+removeTab	deleteEnd	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+removeTab	deleteEndWithIndexOnEnd	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+removeTab	deleteMiddle	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+removeTab	deleteMiddleOnMiddle	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+hideTab	hideEnd	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+hideTab	hideEndWithIndexOnEnd	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+hideTab	hideMiddle	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+hideTab	hideMiddleOnMiddle	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+hideTab	hideFirst	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+hideTab	hideFirstOnFirst	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+hideAllTabs		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+checkHiddenTab		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setElideMode	default	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setElideMode	explicit default	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setElideMode	None	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setElideMode	Left	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setElideMode	Center	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setElideMode	Right	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+sizeHints		fail	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setUsesScrollButtons	default	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setUsesScrollButtons	explicit default	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setUsesScrollButtons	No	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+setUsesScrollButtons	Yes	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+removeLastTab		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+removeLastVisibleTab		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+closeButton		pass	pass	qtabbar.close_button	Clicking the close button on a closable kde_tabs item returns closed_key without mutating the caller's tab slice.
+requestCloseOnMiddleClick		pass	fail	qtabbar.request_close_on_middle_click	Middle-clicking a closable kde_tabs item does not report closed_key in Sati.
+tabButton	left	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+tabButton	right	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	left-1	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	left-2	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	left-3	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	left-4	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	left-5	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	left-6	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	left-7	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	left-8	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	left-9	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	right-1	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	right-2	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	right-3	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	right-4	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	right-5	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	right-6	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	right-7	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	right-8	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	right-9	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	previous-0	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	previous-1	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	previous-2	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	previous-3	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	previous-4	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	previous-5	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	previous-6	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	previous-7	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	previous-8	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	previous-9	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	previous-10	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+selectionBehaviorOnRemove	QTBUG-94352	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+moveTab	null-0	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+moveTab	null-1	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+moveTab	null-2	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+moveTab	two-0	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+moveTab	two-1	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+moveTab	five-0	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+moveTab	five-1	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+moveTab	five-2	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+moveTab	five-3	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+moveTab	five-4	pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+task251184_removeTab		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+changeTitleWhileDoubleClickingTab		pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+taskQTBUG_10052_widgetLayoutWhenMoving		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+tabBarClicked		pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+autoHide		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+mouseReleaseOutsideTabBar		pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+mouseWheel		pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+kineticWheel	North	fail	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+kineticWheel	East	fail	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+kineticWheel	South	fail	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+kineticWheel	West	fail	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+highResolutionWheel	increment index	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+highResolutionWheel	decrement index	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+scrollButtons	North, LTR	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+scrollButtons	South, LTR	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+scrollButtons	West, LTR	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+scrollButtons	East, LTR	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+scrollButtons	North, RTL	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+scrollButtons	South, RTL	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+scrollButtons	West, RTL	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+scrollButtons	East, RTL	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+currentTabLargeFont		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+hoverTab	normal mode	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+hoverTab	document mode	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+resizeKeepsScroll	North, expanding	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+resizeKeepsScroll	East, expanding	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+resizeKeepsScroll	South, expanding	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+resizeKeepsScroll	West, expanding	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+resizeKeepsScroll	North, not expanding	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+resizeKeepsScroll	South, not expanding	pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+changeTabTextKeepsScroll		pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+settingCurrentTabBeforeShowDoesntScroll		pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.
+checkPositionsAfterShapeChange		pass	no-equivalent		Tests retained QTabBar tab-list mutation, tabButton(), shape, or sizeHint APIs; Sati kde_tabs takes an app-owned tab slice.
+checkScrollOffsetAfterTabRemoval		pass	blocked		Requires QTabBar scroll buttons, vertical tab shapes, kinetic/pixel wheel, hover-repaint inspection, or tabBarClicked/DoubleClicked signals not present in kde_tabs.

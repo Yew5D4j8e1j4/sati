@@ -1,0 +1,26 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+qPointerUniqueId		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+state		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+touchDisabledByDefault		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+touchEventAcceptedByDefault		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+touchBeginPropagatesWhenIgnored		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+touchUpdateAndEndNeverPropagate		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+basicRawEventTranslation		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+basicRawEventTranslationOfIds		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+multiPointRawEventTranslationOnTouchScreen		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+multiPointRawEventTranslationOnTouchPad		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+touchPadReleaseAfterAcceptedTouchBegin		skip	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+touchOnMultipleTouchscreens		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+deleteInEventHandler		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+deleteInRawEventTranslation		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+crashInQGraphicsSceneAfterNotHandlingTouchBegin		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+touchBeginWithGraphicsWidget		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+testQGuiAppDelivery		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+touchCancel		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+touchEventAcceptance		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+testMultiDevice		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+grabbers	no grab	pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+grabbers	exclusive	pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+grabbers	passive	pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+velocity		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.
+normalizedPosition		pass	blocked		Tests multi-touch QTouchEvent delivery, touch-point grabbing, and synth-mouse conversion.

@@ -1,0 +1,35 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+roleValues	QPalette::WindowText	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Button	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Light	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Midlight	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Dark	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Mid	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Text	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::BrightText	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::ButtonText	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Base	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Window	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Shadow	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Highlight	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::HighlightedText	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Link	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::LinkVisited	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::AlternateBase	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::NoRole	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::ToolTipBase	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::ToolTipText	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::PlaceholderText	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::Accent	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+roleValues	QPalette::NColorRoles	pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+resolve		pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+copySemantics		pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+moveSemantics		pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+setBrush		pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+isBrushSet		pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+setAllPossibleBrushes		pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+noBrushesSetForDefaultPalette		pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+cannotCheckIfInvalidBrushSet		pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+checkIfBrushForCurrentGroupSet		pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+cacheKey		pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.
+dataStream		pass	no-equivalent		Tests Qt QPalette ColorGroup/ColorRole resolve mask and QDataStream serialization.

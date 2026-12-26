@@ -1,0 +1,30 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+constructionAndDestruction		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+copyConstructor		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+assignment		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+equalsOperator	Identical	pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+equalsOperator	Different positions	pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+equalsOperator	Different fonts	pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+equalsOperator	Different glyph indexes	pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+isEmpty		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+textLayoutGlyphIndexes		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+drawExistingGlyphs		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+drawNonExistentGlyphs		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+drawMultiScriptText1		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+drawMultiScriptText2		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+drawRightToLeft		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+detach		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+setRawData		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+setRawDataAndGetAsVector		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+boundingRect		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+mixedScripts		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+multiLineBoundingRect		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+defaultIgnorables		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+stringIndexes		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+retrievalFlags	Glyph indexes	pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+retrievalFlags	Glyph Positions	pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+retrievalFlags	String indexes	pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+retrievalFlags	String	pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+retrievalFlags	Default	pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+retrievalFlags	All	pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.
+objectReplacementCharacter		pass	no-equivalent		Tests Qt QGlyphRun raw-glyph index/position container class.

@@ -1,0 +1,151 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+triggerAction	No action	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Move action	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Empty step add	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Empty step sub	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Empty page add	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Empty page sub	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Legal step add	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Legal step sub	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Legal page add	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Legal page sub	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Illegal step add	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Illegal step sub	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Illegal page add	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Illegal page sub	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Negative step add	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Negative step sub	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Negative page add	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Negative page sub	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Illegal negative step add	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Illegal negative step sub	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Illegal negative page add	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Illegal negative page sub	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Slider to minimum	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+triggerAction	Slider to maximum	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+minimum_maximum	Normal range	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+minimum_maximum	Minimum higher	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+minimum_maximum	Negative minimum	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+minimum_maximum	Negative range	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+keyPressed	Step down once 1, horizontal	pass	fail	qabstractslider.key_pressed_step_down_once_1_horizontal	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step down once 1, horizontal, appearance inverted	pass	fail	qabstractslider.key_pressed_step_down_once_1_horizontal_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step down once 1, horizontal, controls inverted	pass	fail	qabstractslider.key_pressed_step_down_once_1_horizontal_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step down once 1, horizontal, both inverted	pass	fail	qabstractslider.key_pressed_step_down_once_1_horizontal_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step down once 1, vertical	pass	fail	qabstractslider.key_pressed_step_down_once_1_vertical	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step down once 1, vertical, appearance inverted	pass	fail	qabstractslider.key_pressed_step_down_once_1_vertical_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step down once 1, vertical, controls inverted	pass	fail	qabstractslider.key_pressed_step_down_once_1_vertical_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step down once 1, vertical, both inverted	pass	fail	qabstractslider.key_pressed_step_down_once_1_vertical_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step up once 2, horizontal	pass	fail	qabstractslider.key_pressed_step_up_once_2_horizontal	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step up once 2, horizontal, appearance inverted	pass	fail	qabstractslider.key_pressed_step_up_once_2_horizontal_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step up once 2, horizontal, controls inverted	pass	fail	qabstractslider.key_pressed_step_up_once_2_horizontal_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step up once 2, horizontal, both inverted	pass	fail	qabstractslider.key_pressed_step_up_once_2_horizontal_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step up once 2, vertical	pass	fail	qabstractslider.key_pressed_step_up_once_2_vertical	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step up once 2, vertical, appearance inverted	pass	fail	qabstractslider.key_pressed_step_up_once_2_vertical_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step up once 2, vertical, controls inverted	pass	fail	qabstractslider.key_pressed_step_up_once_2_vertical_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step up once 2, vertical, both inverted	pass	fail	qabstractslider.key_pressed_step_up_once_2_vertical_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step left once 2, horizontal	pass	fail	qabstractslider.key_pressed_step_left_once_2_horizontal	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step left once 2, horizontal, appearance inverted	pass	fail	qabstractslider.key_pressed_step_left_once_2_horizontal_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step left once 2, horizontal, controls inverted	pass	fail	qabstractslider.key_pressed_step_left_once_2_horizontal_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step left once 2, horizontal, both inverted	pass	fail	qabstractslider.key_pressed_step_left_once_2_horizontal_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step left once 2, vertical	pass	fail	qabstractslider.key_pressed_step_left_once_2_vertical	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step left once 2, vertical, appearance inverted	pass	fail	qabstractslider.key_pressed_step_left_once_2_vertical_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step left once 2, vertical, controls inverted	pass	fail	qabstractslider.key_pressed_step_left_once_2_vertical_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step left once 2, vertical, both inverted	pass	fail	qabstractslider.key_pressed_step_left_once_2_vertical_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step right once 2, horizontal	pass	fail	qabstractslider.key_pressed_step_right_once_2_horizontal	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step right once 2, horizontal, appearance inverted	pass	fail	qabstractslider.key_pressed_step_right_once_2_horizontal_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step right once 2, horizontal, controls inverted	pass	fail	qabstractslider.key_pressed_step_right_once_2_horizontal_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step right once 2, horizontal, both inverted	pass	fail	qabstractslider.key_pressed_step_right_once_2_horizontal_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step right once 2, vertical	pass	fail	qabstractslider.key_pressed_step_right_once_2_vertical	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step right once 2, vertical, appearance inverted	pass	fail	qabstractslider.key_pressed_step_right_once_2_vertical_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step right once 2, vertical, controls inverted	pass	fail	qabstractslider.key_pressed_step_right_once_2_vertical_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Step right once 2, vertical, both inverted	pass	fail	qabstractslider.key_pressed_step_right_once_2_vertical_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Page down once, horizontal	pass	pass	qabstractslider.key_pressed_page_down_once_horizontal	kde_slider key sequence matches Qt expected position.
+keyPressed	Page down once, horizontal, appearance inverted	pass	pass	qabstractslider.key_pressed_page_down_once_horizontal_appearance_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Page down once, horizontal, controls inverted	pass	pass	qabstractslider.key_pressed_page_down_once_horizontal_controls_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Page down once, horizontal, both inverted	pass	pass	qabstractslider.key_pressed_page_down_once_horizontal_both_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Page down once, vertical	pass	pass	qabstractslider.key_pressed_page_down_once_vertical	kde_slider key sequence matches Qt expected position.
+keyPressed	Page down once, vertical, appearance inverted	pass	pass	qabstractslider.key_pressed_page_down_once_vertical_appearance_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Page down once, vertical, controls inverted	pass	pass	qabstractslider.key_pressed_page_down_once_vertical_controls_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Page down once, vertical, both inverted	pass	pass	qabstractslider.key_pressed_page_down_once_vertical_both_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Page up once, horizontal	pass	fail	qabstractslider.key_pressed_page_up_once_horizontal	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Page up once, horizontal, appearance inverted	pass	fail	qabstractslider.key_pressed_page_up_once_horizontal_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Page up once, horizontal, controls inverted	pass	fail	qabstractslider.key_pressed_page_up_once_horizontal_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Page up once, horizontal, both inverted	pass	fail	qabstractslider.key_pressed_page_up_once_horizontal_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Page up once, vertical	pass	fail	qabstractslider.key_pressed_page_up_once_vertical	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Page up once, vertical, appearance inverted	pass	fail	qabstractslider.key_pressed_page_up_once_vertical_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Page up once, vertical, controls inverted	pass	fail	qabstractslider.key_pressed_page_up_once_vertical_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Page up once, vertical, both inverted	pass	fail	qabstractslider.key_pressed_page_up_once_vertical_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Symmetric seq, horizontal	pass	fail	qabstractslider.key_pressed_symmetric_seq_horizontal	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Symmetric seq, horizontal, appearance inverted	pass	fail	qabstractslider.key_pressed_symmetric_seq_horizontal_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Symmetric seq, horizontal, controls inverted	pass	fail	qabstractslider.key_pressed_symmetric_seq_horizontal_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Symmetric seq, horizontal, both inverted	pass	fail	qabstractslider.key_pressed_symmetric_seq_horizontal_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Symmetric seq, vertical	pass	fail	qabstractslider.key_pressed_symmetric_seq_vertical	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Symmetric seq, vertical, appearance inverted	pass	fail	qabstractslider.key_pressed_symmetric_seq_vertical_appearance_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Symmetric seq, vertical, controls inverted	pass	fail	qabstractslider.key_pressed_symmetric_seq_vertical_controls_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Symmetric seq, vertical, both inverted	pass	fail	qabstractslider.key_pressed_symmetric_seq_vertical_both_inverted	kde_slider disagreed with Qt expected position (e.g. rejects page_step=0 or step/page handling differs).
+keyPressed	Home, horizontal	pass	pass	qabstractslider.key_pressed_home_horizontal	kde_slider key sequence matches Qt expected position.
+keyPressed	Home, horizontal, appearance inverted	pass	pass	qabstractslider.key_pressed_home_horizontal_appearance_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Home, horizontal, controls inverted	pass	pass	qabstractslider.key_pressed_home_horizontal_controls_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Home, horizontal, both inverted	pass	pass	qabstractslider.key_pressed_home_horizontal_both_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Home, vertical	pass	pass	qabstractslider.key_pressed_home_vertical	kde_slider key sequence matches Qt expected position.
+keyPressed	Home, vertical, appearance inverted	pass	pass	qabstractslider.key_pressed_home_vertical_appearance_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Home, vertical, controls inverted	pass	pass	qabstractslider.key_pressed_home_vertical_controls_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Home, vertical, both inverted	pass	pass	qabstractslider.key_pressed_home_vertical_both_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	End, horizontal	pass	pass	qabstractslider.key_pressed_end_horizontal	kde_slider key sequence matches Qt expected position.
+keyPressed	End, horizontal, appearance inverted	pass	pass	qabstractslider.key_pressed_end_horizontal_appearance_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	End, horizontal, controls inverted	pass	pass	qabstractslider.key_pressed_end_horizontal_controls_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	End, horizontal, both inverted	pass	pass	qabstractslider.key_pressed_end_horizontal_both_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	End, vertical	pass	pass	qabstractslider.key_pressed_end_vertical	kde_slider key sequence matches Qt expected position.
+keyPressed	End, vertical, appearance inverted	pass	pass	qabstractslider.key_pressed_end_vertical_appearance_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	End, vertical, controls inverted	pass	pass	qabstractslider.key_pressed_end_vertical_controls_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	End, vertical, both inverted	pass	pass	qabstractslider.key_pressed_end_vertical_both_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past end, horizontal	pass	pass	qabstractslider.key_pressed_past_end_horizontal	kde_slider key sequence matches Qt expected position.
+keyPressed	Past end, horizontal, appearance inverted	pass	pass	qabstractslider.key_pressed_past_end_horizontal_appearance_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past end, horizontal, controls inverted	pass	pass	qabstractslider.key_pressed_past_end_horizontal_controls_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past end, horizontal, both inverted	pass	pass	qabstractslider.key_pressed_past_end_horizontal_both_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past end, vertical	pass	pass	qabstractslider.key_pressed_past_end_vertical	kde_slider key sequence matches Qt expected position.
+keyPressed	Past end, vertical, appearance inverted	pass	pass	qabstractslider.key_pressed_past_end_vertical_appearance_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past end, vertical, controls inverted	pass	pass	qabstractslider.key_pressed_past_end_vertical_controls_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past end, vertical, both inverted	pass	pass	qabstractslider.key_pressed_past_end_vertical_both_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past home, horizontal	pass	pass	qabstractslider.key_pressed_past_home_horizontal	kde_slider key sequence matches Qt expected position.
+keyPressed	Past home, horizontal, appearance inverted	pass	pass	qabstractslider.key_pressed_past_home_horizontal_appearance_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past home, horizontal, controls inverted	pass	pass	qabstractslider.key_pressed_past_home_horizontal_controls_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past home, horizontal, both inverted	pass	pass	qabstractslider.key_pressed_past_home_horizontal_both_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past home, vertical	pass	pass	qabstractslider.key_pressed_past_home_vertical	kde_slider key sequence matches Qt expected position.
+keyPressed	Past home, vertical, appearance inverted	pass	pass	qabstractslider.key_pressed_past_home_vertical_appearance_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past home, vertical, controls inverted	pass	pass	qabstractslider.key_pressed_past_home_vertical_controls_inverted	kde_slider key sequence matches Qt expected position.
+keyPressed	Past home, vertical, both inverted	pass	pass	qabstractslider.key_pressed_past_home_vertical_both_inverted	kde_slider key sequence matches Qt expected position.
+wheelEvent	Normal data step	pass	blocked		Requires configurable application wheelScrollLines (Qt sets 20 or 1); Sati kde_slider hardcodes 3 lines per wheel notch.
+wheelEvent	Normal data page	pass	blocked		Requires configurable application wheelScrollLines (Qt sets 20 or 1); Sati kde_slider hardcodes 3 lines per wheel notch.
+wheelEvent	Different orientation	pass	blocked		Requires configurable application wheelScrollLines (Qt sets 20 or 1); Sati kde_slider hardcodes 3 lines per wheel notch.
+wheelEvent	Different orientation2	pass	blocked		Requires configurable application wheelScrollLines (Qt sets 20 or 1); Sati kde_slider hardcodes 3 lines per wheel notch.
+wheelEvent	Inverted controls	pass	blocked		Requires configurable application wheelScrollLines (Qt sets 20 or 1); Sati kde_slider hardcodes 3 lines per wheel notch.
+wheelEvent	Past end	pass	blocked		Requires configurable application wheelScrollLines (Qt sets 20 or 1); Sati kde_slider hardcodes 3 lines per wheel notch.
+wheelEvent	Past start	pass	blocked		Requires configurable application wheelScrollLines (Qt sets 20 or 1); Sati kde_slider hardcodes 3 lines per wheel notch.
+wheelEvent	With modifiers	pass	pass	qabstractslider.wheel_event_with_modifiers	Ctrl and Shift wheel events step by page_step and report change.
+fineGrainedWheelEvent	invertedControls=false	pass	pass	qabstractslider.fine_grained_wheel_normal	Fractional wheel deltas accumulate at 3*single_step per notch and clamp cleanly.
+fineGrainedWheelEvent	invertedControls=true	pass	pass	qabstractslider.fine_grained_wheel_inverted	Fractional wheel deltas accumulate at 3*single_step per notch and clamp cleanly.
+sliderPressedReleased	slider on the handle	skip	blocked		Requires separate sliderPressed/sliderReleased/sliderMoved signals or public setRepeatAction timer API.
+sliderPressedReleased	slider on the groove	skip	blocked		Requires separate sliderPressed/sliderReleased/sliderMoved signals or public setRepeatAction timer API.
+sliderPressedReleased	scrollbar on the handle	skip	blocked		Requires separate sliderPressed/sliderReleased/sliderMoved signals or public setRepeatAction timer API.
+sliderPressedReleased	scrollbar on the groove	skip	blocked		Requires separate sliderPressed/sliderReleased/sliderMoved signals or public setRepeatAction timer API.
+setOrientation		pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+sliderMoved	slider pressed	pass	blocked		Requires separate sliderPressed/sliderReleased/sliderMoved signals or public setRepeatAction timer API.
+sliderMoved	slider not pressed	pass	blocked		Requires separate sliderPressed/sliderReleased/sliderMoved signals or public setRepeatAction timer API.
+sliderMoved	scrollbar pressed	pass	blocked		Requires separate sliderPressed/sliderReleased/sliderMoved signals or public setRepeatAction timer API.
+sliderMoved	scrollbar not pressed	pass	blocked		Requires separate sliderPressed/sliderReleased/sliderMoved signals or public setRepeatAction timer API.
+rangeChanged	no change	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+rangeChanged	min change	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+rangeChanged	max change	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+rangeChanged	both change	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+setSliderPosition	tracking, slider down	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+setSliderPosition	tracking, slider not down	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+setSliderPosition	no tracking, slider down	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+setSliderPosition	no tracking, slider not down	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+setValue	slider down	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+setValue	slider not down	pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+setRepeatAction		pass	blocked		Requires separate sliderPressed/sliderReleased/sliderMoved signals or public setRepeatAction timer API.
+connectedSliders		pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+sliderChange_QDial		pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+sliderChange_QScrollBar		pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.
+sliderChange_QSlider		pass	no-equivalent		Tests retained QAbstractSlider setter/signal/slot APIs or Qt protected sliderChange() overrides with no immediate-mode equivalent.

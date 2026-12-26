@@ -1,0 +1,17 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+basicEventDelivery		pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"S","h","i","f","t"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"C","o","n","t","r","o","l"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"A","l","t"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"M","e","t","a"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"S","h","i","f","t",",",U+20,"C","o","n","t","r","o","l"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"S","h","i","f","t",",",U+20,"A","l","t"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"S","h","i","f","t",",",U+20,"M","e","t","a"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"C","o","n","t","r","o","l",",",U+20,"A","l","t"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"C","o","n","t","r","o","l",",",U+20,"M","e","t","a"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"A","l","t",",",U+20,"M","e","t","a"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"S","h","i","f","t",",",U+20,"C","o","n","t","r","o","l",",",U+20,"A","l","t"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"S","h","i","f","t",",",U+20,"C","o","n","t","r","o","l",",",U+20,"M","e","t","a"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"S","h","i","f","t",",",U+20,"A","l","t",",",U+20,"M","e","t","a"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"C","o","n","t","r","o","l",",",U+20,"A","l","t",",",U+20,"M","e","t","a"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.
+modifiers	"S","h","i","f","t",",",U+20,"C","o","n","t","r","o","l",",",U+20,"A","l","t",",",U+20,"M","e","t","a"	pass	no-equivalent		Tests Qt QKeyEvent C++ constructor/matches/clone APIs.

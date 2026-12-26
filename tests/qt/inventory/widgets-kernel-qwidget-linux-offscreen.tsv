@@ -1,0 +1,349 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+nativeWindowAttribute		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+addActionOverloads		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+getSetCheck		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+fontPropagation		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+fontPropagation2		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+fontPropagation3		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+fontPropagationDynamic		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+palettePropagation		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+palettePropagation2		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+palettePropagation3		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+palettePropagationDynamic		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+enabledPropagation		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+ignoreKeyEventsWhenDisabled_QTBUG27417		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+properTabHandlingWhenDisabled_QTBUG27417		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+acceptDropsPropagation		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+isEnabledTo		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+visible		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+visible_setWindowOpacity		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+isVisibleTo		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+isHidden		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+fonts		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 1 subsub 1	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 1 subsub 1	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 1 subsub 1	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 1 subsub 1	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 0 subsub 1	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 0 subsub 1	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 0 subsub 1	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 0 subsub 1	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 1 subsub 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 1 subsub 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 1 subsub 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 1 subsub 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 0 subsub 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 0 subsub 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 0 subsub 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 0 subsub 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 1 subsub 1 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 1 subsub 1 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 1 subsub 1 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 1 subsub 1 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 0 subsub 1 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 0 subsub 1 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 0 subsub 1 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 0 subsub 1 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 1 subsub 0 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 1 subsub 0 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 1 subsub 0 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 1 subsub 0 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 0 subsub 0 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 0 subsub 0 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 0 subsub 0 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 0 subsub 0 windowMinimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 1 subsub 1 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 1 subsub 1 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 1 subsub 1 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 1 subsub 1 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 0 subsub 1 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 0 subsub 1 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 0 subsub 1 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 0 subsub 1 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 1 subsub 0 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 1 subsub 0 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 1 subsub 0 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 1 subsub 0 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 1 sub2 0 subsub 0 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 1 sub2 0 subsub 0 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 1 sub1 0 sub2 0 subsub 0 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mapFromAndTo	window 0 sub1 0 sub2 0 subsub 0 subWindow1Minimized	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+focusChainOnHide		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+focusChainOnReparent		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+focusChainOnReparentNoChange		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+focusAbstraction		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+defaultTabOrder		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+reverseTabOrder		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderWithProxy		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderWithProxyDisabled		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderWithProxyOutOfOrder		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderWithCompoundWidgets		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderWithCompoundWidgetsInflection	forward	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderWithCompoundWidgetsInflection	backward	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderWithCompoundWidgetsNoFocusPolicy		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderNoChange		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderNoChange2		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+appFocusWidgetWithFocusProxyLater		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+appFocusWidgetWhenLosingFocusProxy		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+explicitTabOrderWithComplexWidget		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+explicitTabOrderWithSpinBox_QTBUG81097		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderList		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderComboBox	3 not editable	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabOrderComboBox	4 editable	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+reparent		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setScreen		skip	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowState		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showMaximized		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showFullScreen		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showMinimized		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showMinimizedKeepsFocus		skip	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+focusWidgetRemoved		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+icon		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+hideWhenFocusWidgetIsChild		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+normalGeometry		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setGeometry		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setGeometryHidden		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowOpacity		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+raise		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+lower		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+stackUnder		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+testContentsPropagation		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreGeometryFromInvalidArray	empty	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreGeometryFromInvalidArray	one	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreGeometryFromInvalidArray	two	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreGeometryFromInvalidArray	three	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreGeometryFromInvalidArray	four	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreGeometryFromInvalidArray	many	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+saveRestoreGeometry		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreVersion1Geometry	geometry.dat	fail	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreVersion1Geometry	geometry-maximized.dat	fail	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreVersion1Geometry	geometry-fullscreen.dat	fail	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreGeometryAfterScreenChange	offAboveLarge	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreGeometryAfterScreenChange	fitting	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreGeometryAfterScreenChange	offRightWide	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreGeometryAfterScreenChange	offLeftFitting	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+restoreGeometryAfterScreenChange	offBelowHigh	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+widgetAt		skip	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+optimizedResizeMove		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+optimizedResize_topLevel		skip	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+resizeEvent		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+resizeBeforeShow	show	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+resizeBeforeShow	showNormal	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+exposeWithOutdatedBackingStore		skip	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+task110173		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+testDeletionInEventHandlers		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+childDeletesItsSibling		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setMinimumSize		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setMaximumSize		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setFixedSize		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+ensureCreated		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+createAndDestroy		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+eventsAndAttributesOnDestroy		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+winIdChangeEvent		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+persistentWinId		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showNativeChild		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+closeAndShowNativeChild		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+closeAndShowWithNativeChild		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+transientParent		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+qobject_castOnDestruction		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showHideEvent	window: only show	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showHideEvent	window: show/hide	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showHideEvent	window: show/hide/create	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showHideEvent	window: hide/create	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showHideEvent	window: only hide	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showHideEvent	window: nothing	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showHideEventWhileMinimize		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showHideChildrenWhileMinimize_QTBUG50589		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+lostUpdatesOnHide		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+update		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+isOpaque		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+scroll		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+scrollNativeChildren		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setWindowGeometry	1:100,100 -1x-1, flags 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setWindowGeometry	2:100,100 -1x-1, flags 800	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setWindowGeometry	3:100,100 600x600, flags 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setWindowGeometry	4:100,100 600x600, flags 800	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setWindowGeometry	5:130,100 0x-1, flags 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setWindowGeometry	6:130,100 0x-1, flags 800	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setWindowGeometry	7:100,50 -1x0, flags 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setWindowGeometry	8:100,50 -1x0, flags 800	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setWindowGeometry	9:130,50 0x0, flags 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setWindowGeometry	10:130,50 0x0, flags 800	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowMoveResize	1:100,100 -1x-1, flags 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowMoveResize	2:100,100 -1x-1, flags 800	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowMoveResize	3:100,100 600x600, flags 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowMoveResize	4:100,100 600x600, flags 800	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowMoveResize	5:130,100 0x-1, flags 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowMoveResize	6:130,100 0x-1, flags 800	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowMoveResize	7:100,50 -1x0, flags 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowMoveResize	8:100,50 -1x0, flags 800	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowMoveResize	9:130,50 0x0, flags 0	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowMoveResize	10:130,50 0x0, flags 800	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+moveChild	right	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+moveChild	down	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+moveChild	left	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+moveChild	up	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showAndMoveChild		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+subtractOpaqueSiblings		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setLocale		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+propagateLocale		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+deleteStyle		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+dontCrashOnSetStyle		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+multipleToplevelFocusCheck		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setFocus		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setCursor		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setToolTip		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+testWindowIconChangeEventPropagation		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+minAndMaxSizeWithX11BypassWindowManagerHint		skip	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+showHideShowX11		skip	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+clean_qt_x11_enforce_cursor		skip	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+childEvents		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+renderChildFillsBackground		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+renderTargetOffset		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+renderInvisible		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+renderWithPainter		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+renderRTL		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_task188133		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_task211796		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_task217815		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_windowOpacity		skip	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_systemClip		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_systemClip2	Only auto-fill background	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_systemClip2	Only draw in paintEvent	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_systemClip2	Auto-fill background and draw in paintEvent	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_systemClip3	Norwegian Civil Flag	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_systemClip3	Norwegian War Flag	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_worldTransform		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setContentsMargins		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+moveWindowInShowEvent	1	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+moveWindowInShowEvent	2	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+repaintWhenChildDeleted		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+hideOpaqueChildWhileHidden		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+updateWhileMinimized		skip	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+alienWidgets		skip	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+nativeWindowPosition	non-native all the way	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+nativeWindowPosition	native all the way	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+nativeWindowPosition	native with non-native ancestor	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	1	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	2	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	3	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	4	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	5	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	6	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	7	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	8	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	9	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	1c	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	2c	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	3c	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	4c	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	5c	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	6c	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	7c	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	8c	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+adjustSize	9c	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+updateGeometry	setMinimumSize	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+updateGeometry	setMaximumSize	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+updateGeometry	setMinimumSize, then maximumSize to a different size	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+updateGeometry	setMinimumSize, then maximumSize to the same size	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+updateGeometry	setMinimumSize, then maximumSize to the same size and then hide it	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+updateGeometry	Change sizePolicy	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+sendUpdateRequestImmediately		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+doubleRepaint		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+resizeInPaintEvent		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+opaqueChildren		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+dumpObjectTree		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setMaskInResizeEvent		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+moveInResizeEvent		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+effectiveWinId		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+effectiveWinId2		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+customDpi		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+customDpiProperty		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+quitOnCloseAttribute		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+moveRect		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+reparentStaticWidget		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+QTBUG6883_reparentStaticWidget2		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+translucentWidget		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setClearAndResizeMask		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+maskedUpdate		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+syntheticEnterLeave		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+enterLeaveOnWindowShowHide	dialog	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+enterLeaveOnWindowShowHide	popup	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+taskQTBUG_4055_sendSyntheticEnterLeave		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+hoverPosition		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+underMouse		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+taskQTBUG_27643_enterEvents		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+windowFlags		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+initialPosForDontShowOnScreenWidgets		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+updateOnDestroyedSignal		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+toplevelLineEditFocus		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+focusWidget_task254563		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+rectOutsideCoordinatesLimit_task144779		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setGraphicsEffect		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_graphicsEffect	no_effect	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_graphicsEffect	first_child_effect	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_graphicsEffect	top_level_effect	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+render_graphicsEffect	effect_with_extent	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+activateWindow		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+openModal_taskQTBUG_5804		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+focusProxy		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+imEnabledNotImplemented		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+taskQTBUG_7532_tabOrderWithFocusProxy		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+movedAndResizedAttributes		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+childAt		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+taskQTBUG_17333_ResizeInfiniteRecursion		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+nativeChildFocus		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+grab		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+grabMouse		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+grabKeyboard		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+touchEventSynthesizedMouseEvent		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+touchUpdateOnNewTouch		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+touchCancel		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+touchEventsForGesturePendingWidgets		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+synthMouseDoubleClick		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+styleSheetPropagation		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+destroyedSignal_QWidget	unblocked/not child	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+destroyedSignal_QWidget	unblocked/child	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+destroyedSignal_QWidget	blocked/not child	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+destroyedSignal_QWidget	blocked/child	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+destroyedSignal_QObject	unblocked/not child	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+destroyedSignal_QObject	unblocked/child	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+destroyedSignal_QObject	blocked/not child	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+destroyedSignal_QObject	blocked/child	pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+keyboardModifiers		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+mouseDoubleClickBubbling_QTBUG29680		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+largerThanScreen_QTBUG30142		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+resizeStaticContentsChildWidget_QTBUG35282		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+qmlSetParentHelper		skip	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+testForOutsideWSRangeFlag		skip	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+tabletTracking		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+closeEvent		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+closeWithChildWindow		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+winIdAfterClose		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+receivesLanguageChangeEvent		fail	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+receivesApplicationFontChangeEvent		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+receivesApplicationPaletteChangeEvent		pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+deleteWindowInCloseEvent		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+quitOnClose		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setParentChangesFocus	give dialog parent, before	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setParentChangesFocus	make dialog parentless, before	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setParentChangesFocus	dialog to sheet, before	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setParentChangesFocus	window to widget, before	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setParentChangesFocus	widget to window, before	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setParentChangesFocus	give dialog parent, after	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setParentChangesFocus	make dialog parentless, after	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setParentChangesFocus	dialog to sheet, after	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setParentChangesFocus	window to widget, after	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setParentChangesFocus	widget to window, after	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+activateWhileModalHidden		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setVisibleDuringDestruction		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+setVisibleOverrideIsCalled		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+explicitShowHide		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+dragEnterLeaveSymmetry		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+reparentWindowHandles	reparent child	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+reparentWindowHandles	top level to child	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+reparentWindowHandles	transient parent	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+reparentWindowHandles	window container	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+reparentWindowHandles	popup	pass	no-equivalent		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.
+contextMenuTrigger		pass	blocked		Tests retained QWidget tree, focus-proxy, window-flag, or QEvent lifecycle contracts.

@@ -1,0 +1,7 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+capabilityFunctions		pass	blocked		Tests Qt QClipboard MIME/HTML/selection-mode signals; Sati headless clipboard supports plain UTF-8 text only.
+modes		pass	blocked		Tests Qt QClipboard MIME/HTML/selection-mode signals; Sati headless clipboard supports plain UTF-8 text only.
+testSignals		pass	blocked		Tests Qt QClipboard MIME/HTML/selection-mode signals; Sati headless clipboard supports plain UTF-8 text only.
+setMimeData		pass	blocked		Tests Qt QClipboard MIME/HTML/selection-mode signals; Sati headless clipboard supports plain UTF-8 text only.
+clearBeforeSetText		pass	blocked		Tests Qt QClipboard MIME/HTML/selection-mode signals; Sati headless clipboard supports plain UTF-8 text only.
+getTextFromHTMLMimeType		pass	blocked		Tests Qt QClipboard MIME/HTML/selection-mode signals; Sati headless clipboard supports plain UTF-8 text only.

@@ -1,0 +1,3 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+task190739_focus		pass	blocked		Tests QRadioButton::setShortcut(Ctrl+O) activating a radio button while a line edit keeps focus; Sati radio controls have no arbitrary key-sequence shortcut API.
+minimumSizeHint		pass	no-equivalent		Sati sizes declared elements in layout and does not publish separate Qt-style minimumSizeHint and sizeHint getters.

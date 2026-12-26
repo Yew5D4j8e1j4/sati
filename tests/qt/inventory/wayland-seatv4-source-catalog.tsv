@@ -1,0 +1,17 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+bindsToSeat		not-run-requires-mock-compositor	pass	wayland_seatv4.binds_to_seat	Binds wl_seat at advertised version 4.
+keyboardKeyPress		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+createsPointer		not-run-requires-mock-compositor	pass	wayland_seatv4.creates_pointer	Calls wl_seat.get_pointer on v4 seat.
+setsCursorOnEnter		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+usesEnterSerial		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+focusDestruction		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+mousePress		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+mousePressFloat		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+simpleAxis		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+invalidPointerEvents		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+scaledCursor		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+unscaledFallbackCursor		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+bitmapCursor		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+hidpiBitmapCursor		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+hidpiBitmapCursorNonInt		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+animatedCursor		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).

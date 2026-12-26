@@ -1,0 +1,26 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+geometry		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+smartMaxSize		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+setLayoutBugs		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+setContentsMargins		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+layoutItemRect		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+warnIfWrongParent		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+controlTypes		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+controlTypes2		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+adjustSizeShouldMakeSureLayoutIsActivated		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+testRetainSizeWhenHidden		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+removeWidget		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+sizeConstraints		pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkVerticalSizeConstraint	Constraint_SetFixedSize	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkVerticalSizeConstraint	Constraint_SetMinimumSize	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkVerticalSizeConstraint	Constraint_SetMaximumSize	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkVerticalSizeConstraint	Constraint_SetMinAndMaxSize	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkVerticalSizeConstraint	Constraint_SetDefaultConstraint	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkVerticalSizeConstraint	Constraint_SetNoConstraint	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkHorizontalSizeConstraint	Constraint_SetFixedSize	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkHorizontalSizeConstraint	Constraint_SetMinimumSize	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkHorizontalSizeConstraint	Constraint_SetMaximumSize	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkHorizontalSizeConstraint	Constraint_SetMinAndMaxSize	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkHorizontalSizeConstraint	Constraint_SetDefaultConstraint	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.
+checkHorizontalSizeConstraint	Constraint_SetNoConstraint	pass	no-equivalent		Tests retained QLayout ownership, sizeConstraint, contentsMargins, and QLayoutItem APIs with no immediate-mode equivalent.

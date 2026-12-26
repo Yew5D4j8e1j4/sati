@@ -1,0 +1,17 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+bindsToSeat		not-run-requires-mock-compositor	pass	wayland_seat.binds_to_seat	Production Wayland backend binds wl_seat once at version 9.
+createsPointer		not-run-requires-mock-compositor	pass	wayland_seat.creates_pointer	Production Wayland backend calls wl_seat.get_pointer when pointer capability is advertised.
+setsCursorOnEnter		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+usesEnterSerial		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+simpleAxis		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+fingerScroll		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+fingerScrollSlow		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+continuousScroll		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+highResolutionScroll		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+createsTouch		not-run-requires-mock-compositor	pass	wayland_seat.creates_touch	Production Wayland backend calls wl_seat.get_touch when touch capability is advertised.
+singleTap		not-run-requires-mock-compositor	pass	wayland_seatv4.single_tap	wl_touch.down + wl_touch.up activates the button in Sati's Wayland touch path.
+singleTapFloat		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+multiTouch		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+multiTouchUpAndMotionFrame		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+tapAndMoveInSameFrame		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+cancelTouch		not-run-requires-mock-compositor	pass	wayland_seatv4.cancel_touch	wl_touch.down + wl_touch.cancel does not activate the button.

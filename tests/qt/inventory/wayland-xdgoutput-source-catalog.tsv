@@ -1,0 +1,5 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+primaryScreen		not-run-requires-mock-compositor	pass	wayland_xdgoutput.primary_screen	Binds zxdg_output_manager_v1 v3 and creates zxdg_output_v1 for wl_output.
+overrideGeometry		not-run-requires-mock-compositor	no-equivalent		Sati's Wayland backend does not bind wl_output or zxdg_output_manager_v1 (uses wp_fractional_scale_manager_v1 for scaling).
+changeGeometry		not-run-requires-mock-compositor	no-equivalent		Sati's Wayland backend does not bind wl_output or zxdg_output_manager_v1 (uses wp_fractional_scale_manager_v1 for scaling).
+outputCreateEnterRace		not-run-requires-mock-compositor	no-equivalent		Sati's Wayland backend does not bind wl_output or zxdg_output_manager_v1 (uses wp_fractional_scale_manager_v1 for scaling).

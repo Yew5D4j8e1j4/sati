@@ -1,0 +1,28 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+insertSpacerItem		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+insertLayout		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+sizeHint		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+sizeConstraints		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+setGeometry		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+setStyleShouldChangeSpacing		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+widgetSurplus		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+testLayoutEngine	Just one	pass	pass	qboxlayout.layout_engine_just_one	sati.box horizontal layout matches Qt QBoxLayout positions and widths.
+testLayoutEngine	Two non-exp	pass	pass	qboxlayout.layout_engine_two_non_exp	sati.box horizontal layout matches Qt QBoxLayout positions and widths.
+testLayoutEngine	Exp + non-exp	pass	fail	qboxlayout.layout_engine_exp_plus_non_exp	sati.box distribution differs from Qt QBoxLayout (left-packing excess space, no Expanding priority, or preserving fixed min).
+testLayoutEngine	Stretch	pass	pass	qboxlayout.layout_engine_stretch	sati.box horizontal layout matches Qt QBoxLayout positions and widths.
+testLayoutEngine	Spacing	pass	pass	qboxlayout.layout_engine_spacing	sati.box horizontal layout matches Qt QBoxLayout positions and widths.
+testLayoutEngine	Less than minimum	pass	fail	qboxlayout.layout_engine_less_than_minimum	sati.box distribution differs from Qt QBoxLayout (left-packing excess space, no Expanding priority, or preserving fixed min).
+testLayoutEngine	Less than sizehint	pass	pass	qboxlayout.layout_engine_less_than_sizehint	sati.box horizontal layout matches Qt QBoxLayout positions and widths.
+testLayoutEngine	Too much space	pass	fail	qboxlayout.layout_engine_too_much_space	sati.box distribution differs from Qt QBoxLayout (left-packing excess space, no Expanding priority, or preserving fixed min).
+testLayoutEngine	Empty	pass	fail	qboxlayout.layout_engine_empty	sati.box distribution differs from Qt QBoxLayout (left-packing excess space, no Expanding priority, or preserving fixed min).
+testLayoutEngine	QTBUG-33104	pass	pass	qboxlayout.layout_engine_qtbug_33104	sati.box horizontal layout matches Qt QBoxLayout positions and widths.
+testLayoutEngine	Expanding with maximumSize	pass	pass	qboxlayout.layout_engine_expanding_with_maximum_size	sati.box horizontal layout matches Qt QBoxLayout positions and widths.
+testLayoutEngine	Stretch with maximumSize	pass	pass	qboxlayout.layout_engine_stretch_with_maximum_size	sati.box horizontal layout matches Qt QBoxLayout positions and widths.
+testLayoutEngine	Stretch with maximumSize last	pass	pass	qboxlayout.layout_engine_stretch_with_maximum_size_last	sati.box horizontal layout matches Qt QBoxLayout positions and widths.
+taskQTBUG_7103_minMaxWidthNotRespected		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+taskQTBUG_27420_takeAtShouldUnparentLayout		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+taskQTBUG_40609_addingWidgetToItsOwnLayout		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+taskQTBUG_40609_addingLayoutToItself		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+replaceWidget		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+indexOf		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.
+invalidIndex		pass	no-equivalent		Tests retained QBoxLayout item/spacer/ownership/sizeHint APIs with no immediate-mode equivalent.

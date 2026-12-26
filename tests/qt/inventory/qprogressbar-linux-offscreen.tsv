@@ -1,0 +1,28 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained QProgressBar invertedAppearance/minimum/maximum/value getters and setters.
+minMaxSameValue		pass	pass	qprogressbar.min_max_same_value	Declaring kde_progress with minimum == maximum == value (10) publishes valid geometry without failing layout.
+destroyIndeterminate		pass	pass	qprogressbar.destroy_indeterminate	Declaring an indeterminate kde_progress (min=0, max=0) and then removing it across subsequent frames completes cleanly without crashing or leaking.
+text		pass	blocked		No public text-query API on progress or kde_progress to inspect formatted text output.
+format		pass	blocked		No public text-query API or retained format-change repaint hook on progress/kde_progress.
+setValueRepaint	0-10@1	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	-2147483648-2147483647@42949673	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	-2147483647-2147483647@42949673	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	-2147483648-2147483646@42949673	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	-2147483647-2147483646@42949673	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	0-2147483647@21474837	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	1-2147483647@21474837	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	0-2147483646@21474837	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	1-2147483646@21474837	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	-2147483648-0@21474837	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	-2147483647-0@21474837	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	-2147483648--1@21474837	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setValueRepaint	-2147483647--1@21474837	pass	no-equivalent		Immediate-mode progress bar has no retained setValue() method that selectively schedules repaints.
+setMinMaxRepaint		pass	no-equivalent		Immediate-mode progress bar has no retained setMinimum()/setMaximum() repaint filter.
+sizeHint		pass	no-equivalent		Sati sizes declared elements in layout and does not publish Qt QStyle::sizeFromContents / sizeHint getters.
+formatedText	1	pass	blocked		No public text-query API on kde_progress to inspect formatted text output.
+formatedText	2	pass	blocked		No public text-query API on kde_progress to inspect formatted text output.
+formatedText	3	pass	blocked		No public text-query API on kde_progress to inspect formatted text output.
+formatedText	task152227	pass	blocked		No public text-query API on kde_progress to inspect formatted text output.
+localizedFormattedText		pass	blocked		No locale-aware number/percent formatting or public text-query API on progress/kde_progress.
+task245201_testChangeStyleAndDelete	fusion-windows	pass	no-equivalent		Tests Qt QStyleFactory runtime style swapping and QObject deletion.
+task245201_testChangeStyleAndDelete	gtk-fusion	pass	no-equivalent		Tests Qt QStyleFactory runtime style swapping and QObject deletion.

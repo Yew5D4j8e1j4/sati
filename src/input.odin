@@ -216,6 +216,7 @@ Interaction_Config :: struct {
 	captures_touch_drag:      bool,
 	touch_drag_axis:          Touch_Drag_Axis,
 	disable_enter_activation: bool,
+	release_on_pointer_exit:  bool,
 	captures_wheel:           bool,
 	captures_tab:             bool,
 	captures_backtab:         bool,
@@ -253,6 +254,8 @@ Pointer_Gesture :: struct {
 	origin:                         [2]f32,
 	anchor:                         [2]f32,
 	cancelled, activate_on_release: bool,
+	release_on_pointer_exit:        bool,
+	pointer_inside:                 bool,
 	click_count:                    u8,
 	last_clicked:                   Element_ID,
 	last_click_count:               u8,
@@ -642,6 +645,7 @@ route_input_events :: proc(state: ^State) -> bool {
 				if owner.id != 0 && owner == interaction.focus.id {
 					if result := get_or_add_result(interaction, owner); result != nil {
 						result.activated = true
+						result.released = true
 					}
 				}
 			}
@@ -680,6 +684,18 @@ route_input_events :: proc(state: ^State) -> bool {
 					result.press_origin = gesture.origin
 					result.capture_position = event.position
 					result.capture_anchor = gesture.anchor
+					if gesture.release_on_pointer_exit && interaction.input.pointer.down {
+						target, _ := get_target_at_pointer(state, event.position)
+						inside := target == gesture.captured_target_id
+						if gesture.pointer_inside != inside {
+							gesture.pointer_inside = inside
+							if inside {
+								result.press_count = max(result.press_count, gesture.click_count)
+							} else {
+								result.released = true
+							}
+						}
+					}
 				}
 			}
 
@@ -824,8 +840,14 @@ route_key_down :: proc(
 		return
 	}
 	if event.key == .Escape && event.modifiers == {} {
+		had_held_key := keyboard_activation_held(&interaction.focus, interaction.focus.id)
 		for &owner in interaction.focus.release_owners {
 			if owner == interaction.focus.id {owner = {}}
+		}
+		if had_held_key {
+			if result := get_or_add_result(interaction, interaction.focus.id); result != nil {
+				result.released = true
+			}
 		}
 		if interaction.active_scope_id.id != 0 {
 			event.target = interaction.active_scope_id
@@ -855,7 +877,12 @@ route_key_down :: proc(
 	if event.repeat {return}
 	trigger := target.activate_on
 	if trigger == .Release || (trigger == .Default && key == .Space) {
+		if interaction.focus.release_owners[key] == interaction.focus.id {return}
 		interaction.focus.release_owners[key] = interaction.focus.id
+		if result := get_or_add_result(interaction, interaction.focus.id); result != nil {
+			result.press_count = max(result.press_count, 1)
+			result.press_modifiers = event.modifiers
+		}
 	} else if result := get_or_add_result(interaction, interaction.focus.id); result != nil {
 		result.activated = true
 	}
@@ -980,6 +1007,8 @@ route_pointer_down :: proc(
 	gesture.velocity = {}
 	gesture.cancelled = false
 	gesture.activate_on_release = false
+	gesture.release_on_pointer_exit = target != nil && target.release_on_pointer_exit
+	gesture.pointer_inside = target != nil
 	gesture.click_count = 1
 	if target == nil {return}
 	if gesture.last_clicked == target.id {
@@ -1023,15 +1052,19 @@ route_pointer_up :: proc(interaction: ^Interaction, target_id: Element_ID) {
 	gesture := &interaction.pointer_gesture
 	gesture.last_clicked = {}
 	if gesture.captured_target_id.id != 0 && !gesture.cancelled {
+		held := !gesture.release_on_pointer_exit || gesture.pointer_inside
+		clicked := held && gesture.captured_target_id == target_id
 		if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
-			result.released = true
-			result.release_velocity = gesture.velocity
-			if gesture.captured_target_id == target_id {
+			if held {
+				result.released = true
+				result.release_velocity = gesture.velocity
+			}
+			if clicked {
 				result.click_count = max(result.click_count, gesture.click_count)
 				if gesture.activate_on_release {result.activated = true}
 			}
 		}
-		if gesture.captured_target_id == target_id {
+		if clicked {
 			gesture.last_clicked = gesture.captured_target_id
 			gesture.last_click_count = gesture.click_count
 		}

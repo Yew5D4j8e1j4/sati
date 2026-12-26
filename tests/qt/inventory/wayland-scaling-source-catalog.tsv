@@ -1,0 +1,3 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+scaledWindow		not-run-requires-mock-compositor	pass	wayland_scaling.scaled_window	1.5x -> 150x150 buffer + 100x100 viewport, dynamic 2.5x -> 250x250 buffer.
+roundingPolicy		not-run-requires-mock-compositor	pass	wayland_scaling.rounding_policy_1_125;wayland_scaling.rounding_policy_1_25;wayland_scaling.rounding_policy_1_5	All 3 rounding rows (1.125->11, 1.25->13, 1.5->15) pass against production Wayland backend.

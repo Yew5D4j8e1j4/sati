@@ -1,0 +1,9 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+createDestroySurface		not-run-requires-mock-compositor	pass	wayland_surface.create_destroy_surface	Production Wayland backend creates wl_surface on init and sends wl_surface.destroy on deinit.
+waitForFrameCallbackRaster		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+waitForFrameCallbackGl		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+negotiateShmFormat		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+createSubsurface		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+createSubsurfaceForHiddenParent		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+changeToSubsurface		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+subsurfaceFocus		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).

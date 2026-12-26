@@ -1,0 +1,56 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+mapRGB32	default	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32	sRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32	AdobeRGB to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32	Linear AdobeRGB to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32	Linear AdobeRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32	sRgb to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32	DP3 to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32	DP3 to Linear DP3	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32	Linear DP3 to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB64	default	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB64	sRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB64	AdobeRGB to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB64	Linear AdobeRGB to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB64	Linear AdobeRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB64	sRgb to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB64	DP3 to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB64	DP3 to Linear DP3	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB64	Linear DP3 to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP16x4	default	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP16x4	sRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP16x4	AdobeRGB to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP16x4	Linear AdobeRGB to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP16x4	Linear AdobeRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP16x4	sRgb to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP16x4	DP3 to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP16x4	DP3 to Linear DP3	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP16x4	Linear DP3 to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP32x4	default	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP32x4	sRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP32x4	AdobeRGB to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP32x4	Linear AdobeRGB to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP32x4	Linear AdobeRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP32x4	sRgb to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP32x4	DP3 to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP32x4	DP3 to Linear DP3	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGBAFP32x4	Linear DP3 to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapQColor	default	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapQColor	sRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapQColor	AdobeRGB to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapQColor	Linear AdobeRGB to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapQColor	Linear AdobeRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapQColor	sRgb to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapQColor	DP3 to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapQColor	DP3 to Linear DP3	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapQColor	Linear DP3 to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32Prepared	default	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32Prepared	sRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32Prepared	AdobeRGB to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32Prepared	Linear AdobeRGB to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32Prepared	Linear AdobeRGB to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32Prepared	sRgb to AdobeRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32Prepared	DP3 to sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32Prepared	DP3 to Linear DP3	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+mapRGB32Prepared	Linear DP3 to Linear sRGB	pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.
+transformIsIdentity		pass	no-equivalent		Tests Qt QColorTransform ICC pixel-conversion pipeline APIs.

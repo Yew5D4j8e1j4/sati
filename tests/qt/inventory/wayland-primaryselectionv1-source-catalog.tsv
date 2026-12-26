@@ -1,0 +1,8 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+bindsToManager		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+createsPrimaryDevice		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+createsPrimaryDeviceForNewSeats		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+pasteAscii		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+pasteUtf8		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+destroysPreviousSelection		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+copy		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).

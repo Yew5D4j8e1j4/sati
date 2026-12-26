@@ -1,0 +1,38 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+mouseEventBasic		pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	leftButton-nokey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	leftButton-shiftkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	leftButton-controlkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	leftButton-altkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	leftButton-metakey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	rightButton-nokey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	rightButton-shiftkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	rightButton-controlkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	rightButton-altkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	rightButton-metakey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	middleButton-nokey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	middleButton-shiftkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	middleButton-controlkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	middleButton-altkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMousePressEvent	middleButton-metakey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	leftButton-nokey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	leftButton-shiftkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	leftButton-controlkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	leftButton-altkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	leftButton-metakey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	rightButton-nokey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	rightButton-shiftkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	rightButton-controlkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	rightButton-altkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	rightButton-metakey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	middleButton-nokey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	middleButton-shiftkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	middleButton-controlkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	middleButton-altkey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+checkMouseReleaseEvent	middleButton-metakey	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+grabbers	no grab	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+grabbers	exclusive	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+grabbers	passive	pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+velocity		pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+clone		pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.
+detachSynthesized		pass	no-equivalent		Tests Qt QMouseEvent C++ value/accessor/clone/globalPosition class methods.

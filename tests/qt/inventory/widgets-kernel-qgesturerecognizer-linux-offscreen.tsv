@@ -1,0 +1,11 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+panGesture	Two finger	pass	blocked		Tests Qt QPanGesture/QPinchGesture/QSwipeGesture multi-touch recognizer state machines not yet exposed as public gesture recognizers in Sati.
+pinchGesture	Standard	pass	blocked		Tests Qt QPanGesture/QPinchGesture/QSwipeGesture multi-touch recognizer state machines not yet exposed as public gesture recognizers in Sati.
+swipeGesture	UpRight Line	pass	blocked		Tests Qt QPanGesture/QPinchGesture/QSwipeGesture multi-touch recognizer state machines not yet exposed as public gesture recognizers in Sati.
+swipeGesture	DownRight Line	pass	blocked		Tests Qt QPanGesture/QPinchGesture/QSwipeGesture multi-touch recognizer state machines not yet exposed as public gesture recognizers in Sati.
+swipeGesture	OutRight Line	pass	blocked		Tests Qt QPanGesture/QPinchGesture/QSwipeGesture multi-touch recognizer state machines not yet exposed as public gesture recognizers in Sati.
+swipeGesture	DownLeft Line	pass	blocked		Tests Qt QPanGesture/QPinchGesture/QSwipeGesture multi-touch recognizer state machines not yet exposed as public gesture recognizers in Sati.
+swipeGesture	Up Line	pass	blocked		Tests Qt QPanGesture/QPinchGesture/QSwipeGesture multi-touch recognizer state machines not yet exposed as public gesture recognizers in Sati.
+swipeGesture	DirectionChange	pass	blocked		Tests Qt QPanGesture/QPinchGesture/QSwipeGesture multi-touch recognizer state machines not yet exposed as public gesture recognizers in Sati.
+swipeGesture	SmallDirectionChange	pass	blocked		Tests Qt QPanGesture/QPinchGesture/QSwipeGesture multi-touch recognizer state machines not yet exposed as public gesture recognizers in Sati.
+touchReplay		pass	blocked		Tests Qt QPanGesture/QPinchGesture/QSwipeGesture multi-touch recognizer state machines not yet exposed as public gesture recognizers in Sati.

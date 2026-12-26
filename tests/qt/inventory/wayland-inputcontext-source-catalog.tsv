@@ -1,0 +1,4 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+selectingInputContext		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+selectingTextInputProtocol		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).
+inputContextReconfigurationWhenTogglingTextInputExtension		not-run-requires-mock-compositor	blocked		Requires deterministic Odin mock Wayland compositor driving Sati's production Wayland backend (Qt links SharedClientTest/mockcompositor).

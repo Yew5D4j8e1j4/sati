@@ -1,0 +1,66 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+exactMatch		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+compare		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+resolve		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+resetFont		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+isCopyOf		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+italicOblique		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+insertAndRemoveSubstitutions		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	defaultConstructed	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	letterSpacing=105	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	wordSpacing	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	pointSize	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	pixelSize	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	styleHint	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	stretch	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	weight	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	underline	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	strikeOut	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	fixedPitch	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	letterSpacing=10	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	kerning	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	styleStrategy	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	hintingPreference	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	styleName	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+serialize	capitalization	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+deserializeQt515		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+styleName		skip	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+defaultFamily	serif	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+defaultFamily	monospace	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+defaultFamily	cursive	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+defaultFamily	fantasy	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+defaultFamily	sans-serif	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+toAndFromString		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromStringCompatibility	Times New Roman, Qt 5.15	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromStringCompatibility	Times New Roman, Qt 6.0	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromStringCompatibility	Times New Roman (without font features and variable axes), Qt 6.11	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromStringCompatibility	Times New Roman (with features), Qt 6.11	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromStringCompatibility	Times New Roman (with variable axes), Qt 6.11	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromStringCompatibility	Times New Roman (with font features and variable axes), Qt 6.11	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromStringWithoutStyleName		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromStringWithoutFeaturesOrVariableAxes		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromDegenerateString	empty	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromDegenerateString	justAComma	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromDegenerateString	commasAndSpaces	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromDegenerateString	spaces	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+fromDegenerateString	spacesTabsAndNewlines	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+sharing		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+familyNameWithCommaQuote	standard	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+familyNameWithCommaQuote	weird	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+familyNameWithCommaQuote	commaSeparated	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+familyNameWithCommaQuote	commaSeparatedWeird	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+familyNameWithCommaQuote	commaSeparatedBogus	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+setFamilies	emptyFamily	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+setFamilies	standard	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+setFamilies	weird	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+setFamilies	standard-weird	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+setFamilies	weird-standard	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+setFamilies	nonexist-weird	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+setFamiliesAndFamily	emptyFamily	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+setFamiliesAndFamily	firstInFamilies	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+setFamiliesAndFamily	secondInFamilies	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+setFamiliesAndFamily	family	fail	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+featureAccessors		pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+tagCompares	frac<=>wght	pass	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.
+variableAxes		skip	no-equivalent		Tests Qt QFont family/weight/style/matching/resolveMask C++ value APIs.

@@ -1,0 +1,73 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+addActionsAndClear		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+addActionsConnect		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+keyboardNavigation	data0	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+keyboardNavigation	data1	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+keyboardNavigation	data2	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+keyboardNavigation	data3_Mac	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+keyboardNavigation	data4	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+keyboardNavigation	data5	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+keyboardNavigation	data6	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+keyboardNavigation	data7	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+keyboardNavigation	data8	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+keyboardNavigation	data9	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+keyboardNavigation	data10	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+keyboardNavigation	shortcut0	xpass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+focus		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+overrideMenuAction		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+statusTip		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+widgetActionFocus		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+widgetActionFocusReason		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+mouseActivation		pass	fail	qmenu.mouse_activation	Left-click activates context_menu item; right-click on item does not activate/close in Sati.
+tearOff		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+submenuTearOffDontClose		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+layoutDirection		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+task208001_stylesheet		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+activeSubMenuPosition		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+activeSubMenuPositionExec		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+task242454_sizeHint		fail	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+task176201_clear		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+task250673_activeMultiColumnSubMenuPosition		skip	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+task256918_setFont		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+menuSizeHint		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+task258920_mouseBorder		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+setFixedWidth		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+deleteActionInTriggered		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+pushButtonPopulateOnAboutToShow		pass	no-equivalent		Tests retained QMenu/QAction list APIs, stylesheets, QFont, or sizeHint with no immediate-mode equivalent.
+QTBUG7907_submenus_autoselect		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+QTBUG7411_submenus_activate		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+QTBUG30595_rtl_submenu		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+QTBUG20403_nested_popup_on_shortcut_trigger		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+QTBUG47515_widgetActionEnterLeave		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+QTBUG_89082_actionTipsHide		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+QTBUG8122_widgetActionCrashOnClose		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+widgetActionTriggerClosesMenu		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+widgetActionContextMenu		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+transientParent		fail	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+QTBUG_10735_crashWithDialog		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+click_while_dismissing_submenu		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+QTBUG_56917_wideMenuSize		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+QTBUG_56917_wideMenuScreenNumber		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+QTBUG_56917_wideSubmenuScreenNumber		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data0	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data1	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data2	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data3	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data4	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data5	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data6	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data7	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data8	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data9	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data10	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+menuSize_Scrolling	data11	pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+tearOffMenuNotDisplayed		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+QTBUG_61039_menu_shortcuts		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+screenOrientationChangedCloseMenu		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+deleteWhenTriggered		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+nestedTearOffDetached		skip	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+closeMenuOnClickIfMouseHasntMoved		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+dontSelectDisabledActionByShortcut		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+invisibleActions		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.
+execReturnsWidgetAction		pass	blocked		Requires submenus, tear-off menus, QWidgetAction focus, activeAction() query, or multi-column menu layout not present in context_menu.

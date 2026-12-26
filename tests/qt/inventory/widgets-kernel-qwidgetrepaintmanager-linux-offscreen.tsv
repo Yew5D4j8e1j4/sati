@@ -1,0 +1,9 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+basic		pass	no-equivalent		Tests Qt internal QWidgetRepaintManager dirty-region and RHI backing-store hooks.
+children		pass	no-equivalent		Tests Qt internal QWidgetRepaintManager dirty-region and RHI backing-store hooks.
+opaqueChildren		pass	no-equivalent		Tests Qt internal QWidgetRepaintManager dirty-region and RHI backing-store hooks.
+staticContents		skip	no-equivalent		Tests Qt internal QWidgetRepaintManager dirty-region and RHI backing-store hooks.
+scroll		pass	no-equivalent		Tests Qt internal QWidgetRepaintManager dirty-region and RHI backing-store hooks.
+paintOnScreenUpdates		pass	no-equivalent		Tests Qt internal QWidgetRepaintManager dirty-region and RHI backing-store hooks.
+evaluateRhi		skip	no-equivalent		Tests Qt internal QWidgetRepaintManager dirty-region and RHI backing-store hooks.
+rhiRecreateMaintainsWindowProperties		skip	no-equivalent		Tests Qt internal QWidgetRepaintManager dirty-region and RHI backing-store hooks.

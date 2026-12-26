@@ -1,0 +1,2 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained QSlider::tickPosition and QSlider::tickInterval getters/setters; Sati slider config is supplied per frame with no retained property getters.

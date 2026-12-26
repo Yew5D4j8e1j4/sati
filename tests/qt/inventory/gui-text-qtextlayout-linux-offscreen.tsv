@@ -1,0 +1,91 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+lineBreaking		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	0	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	1	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	2	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	3	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	4	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	5	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	6	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	7	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	8	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	9	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	10	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	11	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	12	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	13	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	14	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	15	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	16	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	17	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	18	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	19	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	20	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	21	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	nbsp	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	tab	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	lineseparator	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+defaultWordSeparators	empty	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+cursorMovementFromInvalidPositions		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+cursorMovementInsideSpaces		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+charWordStopOnLineSeparator		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+xToCursorForBidiEnds	LTR, abcشزذ	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+xToCursorForBidiEnds	RTL, abcشزذ	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+xToCursorForBidiEnds	LTR, شزذabc	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+xToCursorForBidiEnds	RTL, شزذabc	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+xToCursorForBidiEnds	LTR, شزذ123	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+xToCursorForBidiEnds	RTL, شزذ123	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+xToCursorForBidiEnds	LTR, abcشزذabc	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+xToCursorForBidiEnds	RTL, abcشزذabc	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+xToCursorForBidiEnds	LTR, شزذabcشزذ	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+xToCursorForBidiEnds	RTL, شزذabcشزذ	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+boundingRectTopLeft		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+graphemeBoundaryForSurrogatePairs		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+tabStops		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+integerOverflow		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+tabHeight		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+capitalization_allUpperCase		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+capitalization_allUpperCase_newline		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+capitalization_allLowerCase		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+capitalization_smallCaps		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+capitalization_capitalize		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+longText		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+widthOfTabs		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+columnWrapWithTabs		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+boundingRectForUnsetLineWidth		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+boundingRectForSetLineWidth		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+glyphLessItems		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+justifyTrailingSpaces		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+layoutWithCustomTabStops		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+lineWidthFromBOM		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+textWidthVsWIdth		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+textWithSurrogates_qtbug15679		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+textWidthWithStackedTextEngine		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+textWidthWithLineSeparator		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+cursorInLigatureWithMultipleLines		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+xToCursorForLigatures		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+cursorInNonStopChars		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+nbsp		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+nbspWithFormat		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+noModificationOfInputString		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+superscriptCrash_qtbug53911		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+showLineAndParagraphSeparatorsCrash		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+koreanWordWrap		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+tooManyDirectionalCharctersCrash_qtbug77819		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+softHyphens	12	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+softHyphens	14	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+softHyphens	16	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+min_maximumWidth	long string	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+min_maximumWidth	QTBUG-106947	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+min_maximumWidth	spaces	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+min_maximumWidth	QTBUG-104986	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+min_maximumWidth	spaces + line breaks	pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+negativeLineWidth		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+embeddedImageLineHeight		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+unmatchedShapedSubstring		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+maximumLayoutWidthInWrappedLayout		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+standaloneInlineObject_lineHeight		fail	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+standaloneInlineObject_verticalAlignment		fail	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+drawCursorOnTranslucentTarget_qtbug109173		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.
+drawCursorWidthZeroFractionalScale_qtbug109643		pass	blocked		Tests Qt QTextLayout BiDi/shaping/line-break/cursor-position APIs; Sati text layout is internal to the frame builder.

@@ -303,6 +303,7 @@ kde_button :: proc(label: string, style: KDE_Style, config: KDE_Button_Config = 
 		disabled                 = config.disabled,
 		keep_focus               = config.keep_focus,
 		disable_enter_activation = !config.default_button,
+		release_on_pointer_exit  = true,
 	}, ctx)
 	if !opened {return false}
 	defer close_box(ctx)

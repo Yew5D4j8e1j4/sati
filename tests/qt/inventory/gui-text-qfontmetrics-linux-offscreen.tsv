@@ -1,0 +1,635 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+same		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+metrics		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+boundingRect		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+boundingRect2		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+elidedText	helvetica hello	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+elidedText	helvetica hello &Bye	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+veryNarrowElidedText		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+averageCharWidth		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+bypassShaping		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+elidedMultiLength		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+elidedMultiLengthF		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+inFontUcs4		fail	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+lineWidth		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+mnemonicTextWidth		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+leadingBelowLine		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+elidedMetrics		fail	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+zeroWidthMetrics		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Adwaita Mono	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Adwaita Sans	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Fastfetch Flowers	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	FreeMono	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	FreeSans	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	FreeSerif	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Hack	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMono Nerd Font	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMono Nerd Font Mono	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMono Nerd Font Propo	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMono NF	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMono NFM	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMono NFP	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMonoNL Nerd Font	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMonoNL Nerd Font Mono	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMonoNL Nerd Font Propo	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMonoNL NF	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMonoNL NFM	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	JetBrainsMonoNL NFP	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Liberation Mono	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Liberation Sans	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Liberation Serif	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Monospace	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Color Emoji	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Fangsong KSS Rotated	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Fangsong KSS Vertical	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Kufi Arabic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Kufi Arabic Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Kufi Arabic Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Kufi Arabic Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Kufi Arabic Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Music	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Naskh Arabic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Naskh Arabic Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Naskh Arabic UI	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Naskh Arabic UI Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Nastaliq Urdu	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Rashi Hebrew	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Rashi Hebrew Blk	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Rashi Hebrew Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Rashi Hebrew Med	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Rashi Hebrew Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Adlam	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Adlam Unjoined	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Anatolian Hieroglyphs	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Arabic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Arabic Blk	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Arabic Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Arabic Med	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Arabic Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Arabic UI	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Arabic UI Bk	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Arabic UI Lt	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Arabic UI Md	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Arabic UI Th	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Armenian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Armenian Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Armenian Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Armenian Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Armenian Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Avestan	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Balinese	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Balinese Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bamum	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bamum Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bassa Vah	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bassa Vah Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Batak	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bengali	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bengali Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bengali Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bengali Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bengali Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bengali UI	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bengali UI Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bengali UI Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bengali UI Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bengali UI Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Bhaiksuki	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Brahmi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Buginese	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Buhid	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Canadian Aboriginal	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Canadian Aboriginal Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Canadian Aboriginal Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Canadian Aboriginal Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Canadian Aboriginal Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Carian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Caucasian Albanian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Chakma	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cham	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cham Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cham Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cham Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cham Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cherokee	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cherokee Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cherokee Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cherokee Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cherokee Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Chorasmian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK HK	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK HK Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK HK DemiLight	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK HK Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK HK Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK HK Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK JP	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK JP Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK JP DemiLight	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK JP Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK JP Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK JP Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK KR	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK KR Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK KR DemiLight	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK KR Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK KR Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK KR Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK SC	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK SC Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK SC DemiLight	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK SC Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK SC Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK SC Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK TC	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK TC Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK TC DemiLight	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK TC Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK TC Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans CJK TC Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Coptic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cuneiform	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cypriot	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Cypro Minoan	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Deseret	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Devanagari	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Devanagari Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Devanagari Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Devanagari Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Devanagari Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Devanagari UI	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Devanagari UI Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Devanagari UI Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Devanagari UI Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Devanagari UI Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Duployan	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Egyptian Hieroglyphs	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Elbasan	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Elymaic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Ethiopic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Ethiopic Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Ethiopic Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Ethiopic Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Ethiopic Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Georgian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Georgian Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Georgian Bold	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Georgian Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Georgian Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Georgian Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Glagolitic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gothic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Grantha	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gujarati	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gujarati Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gujarati Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gujarati Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gujarati Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gujarati UI	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gujarati UI Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gujarati UI Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gujarati UI Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gujarati UI Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gunjala Gondi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gunjala Gondi Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gurmukhi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gurmukhi Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gurmukhi Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gurmukhi Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gurmukhi Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gurmukhi UI	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gurmukhi UI Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gurmukhi UI Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gurmukhi UI Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Gurmukhi UI Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Hanifi Rohingya	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Hanifi Rohingya Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Hanunoo	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Hatran	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Hebrew	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Hebrew Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Hebrew Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Hebrew Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Hebrew Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Imperial Aramaic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Indic Siyaq Numbers	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Inscriptional Pahlavi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Inscriptional Parthian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Javanese	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kaithi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kannada	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kannada Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kannada Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kannada Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kannada Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kannada UI	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kannada UI Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kannada UI Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kannada UI Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kannada UI Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kawi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kayah Li	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kayah Li Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Kharoshthi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Khmer	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Khmer Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Khmer Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Khmer Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Khmer Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Khojki	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Khudawadi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lao	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lao Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lao Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lao Looped	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lao Looped Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lao Looped Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lao Looped Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lao Looped Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lao Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lao Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lepcha	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Limbu	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Linear A	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Linear B	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lisu	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lisu Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lycian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Lydian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mahajani	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Malayalam	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Malayalam Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Malayalam Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Malayalam Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Malayalam Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Malayalam UI	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Malayalam UI Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Malayalam UI Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Malayalam UI Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Malayalam UI Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mandaic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Manichaean	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Marchen	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Masaram Gondi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Math	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mayan Numerals	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Medefaidrin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Medefaidrin Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Meetei Mayek	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Meetei Mayek Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Meetei Mayek Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Meetei Mayek Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Meetei Mayek Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mende Kikakui	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Meroitic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Miao	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Modi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mongolian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mono	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mono Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mono CJK HK	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mono CJK JP	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mono CJK KR	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mono CJK SC	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mono CJK TC	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mono Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mono Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mono Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Mro	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Multani	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Myanmar	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Myanmar Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Myanmar Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Myanmar Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Myanmar Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Nabataean	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Nag Mundari	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Nandinagari	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans New Tai Lue	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans New Tai Lue Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Newa	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans NKo	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans NKo Unjoined	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Nushu	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Ogham	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Ol Chiki	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Ol Chiki Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Old Hungarian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Old Italic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Old North Arabian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Old Permic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Old Persian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Old Sogdian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Old South Arabian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Old Turkic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Oriya	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Oriya Blk	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Oriya Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Osage	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Osmanya	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Pahawh Hmong	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Palmyrene	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Pau Cin Hau	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans PhagsPa	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Phoenician	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Psalter Pahlavi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Rejang	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Runic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Samaritan	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Saurashtra	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sharada	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Shavian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Siddham	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans SignWriting	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala Black Condensed	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala Thin Condensed	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala UI	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala UI Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala UI Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala UI Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sinhala UI Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sogdian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sora Sompeng	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sora Sompeng Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Soyombo	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sundanese	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Sunuwar	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Syloti Nagri	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Symbols	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Symbols 2	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Symbols Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Symbols Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Symbols Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Symbols Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Syriac	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Syriac Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Syriac Eastern	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Syriac Eastern Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Syriac Eastern Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Syriac Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Syriac Western	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Syriac Western Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Syriac Western Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tagalog	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tagbanwa	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tai Le	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tai Tham	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tai Tham Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tai Viet	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Takri	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tamil	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tamil Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tamil Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tamil Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tamil Supplement	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tamil Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tamil UI	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tamil UI Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tamil UI Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tamil UI Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tamil UI Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tangsa	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tangsa Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Telugu	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Telugu Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Telugu Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Telugu Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Telugu Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Telugu UI	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Telugu UI Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Telugu UI Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Telugu UI Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Telugu UI Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Test	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thaana	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thaana Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thaana Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thaana Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thaana Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thai	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thai Blk	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thai Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thai Looped	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thai Looped Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thai Looped Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thai Looped Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thai Looped Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thai Med	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thai Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh Adrar	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh Agraw Imazighen	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh Ahaggar	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh Air	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh APT	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh Azawagh	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh Ghat	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh Hawad	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh Rhissa Ixa	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh SIL	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tifinagh Tawellemmet	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Tirhuta	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Ugaritic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Vai	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Vithkuqi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Vithkuqi Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Wancho	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Warang Citi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Yi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Sans Zanabazar Square	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Ahom	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Armenian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Armenian Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Armenian Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Armenian Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Armenian Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Balinese	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Bengali	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Bengali Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Bengali Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Bengali Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Bengali Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK HK	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK HK Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK HK ExtraLight	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK HK Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK HK Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK HK SemiBold	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK JP	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK JP Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK JP ExtraLight	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK JP Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK JP Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK JP SemiBold	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK KR	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK KR Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK KR ExtraLight	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK KR Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK KR Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK KR SemiBold	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK SC	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK SC Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK SC ExtraLight	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK SC Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK SC Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK SC SemiBold	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK TC	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK TC Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK TC ExtraLight	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK TC Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK TC Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif CJK TC SemiBold	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Devanagari	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Devanagari Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Devanagari Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Devanagari Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Devanagari Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Display	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Display Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Display Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Display Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Display Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Dives Akuru	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Dogra	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Ethiopic	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Ethiopic Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Ethiopic Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Ethiopic Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Ethiopic Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Georgian	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Georgian Bk	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Georgian Lt	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Georgian Md	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Georgian Th	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Grantha	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Gujarati	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Gujarati Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Gujarati Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Gujarati Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Gujarati Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Gurmukhi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Gurmukhi Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Gurmukhi Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Gurmukhi Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Gurmukhi Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Hebrew	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Hebrew Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Hebrew Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Hebrew Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Hebrew Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Hentaigana	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Hentaigana Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Hentaigana Bold	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Hentaigana Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Hentaigana Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Kannada	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Kannada Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Kannada Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Kannada Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Kannada Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Khitan Small Script	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Khmer	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Khmer Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Khmer Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Khmer Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Khmer Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Khojki	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Lao	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Lao Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Lao Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Lao Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Lao Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Makasar	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Malayalam	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Malayalam Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Malayalam Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Malayalam Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Malayalam Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Myanmar	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Myanmar Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Myanmar Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Myanmar Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Myanmar Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif NP Hmong	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif NP Hmong Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Old Uyghur	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Oriya	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Oriya Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Ottoman Siyaq	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Sinhala	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Sinhala Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Sinhala Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Sinhala Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Sinhala Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Tamil	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Tamil Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Tamil Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Tamil Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Tamil Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Tangut	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Telugu	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Telugu Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Telugu Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Telugu Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Telugu Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Test	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Thai	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Thai Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Thai Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Thai Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Thai Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Tibetan	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Tibetan Black	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Tibetan Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Tibetan Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Tibetan Thin	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Todhri	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Toto	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Toto Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Vithkuqi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Vithkuqi Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Yezidi	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Serif Yezidi Medium	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Traditional Nushu	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Traditional Nushu Light	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Noto Znamenny Musical Notation	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Sans Serif	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+verticalMetrics	Serif	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	2	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	4	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	8	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	16	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	32	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	64	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	128	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	256	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	512	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	1024	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	2048	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	4096	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	8192	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	16384	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	32768	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	65536	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	131072	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	262144	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+largeText	524288	pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+typoLineMetrics		fail	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+defaultIgnorableHorizontalAdvance	With Text Shaping	fail	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+defaultIgnorableHorizontalAdvance	Without Text Shaping	fail	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.
+hugeFontMetrics		pass	blocked		Tests Qt QFontMetrics/QFontMetricsF advance/boundingRect/elidedText queries.

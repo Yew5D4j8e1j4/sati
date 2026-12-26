@@ -1,0 +1,81 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+moveSemantics		pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+boundingRect		pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+rangeFor		pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+rects		pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+swap		pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+setRects		pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+ellipseRegion		pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+polygonRegion		pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+bitmapRegion		pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+intersected	task30716	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+emptyPolygonRegion	no points	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+emptyPolygonRegion	one point	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+emptyPolygonRegion	two points, horizontal	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+emptyPolygonRegion	two points, vertical	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+emptyPolygonRegion	two points, diagonal	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+emptyPolygonRegion	triangle	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+emptyPolygonRegion	rectangle	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+intersects_region	rect overlap rect	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+intersects_region	rect not overlap rect	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+intersects_region	ellipse overlap ellipse	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+intersects_region	ellipse not overlap ellipse	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+intersects_rect	rect overlap rect	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+intersects_rect	rect not overlap rect	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+intersects_rect	ellipse overlap rect	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+intersects_rect	ellipse not overlap rect	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+contains_point		pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	empty 0	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	empty 1	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	empty 2	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	non overlapping	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	adjacent y-rects	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	adjacent x-rects	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	double merge	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	double merge 2	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	overlapping x	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	overlapping y	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	triple merge	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	don't merge y	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	equal 1	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_plus	equal 2	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_minus	empty 0	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_minus	empty 1	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_minus	empty 2	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_minus	simple 1	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_minus	simple 2	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_minus	empty 3	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_intersect	empty 0	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_intersect	empty 1	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_intersect	empty 2	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_intersect	simple 1	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_intersect	simple 2	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_intersect	merge 1	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_intersect	merge 2	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_intersect	empty 3	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_intersect	extents check	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_intersect	dont merge	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_xor	empty 0	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_xor	empty 1	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_xor	empty 2	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_xor	simple 1	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_xor	simple 2	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_xor	simple 3	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_xor	simple 4	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_xor	simple 5	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_xor	simple 6	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+operator_xor	simple 7	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+rectCount	empty	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+rectCount	rect	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+rectCount	2 rects	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+isEmpty	QRegion	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+isEmpty	minus	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+regionFromPath		pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+scaleRegions	1.0 single	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+scaleRegions	1.0 multi	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+scaleRegions	2.0 single	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+scaleRegions	2.0 multi	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+scaleRegions	-1.0 single	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+scaleRegions	-1.0 multi	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+scaleRegions	-2.0 single	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.
+scaleRegions	-2.0 multi	pass	no-equivalent		Tests Qt QRegion integer-rectangle boolean set-algebra class; Sati uses Bounds rects directly.

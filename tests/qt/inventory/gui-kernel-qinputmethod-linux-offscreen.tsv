@@ -1,0 +1,13 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+isVisible		pass	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.
+animating		pass	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.
+keyboarRectangle		pass	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.
+inputItemTransform		pass	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.
+cursorRectangle		pass	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.
+invokeAction		pass	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.
+reset		pass	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.
+commit		pass	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.
+update		pass	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.
+query		pass	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.
+inputDirection		pass	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.
+inputMethodAccepted		skip	blocked		Tests QInputMethod preedit/commit/cursorRectangle queries against QPA IME backend.

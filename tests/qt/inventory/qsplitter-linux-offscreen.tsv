@@ -1,0 +1,441 @@
+qt_case	qt_data_tag	qt_offscreen	qt_note	sati_headless	sati_test	note
+getSetCheck		pass		no-equivalent		Qt reads its style-derived default and toggles a retained opaqueResize property; Sati takes an explicit resize mode per declaration.
+setSizes	ok000000000001	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000002	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000003	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000004	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000005	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000006	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000007	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000010	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000011	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000012	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000013	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000014	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000015	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000016	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000017	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000020	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000021	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000022	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000023	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000024	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000025	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000026	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000027	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000030	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000031	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000032	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000033	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000034	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000035	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000036	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000037	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000040	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000041	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000042	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000043	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000044	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000045	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000046	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000047	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000050	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000051	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000052	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000053	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000054	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000055	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000056	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000057	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000060	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000061	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000062	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000063	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000064	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000065	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000066	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000067	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000070	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000071	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000072	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000073	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000074	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000075	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000076	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000077	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000100	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000101	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000102	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000103	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000104	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000105	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000106	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000107	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000110	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000111	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000112	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000113	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000114	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000115	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000116	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000117	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000120	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000121	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000122	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000123	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000124	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000125	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000126	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000127	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000130	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000131	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000132	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000133	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000134	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000135	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000136	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000137	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000140	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000141	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000142	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000143	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000144	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000145	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000146	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000147	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000150	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000151	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000152	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000153	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000154	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000155	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000156	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000157	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000160	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000161	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000162	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000163	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000165	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000166	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000167	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000170	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000171	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000172	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000173	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000174	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000175	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000176	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000177	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000200	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000201	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000202	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000203	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000204	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000205	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000206	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000207	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000210	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000211	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000212	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000213	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000214	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000215	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000216	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000217	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000220	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000221	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000222	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000223	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000224	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000225	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000226	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000227	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000230	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000231	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000232	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000233	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000234	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000235	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000236	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000237	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000240	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000241	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000242	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000243	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000244	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000245	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000246	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000247	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000250	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000251	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000252	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000253	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000254	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000255	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000256	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000257	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000260	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000261	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000262	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000263	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000264	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000265	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000266	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000267	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000270	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000271	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000272	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000273	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000274	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000275	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000276	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000277	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000300	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000301	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000302	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000303	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000304	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000305	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000306	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000307	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000310	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000311	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000312	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000313	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000314	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000315	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000316	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000317	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000320	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000321	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000322	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000323	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000324	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000325	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000326	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000327	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000330	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000331	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000332	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000333	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000334	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000335	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000336	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000337	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000340	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000341	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000342	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000343	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000344	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000345	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000346	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000347	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000350	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000351	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000352	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000353	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000354	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000355	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000356	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000357	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000360	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000361	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000363	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000364	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000365	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000366	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000367	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000370	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000371	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000372	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000373	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000374	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000375	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000376	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000377	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000400	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000401	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000402	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000403	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000404	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000405	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000406	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000407	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000410	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000411	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000412	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000413	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000414	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000415	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000416	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000417	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000420	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000421	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000422	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000423	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000424	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000425	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000426	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000427	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000430	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000431	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000432	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000433	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000434	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000435	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000436	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000437	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000440	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000441	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000442	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000443	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000444	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000445	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000446	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000447	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000450	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000451	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000452	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000453	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000454	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000455	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000456	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000457	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000460	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000461	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000462	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000463	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000464	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000465	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000466	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000467	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000470	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000471	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000472	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000473	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000474	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000475	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000476	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000477	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000500	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000501	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000502	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000503	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000504	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000505	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000506	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000507	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000510	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000511	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000512	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000513	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000514	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000515	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000516	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000517	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000520	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000521	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000522	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000523	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000524	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000525	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000526	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000527	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000530	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000531	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000532	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000533	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000534	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000535	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000536	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000537	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000540	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000541	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000542	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000543	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000544	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000545	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000546	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000547	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000550	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000551	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000552	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000553	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000554	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000555	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000556	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000557	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000561	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000562	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000563	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000564	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000565	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000566	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000567	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000570	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000571	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+setSizes	ok000000000572	pass		no-equivalent		Qt sets a size list and redistributes space among retained panes with per-pane minimums and collapse policy; Sati takes one app-owned divider value.
+saveAndRestoreState	ok0	pass		no-equivalent		Qt serializes and restores retained splitter properties and pane sizes, and rejects corrupt data; Sati has no splitter state format.
+saveAndRestoreState	ok1	pass		no-equivalent		Qt serializes and restores retained splitter properties and pane sizes, and rejects corrupt data; Sati has no splitter state format.
+saveAndRestoreState	ok2	pass		no-equivalent		Qt serializes and restores retained splitter properties and pane sizes, and rejects corrupt data; Sati has no splitter state format.
+saveAndRestoreState	ok3	pass		no-equivalent		Qt serializes and restores retained splitter properties and pane sizes, and rejects corrupt data; Sati has no splitter state format.
+saveAndRestoreState	ok4	pass		no-equivalent		Qt serializes and restores retained splitter properties and pane sizes, and rejects corrupt data; Sati has no splitter state format.
+saveAndRestoreState	ok5	pass		no-equivalent		Qt serializes and restores retained splitter properties and pane sizes, and rejects corrupt data; Sati has no splitter state format.
+saveAndRestoreState	ok6	pass		no-equivalent		Qt serializes and restores retained splitter properties and pane sizes, and rejects corrupt data; Sati has no splitter state format.
+saveAndRestoreState	ok7	pass		no-equivalent		Qt serializes and restores retained splitter properties and pane sizes, and rejects corrupt data; Sati has no splitter state format.
+saveAndRestoreState	ok8	pass		no-equivalent		Qt serializes and restores retained splitter properties and pane sizes, and rejects corrupt data; Sati has no splitter state format.
+addWidget		pass		no-equivalent		Qt owns and reorders a retained pane list, including implicit parenting and deletion; Sati declares one divider independently of pane ownership.
+insertWidget		pass		no-equivalent		Qt inserts and reorders retained panes by index; Sati has no indexed pane list.
+setStretchFactor	ok01	pass		no-equivalent		Qt mutates a retained pane's horizontal and vertical QSizePolicy stretch factors by index; Sati layout sizing is declared by the app.
+setStretchFactor	ok02	pass		no-equivalent		Qt mutates a retained pane's horizontal and vertical QSizePolicy stretch factors by index; Sati layout sizing is declared by the app.
+setStretchFactor	ok03	pass		no-equivalent		Qt mutates a retained pane's horizontal and vertical QSizePolicy stretch factors by index; Sati layout sizing is declared by the app.
+setStretchFactor	ok04	pass		no-equivalent		Qt mutates a retained pane's horizontal and vertical QSizePolicy stretch factors by index; Sati layout sizing is declared by the app.
+setStretchFactor	ok05	pass		no-equivalent		Qt mutates a retained pane's horizontal and vertical QSizePolicy stretch factors by index; Sati layout sizing is declared by the app.
+setStretchFactor	ok06	pass		no-equivalent		Qt mutates a retained pane's horizontal and vertical QSizePolicy stretch factors by index; Sati layout sizing is declared by the app.
+setStretchFactor	ok07	pass		no-equivalent		Qt mutates a retained pane's horizontal and vertical QSizePolicy stretch factors by index; Sati layout sizing is declared by the app.
+setStretchFactor	ok08	pass		no-equivalent		Qt mutates a retained pane's horizontal and vertical QSizePolicy stretch factors by index; Sati layout sizing is declared by the app.
+setStretchFactor	ok09	pass		no-equivalent		Qt mutates a retained pane's horizontal and vertical QSizePolicy stretch factors by index; Sati layout sizing is declared by the app.
+testShowHide	hideNone	pass		no-equivalent		Qt automatically redistributes retained pane geometry and derives handle visibility from hidden children; Sati apps declare pane and divider visibility.
+testShowHide	hide2	pass		no-equivalent		Qt automatically redistributes retained pane geometry and derives handle visibility from hidden children; Sati apps declare pane and divider visibility.
+testShowHide	hide1	pass		no-equivalent		Qt automatically redistributes retained pane geometry and derives handle visibility from hidden children; Sati apps declare pane and divider visibility.
+testShowHide	hideall	pass		no-equivalent		Qt automatically redistributes retained pane geometry and derives handle visibility from hidden children; Sati apps declare pane and divider visibility.
+testRemoval		pass		no-equivalent		Qt deletes a retained pane and preserves the former visible handle at a hidden index; Sati has no indexed handle identities.
+rubberBandNotInSplitter		pass		no-equivalent		Qt directly creates a rubber band via protected API and verifies it is excluded from the retained pane count; Sati has no retained pane count.
+saveAndRestoreStateOfNotYetShownSplitter		pass		no-equivalent		Qt restores serialized state before show and checks attached widgets have valid geometry; Sati has no splitter state format.
+saveAndRestoreHandleWidth		pass		no-equivalent		Qt serializes a style-derived handle width and checks the restored style fallback; Sati has no splitter state format.
+replaceWidget	negative index	pass		no-equivalent		Qt replaces a pane by index, transferring widget ownership and preserving retained sizes and visibility; Sati has no pane replacement operation.
+replaceWidget	index too large	pass		no-equivalent		Qt replaces a pane by index, transferring widget ownership and preserving retained sizes and visibility; Sati has no pane replacement operation.
+replaceWidget	visible, not collapsed	pass		no-equivalent		Qt replaces a pane by index, transferring widget ownership and preserving retained sizes and visibility; Sati has no pane replacement operation.
+replaceWidget	visible, collapsed	pass		no-equivalent		Qt replaces a pane by index, transferring widget ownership and preserving retained sizes and visibility; Sati has no pane replacement operation.
+replaceWidget	not visible, not collapsed	pass		no-equivalent		Qt replaces a pane by index, transferring widget ownership and preserving retained sizes and visibility; Sati has no pane replacement operation.
+replaceWidget	not visible, collapsed	pass		no-equivalent		Qt replaces a pane by index, transferring widget ownership and preserving retained sizes and visibility; Sati has no pane replacement operation.
+replaceWidgetWithSplitterChild	replace with null widget	pass		no-equivalent		Qt rejects replacement by an attached or pending child and observes deferred attachment; Sati has no retained child events or replacement operation.
+replaceWidgetWithSplitterChild	replace with itself	pass		no-equivalent		Qt rejects replacement by an attached or pending child and observes deferred attachment; Sati has no retained child events or replacement operation.
+replaceWidgetWithSplitterChild	replace with sibling, after recalc	pass		no-equivalent		Qt rejects replacement by an attached or pending child and observes deferred attachment; Sati has no retained child events or replacement operation.
+replaceWidgetWithSplitterChild	replace with sibling, before recalc	pass		no-equivalent		Qt rejects replacement by an attached or pending child and observes deferred attachment; Sati has no retained child events or replacement operation.
+replaceWidgetWhileHidden	visibleToVisible	pass		no-equivalent		Qt retains a new pane's explicit hide state across replacement; Sati pane declarations are app-owned.
+replaceWidgetWhileHidden	hiddenToVisible	pass		no-equivalent		Qt retains a new pane's explicit hide state across replacement; Sati pane declarations are app-owned.
+replaceWidgetWhileHidden	visibleToHidden	pass		no-equivalent		Qt retains a new pane's explicit hide state across replacement; Sati pane declarations are app-owned.
+replaceWidgetWhileHidden	hiddenToHidden	pass		no-equivalent		Qt retains a new pane's explicit hide state across replacement; Sati pane declarations are app-owned.
+handleMinimumWidth		pass		blocked		Qt checks the QWidget handle extent at requested widths 0–9 in both orientations; Sati exposes a layout strip plus separate hit slop, and nonpositive thickness selects a fallback.
+task187373_addAbstractScrollAreas	QGraphicsView 1	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QGraphicsView 2	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QGraphicsView 3	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QMdiArea 1	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QMdiArea 2	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QMdiArea 3	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QScrollArea 1	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QScrollArea 2	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QScrollArea 3	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QTextEdit 1	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QTextEdit 2	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QTextEdit 3	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QTreeView 1	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QTreeView 2	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task187373_addAbstractScrollAreas	QTreeView 3	pass		no-equivalent		Qt adopts retained scroll areas implicitly or explicitly and shows their viewports; Sati has no constructor-time widget attachment.
+task169702_sizes		pass		no-equivalent		Qt renegotiates nested retained splitters when a child invalidates its QSizeHint; Sati apps declare each divider value and layout constraints.
+taskQTBUG_4101_ensureOneNonCollapsedWidget	last non collapsed hidden	pass		no-equivalent		Qt recovers one pane after hiding or deleting the last noncollapsed retained child; Sati has no multi-pane collapse policy.
+taskQTBUG_4101_ensureOneNonCollapsedWidget	last non collapsed deleted	pass		no-equivalent		Qt recovers one pane after hiding or deleting the last noncollapsed retained child; Sati has no multi-pane collapse policy.
+taskQTBUG_102249_moveNonPressed		pass		pass	qsplitter.task_qtbug_102249_move_non_pressed	Left-held normalized move without a press leaves change count, value and pane/divider geometry unchanged. Qt dispatches directly to hidden handle(0); Sati uses the visible divider's hit region.
+setLayout		pass		no-equivalent		Qt emits a warning on attaching a QLayout and preserves its pointer; Sati has no retained layout attachment API.
+autoAdd		pass		no-equivalent		Qt attaches and removes retained child widgets automatically while excluding child dialogs; Sati has no corresponding child event model.

@@ -1,0 +1,120 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+navigation1		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	startBlock1	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	endBlock1	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	startBlock2	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	endBlock2	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	multiBlock1	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	multiBlock2	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	multiBlock3	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	multiBlock4	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	multiBlock5	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	multiBlock6	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	multiBlock7	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	multiBlock8	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	multiBlock9	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	multiBlock10	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	multiBlock11	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	PreviousWord1	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	PreviousWord2	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	EndWord1	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	NextWord1	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	NextWord2	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	StartWord1	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	StartWord3	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation2	PreviousCharacter	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation3		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation4		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation5		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation6		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation7		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation8		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation9		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+navigation10		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+movePositionEndOfLine		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertBlock		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertWithBlockSeparator1		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertWithBlockSeparator2		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertWithBlockSeparator3		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertWithBlockSeparator4		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+clearObjectType1		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+clearObjectType2		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+clearObjectType3		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+comparisonOperators1		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+comparisonOperators2		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+selection1		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+dontCopyTableAttributes		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+checkFrame1		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+checkFrame2		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+tableMovement		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+selectionsInTable		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertBlockToUseCharFormat		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+selectedText		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertBlockShouldRemoveSelection		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertBlockShouldRemoveSelection2		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+mergeCellShouldUpdateSelection		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+joinPreviousEditBlock		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+setBlockFormatInTable		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+blockCharFormat		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+blockCharFormat2		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+blockCharFormat3		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+blockCharFormatOnSelection		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+anchorInitialized1		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+anchorInitialized2		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+anchorInitialized3		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+selectWord		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+selectWordWithSeparators	dereference	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+selectWordWithSeparators	funcsignature	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+selectWordWithSeparators	def	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+startOfWord		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+selectBlock		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+selectVisually		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertText		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertHtml	insert as html at end of heading	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertHtml	insert as html in new block at end of heading	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertHtml	insert as html in middle of heading	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertHtml	insert as text at end of heading	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertHtml	insert as text in new block at end of heading	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertHtml	insert as text in middle of heading	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertMarkdown	bold fragment in italic span	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertMarkdown	list in a paragraph	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertMarkdown	list in a list	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertMarkdown	list after a list	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertMarkdown	markdown heading at end of markdown heading	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertMarkdown	markdown heading into middle of markdown heading	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertMarkdown	markdown heading without trailing newline into middle of markdown heading	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertMarkdown	text into middle of markdown heading after newline	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertMarkdown	text into middle of markdown heading before newline	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+insertFragmentShouldUseCurrentCharFormat		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+endOfLine		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+editBlocksDuringRemove		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+selectAllDuringRemove		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+update	removeInsideSelection	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+update	removeInsideSelectionWithSwappedAnchorAndPosition	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+update	replaceInsideSelection	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+update	replaceInsideSelectionWithSwappedAnchorAndPosition	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+update	removeBeforeSelection	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+update	removeAfterSelection	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+disallowSettingObjectIndicesOnCharFormats		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+blockAndColumnNumber		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+clearCells		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+task244408_wordUnderCursor	trailingSpace	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+task244408_wordUnderCursor	noTrailingSpace	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+adjustCursorsOnInsert		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+cursorPositionWithBlockUndoAndRedo		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+cursorPositionWithBlockUndoAndRedo2		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+cursorPositionWithBlockUndoAndRedo3		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+joinNonEmptyRemovedBlockUserState		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+crashOnDetachingDanglingCursor		pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	skin tone	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	ZWJ family	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	ZWJ profession	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	flag	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	simple emoji	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	two skin tone emoji	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	two ZWJ sequences	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	two flags	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	keycap	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	tag sequence	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	devanagari consonant+vowel	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.
+deletePreviousGraphemeCluster	thai base+combining	pass	blocked		Tests Qt QTextCursor rich-text block/fragment/table/list editing APIs; Sati text_input is plain UTF-8 single/multiline.

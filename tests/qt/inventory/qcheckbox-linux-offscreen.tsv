@@ -1,0 +1,18 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+setChecked		pass	pass	qcheckbox.set_checked	App-owned value is preserved and each Space click toggles the real control.
+setCheckedSignal		pass	blocked		No built-in change notification when application code writes the check state.
+setTriState		pass	no-equivalent		Sati provides binary and mixed-state declarations, rather than the retained mode setter and transition tested here.
+setText	data0	pass	deferred		Label/text work is paused; retain the exact Qt data row.
+setText	data1	pass	deferred		Label/text work is paused; retain the exact Qt data row.
+setText	data2	pass	deferred		Label/text work is paused; retain the exact Qt data row.
+setText	data3	pass	deferred		Label/text work is paused; retain the exact Qt data row.
+setText	data4	pass	deferred		Label/text work is paused; retain the exact Qt data row.
+isToggleButton		pass	no-equivalent		No retained isCheckable property; the checkbox declaration is a toggle control.
+setDown		pass	blocked		No independent public programmatic setDown operation.
+setAutoRepeat		pass	blocked		No checkbox autorepeat setting to exercise before checking Qt's isCheckable property.
+toggle		pass	no-equivalent		The app owns the state; negating a variable in the fixture would not test a Sati control method.
+pressed		pass	pass	qcheckbox.pressed	Space-down reports press without toggling; Space-up reports release and toggles.
+toggled		pass	no-equivalent		No retained programmatic toggle method with distinct toggled/clicked notifications.
+checkStateChanged		pass	blocked		No built-in notification for programmatic state changes or deprecated Qt signal equivalent.
+foregroundRole		pass	no-equivalent		Sati styles use colors and roles defined by its own palette, not a retained Qt foregroundRole getter.
+minimumSizeHint		pass	no-equivalent		Sati sizes the declared element in layout and does not publish separate Qt-style minimumSizeHint and sizeHint getters.

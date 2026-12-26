@@ -1,0 +1,13 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained QAction/QToolButton::setDefaultAction(), iconSize, or sizeHint APIs with no immediate-mode equivalent.
+triggered		pass	blocked		Requires QMenu popup modes (DelayedPopup/MenuButtonPopup/InstantPopup), popup timer, QAction autorepeat, or toolButtonStyle priority collapse.
+collapseTextOnPriority		pass	blocked		Requires QMenu popup modes (DelayedPopup/MenuButtonPopup/InstantPopup), popup timer, QAction autorepeat, or toolButtonStyle priority collapse.
+task230994_iconSize		pass	no-equivalent		Tests retained QAction/QToolButton::setDefaultAction(), iconSize, or sizeHint APIs with no immediate-mode equivalent.
+task176137_autoRepeatOfAction		pass	blocked		Requires QMenu popup modes (DelayedPopup/MenuButtonPopup/InstantPopup), popup timer, QAction autorepeat, or toolButtonStyle priority collapse.
+qtbug_26956_popupTimerDone		pass	blocked		Requires QMenu popup modes (DelayedPopup/MenuButtonPopup/InstantPopup), popup timer, QAction autorepeat, or toolButtonStyle priority collapse.
+qtbug_34759_sizeHintResetWhenSettingMenu		pass	no-equivalent		Tests retained QAction/QToolButton::setDefaultAction(), iconSize, or sizeHint APIs with no immediate-mode equivalent.
+defaultActionSynced		pass	no-equivalent		Tests retained QAction/QToolButton::setDefaultAction(), iconSize, or sizeHint APIs with no immediate-mode equivalent.
+defaultActionChangedConnectionIsUnique		pass	no-equivalent		Tests retained QAction/QToolButton::setDefaultAction(), iconSize, or sizeHint APIs with no immediate-mode equivalent.
+deleteInHandler		pass	pass	qtoolbutton.delete_in_handler	Stopping declaration of kde_tool_button inside its click handler completes cleanly across subsequent frames.
+emptyMenu		pass	blocked		Requires QMenu popup modes (DelayedPopup/MenuButtonPopup/InstantPopup), popup timer, QAction autorepeat, or toolButtonStyle priority collapse.
+popupMode		pass	blocked		Requires QMenu popup modes (DelayedPopup/MenuButtonPopup/InstantPopup), popup timer, QAction autorepeat, or toolButtonStyle priority collapse.

@@ -72,8 +72,9 @@ Actual `DEFAULT_WINDOW` (`src/app.odin`):
 
 ### `interact`, `Interaction_Config`, and `Response`
 - `interact(id = {}, config = {}, ctx = nil) -> Response`
-- `Interaction_Config` fields: `activate_on`, `click_count`, `keep_focus`, `disabled`, `pointer_only`, `text_input`, `captures_touch_drag`, `touch_drag_axis`, `disable_enter_activation`, `captures_wheel`, `captures_tab`, `captures_backtab`.
+- `Interaction_Config` fields: `activate_on`, `click_count`, `keep_focus`, `disabled`, `pointer_only`, `text_input`, `captures_touch_drag`, `touch_drag_axis`, `disable_enter_activation`, `release_on_pointer_exit`, `captures_wheel`, `captures_tab`, `captures_backtab`.
 - `Response` fields: `hovered`, `hovered_within`, `focused`, `focused_within`, `pressed`, `held` (mouse `held` requires **both** `captured && hovered`; keyboard `held` covers `Space` or `Enter` when `activate_on == .Release`), `activated`, `released`, `release_velocity`, `long_pressed`, `click_count`, `press_count`, `press_pointer_kind`, `secondary_pressed`, `secondary_clicked`, `middle_pressed`, `middle_clicked`, `middle_held`, `middle_released`, `wheel_delta`, `wheel_modifiers`, `pinch_scale`.
+- Release-triggered keys report `pressed` on the initial key-down and `released` on key-up or Escape cancellation. Buttons use `release_on_pointer_exit` to report release when a held pointer leaves the target, re-arm on return, and avoid reporting a second release on mouse-up outside. Pointer capture is retained until mouse-up.
 - Focus & scopes: `begin_focus_scope(id, ctx = nil, z_index: i32 = 0) -> Focus_Scope`, `set_focus`, `clear_focus`, `is_focused`.
 - IME: `set_text_input_area(rect, ..., input_kind, capitalization, autocorrect, multiline, return_key, ctx)`.
 - Cursors: `set_cursor(kind)`, `set_custom_cursor`, `get_custom_cursor`.

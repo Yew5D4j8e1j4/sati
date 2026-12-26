@@ -114,7 +114,7 @@ shell_requests := [?]Message{
 @(private)
 shell_events := [?]Message{{"ping", "u", nil}}
 @(private)
-shell_interface := Interface{"xdg_wm_base", 1, len(shell_requests), raw_data(shell_requests[:]), len(shell_events), raw_data(shell_events[:])}
+shell_interface := Interface{"xdg_wm_base", 6, len(shell_requests), raw_data(shell_requests[:]), len(shell_events), raw_data(shell_events[:])}
 
 @(private)
 xdg_surface_requests := [?]Message{
@@ -127,7 +127,7 @@ xdg_surface_requests := [?]Message{
 @(private)
 xdg_surface_events := [?]Message{{"configure", "u", nil}}
 @(private)
-xdg_surface_interface := Interface{"xdg_surface", 1, len(xdg_surface_requests), raw_data(xdg_surface_requests[:]), len(xdg_surface_events), raw_data(xdg_surface_events[:])}
+xdg_surface_interface := Interface{"xdg_surface", 6, len(xdg_surface_requests), raw_data(xdg_surface_requests[:]), len(xdg_surface_events), raw_data(xdg_surface_events[:])}
 
 @(private)
 toplevel_requests := [?]Message{
@@ -147,9 +147,14 @@ toplevel_requests := [?]Message{
 	{"set_minimized", "", nil},
 }
 @(private)
-toplevel_events := [?]Message{{"configure", "iia", nil}, {"close", "", nil}}
+toplevel_events := [?]Message{
+	{"configure", "iia", nil},
+	{"close", "", nil},
+	{"configure_bounds", "4ii", nil},
+	{"wm_capabilities", "5a", nil},
+}
 @(private)
-xdg_toplevel_interface := Interface{"xdg_toplevel", 1, len(toplevel_requests), raw_data(toplevel_requests[:]), len(toplevel_events), raw_data(toplevel_events[:])}
+xdg_toplevel_interface := Interface{"xdg_toplevel", 6, len(toplevel_requests), raw_data(toplevel_requests[:]), len(toplevel_events), raw_data(toplevel_events[:])}
 
 @(private)
 decoration_manager_requests := [?]Message{{"destroy", "", nil}, {"get_toplevel_decoration", "no", raw_data(decoration_types[:])}}
@@ -1374,6 +1379,12 @@ WL_Window :: struct {
 	height:               i32,
 	pending_w:            i32,
 	pending_h:            i32,
+	pending_bounds_w:     i32,
+	pending_bounds_h:     i32,
+	suspended:            bool,
+	activated:            bool,
+	maximized:            bool,
+	fullscreen:           bool,
 	scale:                i32,
 	fractional_scale_120: u32,
 	configured:  bool,
@@ -1456,6 +1467,9 @@ Wayland_Backend :: struct {
 	text_input_manager: Proxy,
 	data_device_manager: Proxy,
 	primary_selection_manager: Proxy,
+	xdg_output_manager: Proxy,
+	xdg_output_manager_version: u32,
+	screens: [dynamic]^WL_Screen,
 
 	seat:           Proxy,
 	pointer:        Proxy,
@@ -1644,6 +1658,10 @@ wayland_backend_destroy :: proc(wb: ^Wayland_Backend) {
 		wb_destroy_window(wb, w.handle)
 	}
 	delete(wb.windows)
+	for s in wb.screens {
+		wl_screen_destroy(s)
+	}
+	delete(wb.screens)
 	wb_end_drop_transfer(wb, false)
 
 	for offer in wb.offers {
@@ -1664,8 +1682,20 @@ wayland_backend_destroy :: proc(wb: ^Wayland_Backend) {
 	destroy_proxy(wb.text_input, Text_Input_V3_Request.Destroy)
 	destroy_proxy(wb.primary_device, Primary_Selection_Device_Request.Destroy)
 	if wb.data_device != nil {wl_proxy_destroy(wb.data_device)}
-	if wb.pointer != nil {wl_proxy_destroy(wb.pointer)}
-	if wb.keyboard != nil {wl_proxy_destroy(wb.keyboard)}
+	if wb.pointer != nil {
+		if wl_proxy_get_version(wb.pointer) >= 3 {
+			destroy_proxy(wb.pointer, Pointer_Request.Release)
+		} else {
+			wl_proxy_destroy(wb.pointer)
+		}
+	}
+	if wb.keyboard != nil {
+		if wl_proxy_get_version(wb.keyboard) >= 3 {
+			destroy_proxy(wb.keyboard, Keyboard_Request.Release)
+		} else {
+			wl_proxy_destroy(wb.keyboard)
+		}
+	}
 	if wb.touch != nil {
 		if wl_proxy_get_version(wb.touch) >= 3 {
 			destroy_proxy(wb.touch, Touch_Request.Release)
@@ -1673,7 +1703,15 @@ wayland_backend_destroy :: proc(wb: ^Wayland_Backend) {
 			wl_proxy_destroy(wb.touch)
 		}
 	}
-	if wb.seat != nil {wl_proxy_destroy(wb.seat)}
+	if wb.seat != nil {
+		if wl_proxy_get_version(wb.seat) >= 5 {
+			destroy_proxy(wb.seat, Seat_Request.Release)
+		} else {
+			wl_proxy_destroy(wb.seat)
+		}
+	}
+
+	destroy_proxy(wb.xdg_output_manager, Xdg_Output_Manager_Request.Destroy)
 
 	destroy_proxy(wb.fractional_scale_manager, Fractional_Scale_Manager_Request.Destroy)
 	destroy_proxy(wb.viewporter, Viewporter_Request.Destroy)
@@ -1738,7 +1776,7 @@ wb_registry_global :: proc "c" (data: rawptr, registry: Proxy, name: u32, iface:
 	case "wl_shm":
 		wb.shm = bind(registry, name, &wl_shm_interface, 1)
 	case "xdg_wm_base":
-		wb.shell = bind(registry, name, &shell_interface, 1)
+		wb.shell = bind(registry, name, &shell_interface, min(version, 6))
 		_ = wl_proxy_add_listener(wb.shell, &wb_shell_listener, wb)
 	case "zxdg_decoration_manager_v1":
 		wb.decoration_manager = bind(registry, name, &decoration_manager_interface, 1)
@@ -1767,9 +1805,21 @@ wb_registry_global :: proc "c" (data: rawptr, registry: Proxy, name: u32, iface:
 		wb.data_device_manager = bind(registry, name, &wl_data_device_manager_interface, min(version, 3))
 	case "zwp_primary_selection_device_manager_v1":
 		wb.primary_selection_manager = bind(registry, name, &zwp_primary_selection_device_manager_v1_interface, 1)
+	case "wl_output":
+		_ = wl_screen_create(wb, name, version)
+	case "zxdg_output_manager_v1":
+		if wb.xdg_output_manager == nil {
+			wb.xdg_output_manager_version = min(version, 3)
+			wb.xdg_output_manager = bind(registry, name, &zxdg_output_manager_v1_interface, wb.xdg_output_manager_version)
+			if wb.xdg_output_manager != nil {
+				for s in wb.screens {
+					wl_screen_init_xdg_output(s, wb.xdg_output_manager)
+				}
+			}
+		}
 	case "wl_seat":
 		if wb.seat == nil {
-			wb.seat = bind(registry, name, &wl_seat_interface, min(version, 8))
+			wb.seat = bind(registry, name, &wl_seat_interface, min(version, 10))
 			_ = wl_proxy_add_listener(wb.seat, &wb_seat_listener, wb)
 		}
 	}
@@ -1794,7 +1844,18 @@ wb_registry_global :: proc "c" (data: rawptr, registry: Proxy, name: u32, iface:
 }
 
 @(private)
-wb_registry_remove :: proc "c" (_: rawptr, _: Proxy, _: u32) {}
+wb_registry_remove :: proc "c" (data: rawptr, _: Proxy, name: u32) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return}
+	for s, i in wb.screens {
+		if s.output_id == name {
+			ordered_remove(&wb.screens, i)
+			wl_screen_destroy(s)
+			return
+		}
+	}
+}
 
 @(private)
 wb_registry_listener := struct {
@@ -1833,7 +1894,11 @@ wb_seat_capabilities :: proc "c" (data: rawptr, seat: Proxy, caps: u32) {
 		wb.last_custom_pixels = nil
 		destroy_proxy(wb.cursor_shape, Cursor_Shape_Device_Request.Destroy)
 		wb.cursor_shape = nil
-		wl_proxy_destroy(wb.pointer)
+		if wl_proxy_get_version(wb.pointer) >= 3 {
+			destroy_proxy(wb.pointer, Pointer_Request.Release)
+		} else {
+			wl_proxy_destroy(wb.pointer)
+		}
 		wb.pointer = nil
 		wb.pointer_focus = INVALID_WINDOW
 		wb.pointer_left_down = false
@@ -1846,7 +1911,11 @@ wb_seat_capabilities :: proc "c" (data: rawptr, seat: Proxy, caps: u32) {
 		wb.keyboard = create_proxy(seat, Seat_Request.Get_Keyboard, &wl_keyboard_interface, {})
 		if wb.keyboard != nil {_ = wl_proxy_add_listener(wb.keyboard, &wb_keyboard_listener, wb)}
 	} else if !has_keyboard && wb.keyboard != nil {
-		wl_proxy_destroy(wb.keyboard)
+		if wl_proxy_get_version(wb.keyboard) >= 3 {
+			destroy_proxy(wb.keyboard, Keyboard_Request.Release)
+		} else {
+			wl_proxy_destroy(wb.keyboard)
+		}
 		wb.keyboard = nil
 		wb.repeat_deadline = {}
 		if w := wb_find_window(wb, wb.keyboard_focus); w != nil {
@@ -1893,7 +1962,7 @@ wb_touch_down :: proc "c" (data: rawptr, _: Proxy, serial, time_ms: u32, surface
 	}
 	wb_emit(wb, Event{
 		window       = w.handle,
-		timestamp_ns = u64(time_ms) * 1_000_000,
+		timestamp_ns = u64(time.tick_now()._nsec),
 		payload      = Event_Touch{id = u64(id), phase = .Down, x = x, y = y},
 	})
 }
@@ -1909,7 +1978,7 @@ wb_touch_up :: proc "c" (data: rawptr, _: Proxy, serial, time_ms: u32, id: i32) 
 		tp = {}
 		wb_emit(wb, Event{
 			window       = win,
-			timestamp_ns = u64(time_ms) * 1_000_000,
+			timestamp_ns = u64(time.tick_now()._nsec),
 			payload      = Event_Touch{id = u64(id), phase = .Up, x = x, y = y},
 		})
 		return
@@ -1926,7 +1995,7 @@ wb_touch_motion :: proc "c" (data: rawptr, _: Proxy, time_ms: u32, id, sx, sy: i
 		tp.x, tp.y = x, y
 		wb_emit(wb, Event{
 			window       = tp.window,
-			timestamp_ns = u64(time_ms) * 1_000_000,
+			timestamp_ns = u64(time.tick_now()._nsec),
 			payload      = Event_Touch{id = u64(id), phase = .Move, x = x, y = y},
 		})
 		return
@@ -1998,6 +2067,12 @@ wb_pointer_enter :: proc "c" (data: rawptr, _: Proxy, serial: u32, surface: Prox
 	wb.pointer_y = wl_fixed_to_f32(sy)
 	wb.has_last_cursor = false
 	if w != nil {
+		// Mirror QWaylandInputDevice::Pointer::pointer_enter -> updateCursor() immediately using enter_serial.
+		if wb.cursor_shape != nil {
+			send(wb.cursor_shape, Cursor_Shape_Device_Request.Set_Shape, {u = serial}, {u = cursor_kind_to_wp_shape(.Default)})
+			wb.last_cursor = .Default
+			wb.has_last_cursor = true
+		}
 		wb_emit(wb, Event{window = w.handle, payload = Event_Pointer_Enter{x = wb.pointer_x, y = wb.pointer_y, kind = .Mouse}})
 	}
 }
@@ -3116,9 +3191,13 @@ wb_xdg_surface_configure :: proc "c" (data: rawptr, _: Proxy, serial: u32) {
 	w := cast(^WL_Window)data
 	if !w.visible {return}
 	w.configure_serial, w.ack_pending = serial, true
+	target_w := w.pending_w > 0 ? w.pending_w : w.width
+	target_h := w.pending_h > 0 ? w.pending_h : w.height
+	if w.pending_w == 0 && w.pending_bounds_w > 0 {target_w = min(target_w, w.pending_bounds_w)}
+	if w.pending_h == 0 && w.pending_bounds_h > 0 {target_h = min(target_h, w.pending_bounds_h)}
 	resized := false
-	if w.pending_w > 0 && w.pending_h > 0 && (w.pending_w != w.width || w.pending_h != w.height) {
-		w.width, w.height = w.pending_w, w.pending_h
+	if target_w > 0 && target_h > 0 && (target_w != w.width || target_h != w.height) {
+		w.width, w.height = target_w, target_h
 		resized = true
 	}
 	w.configured = true
@@ -3192,10 +3271,36 @@ wb_exported_listener := struct {
 wb_xdg_surface_listener := struct {configure: proc "c" (rawptr, Proxy, u32)}{wb_xdg_surface_configure}
 
 @(private)
-wb_toplevel_configure :: proc "c" (data: rawptr, _: Proxy, width, height: i32, _: rawptr) {
+WL_Array :: struct {
+	size:  uint,
+	alloc: uint,
+	data:  rawptr,
+}
+
+@(private)
+wb_toplevel_configure :: proc "c" (data: rawptr, _: Proxy, width, height: i32, states_ptr: rawptr) {
 	w := cast(^WL_Window)data
-	w.pending_w = width > 0 ? width : w.width
-	w.pending_h = height > 0 ? height : w.height
+	w.pending_w = width
+	w.pending_h = height
+	w.activated = false
+	w.maximized = false
+	w.fullscreen = false
+	w.suspended = false
+	if states_ptr != nil {
+		arr := cast(^WL_Array)states_ptr
+		count := arr.size / size_of(u32)
+		if count > 0 && arr.data != nil {
+			states := (cast([^]u32)arr.data)[:count]
+			for st in states {
+				switch st {
+				case 1: w.maximized = true   // XDG_TOPLEVEL_STATE_MAXIMIZED
+				case 2: w.fullscreen = true  // XDG_TOPLEVEL_STATE_FULLSCREEN
+				case 4: w.activated = true   // XDG_TOPLEVEL_STATE_ACTIVATED
+				case 9: w.suspended = true   // XDG_TOPLEVEL_STATE_SUSPENDED
+				}
+			}
+		}
+	}
 }
 
 @(private)
@@ -3206,10 +3311,22 @@ wb_toplevel_close :: proc "c" (data: rawptr, _: Proxy) {
 }
 
 @(private)
+wb_toplevel_configure_bounds :: proc "c" (data: rawptr, _: Proxy, width, height: i32) {
+	w := cast(^WL_Window)data
+	w.pending_bounds_w = width
+	w.pending_bounds_h = height
+}
+
+@(private)
+wb_toplevel_wm_capabilities :: proc "c" (_: rawptr, _: Proxy, _: rawptr) {}
+
+@(private)
 wb_toplevel_listener := struct {
-	configure: proc "c" (rawptr, Proxy, i32, i32, rawptr),
-	close:     proc "c" (rawptr, Proxy),
-}{wb_toplevel_configure, wb_toplevel_close}
+	configure:        proc "c" (rawptr, Proxy, i32, i32, rawptr),
+	close:            proc "c" (rawptr, Proxy),
+	configure_bounds: proc "c" (rawptr, Proxy, i32, i32),
+	wm_capabilities:  proc "c" (rawptr, Proxy, rawptr),
+}{wb_toplevel_configure, wb_toplevel_close, wb_toplevel_configure_bounds, wb_toplevel_wm_capabilities}
 
 @(private)
 wb_popup_configure :: proc "c" (data: rawptr, _: Proxy, _, _, width, height: i32) {

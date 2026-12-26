@@ -1,0 +1,57 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+qhighdpiscaling	96	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+qhighdpiscaling	192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+qhighdpiscaling	144-168-192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+qhighdpiscaling	240-252-360	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+minimumDpr		pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+noscreens		pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenDpiAndDpr	96	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenDpiAndDpr	192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenDpiAndDpr	144-168-192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenDpiAndDpr	240-252-360	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenDpiChange		pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenDpiChangeWithWindow		pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+environment_QT_SCALE_FACTOR		pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+environment_QT_SCREEN_SCALE_FACTORS	list	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+environment_QT_SCREEN_SCALE_FACTORS	names	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+environment_QT_SCREEN_SCALE_FACTORS	empty	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+environment_QT_SCREEN_SCALE_FACTORS	bogus-1	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+environment_QT_SCREEN_SCALE_FACTORS	bogus-2	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+environment_QT_USE_PHYSICAL_DPI		pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+environment_QT_SCALE_FACTOR_ROUNDING_POLICY		pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+application_setScaleFactorRoundingPolicy		pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenAt	96	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenAt	192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenAt	144-168-192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenAt	240-252-360	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenGeometry	96	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenGeometry	192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenGeometry	144-168-192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenGeometry	240-252-360	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenAvailableGeometry	1.0	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenAvailableGeometry	1.25	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenAvailableGeometry	2.0	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+screenAvailableGeometry	4.0	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+windowGeometry	96	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+windowGeometry	192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+windowGeometry	144-168-192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+windowGeometry	240-252-360	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+spanningWindows	96	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+spanningWindows	192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+spanningWindows	144-168-192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+spanningWindows	240-252-360	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+mouseEvents	96	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+mouseEvents	192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+mouseEvents	144-168-192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+mouseEvents	240-252-360	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+mouseVelocity	96	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+mouseVelocity	192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+mouseVelocity	144-168-192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+mouseVelocity	240-252-360	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+setCursor	96	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+setCursor	192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+setCursor	144-168-192	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+setCursor	240-252-360	pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+setGlobalFactorEmits		pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+setScreenFactorEmits		pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.
+moveWindowBetweenScreens		pass	blocked		Tests QGuiApplication devicePixelRatio/QScreen high-DPI coordinate scaling across native/virtual screens.

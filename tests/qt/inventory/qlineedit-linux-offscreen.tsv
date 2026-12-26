@@ -1,0 +1,393 @@
+qt_case	qt_data_tag	qt_offscreen	qt_note	sati_result	sati_test	blocker
+getSetCheck		pass		blocked		No public line-edit validator attachment/query or per-field drag-enabled toggle.
+experimental		pass		blocked		No public line-edit input mask or validator.
+upperAndLowercase		pass		pass	qlineedit.upper_and_lowercase	
+setInputMask	keys ip_localhost	pass		blocked		No public line-edit input mask.
+setInputMask	keys mac	pass		blocked		No public line-edit input mask.
+setInputMask	keys mac2	pass		blocked		No public line-edit input mask.
+setInputMask	keys byte	pass		blocked		No public line-edit input mask.
+setInputMask	keys halfbytes	pass		blocked		No public line-edit input mask.
+setInputMask	keys blank char same type as content	pass		blocked		No public line-edit input mask.
+setInputMask	keys parts of ip_localhost	pass		blocked		No public line-edit input mask.
+setInputMask	keys ip_null	pass		blocked		No public line-edit input mask.
+setInputMask	keys ip_null_hash	pass		blocked		No public line-edit input mask.
+setInputMask	keys ip_overflow	pass		blocked		No public line-edit input mask.
+setInputMask	keys uppercase	pass		blocked		No public line-edit input mask.
+setInputMask	keys lowercase	pass		blocked		No public line-edit input mask.
+setInputMask	keys nocase	pass		blocked		No public line-edit input mask.
+setInputMask	keys nocase1	pass		blocked		No public line-edit input mask.
+setInputMask	keys nocase2	pass		blocked		No public line-edit input mask.
+setInputMask	keys reserved	pass		blocked		No public line-edit input mask.
+setInputMask	keys escape01	pass		blocked		No public line-edit input mask.
+setInputMask	keys escape02	pass		blocked		No public line-edit input mask.
+setInputMask	keys escape03	pass		blocked		No public line-edit input mask.
+setInputMask	keys upper_lower_nocase1	pass		blocked		No public line-edit input mask.
+setInputMask	keys upper_lower_nocase2	pass		blocked		No public line-edit input mask.
+setInputMask	keys exact_case1	pass		blocked		No public line-edit input mask.
+setInputMask	keys exact_case2	pass		blocked		No public line-edit input mask.
+setInputMask	keys exact_case3	pass		blocked		No public line-edit input mask.
+setInputMask	keys exact_case4	pass		blocked		No public line-edit input mask.
+setInputMask	keys exact_case5	pass		blocked		No public line-edit input mask.
+setInputMask	keys exact_case6	pass		blocked		No public line-edit input mask.
+setInputMask	keys illegal_keys1	pass		blocked		No public line-edit input mask.
+setInputMask	keys illegal_keys2	pass		blocked		No public line-edit input mask.
+setInputMask	keys blank=input	xfail	To eat blanks or not? Known issue. Task 43172	blocked		No public line-edit input mask.
+setInputMask	insert ip_localhost	pass		blocked		No public line-edit input mask.
+setInputMask	insert mac	pass		blocked		No public line-edit input mask.
+setInputMask	insert mac2	pass		blocked		No public line-edit input mask.
+setInputMask	insert byte	pass		blocked		No public line-edit input mask.
+setInputMask	insert halfbytes	pass		blocked		No public line-edit input mask.
+setInputMask	insert blank char same type as content	pass		blocked		No public line-edit input mask.
+setInputMask	insert parts of ip_localhost	pass		blocked		No public line-edit input mask.
+setInputMask	insert ip_null	pass		blocked		No public line-edit input mask.
+setInputMask	insert ip_null_hash	pass		blocked		No public line-edit input mask.
+setInputMask	insert ip_overflow	pass		blocked		No public line-edit input mask.
+setInputMask	insert uppercase	pass		blocked		No public line-edit input mask.
+setInputMask	insert lowercase	pass		blocked		No public line-edit input mask.
+setInputMask	insert nocase	pass		blocked		No public line-edit input mask.
+setInputMask	insert nocase1	pass		blocked		No public line-edit input mask.
+setInputMask	insert nocase2	pass		blocked		No public line-edit input mask.
+setInputMask	insert reserved	pass		blocked		No public line-edit input mask.
+setInputMask	insert escape01	pass		blocked		No public line-edit input mask.
+setInputMask	insert escape02	pass		blocked		No public line-edit input mask.
+setInputMask	insert escape03	pass		blocked		No public line-edit input mask.
+setInputMask	insert upper_lower_nocase1	pass		blocked		No public line-edit input mask.
+setInputMask	insert upper_lower_nocase2	pass		blocked		No public line-edit input mask.
+setInputMask	insert exact_case1	pass		blocked		No public line-edit input mask.
+setInputMask	insert exact_case2	pass		blocked		No public line-edit input mask.
+setInputMask	insert exact_case3	pass		blocked		No public line-edit input mask.
+setInputMask	insert exact_case4	pass		blocked		No public line-edit input mask.
+setInputMask	insert exact_case5	pass		blocked		No public line-edit input mask.
+setInputMask	insert exact_case6	pass		blocked		No public line-edit input mask.
+setInputMask	insert illegal_keys1	pass		blocked		No public line-edit input mask.
+setInputMask	insert illegal_keys2	pass		blocked		No public line-edit input mask.
+setInputMask	insert blank=input	xfail	To eat blanks or not? Known issue. Task 43172	blocked		No public line-edit input mask.
+inputMask	nul 1	pass		blocked		No public line-edit input mask.
+inputMask	nul 2	pass		blocked		No public line-edit input mask.
+inputMask	mask 1	pass		blocked		No public line-edit input mask.
+inputMask	mask 2	pass		blocked		No public line-edit input mask.
+inputMask	mask 3	pass		blocked		No public line-edit input mask.
+inputMask	mask 4	pass		blocked		No public line-edit input mask.
+inputMask	invalid	pass		blocked		No public line-edit input mask.
+inputMask	unset	pass		blocked		No public line-edit input mask.
+clearInputMask		pass		blocked		No public line-edit input mask.
+keypress_inputMask	jumping on period(separator)	pass		blocked		No public line-edit input mask.
+keypress_inputMask	jumping on input	pass		blocked		No public line-edit input mask.
+keypress_inputMask	delete	pass		blocked		No public line-edit input mask.
+keypress_inputMask	deleting all	pass		blocked		No public line-edit input mask.
+keypress_inputMask	insert at end	pass		blocked		No public line-edit input mask.
+keypress_inputMask	backspace	pass		blocked		No public line-edit input mask.
+keypress_inputMask	uppercase	pass		blocked		No public line-edit input mask.
+keypress_inputMethod_inputMask		pass		blocked		No public line-edit input mask.
+inputMaskAndValidator	task28291	pass		blocked		No public line-edit input mask or validator.
+hasAcceptableInputMask	Alphabetic optional and required	pass		blocked		No public line-edit input mask or acceptable-input query.
+hasAcceptableInputMask	Alphanumeric optional and require	pass		blocked		No public line-edit input mask or acceptable-input query.
+hasAcceptableInputMask	Any optional and required	pass		blocked		No public line-edit input mask or acceptable-input query.
+hasAcceptableInputMask	Numeric (0-9) required	pass		blocked		No public line-edit input mask or acceptable-input query.
+hasAcceptableInputMask	Numeric (1-9) optional and required	pass		blocked		No public line-edit input mask or acceptable-input query.
+hasAcceptableInputValidator		pass		blocked		No public line-edit validator/fixup or acceptable-input query.
+redo	Inserts and setting cursor	pass		blocked		No public generic line-edit programmatic insertion or undo/redo availability query.
+undo	insert_numbers	pass		blocked		No public generic line-edit programmatic insertion or undo availability query.
+undo	insert_helloworld	pass		blocked		No public generic line-edit programmatic insertion or undo availability query.
+undo	insert_patterns	pass		blocked		No public generic line-edit programmatic insertion or undo availability query.
+undo	keyboard_numbers	pass		blocked		No public generic line-edit programmatic insertion or undo availability query.
+undo	keyboard_helloworld	pass		blocked		No public generic line-edit programmatic insertion or undo availability query.
+undo	keyboard_patterns	pass		blocked		No public generic line-edit programmatic insertion or undo availability query.
+undo_keypressevents	Inserts and moving cursor	pass		fail	qlineedit.undo_inserts_and_moving_cursor	
+undo_keypressevents	Inserts,moving,selection and delete	pass		pass	qlineedit.undo_inserts_moving_selection_and_delete	
+undo_keypressevents	Inserts,moving,selection, delete and undo	fail	Compared values are not the same	fail	qlineedit.undo_inserts_moving_selection_delete_and_undo	
+undo_keypressevents	Inserts,moving,selection and undo, removing selection	pass		fail	qlineedit.undo_inserts_moving_selection_and_undo_removing_selection	
+undo_keypressevents	Inserts,backspace	pass		pass	qlineedit.undo_inserts_backspace	
+undo_keypressevents	Inserts,backspace,inserts	pass		pass	qlineedit.undo_inserts_backspace_inserts	
+undo_keypressevents	Inserts,moving,selection and overwriting	pass		fail	qlineedit.undo_inserts_moving_selection_and_overwriting	
+QTBUG5786_undoPaste		pass		blocked		The case mixes programmatic insertion with paste and asserts distinct undo history; no equivalent public plain-text insertion command.
+clear		pass		blocked		Qt's programmatic clear is undoable; replacing Sati's app-owned buffer is not the same operation.
+text	Plain text0	pass		pass	qlineedit.text_plain_text0	
+text	Plain text1	pass		pass	qlineedit.text_plain_text1	
+text	Plain text2	pass		pass	qlineedit.text_plain_text2	
+text	Plain text3	pass		pass	qlineedit.text_plain_text3	
+text	Plain text4	pass		pass	qlineedit.text_plain_text4	
+text	Newlines	pass		pass	qlineedit.text_newlines	
+text	Text with nbsp	pass		pass	qlineedit.text_text_with_nbsp	
+textMask	Plain text1	pass		blocked		No public line-edit input mask.
+maskCharacter	Hex	pass		blocked		No public line-edit input mask or acceptable-input query.
+maskCharacter	hex	pass		blocked		No public line-edit input mask or acceptable-input query.
+maskCharacter	HexInvalid	pass		blocked		No public line-edit input mask or acceptable-input query.
+maskCharacter	hexInvalid	pass		blocked		No public line-edit input mask or acceptable-input query.
+maskCharacter	Bin	pass		blocked		No public line-edit input mask or acceptable-input query.
+maskCharacter	bin	pass		blocked		No public line-edit input mask or acceptable-input query.
+maskCharacter	BinInvalid	pass		blocked		No public line-edit input mask or acceptable-input query.
+maskCharacter	binInvalid	pass		blocked		No public line-edit input mask or acceptable-input query.
+setText		pass		blocked		No programmatic text-change and user-edit notification pair on the generic Sati field; the app owns the value.
+displayText	setText_Normal text0	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_Normal text1	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_Normal text2	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_Normal text3	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_Normal text4	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_Normal text with nbsp	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_NoEcho text0	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_NoEcho text1	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_NoEcho text2	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_NoEcho text3	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_NoEcho text4	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_NoEcho text with nbsp	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_Password text0	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_Password text1	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_Password text2	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_Password text3	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_Password text4	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	setText_Password text with nbsp	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Normal text0	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Normal text1	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Normal text2	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Normal text3	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Normal text4	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Normal text with nbsp	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_NoEcho text0	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_NoEcho text1	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_NoEcho text2	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_NoEcho text3	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_NoEcho text4	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_NoEcho text with nbsp	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Password text0	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Password text1	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Password text2	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Password text3	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Password text4	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+displayText	useKeys_Password text with nbsp	pass		blocked		No public field display-text/echo-mode query; no NoEcho equivalent. Do not substitute comparison of the plain input buffer.
+passwordEchoOnEdit		pass		blocked		No PasswordEchoOnEdit behavior in the generic Sati field.
+passwordEchoDelay		skip	Platform not defining echo delay and overriding only possible in internal build	blocked		No timed per-character password reveal in the generic Sati field.
+maxLength_mask	mask_case	pass		blocked		No input-mask limits or mask-derived maximum-length query.
+maxLength_mask	mask_nocase	pass		blocked		No input-mask limits or mask-derived maximum-length query.
+maxLength_mask	mask_null	pass		blocked		No input-mask limits or mask-derived maximum-length query.
+maxLength_mask	mask_escape	pass		blocked		No input-mask limits or mask-derived maximum-length query.
+maxLength	keyclick before0	pass		pass	qlineedit.max_length_keyclick_before0	
+maxLength	keyclick before1	pass		fail	qlineedit.max_length_keyclick_before1	
+maxLength	keyclick after0	pass		pass	qlineedit.max_length_keyclick_after0	
+maxLength	keyclick after1	pass		pass	qlineedit.max_length_keyclick_after1	
+maxLength	settext before0	pass		pass	qlineedit.max_length_settext_before0	
+maxLength	settext before1	pass		fail	qlineedit.max_length_settext_before1	
+maxLength	settext after0	pass		pass	qlineedit.max_length_settext_after0	
+maxLength	settext after1	pass		fail	qlineedit.max_length_settext_after1	
+isReadOnly		pass		pass	qlineedit.is_read_only	
+noCursorBlinkWhenReadOnly		pass		pass	qlineedit_native.no_cursor_blink_when_read_only	
+cursorPosition		pass		fail	qlineedit.cursor_position	
+cursorPositionChanged	a	pass		pending		
+cursorPositionChanged	abc<home>	pass		pending		
+cursorPositionChanged	abc<left>	pass		pending		
+cursorPositionChanged	abc<right>	pass		pending		
+cursorPositionChanged	abc<home><right>	pass		pending		
+cursorPositionChanged	abc<backspace>	pass		pending		
+cursorPositionChanged	abc<delete>	pass		pending		
+cursorPositionChanged	abc<left><delete>	pass		pending		
+cursorPositionChanged	abc<home><end>	pass		pending		
+cursorPositionChanged	abc efg<home><ctrl-right>	pass		pending		
+cursorPositionChanged	abc efg<ctrl-left>	pass		pending		
+selectedText		pass		pending		
+deleteSelectedText		pass		pending		
+textChangedAndTextEdited		pass		pending		
+returnPressed		pass		pass	qlineedit.return_pressed	
+returnPressed_maskvalidator	no mask, no validator, input '123<cr>'	pass		pending		
+returnPressed_maskvalidator	mask '999', no validator, input '12<cr>'	pass		pending		
+returnPressed_maskvalidator	mask '999', no validator, input '123<cr>'	pass		pending		
+returnPressed_maskvalidator	no mask, intfix validator(0,999), input '123<cr>'	pass		pending		
+returnPressed_maskvalidator	no mask, intfix validator(0,999), input '7777<cr>'	pass		pending		
+returnPressed_maskvalidator	mask '999', intfix validator(0,999), input '12<cr>'	xfail	QIntValidator has changed behaviour. Does not accept spaces. Task 43082.	pending		
+returnPressed_maskvalidator	mask '999', intfix validator(0,999), input '<cr>'	pass		pending		
+setValidator		pass		pending		
+setValidator_QIntValidator	insert range [0,9] valid '1'	pass		pending		
+setValidator_QIntValidator	insert range [3,7] valid '3'	pass		pending		
+setValidator_QIntValidator	insert range [3,7] valid '7'	pass		pending		
+setValidator_QIntValidator	insert range [0,100] valid '9'	pass		pending		
+setValidator_QIntValidator	insert range [0,100] valid '12'	pass		pending		
+setValidator_QIntValidator	insert range [-100,100] valid '-12'	pass		pending		
+setValidator_QIntValidator	insert range [0,9] inv 'a-a'	pass		pending		
+setValidator_QIntValidator	insert range [0,9] inv 'A'	pass		pending		
+setValidator_QIntValidator	insert range [0,100] inv '-'	pass		pending		
+setValidator_QIntValidator	insert range [0,100] int '153'	pass		pending		
+setValidator_QIntValidator	insert range [-100,100] int '-153'	pass		pending		
+setValidator_QIntValidator	insert range [3,7] int '2'	pass		pending		
+setValidator_QIntValidator	insert range [3,7] int '8'	pass		pending		
+setValidator_QIntValidator	insert range [0,99] inv 'a-a'	pass		pending		
+setValidator_QIntValidator	useKeys range [0,9] valid '1'	pass		pending		
+setValidator_QIntValidator	useKeys range [3,7] valid '3'	pass		pending		
+setValidator_QIntValidator	useKeys range [3,7] valid '7'	pass		pending		
+setValidator_QIntValidator	useKeys range [0,100] valid '9'	pass		pending		
+setValidator_QIntValidator	useKeys range [0,100] valid '12'	pass		pending		
+setValidator_QIntValidator	useKeys range [-100,100] valid '-12'	pass		pending		
+setValidator_QIntValidator	useKeys range [0,9] inv 'a-a'	pass		pending		
+setValidator_QIntValidator	useKeys range [0,9] inv 'A'	pass		pending		
+setValidator_QIntValidator	useKeys range [0,100] inv '-'	pass		pending		
+setValidator_QIntValidator	useKeys range [0,100] int '153'	pass		pending		
+setValidator_QIntValidator	useKeys range [-100,100] int '-153'	pass		pending		
+setValidator_QIntValidator	useKeys range [3,7] int '2'	pass		pending		
+setValidator_QIntValidator	useKeys range [3,7] int '8'	pass		pending		
+setValidator_QIntValidator	useKeys range [0,99] inv 'a-a'	pass		pending		
+frame		pass		pending		
+leftKeyOnSelectedText		fail	Compared values are not the same	pending		
+setAlignment		pass		pending		
+isModified		pass		pending		
+edited		pass		pending		
+fixupDoesNotModify_QTBUG_49295		xfail	QTBUG-49295: a fixup of a line edit should keep it modified	pending		
+insert		pass		pending		
+setSelection	selection start: 0 length: 1	pass		pending		
+setSelection	selection start: 0 length: 2	pass		pending		
+setSelection	selection start: 0 length: 4	pass		pending		
+setSelection	selection start: -1 length: 0	pass		pending		
+setSelection	selection start: 34 length: 1	pass		pending		
+setSelection	selection start: 34 length: 2	pass		pending		
+setSelection	selection start: 34 length: -1	pass		pending		
+setSelection	selection start: 1 length: -2	pass		pending		
+setSelection	selection start: -1 length: -1	pass		pending		
+cut		pass		pending		
+cutWithoutSelection		pass		pending		
+maxLengthAndInputMask		pass		pending		
+returnPressedKeyEvent		pass		pending		
+keepSelectionOnTabFocusIn		pass		pending		
+readOnlyStyleOption		pass		pending		
+validateOnFocusOut		pass		pending		
+editInvalidText		pass		pending		
+charWithAltOrCtrlModifier	no-modifiers	pass		pending		
+charWithAltOrCtrlModifier	ctrl	pass		pending		
+charWithAltOrCtrlModifier	ctrl-shift	pass		pending		
+charWithAltOrCtrlModifier	alt	pass		pending		
+charWithAltOrCtrlModifier	alt-ctrl	pass		pending		
+inlineCompletion		pass		pending		
+noTextEditedOnClear		pass		pending		
+cursor		pass		pending		
+textMargin	default-0	pass		pending		
+textMargin	default-1	pass		pending		
+textMargin	default-2	pass		pending		
+textMargin	default-3	pass		pending		
+textMargin	hor-0	pass		pending		
+textMargin	hor-1	pass		pending		
+textMargin	hor-2	pass		pending		
+textMargin	default-2-ver	pass		pending		
+textMargin	ver	pass		pending		
+returnKeyClearsEditedFlag		pass		pending		
+task180999_focus		pass		pending		
+task174640_editingFinished		pass		pending		
+task198789_currentCompletion		pass		pending		
+task210502_caseInsensitiveInlineCompletion		pass		pending		
+task229938_dontEmitChangedWhenTextIsNotChanged		pass		pending		
+task233101_cursorPosAfterInputMethod	data1	pass		pending		
+task233101_cursorPosAfterInputMethod	data2	pass		pending		
+task233101_cursorPosAfterInputMethod	data3	pass		pending		
+task233101_cursorPosAfterInputMethod	data4	pass		pending		
+task233101_cursorPosAfterInputMethod	data5	pass		pending		
+task233101_cursorPosAfterInputMethod	data6	pass		pending		
+task233101_cursorPosAfterInputMethod	data7	pass		pending		
+task233101_cursorPosAfterInputMethod	data8	pass		pending		
+task233101_cursorPosAfterInputMethod	data9	pass		pending		
+task233101_cursorPosAfterInputMethod	data10	pass		pending		
+task233101_cursorPosAfterInputMethod	data11	pass		pending		
+task233101_cursorPosAfterInputMethod	data12	pass		pending		
+task233101_cursorPosAfterInputMethod	data13	pass		pending		
+task233101_cursorPosAfterInputMethod	data14	pass		pending		
+task233101_cursorPosAfterInputMethod	data15	pass		pending		
+task233101_cursorPosAfterInputMethod	data16	pass		pending		
+task233101_cursorPosAfterInputMethod	data17	pass		pending		
+task233101_cursorPosAfterInputMethod	data18	pass		pending		
+task233101_cursorPosAfterInputMethod	data19	pass		pending		
+task233101_cursorPosAfterInputMethod	data20	pass		pending		
+task233101_cursorPosAfterInputMethod	data21	pass		pending		
+task233101_cursorPosAfterInputMethod	data22	pass		pending		
+task233101_cursorPosAfterInputMethod	data23	pass		pending		
+task233101_cursorPosAfterInputMethod	data24	pass		pending		
+task241436_passwordEchoOnEditRestoreEchoMode		pass		pending		
+task248948_redoRemovedSelection		pass		pass	qlineedit.redo_removed_selection	
+taskQTBUG_4401_enterKeyClearsPassword		pass		pending		
+taskQTBUG_4679_moveToStartEndOfBlock		pass		pending		
+taskQTBUG_4679_selectToStartEndOfBlock		pass		pending		
+taskQTBUG_7902_contextMenuCrash		pass		pending		
+contextMenu		pass		pending		
+taskQTBUG_7395_readOnlyShortcut		pass		pending		
+QTBUG697_paletteCurrentColorGroup		pass		pending		
+QTBUG13520_textNotVisible		pass		pending		
+QTBUG7174_inputMaskCursorBlink		pass		pending		
+QTBUG16850_setSelection		pass		pending		
+bidiVisualMovement	Latin text	pass		pending		
+bidiVisualMovement	Hebrew text, one item	pass		pending		
+bidiVisualMovement	Hebrew text after Latin text	pass		pending		
+bidiVisualMovement	Latin text after Hebrew text	pass		pending		
+bidiVisualMovement	LTR, 3 items	pass		pending		
+bidiVisualMovement	RTL, 3 items	pass		pending		
+bidiVisualMovement	LTR, 4 items	pass		pending		
+bidiVisualMovement	RTL, 4 items	pass		pending		
+bidiLogicalMovement	Latin text	pass		pending		
+bidiLogicalMovement	Hebrew text, one item	pass		pending		
+bidiLogicalMovement	Hebrew text after Latin text	pass		pending		
+bidiLogicalMovement	Latin text after Hebrew text	pass		pending		
+bidiLogicalMovement	LTR, 3 items	pass		pending		
+bidiLogicalMovement	RTL, 3 items	pass		pending		
+bidiLogicalMovement	LTR, 4 items	pass		pending		
+bidiLogicalMovement	RTL, 4 items	pass		pending		
+selectAndCursorPosition		pass		pending		
+inputMethod		pass		pending		
+inputMethodSelection		pass		pending		
+inputMethodQueryImHints	None	pass		pending		
+inputMethodQueryImHints	Password	pass		pending		
+inputMethodQueryImHints	Normal	pass		pending		
+inputMethodQueryEnterKeyType		pass		pending		
+inputMethodUpdate		pass		pending		
+undoRedoAndEchoModes	Normal	pass		pending		
+undoRedoAndEchoModes	NoEcho	pass		pending		
+undoRedoAndEchoModes	Password	pass		pending		
+undoRedoAndEchoModes	PasswordEchoOnEdit	pass		pending		
+clearButton		pass		pending		
+clearButtonVisibleAfterSettingText_QTBUG_45518		skip	This test requires a developer build	pending		
+sideWidgets		pass		pending		
+sideWidgetsActionEvents		pass		pending		
+sideWidgetsEffectiveMargins		skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	empty, non-focused, left	skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	empty, focused, left	skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	non-empty, non-focused, left	skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	non-empty, focused, left	skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	empty, non-focused, center	skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	empty, focused, center	skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	non-empty, non-focused, center	skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	non-empty, focused, center	skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	empty, non-focused, right	skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	empty, focused, right	skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	non-empty, non-focused, right	skip	This test requires a developer build.	pending		
+shouldShowPlaceholderText	non-empty, focused, right	skip	This test requires a developer build.	pending		
+QTBUG1266_setInputMaskEmittingTextEdited		pass		pending		
+shortcutOverrideOnReadonlyLineEdit	Copy	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	MoveToNextChar	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	SelectAll	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	Right press	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	Left press	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	Paste	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	Cut	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	Undo	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	Redo	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	a	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	b	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	c	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	x	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	X	pass		pending		
+shortcutOverrideOnReadonlyLineEdit	Alt+Home	pass		pending		
+QTBUG59957_clearButtonLeftmostAction		skip	This test requires a developer build	pending		
+QTBUG_60319_setInputMaskCheckImSurroundingText		pass		pending		
+testQuickSelectionWithMouse		pass		pending		
+inputRejected		pass		pending		
+keyReleasePropagates		pass		pending		
+deleteWordByKeySequence	Delete start, no selection	pass		pass	qlineedit.delete_start_no_selection	
+deleteWordByKeySequence	Delete end, no selection	pass		pass	qlineedit.delete_end_no_selection	
+deleteWordByKeySequence	Delete start from middle, no selection	pass		pass	qlineedit.delete_start_from_middle_no_selection	
+deleteWordByKeySequence	Delete end from middle, no selection	pass		pass	qlineedit.delete_end_from_middle_no_selection	
+deleteWordByKeySequence	Delete end from first, no selection	pass		fail	qlineedit.delete_end_from_first_no_selection	
+deleteWordByKeySequence	Delete start, full selection	pass		pass	qlineedit.delete_start_full_selection	
+deleteWordByKeySequence	Delete end, full selection	pass		pass	qlineedit.delete_end_full_selection	
+deleteWordByKeySequence	Delete start, full selection, single word	pass		pass	qlineedit.delete_start_full_selection_single_word	
+deleteWordByKeySequence	Delete end, full selection, single word	pass		pass	qlineedit.delete_end_full_selection_single_word	
+deleteWordByKeySequence	Delete start, word selection	pass		pass	qlineedit.delete_start_word_selection	
+deleteWordByKeySequence	Delete end, word selection	pass		pass	qlineedit.delete_end_word_selection	
+deleteWordByKeySequence	Delete start, partial word selection	pass		pass	qlineedit.delete_start_partial_word_selection	
+deleteWordByKeySequence	Delete end, partial word selection	pass		pass	qlineedit.delete_end_partial_word_selection	
+deleteWordByKeySequence	Delete start, partial inner word selection	pass		pass	qlineedit.delete_start_partial_inner_word_selection	
+deleteWordByKeySequence	Delete end, partial inner word selection	pass		pass	qlineedit.delete_end_partial_inner_word_selection	
+deleteWordByKeySequence	Delete start, selection with space	pass		pass	qlineedit.delete_start_selection_with_space	
+deleteWordByKeySequence	Delete end, selection with space	pass		pass	qlineedit.delete_end_selection_with_space	
+deleteWordByKeySequence	Delete start, partial word selection with space	pass		pass	qlineedit.delete_start_partial_word_selection_with_space	
+deleteWordByKeySequence	Delete end, partial selection with space	pass		pass	qlineedit.delete_end_partial_selection_with_space	

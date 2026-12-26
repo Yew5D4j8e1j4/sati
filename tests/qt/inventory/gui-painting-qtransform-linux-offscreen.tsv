@@ -1,0 +1,105 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+mapRect	identity	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	scale 0	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	scale 1	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	mirror 0	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	mirror 1	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	mirror 2	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	mirror 3	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	mirror 4	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	mirror 5	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	mirror 6	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	mirror 7	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	mirror 8	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	mirror 9	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot 0 a	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot 0 b	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot 0 c	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot 0 d	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 90 a	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 90 b	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 90 c	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 90 d	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 180 a	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 180 b	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 180 c	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 180 d	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 270 a	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 270 b	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 270 c	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rotscale 270 d	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot 45 a	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot 45 b	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot 45 c	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot 45 d	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot -45 a	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot -45 b	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot -45 c	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRect	rot -45 d	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+assignments		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	identity	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	scale 0	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	scale 1	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	mirror 0	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	mirror 1	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	mirror 2	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	mirror 3	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	mirror 4	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	mirror 5	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	mirror 6	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	mirror 7	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	mirror 8	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	mirror 9	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rot 0 a	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rot 0 b	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rot 0 c	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rot 0 d	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 90 a	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 90 b	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 90 c	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 90 d	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 180 a	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 180 b	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 180 c	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 180 d	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 270 a	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 270 b	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 270 c	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapToPolygon	rotscale 270 d	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+qhash		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+translate		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+scale		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+types		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+types2	identity	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+types2	translate	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+types2	scale	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+types2	rotate	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+types2	shear	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+types2	project	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+types2	combined	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+scalarOps		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+transform		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapEmptyPath		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+boundingRect		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+controlPointRect		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	identity	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxTranslate	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxScale	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxTranslate TxScale	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxScale TxTranslate	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxRotate	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxRotate TxScale	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxScale TxRotate	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxRotate TxScale TxTranslate	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxRotate TxTranslate TxScale	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxShear	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxShear TxRotate	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxShear TxRotate TxScale	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	TxTranslate TxShear TxRotate TxScale	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	big	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+inverted	small	pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+projectivePathMapping		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapInt		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapPathWithPoint		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+mapRectToPolygon		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.
+quadToQuad		pass	no-equivalent		Tests Qt QTransform 3x3 affine/projective matrix C++ class.

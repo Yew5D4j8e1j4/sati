@@ -1,0 +1,11 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+keyEvent	non-modifier	pass	blocked		Tests QToolTip global timer/stylesheet/QWhatsThis/screen-clamping visibility APIs not exposed as a global singleton in Sati.
+keyEvent	Shift	pass	blocked		Tests QToolTip global timer/stylesheet/QWhatsThis/screen-clamping visibility APIs not exposed as a global singleton in Sati.
+keyEvent	Control	pass	blocked		Tests QToolTip global timer/stylesheet/QWhatsThis/screen-clamping visibility APIs not exposed as a global singleton in Sati.
+keyEvent	Alt	pass	blocked		Tests QToolTip global timer/stylesheet/QWhatsThis/screen-clamping visibility APIs not exposed as a global singleton in Sati.
+keyEvent	Meta	pass	blocked		Tests QToolTip global timer/stylesheet/QWhatsThis/screen-clamping visibility APIs not exposed as a global singleton in Sati.
+whatsThis		pass	blocked		Tests QToolTip global timer/stylesheet/QWhatsThis/screen-clamping visibility APIs not exposed as a global singleton in Sati.
+setPalette		pass	blocked		Tests QToolTip global timer/stylesheet/QWhatsThis/screen-clamping visibility APIs not exposed as a global singleton in Sati.
+qtbug64550_stylesheet		pass	blocked		Tests QToolTip global timer/stylesheet/QWhatsThis/screen-clamping visibility APIs not exposed as a global singleton in Sati.
+dontCrashOutsideScreenGeometry		pass	blocked		Tests QToolTip global timer/stylesheet/QWhatsThis/screen-clamping visibility APIs not exposed as a global singleton in Sati.
+marginSetWithStyleSheet		pass	blocked		Tests QToolTip global timer/stylesheet/QWhatsThis/screen-clamping visibility APIs not exposed as a global singleton in Sati.

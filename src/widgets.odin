@@ -277,7 +277,9 @@ open_button_with_kind :: proc(config: Button_Config, kind: Widget_Kind, id: ID, 
 	state := get_context_state(ctx)
 	element := open_element(state, id, .Control)
 	if element.id == 0 {return {}}
-	response := interact(element, config.interaction, ctx)
+	interaction := config.interaction
+	interaction.release_on_pointer_exit = true
+	response := interact(element, interaction, ctx)
 	palette := widget_palette(ctx)
 	ws := resolve_widget_style(kind, ctx)
 	cfg := config

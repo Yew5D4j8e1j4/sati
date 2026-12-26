@@ -1,0 +1,5 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+scrollSingleStep		pass	blocked		Sati scrollbar has no add-line arrow subcontrol, singleStep, or repeat-action timer to exercise hide/show during autorepeat.
+task_209492		pass	blocked		Sati scrollbar has no scroll-down arrow button or autorepeat timer to test slow painting during arrow click.
+QTBUG_27308		pass	blocked		Scrollbar_Config has no disabled option and scrollbar does not handle wheel events directly.
+QTBUG_42871		pass	blocked		Sati scrollbar has no scroll-down arrow button or autorepeat timer to test slow value-change callbacks.

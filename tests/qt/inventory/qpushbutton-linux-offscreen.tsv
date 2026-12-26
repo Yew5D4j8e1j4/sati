@@ -1,0 +1,22 @@
+qt_case	qt_data_tag	qt_offscreen	qt_note	sati_headless	sati_test	note
+getSetCheck		pass		no-equivalent		Qt asserts that a retained QMenu object is attached and detached by pointer identity; Sati has app-owned menus.
+autoRepeat		pass		blocked		No button autorepeat timer or mode to toggle. Abstract-button inventory covers the no-repeat key cases separately.
+pressed		pass		fail	qpushbutton.pressed	Space edges agree; Sati's enabled keypad Enter activates without Qt's immediate press/release pair.
+setAccel		pass		blocked		No equivalent button-owned accelerator with an animated press, release and click.
+isCheckable		pass		no-equivalent		Sati's push button and checkable controls are separate declarations rather than a retained getter.
+setDown		pass		blocked		No public programmatic setDown on the Sati button.
+popupCrash		pass		no-equivalent		Qt deletes the retained owner during its menu event loop; Sati does not own an attached QMenu or its nested loop.
+isChecked		pass		no-equivalent		No check state on the Sati push button, separate from checkable controls.
+toggle		pass		no-equivalent		No programmatic toggle on a non-checkable push button.
+clicked		pass		pass	qpushbutton.clicked	
+touchTap		pass		fail	qpushbutton.touch_tap	Sati defers the tap press notification to touch-up.
+toggled		pass		no-equivalent		No retained toggle slot or toggled signal on a push button. Mouse press/release is independently checked by clicked.
+defaultAndAutoDefault		fail	'!button2.autoDefault()' returned FALSE. ()	blocked		Qt reference itself fails reparenting assertion on offscreen; Sati does not offer Qt-style automatic default reassignment on reparenting.
+sizeHint	windows	pass		no-equivalent		Requires retained reparenting/sizeHint invalidation under the chosen Qt style and dialog auto-default rules.
+sizeHint	fusion	pass		no-equivalent		Requires retained reparenting/sizeHint invalidation under the chosen Qt style and dialog auto-default rules.
+taskQTBUG_20191_shortcutWithKeypadModifer		pass		blocked		Sati's normal shortcut layer has no comparable per-button registration keyed by Qt's KeypadModifier.
+emitReleasedAfterChange		pass		fail	qpushbutton.emit_released_after_change	Tab moves focus but does not clear the mouse-held state or notify release; disabling also does not notify release.
+hitButton		pass		blocked		Exact row gates hit geometry on a Qt CSS margin applied to a widget; no equivalent stylesheet-driven hit-region API. Plain center clicks are covered by clicked.
+iconOnlyStyleSheet		pass		blocked		Qt stylesheet icon resources are not a Sati feature; rendering a loaded icon separately would not exercise this case.
+mousePressAndMove		pass		pass	qpushbutton.mouse_press_and_move	
+reactToMenuClosed		pass		blocked		No QPushButton-style attached menu and corresponding query of the button's sunken style state.

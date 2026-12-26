@@ -1,0 +1,2 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+equality		pass	no-equivalent		Tests QCursor bitmap/pixmap/hotspot/QDataStream value APIs.

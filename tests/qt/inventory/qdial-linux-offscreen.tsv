@@ -1,0 +1,13 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained QDial notchesVisible/wrapping getters and setters.
+valueChanged		pass	no-equivalent		Tests retained QDial::setValue() signal emission on programmatic writes.
+sliderMoved		pass	blocked		Sati kde_dial does not expose a separate sliderMoved signal distinct from value change when no_tracking=true.
+wrappingCheck		pass	fail	qdial.wrapping_check	kde_dial wraps modulo (max - min + 1) instead of Qt QDial's (max - min), disagreeing on 100+1 -> 0 (Qt: 1) and large step wraps.
+minEqualMaxValueOutsideRange		pass	pass	qdial.min_equal_max_value_outside_range	Declaring kde_dial with min == max == 30, wrapping=true, value=45 completes cleanly without crashing.
+notchSize	data0	pass	no-equivalent		Tests Qt QDial::notchSize() getter; Sati kde_dial has no public notchSize API.
+notchSize	data1	pass	no-equivalent		Tests Qt QDial::notchSize() getter; Sati kde_dial has no public notchSize API.
+notchSize	data2	pass	no-equivalent		Tests Qt QDial::notchSize() getter; Sati kde_dial has no public notchSize API.
+notchSize	data3	pass	no-equivalent		Tests Qt QDial::notchSize() getter; Sati kde_dial has no public notchSize API.
+notchSize	data4	pass	no-equivalent		Tests Qt QDial::notchSize() getter; Sati kde_dial has no public notchSize API.
+notchSize	data5	pass	no-equivalent		Tests Qt QDial::notchSize() getter; Sati kde_dial has no public notchSize API.
+notchSize	data6	pass	no-equivalent		Tests Qt QDial::notchSize() getter; Sati kde_dial has no public notchSize API.

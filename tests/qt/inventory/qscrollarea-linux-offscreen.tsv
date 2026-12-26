@@ -1,0 +1,5 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+getSetCheck		pass	no-equivalent		Tests retained QScrollArea::setWidget() and widgetResizable() getters/setters.
+ensureMicroFocusVisible_Task_167838		pass	blocked		Tests QScrollArea::ensureWidgetVisible() with QWidget::inputMethodQuery(ImCursorRectangle); Sati scroll_area has no ensureWidgetVisible or custom IM cursor-rect query hook.
+checkHFW_Task_197736		pass	no-equivalent		Tests QWidget::heightForWidth() virtual override inside QScrollArea::setWidgetResizable().
+stableHeightForWidth		pass	no-equivalent		Tests QWidget::heightForWidth() virtual override stability with dynamic scrollbar oscillation.

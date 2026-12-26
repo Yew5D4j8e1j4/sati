@@ -1,0 +1,18 @@
+qt_case	qt_data_tag	qt_offscreen	sati_headless	sati_test	note
+constructors		pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+toPolygonF		pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+boundingRect	empty	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+boundingRect	(1, 0,1)	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+boundingRect	(2, 0,1, 1,0)	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+boundingRect	(3, -1,1, -1,-1, 1,0)	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+boundingRectF	empty	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+boundingRectF	(1, 0,1)	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+boundingRectF	(2, 0,1, 1,0)	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+boundingRectF	(3, -1,1, -1,-1, 1,0)	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+makeEllipse		pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+swap		pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+intersections	empty intersects nothing	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+intersections	identical triangles	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+intersections	not intersecting	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+intersections	clean intersection of squares	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
+intersections	clean contains of squares	pass	no-equivalent		Tests Qt QPolygon/QPolygonF intersection/subtraction/boundingRect C++ class.
