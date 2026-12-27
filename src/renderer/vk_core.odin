@@ -151,8 +151,8 @@ vk_device_init :: proc(pref: VK_GPU_Preference = .Integrated, allocator := conte
 			if props.deviceType == .DISCRETE_GPU {score = 100}
 			else if props.deviceType == .INTEGRATED_GPU {score = 50}
 		case .Default:
-			if props.deviceType == .INTEGRATED_GPU {score = 80}
-			else if props.deviceType == .DISCRETE_GPU {score = 90}
+			if props.deviceType == .INTEGRATED_GPU {score = 90}
+			else if props.deviceType == .DISCRETE_GPU {score = 80}
 		}
 		if score > best_score {
 			best_score = score

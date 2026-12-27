@@ -22,6 +22,10 @@ VK_Shared_Context :: struct {
 	pt_layout:                 vk.PipelineLayout,
 	pt_pipe:                   vk.Pipeline,
 
+	blur_set0:                 vk.DescriptorSetLayout,
+	blur_layout:               vk.PipelineLayout,
+	blur_pipe:                 vk.Pipeline,
+
 	sampler:    vk.Sampler,
 	dummy_img:  VK_Image,
 }
@@ -112,6 +116,12 @@ vk_shared_init_pipelines :: proc(shared: ^VK_Shared_Context) -> bool {
 	pt_sets := [3]vk.DescriptorSetLayout{shared.pt_set0, shared.pt_set1, shared.pt_set2}
 	if shared.pt_layout, shared.pt_pipe, ok = vk_make_compute_pipeline(&shared.dev, shared.pipeline_cache, VK_PAINT_TILES_SPIRV, pt_sets[:]); !ok {return false}
 
+	// backdrop_blur: set0=[img0 (src), img1 (dst), ubo2 (params)]
+	blur0_b := [3]vk.DescriptorSetLayoutBinding{img_at(0), img_at(1), ubo_at(2)}
+	if shared.blur_set0, ok = vk_make_set_layout(&shared.dev, blur0_b[:]); !ok {return false}
+	blur_sets := [1]vk.DescriptorSetLayout{shared.blur_set0}
+	if shared.blur_layout, shared.blur_pipe, ok = vk_make_compute_pipeline(&shared.dev, shared.pipeline_cache, VK_BACKDROP_BLUR_SPIRV, blur_sets[:]); !ok {return false}
+
 	// Linear clamp sampler
 	samp_ci := vk.SamplerCreateInfo{
 		sType        = .SAMPLER_CREATE_INFO,
@@ -189,6 +199,9 @@ vk_shared_release :: proc(shared: ^VK_Shared_Context) {
 	if shared.pt_set0 != 0 {vk.DestroyDescriptorSetLayout(shared.dev.device, shared.pt_set0, nil)}
 	if shared.pt_set1 != 0 {vk.DestroyDescriptorSetLayout(shared.dev.device, shared.pt_set1, nil)}
 	if shared.pt_set2 != 0 {vk.DestroyDescriptorSetLayout(shared.dev.device, shared.pt_set2, nil)}
+	if shared.blur_pipe != 0 {vk.DestroyPipeline(shared.dev.device, shared.blur_pipe, nil)}
+	if shared.blur_layout != 0 {vk.DestroyPipelineLayout(shared.dev.device, shared.blur_layout, nil)}
+	if shared.blur_set0 != 0 {vk.DestroyDescriptorSetLayout(shared.dev.device, shared.blur_set0, nil)}
 	if shared.pipeline_cache != 0 {vk.DestroyPipelineCache(shared.dev.device, shared.pipeline_cache, nil)}
 	vk_device_destroy(&shared.dev)
 }

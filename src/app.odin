@@ -404,7 +404,7 @@ Window_Options :: struct {
 
 DEFAULT_WINDOW :: Window_Options{
 	window_flags             = {.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT},
-	gpu                      = .CPU,
+	gpu                      = .Integrated,
 	fps                      = .Adaptive,
 	allowed_frames_in_flight = 1,
 }

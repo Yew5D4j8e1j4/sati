@@ -1,0 +1,82 @@
+#version 450
+
+// 2-pass separable Gaussian backdrop blur compute shader for Sati's Vulkan renderer.
+// Pass 0 (pass_dir == 0): Horizontal blur from output_image -> blur_scratch over the
+//   vertically-padded region so Pass 1 has valid horizontal samples.
+// Pass 1 (pass_dir == 1): Vertical blur from blur_scratch -> output_image masked by
+//   an anti-aliased rounded-rectangle SDF.
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rgba8) uniform readonly image2D src_img;
+layout(set = 0, binding = 1, rgba8) uniform image2D dst_img;
+
+layout(set = 0, binding = 2, std140) uniform BlurParams {
+    ivec4 region;     // (x0, y0, x1, y1) dispatch pixel bounds (exclusive x1, y1)
+    ivec4 clamp_rect; // (cx0, cy0, cx1, cy1) inclusive sample clamp bounds
+    vec4  shape;      // (box_x, box_y, box_w, box_h) in pixels
+    vec4  radii;      // (tl, tr, br, bl) in pixels
+    vec4  cfg;        // (sigma, radius, pass_dir, _pad)
+} params;
+
+float sd_rounded_box(vec2 p, vec2 b, vec4 r) {
+    // r = (tl, tr, br, bl)
+    vec2 rr = (p.x > 0.0) ? vec2(r.y, r.z) : vec2(r.x, r.w);
+    float rad = (p.y > 0.0) ? rr.y : rr.x;
+    vec2 q = abs(p) - b + vec2(rad);
+    return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - rad;
+}
+
+void main() {
+    ivec2 px = params.region.xy + ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= params.region.z || px.y >= params.region.w) {
+        return;
+    }
+
+    float sigma = max(params.cfg.x, 0.25);
+    int rad = clamp(int(params.cfg.y + 0.5), 1, 64);
+    bool vertical = params.cfg.z > 0.5;
+
+    float cov = 1.0;
+    if (vertical) {
+        vec2 center = params.shape.xy + params.shape.zw * 0.5;
+        vec2 half_size = params.shape.zw * 0.5;
+        vec2 local = vec2(px) + vec2(0.5) - center;
+        float d = sd_rounded_box(local, half_size, params.radii);
+        cov = clamp(0.5 - d, 0.0, 1.0);
+        if (cov <= 0.001) {
+            return;
+        }
+    }
+
+    float inv_2s2 = -0.5 / (sigma * sigma);
+    vec4 acc = vec4(0.0);
+    float wsum = 0.0;
+
+    if (!vertical) {
+        int cmin = params.clamp_rect.x;
+        int cmax = params.clamp_rect.z;
+        for (int k = -rad; k <= rad; ++k) {
+            float wt = exp(float(k * k) * inv_2s2);
+            int sx = clamp(px.x + k, cmin, cmax);
+            acc += imageLoad(src_img, ivec2(sx, px.y)) * wt;
+            wsum += wt;
+        }
+        imageStore(dst_img, px, clamp(acc / max(wsum, 1e-6), 0.0, 1.0));
+    } else {
+        int cmin = params.clamp_rect.y;
+        int cmax = params.clamp_rect.w;
+        for (int k = -rad; k <= rad; ++k) {
+            float wt = exp(float(k * k) * inv_2s2);
+            int sy = clamp(px.y + k, cmin, cmax);
+            acc += imageLoad(src_img, ivec2(px.x, sy)) * wt;
+            wsum += wt;
+        }
+        vec4 blurred = clamp(acc / max(wsum, 1e-6), 0.0, 1.0);
+        if (cov < 0.999) {
+            vec4 orig = imageLoad(dst_img, px);
+            blurred = mix(orig, blurred, cov);
+        }
+        imageStore(dst_img, px, blurred);
+    }
+}

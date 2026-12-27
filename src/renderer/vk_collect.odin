@@ -105,12 +105,30 @@ GPU_Bin_Params :: struct {
 }
 
 @(private)
+GPU_Backdrop_Blur_Op :: struct {
+	active: bool,
+	region: [4]i32, // clipped pixel bounds [x0, y0, x1, y1]
+	shape:  [4]f32, // rounded-rect pixel bounds [x, y, w, h]
+	radii:  [4]f32, // corner radii [tl, tr, br, bl] in pixels
+	sigma:  f32,
+}
+
+@(private)
+GPU_Backdrop_Blur_Params :: struct {
+	region:     [4]i32,
+	clamp_rect: [4]i32,
+	shape:      [4]f32,
+	radii:      [4]f32,
+	cfg:        [4]f32,
+}
+
 GPU_Painter_Chunk :: struct {
 	cmd_start:     u32,
 	cmd_count:     u32,
 	textures:      [SAMPLER_SLOT_CAPACITY]vk.ImageView,
 	samplers:      [SAMPLER_SLOT_CAPACITY]vk.Sampler,
 	texture_count: u32,
+	backdrop_blur: GPU_Backdrop_Blur_Op,
 }
 
 @(private)
@@ -1038,7 +1056,27 @@ gpu_collect_primitive :: proc(
 			p1   = {cr, sw, pack_half2(data.color.solid.r, data.color.solid.g), pack_half2(data.color.solid.b, data.color.solid.a)},
 		})
 
-	case Paint_Shape_Group_Begin, Paint_Shape_Group_End, Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End, Paint_Backdrop_Blur:
+	case Paint_Backdrop_Blur:
+		if !is_finite_f32(data.radius) || !(data.radius > 0.1) {return true}
+		bounds := VK_FRect{command.bounds.x * scale, command.bounds.y * scale, command.bounds.width * scale, command.bounds.height * scale}
+		if gpu_rect_culled(bounds, clip) {return true}
+		bbox, visible := clip_pixel_bbox(bounds, clip)
+		if !visible {return true}
+		sigma := max(data.radius * scale, f32(0.25))
+		if len(renderer.chunks) == 0 {
+			if !gpu_begin_chunk(renderer) {return false}
+		}
+		chunk := &renderer.chunks[len(renderer.chunks) - 1]
+		chunk.backdrop_blur = GPU_Backdrop_Blur_Op{
+			active = true,
+			region = {i32(bbox[0]), i32(bbox[1]), i32(bbox[2]), i32(bbox[3])},
+			shape  = {bounds.x, bounds.y, bounds.w, bounds.h},
+			radii  = {0, 0, 0, 0},
+			sigma  = sigma,
+		}
+		return gpu_begin_chunk(renderer)
+
+	case Paint_Shape_Group_Begin, Paint_Shape_Group_End, Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End:
 		return true
 	}
 	return true

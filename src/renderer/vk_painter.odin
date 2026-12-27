@@ -14,6 +14,8 @@ VK_BIN_COARSE_SPIRV  :: #load("shaders/bin_coarse.comp.spv")
 VK_BIN_FINE_SPIRV    :: #load("shaders/bin_fine.comp.spv")
 @(private)
 VK_PAINT_TILES_SPIRV :: #load("shaders/paint_tiles.comp.spv")
+@(private)
+VK_BACKDROP_BLUR_SPIRV :: #load("shaders/backdrop_blur.comp.spv")
 
 VK_DMABUF_RING_SLOTS :: 5
 VK_ATLAS_PAGE_PX     :: u32(1024)
@@ -138,6 +140,7 @@ VK_Painter :: struct {
 
 	// Persistent pooled compute output image (256px headroom)
 	output_image: VK_Image,
+	blur_scratch: VK_Image,
 	active_w:     u32,
 	active_h:     u32,
 	fine_x:       u32,
@@ -339,19 +342,19 @@ vk_painter_init :: proc(
 	init_frame_res :: proc(dev: ^VK_Device, res: ^VK_Frame_Resources) -> bool {
 		pool_sizes := [4]vk.DescriptorPoolSize{
 			{type = .STORAGE_BUFFER, descriptorCount = 256},
-			{type = .UNIFORM_BUFFER, descriptorCount = 64},
-			{type = .STORAGE_IMAGE, descriptorCount = 32},
+			{type = .UNIFORM_BUFFER, descriptorCount = 96},
+			{type = .STORAGE_IMAGE, descriptorCount = 64},
 			{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = 256},
 		}
 		dp_ci := vk.DescriptorPoolCreateInfo{
 			sType         = .DESCRIPTOR_POOL_CREATE_INFO,
-			maxSets       = 192,
+			maxSets       = 256,
 			poolSizeCount = u32(len(pool_sizes)),
 			pPoolSizes    = raw_data(pool_sizes[:]),
 		}
 		if vk.CreateDescriptorPool(dev.device, &dp_ci, nil, &res.desc_pool) != .SUCCESS {return false}
 		ok_p: bool
-		if res.params_buf, ok_p = vk_create_buffer(dev, 64 * 256, {.UNIFORM_BUFFER}, {.HOST_VISIBLE, .HOST_COHERENT}, true); !ok_p {return false}
+		if res.params_buf, ok_p = vk_create_buffer(dev, 96 * 256, {.UNIFORM_BUFFER}, {.HOST_VISIBLE, .HOST_COHERENT}, true); !ok_p {return false}
 		return true
 	}
 
@@ -446,6 +449,7 @@ vk_painter_destroy :: proc(p: ^VK_Painter) {
 		for _, &ie in p.images {vk_destroy_image(&p.shared.dev, &ie.image)}
 		for _, &le in p.layer_cache {vk_destroy_image(&p.shared.dev, &le.image)}
 		vk_destroy_image(&p.shared.dev, &p.output_image)
+		vk_destroy_image(&p.shared.dev, &p.blur_scratch)
 		vk_destroy_buffer(&p.shared.dev, &p.coarse_buf)
 		vk_destroy_buffer(&p.shared.dev, &p.tile_list_buf)
 		vk_destroy_buffer(&p.shared.dev, &p.tile_meta_buf)
@@ -1117,7 +1121,7 @@ vk_record_collected_frame :: proc(
 		cache_ok := allow_cache && p.cache_valid && !multi_chunk
 
 		for chunk, ci in chunks {
-			if ubo_slot^ >= 64 {break}
+			if ubo_slot^ >= 92 {break}
 			words_per_coarse := max((chunk.cmd_count + 31) / 32, u32(1))
 
 			params := GPU_Bin_Params{
@@ -1213,6 +1217,94 @@ vk_record_collected_frame :: proc(
 			vk.CmdBindDescriptorSets(cmd, .COMPUTE, p.shared.pt_layout, 0, 3, raw_data(pt_bind[:]), 0, nil)
 			vk.CmdDispatchIndirect(cmd, p.indirect_buf.handle, 0)
 			mem_barrier(cmd, {.SHADER_WRITE}, {.SHADER_READ, .TRANSFER_READ}, {.COMPUTE_SHADER}, {.COMPUTE_SHADER, .TRANSFER})
+
+			// Optional GPU 2-pass separable Gaussian backdrop blur at chunk boundary.
+			if chunk.backdrop_blur.active && p.shared.blur_pipe != 0 && ubo_slot^ + 2 <= 96 {
+				bb := chunk.backdrop_blur
+				x0 := clamp(bb.region[0] - i32(math.round(origin_px.x)), 0, i32(pw))
+				y0 := clamp(bb.region[1] - i32(math.round(origin_px.y)), 0, i32(ph))
+				x1 := clamp(bb.region[2] - i32(math.round(origin_px.x)), 0, i32(pw))
+				y1 := clamp(bb.region[3] - i32(math.round(origin_px.y)), 0, i32(ph))
+				if x1 > x0 && y1 > y0 {
+					if p.blur_scratch.handle == 0 || pw > p.blur_scratch.width || ph > p.blur_scratch.height {
+						bw := vk_align_headroom(pw)
+						bh := vk_align_headroom(ph)
+						_ = vk_retire_shared(p, &p.blur_scratch)
+						if img, ok := vk_create_image(&p.shared.dev, bw, bh, .R8G8B8A8_UNORM, {.STORAGE}); ok {
+							p.blur_scratch = img
+						}
+					}
+					if p.blur_scratch.handle != 0 {
+						if p.blur_scratch.layout != .GENERAL {
+							vk_cmd_transition_image(cmd, p.blur_scratch.handle, p.blur_scratch.layout, .GENERAL, {}, {.SHADER_WRITE, .SHADER_READ}, {.TOP_OF_PIPE}, {.COMPUTE_SHADER})
+							p.blur_scratch.layout = .GENERAL
+						}
+						rad := clamp(i32(math.ceil(bb.sigma * 3.0)), 1, 64)
+						hy0 := clamp(y0 - rad, 0, i32(ph))
+						hy1 := clamp(y1 + rad, 0, i32(ph))
+						shape_local := [4]f32{
+							bb.shape[0] - origin_px.x,
+							bb.shape[1] - origin_px.y,
+							bb.shape[2],
+							bb.shape[3],
+						}
+
+						// Pass 0: Horizontal (target_view -> blur_scratch)
+						h_params := GPU_Backdrop_Blur_Params{
+							region     = {x0, hy0, x1, hy1},
+							clamp_rect = {0, 0, i32(pw) - 1, i32(ph) - 1},
+							shape      = shape_local,
+							radii      = bb.radii,
+							cfg        = {bb.sigma, f32(rad), 0.0, 0.0},
+						}
+						h_off := vk.DeviceSize(ubo_slot^) * 256
+						ubo_slot^ += 1
+						mem.copy(rawptr(uintptr(res.params_buf.mapped) + uintptr(h_off)), &h_params, size_of(h_params))
+						if hs0, hok := alloc_set(&p.shared.dev, res.desc_pool, p.shared.blur_set0); hok {
+							src_ii := vk.DescriptorImageInfo{imageView = target_view, imageLayout = .GENERAL}
+							dst_ii := vk.DescriptorImageInfo{imageView = p.blur_scratch.view, imageLayout = .GENERAL}
+							h_ubo  := vk.DescriptorBufferInfo{buffer = res.params_buf.handle, offset = h_off, range = size_of(GPU_Backdrop_Blur_Params)}
+							w_h := [3]vk.WriteDescriptorSet{
+								{sType = .WRITE_DESCRIPTOR_SET, dstSet = hs0, dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_IMAGE, pImageInfo = &src_ii},
+								{sType = .WRITE_DESCRIPTOR_SET, dstSet = hs0, dstBinding = 1, descriptorCount = 1, descriptorType = .STORAGE_IMAGE, pImageInfo = &dst_ii},
+								{sType = .WRITE_DESCRIPTOR_SET, dstSet = hs0, dstBinding = 2, descriptorCount = 1, descriptorType = .UNIFORM_BUFFER, pBufferInfo = &h_ubo},
+							}
+							vk.UpdateDescriptorSets(p.shared.dev.device, 3, raw_data(w_h[:]), 0, nil)
+							vk.CmdBindPipeline(cmd, .COMPUTE, p.shared.blur_pipe)
+							vk.CmdBindDescriptorSets(cmd, .COMPUTE, p.shared.blur_layout, 0, 1, &hs0, 0, nil)
+							vk.CmdDispatch(cmd, u32((x1 - x0 + 15) / 16), u32((hy1 - hy0 + 15) / 16), 1)
+							mem_barrier(cmd, {.SHADER_WRITE}, {.SHADER_READ}, {.COMPUTE_SHADER}, {.COMPUTE_SHADER})
+						}
+
+						// Pass 1: Vertical + rounded-rect SDF mask (blur_scratch -> target_view)
+						v_params := GPU_Backdrop_Blur_Params{
+							region     = {x0, y0, x1, y1},
+							clamp_rect = {0, hy0, i32(pw) - 1, max(hy1 - 1, hy0)},
+							shape      = shape_local,
+							radii      = bb.radii,
+							cfg        = {bb.sigma, f32(rad), 1.0, 0.0},
+						}
+						v_off := vk.DeviceSize(ubo_slot^) * 256
+						ubo_slot^ += 1
+						mem.copy(rawptr(uintptr(res.params_buf.mapped) + uintptr(v_off)), &v_params, size_of(v_params))
+						if vs0, vok := alloc_set(&p.shared.dev, res.desc_pool, p.shared.blur_set0); vok {
+							src_ii := vk.DescriptorImageInfo{imageView = p.blur_scratch.view, imageLayout = .GENERAL}
+							dst_ii := vk.DescriptorImageInfo{imageView = target_view, imageLayout = .GENERAL}
+							v_ubo  := vk.DescriptorBufferInfo{buffer = res.params_buf.handle, offset = v_off, range = size_of(GPU_Backdrop_Blur_Params)}
+							w_v := [3]vk.WriteDescriptorSet{
+								{sType = .WRITE_DESCRIPTOR_SET, dstSet = vs0, dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_IMAGE, pImageInfo = &src_ii},
+								{sType = .WRITE_DESCRIPTOR_SET, dstSet = vs0, dstBinding = 1, descriptorCount = 1, descriptorType = .STORAGE_IMAGE, pImageInfo = &dst_ii},
+								{sType = .WRITE_DESCRIPTOR_SET, dstSet = vs0, dstBinding = 2, descriptorCount = 1, descriptorType = .UNIFORM_BUFFER, pBufferInfo = &v_ubo},
+							}
+							vk.UpdateDescriptorSets(p.shared.dev.device, 3, raw_data(w_v[:]), 0, nil)
+							vk.CmdBindPipeline(cmd, .COMPUTE, p.shared.blur_pipe)
+							vk.CmdBindDescriptorSets(cmd, .COMPUTE, p.shared.blur_layout, 0, 1, &vs0, 0, nil)
+							vk.CmdDispatch(cmd, u32((x1 - x0 + 15) / 16), u32((y1 - y0 + 15) / 16), 1)
+							mem_barrier(cmd, {.SHADER_WRITE}, {.SHADER_READ, .TRANSFER_READ}, {.COMPUTE_SHADER}, {.COMPUTE_SHADER, .TRANSFER})
+						}
+					}
+				}
+			}
 		}
 		return true
 	}
