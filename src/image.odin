@@ -6,10 +6,6 @@ import "core:mem"
 import "core:sync"
 import "core:strings"
 import "core:thread"
-import _ "core:image/png"
-import _ "core:image/bmp"
-import _ "core:image/qoi"
-import _ "core:image/tga"
 import stbi "vendor:stb/image"
 
 @(private)
@@ -378,27 +374,7 @@ image_decode_worker :: proc(data: rawptr) {
 image_decode :: proc(path: cstring, linear_premultiply := true) -> Decoded_Image {
 	if path == nil {return {}}
 	when ODIN_PLATFORM_SUBTARGET == .Android {
-		img_obj, err := core_img.load_from_file(string(path), {.alpha_add_if_missing})
-		if err != nil || img_obj == nil || img_obj.width <= 0 || img_obj.height <= 0 {
-			if img_obj != nil {core_img.destroy(img_obj)}
-			log_error("Image: failed to decode file", "core:image decode error", string(path))
-			return {}
-		}
-		defer core_img.destroy(img_obj)
-		byte_count := img_obj.width * img_obj.height * IMAGE_BYTES_PER_PIXEL
-		raw, alloc_err := mem.alloc(byte_count)
-		if alloc_err != nil || raw == nil {
-			log_error("Image: out of memory decoding file", "allocation failed", string(path))
-			return {}
-		}
-		dst := ([^]u8)(raw)[:byte_count]
-		src := img_obj.pixels[:]
-		copy(dst, src[:min(len(src), byte_count)])
-		img := Decoded_Image{pixels = ([^]u8)(raw), width = img_obj.width, height = img_obj.height}
-		if linear_premultiply {
-			image_premultiply_rgba(img)
-		}
-		return img
+		return android_image_decode(path, linear_premultiply)
 	} else {
 		w, h, comp: c.int
 		raw := stbi.load(path, &w, &h, &comp, 4)

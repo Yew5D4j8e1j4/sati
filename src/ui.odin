@@ -1831,11 +1831,15 @@ prepaint_record_headless_layers :: proc(state: ^State) {
 @(private)
 frame_order :: proc(layout: ^Element_Frame, roots: []Frame_Root) {
 	elements := layout.elements[:]
-	if len(roots) > 1 {
-		slice.sort_by(roots, proc(a, b: Frame_Root) -> bool {
-			if a.z == b.z {return a.index < b.index}
-			return a.z < b.z
-		})
+	// Insertion sort: roots is tiny (usually 1-8 floating layers) and this avoids instantiating slice.sort_by (~25KB+).
+	for i := 1; i < len(roots); i += 1 {
+		key := roots[i]
+		j := i - 1
+		for j >= 0 && (roots[j].z > key.z || (roots[j].z == key.z && roots[j].index > key.index)) {
+			roots[j + 1] = roots[j]
+			j -= 1
+		}
+		roots[j + 1] = key
 	}
 	for tree in roots {
 		root := tree.index
