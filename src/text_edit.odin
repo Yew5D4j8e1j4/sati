@@ -93,6 +93,11 @@ Text_Edit_State :: struct {
 	rich_config:        Text_Input_Config,
 	typing_at:          int,
 	typing_marks:       Rich_Marks,
+	pending_text_drag:        bool,
+	pending_text_drag_origin: [2]f32,
+	pending_text_drag_byte:   int,
+	ext_drag_active:          bool,
+	ext_drag_sel:             Text_Selection,
 }
 
 Text_Input_Config :: struct {
@@ -724,6 +729,48 @@ text_run_selection_rects :: proc(
 		newline_w := max(line_height * 0.35, 5)
 		append(out, Bounds{x + run.width, y, newline_w, line_height})
 	}
+}
+
+@(private)
+text_point_in_selection :: proc(
+	lines: []Text_Edit_Line,
+	sel_start, sel_end: int,
+	origin, scroll, pos: [2]f32,
+	scratch: mem.Allocator,
+) -> bool {
+	if sel_start >= sel_end {return false}
+	local := pos - origin + scroll
+	rects := make([dynamic]Bounds, 0, 4, scratch)
+	for line in lines {
+		if local.y < line.y || local.y > line.y + line.height {continue}
+		clear(&rects)
+		text_run_selection_rects(line.run, line.byte_start, line.byte_end, sel_start, sel_end, line.y, line.height, &rects, line.x)
+		for rc in rects {
+			if local.x >= rc.x && local.x <= rc.x + rc.width && local.y >= rc.y && local.y <= rc.y + rc.height {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+@(private)
+text_drag_snippet :: proc(selected: string, scratch: mem.Allocator) -> string {
+	max_len :: 48
+	truncated := len(selected) > max_len
+	cut := truncated ? text_snap_utf8(selected, max_len) : len(selected)
+	out := make([dynamic]u8, 0, cut + 4, scratch)
+	for b in transmute([]u8)selected[:cut] {
+		if b == '\n' || b == '\r' || b == '\t' {
+			append(&out, ' ')
+		} else {
+			append(&out, b)
+		}
+	}
+	if truncated {
+		append(&out, "…")
+	}
+	return string(out[:])
 }
 
 @(private)
@@ -1753,6 +1800,8 @@ text_input_impl :: proc(
 			}
 			edit.owner = element
 			edit.handle_drag_active = false
+			edit.pending_text_drag = false
+			edit.ext_drag_active = false
 			text_composition_clear(edit)
 			edit.has_preferred_x = false
 			edit.granularity = .Char
@@ -1860,13 +1909,39 @@ text_input_impl :: proc(
 		}
 	}
 
-	// Pointer press & granular drag selection.
+	// Pointer press & granular drag selection (plus external drag of selected text).
 	if has_focus && has_bounds && !cfg.disabled {
+		// Handle completion of an active external text drag (delete moved selection on .Move).
+		if edit.ext_drag_active {
+			if drag_res, done := poll_external_drag_result(ctx); done {
+				edit.ext_drag_active = false
+				if drag_res.status == .Finished && drag_res.action == .Move && !cfg.read_only {
+					d_lo, d_hi, d_empty := text_selection_bounds(text_clamp_selection(edit.ext_drag_sel, real_text))
+					if !d_empty && text_apply_edit(edit, buffer, d_lo, d_hi, "", .Delete, true, cfg, now_ns, scratch) {
+						changed = true
+						real_text = string(buffer[:])
+						source_text, display_text, lines, max_width, total_height = shape_display_lines(state, edit, real_text, cfg, font_size, spacing, scratch, element)
+						reveal_caret = true
+					}
+				}
+				request_frame(ctx)
+			}
+		}
+
+		// Show arrow cursor when hovering directly over draggable selected text.
+		if !cfg.password && response.hovered && !response.captured && !response.dragging && !edit.pending_text_drag {
+			sel_lo, sel_hi, sel_empty := text_selection_bounds(edit.selection)
+			if !sel_empty && text_point_in_selection(lines[:], sel_lo, sel_hi, origin, scroll, response.pointer_position, scratch) {
+				set_cursor(.Default, ctx)
+			}
+		}
+
 		if response.pressed {
 			if response.press_pointer_kind == .Touch && !cfg.read_only {
 				state.text_bridge.ime_show_seq += 1
 			}
 			edit.long_press_dragging = false
+			edit.pending_text_drag = false
 			if edit.composition.active {
 				c_start := text_snap_utf8(real_text, clamp(edit.composition.start, 0, len(real_text)))
 				c_end := text_snap_utf8(real_text, clamp(edit.composition.end, c_start, len(real_text)))
@@ -1884,61 +1959,73 @@ text_input_impl :: proc(
 			is_shift := .Shift in response.press_modifiers
 			gran := Text_Select_Granularity.Char
 			if response.press_count == 2 {gran = .Word} else if response.press_count >= 3 {gran = .Line}
-			if is_shift {
-				anchor_min, anchor_max, _ := text_selection_bounds(edit.drag_anchor)
-				sel_min, sel_max, _ := text_selection_bounds(edit.selection)
-				can_keep_anchor := edit.granularity != .Char &&
-					anchor_min < anchor_max &&
-					anchor_max <= len(real_text) &&
-					sel_min <= anchor_min &&
-					anchor_max <= sel_max
-				if can_keep_anchor {
-					edit.selection = text_extend_granular_select(edit.granularity, edit.drag_anchor, real_text, press_real)
+			sel_lo, sel_hi, sel_empty := text_selection_bounds(edit.selection)
+			if !is_shift && gran == .Char && response.press_pointer_kind != .Touch && !cfg.password && !sel_empty &&
+			   text_point_in_selection(lines[:], sel_lo, sel_hi, origin, scroll, response.press_origin, scratch) {
+				// Defer collapsing selection until release so dragging past threshold initiates external drag.
+				edit.pending_text_drag = true
+				edit.pending_text_drag_origin = response.press_origin
+				edit.pending_text_drag_byte = press_real
+				edit.last_activity_ns = now_ns
+				request_frame(ctx)
+			} else {
+				if is_shift {
+					anchor_min, anchor_max, _ := text_selection_bounds(edit.drag_anchor)
+					sel_min, sel_max, _ := text_selection_bounds(edit.selection)
+					can_keep_anchor := edit.granularity != .Char &&
+						anchor_min < anchor_max &&
+						anchor_max <= len(real_text) &&
+						sel_min <= anchor_min &&
+						anchor_max <= sel_max
+					if can_keep_anchor {
+						edit.selection = text_extend_granular_select(edit.granularity, edit.drag_anchor, real_text, press_real)
+					} else if gran == .Char {
+						edit.granularity = .Char
+						edit.drag_anchor = {}
+						edit.selection.cursor = press_real
+					} else {
+						edit.granularity = gran
+						edit.drag_anchor = {edit.selection.anchor, edit.selection.anchor}
+						edit.selection = text_extend_granular_select(gran, edit.drag_anchor, real_text, press_real)
+					}
 				} else if gran == .Char {
 					edit.granularity = .Char
 					edit.drag_anchor = {}
-					edit.selection.cursor = press_real
+					edit.selection = {press_real, press_real}
 				} else {
 					edit.granularity = gran
-					edit.drag_anchor = {edit.selection.anchor, edit.selection.anchor}
-					edit.selection = text_extend_granular_select(gran, edit.drag_anchor, real_text, press_real)
+					edit.drag_anchor = text_select_unit_at(gran, real_text, press_real)
+					edit.selection = edit.drag_anchor
 				}
-			} else if gran == .Char {
-				edit.granularity = .Char
-				edit.drag_anchor = {}
-				edit.selection = {press_real, press_real}
-			} else {
-				edit.granularity = gran
-				edit.drag_anchor = text_select_unit_at(gran, real_text, press_real)
-				edit.selection = edit.drag_anchor
-			}
-			if (response.captured || response.dragging) && response.pointer_position != response.press_origin &&
-			   (response.press_pointer_kind != .Touch || edit.granularity != .Char) {
-				drag_real := text_hit_test(lines[:], real_text, display_text, cfg.password, origin, scroll, response.pointer_position)
-				if edit.granularity != .Char {
-					edit.selection = text_extend_granular_select(edit.granularity, edit.drag_anchor, real_text, drag_real)
+				if (response.captured || response.dragging) && response.pointer_position != response.press_origin &&
+				   (response.press_pointer_kind != .Touch || edit.granularity != .Char) {
+					drag_real := text_hit_test(lines[:], real_text, display_text, cfg.password, origin, scroll, response.pointer_position)
+					if edit.granularity != .Char {
+						edit.selection = text_extend_granular_select(edit.granularity, edit.drag_anchor, real_text, drag_real)
+					} else {
+						edit.selection.cursor = drag_real
+					}
+				}
+				if response.press_pointer_kind == .Touch && (response.press_count >= 2 || response.long_pressed) {
+					if response.long_pressed && edit.selection.anchor == edit.selection.cursor && len(real_text) > 0 {
+						edit.selection = text_select_unit_at(.Word, real_text, press_real)
+					}
+					state.text_bridge.show_handles = len(real_text) > 0
+					state.text_bridge.show_edit_menu = true
+				} else if response.press_pointer_kind == .Touch && response.press_count == 1 && !gained_focus && len(real_text) > 0 {
+					state.text_bridge.show_handles = true
+					state.text_bridge.show_edit_menu = false
 				} else {
-					edit.selection.cursor = drag_real
+					state.text_bridge.show_handles = false
+					state.text_bridge.show_edit_menu = false
 				}
+				edit.has_preferred_x = false
+				edit.last_activity_ns = now_ns
+				reveal_caret = true
+				request_frame(ctx)
 			}
-			if response.press_pointer_kind == .Touch && (response.press_count >= 2 || response.long_pressed) {
-				if response.long_pressed && edit.selection.anchor == edit.selection.cursor && len(real_text) > 0 {
-					edit.selection = text_select_unit_at(.Word, real_text, press_real)
-				}
-				state.text_bridge.show_handles = len(real_text) > 0
-				state.text_bridge.show_edit_menu = true
-			} else if response.press_pointer_kind == .Touch && response.press_count == 1 && !gained_focus && len(real_text) > 0 {
-				state.text_bridge.show_handles = true
-				state.text_bridge.show_edit_menu = false
-			} else {
-				state.text_bridge.show_handles = false
-				state.text_bridge.show_edit_menu = false
-			}
-			edit.has_preferred_x = false
-			edit.last_activity_ns = now_ns
-			reveal_caret = true
-			request_frame(ctx)
 		} else if response.long_pressed {
+			edit.pending_text_drag = false
 			if edit.composition.active {
 				c_start := text_snap_utf8(real_text, clamp(edit.composition.start, 0, len(real_text)))
 				c_end := text_snap_utf8(real_text, clamp(edit.composition.end, c_start, len(real_text)))
@@ -1970,8 +2057,50 @@ text_input_impl :: proc(
 			edit.last_activity_ns = now_ns
 			reveal_caret = true
 			request_frame(ctx)
+		} else if edit.pending_text_drag && response.released {
+			// Released inside selection without dragging: collapse caret to click point.
+			edit.pending_text_drag = false
+			edit.granularity = .Char
+			edit.drag_anchor = {}
+			edit.selection = {edit.pending_text_drag_byte, edit.pending_text_drag_byte}
+			edit.has_preferred_x = false
+			edit.last_activity_ns = now_ns
+			reveal_caret = true
+			request_frame(ctx)
 		} else if response.captured || response.dragging {
-			if response.press_pointer_kind != .Touch || edit.long_press_dragging || edit.granularity != .Char {
+			if edit.pending_text_drag {
+				delta := response.pointer_position - edit.pending_text_drag_origin
+				if delta.x * delta.x + delta.y * delta.y >= 25.0 {
+					edit.pending_text_drag = false
+					sel_lo, sel_hi, sel_empty := text_selection_bounds(text_clamp_selection(edit.selection, real_text))
+					if !sel_empty {
+						selected_slice := real_text[sel_lo:sel_hi]
+						snippet := text_drag_snippet(selected_slice, scratch)
+						icon_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
+						if drag_icon_box("__text_drag_icon", {
+							padding       = {left = 8, right = 8, top = 4, bottom = 4},
+							color         = palette.color_menu,
+							corner_radius = RADIUS_MD,
+							border        = icon_border[:],
+						}, ctx) {
+							text(snippet, {font = cfg.font, font_size = font_size, color = palette.color_text_bright}, ctx)
+						}
+						offers := [2]External_Drag_Offer{
+							{mime_type = "text/plain;charset=utf-8", payload = transmute([]u8)selected_slice},
+							{mime_type = "text/plain", payload = transmute([]u8)selected_slice},
+						}
+						if start_external_drag({
+							offers       = offers[:],
+							actions      = cfg.read_only ? External_Drag_Actions{.Copy} : External_Drag_Actions{.Copy, .Move},
+							icon_element = "__text_drag_icon",
+							hotspot      = {10, 10},
+						}, ctx) {
+							edit.ext_drag_active = true
+							edit.ext_drag_sel = {sel_lo, sel_hi}
+						}
+					}
+				}
+			} else if response.press_pointer_kind != .Touch || edit.long_press_dragging || edit.granularity != .Char {
 				drag_real := text_hit_test(lines[:], real_text, display_text, cfg.password, origin, scroll, response.pointer_position)
 				if edit.long_press_dragging {
 					edit.selection = text_extend_granular_select(.Word, edit.drag_anchor, real_text, drag_real)
@@ -1988,6 +2117,16 @@ text_input_impl :: proc(
 				reveal_caret = true
 				request_frame(ctx)
 			}
+		} else if edit.pending_text_drag {
+			// Released inside selection without dragging: collapse caret to click point.
+			edit.pending_text_drag = false
+			edit.granularity = .Char
+			edit.drag_anchor = {}
+			edit.selection = {edit.pending_text_drag_byte, edit.pending_text_drag_byte}
+			edit.has_preferred_x = false
+			edit.last_activity_ns = now_ns
+			reveal_caret = true
+			request_frame(ctx)
 		} else if edit.long_press_dragging {
 			edit.long_press_dragging = false
 			state.text_bridge.show_handles = len(real_text) > 0

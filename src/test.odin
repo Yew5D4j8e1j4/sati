@@ -9475,3 +9475,97 @@ rich_text_colored_spans_and_cross_element_selection_scope :: proc(t: ^testing.T)
 	w, h, pok := end_frame_to_pixels(&pixels, &ctx)
 	testing.expect(t, pok && w == 400 && h == 200)
 }
+
+@(test)
+text_input_drag_selected_text_starts_external_drag_and_moves :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect_value(t, init_headless(320, 120, ctx = &ctx), Error.None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	buf: [dynamic]u8
+	defer delete(buf)
+	append(&buf, "Hello world")
+
+	run_frame :: proc(buf: ^[dynamic]u8, ctx: ^Context) -> bool {
+		if !begin_frame(ctx) {return false}
+		if box({width = grow(), height = grow(), padding = insets(10)}, "root", ctx) {
+			cfg := DEFAULT_TEXT_INPUT
+			cfg.width = fixed(240)
+			cfg.height = fixed(34)
+			_ = text_input(buf, cfg, "ed", ctx)
+		}
+		return end_frame(ctx)
+	}
+
+	// Frame 1: initial layout + focus + select "Hello" (0..5).
+	if !testing.expect(t, run_frame(&buf, &ctx)) {return}
+	ed_id := get_element_id(child_id("root", "ed", ctx = &ctx), &ctx)
+	set_focus(ed_id, ctx = &ctx)
+	if !testing.expect(t, run_frame(&buf, &ctx)) {return}
+	state.text_edit.selection = {0, 5}
+	if !testing.expect(t, run_frame(&buf, &ctx)) {return}
+
+	bounds, has_b := previous_bounds(ed_id, &ctx)
+	if !testing.expect(t, has_b) {return}
+	in_sel := [2]f32{bounds.x + 18, bounds.y + bounds.height * 0.5}
+
+	// Press inside selection + release without moving -> collapses selection, no external drag.
+	input_push(&state.interaction, {kind = .Pointer_Down, position = in_sel, click_count = 1})
+	if !testing.expect(t, run_frame(&buf, &ctx)) {return}
+	testing.expect(t, state.text_edit.pending_text_drag)
+	input_push(&state.interaction, {kind = .Pointer_Up, position = in_sel, click_count = 1})
+	if !testing.expect(t, run_frame(&buf, &ctx)) {return}
+	testing.expect(t, !state.text_edit.pending_text_drag)
+	testing.expect_value(t, state.text_edit.selection.anchor, state.text_edit.selection.cursor)
+	testing.expect_value(t, state.headless_platform.last_external_drag_mime, "")
+
+	// Re-select "Hello", press inside selection, and drag past 5px -> starts external drag with icon.
+	state.text_edit.selection = {0, 5}
+	if !testing.expect(t, run_frame(&buf, &ctx)) {return}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = in_sel, click_count = 1})
+	if !testing.expect(t, run_frame(&buf, &ctx)) {return}
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {in_sel.x + 20, in_sel.y + 12}})
+	if !testing.expect(t, run_frame(&buf, &ctx)) {return}
+
+	testing.expect_value(t, state.headless_platform.last_external_drag_mime, "text/plain;charset=utf-8")
+	testing.expect_value(t, string(state.headless_platform.last_external_drag_payload), "Hello")
+	testing.expect(t, state.headless_platform.last_external_drag_icon_px.x > 0 && state.headless_platform.last_external_drag_icon_px.y > 0)
+	testing.expect(t, .Copy in state.headless_platform.last_external_drag_actions && .Move in state.headless_platform.last_external_drag_actions)
+
+	// Simulate external drop completing with .Move -> removes "Hello" from buffer.
+	set_external_drag_state(state, .Finished, .Move, "text/plain;charset=utf-8", emit_result = true)
+	if !testing.expect(t, run_frame(&buf, &ctx)) {return}
+	testing.expect_value(t, string(buf[:]), " world")
+
+	// Read-only text_input should only offer .Copy (never .Move) when dragging selected text.
+	ro_buf: [dynamic]u8
+	defer delete(ro_buf)
+	append(&ro_buf, "Copy me")
+	run_ro :: proc(b: ^[dynamic]u8, ctx: ^Context) -> bool {
+		if !begin_frame(ctx) {return false}
+		if box({width = grow(), height = grow(), padding = insets(10)}, "ro_root", ctx) {
+			cfg := DEFAULT_TEXT_INPUT
+			cfg.width = fixed(240)
+			cfg.height = fixed(34)
+			cfg.read_only = true
+			_ = text_input(b, cfg, "ro_ed", ctx)
+		}
+		return end_frame(ctx)
+	}
+	if !testing.expect(t, run_ro(&ro_buf, &ctx)) {return}
+	ro_id := get_element_id(child_id("ro_root", "ro_ed", ctx = &ctx), &ctx)
+	set_focus(ro_id, ctx = &ctx)
+	if !testing.expect(t, run_ro(&ro_buf, &ctx)) {return}
+	state.text_edit.selection = {0, 4}
+	if !testing.expect(t, run_ro(&ro_buf, &ctx)) {return}
+	ro_b, has_ro_b := previous_bounds(ro_id, &ctx)
+	if !testing.expect(t, has_ro_b) {return}
+	ro_in := [2]f32{ro_b.x + 18, ro_b.y + ro_b.height * 0.5}
+	input_push(&state.interaction, {kind = .Pointer_Down, position = ro_in, click_count = 1})
+	if !testing.expect(t, run_ro(&ro_buf, &ctx)) {return}
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {ro_in.x + 20, ro_in.y + 12}})
+	if !testing.expect(t, run_ro(&ro_buf, &ctx)) {return}
+	testing.expect_value(t, string(state.headless_platform.last_external_drag_payload), "Copy")
+	testing.expect(t, .Copy in state.headless_platform.last_external_drag_actions && !(.Move in state.headless_platform.last_external_drag_actions))
+}
