@@ -50,7 +50,7 @@ text_field :: proc(
 	has_error := len(config.error_text) > 0
 
 	w := config.width.mode != .Fit || config.width.min > 0 || config.width.max > 0 ? config.width : sati.fixed(280)
-	h := config.multiline ? sati.fit(min = 88) : sati.fixed(56)
+	h := config.multiline ? sati.fit(min = 88) : sati.fixed(max(56 + density_delta(ctx), 46))
 	res: sati.Text_Input_Result
 
 	if sati.box({
@@ -293,11 +293,13 @@ Switch_Config :: struct {
 
 @(private)
 Switch_Spring :: struct {
-	pos:  sati.Spring_F32,
-	init: bool,
+	pos:       sati.Spring_F32,
+	init:      bool,
+	dragging:  bool,
+	drag_frac: f32,
 }
 
-// M3 Switch: 52x32dp pill track with spring-animated thumb (16dp off -> 24dp on -> 28dp pressed).
+// M3 Switch: 52x32dp pill track with spring-animated thumb and horizontal thumb dragging.
 switch_toggle :: proc(
 	checked: ^bool,
 	config: Switch_Config = {},
@@ -316,11 +318,35 @@ switch_toggle :: proc(
 		alignment = {.Start, .Center},
 	}, sw_id, ctx) {
 		el := sati.get_element_id(ctx = ctx)
-		resp := sati.interact(el, {disabled = config.disabled}, ctx)
-		if !config.disabled && (resp.hovered || resp.held) {
+		resp := sati.interact(el, {disabled = config.disabled, captures_touch_drag = true, touch_drag_axis = .Horizontal}, ctx)
+		if !config.disabled && (resp.hovered || resp.held || resp.captured) {
 			sati.set_cursor(.Pointer, ctx)
 		}
-		if resp.activated && !config.disabled {
+
+		bounds, has_bounds := sati.previous_bounds(el, ctx)
+		sp, _ := sati.element_state(Switch_Spring, el, ctx)
+		if sp != nil && !config.disabled {
+			if (resp.captured || resp.dragging) && has_bounds && abs(resp.pointer_position.x - resp.press_origin.x) > 4 {
+				sp.dragging = true
+				sp.drag_frac = clamp((resp.pointer_position.x - (bounds.x + 16)) / 20.0, 0, 1)
+				sp.pos = {value = sp.drag_frac}
+				sati.request_frame(ctx)
+			} else if resp.released && sp.dragging {
+				next_on := sp.drag_frac >= 0.5
+				sp.dragging = false
+				if checked^ != next_on {
+					checked^ = next_on
+					changed = true
+				}
+				sati.request_frame(ctx)
+			} else if resp.activated && !sp.dragging {
+				checked^ = !checked^
+				changed = true
+				sati.request_frame(ctx)
+			} else if !resp.captured && !resp.dragging {
+				sp.dragging = false
+			}
+		} else if resp.activated && !config.disabled {
 			checked^ = !checked^
 			changed = true
 			sati.request_frame(ctx)
@@ -328,19 +354,21 @@ switch_toggle :: proc(
 
 		target: f32 = checked^ ? 1 : 0
 		t_pos := target
-		sp, _ := sati.element_state(Switch_Spring, el, ctx)
 		if sp != nil {
-			if !sp.init || sati.get_platform_metrics(ctx).reduced_motion {
+			if sp.dragging {
+				t_pos = sp.drag_frac
+			} else if !sp.init || sati.get_platform_metrics(ctx).reduced_motion {
 				sp.pos = {value = target}
 				sp.init = true
+				t_pos = target
 			} else {
 				settled := sati.step_spring(&sp.pos, target, sati.get_frame_dt(ctx), {duration = 0.24, bounce = 0.15})
 				if !settled {sati.request_frame(ctx)}
+				t_pos = clamp(sp.pos.value, 0, 1)
 			}
-			t_pos = clamp(sp.pos.value, 0, 1)
 		}
 
-		on := checked^
+		on := sp != nil && sp.dragging ? (sp.drag_frac >= 0.5) : checked^
 		track_bg: sati.RGBA
 		track_border: sati.Border
 		thumb_col: sati.RGBA

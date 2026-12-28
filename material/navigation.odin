@@ -23,9 +23,10 @@ top_app_bar :: proc(
 	s := scheme(ctx)
 	bg := config.scrolled ? s.surface_container : s.surface
 
+	bar_h := max(64 + density_delta(ctx) * 2, 48)
 	if sati.box({
 		width     = sati.grow(),
-		height    = sati.fixed(64),
+		height    = sati.fixed(bar_h),
 		padding   = {left = 8, right = 16},
 		child_gap = 8,
 		alignment = {.Start, .Center},

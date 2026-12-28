@@ -6,10 +6,18 @@ import sati "../src"
 // Bridges M3 Color_Scheme onto sati.Theme so built-in text_input, scrollbars,
 // and context menus match the active M3 scheme automatically.
 
+// M3 Density Scale (official spec: 0 = touch/mobile, -1 = comfortable, -2 = compact desktop).
+Density :: enum u8 {
+	Standard,    // 0dp delta (Android / touch default)
+	Comfortable, // -4dp delta
+	Compact,     // -8dp delta (1080p desktop)
+}
+
 Theme :: struct {
-	light:       Color_Scheme,
-	dark:        Color_Scheme,
-	mode:        sati.Theme_Mode, // .Light, .Dark, or .System
+	light:        Color_Scheme,
+	dark:         Color_Scheme,
+	mode:         sati.Theme_Mode, // .Light, .Dark, or .System
+	density:      Density,
 	font_regular: sati.Font,
 	font_medium:  sati.Font,
 }
@@ -32,6 +40,34 @@ default_theme_cached: Theme
 @(private)
 default_theme_ready: bool
 
+// Load system Noto Sans / Roboto Regular & Medium fonts if available.
+load_default_fonts :: proc(ctx: ^sati.Context = nil) -> (regular, medium: sati.Font) {
+	regular = sati.DEFAULT_FONT
+	medium = sati.DEFAULT_FONT
+	reg_paths := [?]cstring{
+		"/usr/share/fonts/noto/NotoSans-Regular.ttf",
+		"/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+	}
+	for p in reg_paths {
+		if f, err := sati.load_font(p, 14, ctx); err == .None {
+			regular = f
+			break
+		}
+	}
+	med_paths := [?]cstring{
+		"/usr/share/fonts/noto/NotoSans-Medium.ttf",
+		"/usr/share/fonts/noto/NotoSans-Bold.ttf",
+		"/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+	}
+	for p in med_paths {
+		if f, err := sati.load_font(p, 14, ctx); err == .None {
+			medium = f
+			break
+		}
+	}
+	return regular, medium
+}
+
 // Construct a Theme from a single seed color and variant.
 theme_from_seed :: proc(
 	seed: sati.RGBA,
@@ -39,14 +75,26 @@ theme_from_seed :: proc(
 	variant: Scheme_Variant = .Tonal_Spot,
 	font_regular: sati.Font = sati.DEFAULT_FONT,
 	font_medium: sati.Font = sati.DEFAULT_FONT,
+	density: Density = .Standard,
 ) -> Theme {
 	return Theme{
 		light        = scheme_from_seed(seed, false, variant),
 		dark         = scheme_from_seed(seed, true, variant),
 		mode         = mode,
+		density      = density,
 		font_regular = font_regular,
 		font_medium  = font_medium,
 	}
+}
+
+// Return height reduction in dp for the active M3 Density scale (0, -4, or -8).
+density_delta :: proc(ctx: ^sati.Context = nil) -> f32 {
+	switch get_theme(ctx).density {
+	case .Standard:    return 0
+	case .Comfortable: return -4
+	case .Compact:     return -8
+	}
+	return 0
 }
 
 // Convert an M3 Color_Scheme into a sati.Theme_Palette for Sati's built-in widgets.

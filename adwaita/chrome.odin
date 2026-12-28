@@ -24,7 +24,7 @@ header_bar :: proc(
 	ctx: ^sati.Context = nil,
 ) -> (back_clicked, menu_clicked: bool) {
 	p := palette(ctx)
-	bg := config.flat ? p.window_bg : p.headerbar_bg
+	bg := config.flat ? sati.Color(nil) : sati.Color(p.headerbar_bg)
 	bot := [1]sati.Border{{width = {bottom = 1}, color = p.headerbar_border}}
 
 	if sati.rich_box({

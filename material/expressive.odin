@@ -74,6 +74,11 @@ expressive_button :: proc(
 	s := scheme(ctx)
 	btn_id := id != nil ? id : sati.ID(label)
 	h, pad_x, square_r, pressed_r, role := expressive_button_metrics(config.size)
+	dd := density_delta(ctx)
+	if config.size == .S || config.size == .M {
+		h = max(h + dd, 32)
+		pad_x = max(pad_x + dd * 0.5, 12)
+	}
 	pill_r := h * 0.5
 
 	// Determine resting radius (toggle flips Round <-> Square when selected).
@@ -598,10 +603,11 @@ floating_toolbar :: proc(
 		}
 	}
 
+	tb_h := max(64 + density_delta(ctx) * 2, 48)
 	return sati.open_rich_box({
 		width           = sati.fit(),
-		height          = sati.fixed(64),
-		padding         = {left = 12, right = 12},
+		height          = sati.fixed(tb_h),
+		padding         = {left = 10, right = 10},
 		child_gap       = 4,
 		alignment       = {.Center, .Center},
 		color           = bg,
@@ -641,16 +647,17 @@ wavy_linear_progress :: proc(
 			phase := reduced ? f32(0) : f32(sati.get_frame_time(ctx) * 5.0)
 			if !reduced {sati.request_frame(ctx)}
 
-			STEPS :: 48
-			pts: [STEPS + 1][2]f32
+			MAX_STEPS :: 256
+			steps := clamp(int(active_w / 3.0), 24, MAX_STEPS)
+			pts: [MAX_STEPS + 1][2]f32
 			wavelength: f32 = 24
 			amp: f32 = 3.2
-			for i in 0 ..= STEPS {
-				x := active_w * (f32(i) / f32(STEPS))
+			for i in 0 ..= steps {
+				x := active_w * (f32(i) / f32(steps))
 				y := cy + math.sin(x * (math.TAU / wavelength) - phase) * amp
 				pts[i] = {x, y}
 			}
-			sati.draw_polyline(pts[:], s.primary, 3.5, ctx = ctx)
+			sati.draw_polyline(pts[:steps + 1], s.primary, 3.2, ctx = ctx)
 		}
 	}
 }
@@ -714,18 +721,17 @@ loading_indicator :: proc(
 
 		c := [2]f32{size * 0.5, size * 0.5}
 		rot := t * 2.2
-		// Smoothly oscillate morph factor in [0, 1] for organic clover <-> diamond <-> star breathing.
+		// Smoothly oscillate morph factor in [0, 1] for organic clover <-> flower <-> diamond breathing.
 		morph := 0.5 + 0.5 * math.sin(t * 2.6)
-		orbit_r := size * (0.12 + 0.10 * morph)
-		lobe_r := size * (0.19 - 0.04 * morph)
-		smooth := size * (0.14 + 0.08 * (1 - morph))
+		orbit_r := size * (0.10 + 0.08 * morph)
+		lobe_r := size * (0.18 - 0.03 * morph)
+		core_r := size * (0.14 + 0.05 * (1 - morph))
 
-		if sati.shape_group({}, .Foreground, ctx) {
-			for i in 0 ..< 4 {
-				ang := rot + f32(i) * (math.PI * 0.5)
-				p := [2]f32{c.x + math.cos(ang) * orbit_r, c.y + math.sin(ang) * orbit_r}
-				sati.draw_circle(p, lobe_r, fg, layer = .Foreground, ctx = ctx, op = .Union, smooth_radius = smooth)
-			}
+		sati.draw_circle(c, core_r, fg, layer = .Foreground, ctx = ctx)
+		for i in 0 ..< 4 {
+			ang := rot + f32(i) * (math.PI * 0.5)
+			p := [2]f32{c.x + math.cos(ang) * orbit_r, c.y + math.sin(ang) * orbit_r}
+			sati.draw_circle(p, lobe_r, fg, layer = .Foreground, ctx = ctx)
 		}
 	}
 }

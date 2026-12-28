@@ -12,11 +12,13 @@ import sati "../src"
 
 @(private)
 Switch_Anim :: struct {
-	pos:  sati.Spring_F32,
-	init: bool,
+	pos:       sati.Spring_F32,
+	init:      bool,
+	dragging:  bool,
+	drag_frac: f32,
 }
 
-// Libadwaita 48x26px Switch with crisp spring-animated thumb.
+// Libadwaita 48x26px Switch with crisp spring-animated thumb and horizontal thumb dragging (GTK4 spec).
 switch_toggle :: proc(
 	checked: ^bool,
 	disabled: bool = false,
@@ -27,7 +29,15 @@ switch_toggle :: proc(
 	p := palette(ctx)
 	changed := false
 
-	track_bg := checked^ ? p.accent_bg : p.button_hover_bg
+	prev_el := sati.get_element_id(id, ctx)
+	visual_on := checked^
+	if prev_el.id != 0 {
+		if sp, _ := sati.element_state(Switch_Anim, prev_el, ctx); sp != nil && sp.dragging {
+			visual_on = sp.drag_frac >= 0.5
+		}
+	}
+
+	track_bg := visual_on ? p.accent_bg : p.button_hover_bg
 	if disabled {
 		track_bg = with_alpha(track_bg, 0.45)
 	}
@@ -39,9 +49,33 @@ switch_toggle :: proc(
 		corner_radius = sati.corners(RADIUS_PILL),
 	}, id, ctx) {
 		el := sati.get_element_id(ctx = ctx)
-		resp := sati.interact(el, {disabled = disabled}, ctx)
-		if !disabled && (resp.hovered || resp.held) {sati.set_cursor(.Pointer, ctx)}
-		if resp.activated && !disabled {
+		resp := sati.interact(el, {disabled = disabled, captures_touch_drag = true, touch_drag_axis = .Horizontal}, ctx)
+		if !disabled && (resp.hovered || resp.held || resp.captured) {sati.set_cursor(.Pointer, ctx)}
+		bounds, has_bounds := sati.previous_bounds(el, ctx)
+
+		sp, _ := sati.element_state(Switch_Anim, el, ctx)
+		if sp != nil && !disabled {
+			if (resp.captured || resp.dragging) && has_bounds && abs(resp.pointer_position.x - resp.press_origin.x) > 4 {
+				sp.dragging = true
+				sp.drag_frac = clamp((resp.pointer_position.x - (bounds.x + 13)) / 22.0, 0, 1)
+				sp.pos = {value = sp.drag_frac}
+				sati.request_frame(ctx)
+			} else if resp.released && sp.dragging {
+				next_on := sp.drag_frac >= 0.5
+				sp.dragging = false
+				if checked^ != next_on {
+					checked^ = next_on
+					changed = true
+				}
+				sati.request_frame(ctx)
+			} else if resp.activated && !sp.dragging {
+				checked^ = !checked^
+				changed = true
+				sati.request_frame(ctx)
+			} else if !resp.captured && !resp.dragging {
+				sp.dragging = false
+			}
+		} else if resp.activated && !disabled {
 			checked^ = !checked^
 			changed = true
 			sati.request_frame(ctx)
@@ -49,21 +83,23 @@ switch_toggle :: proc(
 
 		target: f32 = checked^ ? 1 : 0
 		t_pos := target
-		if sp, _ := sati.element_state(Switch_Anim, el, ctx); sp != nil {
-			if !sp.init || sati.get_platform_metrics(ctx).reduced_motion {
+		if sp != nil {
+			if sp.dragging {
+				t_pos = sp.drag_frac
+			} else if !sp.init || sati.get_platform_metrics(ctx).reduced_motion {
 				sp.pos = {value = target}
 				sp.init = true
+				t_pos = target
 			} else {
 				if !sati.step_spring(&sp.pos, target, sati.get_frame_dt(ctx), ADW_SPRING) {
 					sati.request_frame(ctx)
 				}
+				t_pos = clamp(sp.pos.value, 0, 1)
 			}
-			t_pos = clamp(sp.pos.value, 0, 1)
 		}
 
 		cx := 13 + t_pos * 22
 		cy: f32 = 13
-		// Subtle drop shadow + crisp 20px white knob.
 		sati.draw_circle({cx, cy + 1}, 10, {0, 0, 0, 0.18}, layer = .Foreground, ctx = ctx)
 		sati.draw_circle({cx, cy}, 10, disabled ? sati.RGBA{1, 1, 1, 0.7} : sati.RGBA{1, 1, 1, 1}, layer = .Foreground, ctx = ctx)
 	}
@@ -326,7 +362,7 @@ alert_dialog :: proc(
 
 	scrim_el := sati.get_element_id(ctx = ctx)
 	scrim_resp := sati.interact(scrim_el, {pointer_only = true}, ctx)
-	if scrim_resp.activated {
+	if scrim_resp.activated || sati.key_pressed(.Escape, ctx = ctx) {
 		open^ = false
 		sati.request_frame(ctx)
 		sati.close_box(ctx)

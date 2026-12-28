@@ -32,6 +32,35 @@ default_theme_cached: Theme
 @(private)
 default_theme_ready: bool
 
+// Load system Adwaita Sans / Noto Sans Bold fonts if available (gracefully falls back to DEFAULT_FONT).
+load_default_fonts :: proc(ctx: ^sati.Context = nil) -> (regular, bold: sati.Font) {
+	regular = sati.DEFAULT_FONT
+	bold = sati.DEFAULT_FONT
+	reg_paths := [?]cstring{
+		"/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+		"/usr/share/fonts/cantarell/Cantarell-Regular.otf",
+		"/usr/share/fonts/noto/NotoSans-Regular.ttf",
+	}
+	for p in reg_paths {
+		if f, err := sati.load_font(p, 14, ctx); err == .None {
+			regular = f
+			break
+		}
+	}
+	bold_paths := [?]cstring{
+		"/usr/share/fonts/noto/NotoSans-Bold.ttf",
+		"/usr/share/fonts/cantarell/Cantarell-Bold.otf",
+		"/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+	}
+	for p in bold_paths {
+		if f, err := sati.load_font(p, 14, ctx); err == .None {
+			bold = f
+			break
+		}
+	}
+	return regular, bold
+}
+
 make_theme :: proc(
 	mode: sati.Theme_Mode = .Light,
 	accent: Accent_Color = .Blue,

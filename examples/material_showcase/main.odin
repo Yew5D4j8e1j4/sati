@@ -20,6 +20,7 @@ App_State :: struct {
 	dark_mode:     bool,
 	seed_idx:      int,
 	variant_idx:   int,
+	density_idx:   int,
 	tab_idx:       int,
 	nav_idx:       int,
 	seg_idx:       int,
@@ -39,6 +40,8 @@ App_State :: struct {
 	fab_menu_open: bool,
 	toolbar_float: bool,
 	status_msg:    string,
+	font_reg:      sati.Font,
+	font_med:      sati.Font,
 	initialized:   bool,
 }
 
@@ -46,11 +49,15 @@ app: App_State
 
 apply_m3 :: proc(ctx: ^sati.Context) {
 	variants := [?]m3x.Scheme_Variant{.Tonal_Spot, .Vibrant, .Neutral, .Fidelity, .Monochrome}
+	densities := [?]m3x.Density{.Compact, .Comfortable, .Standard}
 	presets := SEED_PRESETS
 	m3x.set_theme(m3x.theme_from_seed(
 		m3x.hex_rgb(presets[app.seed_idx].hex),
 		app.dark_mode ? .Dark : .Light,
 		variants[app.variant_idx],
+		app.font_reg,
+		app.font_med,
+		densities[app.density_idx],
 	), ctx)
 }
 
@@ -78,6 +85,7 @@ main :: proc() {
 build_ui :: proc(ctx: ^sati.Context) {
 	if !app.initialized {
 		app.initialized = true
+		app.font_reg, app.font_med = m3x.load_default_fonts(ctx)
 		apply_m3(ctx)
 	}
 	s := m3x.scheme(ctx)
@@ -132,8 +140,13 @@ build_ui :: proc(ctx: ^sati.Context) {
 							}
 						}
 					}
-					if m3x.segmented_button({"Tonal Spot", "Vibrant", "Neutral", "Fidelity", "Mono"}, &app.variant_idx, "var_seg", ctx = ctx) {
-						apply_m3(ctx)
+					if sati.box({width = sati.grow(), child_gap = 12, alignment = {.Start, .Center}}, "var_row", ctx) {
+						if m3x.segmented_button({"Tonal Spot", "Vibrant", "Neutral", "Fidelity", "Mono"}, &app.variant_idx, "var_seg", ctx = ctx) {
+							apply_m3(ctx)
+						}
+						if m3x.segmented_button({"Compact", "Comfy", "Touch"}, &app.density_idx, "den_seg", ctx = ctx) {
+							apply_m3(ctx)
+						}
 					}
 				}
 

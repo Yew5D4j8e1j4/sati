@@ -39,6 +39,8 @@ App_State :: struct {
 	level_val:    int,
 	name_buf:     [dynamic]u8,
 	host_buf:     [dynamic]u8,
+	font_reg:     sati.Font,
+	font_bold:    sati.Font,
 	initialized:  bool,
 }
 
@@ -46,7 +48,7 @@ app: App_State
 
 apply_adw :: proc(ctx: ^sati.Context) {
 	acc := adw.Accent_Color(clamp(app.accent_idx, 0, len(adw.Accent_Color) - 1))
-	adw.set_theme(adw.make_theme(app.dark ? .Dark : .Light, acc), ctx)
+	adw.set_theme(adw.make_theme(app.dark ? .Dark : .Light, acc, app.font_reg, app.font_bold), ctx)
 }
 
 main :: proc() {
@@ -77,6 +79,7 @@ main :: proc() {
 build_ui :: proc(ctx: ^sati.Context) {
 	if !app.initialized {
 		app.initialized = true
+		app.font_reg, app.font_bold = adw.load_default_fonts(ctx)
 		apply_adw(ctx)
 	}
 	p := adw.palette(ctx)

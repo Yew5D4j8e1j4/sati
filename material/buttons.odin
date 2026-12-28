@@ -77,10 +77,11 @@ button :: proc(
 	borders := [1]sati.Border{{width = sati.insets(1), color = border_col}}
 	w := config.width.mode != .Fit || config.width.min > 0 || config.width.max > 0 ? config.width : sati.fit()
 
+	btn_h := max(40 + density_delta(ctx), 32)
 	activated := false
 	if sati.rich_box({
 		width         = w,
-		height        = sati.fixed(40),
+		height        = sati.fixed(btn_h),
 		padding       = {left = pad_left, right = pad_right},
 		child_gap     = 8,
 		alignment     = {.Center, .Center},
@@ -312,9 +313,10 @@ segmented_button :: proc(
 	s := scheme(ctx)
 	border_col := disabled ? with_alpha(s.on_surface, DISABLED_CONT_ALPHA) : s.outline
 
+	seg_h := max(40 + density_delta(ctx), 32)
 	if sati.box({
 		width         = sati.fit(),
-		height        = sati.fixed(40),
+		height        = sati.fixed(seg_h),
 		corner_radius = shape_corners(.Full),
 		border        = {width = sati.insets(1), color = border_col},
 		clip          = {horizontal = true, vertical = true},
