@@ -4,6 +4,7 @@ package sati
 import "core:c"
 import "core:math"
 import "core:mem"
+import "core:strings"
 import render "renderer"
 
 // Backend-agnostic text shaping & rasterization vtable.
@@ -248,14 +249,30 @@ hb_ft_shape_run :: proc(
 		bm_scale := render.ft_bitmap_scale(seg.face.ft)
 		scale_f := bm_scale > 0 ? bm_scale : 1.0
 
+		// Precompute 4-space tab advance once per segment when any tab is present
+		tab_adv_px: f32 = 0
+		if strings.index_byte(value[seg.start:seg.end], '\t') >= 0 {
+			sp_gid := render.ft_glyph_index(seg.face.ft, ' ')
+			if sp_gid != 0 {
+				if sg, sok := render.ft_glyph(seg.face.ft, sp_gid); sok && sg.advance_26_6 > 0 {
+					tab_adv_px = (f32(sg.advance_26_6) / 64.0) * scale_f * 4.0
+				}
+			}
+			if tab_adv_px <= 0 {
+				tab_adv_px = f32(pixel_size) * 2.0
+			}
+		}
+
 		for i in 0 ..< n {
+			cl_idx := int(infos[i].cluster)
+			is_tab := cl_idx >= 0 && cl_idx < len(value) && value[cl_idx] == '\t'
 			gid := infos[i].codepoint
 			gp := pos_arr[i]
-			adv_px := (f32(gp.x_advance) / 64.0) * scale_f
+			adv_px := is_tab ? tab_adv_px : (f32(gp.x_advance) / 64.0) * scale_f
 			ox_px := (f32(gp.x_offset) / 64.0) * scale_f
 			oy_px := (f32(gp.y_offset) / 64.0) * scale_f
 
-			if positions {
+			if positions && !is_tab {
 				if g, gok := render.ft_glyph(seg.face.ft, gid); gok && g.mask.width > 0 && g.mask.height > 0 {
 					gw := f32(g.mask.width) * scale_f
 					gh := f32(g.mask.height) * scale_f
@@ -282,7 +299,8 @@ hb_ft_shape_run :: proc(
 				cl_adv: f32 = 0
 				j := i
 				for j < n && int(infos[j].cluster) == cl_start {
-					cl_adv += (f32(pos_arr[j].x_advance) / 64.0) * scale_f
+					is_tab_j := cl_start >= 0 && cl_start < len(value) && value[cl_start] == '\t'
+					cl_adv += is_tab_j ? tab_adv_px : (f32(pos_arr[j].x_advance) / 64.0) * scale_f
 					if j + 1 < n || seg_i + 1 < len(segs) {cl_adv += spacing * density}
 					j += 1
 				}

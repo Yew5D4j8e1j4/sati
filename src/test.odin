@@ -9409,3 +9409,27 @@ test_svg_document_gradients :: proc(t: ^testing.T) {
 	testing.expect(t, rpix[(50 * 100 + 50) * 4 + 0] > 245) // white center
 	testing.expect(t, rpix[(0 * 100 + 0) * 4 + 0] < 10)    // black corner
 }
+
+@(test)
+headless_end_frame_to_pixels_zero_leaks_and_tab_expansion :: proc(t: ^testing.T) {
+	ctx: Context
+	testing.expect_value(t, init_headless(200, 100, ctx = &ctx), Error.None)
+	defer deinit(&ctx)
+
+	pixels: [dynamic]u8
+	defer delete(pixels)
+	testing.expect(t, begin_frame(&ctx))
+	if box({width = grow(), height = grow(), color = color_hex(0x112233), corner_radius = corners(8)}, "root", &ctx) {
+		text("\tHello", {font_size = 14, color = color_hex(0xffffff)}, &ctx)
+	}
+	w, h, pok := end_frame_to_pixels(&pixels, &ctx)
+	testing.expect(t, pok && w == 200 && h == 100)
+
+	state := get_context_state(&ctx)
+	primary, perr := load_test_font(&ctx)
+	testing.expect(t, perr == .None && primary != INVALID_FONT)
+	run, ok := shape_text(&state.fonts, primary, 14, 1.0, 0, "\t", context.temp_allocator, true, nil, false)
+	testing.expect(t, ok, "tab should shape cleanly")
+	testing.expect_value(t, len(run.glyphs), 0) // no .notdef tofu box rendered for \t
+	testing.expect(t, run.width > 12.0, "tab should advance by ~4 spaces")
+}

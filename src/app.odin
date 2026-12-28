@@ -850,6 +850,9 @@ deinit :: proc(ctx: ^Context = nil) {
 	if state.render_backend.shutdown != nil {
 		state.render_backend.shutdown(state.render_backend.data)
 	}
+	if state.render_backend.data != &state.cpu_surface {
+		cpu_backend_shutdown(&state.cpu_surface)
+	}
 	font_shutdown(&state.fonts)
 	dnd_state_destroy(&state.dnd)
 	text_bridge_destroy(&state.text_bridge)
@@ -2202,6 +2205,9 @@ set_gpu_preference :: proc(pref: GPU_Preference, ctx: ^Context = nil) -> bool {
 	// Shut down current backend cleanly before creating the replacement.
 	if state.render_backend.shutdown != nil {
 		state.render_backend.shutdown(state.render_backend.data)
+	}
+	if state.render_backend.data != &state.cpu_surface {
+		cpu_backend_shutdown(&state.cpu_surface)
 	}
 	state.render_backend = {}
 
