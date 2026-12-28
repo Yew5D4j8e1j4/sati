@@ -292,11 +292,9 @@ open_button_with_kind :: proc(config: Button_Config, kind: Widget_Kind, id: ID, 
 	apply_widget_box_defaults(&style, def_button.box, ws)
 	foreground = resolve_widget_text_color(ws, foreground, cfg.disabled)
 	is_ghost_idle := cfg.variant == .Ghost && !response.hovered && !response.held && !response.focused
-	rim: [1]Border
-	if len(style.border) == 0 && !is_ghost_idle {
+	if style.border == {} && !is_ghost_idle {
 		if b, ok := resolve_widget_border(ws, border_color, response.focused, cfg.disabled); ok {
-			rim[0] = b
-			style.border = rim[:]
+			style.border = b
 		}
 	}
 	if !configure_open_box(state, style) {
@@ -503,7 +501,7 @@ checkbox :: proc(
 			height        = fixed(box_size),
 			corner_radius = box_radius,
 			color         = box_fill,
-			border        = active_borders,
+			border        = len(active_borders) > 0 ? active_borders[0] : {},
 		}, nil, ctx)
 		if checked {
 			mark_color: Color = config.disabled ? Color(palette.color_text_disabled) : (ws.fill.text_color != nil ? ws.fill.text_color : Color(palette.color_recessed))
@@ -562,11 +560,9 @@ tri_state_checkbox :: proc(
 		box_fill = color_or(config.color_checked, palette.color_accent)
 		rim_color = checked_rim
 	}
-	box_borders: [1]Border
-	active_borders: []Border
+	active_border: Border
 	if b, ok := resolve_widget_border(ws, rim_color, response.focused, config.disabled); ok {
-		box_borders[0] = b
-		active_borders = box_borders[:]
+		active_border = b
 	}
 	if true {
 		box({
@@ -574,7 +570,7 @@ tri_state_checkbox :: proc(
 			height        = fixed(box_size),
 			corner_radius = resolve_widget_radius(config.corner_radius, ws),
 			color         = box_fill,
-			border        = active_borders,
+			border        = active_border,
 		}, nil, ctx)
 		mark_color: Color = config.disabled ? palette.color_text_disabled : palette.color_recessed
 		if cur == .Checked {
@@ -735,22 +731,18 @@ toggle :: proc(
 		thumb_fill = response.hovered ? palette.color_text_bright : palette.color_text
 	}
 
-	focus_rim: [1]Border
-	track_borders: []Border = config.border
-	if len(track_borders) == 0 {
+	track_border := config.border
+	if track_border == {} {
 		track_border_col := (checked && !config.disabled && !response.focused && ws.fill.border_color != nil) ? ws.fill.border_color : border_color
 		if b, ok := resolve_widget_border(ws, track_border_col, response.focused, config.disabled, default_enabled = false); ok {
-			focus_rim[0] = b
-			track_borders = focus_rim[:]
+			track_border = b
 		}
 	}
 	toggle_radius := resolve_widget_radius(config.corner_radius, ws)
 	thumb_radius := ws.thumb.has_corner_radius ? corners(ws.thumb.corner_radius) : toggle_radius
-	thumb_rim: [1]Border
-	thumb_borders: []Border
+	thumb_border: Border
 	if b, ok := resolve_part_border(ws.thumb, palette.color_border, config.disabled); ok {
-		thumb_rim[0] = b
-		thumb_borders = thumb_rim[:]
+		thumb_border = b
 	}
 
 	{
@@ -762,7 +754,7 @@ toggle :: proc(
 			layout_direction = .LeftToRight,
 			corner_radius    = toggle_radius,
 			color            = track_fill,
-			border           = track_borders,
+			border           = track_border,
 		}, track_id, ctx)
 		thumb_w := grabbed && !reduced ? min(thumb_w_base + 4, track_w - 2 * pad) : thumb_w_base
 		{box({width = fixed(fraction * max(track_w - 2 * pad - thumb_w, 0))}, nil, ctx)}
@@ -771,7 +763,7 @@ toggle :: proc(
 			height        = fixed(thumb_h),
 			corner_radius = thumb_radius,
 			color         = thumb_fill,
-			border        = thumb_borders,
+			border        = thumb_border,
 		}, nil, ctx)}
 	}
 
@@ -857,11 +849,9 @@ slider :: proc(
 	style.layout_direction = config.orientation == .Vertical ? .TopToBottom : .LeftToRight
 	style.alignment = config.orientation == .Vertical ? Alignment{x = .Center} : Alignment{y = .Center}
 	style.padding = ws.has_padding ? ws.padding : Insets{}
-	focus_border: [1]Border
-	if response.focused && len(style.border) == 0 {
+	if response.focused && style.border == {} {
 		if b, ok := resolve_widget_border(ws, color_or(config.color_focus_border, palette.color_focus_border), true, config.disabled, default_enabled = false); ok {
-			focus_border[0] = b
-			style.border = focus_border[:]
+			style.border = b
 			style.corner_radius = resolve_widget_radius(style.corner_radius, ws)
 		}
 	}
@@ -1516,16 +1506,25 @@ open_popover :: proc(
 	apply_widget_box_defaults(&panel, def_popover.box, ws)
 	if panel.color == nil {panel.color = palette.color_menu}
 	panel_border: [1]Border
-	if len(panel.border) == 0 {
-		if b, ok := resolve_widget_border(ws, palette.color_menu_border, false, false); ok {
-			panel_border[0] = b
-			panel.border = panel_border[:]
-		}
+	panel_border_slice: []Border
+	if panel.border != {} {
+		panel_border[0] = panel.border
+		panel_border_slice = panel_border[:]
+	} else if b, ok := resolve_widget_border(ws, palette.color_menu_border, false, false); ok {
+		panel_border[0] = b
+		panel_border_slice = panel_border[:]
+	}
+	panel_shadow: [1]Shadow
+	panel_shadow_slice: []Shadow
+	if panel.shadow != {} {
+		panel_shadow[0] = panel.shadow
+		panel_shadow_slice = panel_shadow[:]
 	}
 	panel.clip = {horizontal = true, vertical = true}
 	rich_panel := Rich_Box_Config{
 		style           = panel.style,
-		border          = panel.border,
+		border          = panel_border_slice,
+		shadow          = panel_shadow_slice,
 		scroll          = panel.scroll,
 		consume_pointer = true,
 		floating = {
@@ -1621,14 +1620,22 @@ open_modal :: proc(
 	apply_widget_box_defaults(&dialog, def_modal.box, ws)
 	if dialog.color == nil {dialog.color = palette.color_menu}
 	dialog_border: [1]Border
-	if len(dialog.border) == 0 {
-		if b, ok := resolve_widget_border(ws, palette.color_menu_border, false, false); ok {
-			dialog_border[0] = b
-			dialog.border = dialog_border[:]
-		}
+	dialog_border_slice: []Border
+	if dialog.border != {} {
+		dialog_border[0] = dialog.border
+		dialog_border_slice = dialog_border[:]
+	} else if b, ok := resolve_widget_border(ws, palette.color_menu_border, false, false); ok {
+		dialog_border[0] = b
+		dialog_border_slice = dialog_border[:]
+	}
+	dialog_shadow: [1]Shadow
+	dialog_shadow_slice: []Shadow
+	if dialog.shadow != {} {
+		dialog_shadow[0] = dialog.shadow
+		dialog_shadow_slice = dialog_shadow[:]
 	}
 	dialog.clip = {horizontal = true, vertical = true}
-	if !open_rich_box({style = dialog.style, border = dialog.border, scroll = dialog.scroll, consume_pointer = true}, "dialog", ctx) {
+	if !open_rich_box({style = dialog.style, border = dialog_border_slice, shadow = dialog_shadow_slice, scroll = dialog.scroll, consume_pointer = true}, "dialog", ctx) {
 		end_focus_scope(scope, ctx)
 		close_box(ctx)
 		return {}
@@ -1717,15 +1724,24 @@ tooltip :: proc(
 	apply_widget_box_defaults(&panel, def_tooltip.box, ws)
 	if panel.color == nil {panel.color = palette.color_menu}
 	panel_border: [1]Border
-	if len(panel.border) == 0 {
-		if b, ok := resolve_widget_border(ws, palette.color_menu_border, false, false); ok {
-			panel_border[0] = b
-			panel.border = panel_border[:]
-		}
+	panel_border_slice: []Border
+	if panel.border != {} {
+		panel_border[0] = panel.border
+		panel_border_slice = panel_border[:]
+	} else if b, ok := resolve_widget_border(ws, palette.color_menu_border, false, false); ok {
+		panel_border[0] = b
+		panel_border_slice = panel_border[:]
+	}
+	panel_shadow: [1]Shadow
+	panel_shadow_slice: []Shadow
+	if panel.shadow != {} {
+		panel_shadow[0] = panel.shadow
+		panel_shadow_slice = panel_shadow[:]
 	}
 	rich_panel := Rich_Box_Config{
 		style           = panel.style,
-		border          = panel.border,
+		border          = panel_border_slice,
+		shadow          = panel_shadow_slice,
 		scroll          = panel.scroll,
 		consume_pointer = false,
 		floating = {
@@ -1821,7 +1837,6 @@ search_input :: proc(
 		}
 	}
 
-	transparent_border := [1]Border{{width = insets(0), color = RGBA{}}}
 	inner_cfg := config.input
 	if inner_cfg.input_kind == .Text {inner_cfg.input_kind = .Search}
 	if inner_cfg.return_key == .Default {inner_cfg.return_key = .Search}
@@ -1833,7 +1848,7 @@ search_input :: proc(
 		height  = grow(),
 		padding = inner_pad,
 		color   = RGBA{},
-		border  = transparent_border[:],
+		border  = {width = insets(0), color = RGBA{}},
 	}
 	inner_res := text_input(buffer, inner_cfg, "input", ctx)
 	if cleared {inner_res.changed = true}
@@ -1857,8 +1872,9 @@ search_input :: proc(
 		hovered = inner_res.response.hovered || clear_resp.hovered,
 		held    = inner_res.response.held || clear_resp.held,
 	})
-	if len(config.box.border) != 0 {
-		set_element_borders(state, outer_idx, config.box.border)
+	if config.box.border != {} {
+		outer_border := [1]Border{config.box.border}
+		set_element_borders(state, outer_idx, outer_border[:])
 	} else if b, ok := resolve_widget_border(ws, border_color, inner_res.focused, config.disabled); ok {
 		outer_border := [1]Border{b}
 		set_element_borders(state, outer_idx, outer_border[:])
@@ -1981,7 +1997,7 @@ number_input :: proc(
 
 	palette := widget_palette(ctx)
 	ws := resolve_widget_style(.Number_Input, ctx)
-	border_inset := len(config.box.border) == 0 && ws.border_enabled ? min(ws.border_width, 4) : 0
+	border_inset := config.box.border == {} && ws.border_enabled ? min(ws.border_width, 4) : 0
 	outer_cfg := Box_Config{
 		sizing           = config.sizing,
 		padding          = insets(border_inset),
@@ -2046,10 +2062,9 @@ number_input :: proc(
 		request_frame(ctx)
 	}
 
-	transparent_border := [1]Border{{width = insets(0), color = RGBA{}}}
 	pad := (config.padding == DEFAULT_NUMBER_INPUT.padding && ws.has_padding) ? ws.padding : config.padding
 	if pad == {} {
-		pad = len(config.box.border) == 0 ? Insets{left = 7, right = 4, top = 4, bottom = 4} : Insets{left = 8, right = 4, top = 5, bottom = 5}
+		pad = config.box.border == {} ? Insets{left = 7, right = 4, top = 4, bottom = 4} : Insets{left = 8, right = 4, top = 5, bottom = 5}
 	}
 	inner_cfg := DEFAULT_TEXT_INPUT
 	inner_cfg.box = {
@@ -2057,7 +2072,7 @@ number_input :: proc(
 		height  = grow(),
 		padding = pad,
 		color   = RGBA{},
-		border  = transparent_border[:],
+		border  = {width = insets(0), color = RGBA{}},
 	}
 	inner_cfg.font = config.font
 	inner_cfg.font_size = resolve_widget_font_size(config.font_size, DEFAULT_NUMBER_INPUT.font_size, ws)
@@ -2090,12 +2105,7 @@ number_input :: proc(
 
 	if config.show_steppers && !config.disabled && !config.read_only {
 		step_btn :: proc(state: ^State, id_name: string, dir: Shape_Direction, palette: Theme_Palette, div_w: f32, ctx: ^Context) {
-			div_border: [1]Border
-			b: []Border
-			if div_w > 0 {
-				div_border[0] = {width = {left = div_w}, color = palette.color_line}
-				b = div_border[:]
-			}
+			b := div_w > 0 ? Border{width = {left = div_w}, color = palette.color_line} : Border{}
 			if open_box({
 				width  = grow(),
 				height = grow(),
@@ -2129,8 +2139,9 @@ number_input :: proc(
 	if is_invalid && !config.disabled {
 		border_color = palette.color_danger_border
 	}
-	if len(config.box.border) != 0 {
-		set_element_borders(state, outer_idx, config.box.border)
+	if config.box.border != {} {
+		outer_border := [1]Border{config.box.border}
+		set_element_borders(state, outer_idx, outer_border[:])
 	} else if b, ok := resolve_widget_border(ws, border_color, inner_res.focused || is_invalid, config.disabled); ok {
 		outer_border := [1]Border{b}
 		set_element_borders(state, outer_idx, outer_border[:])
@@ -2642,14 +2653,11 @@ searchable_picker :: proc(
 	if pop_cfg.padding == def_picker.popup.padding && pws.has_padding {pop_cfg.padding = pws.padding}
 	if pop_cfg.corner_radius == {} {pop_cfg.corner_radius = resolve_widget_radius({}, pws)}
 	if pop_cfg.color == nil && pws.bg_color != nil {pop_cfg.color = pws.bg_color}
-	p_border: [1]Border
-	if len(pop_cfg.border) == 0 {
+	if pop_cfg.border == {} {
 		if b, ok := resolve_widget_border(pws, widget_palette(ctx).color_menu_border, false, false); ok {
-			p_border[0] = b
-			pop_cfg.border = p_border[:]
+			pop_cfg.border = b
 		} else {
-			p_border[0] = {width = insets(0), color = RGBA{}}
-			pop_cfg.border = p_border[:]
+			pop_cfg.border = {width = insets(0), color = RGBA{}}
 		}
 	}
 	// Escape goes to the editor first so it can cancel preedit without closing.
@@ -3128,9 +3136,7 @@ tabs :: proc(
 	sel_fill: Color = ws.item.bg_color != nil ? ws.item.bg_color : Color(palette.color_selected)
 	if config.color_selected != nil {sel_fill = config.color_selected}
 	tab_font := resolve_widget_font_size(config.font_size, DEFAULT_TABS.font_size, ws)
-	zero_border := [1]Border{{width = insets(0), color = RGBA{}}}
 	for label, idx in labels {
-		tab_border: [1]Border
 		bcfg := DEFAULT_BUTTON
 		if ws.item.has_width && ws.item.width > 0 {
 			bcfg.width = fixed(ws.item.width)
@@ -3153,10 +3159,9 @@ tabs :: proc(
 			sel_border := ws.item.border_color != nil ? ws.item.border_color : Color(palette.color_selected_border)
 			border_fallback: Color = focused ? Color(palette.color_focus_border) : sel_border
 			if b, ok := resolve_widget_border(ws, border_fallback, focused, config.disabled); ok {
-				tab_border[0] = b
-				bcfg.border = tab_border[:]
+				bcfg.border = b
 			} else {
-				bcfg.border = zero_border[:]
+				bcfg.border = {width = insets(0), color = RGBA{}}
 			}
 		} else {
 			bcfg.variant = .Ghost
@@ -3267,13 +3272,11 @@ radio_group :: proc(
 			well_col: Color = config.disabled ? Color(palette.color_sidebar) : well_bg
 			active_dot: Color = ws.fill.bg_color != nil ? ws.fill.bg_color : Color(palette.color_accent)
 			rim_col: Color = config.disabled ? Color(palette.color_line) : (checked ? active_dot : (resp.hovered ? Color(palette.color_border_hovered) : Color(palette.color_border)))
-			well_borders: [1]Border
-			well_border_slice: []Border
+			well_border: Border
 			if b, ok := resolve_widget_border(ws, rim_col, false, config.disabled); ok {
-				well_borders[0] = b
-				well_border_slice = well_borders[:]
+				well_border = b
 			}
-			if open_box({width = fixed(ind_size), height = fixed(ind_size), corner_radius = ind_radius, color = well_col, border = well_border_slice}, nil, ctx) {
+			if open_box({width = fixed(ind_size), height = fixed(ind_size), corner_radius = ind_radius, color = well_col, border = well_border}, nil, ctx) {
 				if checked {
 					mark_size := max(ind_size * 0.5, 4)
 					off := (ind_size - mark_size) * 0.5
@@ -3333,11 +3336,9 @@ disclosure :: proc(
 	if !config.disabled {
 		if resp.held {style.color = palette.color_pressed} else if resp.hovered {style.color = palette.color_hovered}
 	}
-	disc_border: [1]Border
-	if len(style.border) == 0 {
+	if style.border == {} {
 		if b, ok := resolve_widget_border(ws, palette.color_border, resp.focused, config.disabled, default_enabled = false); ok {
-			disc_border[0] = b
-			style.border = disc_border[:]
+			style.border = b
 		}
 	}
 	if !configure_open_box(state, style) {return expanded^}
@@ -3380,11 +3381,9 @@ progress :: proc(
 	def_progress := DEFAULT_PROGRESS
 	apply_widget_box_defaults(&style, def_progress.box, ws)
 	if style.color == nil {style.color = palette.color_input}
-	prog_border: [1]Border
-	if len(style.border) == 0 {
+	if style.border == {} {
 		if b, ok := resolve_widget_border(ws, palette.color_border, false, false); ok {
-			prog_border[0] = b
-			style.border = prog_border[:]
+			style.border = b
 			if !ws.has_padding {style.padding = insets(b.width.left)}
 		}
 	}
@@ -3498,11 +3497,9 @@ badge :: proc(label: string, config: Badge_Config = DEFAULT_BADGE, id: ID = {}, 
 	def_badge := DEFAULT_BADGE
 	apply_widget_box_defaults(&style, def_badge.box, ws)
 	if style.color == nil {style.color = default_fill}
-	badge_border: [1]Border
-	if len(style.border) == 0 {
+	if style.border == {} {
 		if b, ok := resolve_widget_border(ws, palette.color_border, false, false); ok {
-			badge_border[0] = b
-			style.border = badge_border[:]
+			style.border = b
 		}
 	}
 	if open_box(style, id, ctx) {
@@ -4116,7 +4113,7 @@ open_virtual_list_internal :: proc(
 	// Update container border if focusing own box.
 	if own_focus {
 		list_resp := interact(list_id, {}, ctx)
-		if !popup_options && len(config.pane.border) == 0 {
+		if !popup_options && config.pane.border == {} {
 			if b, ok := resolve_widget_border(ws, control_border_color(palette, {}, false, list_resp), list_resp.focused, false); ok {
 				border := [1]Border{b}
 				set_element_borders(state, state.layout.open, border[:])
@@ -4596,7 +4593,7 @@ open_table :: proc(
 	if !open_box(outer_cfg, id, ctx) {return {}, false}
 	table_id := get_element_id({}, ctx)
 	table_resp := interact(table_id, {}, ctx)
-	if len(config.box.border) == 0 {
+	if config.box.border == {} {
 		if b, ok := resolve_widget_border(ws, control_border_color(palette, {}, false, table_resp), table_resp.focused, false); ok {
 			border := [1]Border{b}
 			set_element_borders(state, state.layout.open, border[:])
@@ -4641,15 +4638,13 @@ open_table :: proc(
 	// Sticky header synced with body viewport width and horizontal scroll offset.
 	if len(config.columns) > 0 {
 		div_w := ws.border_enabled ? ws.border_width : f32(0)
-		header_border := [1]Border{
-			{width = {bottom = div_w}, color = palette.color_border},
-		}
+		header_border := Border{width = {bottom = div_w}, color = palette.color_border}
 		if open_box({
 			width            = grow(),
 			height           = fixed(header_h),
 			layout_direction = .LeftToRight,
 			color            = palette.color_header,
-			border           = header_border[:],
+			border           = header_border,
 		}, "header", ctx) {
 			if open_box({
 				width            = grow(),
@@ -4713,10 +4708,10 @@ open_table :: proc(
 						}
 
 						can_resize := col.resizable && col_idx < len(config.column_widths)
-						div_border := [1]Border{{width = {right = ws.border_enabled ? ws.border_width : f32(0)}, color = palette.color_line}}
+						div_border := Border{width = {right = ws.border_enabled ? ws.border_width : f32(0)}, color = palette.color_line}
 						// Keep a 1px divider line; interactive resize handle spans 6px.
 						if can_resize {
-							if open_box({width = fixed(6), height = grow(), border = div_border[:]}, "resize", ctx) {
+							if open_box({width = fixed(6), height = grow(), border = div_border}, "resize", ctx) {
 								handle_id := get_element_id({}, ctx)
 								if .Touch_Screen in get_platform_capabilities(ctx) {
 									state.layout.building.elements[state.layout.open].pointer_hit_slop[0] = 9
@@ -4755,7 +4750,7 @@ open_table :: proc(
 								close_box(ctx)
 							}
 						} else if col_idx + 1 < len(config.columns) {
-							open_box({width = fixed(1), height = grow(), border = div_border[:]}, nil, ctx)
+							open_box({width = fixed(1), height = grow(), border = div_border}, nil, ctx)
 							close_box(ctx)
 						}
 						close_box(ctx)
@@ -5045,7 +5040,7 @@ open_tree :: proc(
 	if !open_box(outer_cfg, id, ctx) {return res, false}
 	tree_id := get_element_id({}, ctx)
 	tree_resp := interact(tree_id, {}, ctx)
-	if len(config.box.border) == 0 {
+	if config.box.border == {} {
 		if b, ok := resolve_widget_border(ws, control_border_color(palette, {}, false, tree_resp), tree_resp.focused, false); ok {
 			border := [1]Border{b}
 			set_element_borders(state, state.layout.open, border[:])
@@ -5402,11 +5397,9 @@ chip :: proc(
 	}
 	if resp.focused && !config.disabled {border_col = palette.color_focus_border}
 	if style.color == nil || (!config.disabled && (config.selected || resp.held || resp.hovered)) {style.color = fill}
-	chip_border: [1]Border
-	if len(style.border) == 0 {
+	if style.border == {} {
 		if b, ok := resolve_widget_border(ws, border_col, resp.focused, config.disabled); ok {
-			chip_border[0] = b
-			style.border = chip_border[:]
+			style.border = b
 		}
 	}
 	if !configure_open_box(state, style) {return {}}
@@ -5487,11 +5480,9 @@ segmented_control :: proc(
 	def_segmented_control := DEFAULT_SEGMENTED_CONTROL
 	apply_widget_box_defaults(&style, def_segmented_control.box, ws)
 	if style.color == nil {style.color = palette.color_recessed}
-	tray_border: [1]Border
-	if len(style.border) == 0 {
+	if style.border == {} {
 		if b, ok := resolve_widget_border(ws, palette.color_border, false, config.disabled); ok {
-			tray_border[0] = b
-			style.border = tray_border[:]
+			style.border = b
 		}
 	}
 	if !open_box(style, id, ctx) {return false}
@@ -5632,11 +5623,9 @@ range_slider :: proc(
 	style.layout_direction = .LeftToRight
 	style.alignment = {y = .Center}
 	style.padding = ws.has_padding ? ws.padding : Insets{}
-	rs_focus: [1]Border
-	if response.focused && len(style.border) == 0 {
+	if response.focused && style.border == {} {
 		if b, ok := resolve_widget_border(ws, color_or(config.color_focus_border, palette.color_focus_border), true, config.disabled, default_enabled = false); ok {
-			rs_focus[0] = b
-			style.border = rs_focus[:]
+			style.border = b
 			style.corner_radius = resolve_widget_radius(style.corner_radius, ws)
 		}
 	}
@@ -5875,11 +5864,9 @@ open_card :: proc(config: Card_Config = DEFAULT_CARD, id: ID = {}, ctx: ^Context
 	apply_widget_box_defaults(&style, def_card.box, ws)
 	style.clip = {horizontal = true, vertical = true}
 	if style.color == nil {style.color = palette.color_menu}
-	card_borders: [1]Border
-	if len(style.border) == 0 {
+	if style.border == {} {
 		if b, ok := resolve_widget_border(ws, palette.color_border, false, false); ok {
-			card_borders[0] = b
-			style.border = card_borders[:]
+			style.border = b
 		}
 	}
 	if !open_box(style, id, ctx) {return false}
@@ -5951,11 +5938,9 @@ banner :: proc(message: string, config: Banner_Config = DEFAULT_BANNER, id: ID =
 	def_banner := DEFAULT_BANNER
 	apply_widget_box_defaults(&style, def_banner.box, ws)
 	if config.color == nil && style.color == nil {style.color = bg}
-	banner_borders: [1]Border
-	if len(style.border) == 0 {
+	if style.border == {} {
 		if b, ok := resolve_widget_border(ws, border_fallback, false, false); ok {
-			banner_borders[0] = b
-			style.border = banner_borders[:]
+			style.border = b
 		}
 	}
 
@@ -6016,11 +6001,9 @@ breadcrumb :: proc(items: []string, config: Breadcrumb_Config = DEFAULT_BREADCRU
 	style.alignment = {y = .Center}
 	def_breadcrumb := DEFAULT_BREADCRUMB
 	apply_widget_box_defaults(&style, def_breadcrumb.box, ws)
-	bc_border: [1]Border
-	if len(style.border) == 0 {
+	if style.border == {} {
 		if b, ok := resolve_widget_border(ws, palette.color_border, false, false, default_enabled = false); ok {
-			bc_border[0] = b
-			style.border = bc_border[:]
+			style.border = b
 		}
 	}
 	if !open_box(style, id, ctx) {return -1}
@@ -6087,11 +6070,9 @@ open_toolbar :: proc(config: Toolbar_Config = DEFAULT_TOOLBAR, id: ID = {}, ctx:
 	def_toolbar := DEFAULT_TOOLBAR
 	apply_widget_box_defaults(&style, def_toolbar.box, ws)
 	if style.color == nil {style.color = palette.color_header}
-	bar_border: [1]Border
-	if len(style.border) == 0 {
+	if style.border == {} {
 		if b, ok := resolve_widget_border(ws, palette.color_border, false, false); ok {
-			bar_border[0] = {width = {bottom = b.width.bottom}, color = b.color}
-			style.border = bar_border[:]
+			style.border = {width = {bottom = b.width.bottom}, color = b.color}
 		}
 	}
 	return open_box(style, id, ctx)
@@ -6136,14 +6117,11 @@ open_dialog :: proc(open: ^bool, config: Dialog_Config = DEFAULT_DIALOG, id: ID 
 	if mcfg.padding == DEFAULT_DIALOG.padding && ws.has_padding {mcfg.padding = ws.padding}
 	if mcfg.corner_radius == {} {mcfg.corner_radius = resolve_widget_radius({}, ws)}
 	if mcfg.color == nil && ws.bg_color != nil {mcfg.color = ws.bg_color}
-	dlg_border: [1]Border
-	if len(mcfg.border) == 0 {
+	if mcfg.border == {} {
 		if b, ok := resolve_widget_border(ws, widget_palette(ctx).color_menu_border, false, false); ok {
-			dlg_border[0] = b
-			mcfg.border = dlg_border[:]
+			mcfg.border = b
 		} else if ws.has_border_enabled && !ws.border_enabled {
-			dlg_border[0] = {width = insets(0), color = RGBA{}}
-			mcfg.border = dlg_border[:]
+			mcfg.border = {width = insets(0), color = RGBA{}}
 		}
 	}
 	scope := open_modal(open, mcfg, id, ctx)
@@ -6297,14 +6275,14 @@ color_picker :: proc(
 	palette := widget_palette(ctx)
 	sv_h := config.sv_height > 0 ? config.sv_height : 144
 	bar_h := config.bar_height > 0 ? config.bar_height : 16
-	rim := [1]Border{{width = insets(1), color = palette.color_border}}
+	rim := Border{width = insets(1), color = palette.color_border}
 	changed := false
 
 	// 1. 2D Saturation-Value square
 	if open_box({
 		width  = grow(),
 		height = fixed(sv_h),
-		border = rim[:],
+		border = rim,
 		clip   = {horizontal = true, vertical = true},
 	}, "sv", ctx) {
 		sv_id := get_element_id({}, ctx)
@@ -6345,7 +6323,7 @@ color_picker :: proc(
 		width            = grow(),
 		height           = fixed(bar_h),
 		layout_direction = .LeftToRight,
-		border           = rim[:],
+		border           = rim,
 		clip             = {horizontal = true, vertical = true},
 	}, "hue", ctx) {
 		hue_id := get_element_id({}, ctx)
@@ -6392,7 +6370,7 @@ color_picker :: proc(
 			width  = grow(),
 			height = fixed(bar_h),
 			color  = palette.color_recessed,
-			border = rim[:],
+			border = rim,
 			clip   = {horizontal = true, vertical = true},
 		}, "alpha", ctx) {
 			a_id := get_element_id({}, ctx)

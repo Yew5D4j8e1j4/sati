@@ -571,7 +571,7 @@ kde_draw_indicator :: proc(elem: Element_ID, label: string, value: KDE_Check_Sta
 	if box({width = fixed(20), height = fixed(20), padding = insets(2)}, ctx = ctx) {
 		if box({width = fixed(16), height = fixed(16), color = fill,
 		        corner_radius = corners(radio ? 8 : 4),
-		        border = {{width = insets(1), color = border_col}}}, ctx = ctx) {
+		        border = {width = insets(1), color = border_col}}, ctx = ctx) {
 			switch value {
 			case .Off:
 			case .Mixed:
@@ -613,7 +613,7 @@ kde_field :: proc(buffer: ^[dynamic]u8, style: KDE_Style, config: Text_Input_Con
 	if !cfg.disabled {
 		if focused {outline = kde_focus_color(p)} else if hovered {outline = kde_hover_color(p)}
 	}
-	cfg.border = {{width = insets(1), color = outline}}
+	cfg.border = {width = insets(1), color = outline}
 	return text_input(buffer, cfg, id, ctx)
 }
 
@@ -653,7 +653,7 @@ kde_progress_groove :: proc(width: Axis_Sizing, window, ink: RGBA, opacity: f32,
 		width = width, height = fixed(KDE_PROGRESS_THICKNESS),
 		corner_radius = corners(KDE_PROGRESS_THICKNESS * 0.5),
 		color = kde_mix_srgb(window, ink, 0.7 * opacity),
-		border = {{width = insets(1), color = rim}},
+		border = {width = insets(1), color = rim},
 		clip = {horizontal = clip},
 	}, ctx = ctx)
 }
@@ -755,7 +755,7 @@ kde_progress :: proc(value: f32, style: KDE_Style, id: ID = {}, ctx: ^Context = 
 				width = fixed(KDE_PROGRESS_THICKNESS), height = grow(),
 				corner_radius = corners(KDE_PROGRESS_THICKNESS * 0.5),
 				color = kde_mix_srgb(p.window, p.ink, 0.14),
-				border = {{width = insets(1), color = rim}},
+				border = {width = insets(1), color = rim},
 				clip = {vertical = true},
 			}, ctx = ctx) {
 				draw_custom(kde_paint_progress_fill, KDE_Progress_Paint{
@@ -1794,7 +1794,7 @@ kde_shortcut :: proc(recorder: ^KDE_Shortcut_Recorder, style: KDE_Style, id: ID 
 	outline := config.disabled ? p.outline : (resp.focused ? kde_focus_color(p) : (resp.hovered ? kde_hover_color(p) : p.outline))
 	if configure_box({width = grow(), height = fixed(32), layout_direction = .LeftToRight, alignment = {y = .Center},
 	                   padding = {left = 6, top = 1, right = 2, bottom = 1}, color = p.view, corner_radius = corners(5),
-	                   border = {{width = insets(1), color = outline}}}, ctx) {
+	                   border = {width = insets(1), color = outline}}, ctx) {
 		if box({width = grow(), height = grow(), alignment = {y = .Center}, clip = {horizontal = true}}, "label", ctx) {
 			label := kde_shortcut_text(recorder.value)
 			if pending && label != "" {label = fmt.tprintf("%s, ...", label)}
@@ -2265,7 +2265,7 @@ kde_date_time_box :: proc(style: KDE_Style, resp: Response, disabled: bool, ctx:
 	return configure_box({
 		width = grow(), height = fixed(32), color = p.view, corner_radius = corners(5),
 		layout_direction = .LeftToRight, alignment = {y = .Center}, padding = {left = 6, top = 1, right = 1, bottom = 1},
-		border = {{width = insets(1), color = outline}},
+		border = {width = insets(1), color = outline},
 	}, ctx)
 }
 
@@ -2558,7 +2558,7 @@ kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style
 		cfg.child_gap = 0
 		cfg.corner_radius = {}
 		cfg.offset = {}
-		cfg.border = {{width = insets(1), color = style.palette.outline}}
+		cfg.border = {width = insets(1), color = style.palette.outline}
 		cfg.dismiss_on_escape = false
 		scope := open_popover(&popup.open, elem, cfg, "calendar-popup", ctx)
 		if scope.opened {
@@ -2587,7 +2587,7 @@ kde_calendar_widget :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE
 	p := style.palette
 	if !open_box({
 		width = fixed(343), height = fit(), layout_direction = .TopToBottom,
-		color = p.view, border = {{width = insets(1), color = p.outline}},
+		color = p.view, border = {width = insets(1), color = p.outline},
 	}, id, ctx) {return false}
 	defer close_box(ctx)
 	return kde_calendar(value, popup, style, ctx, config)
@@ -2680,7 +2680,7 @@ kde_calendar :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style,
 					width = grow(), height = grow(), alignment = {x = .Center, y = .Center},
 					corner_radius = corners(compact && d == value^ ? 5 : 0),
 					color = cell_bg,
-					border = config.grid_visible ? grid_bd[:] : nil,
+					border = config.grid_visible ? grid_bd[0] : {},
 				}, ctx) {
 					ink := d == value^ ? hi_ink :
 					       (disabled || d.month != month.month) ? p.disabled :
@@ -2725,7 +2725,7 @@ kde_calendar_month_picker :: proc(popup: ^KDE_Date_Popup, style: KDE_Style, ctx:
 	cfg.corner_radius = corners(4)
 	cfg.child_gap = 0
 	cfg.offset = {}
-	cfg.border = {{width = insets(1), color = style.palette.outline}}
+	cfg.border = {width = insets(1), color = style.palette.outline}
 	scope := open_popover(&open, month_id, cfg, "month-menu", ctx)
 	if !scope.opened {return}
 	defer close_popover(scope, ctx)
@@ -2890,7 +2890,7 @@ kde_color_plane :: proc(color: ^KDE_Color_Selection, plane: Image_Handle, style:
 		if opened {
 			if configure_box({width = fixed(222), height = fixed(202), padding = insets(1),
 			                  clip = {horizontal = true, vertical = true},
-			                  border = {{width = insets(1), color = style.palette.outline}}}, ctx) {
+			                  border = {width = insets(1), color = style.palette.outline}}, ctx) {
 				if bounds, known := previous_bounds(elem, ctx); known && (resp.pressed || resp.captured || resp.released) {
 					x := clamp(int(resp.pointer_position.x-bounds.x)-1, 0, 219)
 					y := clamp(int(resp.pointer_position.y-bounds.y)-1, 0, 199)
@@ -2982,7 +2982,7 @@ kde_field_inner :: proc(buffer: ^[dynamic]u8, style: KDE_Style, placeholder: str
 	}, style)
 	if cfg.password_mask == 0 {cfg.password_mask = '●'}
 	cfg.color = RGBA{}
-	cfg.border = {{width = insets(0), color = RGBA{}}}
+	cfg.border = {width = insets(0), color = RGBA{}}
 	return text_input(buffer, cfg, "edit", ctx)
 }
 
@@ -3209,7 +3209,7 @@ kde_combo_popup :: proc(cs: ^KDE_Combo_State, owner, focus_back: Element_ID, ite
 	cfg.offset = {}
 	cfg.corner_radius = corners(5)
 	cfg.color = p.group
-	cfg.border = {{width = insets(1), color = p.outline}}
+	cfg.border = {width = insets(1), color = p.outline}
 	cfg.dismiss_on_escape = false
 
 	scope := open_popover(&cs.open, owner, cfg, "choices", ctx)
@@ -3315,7 +3315,7 @@ kde_combo_popup :: proc(cs: ^KDE_Combo_State, owner, focus_back: Element_ID, ite
 				width = grow(), height = fixed(28), layout_direction = .LeftToRight,
 				alignment = {y = .Center}, child_gap = 6,
 				padding = {left = 8, right = 8}, corner_radius = corners(4.5),
-				color = row_bg, border = is_hi ? row_bd[:] : nil,
+				color = row_bg, border = is_hi ? row_bd[0] : {},
 			}, ctx) {
 				if item.icon != INVALID_IMAGE_HANDLE {
 					kde_icon(item.icon, 16, ctx, item.disabled ? 0.45 : 1)
@@ -3654,7 +3654,7 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 			pcfg.offset = {}
 			pcfg.corner_radius = corners(5)
 			pcfg.color = p.group
-			pcfg.border = {{width = insets(1), color = p.outline}}
+			pcfg.border = {width = insets(1), color = p.outline}
 			pcfg.dismiss_on_escape = false
 			pscope := open_popover(&cs.completer_open, owner, pcfg, "completer", ctx)
 			if pscope.opened {
@@ -3682,7 +3682,7 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 						alignment = {y = .Center}, child_gap = 6,
 						padding = {left = 8, right = 8}, corner_radius = corners(4.5),
 						color = is_hi ? Color(kde_alpha(focus, 0.3)) : nil,
-						border = is_hi ? row_bd[:] : nil,
+						border = is_hi ? row_bd[0] : {},
 					}, ctx) {
 						if item.icon != INVALID_IMAGE_HANDLE {kde_icon(item.icon, 16, ctx)}
 						kde_text(item.label, style, ctx)
@@ -4328,7 +4328,7 @@ kde_color_button :: proc(color: RGBA, style: KDE_Style, id: ID, ctx: ^Context = 
 	        shadow = show_shadow ? shadow[:] : nil}, ctx = ctx) {
 		swatch_fill := disabled ? p.window : color
 		if box({width = grow(), height = grow(), color = swatch_fill,
-		        border = {{width = insets(1), color = p.outline}}}, ctx = ctx) {}
+		        border = {width = insets(1), color = p.outline}}, ctx = ctx) {}
 	}
 	return resp.activated
 }
@@ -4669,7 +4669,7 @@ kde_date_combo :: proc(value: ^KDE_Date, draft: ^[dynamic]u8, popup: ^KDE_Date_P
 		cfg.offset = {}
 		cfg.child_gap = 0
 		cfg.corner_radius = corners(4)
-		cfg.border = {{width = insets(1), color = style.palette.outline}}
+		cfg.border = {width = insets(1), color = style.palette.outline}
 		cfg.dismiss_on_escape = false
 		scope := open_popover(&popup.open, get_element_id({}, ctx), cfg, "kde-date-menu", ctx)
 		if scope.opened {
@@ -4773,14 +4773,12 @@ kde_group_box_open :: proc(title: string, style: KDE_Style, config: KDE_Group_Bo
 	pad := config.content_padding != {} ? config.content_padding : insets(6)
 	outer_pad := config.flat ? insets(0) : insets(2) // Breeze Frame_FrameWidth = 2
 	bg: Color = config.flat ? nil : Color(p.group)
-	border_slice: []Border = nil
-	b := [1]Border{{width = insets(1), color = p.outline}}
-	if !config.flat {border_slice = b[:]}
+	bd := config.flat ? Border{} : Border{width = insets(1), color = p.outline}
 
 	if !open_box({
 		width = w, height = fit(), layout_direction = .TopToBottom,
 		padding = outer_pad, corner_radius = config.flat ? {} : corners(5),
-		color = bg, border = border_slice,
+		color = bg, border = bd,
 	}, id, ctx) {return false}
 
 	// Title row: Breeze GroupBox_TitleMarginWidth = 4 top/bottom, horizontally centered.
@@ -5044,7 +5042,7 @@ kde_toolbox_header :: proc(items: []KDE_Toolbox_Item, current: ^int, index: int,
 			width = fixed(tab_w), height = grow(), layout_direction = .LeftToRight,
 			alignment = {x = .Center, y = .Center}, child_gap = 6,
 			corner_radius = {top_left = 4.5, top_right = 4.5},
-			border = {{width = {top = 1, left = 1, right = 1}, color = line}},
+			border = {width = {top = 1, left = 1, right = 1}, color = line},
 		}, ctx = ctx) {
 			if item.icon != INVALID_IMAGE_HANDLE {kde_icon(item.icon, 16, ctx, item.disabled ? 0.45 : 1)}
 			kde_text(item.title, style, ctx, item.disabled ? p.disabled : p.ink)
@@ -5148,7 +5146,7 @@ kde_list_item :: proc(label: string, selected: bool, style: KDE_Style, id: ID, c
 		width = grow(), height = fixed(height), layout_direction = .LeftToRight,
 		alignment = {y = .Center}, padding = {left = indent, right = 4}, child_gap = 5,
 		corner_radius = corners(5), color = fill,
-		border = show_bd ? bd[:] : nil,
+		border = show_bd ? bd[0] : {},
 	}, ctx) {
 		if icon != INVALID_IMAGE_HANDLE {kde_icon(icon, 16, ctx, disabled ? 0.45 : 1)}
 		kde_text(label, style, ctx, ink)
@@ -5235,7 +5233,7 @@ kde_table_header_cell :: proc(title: string, column: int, sort_column: ^int, des
 	if configure_box({
 		width = grow(), height = fixed(30), color = fill,
 		padding = {left = 6, right = sorted ? 20 : 6},
-		border = {{width = {bottom = 1, right = show_right_border ? 1 : 0}, color = rim}},
+		border = {width = {bottom = 1, right = show_right_border ? 1 : 0}, color = rim},
 		alignment = {x = .Center, y = .Center},
 	}, ctx) {
 		kde_text(title, style, ctx)
@@ -5271,7 +5269,7 @@ kde_table_row_open :: proc(selected: bool, row_index: int, style: KDE_Style, id:
 	if !configure_box({
 		width = grow(), height = fixed(height), layout_direction = .LeftToRight,
 		padding = {bottom = 1}, color = fill,
-		border = {{width = {bottom = 1}, color = grid}},
+		border = {width = {bottom = 1}, color = grid},
 	}, ctx) {
 		close_box(ctx)
 		return
@@ -5292,7 +5290,7 @@ kde_table_cell :: proc(text: string, selected: bool, style: KDE_Style, ctx: ^Con
 	if box({
 		width = grow(), height = grow(), layout_direction = .LeftToRight,
 		padding = {left = 5, right = 5}, child_gap = 6, alignment = {y = .Center},
-		border = show_right_border ? []Border{{width = {right = 1}, color = grid}} : nil,
+		border = show_right_border ? Border{width = {right = 1}, color = grid} : {},
 	}, ctx = ctx) {
 		if icon != INVALID_IMAGE_HANDLE {kde_icon(icon, 16, ctx)}
 		kde_text(text, style, ctx, ink)
@@ -5349,7 +5347,7 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 	if !open_box({
 		width = grow(), height = fit(min = 28), color = kde_menu_bar_color(p, ctx),
 		layout_direction = .LeftToRight, alignment = {y = .Center},
-		border = {{width = {bottom = 1}, color = p.outline}},
+		border = {width = {bottom = 1}, color = p.outline},
 	}, id, ctx) {return}
 	owner := get_element_id({}, ctx)
 	st, _ := element_state(KDE_Menu_Bar_State, owner, ctx)
@@ -5489,7 +5487,7 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 	pcfg.offset = {}
 	pcfg.color = p.group
 	pcfg.corner_radius = corners(5)
-	pcfg.border = {{width = insets(1), color = p.outline}}
+	pcfg.border = {width = insets(1), color = p.outline}
 	pcfg.dismiss_on_escape = false
 
 	popup := open_popover(&open, anchors[cur_idx], pcfg, Element_Key{name = "mb-popup", index = u64(owner.id)}, ctx)
@@ -5539,7 +5537,7 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 			}
 			if configure_box({
 				width = grow(), height = fixed(29), color = row_fill,
-				border = (is_sel || is_sun) ? row_bd[:] : nil,
+				border = (is_sel || is_sun) ? row_bd[0] : {},
 				layout_direction = .LeftToRight, child_gap = 6, padding = {left = 8, right = 8},
 				corner_radius = corners(4.5), alignment = {y = .Center},
 			}, ctx) {
@@ -5549,7 +5547,7 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 						chk_fill := act.checked ? kde_alpha(focus, 0.3) : base_btn
 						chk_bd := act.checked ? focus : p.outline
 						if box({width = fixed(16), height = fixed(16), color = chk_fill,
-						        corner_radius = corners(4), border = {{width = insets(1), color = chk_bd}}}, ctx = ctx) {
+						        corner_radius = corners(4), border = {width = insets(1), color = chk_bd}}, ctx = ctx) {
 							if act.checked {draw_polyline({{4, 8}, {7, 11}, {12.5, 5.5}}, row_ink, 2.0, ctx = ctx)}
 						}
 					}

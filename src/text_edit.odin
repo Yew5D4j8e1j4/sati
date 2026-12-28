@@ -1687,7 +1687,7 @@ text_input_impl :: proc(
 	style := cfg.box
 	if !cfg.explicit_style {
 		ws := resolve_widget_style(cfg.multiline ? .Text_Area : .Text_Input, ctx)
-		embedded := len(cfg.box.border) > 0 && cfg.box.color == Color(RGBA{})
+		embedded := cfg.box.border != {} && cfg.box.color == Color(RGBA{})
 		if !embedded {
 			def_input := DEFAULT_TEXT_INPUT
 			apply_widget_box_defaults(&style, def_input.box, ws)
@@ -1698,11 +1698,9 @@ text_input_impl :: proc(
 			style.color = cfg.disabled ? Color(palette.color_sidebar) : Color(palette.color_input)
 		}
 		border_color := control_border_color(palette, cfg.colors, cfg.disabled, response)
-		border: [1]Border
-		if len(style.border) == 0 {
+		if style.border == {} {
 			if b, ok := resolve_widget_border(ws, border_color, response.focused, cfg.disabled); ok {
-				border[0] = b
-				style.border = border[:]
+				style.border = b
 			}
 		}
 	}
@@ -3050,14 +3048,13 @@ selectable_text :: proc(
 	if len(value) > 0 {
 		append(&buf, ..transmute([]u8)value)
 	}
-	transparent_border := [1]Border{{width = insets(0), color = RGBA{}}}
 	cfg := Text_Input_Config{
 		box = {
 			width   = config.width,
 			height  = config.height,
 			padding = config.padding,
 			color   = RGBA{},
-			border  = transparent_border[:],
+			border  = {width = insets(0), color = RGBA{}},
 		},
 		font           = config.font,
 		font_size      = config.font_size > 0 ? config.font_size : 13,

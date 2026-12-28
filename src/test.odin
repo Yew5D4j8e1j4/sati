@@ -157,7 +157,7 @@ focused_button_keeps_supplied_borders :: proc(test: ^testing.T) {
 	if !testing.expect(test, init_headless(ctx = &ctx) == .None, "headless initialization failed") {return}
 	defer deinit(&ctx)
 	style := DEFAULT_BUTTON
-	style.border = {{width = insets(3), color = RGBA{1, 0, 0, 1}}}
+	style.border = {width = insets(3), color = RGBA{1, 0, 0, 1}}
 	for frame in 0 ..< 2 {
 		if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
 		button("", style, "action", &ctx)
@@ -168,7 +168,7 @@ focused_button_keeps_supplied_borders :: proc(test: ^testing.T) {
 	element := completed_element(&state.layout, get_element_id("action", &ctx).id)
 	if !testing.expect(test, element != nil, "button should be published") {return}
 	if !testing.expect_value(test, len(element.borders), 1) {return}
-	testing.expect_value(test, element.borders[0], style.border[0])
+	testing.expect_value(test, element.borders[0], style.border)
 	testing.expect_value(test, state.interaction.focus.id.id, element.id)
 }
 
@@ -3640,7 +3640,7 @@ paint_culls_offscreen_elements_shapes_text_and_empty_clip_subtrees :: proc(test:
 
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	if open_box({width = fixed(120), height = fixed(80), layout_direction = .TopToBottom, clip = {horizontal = true, vertical = true}}, "clip_root", &ctx) {
-		if open_box({width = fixed(100), height = fixed(40), color = RGBA{0.1, 0.2, 0.3, 1}, border = vis_border[:]}, "visible", &ctx) {
+		if open_box({width = fixed(100), height = fixed(40), color = RGBA{0.1, 0.2, 0.3, 1}, border = vis_border[0]}, "visible", &ctx) {
 			text("Hi", {font = font, font_size = 12, color = RGBA{1, 1, 1, 1}}, &ctx)
 			draw_line({0, 0}, {1, 1}, RGBA{1, 0, 0, 1}, 1, false, .Normalized, &ctx)
 			draw_arc({0.5, 0.5}, 0.25, 0, 3.14, RGBA{0, 1, 0, 1}, 1, .Normalized, &ctx)
@@ -3653,7 +3653,7 @@ paint_culls_offscreen_elements_shapes_text_and_empty_clip_subtrees :: proc(test:
 		}
 		if open_box({width = fixed(10), height = fixed(84)}, "sp2", &ctx) {close_box(&ctx)}
 		// y = 200..240: completely offscreen element with gradient, shapes, and text -> 0 emitted commands & 0 gradient/polyline allocs.
-		if open_box({width = fixed(100), height = fixed(40), color = linear_gradient(RGBA{1, 0, 0, 1}, RGBA{0, 0, 1, 1}, 0), border = vis_border[:]}, "offscreen", &ctx) {
+		if open_box({width = fixed(100), height = fixed(40), color = linear_gradient(RGBA{1, 0, 0, 1}, RGBA{0, 0, 1, 1}, 0), border = vis_border[0]}, "offscreen", &ctx) {
 			text("Offscreen", {font = font, font_size = 12, color = RGBA{1, 1, 1, 1}}, &ctx)
 			poly := [?][2]f32{{0.1, 0.1}, {0.5, 0.9}, {0.9, 0.2}}
 			draw_polyline(poly[:], RGBA{1, 1, 0, 1}, 2, .Normalized, &ctx)

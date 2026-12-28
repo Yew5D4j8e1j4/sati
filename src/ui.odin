@@ -169,13 +169,15 @@ Box_Style :: struct {
 
 Box_Config :: struct {
 	using style: Box_Style,
-	border:      []Border,
+	border:      Border,
+	shadow:      Shadow,
 	scroll:      Scroll_Config,
 }
 
 Rich_Box_Config :: struct {
 	using style:     Box_Style,
 	border:          []Border,
+	shadow:          []Shadow,
 	scroll:          Scroll_Config,
 
 	cross_gap:       f32, // Row gap for flex_wrap or 2D grid (defaults to child_gap when 0).
@@ -187,7 +189,6 @@ Rich_Box_Config :: struct {
 	opacity:         Maybe(f32),
 	blur:            f32,
 	backdrop_blur:   f32,
-	shadow:          []Shadow,
 
 	image:           Image_Handle,
 	image_fit:       Image_Fit,
@@ -478,7 +479,25 @@ configure_open_box_base :: proc(state: ^State, config: Box_Style, border: []Bord
 
 @(private)
 configure_open_box :: proc(state: ^State, config: Box_Config) -> bool {
-	return configure_open_box_base(state, config.style, config.border, config.scroll)
+	borders: []Border
+	border_arr: [1]Border
+	if config.border != {} {
+		border_arr[0] = config.border
+		borders = border_arr[:]
+	}
+	if !configure_open_box_base(state, config.style, borders, config.scroll) {return false}
+	if config.shadow != {} {
+		frame := &state.layout
+		element := &frame.building.elements[frame.open]
+		allocator := scratch_allocator(frame.building.scratch)
+		shadows, err := make([]Shadow, 1, allocator)
+		if err != nil {layout_submit_failed(state, "could not copy box shadow"); return false}
+		shadows[0] = config.shadow
+		ex, ok := element_extras_or_add(&frame.building, element)
+		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
+		ex.shadows = shadows
+	}
+	return true
 }
 
 @(private)
