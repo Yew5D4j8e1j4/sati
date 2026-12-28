@@ -306,6 +306,7 @@ State :: struct {
 	element_states:      Element_State_Store,
 	text_edit:           Text_Edit_State,
 	text_bridge:         Text_Bridge_State,
+	selection_scope:     Selection_Scope_Frame,
 	dnd:                 Drag_State,
 	touch:               Touch_State,
 	dialogs:             Dialog_Manager,
@@ -856,6 +857,7 @@ deinit :: proc(ctx: ^Context = nil) {
 	font_shutdown(&state.fonts)
 	dnd_state_destroy(&state.dnd)
 	text_bridge_destroy(&state.text_bridge)
+	delete(state.selection_scope.items)
 	text_edit_state_destroy(&state.text_edit)
 	element_state_store_destroy(&state.element_states)
 	menu_manager_destroy(&state.menus, state)

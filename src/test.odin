@@ -4792,7 +4792,7 @@ utf8_utf16_roundtrip_and_surrogate_pair_safety :: proc(t: ^testing.T) {
 @(test)
 rich_clipboard_utf8_span_payload :: proc(t: ^testing.T) {
 	value := "A😀&B"
-	spans := [?]Rich_Span{{0, 1, .Italic}, {1, 5, .Bold}, {6, 7, .Underline}, {6, 7, .Strike}}
+	spans := [?]Rich_Span{{start = 0, end = 1, mark = .Italic}, {start = 1, end = 5, mark = .Bold}, {start = 6, end = 7, mark = .Underline}, {start = 6, end = 7, mark = .Strike}}
 	encoded, marshal_err := json.marshal(Rich_Clipboard{text = value, spans = spans[:]}, allocator = context.temp_allocator)
 	testing.expect(t, marshal_err == nil)
 	testing.expect(t, strings.contains(string(encoded), `"mark":0`))
@@ -4996,7 +4996,7 @@ text_input_password_kind_masks_and_disables_export :: proc(t: ^testing.T) {
 	cfg.autocorrect = true
 	doc: Rich_Text
 	cfg.rich = &doc
-	append(&doc.spans, Rich_Span{0, len(buf), .Bold})
+	append(&doc.spans, Rich_Span{start = 0, end = len(buf), mark = .Bold})
 	defer rich_text_destroy(&doc)
 	if !testing.expect(t, begin_frame(&ctx)) {return}
 	_ = text_input(&buf, cfg, "kind-password", &ctx)
@@ -9455,4 +9455,30 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		entry := font_entry(&state.fonts, reg)
 		testing.expect(t, entry != nil && len(entry.fallbacks) > 0, "user-loaded font should inherit system fallbacks")
 	}
+}
+
+@(test)
+rich_text_colored_spans_and_cross_element_selection_scope :: proc(t: ^testing.T) {
+	ctx: Context
+	testing.expect_value(t, init_headless(400, 200, ctx = &ctx), Error.None)
+	defer deinit(&ctx)
+
+	doc: Rich_Text
+	defer rich_text_destroy(&doc)
+	rich_text_add_style(&doc, 0, 7, color_hex(0x6639ba), color_hex(0xf3f5f8), .Bold)
+	testing.expect_value(t, len(doc.spans), 1)
+	col, has_col := rich_color_at(doc.spans[:], 3)
+	testing.expect(t, has_col && col == color_hex(0x6639ba))
+
+	pixels: [dynamic]u8
+	defer delete(pixels)
+	testing.expect(t, begin_frame(&ctx))
+	if box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 8, color = color_hex(0xffffff)}, "doc_wrap", &ctx) {
+		if selection_scope("doc_wrap", &ctx) {
+			_ = selectable_text("package main", {text = {font_size = 14, color = color_hex(0x161b22)}, width = grow(), height = fit(), multiline = true, wrap_words = true, rich = &doc}, "blk_0", &ctx)
+			_ = selectable_text("Second paragraph", {text = {font_size = 14, color = color_hex(0x161b22)}, width = grow(), height = fit(), multiline = true, wrap_words = true}, "blk_1", &ctx)
+		}
+	}
+	w, h, pok := end_frame_to_pixels(&pixels, &ctx)
+	testing.expect(t, pok && w == 400 && h == 200)
 }

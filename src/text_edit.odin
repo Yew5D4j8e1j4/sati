@@ -2925,9 +2925,20 @@ reflow_text_input_canvases :: proc(state: ^State) {
 						if .Italic in marks {glyph.key.style += {.Italic}}
 					}
 					if .Link in marks {glyph.ink = r.link_ink}
+					if col, has_col := rich_color_at(r.spans, pos); has_col {glyph.ink = col}
 				}
 				rects := make([dynamic]Bounds, 0, 4, scratch)
 				for span in r.spans {
+					if bg, has_bg := span.background.?; has_bg && bg.a > 0 {
+						clear(&rects)
+						text_run_selection_rects(line.run, line.byte_start, line.byte_end, span.start, span.end, line.y, line.height, &rects, line.x)
+						for rc in rects {
+							append(&elem.shapes, Element_Shape{
+								shape = Shape_Rect{bounds = {rc.x - r.scroll.x - 2, rc.y + r.y_pad - r.scroll.y, rc.width + 4, rc.height}, color = bg, radii = corners(3), space = .Local},
+								layer = .Background,
+							})
+						}
+					}
 					if span.mark != .Underline && span.mark != .Strike && span.mark != .Link {continue}
 					clear(&rects)
 					text_run_selection_rects(line.run, line.byte_start, line.byte_end, span.start, span.end, line.y, line.height, &rects, line.x)
@@ -3000,12 +3011,14 @@ resolve_text_output_geometry :: proc(state: ^State) {
 }
 
 Selectable_Text_Config :: struct {
-	using text: Text_Config,
-	width:      Axis_Sizing,
-	height:     Axis_Sizing,
-	padding:    Insets,
-	multiline:  bool,
-	wrap_words: bool,
+	using text:  Text_Config,
+	width:       Axis_Sizing,
+	height:      Axis_Sizing,
+	padding:     Insets,
+	multiline:   bool,
+	wrap_words:  bool,
+	rich:        ^Rich_Text,
+	rich_layout: Rich_Text_Layout,
 }
 
 DEFAULT_SELECTABLE_TEXT :: Selectable_Text_Config{
@@ -3020,6 +3033,7 @@ selectable_text :: proc(
 ) -> Text_Input_Result {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}}
+	selection_scope_register_item(state, id, value)
 	scratch := scratch_allocator(state.layout.building.scratch)
 	buf := make([dynamic]u8, 0, len(value), scratch)
 	if len(value) > 0 {
@@ -3043,6 +3057,8 @@ selectable_text :: proc(
 		multiline      = config.multiline,
 		wrap_words     = config.wrap_words,
 		read_only      = true,
+		rich           = config.rich,
+		rich_layout    = config.rich_layout,
 	}
 	return text_input_impl(&buf, cfg, id, ctx, nil)
 }
@@ -3059,13 +3075,35 @@ text_clear_undo :: proc(id: ID = {}, ctx: ^Context = nil) {
 
 // Rich text
 
-Rich_Mark :: enum u8 {Bold, Italic, Underline, Strike, Link}
+Rich_Mark :: enum u8 {Bold, Italic, Underline, Strike, Link, Style}
 Rich_Marks :: bit_set[Rich_Mark; u8]
 
 // UTF-8 byte ranges into the caller's text. Ranges of different kinds may overlap.
 Rich_Span :: struct {
 	start, end: int,
-	mark: Rich_Mark,
+	mark:       Rich_Mark,
+	color:      Maybe(RGBA),
+	background: Maybe(RGBA),
+}
+
+rich_text_add_style :: proc(doc: ^Rich_Text, start, end: int, color: Maybe(RGBA) = nil, background: Maybe(RGBA) = nil, mark: Rich_Mark = .Style) {
+	if doc == nil || end <= start {return}
+	append(&doc.spans, Rich_Span{start = start, end = end, mark = mark, color = color, background = background})
+}
+
+@(private)
+rich_color_at :: proc(spans: []Rich_Span, pos: int) -> (RGBA, bool) {
+	found := false
+	res: RGBA
+	for span in spans {
+		if pos >= span.start && pos < span.end {
+			if col, ok := span.color.?; ok {
+				res = col
+				found = true
+			}
+		}
+	}
+	return res, found
 }
 
 Rich_Text :: struct {
@@ -3154,7 +3192,7 @@ rich_text_assign :: proc(doc: ^Rich_Text, spans: []Rich_Span) -> bool {
 
 @(private)
 rich_append :: proc(spans: ^[dynamic]Rich_Span, start, end: int, mark: Rich_Mark) {
-	if start < end {append(spans, Rich_Span{start, end, mark})}
+	if start < end {append(spans, Rich_Span{start = start, end = end, mark = mark})}
 }
 
 @(private)
@@ -3304,16 +3342,25 @@ rich_paint_line :: proc(
 			if .Italic in marks {glyph.key.style += {.Italic}}
 		}
 		if .Link in marks {glyph.ink = link_ink}
+		if col, has_col := rich_color_at(spans, pos); has_col {glyph.ink = col}
 	}
 	rects := make([dynamic]Bounds, 0, 4, scratch)
 	for span in spans {
-		if span.mark != .Underline && span.mark != .Strike && span.mark != .Link {continue}
 		a, b := span.start, span.end
 		if is_composing {
 			if a >= edit.composition.end {a += delta}
 			if b > start {b = max(end, b + delta)}
 		}
 		if a >= line.byte_end || b <= line.byte_start {continue}
+		if bg, has_bg := span.background.?; has_bg && bg.a > 0 {
+			clear(&rects)
+			text_run_selection_rects(line.run, line.byte_start, line.byte_end, a, b, line.y, line.height, &rects, line.x)
+			for r in rects {
+				draw_rect({r.x - scroll.x - 2, y_pad + r.y - scroll.y, r.width + 4, r.height},
+				          bg, corners(3), layer = .Background, ctx = ctx)
+			}
+		}
+		if span.mark != .Underline && span.mark != .Strike && span.mark != .Link {continue}
 		clear(&rects)
 		text_run_selection_rects(line.run, line.byte_start, line.byte_end, a, b, line.y, line.height, &rects, line.x)
 		for r in rects {
