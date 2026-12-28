@@ -579,7 +579,7 @@ init_context :: proc(title: cstring,
 	state.paint_scratch.clip_nodes.allocator    = allocator
 	state.paint_scratch.overlay_stack.allocator = allocator
 	state.state_memory = memory
-	state.theme = GRUVBOX
+	state.theme = DEFAULT_THEME
 	state.scroll_step = DEFAULT_SCROLL_STEP
 	state.headless = headless
 	state.fps = -1

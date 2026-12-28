@@ -152,6 +152,59 @@ GRUVBOX :: Theme{
 	},
 }
 
+// Clean Google Material / Chrome Light palette (sRGB).
+GOOGLE_LIGHT :: Theme_Palette{
+	color_background         = {1.000000, 1.000000, 1.000000, 1}, // #ffffff
+	color_recessed           = {0.945098, 0.952941, 0.956863, 1}, // #f1f3f4
+	color_input              = {1.000000, 1.000000, 1.000000, 1}, // #ffffff
+	color_sidebar            = {0.972549, 0.976471, 0.980392, 1}, // #f8f9fa
+	color_header             = {0.972549, 0.976471, 0.980392, 1}, // #f8f9fa
+	color_menu               = {1.000000, 1.000000, 1.000000, 1}, // #ffffff
+	color_surface            = {0.972549, 0.976471, 0.980392, 1}, // #f8f9fa
+	color_hovered            = {0.945098, 0.952941, 0.956863, 1}, // #f1f3f4
+	color_pressed            = {0.909804, 0.917647, 0.929412, 1}, // #e8eaed
+	color_line               = {0.909804, 0.917647, 0.929412, 1}, // #e8eaed
+	color_border             = {0.854902, 0.862745, 0.878431, 1}, // #dadce0
+	color_border_hovered     = {0.741176, 0.756863, 0.776471, 1}, // #bdc1c6
+	color_menu_border        = {0.854902, 0.862745, 0.878431, 1}, // #dadce0
+	color_text               = {0.125490, 0.129412, 0.141176, 1}, // #202124
+	color_text_bright        = {0.070588, 0.074510, 0.086275, 1}, // #121316
+	color_text_secondary     = {0.372549, 0.388235, 0.407843, 1}, // #5f6368
+	color_text_muted         = {0.439216, 0.458824, 0.478431, 1}, // #70757a
+	color_text_subtle        = {0.501961, 0.525490, 0.545098, 1}, // #80868b
+	color_text_disabled      = {0.603922, 0.627451, 0.650980, 1}, // #9aa0a6
+	color_accent             = {0.101961, 0.450980, 0.909804, 1}, // #1a73e8
+	color_primary            = {0.909804, 0.941176, 0.996078, 1}, // #e8f0fe
+	color_primary_hovered    = {0.823529, 0.890196, 0.988235, 1}, // #d2e3fc
+	color_primary_pressed    = {0.682353, 0.796078, 0.980392, 1}, // #aecbfa
+	color_accent_border      = {0.101961, 0.450980, 0.909804, 1}, // #1a73e8
+	color_accent_text        = {0.094118, 0.352941, 0.858824, 1}, // #185adb
+	color_selected           = {0.909804, 0.941176, 0.996078, 1}, // #e8f0fe
+	color_selected_border    = {0.101961, 0.450980, 0.909804, 1}, // #1a73e8
+	color_selection_inactive = {0.945098, 0.952941, 0.956863, 1}, // #f1f3f4
+	color_focus_border       = {0.101961, 0.450980, 0.909804, 1}, // #1a73e8
+	color_text_selection     = {0.823529, 0.890196, 0.988235, 1}, // #d2e3fc
+	color_danger             = {0.850980, 0.188235, 0.145098, 1}, // #d93025
+	color_danger_border      = {0.850980, 0.188235, 0.145098, 1}, // #d93025
+	color_danger_fill        = {0.988235, 0.909804, 0.901961, 1}, // #fce8e6
+	color_danger_hovered     = {0.980392, 0.823529, 0.811765, 1}, // #fad2cf
+	color_danger_pressed     = {0.964706, 0.682353, 0.662745, 1}, // #f6aea9
+	color_folder             = {0.372549, 0.388235, 0.407843, 1}, // #5f6368
+	color_scroll_thumb       = {0.741176, 0.756863, 0.776471, 1}, // #bdc1c6
+	color_success            = {0.094118, 0.501961, 0.219608, 1}, // #188038
+	color_success_fill       = {0.901961, 0.956863, 0.917647, 1}, // #e6f4ea
+	color_warning            = {0.690196, 0.376471, 0.000000, 1}, // #b06000
+	color_warning_fill       = {0.996078, 0.968627, 0.878431, 1}, // #fef7e0
+	color_info               = {0.101961, 0.450980, 0.909804, 1}, // #1a73e8
+	color_info_fill          = {0.909804, 0.941176, 0.996078, 1}, // #e8f0fe
+}
+
+DEFAULT_THEME :: Theme{
+	name  = "Default",
+	dark  = GRUVBOX.dark,
+	light = GOOGLE_LIGHT,
+}
+
 Theme_Selection :: union {Theme, Theme_Mode}
 
 set_theme :: proc(selection: Theme_Selection, mode: Theme_Mode = .Unchanged, ctx: ^Context = nil) {

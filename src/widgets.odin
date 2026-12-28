@@ -2525,7 +2525,7 @@ dropdown :: proc(
 
 		pop_cfg := DEFAULT_POPOVER
 		pop_cfg.width = fixed(pop_w)
-		pop_cfg.padding = insets(4)
+		pop_cfg.padding = insets(0)
 		pop_cfg.child_gap = 0
 		if handle := open_popover(&dd.open, trig_id, pop_cfg, "popup", ctx); handle.opened {
 			defer close_popover(handle, ctx)
@@ -3556,11 +3556,13 @@ Toast_Item :: struct {
 	message:      string,
 	action_label: string,
 	expires_at:   f64, // 0 means persistent until dismissed.
+	hovered:      bool,
 }
 
 Toast_Queue :: struct {
-	items:   [dynamic]Toast_Item,
-	next_id: u64,
+	items:     [dynamic]Toast_Item,
+	next_id:   u64,
+	last_time: f64,
 }
 
 Toast_Stack_Config :: struct {
@@ -3627,14 +3629,20 @@ toast_stack :: proc(
 	if state == nil || !state.is_frame_open || state.layout.layout_failed {return res}
 
 	now := get_frame_time(ctx)
+	dt := queue.last_time > 0 && now > queue.last_time ? (now - queue.last_time) : 0
+	queue.last_time = now
 	next_expiry: f64 = 0
 	for i := len(queue.items) - 1; i >= 0; i -= 1 {
-		exp := queue.items[i].expires_at
-		if exp > 0 {
-			if now >= exp {
+		item := &queue.items[i]
+		if item.expires_at > 0 {
+			if item.hovered {
+				item.expires_at += dt
+				continue
+			}
+			if now >= item.expires_at {
 				ordered_remove(&queue.items, i)
-			} else if next_expiry == 0 || exp < next_expiry {
-				next_expiry = exp
+			} else if next_expiry == 0 || item.expires_at < next_expiry {
+				next_expiry = item.expires_at
 			}
 		}
 	}
@@ -3678,7 +3686,7 @@ toast_stack :: proc(
 		},
 	}, id != nil ? id : ID("__toast_stack"), ctx) {
 		for idx := start; idx < len(queue.items); idx += 1 {
-			item := queue.items[idx]
+			item := &queue.items[idx]
 			if open_rich_box({
 				width            = grow(),
 				height           = ws.has_height && ws.height > 0 ? fixed(ws.height) : Axis_Sizing{},
@@ -3691,6 +3699,9 @@ toast_stack :: proc(
 				corner_radius    = toast_radius,
 				consume_pointer  = true,
 			}, Element_Key{name = "toast", index = item.id}, ctx) {
+				toast_id := get_element_id({}, ctx)
+				tresp := interact(toast_id, {pointer_only = true, keep_focus = true}, ctx)
+				item.hovered = tresp.hovered_within
 				if open_box({width = grow()}, "msg", ctx) {
 					text(item.message, {font_size = toast_font, color = toast_ink}, ctx)
 					close_box(ctx)
@@ -3710,9 +3721,15 @@ toast_stack :: proc(
 				close_cfg.width = fixed(24)
 				close_cfg.height = fixed(24)
 				close_cfg.padding = insets(0)
+				close_cfg.alignment = {x = .Center, y = .Center}
 				close_cfg.corner_radius = toast_radius
-				if button("×", close_cfg, "close", ctx) {
-					res.dismissed_id = item.id
+				if cbtn := button_content(close_cfg, "close", ctx); cbtn.opened {
+					if box({width = fixed(12), height = fixed(12)}, "x_icon", ctx) {
+						draw_cross(toast_ink, 1.5, ctx)
+					}
+					if cbtn.response.activated {
+						res.dismissed_id = item.id
+					}
 				}
 				close_box(ctx)
 			}
@@ -4417,7 +4434,7 @@ open_list_row :: proc(scope: ^Virtual_List_Scope, row: int, ink: ^RGBA = nil) ->
 	}
 
 	padding := scope.config.has_row_padding ? scope.config.row_padding : (ws.has_padding ? ws.padding : Insets{left = 10, right = 10})
-	row_r := ws.item.has_corner_radius ? corners(ws.item.corner_radius) : (scope.popup_options ? resolve_widget_radius({}, ws) : Corner_Radius{})
+	row_r := ws.item.has_corner_radius ? corners(ws.item.corner_radius) : Corner_Radius{}
 	box_cfg := Box_Config{
 		width            = grow(),
 		height           = fixed(h),

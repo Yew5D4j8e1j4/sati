@@ -5359,7 +5359,7 @@ theme_mode_system_tracks_platform_metrics :: proc(t: ^testing.T) {
 
 	set_theme(.System, ctx = &ctx)
 	set_headless_platform_metrics({system_theme = .Light, ui_scale = 1, font_scale = 1}, &ctx)
-	testing.expect_value(t, get_palette(&ctx).color_background, GRUVBOX.light.color_background)
+	testing.expect_value(t, get_palette(&ctx).color_background, DEFAULT_THEME.light.color_background)
 
 	set_headless_platform_metrics({system_theme = .Dark, ui_scale = 1, font_scale = 1}, &ctx)
 	testing.expect_value(t, get_palette(&ctx).color_background, GRUVBOX.dark.color_background)
