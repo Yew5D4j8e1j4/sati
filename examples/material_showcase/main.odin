@@ -62,7 +62,11 @@ main :: proc() {
 		delete(app.filled_buf)
 		delete(app.outlined_buf)
 	}
-	_ = sati.open_window(build_ui, "Sati Material Design 3 Showcase", 1080, 760)
+	if sati.open_window(build_ui, "Sati Material Design 3 Showcase", 1080, 760) != .None {
+		return
+	}
+	defer sati.deinit()
+	sati.run()
 }
 
 build_ui :: proc(ctx: ^sati.Context) {
