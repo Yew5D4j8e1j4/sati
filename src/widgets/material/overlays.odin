@@ -1,6 +1,6 @@
 package material
 
-import sati "../src"
+import sati "../.."
 
 // Material Design 3 Overlays:
 // - Dialog (scrim + surface_container_high + 28dp Extra_Large radius + Level 3 shadow)
@@ -55,7 +55,7 @@ dialog :: proc(
 
 	scrim_el := sati.get_element_id(ctx = ctx)
 	scrim_resp := sati.interact(scrim_el, {pointer_only = true}, ctx)
-	if config.dismiss_on_scrim && scrim_resp.activated {
+	if (config.dismiss_on_scrim && scrim_resp.activated) || sati.key_pressed(.Escape, ctx = ctx) {
 		open^ = false
 		sati.request_frame(ctx)
 		sati.close_box(ctx)

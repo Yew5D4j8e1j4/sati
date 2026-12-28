@@ -1,7 +1,7 @@
 package adwaita
 
 import "core:math"
-import sati "../src"
+import sati "../.."
 
 // GNOME Libadwaita Core Controls & Overlays:
 // - switch_toggle (48x26px pill switch with spring-animated white thumb)

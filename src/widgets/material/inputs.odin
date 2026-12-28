@@ -1,7 +1,7 @@
 package material
 
 import "core:math"
-import sati "../src"
+import sati "../.."
 
 // Material Design 3 Inputs & Selection Controls:
 // - Text Field (Filled & Outlined with animated floating label + supporting/error text)

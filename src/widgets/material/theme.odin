@@ -1,6 +1,6 @@
 package material
 
-import sati "../src"
+import sati "../.."
 
 // Context-scoped Material 3 theme state with zero heap allocations.
 // Bridges M3 Color_Scheme onto sati.Theme so built-in text_input, scrollbars,

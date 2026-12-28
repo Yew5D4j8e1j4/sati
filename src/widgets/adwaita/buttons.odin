@@ -1,6 +1,6 @@
 package adwaita
 
-import sati "../src"
+import sati "../.."
 
 // GNOME Libadwaita Buttons:
 // - button (Default, Suggested, Destructive, Flat, Pill, OSD)
@@ -114,7 +114,7 @@ button :: proc(
 			sati.set_cursor(.Pointer, ctx)
 		}
 		if len(config.icon) > 0 {
-			text(config.icon, .Body, fg, ctx = ctx)
+			draw_icon(config.icon, 16, fg, "ico", ctx)
 		}
 		if len(label) > 0 {
 			text(label, is_pill ? .Heading : .Body, fg, ctx = ctx)
@@ -158,7 +158,7 @@ icon_button :: proc(
 		if !config.disabled && (resp.hovered || resp.held) {
 			sati.set_cursor(.Pointer, ctx)
 		}
-		text(icon, .Body, fg, ctx = ctx)
+		draw_icon(icon, 16, fg, "ico", ctx)
 		activated = resp.activated && !config.disabled
 	}
 	return activated
@@ -291,6 +291,11 @@ split_button :: proc(
 			}
 		}
 
+		if is_open && sati.key_pressed(.Escape, ctx = ctx) && st != nil {
+			st.open = false
+			is_open = false
+			sati.request_frame(ctx)
+		}
 		if is_open && len(menu_items) > 0 {
 			borders := [1]sati.Border{{width = sati.insets(1), color = p.border}}
 			shadows := [1]sati.Shadow{{color = {0, 0, 0, p.is_dark ? 0.45 : 0.16}, offset = {0, 4}, blur = 12}}

@@ -1,7 +1,7 @@
 package adwaita
 
 import "core:testing"
-import sati "../src"
+import sati "../.."
 
 @(test)
 adwaita_palettes_and_headless_render :: proc(t: ^testing.T) {

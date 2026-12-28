@@ -2,7 +2,7 @@ package main
 
 import "core:fmt"
 import sati "../../src"
-import adw "../../adwaita"
+import adw "../../src/widgets/adwaita"
 
 ACCENT_NAMES :: [?]string{
 	"Blue",
@@ -25,6 +25,7 @@ App_State :: struct {
 	show_toast:   bool,
 	toast_msg:    string,
 	alert_open:   bool,
+	sheet_open:   bool,
 	sw_wifi:      bool,
 	sw_bt:        bool,
 	sw_night:     bool,
@@ -39,6 +40,8 @@ App_State :: struct {
 	level_val:    int,
 	name_buf:     [dynamic]u8,
 	host_buf:     [dynamic]u8,
+	pass_buf:     [dynamic]u8,
+	search_buf:   [dynamic]u8,
 	font_reg:     sati.Font,
 	font_bold:    sati.Font,
 	initialized:  bool,
@@ -64,9 +67,12 @@ main :: proc() {
 	}
 	append(&app.name_buf, "Alex Rivera")
 	append(&app.host_buf, "workstation.local")
+	append(&app.pass_buf, "correct-horse-battery")
 	defer {
 		delete(app.name_buf)
 		delete(app.host_buf)
+		delete(app.pass_buf)
+		delete(app.search_buf)
 	}
 
 	if sati.open_window(build_ui, "Sati Libadwaita Showcase", 1040, 740) != .None {
@@ -103,9 +109,9 @@ build_ui :: proc(ctx: ^sati.Context) {
 				padding          = {left = 8, right = 8, top = 4, bottom = 8},
 				child_gap        = 2,
 			}, "sb_list", ctx) {
-				if adw.sidebar_row("Preferences", "⚙", app.page_idx == 0, id = "pg_prefs", ctx = ctx) {app.page_idx = 0}
-				if adw.sidebar_row("Buttons & Controls", "◈", app.page_idx == 1, "New", id = "pg_ctrl", ctx = ctx) {app.page_idx = 1}
-				if adw.sidebar_row("Status Page", "✦", app.page_idx == 2, id = "pg_stat", ctx = ctx) {app.page_idx = 2}
+				if adw.sidebar_row("Preferences", "preferences-system-symbolic", app.page_idx == 0, id = "pg_prefs", ctx = ctx) {app.page_idx = 0}
+				if adw.sidebar_row("Buttons & Controls", "applications-system-symbolic", app.page_idx == 1, "New", id = "pg_ctrl", ctx = ctx) {app.page_idx = 1}
+				if adw.sidebar_row("Status Page", "starred-symbolic", app.page_idx == 2, id = "pg_stat", ctx = ctx) {app.page_idx = 2}
 			}
 		}
 
@@ -138,9 +144,18 @@ build_ui :: proc(ctx: ^sati.Context) {
 			}, "scroll_body", ctx) {
 				if adw.clamp_box(620, "clamp", ctx) {
 					if app.page_idx == 0 {
+						// Profile header with Avatar + SearchEntry
+						if sati.box({width = sati.grow(), child_gap = 12, alignment = {.Start, .Center}}, "top_prof", ctx) {
+							adw.avatar(string(app.name_buf[:]), 42, "av", ctx)
+							_ = adw.search_entry(&app.search_buf, "Search settings…", id = "srch", ctx = ctx)
+							if adw.button("Bottom Sheet", {style = .Default}, "open_sh", ctx) {
+								app.sheet_open = true
+							}
+						}
+
 						// Appearance Group
 						if adw.preferences_group("Appearance", "Choose light or dark style and system accent color.", "grp_app", ctx) {
-							if adw.switch_row("Dark Style", &app.dark, "Use dark window and card surfaces", "☾", id = "sw_dark", ctx = ctx) {
+							if adw.switch_row("Dark Style", &app.dark, "Use dark window and card surfaces", "display-brightness-symbolic", id = "sw_dark", ctx = ctx) {
 								apply_adw(ctx)
 							}
 							adw.row_separator("sep_a1", ctx)
@@ -156,31 +171,31 @@ build_ui :: proc(ctx: ^sati.Context) {
 						}
 
 						// Connectivity & Profile Group
-						if adw.preferences_group("System & Profile", "Inline EntryRows, SwitchRows, and ExpanderRow.", "grp_sys", ctx) {
+						if adw.preferences_group("System & Profile", "Inline EntryRows, PasswordEntryRow, SwitchRows, and ButtonRow.", "grp_sys", ctx) {
 							_ = adw.entry_row("Display Name", &app.name_buf, "Your name", id = "er_name", ctx = ctx)
 							adw.row_separator("sep_s1", ctx)
-							_ = adw.entry_row("Hostname", &app.host_buf, "machine.local", id = "er_host", ctx = ctx)
+							_ = adw.password_entry_row("API Token", &app.pass_buf, "Enter token", id = "pr_tok", ctx = ctx)
 							adw.row_separator("sep_s2", ctx)
-							_ = adw.switch_row("Wi-Fi", &app.sw_wifi, "Connected to Studio-5G", "◉", id = "sw_wifi", ctx = ctx)
+							_ = adw.switch_row("Wi-Fi", &app.sw_wifi, "Connected to Studio-5G", "network-wireless-connected-symbolic", id = "sw_wifi", ctx = ctx)
 							adw.row_separator("sep_s3", ctx)
-							_ = adw.switch_row("Night Light", &app.sw_night, "Warmer display colors after sunset", "☀", id = "sw_night", ctx = ctx)
+							_ = adw.switch_row("Night Light", &app.sw_night, "Warmer display colors after sunset", "display-brightness-symbolic", id = "sw_night", ctx = ctx)
 							adw.row_separator("sep_s4", ctx)
 							if adw.expander_row("Advanced Options", &app.exp_advanced, "Developer & reset actions", "exp_adv", ctx) {
 								if adw.action_row("Clear Thumbnail Cache", {subtitle = "Frees 142 MB of temporary previews", activatable = true}, "act_clr", ctx) {
 									app.toast_msg = "Cache cleared"
 									app.show_toast = true
 								}
-								adw.row_separator("sep_e1", ctx)
-								if adw.action_row("Reset All Preferences…", {subtitle = "Opens an AdwAlertDialog", activatable = true}, "act_rst", ctx) {
-									app.alert_open = true
-								}
+							}
+							adw.row_separator("sep_s5", ctx)
+							if adw.button_row("Reset All Preferences…", .Destructive, id = "br_rst", ctx = ctx) {
+								app.alert_open = true
 							}
 						}
 					} else if app.page_idx == 1 {
 						if sati.box({width = sati.grow(), alignment = {.Center, .Center}}, "vs_wrap", ctx) {
 							_ = adw.view_switcher({
-								{label = "Buttons", icon = "▣"},
-								{label = "Indicators", icon = "◐"},
+								{label = "Buttons", icon = "view-grid-symbolic"},
+								{label = "Indicators", icon = "view-list-symbolic"},
 							}, &app.view_tab, "vs", ctx)
 						}
 
@@ -204,7 +219,7 @@ build_ui :: proc(ctx: ^sati.Context) {
 										app.toast_msg = "Selected split menu item"
 										app.show_toast = true
 									}
-									_ = adw.icon_button("★", {style = .Default, circular = true}, "ib_star", ctx)
+									_ = adw.icon_button("starred-symbolic", {style = .Default, circular = true}, "ib_star", ctx)
 								}
 							}
 							if adw.preferences_group("Selection Controls", "", "grp_sel", ctx) {
@@ -231,7 +246,7 @@ build_ui :: proc(ctx: ^sati.Context) {
 						}
 					} else {
 						if adw.status_page(
-							"✓",
+							"object-select-symbolic",
 							"All Caught Up",
 							"AdwStatusPage is Libadwaita's signature centered empty state, complete with a prominent Pill CTA button.",
 							"Show Toast",
@@ -243,6 +258,13 @@ build_ui :: proc(ctx: ^sati.Context) {
 						}
 					}
 				}
+			}
+		}
+
+		if adw.bottom_sheet(&app.sheet_open, "AdwBottomSheet", "adw_bs", ctx) {
+			adw.text("Press Escape or click the scrim outside to dismiss this Libadwaita bottom sheet.", .Body, p.dim_fg, alignment = .Center, wrap_mode = .Words, ctx = ctx)
+			if adw.button("Close Sheet", {style = .Pill, suggested = true}, "bs_cls", ctx) {
+				app.sheet_open = false
 			}
 		}
 

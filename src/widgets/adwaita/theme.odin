@@ -1,6 +1,6 @@
 package adwaita
 
-import sati "../src"
+import sati "../.."
 
 // Context-scoped Libadwaita Theme with zero heap allocations.
 // Synchronizes Sati's Theme_Palette and Widget_Theme (Context_Menu popover) automatically.
@@ -181,6 +181,7 @@ set_theme :: proc(theme: Theme, ctx: ^sati.Context = nil) {
 }
 
 clear_theme :: proc(ctx: ^sati.Context = nil) {
+	clear_icon_cache(ctx)
 	for &slot in context_themes {
 		if slot.used && slot.ctx == ctx {
 			slot = {}

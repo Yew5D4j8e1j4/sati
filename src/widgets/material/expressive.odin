@@ -1,7 +1,7 @@
 package material
 
 import "core:math"
-import sati "../src"
+import sati "../.."
 
 // Material Design 3 Expressive (M3E / M3X):
 // - Expressive Spring Physics Motion Scheme (Spatial bouncy & Effects critically-damped springs)
@@ -411,6 +411,11 @@ split_button :: proc(
 			}
 		}
 
+		if is_open && sati.key_pressed(.Escape, ctx = ctx) && st != nil {
+			st.open = false
+			is_open = false
+			sati.request_frame(ctx)
+		}
 		// Anchored M3 Expressive Menu.
 		if is_open && len(menu_items) > 0 {
 			shadows, shadow_count := elevation_shadows(.Level_2, s.shadow)
@@ -515,6 +520,10 @@ fab_menu :: proc(
 			}
 		}
 
+		if open^ && sati.key_pressed(.Escape, ctx = ctx) {
+			open^ = false
+			sati.request_frame(ctx)
+		}
 		if open^ && len(items) > 0 {
 			if sati.rich_box({
 				layout_direction = .TopToBottom,

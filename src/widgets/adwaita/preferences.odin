@@ -1,7 +1,7 @@
 package adwaita
 
 import "core:fmt"
-import sati "../src"
+import sati "../.."
 
 // GNOME Libadwaita Boxed Lists & Preferences Rows:
 // - preferences_group (AdwPreferencesGroup: heading + description + 12px-radius .boxed-list card)
@@ -125,7 +125,7 @@ action_row :: proc(
 		}
 		if len(config.leading_icon) > 0 {
 			if sati.box({width = sati.fixed(22), height = sati.fixed(22), alignment = {.Center, .Center}}, "ico", ctx) {
-				text(config.leading_icon, .Body, config.disabled ? p.disabled_fg : p.dim_fg, ctx = ctx)
+				draw_icon(config.leading_icon, 16, config.disabled ? p.disabled_fg : p.dim_fg, "svg", ctx)
 			}
 		}
 		if sati.box({layout_direction = .TopToBottom, width = sati.grow(), child_gap = 2}, "txt", ctx) {
@@ -191,7 +191,7 @@ switch_row :: proc(
 		}
 		if len(leading_icon) > 0 {
 			if sati.box({width = sati.fixed(22), height = sati.fixed(22), alignment = {.Center, .Center}}, "ico", ctx) {
-				text(leading_icon, .Body, disabled ? p.disabled_fg : p.dim_fg, ctx = ctx)
+				draw_icon(leading_icon, 16, disabled ? p.disabled_fg : p.dim_fg, "svg", ctx)
 			}
 		}
 		if sati.box({layout_direction = .TopToBottom, width = sati.grow(), child_gap = 2}, "txt", ctx) {
@@ -369,6 +369,10 @@ combo_row :: proc(
 			sati.draw_chevron(st != nil && st.open ? .Up : .Down, p.dim_fg, 1.6, ctx)
 		}
 
+		if st != nil && st.open && sati.key_pressed(.Escape, ctx = ctx) {
+			st.open = false
+			sati.request_frame(ctx)
+		}
 		if st != nil && st.open {
 			borders := [1]sati.Border{{width = sati.insets(1), color = p.border}}
 			shadows := [1]sati.Shadow{{color = {0, 0, 0, p.is_dark ? 0.45 : 0.16}, offset = {0, 4}, blur = 12}}

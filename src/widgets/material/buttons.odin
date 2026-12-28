@@ -1,6 +1,6 @@
 package material
 
-import sati "../src"
+import sati "../.."
 
 // Material Design 3 Buttons:
 // - Button (Filled, Tonal, Elevated, Outlined, Text)

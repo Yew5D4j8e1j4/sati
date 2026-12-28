@@ -1,7 +1,7 @@
 package material
 
 import "core:math"
-import sati "../src"
+import sati "../.."
 
 // Material Design 3 HCT (Hue, Chroma, Tone) color space and dynamic tonal palette engine.
 // Implements Google's CAM16 + CIE L* (D65) viewing conditions so a single seed color generates

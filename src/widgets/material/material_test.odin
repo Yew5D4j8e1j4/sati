@@ -1,7 +1,7 @@
 package material
 
 import "core:testing"
-import sati "../src"
+import sati "../.."
 
 @(test)
 hct_roundtrip_and_baseline_purple_scheme :: proc(t: ^testing.T) {

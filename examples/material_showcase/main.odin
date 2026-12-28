@@ -2,7 +2,7 @@ package main
 
 import "core:fmt"
 import sati "../../src"
-import m3x "../../material"
+import m3x "../../src/widgets/material"
 
 SEED_PRESETS :: [?]struct {
 	name: string,
@@ -31,9 +31,14 @@ App_State :: struct {
 	step_val:      f32,
 	chip_sel:      [3]bool,
 	dialog_open:   bool,
+	sheet_open:    bool,
+	side_open:     bool,
 	show_snackbar: bool,
 	filled_buf:    [dynamic]u8,
 	outlined_buf:  [dynamic]u8,
+	search_buf:    [dynamic]u8,
+	range_lo:      f32,
+	range_hi:      f32,
 	exp_toggle:    bool,
 	exp_group_idx: int,
 	exp_conn_idx:  int,
@@ -67,6 +72,8 @@ main :: proc() {
 		sw_a       = true,
 		slider_val = 0.65,
 		step_val   = 0.40,
+		range_lo   = 0.20,
+		range_hi   = 0.80,
 		chip_sel   = {true, false, true},
 	}
 	append(&app.filled_buf, "Material 3")
@@ -74,6 +81,7 @@ main :: proc() {
 	defer {
 		delete(app.filled_buf)
 		delete(app.outlined_buf)
+		delete(app.search_buf)
 	}
 	if sati.open_window(build_ui, "Sati Material Design 3 Showcase", 1080, 760) != .None {
 		return
@@ -124,10 +132,16 @@ build_ui :: proc(ctx: ^sati.Context) {
 						if m3x.switch_toggle(&app.dark_mode, {label = "Dark Mode", show_icons = true}, "dark_sw", ctx) {
 							apply_m3(ctx)
 						}
-						if m3x.button("Open Dialog", {variant = .Tonal}, "open_dlg", ctx) {
+						if m3x.button("Dialog", {variant = .Tonal}, "open_dlg", ctx) {
 							app.dialog_open = true
 						}
-						if m3x.button("Snackbar", {variant = .Outlined}, "open_snk", ctx) {
+						if m3x.button("Bottom Sheet", {variant = .Outlined}, "open_bs", ctx) {
+							app.sheet_open = true
+						}
+						if m3x.button("Side Sheet", {variant = .Outlined}, "open_ss", ctx) {
+							app.side_open = true
+						}
+						if m3x.button("Snackbar", {variant = .Text}, "open_snk", ctx) {
 							app.show_snackbar = !app.show_snackbar
 						}
 					}
@@ -281,7 +295,8 @@ build_ui :: proc(ctx: ^sati.Context) {
 					}
 				} else if app.nav_idx == 2 {
 					if m3x.card({variant = .Outlined, width = sati.grow(), child_gap = 16}, "inputs_card", ctx) {
-						m3x.text("Text Fields & Selection Controls", .Title_Medium, ctx = ctx)
+						m3x.text("Search Bar, Text Fields & Selection Controls", .Title_Medium, ctx = ctx)
+						_ = m3x.search_bar(&app.search_buf, "Search Material 3 components…", id = "m3_sb", ctx = ctx)
 						if sati.box({width = sati.grow(), child_gap = 16}, "tf_row", ctx) {
 							_ = m3x.text_field(&app.filled_buf, {
 								variant         = .Filled,
@@ -310,6 +325,8 @@ build_ui :: proc(ctx: ^sati.Context) {
 							_ = m3x.slider(&app.slider_val, {min_value = 0, max_value = 1, width = sati.fixed(320)}, "sl_cont", ctx)
 							m3x.text(fmt.tprintf("Discrete Slider (5 steps): %.0f%%", app.step_val * 100), .Label_Medium, s.on_surface_variant, ctx = ctx)
 							_ = m3x.slider(&app.step_val, {min_value = 0, max_value = 1, steps = 5, width = sati.fixed(320)}, "sl_disc", ctx)
+							m3x.text(fmt.tprintf("Range Slider: %.0f%% – %.0f%%", app.range_lo * 100, app.range_hi * 100), .Label_Medium, s.on_surface_variant, ctx = ctx)
+							_ = m3x.range_slider(&app.range_lo, &app.range_hi, 0, 1, sati.fixed(320), id = "sl_rng", ctx = ctx)
 						}
 					}
 				} else {
@@ -351,6 +368,16 @@ build_ui :: proc(ctx: ^sati.Context) {
 					}
 				}
 			}
+		}
+
+		if m3x.bottom_sheet(&app.sheet_open, "Material 3 Bottom Sheet", "demo_bs", ctx) {
+			m3x.text("Press Escape or click outside to dismiss. Drag handle and Extra_Large top corners follow M3 spec.", .Body_Medium, s.on_surface_variant, wrap_mode = .Words, ctx = ctx)
+			if m3x.button("Done", {variant = .Filled}, "bs_done", ctx) {app.sheet_open = false}
+		}
+
+		if m3x.side_sheet(&app.side_open, "Inspector", "demo_ss", ctx) {
+			m3x.text("Modal right-aligned M3 Side Sheet (360dp) with Escape & scrim dismissal.", .Body_Medium, s.on_surface_variant, wrap_mode = .Words, ctx = ctx)
+			_ = m3x.range_slider(&app.range_lo, &app.range_hi, 0, 1, sati.grow(), id = "ss_rng", ctx = ctx)
 		}
 
 		if m3x.dialog(&app.dialog_open, {title = "Material 3 Dialog", dismiss_on_scrim = true}, "demo_dlg", ctx) {

@@ -1,6 +1,6 @@
 package material
 
-import sati "../src"
+import sati "../.."
 
 // Material Design 3 Design Tokens:
 // - Color_Scheme (full M3 2023+ role set including 5 surface_container tiers)

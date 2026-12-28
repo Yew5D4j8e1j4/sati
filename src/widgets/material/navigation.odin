@@ -1,6 +1,6 @@
 package material
 
-import sati "../src"
+import sati "../.."
 
 // Material Design 3 Navigation Components:
 // - Top App Bar (64dp height, surface / scrolled surface_container)

@@ -2115,6 +2115,9 @@ present_offscreen :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
 		t_rast := time.tick_now()
 		pix_ok := false
 		if state.using_cpu_backend || state.headless {
+			if state.cpu_surface.images.resolve == nil {
+				state.cpu_surface.images = {&state.images, image_resolve_cpu}
+			}
 			pix_ok = cpu_backend_render_to_rgba(&state.cpu_surface, &state.paint_frame, &state.fonts, int(w_px), int(h_px), state.pixel_capture_out^[:])
 		} else {
 			when ODIN_OS == .Linux || ODIN_OS == .Windows {

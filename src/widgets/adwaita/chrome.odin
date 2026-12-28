@@ -1,6 +1,6 @@
 package adwaita
 
-import sati "../src"
+import sati "../.."
 
 // GNOME Libadwaita Window Chrome & Navigation:
 // - header_bar (AdwHeaderBar: 46px height, centered title+subtitle, flat or bordered)
@@ -37,7 +37,7 @@ header_bar :: proc(
 		border    = config.flat ? nil : bot[:],
 	}, id, ctx) {
 		if config.back_btn {
-			back_clicked = icon_button("◀", {style = .Flat}, "back", ctx)
+			back_clicked = icon_button("go-previous-symbolic", {style = .Flat}, "back", ctx)
 		} else if config.menu_btn {
 			// Balance trailing menu button so title stays visually centered.
 			_ = sati.box({width = sati.fixed(34), height = sati.fixed(34)}, "lpad", ctx)
@@ -56,7 +56,7 @@ header_bar :: proc(
 		}
 
 		if config.menu_btn {
-			menu_clicked = icon_button("≡", {style = .Flat}, "menu", ctx)
+			menu_clicked = icon_button("open-menu-symbolic", {style = .Flat}, "menu", ctx)
 		} else if config.back_btn {
 			_ = sati.box({width = sati.fixed(34), height = sati.fixed(34)}, "rpad", ctx)
 		}
@@ -113,7 +113,7 @@ view_switcher :: proc(
 					changed = true
 					sati.request_frame(ctx)
 				}
-				if len(tab.icon) > 0 {text(tab.icon, .Body, fg, ctx = ctx)}
+				if len(tab.icon) > 0 {draw_icon(tab.icon, 15, fg, "ico", ctx)}
 				text(tab.label, active ? .Caption_Heading : .Body, fg, ctx = ctx)
 			}
 		}
@@ -160,7 +160,7 @@ sidebar_row :: proc(
 		activated = resp.activated
 
 		if len(icon) > 0 {
-			text(icon, .Body, selected ? p.sidebar_fg : p.dim_fg, ctx = ctx)
+			draw_icon(icon, 16, selected ? p.sidebar_fg : p.dim_fg, "ico", ctx)
 		}
 		if sati.box({width = sati.grow()}, "lbl", ctx) {
 			text(label, selected ? .Caption_Heading : .Body, p.sidebar_fg, ellipsis = true, ctx = ctx)
@@ -226,7 +226,7 @@ status_page :: proc(
 				color         = with_alpha(p.window_fg, 0.06),
 				corner_radius = sati.corners(RADIUS_PILL),
 			}, "ico", ctx) {
-				text(icon, .Title_1, p.dim_fg, ctx = ctx)
+				draw_icon(icon, 36, p.dim_fg, "svg", ctx)
 			}
 		}
 		text(title, .Title_1, p.window_fg, alignment = .Center, ctx = ctx)

@@ -1,7 +1,7 @@
 package material
 
 import "core:math"
-import sati "../src"
+import sati "../.."
 
 // Material Design 3 State Layer + Ink Ripple helper.
 // Uses sati.element_state to persist ripple origin/progress per element with zero allocations

@@ -1,6 +1,6 @@
 package adwaita
 
-import sati "../src"
+import sati "../.."
 
 // GNOME Libadwaita (HIG 1.6/1.7) Design Tokens:
 // - Official Light & Dark surface palette

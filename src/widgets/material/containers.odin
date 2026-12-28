@@ -1,6 +1,6 @@
 package material
 
-import sati "../src"
+import sati "../.."
 
 // Material Design 3 Containers & Data Display:
 // - Card (Elevated, Filled, Outlined) with @(deferred_in_out) block syntax
