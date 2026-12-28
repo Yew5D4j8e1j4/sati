@@ -31,13 +31,32 @@ Attachment :: struct {
 	flip_on_overflow:                 bool,
 }
 
+GRID_MAX_COLUMNS :: 8
+
+Grid_Track_Mode :: enum u8 {
+	Auto_Grow, // Default: 1fr equal flexible column
+	Fit,       // Auto-fit widest child in this column (great for form labels)
+	Fixed,     // Exact pixel width (track.value)
+	Weight,    // Proportional fr weight (track.value)
+}
+
+Grid_Track :: struct {
+	mode:  Grid_Track_Mode,
+	value: f32,
+}
+
 Layout_Rules :: struct {
 	sizing:       [Axis]Axis_Sizing,
 	direction:    Axis,
 	alignment:    Alignment,
 	start, end:   [Axis]f32,
 	gap:          f32,
+	cross_gap:    f32,
+	wrap:         bool,
+	grid_columns: u8,
+	grid_tracks:  [GRID_MAX_COLUMNS]Grid_Track,
 	overflow:     bit_set[Axis],
+	shrink:       bit_set[Axis],
 	child_offset: [Axis]f32,
 	aspect_ratio: f32,
 	attachment:   Attachment,
@@ -121,27 +140,177 @@ constrained :: proc(value: f32, sizing: Axis_Sizing) -> f32 {
 }
 
 @(private)
+effective_cross_gap :: proc(node: ^Layout_Rules) -> f32 {
+	return node.cross_gap > 0 ? node.cross_gap : node.gap
+}
+
+@(private)
+grid_resolve_col_widths :: proc(elements: []$Element, parent_idx: int, available_x: f32) -> (col_w: [GRID_MAX_COLUMNS]f32, cols: int) {
+	element := &elements[parent_idx]
+	node := &element.rules
+	cols = clamp(int(node.grid_columns), 1, GRID_MAX_COLUMNS)
+	col_max: [GRID_MAX_COLUMNS]f32
+	ci := 0
+	for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
+		c := ci % cols
+		col_max[c] = max(col_max[c], elements[child].geometry.size[.X])
+		ci += 1
+	}
+	total_gap := f32(max(cols - 1, 0)) * node.gap
+	rem := max(available_x - total_gap, 0)
+	total_weight: f32 = 0
+	for c in 0 ..< cols {
+		tr := node.grid_tracks[c]
+		switch tr.mode {
+		case .Fixed:
+			col_w[c] = max(tr.value, 0)
+			rem = max(rem - col_w[c], 0)
+		case .Fit:
+			col_w[c] = col_max[c]
+			rem = max(rem - col_w[c], 0)
+		case .Auto_Grow:
+			total_weight += 1.0
+		case .Weight:
+			total_weight += max(tr.value, 0.001)
+		}
+	}
+	if total_weight > 0 {
+		for c in 0 ..< cols {
+			tr := node.grid_tracks[c]
+			switch tr.mode {
+			case .Auto_Grow:
+				col_w[c] = rem * (1.0 / total_weight)
+			case .Weight:
+				col_w[c] = rem * (max(tr.value, 0.001) / total_weight)
+			case .Fixed, .Fit:
+			}
+		}
+	}
+	return col_w, cols
+}
+
+@(private)
 measure_node :: proc(elements: []$Element, index: int, axis: Axis) {
 	element := &elements[index]
 	node := &element.rules
 	result := &element.geometry
 	padding := node.start[axis] + node.end[axis]
-	gaps := node.direction == axis ? f32(max(result.flow_child_count - 1, 0)) * node.gap : 0
 	natural, minimum := node.intrinsic.size[axis], node.intrinsic.minimum[axis]
+
 	if result.flow_child_count != 0 {
-		natural, minimum = gaps, gaps
-		for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
-			size, floor := elements[child].geometry.size[axis], elements[child].geometry.minimum[axis]
-			if node.direction == axis {
-				natural += size
-				minimum += floor
+		if node.grid_columns > 0 {
+			cols := clamp(int(node.grid_columns), 1, GRID_MAX_COLUMNS)
+			if axis == .X {
+				col_max: [GRID_MAX_COLUMNS]f32
+				col_min: [GRID_MAX_COLUMNS]f32
+				ci := 0
+				for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
+					c := ci % cols
+					col_max[c] = max(col_max[c], elements[child].geometry.size[.X])
+					col_min[c] = max(col_min[c], elements[child].geometry.minimum[.X])
+					ci += 1
+				}
+				gaps := f32(max(cols - 1, 0)) * node.gap
+				natural, minimum = gaps, gaps
+				for c in 0 ..< cols {
+					tr := node.grid_tracks[c]
+					if tr.mode == .Fixed {
+						natural += max(tr.value, 0)
+						minimum += max(tr.value, 0)
+					} else {
+						natural += col_max[c]
+						minimum += col_min[c]
+					}
+				}
 			} else {
-				natural = max(natural, size)
-				minimum = max(minimum, floor)
+				cgap := effective_cross_gap(node)
+				row_h: f32 = 0
+				row_min: f32 = 0
+				rows := 0
+				natural, minimum = 0, 0
+				ci := 0
+				for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
+					c := ci % cols
+					if c == 0 && ci > 0 {
+						natural += row_h
+						minimum += row_min
+						rows += 1
+						row_h, row_min = 0, 0
+					}
+					row_h = max(row_h, elements[child].geometry.size[.Y])
+					row_min = max(row_min, elements[child].geometry.minimum[.Y])
+					ci += 1
+				}
+				if ci > 0 {
+					natural += row_h
+					minimum += row_min
+					rows += 1
+				}
+				if rows > 1 {
+					extra := f32(rows - 1) * cgap
+					natural += extra
+					minimum += extra
+				}
+			}
+		} else if node.wrap && node.direction == .X {
+			if axis == .X {
+				gaps := f32(max(result.flow_child_count - 1, 0)) * node.gap
+				natural, minimum = gaps, 0
+				for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
+					natural += elements[child].geometry.size[.X]
+					minimum = max(minimum, elements[child].geometry.minimum[.X])
+				}
+			} else {
+				avail_x := max(result.size[.X] - node.start[.X] - node.end[.X], 0)
+				cgap := effective_cross_gap(node)
+				line_x: f32 = 0
+				line_h: f32 = 0
+				line_min: f32 = 0
+				lines := 0
+				natural, minimum = 0, 0
+				for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
+					cw := elements[child].geometry.size[.X]
+					ch := elements[child].geometry.size[.Y]
+					cm := elements[child].geometry.minimum[.Y]
+					if line_x > 0 && avail_x > 0 && line_x + node.gap + cw > avail_x + 0.01 {
+						natural += line_h
+						minimum += line_min
+						lines += 1
+						line_x, line_h, line_min = cw, ch, cm
+					} else {
+						if line_x > 0 {line_x += node.gap}
+						line_x += cw
+						line_h = max(line_h, ch)
+						line_min = max(line_min, cm)
+					}
+				}
+				if line_h > 0 || line_x > 0 {
+					natural += line_h
+					minimum += line_min
+					lines += 1
+				}
+				if lines > 1 {
+					extra := f32(lines - 1) * cgap
+					natural += extra
+					minimum += extra
+				}
+			}
+		} else {
+			gaps := node.direction == axis ? f32(max(result.flow_child_count - 1, 0)) * node.gap : 0
+			natural, minimum = gaps, gaps
+			for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
+				size, floor := elements[child].geometry.size[axis], elements[child].geometry.minimum[axis]
+				if node.direction == axis {
+					natural += size
+					minimum += floor
+				} else {
+					natural = max(natural, size)
+					minimum = max(minimum, floor)
+				}
 			}
 		}
 	}
-	if axis in node.overflow {minimum = 0}
+	if axis in node.overflow || axis in node.shrink {minimum = 0}
 	result.size[axis] = constrained(natural + padding, node.sizing[axis])
 	result.minimum[axis] = constrained(minimum + padding, node.sizing[axis])
 }
@@ -149,7 +318,7 @@ measure_node :: proc(elements: []$Element, index: int, axis: Axis) {
 @(private)
 size_axis :: proc(elements: []$Element, axis: Axis, viewport: f32) {
 	elements[0].geometry.size[axis] = viewport
-	for &element in elements {
+	for &element, parent_idx in elements {
 		parent := &element.rules
 		result := &element.geometry
 		if attachment := parent.attachment; attachment.active {
@@ -162,11 +331,77 @@ size_axis :: proc(elements: []$Element, axis: Axis, viewport: f32) {
 			}
 		}
 		if result.flow_child_count == 0 {continue}
+		first_child := flow_element(elements, element.first_child)
+
+		// 2D Grid child sizing
+		if parent.grid_columns > 0 {
+			if axis == .X {
+				avail_x := max(result.size[.X] - parent.start[.X] - parent.end[.X], 0)
+				col_w, cols := grid_resolve_col_widths(elements, parent_idx, avail_x)
+				ci := 0
+				for child := first_child; child != 0; child = flow_element(elements, elements[child].next_sibling) {
+					cw := col_w[ci % cols]
+					sizing := axis_sizing(&elements[child].rules, .X)
+					item := &elements[child].geometry
+					switch sizing.mode {
+					case .Grow:    item.size[.X] = max(item.minimum[.X], constrained(cw, sizing))
+					case .Percent: item.size[.X] = cw * sizing.value
+					case .Fit:     item.size[.X] = max(item.minimum[.X], min(item.size[.X], cw))
+					case .Fixed:
+					}
+					ci += 1
+				}
+			} else {
+				cols := clamp(int(parent.grid_columns), 1, GRID_MAX_COLUMNS)
+				// Measure each row's max height and grow/clamp children within their row
+				row_start := first_child
+				for row_start != 0 {
+					row_h: f32 = 0
+					cur := row_start
+					for _ in 0 ..< cols {
+						if cur == 0 {break}
+						row_h = max(row_h, elements[cur].geometry.size[.Y])
+						cur = flow_element(elements, elements[cur].next_sibling)
+					}
+					next_row := cur
+					cur = row_start
+					for _ in 0 ..< cols {
+						if cur == 0 {break}
+						sizing := axis_sizing(&elements[cur].rules, .Y)
+						item := &elements[cur].geometry
+						if sizing.mode == .Grow {
+							item.size[.Y] = max(item.minimum[.Y], constrained(row_h, sizing))
+						}
+						cur = flow_element(elements, elements[cur].next_sibling)
+					}
+					row_start = next_row
+				}
+			}
+			continue
+		}
+
+		// Flex-wrap child sizing on .X: clamp each child to available row width without squishing siblings together
+		if parent.wrap && parent.direction == .X {
+			if axis == .X {
+				avail_x := max(result.size[.X] - parent.start[.X] - parent.end[.X], 0)
+				for child := first_child; child != 0; child = flow_element(elements, elements[child].next_sibling) {
+					sizing := axis_sizing(&elements[child].rules, .X)
+					item := &elements[child].geometry
+					switch sizing.mode {
+					case .Percent: item.size[.X] = avail_x * sizing.value
+					case .Grow:    item.size[.X] = max(item.minimum[.X], constrained(avail_x, sizing))
+					case .Fit:     item.size[.X] = max(item.minimum[.X], min(item.size[.X], avail_x))
+					case .Fixed:
+					}
+				}
+			}
+			continue
+		}
+
 		along_flow := parent.direction == axis
 		available := max(result.size[axis] - parent.start[axis] - parent.end[axis], 0)
 		if along_flow {available = max(available - f32(result.flow_child_count - 1) * parent.gap, 0)}
 		content: f32
-		first_child := flow_element(elements, element.first_child)
 		for child := first_child; child != 0; child = flow_element(elements, elements[child].next_sibling) {
 			sizing := elements[child].rules.sizing[axis]
 			size := &elements[child].geometry.size[axis]
@@ -314,7 +549,7 @@ attachment_axis_overflow :: proc(origin, size, viewport: f32) -> f32 {
 
 position_nodes :: proc(elements: []$Element) {
 	viewport := elements[0].geometry.size
-	for &element in elements {
+	for &element, parent_idx in elements {
 		node := &element.rules
 		result := &element.geometry
 		if attachment := node.attachment; attachment.active {
@@ -341,18 +576,102 @@ position_nodes :: proc(elements: []$Element) {
 		}
 		result.bounds = {result.origin[.X], result.origin[.Y], result.size[.X], result.size[.Y]}
 		if result.flow_child_count == 0 {continue}
+		inner := result.size - node.start - node.end
+		start := result.origin + node.start + node.child_offset
+		first_child := flow_element(elements, element.first_child)
+
+		// 2D Grid positioning
+		if node.grid_columns > 0 {
+			col_w, cols := grid_resolve_col_widths(elements, parent_idx, max(inner[.X], 0))
+			col_x: [GRID_MAX_COLUMNS]f32
+			cx := start[.X]
+			for c in 0 ..< cols {
+				col_x[c] = cx
+				cx += col_w[c] + node.gap
+			}
+			cgap := effective_cross_gap(node)
+			cy := start[.Y]
+			max_x: f32 = 0
+			row_start := first_child
+			for row_start != 0 {
+				row_h: f32 = 0
+				cur := row_start
+				for _ in 0 ..< cols {
+					if cur == 0 {break}
+					row_h = max(row_h, elements[cur].geometry.size[.Y])
+					cur = flow_element(elements, elements[cur].next_sibling)
+				}
+				next_row := cur
+				cur = row_start
+				for c in 0 ..< cols {
+					if cur == 0 {break}
+					item := &elements[cur].geometry
+					item.origin[.X] = col_x[c] + aligned_offset(node.alignment, .X, max(col_w[c] - item.size[.X], 0))
+					item.origin[.Y] = cy + aligned_offset(node.alignment, .Y, max(row_h - item.size[.Y], 0))
+					max_x = max(max_x, (item.origin[.X] + item.size[.X]) - start[.X])
+					cur = flow_element(elements, elements[cur].next_sibling)
+				}
+				cy += row_h + (next_row != 0 ? cgap : 0)
+				row_start = next_row
+			}
+			result.content_size = {.X = max_x, .Y = cy - start[.Y]}
+			continue
+		}
+
+		// Flex-wrap positioning (.X main axis, multi-row)
+		if node.wrap && node.direction == .X {
+			avail_x := max(inner[.X], 0)
+			cgap := effective_cross_gap(node)
+			cy := start[.Y]
+			max_line_w: f32 = 0
+			line_start := first_child
+			for line_start != 0 {
+				line_w: f32 = 0
+				line_h: f32 = 0
+				line_count := 0
+				cur := line_start
+				for cur != 0 {
+					cw := elements[cur].geometry.size[.X]
+					if line_count > 0 && avail_x > 0 && line_w + node.gap + cw > avail_x + 0.01 {
+						break
+					}
+					if line_count > 0 {line_w += node.gap}
+					line_w += cw
+					line_h = max(line_h, elements[cur].geometry.size[.Y])
+					line_count += 1
+					cur = flow_element(elements, elements[cur].next_sibling)
+				}
+				next_line := cur
+				extra_gap: f32 = 0
+				if node.alignment.x == .Space_Between && line_count > 1 {
+					extra_gap = max(avail_x - line_w, 0) / f32(line_count - 1)
+				}
+				cx := start[.X] + aligned_offset(node.alignment, .X, max(avail_x - line_w, 0))
+				cur = line_start
+				for _ in 0 ..< line_count {
+					item := &elements[cur].geometry
+					item.origin[.X] = cx
+					item.origin[.Y] = cy + aligned_offset(node.alignment, .Y, max(line_h - item.size[.Y], 0))
+					cx += item.size[.X] + node.gap + extra_gap
+					cur = flow_element(elements, elements[cur].next_sibling)
+				}
+				max_line_w = max(max_line_w, line_w)
+				cy += line_h + (next_line != 0 ? cgap : 0)
+				line_start = next_line
+			}
+			result.content_size = {.X = max_line_w, .Y = cy - start[.Y]}
+			continue
+		}
+
 		main := node.direction
 		cross: Axis = main == .X ? .Y : .X
 		content: [Axis]f32
 		content[main] = f32(result.flow_child_count - 1) * node.gap
-		first_child := flow_element(elements, element.first_child)
 		for child := first_child; child != 0; child = flow_element(elements, elements[child].next_sibling) {
 			content[main] += elements[child].geometry.size[main]
 			content[cross] = max(content[cross], elements[child].geometry.size[cross])
 		}
 		result.content_size = content
-		inner := result.size - node.start - node.end
-		start := result.origin + node.start + node.child_offset
 		main_align := main == .X ? node.alignment.x : node.alignment.y
 		extra_gap: f32
 		if main_align == .Space_Between && result.flow_child_count > 1 {

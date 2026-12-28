@@ -162,13 +162,21 @@ Window_Resize_Edge :: enum {
 	Top_Left, Top, Top_Right, Right, Bottom_Right, Bottom, Bottom_Left, Left,
 }
 
+Grid_Track_Mode :: layout_engine.Grid_Track_Mode
+Grid_Track      :: layout_engine.Grid_Track
+
 Box_Config :: struct {
 	using sizing:      Sizing,
 
 	padding:           Insets,
 	child_gap:         f32,
+	cross_gap:         f32, // Row gap for flex_wrap or 2D grid (defaults to child_gap when 0).
 	alignment:         Alignment,
 	layout_direction:  Layout_Direction,
+	flex_wrap:         bool,
+	grid_columns:      u8,
+	grid_tracks:       [layout_engine.GRID_MAX_COLUMNS]Grid_Track,
+	shrink:            Clip_Config, // Explicit min-size: 0 shrink permission per axis (also automatic when clipped).
 
 	color:             Color,
 	overlay_color:     Color,
@@ -403,7 +411,11 @@ configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
 	node.start = {.X = padding.left, .Y = padding.top}
 	node.end = {.X = padding.right, .Y = padding.bottom}
 	node.gap = config.child_gap
+	node.cross_gap = config.cross_gap
 	node.direction = config.layout_direction == .TopToBottom ? .Y : .X
+	node.wrap = config.flex_wrap
+	node.grid_columns = config.grid_columns
+	node.grid_tracks = config.grid_tracks
 	node.alignment = config.alignment
 	node.aspect_ratio = config.aspect_ratio
 	element.pointer_blocker = config.consume_pointer
@@ -411,6 +423,8 @@ configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
 	element.clip_axes = {config.clip.horizontal || config.scroll.horizontal, config.clip.vertical || config.scroll.vertical}
 	if config.scroll.horizontal {node.overflow += {.X}}
 	if config.scroll.vertical {node.overflow += {.Y}}
+	if config.clip.horizontal || config.shrink.horizontal {node.shrink += {.X}}
+	if config.clip.vertical || config.shrink.vertical {node.shrink += {.Y}}
 	element.radii = config.corner_radius
 	floating := config.floating
 	if floating.anchor != .None {
