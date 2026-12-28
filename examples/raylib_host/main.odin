@@ -149,7 +149,7 @@ main :: proc() {
 
 		if sati.begin_frame(&ctx) {
 			if sati.open_box({width = sati.fixed(280), height = sati.fit(), padding = sati.insets(16), child_gap = 12,
-			                  layout_direction = .TopToBottom, color = sati.color_from_srgb({0.95, 0.96, 0.97, 0.92}),
+			                  layout_direction = .TopToBottom, color = sati.RGBA{0.95, 0.96, 0.97, 0.92},
 			                  corner_radius = sati.corners(8)}, "hud-panel", &ctx) {
 				sati.text("Sati HUD inside Raylib", ctx = &ctx)
 				if sati.button(fmt.tprintf("Clicks: %d", count), id = "btn", ctx = &ctx) {

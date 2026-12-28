@@ -30,7 +30,7 @@ kde_highlighted_text_color :: proc(p: KDE_Palette, bg: RGBA = {}) -> RGBA {
 	lum := 0.2126 * ref.r + 0.7152 * ref.g + 0.0722 * ref.b
 	if lum > 0.35 {return p.ink}
 	if p.highlighted_text.a > 0 {return p.highlighted_text}
-	return color_from_srgb({1, 1, 1, 1})
+	return RGBA{1, 1, 1, 1}
 }
 
 kde_active_accent :: proc(p: KDE_Palette, ctx: ^Context = nil) -> RGBA {
@@ -149,7 +149,7 @@ kde_render_focus_line :: proc(color: RGBA, opacity: f32, ctx: ^Context) {
 }
 
 kde_srgb :: proc(rgb: u32) -> RGBA {
-	return color_from_srgb({f32((rgb >> 16) & 255) / 255, f32((rgb >> 8) & 255) / 255, f32(rgb & 255) / 255, 1})
+	return color_hex(rgb)
 }
 
 kde_reference_palette :: proc() -> KDE_Palette {
@@ -2870,7 +2870,7 @@ kde_color_set_hsv :: proc(color: ^KDE_Color_Selection, hsv: [3]int) {
 }
 
 kde_color_rgba :: proc(color: KDE_Color_Selection) -> RGBA {
-	return color_from_srgb({f32(color.rgb[0])/255, f32(color.rgb[1])/255, f32(color.rgb[2])/255, 1})
+	return RGBA{f32(color.rgb[0]) / 255, f32(color.rgb[1]) / 255, f32(color.rgb[2]) / 255, 1}
 }
 
 // QColorDialog's hue/saturation plane and separate value strip. The plane

@@ -9329,7 +9329,7 @@ test_svg_rasterizer :: proc(t: ^testing.T) {
 	// 1. Filled square M 4 4 H 20 V 20 H 4 Z in 24x24 viewBox -> 24x24 pixels
 	sq_layers := [1]Svg_Layer{{
 		path  = "M 4 4 H 20 V 20 H 4 Z",
-		color = color_from_srgb({1, 0, 0, 1}),
+		color = RGBA{1, 0, 0, 1},
 	}}
 	pix := rasterize_svg_layers(sq_layers[:], {0, 0, 24, 24}, 24, 24, context.allocator)
 	defer delete(pix)
@@ -9344,7 +9344,7 @@ test_svg_rasterizer :: proc(t: ^testing.T) {
 	// 2. Compact arc flags + cubic bezier (like Avatar.tsx / ZonesLayer.tsx)
 	circ_layers := [1]Svg_Layer{{
 		path  = "M12 2a10 10 0 110 20 10 10 0 010-20z",
-		color = color_from_srgb({0, 1, 0, 1}),
+		color = RGBA{0, 1, 0, 1},
 	}}
 	cpix := rasterize_svg_layers(circ_layers[:], {0, 0, 24, 24}, 48, 48, context.allocator)
 	defer delete(cpix)
@@ -9355,7 +9355,7 @@ test_svg_rasterizer :: proc(t: ^testing.T) {
 	// 3. Even-Odd hole cutout (outer square + inner square)
 	hole_layers := [1]Svg_Layer{{
 		path      = "M2 2H22V22H2ZM8 8H16V16H8Z",
-		color     = color_from_srgb({0, 0, 1, 1}),
+		color     = RGBA{0, 0, 1, 1},
 		fill_rule = .Even_Odd,
 	}}
 	hpix := rasterize_svg_layers(hole_layers[:], {0, 0, 24, 24}, 24, 24, context.allocator)
@@ -9367,7 +9367,7 @@ test_svg_rasterizer :: proc(t: ^testing.T) {
 	ctx: Context
 	testing.expect_value(t, init_headless(64, 64, {}, &ctx), Error.None)
 	defer deinit(&ctx)
-	img := load_svg_path("M 2 2 L 22 12 L 2 22 Z", color_from_srgb({1, 1, 1, 1}), 24, 24, {0, 0, 24, 24}, .Non_Zero, &ctx)
+	img := load_svg_path("M 2 2 L 22 12 L 2 22 Z", RGBA{1, 1, 1, 1}, 24, 24, {0, 0, 24, 24}, .Non_Zero, &ctx)
 	testing.expect(t, img != INVALID_IMAGE_HANDLE)
 	testing.expect_value(t, get_image_status(img, &ctx), Image_Status.Ready)
 }

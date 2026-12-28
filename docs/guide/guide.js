@@ -37,7 +37,7 @@ draw_ui :: proc(ctx: ^sati.Context) {
 \t\tlayout_direction = .TopToBottom,
 \t\tpadding          = sati.insets(24),
 \t\tchild_gap        = 12,
-\t\tcolor            = sati.color_from_srgb({0.12, 0.13, 0.16, 1}),
+\t\tcolor            = sati.RGBA{0.12, 0.13, 0.16, 1},
 \t}, "root", ctx) {
 \t\tsati.text(fmt.tprintf("Clicked %d times", g_app.count), {font_size = 20}, ctx)
 \t\tif sati.button("Increment", id = "inc", ctx = ctx) {
@@ -480,7 +480,7 @@ sati.text_input(&secret, {password = true, read_only = false}, "pw")`
     id: "color-paint-media",
     title: "Colors, Effects, Fonts & SVG",
     summary: "Linear premultiplied RGBA vs sRGB, gradients, analytical shadows, GPU backdrop blur, fonts, images, and the Qt-ported SVG engine.",
-    keywords: "RGBA color_from_srgb linear srgb Gradient Shadow backdrop_blur blur opacity load_font load_font_data load_image load_svg load_svg_layers draw_rect draw_line",
+    keywords: "RGBA color_hex rgba8 srgb Gradient Shadow backdrop_blur blur opacity load_font load_font_data load_image load_svg load_svg_layers draw_rect draw_line",
     render(R) {
       return `
         <h2>Color Representation: Plain sRGB (Qt / CSS Parity)</h2>
@@ -501,8 +501,8 @@ tint   := sati.rgba8(0, 0, 0, 115) // ~45% translucent black`
             label: "Linear & Radial Gradients",
             note: "<code>Color :: union {RGBA, Gradient}</code> works anywhere a color is accepted (backgrounds, borders, shadows, shapes).",
             code: `grad := sati.gradient_linear_solids(
-\tsati.color_from_srgb({0.20, 0.45, 0.95, 1}),
-\tsati.color_from_srgb({0.55, 0.25, 0.90, 1}),
+\tsati.RGBA{0.20, 0.45, 0.95, 1},
+\tsati.RGBA{0.55, 0.25, 0.90, 1},
 \tangle_degrees = 135,
 )
 if sati.box({width = sati.fixed(200), height = sati.fixed(48), color = grad, corner_radius = sati.corners(8)}) {}`
@@ -524,7 +524,7 @@ if sati.box({
 \twidth         = sati.fixed(360),
 \theight        = sati.fixed(160),
 \tbackdrop_blur = 10.0,
-\tcolor         = sati.color_from_srgb({0.12, 0.14, 0.18, 0.65}),
+\tcolor         = sati.RGBA{0.12, 0.14, 0.18, 0.65},
 \tcorner_radius = sati.corners(12),
 }) {
 \tsati.text("Frosted Glass")
@@ -555,7 +555,7 @@ photo := sati.load_image("assets/banner.png")
 
 // Multi-path vector SVG with explicit viewbox & output pixels
 layers := [?]sati.Svg_Layer{
-\t{path = "M12 2L2 22h20Z", color = sati.color_from_srgb({0.95, 0.6, 0.1, 1}), opacity = 1.0},
+\t{path = "M12 2L2 22h20Z", color = sati.RGBA{0.95, 0.6, 0.1, 1}, opacity = 1.0},
 }
 icon := sati.load_svg_layers(layers[:], {0, 0, 24, 24}, 48, 48)
 
