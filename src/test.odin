@@ -80,7 +80,7 @@ nested_button_wins_clip_hit_and_triggers_one_action :: proc(test: ^testing.T) {
 		box({width = fixed(120), height = fixed(48), clip = {vertical = true}}, "row", &ctx)
 		interact(ctx = &ctx)
 		button("Close", {width = fixed(80), height = fixed(32)}, "close", &ctx)
-		box({
+		rich_box({
 			width = fixed(80), height = fixed(32), color = RGBA{0.5, 0, 0, 0.2},
 			floating = {anchor = .Parent, z_index = 1},
 		}, "decoration", &ctx)
@@ -252,7 +252,7 @@ empty_box_fits_children_in_normal_flow :: proc(test: ^testing.T) {
 	{
 		box(id = "row", ctx = &ctx)
 		{box({width = fixed(20), height = fixed(14)}, "first", &ctx)}
-		{box({width = fixed(30), height = fixed(10), floating = {}}, "second", &ctx)}
+		{rich_box({width = fixed(30), height = fixed(10), floating = {}}, "second", &ctx)}
 	}
 	if !testing.expect(test, end_frame(&ctx), "could not publish layout") {return}
 	row, row_found := previous_bounds("row", &ctx)
@@ -430,7 +430,7 @@ floating_anchor_keeps_logical_scope :: proc(test: ^testing.T) {
 	{
 		box({width = fixed(10), height = fixed(10)}, "overlay panel", &ctx)
 		{
-			box({
+			rich_box({
 				width = fixed(20), height = fixed(12),
 				floating = Floating_Config{
 					anchor = .Element, target = target,
@@ -456,14 +456,14 @@ floating_capture_only_counts_hits_in_its_own_layer :: proc(test: ^testing.T) {
 	if !testing.expect(test, begin_frame(&ctx), "could not begin layout") {return}
 	{box({width = fixed(40), height = fixed(40)}, ctx = &ctx)}
 	{
-		box({
+		rich_box({
 			width = fixed(40), height = fixed(40),
 			floating = Floating_Config{anchor = .Viewport, z_index = -2},
 		}, "back", &ctx)
 		interact(ctx = &ctx)
 	}
 	{
-		box({
+		rich_box({
 			width = fixed(40), height = fixed(40),
 			floating = Floating_Config{anchor = .Viewport, z_index = -1, offset = {50, 0}},
 		}, ctx = &ctx)
@@ -482,14 +482,14 @@ floating_boxes_pick_in_paint_order :: proc(test: ^testing.T) {
 	back_color := RGBA{0.00699541, 0.02121901, 0.0451862, 1}
 	front_color := RGBA{0.08021982, 0.12743768, 0.18782077, 1}
 	{
-		opened := box({
+		opened := rich_box({
 			width = fixed(80), height = fixed(60), color = front_color,
 			floating = Floating_Config{anchor = .Viewport, z_index = 2},
 		}, "front", &ctx)
 		if testing.expect(test, opened, "could not declare front box") {interact(ctx = &ctx)}
 	}
 	{
-		opened := box({
+		opened := rich_box({
 			width = fixed(80), height = fixed(60), color = back_color,
 			floating = Floating_Config{anchor = .Viewport, z_index = 1},
 		}, "back", &ctx)
@@ -546,7 +546,7 @@ box_decorations_paint_in_layer_order :: proc(test: ^testing.T) {
 	}
 	borders := [?]Border{{width = insets(1), color = RGBA{0.00699541, 0.01298303, 0.02121901, 1}}}
 	{
-		box({
+		rich_box({
 			width = fixed(80), aspect_ratio = 2, color = RGBA{0.03189603, 0.0451862, 0.06124605, 1},
 			shadow = shadows[:], border = borders[:],
 		}, "decorated box", &ctx)
@@ -579,9 +579,9 @@ overlays_end_at_their_last_descendant :: proc(test: ^testing.T) {
 	tint := RGBA{0.45641102, 0.06124605, 0.10224173, 0.50196078}
 	gradient := linear_gradient(RGBA{1, 0, 0, 0.31372549}, RGBA{0, 0, 1, 0.31372549}, 90)
 	{
-		box({width = fixed(100), height = fixed(100), color = fill, overlay_color = tint}, ctx = &ctx)
+		rich_box({width = fixed(100), height = fixed(100), color = fill, overlay_color = tint}, ctx = &ctx)
 		{
-			box({width = fixed(45), height = fixed(45), color = fill, overlay_color = gradient}, ctx = &ctx)
+			rich_box({width = fixed(45), height = fixed(45), color = fill, overlay_color = gradient}, ctx = &ctx)
 			{box({width = fixed(20), height = fixed(20), color = fill}, ctx = &ctx)}
 		}
 		{box({width = fixed(35), height = fixed(35), color = fill}, ctx = &ctx)}
@@ -620,7 +620,7 @@ floating_capture_applies_to_pointer_and_scroll :: proc(test: ^testing.T) {
 			}
 		}
 		{
-			opened := box({
+			opened := rich_box({
 				width = fixed(30), height = fixed(50),
 				floating = Floating_Config{anchor = .Viewport, z_index = 1},
 				consume_pointer = !passthrough,
@@ -873,7 +873,7 @@ row_nested_close_decoration_and_half_clip :: proc(test: ^testing.T) {
 		row_clicked = interact(ctx = ctx).activated
 		{box({width = fixed(90), height = fixed(32)}, "spacer", ctx)}
 		close_clicked = button("Close", {width = fixed(60), height = fixed(32)}, "close", ctx)
-		{box({
+		{rich_box({
 			width = fixed(120), height = fixed(48), color = RGBA{0.5, 0, 0, 0.2},
 			floating = {anchor = .Parent, z_index = 1},
 		}, "decoration", ctx)}
@@ -951,7 +951,9 @@ tab_follows_declaration_order_and_activates_button :: proc(test: ^testing.T) {
 	state := get_context_state(&ctx)
 
 	declare_focusables :: proc(ctx: ^Context) -> (first, second: bool) {
-		first = button("First", {width = fixed(60), height = fixed(32), floating = {anchor = .Viewport, z_index = 10}}, "first", ctx)
+		if rich_box({floating = {anchor = .Viewport, z_index = 10}}, "first_layer", ctx) {
+			first = button("First", {width = fixed(60), height = fixed(32)}, "first", ctx)
+		}
 		button("Disabled", {width = fixed(60), height = fixed(32), disabled = true}, "disabled", ctx)
 		second = button("Second", {width = fixed(60), height = fixed(32)}, "second", ctx)
 		return
@@ -960,7 +962,7 @@ tab_follows_declaration_order_and_activates_button :: proc(test: ^testing.T) {
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	{declare_focusables(&ctx)}
 	if !testing.expect(test, end_frame(&ctx)) {return}
-	first_id := get_element_id("first", &ctx)
+	first_id := get_element_id(child_id("first_layer", "first", ctx = &ctx), &ctx)
 	second_id := get_element_id("second", &ctx)
 
 	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
@@ -1044,9 +1046,10 @@ paint_frame_builds_without_state_or_renderer :: proc(test: ^testing.T) {
 	defer delete(frame.order)
 	defer delete(frame.clips)
 	append(&frame.elements, Element{}, Element{
-		geometry = {bounds = {10, 12, 40, 20}},
-		color    = RGBA{0.2, 0.4, 0.6, 1},
-		radii    = corners(4),
+		geometry    = {bounds = {10, 12, 40, 20}},
+		solid_color = RGBA{0.2, 0.4, 0.6, 1},
+		flags       = {.Has_Solid_Color},
+		radii       = corners(4),
 	})
 	append(&frame.order, 1)
 	append(&frame.clips, Clip_Geometry{})
@@ -2821,35 +2824,35 @@ dnd_internal_deadzone_hover_drop_order_independence_and_escape_cancel :: proc(te
 	declare :: proc(drop_first: bool, modal_open: bool, ctx: ^Context) -> (Drag_Source_Result, Drop_Target_Result) {
 		drag_res: Drag_Source_Result
 		drop_res: Drop_Target_Result
-		src_cfg :: proc() -> Box_Config {
+		src_cfg :: proc() -> Rich_Box_Config {
 			return {width = fixed(100), height = fixed(60), floating = {anchor = .Viewport, offset = {0, 0}}}
 		}
-		dst_cfg :: proc() -> Box_Config {
+		dst_cfg :: proc() -> Rich_Box_Config {
 			return {width = fixed(100), height = fixed(60), floating = {anchor = .Viewport, offset = {110, 0}}}
 		}
 		if drop_first {
-			if open_box(dst_cfg(), "dst", ctx) {
+			if open_rich_box(dst_cfg(), "dst", ctx) {
 				drop_res = drop_target(PAYLOAD_KIND, {}, ctx)
 				close_box(ctx)
 			}
-			if open_box(src_cfg(), "src", ctx) {
+			if open_rich_box(src_cfg(), "src", ctx) {
 				_ = interact({}, {}, ctx)
 				drag_res = drag_source(PAYLOAD_KIND, transmute([]u8)string("item-7"), {}, ctx)
 				close_box(ctx)
 			}
 		} else {
-			if open_box(src_cfg(), "src", ctx) {
+			if open_rich_box(src_cfg(), "src", ctx) {
 				_ = interact({}, {}, ctx)
 				drag_res = drag_source(PAYLOAD_KIND, transmute([]u8)string("item-7"), {}, ctx)
 				close_box(ctx)
 			}
-			if open_box(dst_cfg(), "dst", ctx) {
+			if open_rich_box(dst_cfg(), "dst", ctx) {
 				drop_res = drop_target(PAYLOAD_KIND, {}, ctx)
 				close_box(ctx)
 			}
 		}
 		if modal_open {
-			if open_box({width = grow(), height = grow(), floating = {anchor = .Viewport, z_index = 100}, consume_pointer = true}, "blocker", ctx) {
+			if open_rich_box({width = grow(), height = grow(), floating = {anchor = .Viewport, z_index = 100}, consume_pointer = true}, "blocker", ctx) {
 				close_box(ctx)
 			}
 		}
@@ -3189,8 +3192,8 @@ dropdown_modal_focus_reveal_and_release :: proc(test: ^testing.T) {
 	hovered := completed_element(&state.layout, row_24.id)
 	previous := completed_element(&state.layout, row_25.id)
 	if !testing.expect(test, hovered != nil && previous != nil) {return}
-	testing.expect_value(test, hovered.color, highlight)
-	testing.expect(test, previous.color != highlight)
+	testing.expect_value(test, element_color(&state.layout.completed, hovered), highlight)
+	testing.expect(test, element_color(&state.layout.completed, previous) != highlight)
 
 	input_push(&state.interaction, {kind = .Key_Down, key = .Down})
 	testing.expect(test, !frame(test, &dialog_open, options[:], &selected, &ctx))
@@ -3198,8 +3201,8 @@ dropdown_modal_focus_reveal_and_release :: proc(test: ^testing.T) {
 	hovered = completed_element(&state.layout, row_24.id)
 	current := completed_element(&state.layout, row_25.id)
 	if !testing.expect(test, hovered != nil && current != nil) {return}
-	testing.expect(test, hovered.color != highlight)
-	testing.expect_value(test, current.color, highlight)
+	testing.expect(test, element_color(&state.layout.completed, hovered) != highlight)
+	testing.expect_value(test, element_color(&state.layout.completed, current), highlight)
 
 	input_push(&state.interaction, {kind = .Key_Down, key = .Up})
 	testing.expect(test, !frame(test, &dialog_open, options[:], &selected, &ctx))
@@ -3645,7 +3648,7 @@ paint_culls_offscreen_elements_shapes_text_and_empty_clip_subtrees :: proc(test:
 		}
 		if open_box({width = fixed(10), height = fixed(46)}, "sp1", &ctx) {close_box(&ctx)}
 		// y = 86..116: box fill + border are below y=80 (culled), but blur=10, spread=2 shadow reaches y<80 (preserved).
-		if open_box({width = fixed(80), height = fixed(30), color = RGBA{0.9, 0.1, 0.1, 1}, border = vis_border[:], shadow = shadow_out[:]}, "shadow_reacher", &ctx) {
+		if open_rich_box({width = fixed(80), height = fixed(30), color = RGBA{0.9, 0.1, 0.1, 1}, border = vis_border[:], shadow = shadow_out[:]}, "shadow_reacher", &ctx) {
 			close_box(&ctx)
 		}
 		if open_box({width = fixed(10), height = fixed(84)}, "sp2", &ctx) {close_box(&ctx)}
@@ -3857,7 +3860,7 @@ window_hit_region_titlebar_buttons_modals_and_resize_edges :: proc(test: ^testin
 				_ = button("Close", {width = fixed(48), height = fixed(24)}, "tb_close", ctx)
 				close_box(ctx)
 			}
-			if open_box({
+			if open_rich_box({
 				width             = fixed(6),
 				height            = grow(),
 				floating          = {anchor = .Viewport, target_alignment = {x = .End}, self_alignment = {x = .End}, z_index = 10},
@@ -3865,7 +3868,7 @@ window_hit_region_titlebar_buttons_modals_and_resize_edges :: proc(test: ^testin
 				window_resize_region(.Right, ctx)
 				close_box(ctx)
 			}
-			if open_box({
+			if open_rich_box({
 				width             = fixed(12),
 				height            = fixed(12),
 				floating          = {anchor = .Viewport, target_alignment = {x = .End, y = .End}, self_alignment = {x = .End, y = .End}, z_index = 11},
@@ -3874,7 +3877,7 @@ window_hit_region_titlebar_buttons_modals_and_resize_edges :: proc(test: ^testin
 				close_box(ctx)
 			}
 			if modal_open {
-				if open_box({width = grow(), height = grow(), floating = {anchor = .Viewport, z_index = 100}, consume_pointer = true}, "modal_bg", ctx) {
+				if open_rich_box({width = grow(), height = grow(), floating = {anchor = .Viewport, z_index = 100}, consume_pointer = true}, "modal_bg", ctx) {
 					close_box(ctx)
 				}
 			}
@@ -6265,8 +6268,8 @@ dropdown_menu_uses_single_uniform_background_without_inner_border :: proc(test: 
 	row2 := completed_element(&state.layout, get_element_id(child_id(viewport, "row", 2, &ctx), &ctx).id)
 	if !testing.expect(test, row1 != nil && row2 != nil) {return}
 	menu_bg := Color(get_palette(&ctx).color_menu)
-	testing.expect_value(test, row1.color, menu_bg)
-	testing.expect_value(test, row2.color, menu_bg)
+	testing.expect_value(test, element_color(&state.layout.completed, row1), menu_bg)
+	testing.expect_value(test, element_color(&state.layout.completed, row2), menu_bg)
 }
 
 @(test)
@@ -6310,8 +6313,8 @@ button_variants_and_icon_button_activate :: proc(test: ^testing.T) {
 	add_elem := completed_element(&state.layout, get_element_id(child_id("row", "add", ctx = &ctx), &ctx).id)
 	if !testing.expect(test, prim_elem != nil && ghost_elem != nil && add_elem != nil) {return}
 	pal := get_palette(&ctx)
-	testing.expect(test, prim_elem.color != Color(pal.color_accent))
-	testing.expect_value(test, prim_elem.color, Color(mix_color(pal.color_surface, pal.color_text_bright, 0.10)))
+	testing.expect(test, element_color(&state.layout.completed, prim_elem) != Color(pal.color_accent))
+	testing.expect_value(test, element_color(&state.layout.completed, prim_elem), Color(mix_color(pal.color_surface, pal.color_text_bright, 0.10)))
 	testing.expect_value(test, len(ghost_elem.borders), 0)
 	testing.expect_value(test, add_elem.radii, corners(DEFAULT_ICON_BUTTON.size * 0.5))
 
@@ -6549,7 +6552,7 @@ flat_defaults_and_widget_theme_inheritance :: proc(test: ^testing.T) {
 	testing.expect_value(test, len(btn_el.borders), 1)
 	testing.expect_value(test, tog_track.radii, Corner_Radius{})
 	testing.expect_value(test, len(tog_track.borders), 0)
-	testing.expect(test, tbs_el.color == nil && len(tbs_el.borders) == 0)
+	testing.expect(test, element_color(&state.layout.completed, tbs_el) == nil && len(tbs_el.borders) == 0)
 	testing.expect_value(test, inp_el.radii, Corner_Radius{})
 	testing.expect_value(test, crd_el.radii, Corner_Radius{})
 
@@ -6611,7 +6614,7 @@ flat_defaults_and_widget_theme_inheritance :: proc(test: ^testing.T) {
 	if !testing.expect(test, cbtn_el != nil && dbtn_el != nil && cinp_el != nil && ccrd_el != nil && ctog_track != nil) {return}
 
 	testing.expect_value(test, cbtn_el.radii, corners(2))
-	testing.expect_value(test, cbtn_el.color, Color(custom_bg))
+	testing.expect_value(test, element_color(&state.layout.completed, cbtn_el), Color(custom_bg))
 	if testing.expect(test, len(cbtn_el.borders) == 1) {
 		testing.expect_value(test, cbtn_el.borders[0].width, insets(3))
 		testing.expect_value(test, cbtn_el.borders[0].color, Color(custom_border_col))
@@ -6619,7 +6622,7 @@ flat_defaults_and_widget_theme_inheritance :: proc(test: ^testing.T) {
 	cbtn_b, cbtn_ok := previous_bounds(child_id("scoped", "cbtn", ctx = &ctx), &ctx)
 	testing.expect(test, cbtn_ok && cbtn_b.width == 140 && cbtn_b.height == 40)
 
-	testing.expect_value(test, dbtn_el.color, Color(custom_danger))
+	testing.expect_value(test, element_color(&state.layout.completed, dbtn_el), Color(custom_danger))
 	// Card and Text_Input inherited global corner_radius=6 and border_enabled=false.
 	testing.expect_value(test, cinp_el.radii, corners(6))
 	testing.expect_value(test, len(cinp_el.borders), 0)
@@ -6734,10 +6737,10 @@ rounded_popover_clip_neutral_buttons_scrollbar_and_context_menu_hover :: proc(te
 	tab0_el := completed_element(&state.layout, resolve_element_id(state, Scoped_Element_Key{parent = tabs_id, key = {name = "tab", index = 0}}).id)
 	seg0_el := completed_element(&state.layout, resolve_element_id(state, Scoped_Element_Key{parent = seg_id, key = {name = "seg", index = 0}}).id)
 	if testing.expect(test, pri_el != nil && ton_el != nil && tab0_el != nil && seg0_el != nil) {
-		testing.expect(test, pri_el.color != accent)
-		testing.expect(test, ton_el.color != accent)
-		testing.expect(test, tab0_el.color != accent)
-		testing.expect(test, seg0_el.color != accent)
+		testing.expect(test, element_color(&state.layout.completed, pri_el) != accent)
+		testing.expect(test, element_color(&state.layout.completed, ton_el) != accent)
+		testing.expect(test, element_color(&state.layout.completed, tab0_el) != accent)
+		testing.expect(test, element_color(&state.layout.completed, seg0_el) != accent)
 	}
 
 	// Scrollbar vbar has nil background and 0 borders even under global border_enabled=true.
@@ -6750,7 +6753,7 @@ rounded_popover_clip_neutral_buttons_scrollbar_and_context_menu_hover :: proc(te
 	testing.expect(test, vbar_id.id != 0)
 	vbar_el := completed_element(&state.layout, vbar_id.id)
 	if testing.expect(test, vbar_el != nil) {
-		testing.expect(test, vbar_el.color == nil)
+		testing.expect(test, element_color(&state.layout.completed, vbar_el) == nil)
 		testing.expect_value(test, len(vbar_el.borders), 0)
 	}
 	pop_open = false
@@ -6850,7 +6853,7 @@ rounded_popover_clip_neutral_buttons_scrollbar_and_context_menu_hover :: proc(te
 	item0_id := resolve_element_id(state, Scoped_Element_Key{parent = items_vp, key = {name = "item", index = 0}})
 	item0_el := completed_element(&state.layout, item0_id.id)
 	sep_b, has_sep := previous_bounds(Scoped_Element_Key{parent = items_vp, key = {name = "sep", index = 1}}, &ctx)
-	testing.expect(test, item0_el != nil && item0_el.color != nil && has_sep)
+	testing.expect(test, item0_el != nil && element_color(&state.layout.completed, item0_el) != nil && has_sep)
 
 	input_push(&state.interaction, {kind = .Pointer_Move, position = {sep_b.x + 10, sep_b.y + 2}})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
@@ -6863,7 +6866,7 @@ rounded_popover_clip_neutral_buttons_scrollbar_and_context_menu_hover :: proc(te
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
 	item0_after := completed_element(&state.layout, resolve_element_id(state, Scoped_Element_Key{parent = items_vp, key = {name = "item", index = 0}}).id)
-	testing.expect(test, item0_after != nil && item0_after.color == nil)
+	testing.expect(test, item0_after != nil && element_color(&state.layout.completed, item0_after) == nil)
 }
 
 @(test)
@@ -7226,7 +7229,7 @@ opaque_full_viewport_occluder_culls_earlier_elements :: proc(t: ^testing.T) {
 		if box({width = grow(), height = grow(), color = RGBA{0.1, 0.1, 0.1, 1}}, "base", &ctx) {
 			if box({width = fixed(50), height = fixed(50), color = RGBA{0.8, 0.2, 0.2, 1}}, "under", &ctx) {}
 		}
-		if box({
+		if rich_box({
 			width = grow(), height = grow(), color = RGBA{0.2, 0.3, 0.4, 1},
 			floating = {anchor = .Viewport, z_index = 10},
 		}, "modal", &ctx) {}
@@ -7242,7 +7245,7 @@ opaque_full_viewport_occluder_culls_earlier_elements :: proc(t: ^testing.T) {
 		if box({width = grow(), height = grow()}, "base2", &ctx) {
 			if box({width = fixed(50), height = fixed(50), color = RGBA{0.8, 0.2, 0.2, 1}}, "under2", &ctx) {}
 		}
-		if box({
+		if rich_box({
 			width = grow(), height = grow(), color = RGBA{0.2, 0.3, 0.4, 0.5},
 			corner_radius = corners(8),
 			floating = {anchor = .Viewport, z_index = 10},
@@ -7263,13 +7266,13 @@ box_opacity_emits_alpha_barrier_and_culls_zero :: proc(t: ^testing.T) {
 
 	if !testing.expect(t, begin_frame(&ctx)) {return}
 	if true {
-		if box({width = fixed(100), height = fixed(80), color = RGBA{1, 0, 0, 1}, opacity = 0.5}, "fade", &ctx) {
+		if rich_box({width = fixed(100), height = fixed(80), color = RGBA{1, 0, 0, 1}, opacity = 0.5}, "fade", &ctx) {
 			if box({width = fixed(40), height = fixed(40), color = RGBA{0, 0, 1, 1}}, "child", &ctx) {}
 		}
-		if box({width = fixed(50), height = fixed(50), color = RGBA{0, 1, 0, 1}, opacity = 0}, "hidden", &ctx) {
+		if rich_box({width = fixed(50), height = fixed(50), color = RGBA{0, 1, 0, 1}, opacity = 0}, "hidden", &ctx) {
 			if box({width = fixed(20), height = fixed(20), color = RGBA{1, 1, 1, 1}}, "hidden_child", &ctx) {}
 		}
-		if box({width = grow(), height = grow(), color = RGBA{0.1, 0.2, 0.3, 1}, opacity = 0.5, floating = {anchor = .Viewport}}, "translucent_cover", &ctx) {}
+		if rich_box({width = grow(), height = grow(), color = RGBA{0.1, 0.2, 0.3, 1}, opacity = 0.5, floating = {anchor = .Viewport}}, "translucent_cover", &ctx) {}
 	}
 	if !testing.expect(t, end_frame(&ctx)) {return}
 	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))

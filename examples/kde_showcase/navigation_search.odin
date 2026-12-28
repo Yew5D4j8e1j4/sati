@@ -87,7 +87,7 @@ search_highlight_ink :: proc() -> sati.RGBA {
 
 search_label :: proc(value: string, ctx: ^sati.Context) {
 	if overlay := search_highlight(value); overlay != nil {
-		if sati.box({overlay_color = overlay}, ctx = ctx) {label(value, ctx)}
+		if sati.rich_box({overlay_color = overlay}, ctx = ctx) {label(value, ctx)}
 	} else {
 		label(value, ctx)
 	}
@@ -96,14 +96,14 @@ search_label :: proc(value: string, ctx: ^sati.Context) {
 draw_page_search :: proc(ctx: ^sati.Context) {
 	changed := sati.kde_field(&g.search, g.style, {placeholder = "Search…",
 	         padding = {left = 32, right = 25, top = 5, bottom = 5}}, "page-search", ctx).changed
-	if sati.box({width = sati.fixed(16), height = sati.fixed(16),
+	if sati.rich_box({width = sati.fixed(16), height = sati.fixed(16),
 	             floating = {anchor = .Parent, offset = {12, 17}, z_index = 1}}, "search-icon", ctx) {
 		sati.kde_icon(g.icons[.Search], 16, ctx)
 	}
 	if len(g.search) > 0 {
 		_, clear_response, opened := sati.open_control("search-clear", {pointer_only = true, keep_focus = true}, ctx)
 		if opened {
-			if sati.configure_box({width = sati.fixed(24), height = sati.fixed(32),
+			if sati.configure_rich_box({width = sati.fixed(24), height = sati.fixed(32),
 				alignment = {x = .Center, y = .Center},
 				floating = {anchor = .Parent, target_alignment = {x = .End},
 				            self_alignment = {x = .End}, offset = {-4, 9}, z_index = 2}}, ctx) {

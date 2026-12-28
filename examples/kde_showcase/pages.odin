@@ -329,7 +329,7 @@ table_header :: proc(title: string, column: int, ctx: ^sati.Context) -> bool {
 	                       alignment = {x = .Center, y = .Center}}, ctx) {
 		label(title, ctx)
 		if sorted {
-			if sati.box({width = sati.fixed(10), height = sati.fixed(10),
+			if sati.rich_box({width = sati.fixed(10), height = sati.fixed(10),
 			             floating = {anchor = .Parent, target_alignment = {x = .End, y = .Center},
 			                         self_alignment = {x = .End, y = .Center}, offset = {-6, 0}, inherit_clip = true}}, ctx = ctx) {
 				sati.draw_chevron(g.descending ? .Down : .Up, p.ink, 1, ctx)

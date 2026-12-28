@@ -41,6 +41,7 @@ flex_wrap_breaks_lines_and_computes_wrapped_height :: proc(t: ^testing.T) {
 grid_2d_fit_label_column_and_grow_control_column :: proc(t: ^testing.T) {
 	// 2-column form grid (width=410, gap=10, cross_gap=8):
 	// Col 0 = .Fit (widest label is 140px), Col 1 = .Auto_Grow (gets 410 - 10 - 140 = 260px)
+	tracks := [2]Grid_Track{{mode = .Fit}, {mode = .Auto_Grow}}
 	nodes := [6]Node{
 		0 = {first_child = 1},
 		1 = {
@@ -49,7 +50,7 @@ grid_2d_fit_label_column_and_grow_control_column :: proc(t: ^testing.T) {
 			rules       = {
 				sizing       = {.X = {mode = .Fixed, value = 410}, .Y = {mode = .Fit}},
 				grid_columns = 2,
-				grid_tracks  = {0 = {mode = .Fit}, 1 = {mode = .Auto_Grow}},
+				grid_tracks  = tracks[:],
 				gap          = 10,
 				cross_gap    = 8,
 			},

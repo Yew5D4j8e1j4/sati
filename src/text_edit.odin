@@ -1706,7 +1706,7 @@ text_input_impl :: proc(
 			}
 		}
 	}
-	if !configure_open_element(state, style) {return {}}
+	if !configure_open_box(state, style) {return {}}
 
 	font_size := cfg.font_size > 0 ? cfg.font_size : 13
 	if !cfg.unscaled_text {
@@ -2711,8 +2711,9 @@ text_input_impl :: proc(
 				canvas_elem.text = frame_text
 			}
 
-			canvas_elem.text_canvas = canvas
-			if cfg.multiline && !cfg.password && (cfg.wrap_words || cfg.rich != nil) && !has_focus && !is_composing && len(display_text) > 0 {
+			canvas_extras, has_canvas_extras := element_extras_or_add(&state.layout.building, canvas_elem)
+			if has_canvas_extras {canvas_extras.text_canvas = canvas}
+			if has_canvas_extras && cfg.multiline && !cfg.password && (cfg.wrap_words || cfg.rich != nil) && !has_focus && !is_composing && len(display_text) > 0 {
 				if reflow := new(Text_Edit_Reflow, scratch); reflow != nil {
 					built_w := has_bounds ? viewport_bounds.width : f32(0)
 					r_blocks: []Rich_Block
@@ -2746,7 +2747,7 @@ text_input_impl :: proc(
 						y_pad        = y_pad,
 					}
 					canvas.reflow = reflow
-					canvas_elem.text_canvas = canvas
+					canvas_extras.text_canvas = canvas
 				}
 			}
 			if blink_visible {
@@ -2890,7 +2891,9 @@ reflow_text_input_canvases :: proc(state: ^State) {
 	frame := &state.layout.building
 	scratch := scratch_allocator(frame.scratch)
 	for &elem in frame.elements {
-		canvas, has_canvas := elem.text_canvas.?
+		extras := element_extras(frame, &elem)
+		if extras == nil {continue}
+		canvas, has_canvas := extras.text_canvas.?
 		if !has_canvas || canvas.reflow == nil || elem.text == nil {continue}
 		r := canvas.reflow
 		solved_w := elem.geometry.bounds.width
@@ -2904,14 +2907,14 @@ reflow_text_input_canvases :: proc(state: ^State) {
 		structured := len(r.blocks) > 0
 		origins: [][2]f32
 		if structured {origins = make([][2]f32, len(lines), scratch)}
-		clear(&elem.shapes)
-		if elem.shapes.allocator.procedure == nil {elem.shapes.allocator = scratch}
+		clear(&extras.shapes)
+		if extras.shapes.allocator.procedure == nil {extras.shapes.allocator = scratch}
 		for &line, i in lines {
 			if structured && i < len(origins) {
 				lh := r.line_height != 0 ? f32(r.line_height) : line.run.height
 				origins[i] = {line.x, line.y + (line.height - lh) * 0.5}
 				if line.bullet && r.rich_layout.bullet_radius > 0 {
-					append(&elem.shapes, Element_Shape{
+					append(&extras.shapes, Element_Shape{
 						shape = Shape_Circle{
 							center = {line.x - r.rich_layout.bullet_gap - r.scroll.x, line.y + line.height * 0.5 + r.y_pad - r.scroll.y},
 							radius = r.rich_layout.bullet_radius,
@@ -2939,7 +2942,7 @@ reflow_text_input_canvases :: proc(state: ^State) {
 						clear(&rects)
 						text_run_selection_rects(line.run, line.byte_start, line.byte_end, span.start, span.end, line.y, line.height, &rects, line.x)
 						for rc in rects {
-							append(&elem.shapes, Element_Shape{
+							append(&extras.shapes, Element_Shape{
 								shape = Shape_Rect{bounds = {rc.x - r.scroll.x - 2, rc.y + r.y_pad - r.scroll.y, rc.width + 4, rc.height}, color = bg, radii = corners(3), space = .Local},
 								layer = .Background,
 							})
@@ -2951,7 +2954,7 @@ reflow_text_input_canvases :: proc(state: ^State) {
 					for rc in rects {
 						y := span.mark == .Strike ? rc.y + rc.height * 0.55 : rc.y + rc.height - 1.5
 						col := span.mark == .Link ? r.link_ink : r.ink
-						append(&elem.shapes, Element_Shape{
+						append(&extras.shapes, Element_Shape{
 							shape = Shape_Rect{bounds = {rc.x - r.scroll.x, y + r.y_pad - r.scroll.y, rc.width, 1}, color = col, space = .Local},
 							layer = .Foreground,
 						})
@@ -2964,7 +2967,7 @@ reflow_text_input_canvases :: proc(state: ^State) {
 		elem.text.line_origins = origins
 		canvas.width = max_w
 		canvas.height = total_h
-		elem.text_canvas = canvas
+		extras.text_canvas = canvas
 	}
 }
 
@@ -2994,8 +2997,10 @@ resolve_text_output_geometry :: proc(state: ^State) {
 	if index == 0 || !state.text_bridge.has_pending_snapshot {return}
 	frame := &state.layout.building
 	canvas := &frame.elements[index]
+	canvas_extras := element_extras(frame, canvas)
+	if canvas_extras == nil {return}
 	bounds := canvas.geometry.bounds
-	offset := text_canvas_offset(canvas.text_canvas.?, bounds)
+	offset := text_canvas_offset(canvas_extras.text_canvas.?, bounds)
 	origin := [2]f32{bounds.x, bounds.y} + offset
 	viewport := frame.elements[canvas.parent].geometry.bounds
 

@@ -146,8 +146,11 @@ Paint_Frame_Counts :: struct {
 
 Internal_Stats :: struct {
 	timings:              Frame_Timings,
-	elements_total:       u64,
-	layout_roots:         u64,
+	elements_total:        u64,
+	element_stride_bytes:  u64,
+	elements_buffer_bytes: u64,
+	extras_count:          u64,
+	layout_roots:          u64,
 	clips_count:          u64,
 	layers_count:         u64,
 	id_map_entries:       u64,
@@ -558,6 +561,7 @@ init_context :: proc(title: cstring,
 		frame.clips.allocator = allocator
 		frame.order.allocator = allocator
 		frame.elements.allocator = allocator
+		frame.extras.allocator = allocator
 		frame.layers.allocator = allocator
 		frame.indices = make(map[u64]int, allocator)
 	}
@@ -833,6 +837,7 @@ deinit :: proc(ctx: ^Context = nil) {
 		delete(frame.clips)
 		delete(frame.order)
 		delete(frame.elements)
+		delete(frame.extras)
 		delete(frame.layers)
 		delete(frame.indices)
 	}
@@ -2259,8 +2264,11 @@ get_internal_stats :: proc(ctx: ^Context = nil) -> Internal_Stats {
 	es_used, _ := scratch_used_bytes(&state.element_states.prev.arena)
 	return {
 		timings              = state.is_frame_open ? state.prev_frame_timings : state.frame_timings,
-		elements_total       = u64(max(len(completed.elements) - 1, 0)),
-		layout_roots         = u64(max(len(state.layout.roots) - 1, 0)),
+		elements_total        = u64(max(len(completed.elements) - 1, 0)),
+		element_stride_bytes  = size_of(Element),
+		elements_buffer_bytes = u64(len(completed.elements)) * size_of(Element) + u64(len(completed.extras)) * size_of(Element_Extras),
+		extras_count          = u64(len(completed.extras)),
+		layout_roots          = u64(max(len(state.layout.roots) - 1, 0)),
 		clips_count          = u64(max(len(completed.clips) - 1, 0)),
 		layers_count         = u64(len(completed.layers)),
 		id_map_entries       = u64(len(completed.indices)),

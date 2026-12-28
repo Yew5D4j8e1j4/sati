@@ -383,9 +383,9 @@ next_pointer_hit :: proc(hits: ^Pointer_Hits, use_hit_slop := false) -> ^Element
 		}
 		contains_pointer := frame_contains(frame, index, hits.position, use_hit_slop)
 		hits.root_hit |= contains_pointer
-		if contains_pointer && element.pointer_blocker {hits.remaining = 0}
+		if contains_pointer && .Pointer_Blocker in element.flags {hits.remaining = 0}
 		if element.rules.attachment.active {
-			if hits.root_hit && element.pointer_blocker {hits.remaining = 0}
+			if hits.root_hit && .Pointer_Blocker in element.flags {hits.remaining = 0}
 		}
 		if contains_pointer {return element}
 	}
@@ -1715,7 +1715,7 @@ touch_handle_down :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u6
 		touch.scroll_owner = {state.layout.completed.clips[clip].element_id}
 	}
 	if touch.elastic.owner == touch.scroll_owner && touch.scroll_owner.id != 0 {
-		if element := completed_element(&state.layout, touch.scroll_owner.id); element != nil && element.scroll_elastic {
+		if element := completed_element(&state.layout, touch.scroll_owner.id); element != nil && .Scroll_Elastic in element.flags {
 			for &spring, axis in touch.elastic.motion {
 				touch.elastic.raw[axis] = rubber_inverse(spring.value, element.scroll.viewport[axis])
 				spring.velocity = 0
@@ -1994,7 +1994,7 @@ touch_scroll_drag :: proc(state: ^State, delta: [2]f32) {
 	if clip == 0 {return}
 	element := completed_element(&state.layout, touch.scroll_owner.id)
 	elastic := &touch.elastic
-	enabled := element.scroll_elastic && !state.metrics.reduced_motion
+	enabled := .Scroll_Elastic in element.flags && !state.metrics.reduced_motion
 	input := delta
 	if enabled && elastic.owner == touch.scroll_owner {
 		for raw, axis in elastic.raw {
@@ -2043,7 +2043,7 @@ touch_elastic_tick :: proc(state: ^State, dt: f32) {
 	elastic := &state.touch.elastic
 	if elastic.owner.id == 0 {return}
 	element := completed_element(&state.layout, elastic.owner.id)
-	if element == nil || !element.scroll_elastic || state.metrics.reduced_motion {
+	if element == nil || .Scroll_Elastic not_in element.flags || state.metrics.reduced_motion {
 		elastic^ = {}
 		return
 	}
@@ -2184,8 +2184,10 @@ Scroll_Route_Entry :: struct {
 }
 
 @(private)
-scroll_offer :: proc(entry: Scroll_Route_Entry, phase: Nested_Scroll_Phase, source: Scroll_Source, input, remaining: [2]f32) -> [2]f32 {
-	connection := entry.element.nested_scroll
+scroll_offer :: proc(frame: ^Element_Frame, entry: Scroll_Route_Entry, phase: Nested_Scroll_Phase, source: Scroll_Source, input, remaining: [2]f32) -> [2]f32 {
+	ex := element_extras(frame, entry.element)
+	if ex == nil {return remaining}
+	connection := ex.nested_scroll
 	if connection.consume == nil {return remaining}
 	available := remaining
 	for axis in 0 ..< 2 {
@@ -2247,7 +2249,7 @@ scroll_dispatch :: proc(
 					route = spill[:]
 				}
 			}
-			if !element.scroll_handoff {
+			if .Scroll_Handoff not_in element.flags {
 				for axis in 0 ..< 2 {
 					if limit[axis] > 0 {axes[axis] = false}
 				}
@@ -2261,7 +2263,7 @@ scroll_dispatch :: proc(
 	left := delta
 	if phase != .Post_Fling {
 		for index := len(route)-1; index > 0; index -= 1 {
-			left = scroll_offer(route[index], phase, source, delta, left)
+			left = scroll_offer(&layout.completed, route[index], phase, source, delta, left)
 		}
 	}
 	if phase == .Pre_Fling {return left}
@@ -2269,7 +2271,7 @@ scroll_dispatch :: proc(
 	for entry, index in route {
 		if index > 0 {
 			post: Nested_Scroll_Phase = phase == .Post_Fling ? .Post_Fling : .Post_Scroll
-			left = scroll_offer(entry, post, source, delta, left)
+			left = scroll_offer(&layout.completed, entry, post, source, delta, left)
 		}
 		if left == {} {break}
 		if phase == .Post_Fling {continue}

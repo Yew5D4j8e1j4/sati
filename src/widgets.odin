@@ -299,7 +299,7 @@ open_button_with_kind :: proc(config: Button_Config, kind: Widget_Kind, id: ID, 
 			style.border = rim[:]
 		}
 	}
-	if !configure_open_element(state, style) {
+	if !configure_open_box(state, style) {
 		close_element(state)
 		return {}
 	}
@@ -460,7 +460,7 @@ checkbox :: proc(
 	style := config.box
 	style.layout_direction = .LeftToRight
 	if style.padding == DEFAULT_CHECKBOX.padding && ws.has_padding {style.padding = ws.padding}
-	if !configure_open_element(state, style) {return false}
+	if !configure_open_box(state, style) {return false}
 
 	changed := false
 	if value != nil && response.activated && !config.disabled {
@@ -537,7 +537,7 @@ tri_state_checkbox :: proc(
 	style := config.box
 	style.layout_direction = .LeftToRight
 	if style.padding == DEFAULT_CHECKBOX.padding && ws.has_padding {style.padding = ws.padding}
-	if !configure_open_element(state, style) {return false}
+	if !configure_open_box(state, style) {return false}
 
 	changed := false
 	if check_state != nil && response.activated && !config.disabled {
@@ -644,7 +644,7 @@ toggle :: proc(
 	style := config.box
 	style.layout_direction = .LeftToRight
 	if style.padding == DEFAULT_TOGGLE.padding && ws.has_padding {style.padding = ws.padding}
-	if !configure_open_element(state, style) {return false}
+	if !configure_open_box(state, style) {return false}
 
 	palette := widget_palette(ctx)
 	track_w := config.track_width > 0 && config.track_width != DEFAULT_TOGGLE.track_width ? config.track_width : (ws.has_width && ws.width > 0 ? ws.width : DEFAULT_TOGGLE.track_width)
@@ -865,7 +865,7 @@ slider :: proc(
 			style.corner_radius = resolve_widget_radius(style.corner_radius, ws)
 		}
 	}
-	if !configure_open_element(state, style) {return false}
+	if !configure_open_box(state, style) {return false}
 
 	value_range := value_max - value_min
 	current := clamp(value^, value_min, value_max)
@@ -1219,7 +1219,7 @@ scrollbar :: proc(
 	}
 	if config.color_track != nil {track_box.color = config.color_track}
 	// Keep scrollbar tracks matching scroll area background (transparent by default) and borderless unless caller explicitly supplies one.
-	if !configure_open_element(state, track_box) {return false}
+	if !configure_open_box(state, track_box) {return false}
 
 	if offset_max > 0 {
 		inset := clamp(config.thumb_inset, 0, thickness * 0.5)
@@ -1351,14 +1351,10 @@ open_scroll_pane :: proc(
 		sizing           = config.sizing,
 		layout_direction = .TopToBottom,
 		color            = config.color,
-		overlay_color    = config.overlay_color,
 		corner_radius    = config.corner_radius,
 		clip             = config.corner_radius != {} ? Clip_Config{horizontal = true, vertical = true} : Clip_Config{},
 		border           = config.border,
-		shadow           = config.shadow,
 		aspect_ratio     = config.aspect_ratio,
-		floating         = config.floating,
-		consume_pointer  = config.consume_pointer,
 	}
 	if !open_box(outer, id, ctx) {return false}
 	pane_id := get_element_id({}, ctx)
@@ -1490,7 +1486,7 @@ open_popover :: proc(
 		return {}
 	}
 	effective_z := max(i32(config.z_index), state.interaction.active_scope_z + 1)
-	if !open_box({
+	if !open_rich_box({
 		width           = grow(),
 		height          = grow(),
 		floating        = {anchor = .Viewport, z_index = i16(min(effective_z, i32(max(i16))))},
@@ -1526,19 +1522,24 @@ open_popover :: proc(
 			panel.border = panel_border[:]
 		}
 	}
-	panel.consume_pointer = true
 	panel.clip = {horizontal = true, vertical = true}
-	panel.floating = {
-		anchor            = .Element,
-		target            = anchor_id,
-		target_alignment  = config.target_alignment,
-		self_alignment    = config.self_alignment,
-		offset            = config.offset,
-		z_index           = i16(min(effective_z + 1, i32(max(i16)))),
-		clamp_to_viewport = true,
-		flip_on_overflow  = true,
+	rich_panel := Rich_Box_Config{
+		style           = panel.style,
+		border          = panel.border,
+		scroll          = panel.scroll,
+		consume_pointer = true,
+		floating = {
+			anchor            = .Element,
+			target            = anchor_id,
+			target_alignment  = config.target_alignment,
+			self_alignment    = config.self_alignment,
+			offset            = config.offset,
+			z_index           = i16(min(effective_z + 1, i32(max(i16)))),
+			clamp_to_viewport = true,
+			flip_on_overflow  = true,
+		},
 	}
-	if !open_box(panel, nil, ctx) {
+	if !open_rich_box(rich_panel, nil, ctx) {
 		end_focus_scope(scope, ctx)
 		return {}
 	}
@@ -1595,7 +1596,7 @@ open_modal :: proc(
 	if state == nil {return {}}
 	effective_z := max(i32(config.z_index), state.interaction.active_scope_z + 1)
 	backdrop_color := color_or(config.color_backdrop, GRUVBOX_BACKDROP)
-	if !open_box({
+	if !open_rich_box({
 		width           = grow(),
 		height          = grow(),
 		alignment       = {x = .Center, y = .Center},
@@ -1626,9 +1627,8 @@ open_modal :: proc(
 			dialog.border = dialog_border[:]
 		}
 	}
-	dialog.consume_pointer = true
 	dialog.clip = {horizontal = true, vertical = true}
-	if !open_box(dialog, "dialog", ctx) {
+	if !open_rich_box({style = dialog.style, border = dialog.border, scroll = dialog.scroll, consume_pointer = true}, "dialog", ctx) {
 		end_focus_scope(scope, ctx)
 		close_box(ctx)
 		return {}
@@ -1723,19 +1723,24 @@ tooltip :: proc(
 			panel.border = panel_border[:]
 		}
 	}
-	panel.consume_pointer = false
-	panel.floating = {
-		anchor            = .Element,
-		target            = target_id,
-		target_alignment  = config.target_alignment,
-		self_alignment    = config.self_alignment,
-		offset            = config.offset,
-		z_index           = config.z_index,
-		clamp_to_viewport = true,
-		flip_on_overflow  = true,
+	rich_panel := Rich_Box_Config{
+		style           = panel.style,
+		border          = panel.border,
+		scroll          = panel.scroll,
+		consume_pointer = false,
+		floating = {
+			anchor            = .Element,
+			target            = target_id,
+			target_alignment  = config.target_alignment,
+			self_alignment    = config.self_alignment,
+			offset            = config.offset,
+			z_index           = config.z_index,
+			clamp_to_viewport = true,
+			flip_on_overflow  = true,
+		},
 	}
 	panel_id: ID = id != nil ? id : Element_Key{name = "__tooltip", index = target_id.id}
-	if open_box(panel, panel_id, ctx) {
+	if open_rich_box(rich_panel, panel_id, ctx) {
 		text_color := config.color_text != nil ? config.color_text : Color(resolve_widget_text_color(ws, palette.color_text, false))
 		text(label, {font_size = resolve_widget_font_size(config.font_size, DEFAULT_TOOLTIP.font_size, ws), color = text_color}, ctx)
 		close_box(ctx)
@@ -1792,9 +1797,6 @@ search_input :: proc(
 		padding          = {right = 6},
 		color            = config.disabled ? Color(palette.color_sidebar) : (config.color != nil ? config.color : (ws.bg_color != nil ? ws.bg_color : Color(palette.color_input))),
 		corner_radius    = resolve_widget_radius(config.corner_radius, ws),
-		shadow           = config.shadow,
-		floating         = config.floating,
-		consume_pointer  = config.consume_pointer,
 	}
 	if outer_cfg.width == DEFAULT_SEARCH_INPUT.width && ws.has_width && ws.width > 0 {outer_cfg.width = fixed(ws.width)}
 	if outer_cfg.height == DEFAULT_SEARCH_INPUT.height && ws.has_height && ws.height > 0 {outer_cfg.height = fixed(ws.height)}
@@ -1842,7 +1844,7 @@ search_input :: proc(
 			cresp := interact(cid, {pointer_only = true, keep_focus = true}, ctx)
 			if cresp.hovered {
 				elem := &state.layout.building.elements[state.layout.open]
-				elem.color = cresp.held ? palette.color_pressed : palette.color_hovered
+				element_set_color(&state.layout.building, elem, cresp.held ? palette.color_pressed : palette.color_hovered)
 			}
 			ccolor := cresp.hovered ? palette.color_text_bright : palette.color_text_secondary
 			draw_cross(ccolor, 1.5, ctx)
@@ -1987,9 +1989,6 @@ number_input :: proc(
 		alignment        = {y = .Center},
 		color            = config.disabled ? Color(palette.color_sidebar) : (config.color != nil ? config.color : (ws.bg_color != nil ? ws.bg_color : Color(palette.color_input))),
 		corner_radius    = resolve_widget_radius(config.corner_radius, ws),
-		shadow           = config.shadow,
-		floating         = config.floating,
-		consume_pointer  = config.consume_pointer,
 	}
 	if outer_cfg.width == DEFAULT_NUMBER_INPUT.width && ws.has_width && ws.width > 0 {outer_cfg.width = fixed(ws.width)}
 	if outer_cfg.height == DEFAULT_NUMBER_INPUT.height && ws.has_height && ws.height > 0 {outer_cfg.height = fixed(ws.height)}
@@ -2105,7 +2104,11 @@ number_input :: proc(
 				sid := get_element_id({}, ctx)
 				sresp := interact(sid, {pointer_only = true, keep_focus = true}, ctx)
 				elem := &state.layout.building.elements[state.layout.open]
-				if sresp.held {elem.color = palette.color_pressed} else if sresp.hovered {elem.color = palette.color_hovered}
+				if sresp.held {
+					element_set_color(&state.layout.building, elem, palette.color_pressed)
+				} else if sresp.hovered {
+					element_set_color(&state.layout.building, elem, palette.color_hovered)
+				}
 				draw_chevron(dir, sresp.hovered ? palette.color_text_bright : palette.color_text_secondary, 1.4, ctx)
 				close_box(ctx)
 			}
@@ -2224,7 +2227,7 @@ splitter :: proc(
 		width  = axis == .Horizontal ? fixed(thick) : grow(),
 		height = axis == .Horizontal ? grow() : fixed(thick),
 	}
-	if !configure_open_element(state, cfg) {return false}
+	if !configure_open_box(state, cfg) {return false}
 
 	palette := widget_palette(ctx)
 	changed := false
@@ -2368,7 +2371,7 @@ splitter :: proc(
 		band_w := axis == .Horizontal ? f32(2) : (has_bounds && bounds.width > 0 ? bounds.width : f32(1))
 		band_h := axis == .Vertical ? f32(2) : (has_bounds && bounds.height > 0 ? bounds.height : f32(1))
 		band_offset := axis == .Horizontal ? [2]f32{preview_delta, 0} : [2]f32{0, preview_delta}
-		box({
+		rich_box({
 			width  = fixed(band_w),
 			height = fixed(band_h),
 			color  = rubber_color,
@@ -2492,7 +2495,7 @@ dropdown :: proc(
 		if !disabled && !resp.hovered && !resp.held {
 			if config.color != nil {trig_fill = config.color} else if ws.bg_color != nil {trig_fill = ws.bg_color}
 		}
-		trig_elem.color = trig_fill
+		element_set_color(&state.layout.building, trig_elem, trig_fill)
 		trig_elem.radii = resolve_widget_radius(config.corner_radius, ws)
 		if b, ok := resolve_widget_border(ws, resp.focused ? palette.color_focus_border : border_col, resp.focused, disabled); ok {
 			b_arr := [1]Border{b}
@@ -2873,7 +2876,7 @@ context_menu :: proc(
 	z := config.z_index != 0 ? config.z_index : 220
 	z = i16(min(i32(z), i32(max(i16))))
 	effective_z := max(i32(z), state.interaction.active_scope_z + 1)
-	if !open_box({
+	if !open_rich_box({
 		width           = grow(),
 		height          = grow(),
 		floating        = {anchor = .Viewport, z_index = i16(min(effective_z, i32(max(i16))))},
@@ -2916,7 +2919,7 @@ context_menu :: proc(
 	item_radius := ws.item.has_corner_radius ? corners(ws.item.corner_radius) : menu_radius
 	if config.item_height == DEFAULT_CONTEXT_MENU.item_height && ws.item.has_height && ws.item.height > 0 {item_h = ws.item.height}
 
-	if open_box({
+	if open_rich_box({
 		width            = fixed(w),
 		height           = fixed(min(menu_h, max(8, viewport.y - 16))),
 		layout_direction = .TopToBottom,
@@ -3004,7 +3007,7 @@ context_menu :: proc(
 				if highlighted {
 					elem := &state.layout.building.elements[state.layout.open]
 					hover_col := ws.item.hovered_color != nil ? ws.item.hovered_color : Color(palette.color_hovered)
-					elem.color = iresp.held ? Color(palette.color_pressed) : hover_col
+					element_set_color(&state.layout.building, elem, iresp.held ? Color(palette.color_pressed) : hover_col)
 				}
 				if !item.disabled && (iresp.activated || iresp.secondary_pressed) {
 					clicked_index = idx
@@ -3337,7 +3340,7 @@ disclosure :: proc(
 			style.border = disc_border[:]
 		}
 	}
-	if !configure_open_element(state, style) {return expanded^}
+	if !configure_open_box(state, style) {return expanded^}
 
 	if open_box({width = fixed(14), height = fixed(14)}, nil, ctx) {
 		chev_col := config.disabled ? palette.color_text_disabled : (expanded^ ? palette.color_accent : palette.color_text_secondary)
@@ -3663,7 +3666,7 @@ toast_stack :: proc(
 
 	stack_h := f32(len(queue.items) - start) * 48
 	y := max(margin, viewport.y - margin - stack_h)
-	if open_box({
+	if open_rich_box({
 		width            = fixed(w),
 		layout_direction = .TopToBottom,
 		child_gap        = 10,
@@ -3676,7 +3679,7 @@ toast_stack :: proc(
 	}, id != nil ? id : ID("__toast_stack"), ctx) {
 		for idx := start; idx < len(queue.items); idx += 1 {
 			item := queue.items[idx]
-			if open_box({
+			if open_rich_box({
 				width            = grow(),
 				height           = ws.has_height && ws.height > 0 ? fixed(ws.height) : Axis_Sizing{},
 				padding          = toast_pad,
@@ -4080,14 +4083,10 @@ open_virtual_list_internal :: proc(
 		sizing           = config.pane.sizing,
 		layout_direction = .TopToBottom,
 		color            = config.pane.color != nil ? config.pane.color : (ws.bg_color != nil ? ws.bg_color : Color(palette.color_recessed)),
-		overlay_color    = config.pane.overlay_color,
 		corner_radius    = popup_options ? config.pane.corner_radius : resolve_widget_radius(config.pane.corner_radius, ws),
 		border           = config.pane.border,
-		shadow           = config.pane.shadow,
 		aspect_ratio     = config.pane.aspect_ratio,
 		clip             = {horizontal = true, vertical = true},
-		floating         = config.pane.floating,
-		consume_pointer  = config.pane.consume_pointer,
 	}
 	if !popup_options && own_focus {
 		if outer_box.width == DEFAULT_VIRTUAL_LIST.pane.width && ws.has_width && ws.width > 0 {outer_box.width = fixed(ws.width)}
@@ -4428,7 +4427,7 @@ open_list_row :: proc(scope: ^Virtual_List_Scope, row: int, ink: ^RGBA = nil) ->
 		corner_radius    = row_r,
 		color            = fill,
 	}
-	if !configure_open_element(get_context_state(ctx), box_cfg) {
+	if !configure_open_box(get_context_state(ctx), box_cfg) {
 		close_box(ctx)
 		return false
 	}
@@ -4657,7 +4656,7 @@ open_table :: proc(
 						if col.sortable {
 							if (cell_resp.hovered && no_capture) || cell_resp.held {
 								cell_elem := &state.layout.building.elements[state.layout.open]
-								cell_elem.color = cell_resp.held ? palette.color_pressed : palette.color_hovered
+								element_set_color(&state.layout.building, cell_elem, cell_resp.held ? palette.color_pressed : palette.color_hovered)
 							}
 							if cell_resp.activated && sort_column != nil {
 								if sort_column^ == col_idx && sort_descending != nil {
@@ -5393,7 +5392,7 @@ chip :: proc(
 			style.border = chip_border[:]
 		}
 	}
-	if !configure_open_element(state, style) {return {}}
+	if !configure_open_box(state, style) {return {}}
 
 	res: Chip_Result
 	if config.selected {
@@ -5411,7 +5410,7 @@ chip :: proc(
 			cresp := interact(cid, {pointer_only = true, keep_focus = true}, ctx)
 			if cresp.hovered {
 				elem := &state.layout.building.elements[state.layout.open]
-				elem.color = cresp.held ? palette.color_pressed : palette.color_hovered
+				element_set_color(&state.layout.building, elem, cresp.held ? palette.color_pressed : palette.color_hovered)
 			}
 			draw_cross(cresp.hovered ? palette.color_text_bright : palette.color_text_secondary, 1.4, ctx)
 			if cresp.activated {
@@ -5624,7 +5623,7 @@ range_slider :: proc(
 			style.corner_radius = resolve_widget_radius(style.corner_radius, ws)
 		}
 	}
-	if !configure_open_element(state, style) {return false}
+	if !configure_open_box(state, style) {return false}
 
 	value_range := value_max - value_min
 	lo := clamp(min(low^, high^), value_min, value_max)

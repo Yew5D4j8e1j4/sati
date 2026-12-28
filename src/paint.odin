@@ -292,16 +292,16 @@ finish_shape_group :: proc(build: ^Paint_Build) -> bool {
 }
 
 @(private)
-cover_image_uv :: proc(element: ^Element, width, height: f32, box: Bounds) -> [4]f32 {
-	if width <= 0 || height <= 0 || box.width <= 0 || box.height <= 0 {
+cover_image_uv :: proc(ex: ^Element_Extras, width, height: f32, box: Bounds) -> [4]f32 {
+	if ex == nil || width <= 0 || height <= 0 || box.width <= 0 || box.height <= 0 {
 		return {0, 0, 1, 1}
 	}
 	scale := max(box.width / width, box.height / height)
-	zoom := max(element.image_zoom, 1)
+	zoom := max(ex.image_zoom, 1)
 	crop_width := min(box.width / (scale * zoom), width)
 	crop_height := min(box.height / (scale * zoom), height)
-	left := clamp(element.image_focus.x, 0, 1) * (width - crop_width)
-	top := clamp(element.image_focus.y, 0, 1) * (height - crop_height)
+	left := clamp(ex.image_focus.x, 0, 1) * (width - crop_width)
+	top := clamp(ex.image_focus.y, 0, 1) * (height - crop_height)
 	return {left / width, top / height, (left + crop_width) / width, (top + crop_height) / height}
 }
 
@@ -315,9 +315,10 @@ render_command :: proc(box: Bounds, radii: Corner_Radius, data: render.Paint_Dat
 }
 
 @(private)
-emit_box_shadows :: proc(build: ^Paint_Build, element: ^Element, box: Bounds, inset: bool) -> bool {
-	for shadow_index := len(element.shadows) - 1; shadow_index >= 0; shadow_index -= 1 {
-		shadow := element.shadows[shadow_index]
+emit_box_shadows :: proc(build: ^Paint_Build, element: ^Element, ex: ^Element_Extras, box: Bounds, inset: bool) -> bool {
+	if ex == nil {return true}
+	for shadow_index := len(ex.shadows) - 1; shadow_index >= 0; shadow_index -= 1 {
+		shadow := ex.shadows[shadow_index]
 		if shadow.inset != inset {continue}
 		if !is_finite_vec2(shadow.offset) || !is_finite_f32(shadow.blur) || !is_finite_f32(shadow.spread) {continue}
 		if inset {
@@ -351,30 +352,31 @@ emit_box_shadows :: proc(build: ^Paint_Build, element: ^Element, box: Bounds, in
 }
 
 @(private)
-emit_box_image :: proc(build: ^Paint_Build, images: ^Images, element: ^Element, box: Bounds) -> bool {
-	if element.image == INVALID_IMAGE_HANDLE {return true}
+emit_box_image :: proc(build: ^Paint_Build, images: ^Images, element: ^Element, ex: ^Element_Extras, box: Bounds) -> bool {
+	if ex == nil || ex.image == INVALID_IMAGE_HANDLE {return true}
 	if images == nil {
 		log_error("Paint: missing image registry", "frame rejected", "")
 		return false
 	}
-	entry := image_entry(images, element.image)
+	entry := image_entry(images, ex.image)
 	if entry == nil {
 		log_error("Paint: invalid image handle", "frame rejected", "")
 		return false
 	}
 	if entry.status != .Ready || !clip_intersects_bounds(build.clip, box) {return true}
 	uv := [4]f32{0, 0, 1, 1}
-	if element.image_fit == .Cover {
-		uv = cover_image_uv(element, f32(entry.width), f32(entry.height), box)
+	if ex.image_fit == .Cover {
+		uv = cover_image_uv(ex, f32(entry.width), f32(entry.height), box)
 	}
-	return paint_append(build, render_command(box, element.radii, render.Paint_Image{handle = element.image, uv = uv}))
+	return paint_append(build, render_command(box, element.radii, render.Paint_Image{handle = ex.image, uv = uv}))
 }
 
 @(private)
-emit_box_commands :: proc(build: ^Paint_Build, images: ^Images, element: ^Element, box: Bounds) -> bool {
-	if !emit_box_shadows(build, element, box, false) {return false}
-	if element.color != nil && clip_intersects_bounds(build.clip, box) {
-		fill := paint_color(build, element.color, box)
+emit_box_commands :: proc(build: ^Paint_Build, layout: ^Element_Frame, images: ^Images, element: ^Element, ex: ^Element_Extras, box: Bounds) -> bool {
+	if !emit_box_shadows(build, element, ex, box, false) {return false}
+	elem_col := element_color(layout, element)
+	if elem_col != nil && clip_intersects_bounds(build.clip, box) {
+		fill := paint_color(build, elem_col, box)
 		fill_inset: f32 = 0
 		rounded := element.radii.top_left > 0 || element.radii.top_right > 0 ||
 		           element.radii.bottom_right > 0 || element.radii.bottom_left > 0
@@ -395,8 +397,8 @@ emit_box_commands :: proc(build: ^Paint_Build, images: ^Images, element: ^Elemen
 			return false
 		}
 	}
-	if !emit_box_image(build, images, element, box) {return false}
-	if !emit_box_shadows(build, element, box, true) {return false}
+	if !emit_box_image(build, images, element, ex, box) {return false}
+	if !emit_box_shadows(build, element, ex, box, true) {return false}
 	for ring in element.borders {
 		if !is_finite_f32(ring.inset) || !is_finite_f32(ring.width.left) ||
 		   !is_finite_f32(ring.width.top) || !is_finite_f32(ring.width.right) ||
@@ -418,17 +420,20 @@ emit_box_commands :: proc(build: ^Paint_Build, images: ^Images, element: ^Elemen
 			return false
 		}
 	}
-	for item in element.shapes {
-		if item.layer != .Background {continue}
-		if !emit_box_shape(build, box, item.shape) {return false}
+	if ex != nil {
+		for item in ex.shapes {
+			if item.layer != .Background {continue}
+			if !emit_box_shape(build, box, item.shape) {return false}
+		}
 	}
 	if !finish_shape_group(build) {return false}
 	return true
 }
 
 @(private)
-emit_box_foreground_shapes :: proc(build: ^Paint_Build, element: ^Element, box: Bounds) -> bool {
-	for item in element.shapes {
+emit_box_foreground_shapes :: proc(build: ^Paint_Build, ex: ^Element_Extras, box: Bounds) -> bool {
+	if ex == nil {return true}
+	for item in ex.shapes {
 		if item.layer != .Foreground {continue}
 		if !emit_box_shape(build, box, item.shape) {return false}
 	}
@@ -744,28 +749,32 @@ canvas_triangle :: proc(canvas: ^Paint_Canvas, p0, p1, p2: [2]f32, color: Color,
 @(private)
 emit_element_visuals :: proc(
 	build: ^Paint_Build,
+	layout: ^Element_Frame,
 	images: ^Images,
 	element: ^Element,
+	ex: ^Element_Extras,
 	layout_bounds: Bounds,
 ) -> bool {
 	bounds := layout_bounds
 	placeholder_delta: f32
-	if canvas, is_text_canvas := element.text_canvas.?; is_text_canvas {
-		offset := text_canvas_offset(canvas, bounds)
-		bounds.x += offset.x
-		bounds.y += offset.y
-		if width, placeholder := canvas.placeholder_width.?; placeholder {
-			placeholder_delta = text_x_alignment(canvas.alignment, bounds.width, width) - offset.x
+	if ex != nil {
+		if canvas, is_text_canvas := ex.text_canvas.?; is_text_canvas {
+			offset := text_canvas_offset(canvas, bounds)
+			bounds.x += offset.x
+			bounds.y += offset.y
+			if width, placeholder := canvas.placeholder_width.?; placeholder {
+				placeholder_delta = text_x_alignment(canvas.alignment, bounds.width, width) - offset.x
+			}
 		}
-	}
-	if element.backdrop_blur > 0 && bounds.width > 0 && bounds.height > 0 {
-		if !paint_append(build, render_command(bounds, element.radii, render.Paint_Backdrop_Blur{radius = element.backdrop_blur})) {
-			return false
+		if ex.backdrop_blur > 0 && bounds.width > 0 && bounds.height > 0 {
+			if !paint_append(build, render_command(bounds, element.radii, render.Paint_Backdrop_Blur{radius = ex.backdrop_blur})) {
+				return false
+			}
 		}
+		if ex.overlay_color != nil &&
+		   !paint_overlay_start(build, ex.overlay_color, bounds, element.subtree_end) {return false}
 	}
-	if element.overlay_color != nil &&
-	   !paint_overlay_start(build, element.overlay_color, bounds, element.subtree_end) {return false}
-	if !emit_box_commands(build, images, element, bounds) {return false}
+	if !emit_box_commands(build, layout, images, element, ex, bounds) {return false}
 	if text := element.text; text != nil {
 		color := paint_color(build, text.config.color, bounds)
 		if build.failed {return false}
@@ -792,7 +801,7 @@ emit_element_visuals :: proc(
 			y += height
 		}
 	}
-	if !emit_box_foreground_shapes(build, element, bounds) {return false}
+	if !emit_box_foreground_shapes(build, ex, bounds) {return false}
 	return true
 }
 
@@ -814,10 +823,11 @@ emit_order_range :: proc(
 		}
 		index := layout.order[order_index]
 		element := &layout.elements[index]
-		if element.capture_only && !build.allow_capture_only {
+		if .Capture_Only in element.flags && !build.allow_capture_only {
 			order_index = max(element.subtree_end, order_index + 1)
 			continue
 		}
+		ex := element_extras(layout, element)
 		if int(element.parent_clip) >= len(scratch.clip_rects) {return false}
 		if is_layer_pass {
 			if element.parent_clip == layer_base_clip_idx {
@@ -835,7 +845,7 @@ emit_order_range :: proc(
 			build.clip = scratch.clip_rects[element.parent_clip]
 			build.clip_index = scratch.clip_nodes[element.parent_clip]
 		}
-		bounds := frame_element_bounds(element)
+		bounds := frame_element_bounds(layout, element)
 
 		if element.layer_index > 0 {
 			layer_pos := int(element.layer_index) - 1
@@ -870,7 +880,7 @@ emit_order_range :: proc(
 					build.clip_index = 0
 					cmd_start := u32(len(out.layer_commands))
 
-					ok := emit_element_visuals(build, images, element, bounds)
+					ok := emit_element_visuals(build, layout, images, element, ex, bounds)
 					if ok && subtree_end > order_index + 1 {
 						ok = emit_order_range(
 							build, layout, images,
@@ -902,7 +912,7 @@ emit_order_range :: proc(
 		}
 
 		subtree_end := max(element.subtree_end, order_index + 1)
-		element_opacity := element.opacity.? or_else f32(1)
+		element_opacity := ex != nil ? (ex.opacity.? or_else 1) : 1
 		if !is_finite_f32(element_opacity) || element_opacity <= 0 {
 			order_index = subtree_end
 			continue
@@ -911,7 +921,7 @@ emit_order_range :: proc(
 			int(element.clip_index) < len(scratch.clip_rects) &&
 			render.clip_rect_empty(scratch.clip_rects[element.clip_index]) &&
 			subtree_end > order_index
-		element_blur := element.blur
+		element_blur := ex != nil ? ex.blur : 0
 		if element_blur > 0.0 && !is_layer_pass && u64(len(out.layer_passes)) < u64(max(u32)) {
 			// True isolated offscreen Gaussian layer blur (works identically on Vulkan & CPU with zero background bleed).
 			pad := math.ceil(element_blur * 3.0)
@@ -931,7 +941,7 @@ emit_order_range :: proc(
 				build.clip_index = 0
 				cmd_start := u32(len(out.layer_commands))
 
-				ok := emit_element_visuals(build, images, element, bounds)
+				ok := emit_element_visuals(build, layout, images, element, ex, bounds)
 				if ok && !skip_subtree && subtree_end > order_index + 1 {
 					ok = emit_order_range(build, layout, images, order_index + 1, subtree_end, true, sub_clip, element.parent_clip)
 				}
@@ -974,7 +984,7 @@ emit_order_range :: proc(
 				return false
 			}
 			if !render.clip_rect_empty(build.clip) {
-				if !emit_element_visuals(build, images, element, bounds) {return false}
+				if !emit_element_visuals(build, layout, images, element, ex, bounds) {return false}
 			}
 			if !skip_subtree && subtree_end > order_index + 1 {
 				if !emit_order_range(build, layout, images, order_index + 1, subtree_end, is_layer_pass, layer_clip, layer_base_clip_idx) {
@@ -1007,7 +1017,7 @@ emit_order_range :: proc(
 			continue
 		}
 		if !render.clip_rect_empty(build.clip) {
-			if !emit_element_visuals(build, images, element, bounds) {return false}
+			if !emit_element_visuals(build, layout, images, element, ex, bounds) {return false}
 		}
 		if skip_subtree {
 			order_index = element.subtree_end
@@ -1087,20 +1097,22 @@ build_paint_frame :: proc(
 		for oi in 0 ..< len(layout.order) {
 			elem_idx := layout.order[oi]
 			elem := &layout.elements[elem_idx]
-			if elem.capture_only {
+			if .Capture_Only in elem.flags {
 				max_overlay_end = max(max_overlay_end, elem.subtree_end)
 				continue
 			}
-			if elem.overlay_color != nil {
+			ex := element_extras(layout, elem)
+			has_overlay := ex != nil && ex.overlay_color != nil
+			if has_overlay {
 				max_overlay_end = max(max_overlay_end, elem.subtree_end)
 			}
-			if oi < max_overlay_end || elem.overlay_color != nil {continue}
+			if oi < max_overlay_end || has_overlay {continue}
 			if int(elem.parent_clip) >= len(scratch.clip_rects) {continue}
 			pclip := scratch.clip_rects[elem.parent_clip]
 			pnode := scratch.clip_nodes[elem.parent_clip]
 			if pnode != 0 || pclip.left > 0 || pclip.top > 0 ||
 			   pclip.right < viewport.right || pclip.bottom < viewport.bottom {continue}
-			b := frame_element_bounds(elem)
+			b := frame_element_bounds(layout, elem)
 			if !render.is_finite_bounds(b) || b.x > 0 || b.y > 0 ||
 			   b.x + b.width < viewport.right || b.y + b.height < viewport.bottom {continue}
 			r := elem.radii
@@ -1112,10 +1124,8 @@ build_paint_frame :: proc(
 					l := layout.layers[layer_idx]
 					is_opaque = l.opaque && l.opacity >= 1.0
 				}
-			} else if elem.color != nil && (elem.opacity.? or_else f32(1)) >= 1.0 {
-				if solid, ok := elem.color.(RGBA); ok {
-					is_opaque = validate_rgba(solid) && solid.a >= 1.0
-				}
+			} else if .Has_Solid_Color in elem.flags && (ex == nil || (ex.opacity.? or_else 1) >= 1) {
+				is_opaque = validate_rgba(elem.solid_color) && elem.solid_color.a >= 1.0
 			}
 			if is_opaque {
 				occluder_index = oi
@@ -1160,7 +1170,7 @@ build_element_paint_frame :: proc(
 	if order_index < 0 {return {}, false}
 
 	elem := &layout.elements[elem_idx]
-	bounds = frame_element_bounds(elem)
+	bounds = frame_element_bounds(layout, elem)
 	if !render.is_finite_bounds(bounds) || !(bounds.width > 0 && bounds.height > 0) {return {}, false}
 
 	clear(&out.commands)

@@ -193,7 +193,7 @@ build_dense_boxes :: proc(ctx: ^sati.Context, target_boxes: u64, frame_idx: int,
 			// Topmost layer is fully opaque so pixels terminate early front-to-back cleanly on uncached runs too;
 			// lower layers use 0.92 alpha while containers use nil background so all N boxes emit Paint_Rect commands.
 			is_top := remaining <= per_layer
-			if sati.box({
+			if sati.rich_box({
 				width            = sati.fixed(VIEWPORT_W),
 				height           = sati.fixed(VIEWPORT_H),
 				layout_direction = .TopToBottom,
@@ -265,7 +265,7 @@ build_text_heavy :: proc(ctx: ^sati.Context, target_boxes: u64, frame_idx: int, 
 		row_h :: f32(24)
 		emitted := u64(0)
 		for r in 0 ..< rows {
-			if sati.box({
+			if sati.rich_box({
 				width            = sati.fixed(VIEWPORT_W),
 				height           = sati.fixed(row_h),
 				layout_direction = .LeftToRight,
@@ -363,7 +363,7 @@ build_blick_workload :: proc(ctx: ^sati.Context, _target_boxes: u64, frame_idx: 
 
 			// Optional stress overlay (350 overlapping shapes in one 128x128 region, toggling top color on alternate frames)
 			if submode == "tile_overflow_stress" {
-				if sati.box({width = sati.fixed(128), height = sati.fixed(128), floating = {anchor = .Viewport, offset = {180, 140}}}, "stress_ovf", ctx) {
+				if sati.rich_box({width = sati.fixed(128), height = sati.fixed(128), floating = {anchor = .Viewport, offset = {180, 140}}}, "stress_ovf", ctx) {
 					for k in 0 ..< 350 {
 						a := k == 349 ? (frame_idx % 2 == 1 ? f32(0.55) : f32(0.35)) : f32(0.05)
 						r_col := (k == 349 && frame_idx % 2 == 1) ? f32(0.25) : f32(0.8)
@@ -375,13 +375,13 @@ build_blick_workload :: proc(ctx: ^sati.Context, _target_boxes: u64, frame_idx: 
 			// Moving playhead
 			if submode == "moving_playhead" {
 				px := f32(120 + (frame_idx * 48) % 1600)
-				if sati.box({width = sati.fixed(2), height = sati.fixed(VIEWPORT_H - 44), color = sati.RGBA{0.95, 0.32, 0.28, 1}, floating = {anchor = .Viewport, offset = {px, 44}}}, "playhead", ctx) {}
+				if sati.rich_box({width = sati.fixed(2), height = sati.fixed(VIEWPORT_H - 44), color = sati.RGBA{0.95, 0.32, 0.28, 1}, floating = {anchor = .Viewport, offset = {px, 44}}}, "playhead", ctx) {}
 			}
 
 			// Translucent alpha-barrier popup
 			if submode == "translucent_popup" {
 				op := f32(0.45) + f32(frame_idx % 5) * 0.1
-				if sati.box({
+				if sati.rich_box({
 					width            = sati.fixed(420),
 					height           = sati.fixed(280),
 					color            = sati.RGBA{0.18, 0.20, 0.23, 1},

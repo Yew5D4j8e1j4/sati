@@ -195,7 +195,7 @@ kde_text_width :: proc(value: string, style: KDE_Style, ctx: ^Context = nil) -> 
 
 kde_icon :: proc(icon: Image_Handle, size: f32, ctx: ^Context = nil, opacity: f32 = 1) {
 	if icon != INVALID_IMAGE_HANDLE {
-		if box({width = fixed(size), height = fixed(size), image = icon, opacity = opacity}, ctx = ctx) {}
+		if rich_box({width = fixed(size), height = fixed(size), image = icon, opacity = opacity}, ctx = ctx) {}
 	}
 }
 
@@ -333,10 +333,10 @@ kde_button :: proc(label: string, style: KDE_Style, config: KDE_Button_Config = 
 	visual_down := resp.held || anim_down
 
 	fill, outline, ink, show_shadow := kde_draw_button_frame(elem, resp, visual_down, config, style, ctx)
-	if !configure_box({width = config.width != {} ? config.width : fit(min = 80), height = fixed(34),
+	if !configure_rich_box({width = config.width != {} ? config.width : fit(min = 80), height = fixed(34),
 	                   padding = insets(1), overlay_color = config.overlay_color}, ctx) {return false}
 	shadow := [1]Shadow{{color = RGBA{0, 0, 0, 0.125}, offset = {0, 1}}}
-	if box({width = grow(), height = grow(), padding = {left = 7, right = 7}, child_gap = 4,
+	if rich_box({width = grow(), height = grow(), padding = {left = 7, right = 7}, child_gap = 4,
 	        layout_direction = .LeftToRight, alignment = {x = .Center, y = .Center}, corner_radius = corners(5),
 	        color = fill, border = {{width = insets(1), color = outline}},
 	        shadow = show_shadow ? shadow[:] : nil}, ctx = ctx) {
@@ -417,10 +417,10 @@ kde_tool_button :: proc(label: string, style: KDE_Style, config: KDE_Tool_Button
 	fill, outline, ink, show_shadow := kde_draw_button_frame(elem, resp, visual_down, btn_cfg, style, ctx)
 
 	inline_large := config.has_menu && label != ""
-	if !configure_box({width = config.width != {} ? config.width : fit(), height = fixed(34),
+	if !configure_rich_box({width = config.width != {} ? config.width : fit(), height = fixed(34),
 	                   padding = insets(1), overlay_color = config.overlay_color}, ctx) {return false}
 	shadow := [1]Shadow{{color = RGBA{0, 0, 0, 0.125}, offset = {0, 1}}}
-	if box({width = grow(), height = grow(), padding = {left = 7, right = inline_large ? 0 : 7},
+	if rich_box({width = grow(), height = grow(), padding = {left = 7, right = inline_large ? 0 : 7},
 	        layout_direction = .LeftToRight, alignment = {x = .Center, y = .Center}, corner_radius = corners(5),
 	        color = fill, border = {{width = insets(1), color = outline}},
 	        shadow = show_shadow ? shadow[:] : nil}, ctx = ctx) {
@@ -566,7 +566,7 @@ kde_draw_indicator :: proc(elem: Element_ID, label: string, value: KDE_Check_Sta
 	}
 
 	// Breeze: 20x20 indicator (inset 2px -> 16x16 visual box) + 4px item spacing = 24px text start.
-	if !configure_box({width = fit(), height = fit(min = 22), child_gap = 4, layout_direction = .LeftToRight,
+	if !configure_rich_box({width = fit(), height = fit(min = 22), child_gap = 4, layout_direction = .LeftToRight,
 	                   alignment = {y = .Center}, overlay_color = overlay_color}, ctx) {return}
 	if box({width = fixed(20), height = fixed(20), padding = insets(2)}, ctx = ctx) {
 		if box({width = fixed(16), height = fixed(16), color = fill,
@@ -1053,7 +1053,7 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 			fill = kde_mix_srgb(fill, kde_hover_color(p), 0.2)
 		}
 		tab_closable := config.closable || tab.closable
-		if box({
+		if rich_box({
 			width = fixed(tab.width), height = fixed(30), layout_direction = .LeftToRight,
 			alignment = {x = .Center, y = .Center}, child_gap = 4, padding = {left = 6, right = 6},
 			floating = {anchor = .Parent, offset = {x+offset, 0}, z_index = following ? 3 : active ? 2 : 1, inherit_clip = true},
@@ -2896,7 +2896,7 @@ kde_color_plane :: proc(color: ^KDE_Color_Selection, plane: Image_Handle, style:
 					y := clamp(int(resp.pointer_position.y-bounds.y)-1, 0, 199)
 					kde_color_set_hsv(color, {clamp(360-x*360/219, 0, 359), 255-y*255/199, color.hsv[2]})
 				}
-				if box({width = fixed(220), height = fixed(200), image = plane}, ctx = ctx) {
+				if rich_box({width = fixed(220), height = fixed(200), image = plane}, ctx = ctx) {
 					x := f32((360-color.hsv[0])*219/360)
 					y := f32((255-color.hsv[1])*199/255)
 					// Foreground rectangles keep the cross above the image.
@@ -2956,7 +2956,7 @@ kde_field_group :: proc(style: KDE_Style, id: ID, ctx: ^Context, overlay_color: 
 		if focused {outline = kde_focus_color(p)} else if hovered {outline = kde_hover_color(p)}
 	}
 	border_w: f32 = framed ? 1 : 0
-	configured := configure_box({width = grow(), height = fixed(32), layout_direction = .LeftToRight,
+	configured := configure_rich_box({width = grow(), height = fixed(32), layout_direction = .LeftToRight,
 	                             padding = insets(border_w),
 	                             alignment = {y = .Center}, color = framed ? Color(p.view) : Color(RGBA{}),
 	                             corner_radius = framed ? corners(5) : {},
@@ -3401,7 +3401,7 @@ kde_combo_box :: proc(selected: ^int, options: []string, style: KDE_Style, widge
 	if config.disabled {pen_col = p.outline}
 	border_w: f32 = config.no_frame && !hovered && !focused && !down ? 0 : 1
 
-	if !configure_box({
+	if !configure_rich_box({
 		width = grow(), height = fixed(32), layout_direction = .LeftToRight,
 		padding = {left = 8, right = 2, top = 1, bottom = 1},
 		alignment = {y = .Center},
@@ -4323,7 +4323,7 @@ kde_color_button :: proc(color: RGBA, style: KDE_Style, id: ID, ctx: ^Context = 
 	fill, outline, _, show_shadow := kde_draw_button_frame(elem, resp, resp.held, {disabled = disabled}, style, ctx)
 	if !configure_box({width = grow(min = 80), height = fixed(32), padding = insets(1)}, ctx) {return false}
 	shadow := [1]Shadow{{color = RGBA{0, 0, 0, 0.125}, offset = {0, 1}}}
-	if box({width = grow(), height = grow(), padding = insets(5), corner_radius = corners(5),
+	if rich_box({width = grow(), height = grow(), padding = insets(5), corner_radius = corners(5),
 	        color = fill, border = {{width = insets(1), color = outline}},
 	        shadow = show_shadow ? shadow[:] : nil}, ctx = ctx) {
 		swatch_fill := disabled ? p.window : color
@@ -4456,7 +4456,7 @@ kde_message_widget :: proc(visible: ^bool, message: string, type: KDE_Message_Ty
 	h_factor := min(progress * 2, 1)
 	opacity := progress * progress
 	clicked_action := -1
-	if box({width = grow(), height = fixed(42 * h_factor), color = fill, opacity = opacity,
+	if rich_box({width = grow(), height = fixed(42 * h_factor), color = fill, opacity = opacity,
 	        padding = insets(6), layout_direction = .LeftToRight, child_gap = 6,
 	        alignment = {y = .Center}, corner_radius = corners(2.4), clip = {vertical = true},
 	        border = {{width = insets(1), color = accent}}}, id, ctx) {
@@ -4855,7 +4855,7 @@ kde_form_row_open :: proc(form: ^KDE_Form, label: string, ctx: ^Context = nil, b
 	cap_h := math.floor(label_h * 7.0 / 4.0)
 	col_h := prev.height > 0 ? min(prev.height, cap_h) : label_h
 	lw := form.label_width > 0 ? form.label_width : measured
-	if box({width = fixed(lw), height = fixed(col_h), alignment = {x = .End, y = .Center},
+	if rich_box({width = fixed(lw), height = fixed(col_h), alignment = {x = .End, y = .Center},
 	        overlay_color = overlay_color}, "label", ctx) {
 		kde_mnemonic_text(label, form.style, ctx)
 	}
@@ -5035,7 +5035,7 @@ kde_toolbox_header :: proc(items: []KDE_Toolbox_Item, current: ^int, index: int,
 	line := item.disabled ? p.outline : (selected ? kde_focus_color(p) : (resp.hovered || resp.focused ? kde_hover_color(p) : p.outline))
 	icon_w: f32 = item.icon != INVALID_IMAGE_HANDLE ? 22 : 0
 	tab_w := max(f32(80), kde_text_width(item.title, style, ctx) + 16 + icon_w)
-	if configure_box({
+	if configure_rich_box({
 		width = grow(), height = fixed(30), layout_direction = .LeftToRight,
 		alignment = {y = .End}, overlay_color = item.overlay_color,
 	}, ctx) {
@@ -5240,7 +5240,7 @@ kde_table_header_cell :: proc(title: string, column: int, sort_column: ^int, des
 	}, ctx) {
 		kde_text(title, style, ctx)
 		if sorted {
-			if box({
+			if rich_box({
 				width = fixed(10), height = fixed(10),
 				floating = {anchor = .Parent, target_alignment = {x = .End, y = .Center},
 				            self_alignment = {x = .End, y = .Center}, offset = {-6, 0}, inherit_clip = true},

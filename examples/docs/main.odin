@@ -1009,7 +1009,7 @@ draw_api_category :: proc(app: ^Docs_App, p: Doc_Palette) {
 draw_search_modal :: proc(app: ^Docs_App, p: Doc_Palette) {
 	vp := sati.get_viewport_size()
 	// Fullscreen dimmed backdrop
-	if sati.box(sati.Box_Config{
+	if sati.rich_box(sati.Rich_Box_Config{
 		width     = sati.fixed(vp.x),
 		height    = sati.fixed(vp.y),
 		padding   = {top = 72},
@@ -1024,7 +1024,7 @@ draw_search_modal :: proc(app: ^Docs_App, p: Doc_Palette) {
 
 		// Centered 760px dialog (.search-dialog)
 		shadows := []sati.Shadow{{offset = {0, 16}, blur = 40, color = p.shadow_lg}}
-		if sati.box(sati.Box_Config{
+		if sati.rich_box(sati.Rich_Box_Config{
 			layout_direction = .TopToBottom,
 			width            = sati.fixed(min(f32(760), vp.x - 32)),
 			height           = sati.fit(180, min(f32(600), vp.y - 120)),

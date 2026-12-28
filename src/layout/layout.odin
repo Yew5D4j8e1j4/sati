@@ -2,15 +2,15 @@ package layout
 
 import "core:math"
 
-Axis :: enum {X, Y}
-Axis_Alignment :: enum {Start, Center, End, Space_Between}
+Axis :: enum u8 {X, Y}
+Axis_Alignment :: enum u8 {Start, Center, End, Space_Between}
 Alignment :: struct {x, y: Axis_Alignment}
-Sizing_Mode :: enum {Fit, Grow, Fixed, Percent}
+Sizing_Mode :: enum u8 {Fit, Grow, Fixed, Percent}
 
 Axis_Sizing :: struct {
-	mode:     Sizing_Mode,
 	min, max: f32,
 	value:    f32,
+	mode:     Sizing_Mode,
 }
 
 Bounds :: struct {
@@ -23,10 +23,10 @@ Intrinsic :: struct {
 }
 
 Attachment :: struct {
-	active:                           bool,
 	target:                           int,
-	target_alignment, node_alignment: Alignment,
 	offset:                           [Axis]f32,
+	target_alignment, node_alignment: Alignment,
+	active:                           bool,
 	clamp_to_viewport:                bool,
 	flip_on_overflow:                 bool,
 }
@@ -41,26 +41,26 @@ Grid_Track_Mode :: enum u8 {
 }
 
 Grid_Track :: struct {
-	mode:  Grid_Track_Mode,
 	value: f32,
+	mode:  Grid_Track_Mode,
 }
 
 Layout_Rules :: struct {
+	grid_tracks:  []Grid_Track,
+	attachment:   Attachment,
 	sizing:       [Axis]Axis_Sizing,
-	direction:    Axis,
-	alignment:    Alignment,
+	intrinsic:    Intrinsic,
 	start, end:   [Axis]f32,
+	child_offset: [Axis]f32,
 	gap:          f32,
 	cross_gap:    f32,
+	aspect_ratio: f32,
+	alignment:    Alignment,
+	direction:    Axis,
 	wrap:         bool,
 	grid_columns: u8,
-	grid_tracks:  [GRID_MAX_COLUMNS]Grid_Track,
 	overflow:     bit_set[Axis],
 	shrink:       bit_set[Axis],
-	child_offset: [Axis]f32,
-	aspect_ratio: f32,
-	attachment:   Attachment,
-	intrinsic:    Intrinsic,
 }
 
 Layout_Result :: struct {
@@ -160,7 +160,7 @@ grid_resolve_col_widths :: proc(elements: []$Element, parent_idx: int, available
 	rem := max(available_x - total_gap, 0)
 	total_weight: f32 = 0
 	for c in 0 ..< cols {
-		tr := node.grid_tracks[c]
+		tr := c < len(node.grid_tracks) ? node.grid_tracks[c] : Grid_Track{}
 		switch tr.mode {
 		case .Fixed:
 			col_w[c] = max(tr.value, 0)
@@ -176,7 +176,7 @@ grid_resolve_col_widths :: proc(elements: []$Element, parent_idx: int, available
 	}
 	if total_weight > 0 {
 		for c in 0 ..< cols {
-			tr := node.grid_tracks[c]
+			tr := c < len(node.grid_tracks) ? node.grid_tracks[c] : Grid_Track{}
 			switch tr.mode {
 			case .Auto_Grow:
 				col_w[c] = rem * (1.0 / total_weight)
@@ -213,7 +213,7 @@ measure_node :: proc(elements: []$Element, index: int, axis: Axis) {
 				gaps := f32(max(cols - 1, 0)) * node.gap
 				natural, minimum = gaps, gaps
 				for c in 0 ..< cols {
-					tr := node.grid_tracks[c]
+					tr := c < len(node.grid_tracks) ? node.grid_tracks[c] : Grid_Track{}
 					if tr.mode == .Fixed {
 						natural += max(tr.value, 0)
 						minimum += max(tr.value, 0)

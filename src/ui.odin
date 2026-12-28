@@ -151,43 +151,56 @@ Window_Resize_Edge :: enum {
 Grid_Track_Mode :: layout_engine.Grid_Track_Mode
 Grid_Track      :: layout_engine.Grid_Track
 
+Box_Style :: struct {
+	using sizing:     Sizing,
+
+	padding:          Insets,
+	child_gap:        f32,
+	alignment:        Alignment,
+	layout_direction: Layout_Direction,
+	shrink:           Clip_Config, // Explicit min-size: 0 shrink permission per axis (also automatic when clipped).
+
+	color:            Color,
+	corner_radius:    Corner_Radius,
+	aspect_ratio:     f32,
+
+	clip:             Clip_Config,
+}
+
 Box_Config :: struct {
-	using sizing:      Sizing,
+	using style: Box_Style,
+	border:      []Border,
+	scroll:      Scroll_Config,
+}
 
-	padding:           Insets,
-	child_gap:         f32,
-	cross_gap:         f32, // Row gap for flex_wrap or 2D grid (defaults to child_gap when 0).
-	alignment:         Alignment,
-	layout_direction:  Layout_Direction,
-	flex_wrap:         bool,
-	grid_columns:      u8,
-	grid_tracks:       [layout_engine.GRID_MAX_COLUMNS]Grid_Track,
-	shrink:            Clip_Config, // Explicit min-size: 0 shrink permission per axis (also automatic when clipped).
+Rich_Box_Config :: struct {
+	using style:     Box_Style,
+	border:          []Border,
+	scroll:          Scroll_Config,
 
-	color:             Color,
-	overlay_color:     Color,
-	opacity:           Maybe(f32),
-	blur:              f32,
-	backdrop_blur:     f32,
-	corner_radius:     Corner_Radius,
-	border:            []Border,
-	shadow:            []Shadow,
+	cross_gap:       f32, // Row gap for flex_wrap or 2D grid (defaults to child_gap when 0).
+	flex_wrap:       bool,
+	grid_columns:    u8,
+	grid_tracks:     [layout_engine.GRID_MAX_COLUMNS]Grid_Track,
 
-	image:             Image_Handle,
-	image_fit:         Image_Fit,
-	image_focus:       [2]f32,
-	image_zoom:        f32,
-	aspect_ratio:      f32,
+	overlay_color:   Color,
+	opacity:         Maybe(f32),
+	blur:            f32,
+	backdrop_blur:   f32,
+	shadow:          []Shadow,
 
-	floating:          Floating_Config,
-	clip:              Clip_Config,
-	scroll:            Scroll_Config,
-	consume_pointer:   bool,
-	capture_only:      bool, // Laid out for offscreen capture (e.g. compositor drag icon) without painting into the main window.
+	image:           Image_Handle,
+	image_fit:       Image_Fit,
+	image_focus:     [2]f32,
+	image_zoom:      f32,
+
+	floating:        Floating_Config,
+	consume_pointer: bool,
+	capture_only:    bool, // Laid out for offscreen capture (e.g. compositor drag icon) without painting into the main window.
 }
 
 Layer_Box_Config :: struct {
-	using box:  Box_Config,
+	using box:  Rich_Box_Config,
 	live:       bool,
 	invalidate: bool,
 	opaque:     bool,
@@ -240,7 +253,7 @@ open_layer_box :: proc(config: Layer_Box_Config = DEFAULT_LAYER_BOX, id: ID = {}
 
 	cached_hit := false
 	if config.live {
-		if !configure_open_element(state, config.box) {
+		if !configure_open_rich_box(state, config.box) {
 			close_element(state)
 			return {}
 		}
@@ -261,7 +274,7 @@ open_layer_box :: proc(config: Layer_Box_Config = DEFAULT_LAYER_BOX, id: ID = {}
 		if style.width.mode == .Fit {style.width = fixed(prev.width)}
 		if style.height.mode == .Fit {style.height = fixed(prev.height)}
 	}
-	if !configure_open_element(state, style) {
+	if !configure_open_rich_box(state, style) {
 		close_element(state)
 		return {}
 	}
@@ -303,7 +316,7 @@ box :: proc(config: Box_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool {
 open_box :: proc(config: Box_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool {
 	state := get_context_state(ctx)
 	if open_element(state, id).id == 0 {return false}
-	if !configure_open_element(state, config) {
+	if !configure_open_box(state, config) {
 		close_element(state)
 		return false
 	}
@@ -315,6 +328,26 @@ box_end :: proc(_: Box_Config, _: ID, ctx: ^Context, opened: bool) {
 	if opened {close_box(ctx)}
 }
 
+@(deferred_in_out = rich_box_end)
+rich_box :: proc(config: Rich_Box_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool {
+	return open_rich_box(config, id, ctx)
+}
+
+open_rich_box :: proc(config: Rich_Box_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if open_element(state, id).id == 0 {return false}
+	if !configure_open_rich_box(state, config) {
+		close_element(state)
+		return false
+	}
+	return true
+}
+
+@(private)
+rich_box_end :: proc(_: Rich_Box_Config, _: ID, ctx: ^Context, opened: bool) {
+	if opened {close_box(ctx)}
+}
+
 close_box :: proc(ctx: ^Context = nil) {
 	close_element(get_context_state(ctx))
 }
@@ -323,18 +356,18 @@ close_box :: proc(ctx: ^Context = nil) {
 // that participates in layout and can be captured via start_external_drag(icon_element=id)
 // without painting into the main window.
 @(deferred_in_out = drag_icon_box_end)
-drag_icon_box :: proc(id: ID, config: Box_Config = {}, ctx: ^Context = nil) -> bool {
+drag_icon_box :: proc(id: ID, config: Rich_Box_Config = {}, ctx: ^Context = nil) -> bool {
 	cfg := config
 	cfg.capture_only = true
 	if cfg.floating.anchor == .None {
 		cfg.floating.anchor = .Viewport
 		cfg.floating.inherit_clip = false
 	}
-	return open_box(cfg, id, ctx)
+	return open_rich_box(cfg, id, ctx)
 }
 
 @(private)
-drag_icon_box_end :: proc(_: ID, _: Box_Config, ctx: ^Context, opened: bool) {
+drag_icon_box_end :: proc(_: ID, _: Rich_Box_Config, ctx: ^Context, opened: bool) {
 	if opened {close_box(ctx)}
 }
 
@@ -351,7 +384,11 @@ open_control :: proc(
 }
 
 configure_box :: proc(config: Box_Config, ctx: ^Context = nil) -> bool {
-	return configure_open_element(get_context_state(ctx), config)
+	return configure_open_box(get_context_state(ctx), config)
+}
+
+configure_rich_box :: proc(config: Rich_Box_Config, ctx: ^Context = nil) -> bool {
+	return configure_open_rich_box(get_context_state(ctx), config)
 }
 
 window_drag_region :: proc(ctx: ^Context = nil) {
@@ -382,7 +419,7 @@ mark_window_hit_region :: proc(region: Window_Hit_Region, ctx: ^Context) {
 }
 
 @(private)
-configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
+configure_open_box_base :: proc(state: ^State, config: Box_Style, border: []Border, scroll: Scroll_Config) -> bool {
 	frame := &state.layout
 	index := frame.open
 	width, height := config.width, config.height
@@ -397,21 +434,81 @@ configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
 	node.start = {.X = padding.left, .Y = padding.top}
 	node.end = {.X = padding.right, .Y = padding.bottom}
 	node.gap = config.child_gap
-	node.cross_gap = config.cross_gap
 	node.direction = config.layout_direction == .TopToBottom ? .Y : .X
-	node.wrap = config.flex_wrap
-	node.grid_columns = config.grid_columns
-	node.grid_tracks = config.grid_tracks
 	node.alignment = config.alignment
 	node.aspect_ratio = config.aspect_ratio
-	element.pointer_blocker = config.consume_pointer
-	element.capture_only = config.capture_only
-	element.clip_axes = {config.clip.horizontal || config.scroll.horizontal, config.clip.vertical || config.scroll.vertical}
-	if config.scroll.horizontal {node.overflow += {.X}}
-	if config.scroll.vertical {node.overflow += {.Y}}
+	element.clip_axes = {config.clip.horizontal || scroll.horizontal, config.clip.vertical || scroll.vertical}
+	if scroll.horizontal {node.overflow += {.X}}
+	if scroll.vertical {node.overflow += {.Y}}
 	if config.clip.horizontal || config.shrink.horizontal {node.shrink += {.X}}
 	if config.clip.vertical || config.shrink.vertical {node.shrink += {.Y}}
 	element.radii = config.corner_radius
+	if scroll.handoff {element.flags += {.Scroll_Handoff}}
+	if scroll.elastic {element.flags += {.Scroll_Elastic}}
+	if scroll.nested.consume != nil {
+		ex, ok := element_extras_or_add(&frame.building, element)
+		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
+		ex.nested_scroll = scroll.nested
+	}
+	offset := scroll.child_offset
+	if node.overflow != {} {
+		if previous_index := frame.completed.indices[element.id]; previous_index != 0 {
+			previous := frame.completed.elements[previous_index].scroll
+			if previous.found {offset = -previous.offset}
+		}
+	}
+	node.child_offset = {.X = offset.x, .Y = offset.y}
+	if len(border) != 0 {
+		allocator := scratch_allocator(state.layout.building.scratch)
+		borders, error := slice.clone(border, allocator)
+		if error != nil {layout_submit_failed(state, "could not copy box borders"); return false}
+		element.borders = borders
+	}
+	switch c in config.color {
+	case RGBA:
+		element.solid_color = c
+		element.flags += {.Has_Solid_Color}
+	case Gradient:
+		ex, ok := element_extras_or_add(&frame.building, element)
+		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
+		ex.gradient_color = c
+	}
+	return true
+}
+
+@(private)
+configure_open_box :: proc(state: ^State, config: Box_Config) -> bool {
+	return configure_open_box_base(state, config.style, config.border, config.scroll)
+}
+
+@(private)
+configure_open_rich_box :: proc(state: ^State, config: Rich_Box_Config) -> bool {
+	if !configure_open_box_base(state, config.style, config.border, config.scroll) {return false}
+	frame := &state.layout
+	index := frame.open
+	element := &frame.building.elements[index]
+	node := &element.rules
+	allocator := scratch_allocator(state.layout.building.scratch)
+
+	node.cross_gap = config.cross_gap
+	node.wrap = config.flex_wrap
+	node.grid_columns = config.grid_columns
+	if config.grid_columns > 0 {
+		has_custom_tracks := false
+		for c in 0 ..< min(int(config.grid_columns), layout_engine.GRID_MAX_COLUMNS) {
+			if config.grid_tracks[c] != {} {has_custom_tracks = true; break}
+		}
+		if has_custom_tracks {
+			n_tracks := min(int(config.grid_columns), layout_engine.GRID_MAX_COLUMNS)
+			tracks := config.grid_tracks
+			cloned_tracks, err := slice.clone(tracks[:n_tracks], allocator)
+			if err != nil {layout_submit_failed(state, "could not copy grid tracks"); return false}
+			node.grid_tracks = cloned_tracks
+		}
+	}
+	if config.consume_pointer {element.flags += {.Pointer_Blocker}}
+	if config.capture_only {element.flags += {.Capture_Only}}
+
 	floating := config.floating
 	if floating.anchor != .None {
 		target := element.parent
@@ -434,47 +531,38 @@ configure_open_element :: proc(state: ^State, config: Box_Config) -> bool {
 			clamp_to_viewport = floating.clamp_to_viewport,
 			flip_on_overflow = floating.flip_on_overflow,
 		}
-		element.floating = {
+		ex, ok := element_extras_or_add(&frame.building, element)
+		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
+		ex.floating = {
 			expand = floating.expand,
 			z_index = floating.z_index,
 			inherit_clip = floating.inherit_clip,
 		}
 	}
-	element.scroll_handoff = config.scroll.handoff
-	element.scroll_elastic = config.scroll.elastic
-	element.nested_scroll = config.scroll.nested
-	offset := config.scroll.child_offset
-	if node.overflow != {} {
-		if previous_index := frame.completed.indices[element.id]; previous_index != 0 {
-			previous := frame.completed.elements[previous_index].scroll
-			if previous.found {offset = -previous.offset}
-		}
-	}
-	node.child_offset = {.X = offset.x, .Y = offset.y}
-	allocator := scratch_allocator(state.layout.building.scratch)
-	if len(config.border) != 0 {
-		borders, error := slice.clone(config.border, allocator)
-		if error != nil {layout_submit_failed(state, "could not copy box borders"); return false}
-		element.borders = borders
-	}
 	if len(config.shadow) != 0 {
 		shadows, error := slice.clone(config.shadow, allocator)
 		if error != nil {layout_submit_failed(state, "could not copy box shadows"); return false}
-		element.shadows = shadows
+		ex, ok := element_extras_or_add(&frame.building, element)
+		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
+		ex.shadows = shadows
 	}
-	element.color = config.color
-	element.overlay_color = config.overlay_color
-	if val, has := config.opacity.?; has {
-		element.opacity = clamp(val, 0, 1)
-	} else {
-		element.opacity = nil
+	blur_v := is_finite_f32(config.blur) && config.blur > 0 ? config.blur : 0
+	bblur_v := is_finite_f32(config.backdrop_blur) && config.backdrop_blur > 0 ? config.backdrop_blur : 0
+	has_opacity := config.opacity != nil
+	if config.overlay_color != nil || has_opacity || blur_v > 0 || bblur_v > 0 || config.image != INVALID_IMAGE_HANDLE {
+		ex, ok := element_extras_or_add(&frame.building, element)
+		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
+		ex.overlay_color = config.overlay_color
+		if val, has := config.opacity.?; has {
+			ex.opacity = clamp(val, 0, 1)
+		}
+		ex.blur = blur_v
+		ex.backdrop_blur = bblur_v
+		ex.image = config.image
+		ex.image_fit = config.image_fit
+		ex.image_focus = config.image_focus
+		ex.image_zoom = config.image_zoom
 	}
-	element.blur = is_finite_f32(config.blur) && config.blur > 0 ? config.blur : 0
-	element.backdrop_blur = is_finite_f32(config.backdrop_blur) && config.backdrop_blur > 0 ? config.backdrop_blur : 0
-	element.image = config.image
-	element.image_fit = config.image_fit
-	element.image_focus = config.image_focus
-	element.image_zoom = config.image_zoom
 	return true
 }
 
@@ -783,12 +871,15 @@ Element_Shape :: struct {
 @(private)
 append_open_shape :: proc(state: ^State, shape: Shape, layer: Shape_Layer = .Background) {
 	if state == nil || !state.is_frame_open || state.layout.layout_failed || state.layout.open == 0 {return}
-	element := &state.layout.building.elements[state.layout.open]
-	if element.shapes.allocator.procedure == nil {
-		element.shapes.allocator = scratch_allocator(state.layout.building.scratch)
+	frame := &state.layout.building
+	element := &frame.elements[state.layout.open]
+	ex, ok := element_extras_or_add(frame, element)
+	if !ok {layout_submit_failed(state, "could not allocate element extras"); return}
+	if ex.shapes.allocator.procedure == nil {
+		ex.shapes.allocator = scratch_allocator(frame.scratch)
 	}
-	target_layer := element.shape_group_open ? element.shape_group_layer : layer
-	if _, err := append(&element.shapes, Element_Shape{shape = shape, layer = target_layer}); err != nil {
+	target_layer := ex.shape_group_open ? ex.shape_group_layer : layer
+	if _, err := append(&ex.shapes, Element_Shape{shape = shape, layer = target_layer}); err != nil {
 		layout_submit_failed(state, "could not record element shape")
 	}
 }
@@ -806,29 +897,34 @@ shape_group_end :: proc(_: Shape_Group_Config, _: Shape_Layer, ctx: ^Context, op
 open_shape_group :: proc(config: Shape_Group_Config = {}, layer: Shape_Layer = .Background, ctx: ^Context = nil) -> bool {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed || state.layout.open == 0 {return false}
-	element := &state.layout.building.elements[state.layout.open]
-	if element.shape_group_open {return false}
-	if element.shapes.allocator.procedure == nil {
-		element.shapes.allocator = scratch_allocator(state.layout.building.scratch)
+	frame := &state.layout.building
+	element := &frame.elements[state.layout.open]
+	ex, ok := element_extras_or_add(frame, element)
+	if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
+	if ex.shape_group_open {return false}
+	if ex.shapes.allocator.procedure == nil {
+		ex.shapes.allocator = scratch_allocator(frame.scratch)
 	}
-	if _, err := append(&element.shapes, Element_Shape{shape = Shape_Group_Begin{config = config}, layer = layer}); err != nil {
+	if _, err := append(&ex.shapes, Element_Shape{shape = Shape_Group_Begin{config = config}, layer = layer}); err != nil {
 		layout_submit_failed(state, "could not record shape group")
 		return false
 	}
-	element.shape_group_open = true
-	element.shape_group_layer = layer
+	ex.shape_group_open = true
+	ex.shape_group_layer = layer
 	return true
 }
 
 close_shape_group :: proc(ctx: ^Context = nil) {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed || state.layout.open == 0 {return}
-	element := &state.layout.building.elements[state.layout.open]
-	if !element.shape_group_open {return}
-	if _, err := append(&element.shapes, Element_Shape{shape = Shape_Group_End{}, layer = element.shape_group_layer}); err != nil {
+	frame := &state.layout.building
+	element := &frame.elements[state.layout.open]
+	ex := element_extras(frame, element)
+	if ex == nil || !ex.shape_group_open {return}
+	if _, err := append(&ex.shapes, Element_Shape{shape = Shape_Group_End{}, layer = ex.shape_group_layer}); err != nil {
 		layout_submit_failed(state, "could not close shape group")
 	}
-	element.shape_group_open = false
+	ex.shape_group_open = false
 }
 
 draw_rect :: proc(
@@ -1074,43 +1170,103 @@ Image_Fit :: enum u8 {
 }
 
 @(private)
+Element_Flag :: enum u8 {
+	Has_Solid_Color,
+	Pointer_Blocker,
+	Capture_Only,
+	Scroll_Handoff,
+	Scroll_Elastic,
+}
+
+@(private)
+Element_Flags :: bit_set[Element_Flag; u8]
+
+@(private)
+Element_Extras :: struct {
+	gradient_color:    Color,
+	overlay_color:     Color,
+	opacity:           Maybe(f32),
+	blur:              f32,
+	backdrop_blur:     f32,
+	shadows:           []Shadow,
+	shapes:            [dynamic]Element_Shape,
+	shape_group_open:  bool,
+	shape_group_layer: Shape_Layer,
+	image:             Image_Handle,
+	image_fit:         Image_Fit,
+	image_focus:       [2]f32,
+	image_zoom:        f32,
+	text_canvas:       Maybe(Text_Canvas),
+	nested_scroll:     Nested_Scroll_Connection,
+	floating:          Floating_Layer,
+}
+
+@(private)
 Element :: struct {
-	id:                   u64,
-	using node:           layout_engine.Node,
-	last_child:           int,
-	scroll:               Scroll_Info,
-	auto_slots:           [Auto_ID_Kind]u64,
-	pointer_blocker:      bool,
-	capture_only:         bool,
-	window_hit_region:    Window_Hit_Region,
-	target_index:         int,
-	pointer_hit_slop:     [2]f32,
-	color, overlay_color: Color,
-	opacity:              Maybe(f32),
-	blur:                 f32,
-	backdrop_blur:        f32,
-	shape_group_open:     bool,
-	shape_group_layer:    Shape_Layer,
-	borders:              []Border,
-	shadows:              []Shadow,
-	shapes:               [dynamic]Element_Shape,
-	image:                Image_Handle,
-	image_fit:            Image_Fit,
-	image_focus:          [2]f32,
-	image_zoom:           f32,
-	text:                 ^Frame_Text,
-	text_canvas:          Maybe(Text_Canvas),
-	clip_axes:            Clip_Config,
-	radii:                Corner_Radius,
-	clip_index:           u32,
-	parent_clip:          u32,
-	scroll_handoff:       bool,
-	scroll_elastic:       bool,
-	nested_scroll:        Nested_Scroll_Connection,
-	floating:             Floating_Layer,
-	layer_index:          u32,
-	paint_root:           int,
-	subtree_end:          int,
+	id:                u64,
+	using node:        layout_engine.Node,
+	borders:           []Border,
+	text:              ^Frame_Text,
+	last_child:        int,
+	target_index:      int,
+	paint_root:        int,
+	subtree_end:       int,
+	scroll:            Scroll_Info,
+	solid_color:       RGBA,
+	radii:             Corner_Radius,
+	pointer_hit_slop:  [2]f32,
+	auto_slots:        [Auto_ID_Kind]u32,
+	clip_index:        u32,
+	parent_clip:       u32,
+	layer_index:       u32,
+	extras_index:      u32,
+	window_hit_region: Window_Hit_Region,
+	flags:             Element_Flags,
+	clip_axes:         Clip_Config,
+}
+
+@(private)
+element_extras :: #force_inline proc(frame: ^Element_Frame, elem: ^Element) -> ^Element_Extras {
+	if frame == nil || elem == nil || elem.extras_index == 0 {return nil}
+	return &frame.extras[elem.extras_index - 1]
+}
+
+@(private)
+element_extras_or_add :: proc(frame: ^Element_Frame, elem: ^Element) -> (^Element_Extras, bool) {
+	if elem.extras_index != 0 {
+		return &frame.extras[elem.extras_index - 1], true
+	}
+	if _, err := append(&frame.extras, Element_Extras{}); err != nil {
+		return nil, false
+	}
+	elem.extras_index = u32(len(frame.extras))
+	return &frame.extras[elem.extras_index - 1], true
+}
+
+@(private)
+element_color :: #force_inline proc(frame: ^Element_Frame, elem: ^Element) -> Color {
+	if .Has_Solid_Color in elem.flags {return elem.solid_color}
+	if ex := element_extras(frame, elem); ex != nil {return ex.gradient_color}
+	return nil
+}
+
+@(private)
+element_set_color :: proc(frame: ^Element_Frame, elem: ^Element, color: Color) -> bool {
+	switch c in color {
+	case RGBA:
+		elem.solid_color = c
+		elem.flags += {.Has_Solid_Color}
+		if ex := element_extras(frame, elem); ex != nil {ex.gradient_color = nil}
+	case Gradient:
+		ex, ok := element_extras_or_add(frame, elem)
+		if !ok {return false}
+		ex.gradient_color = color
+		elem.flags -= {.Has_Solid_Color}
+	case nil:
+		elem.flags -= {.Has_Solid_Color}
+		if ex := element_extras(frame, elem); ex != nil {ex.gradient_color = nil}
+	}
+	return true
 }
 
 @(private)
@@ -1208,6 +1364,7 @@ Element_Frame :: struct {
 	pixel_density:          f32,
 	has_window_hit_regions: bool,
 	elements:               [dynamic]Element,
+	extras:                 [dynamic]Element_Extras,
 	indices:                map[u64]int,
 	order:                  [dynamic]int,
 	clips:                  [dynamic]Clip_Geometry,
@@ -1221,6 +1378,7 @@ begin_layout :: proc(state: ^State) -> bool {
 	layout.building.pixel_density = layout.pixel_density
 	layout.building.has_window_hit_regions = false
 	clear(&layout.building.elements)
+	clear(&layout.building.extras)
 	clear(&layout.building.indices)
 	clear(&layout.building.layers)
 	layout.open = 0
@@ -1506,7 +1664,7 @@ identify_element :: proc(state: ^State, element: ^Element, identifier: ID, kind:
 	frame := &state.layout.building
 	parent := &frame.elements[element.parent]
 	if identifier == nil {
-		element.id = scoped_hash(parent.id, kind, {index = parent.auto_slots[kind]})
+		element.id = scoped_hash(parent.id, kind, {index = u64(parent.auto_slots[kind])})
 		parent.auto_slots[kind] += 1
 	} else {
 		switch value in identifier {
@@ -1746,7 +1904,7 @@ prepaint :: proc(state: ^State) -> bool {
 	// and programmatic scrolling. Only the presented geometry rubber-bands.
 	elastic := &state.touch.elastic
 	elastic_index := frame.building.indices[elastic.owner.id]
-	if elastic_index != 0 && elements[elastic_index].scroll_elastic {
+	if elastic_index != 0 && .Scroll_Elastic in elements[elastic_index].flags {
 		offset := &elements[elastic_index].rules.child_offset
 		canonical := offset^
 		offset[.X] -= elastic.motion.x.value
@@ -1776,16 +1934,17 @@ prepare_geometry :: proc(layout: ^Element_Frame, roots: ^[dynamic]Frame_Root) ->
 		if index == 0 {continue}
 		node := &element.rules
 		geometry := &element.geometry
-		bounds := frame_element_bounds(&element)
+		bounds := frame_element_bounds(layout, &element)
 		parent_clip := elements[element.parent].clip_index
 		element.paint_root = elements[element.parent].paint_root
 		if attachment := node.attachment; attachment.active {
 			element.paint_root = index
 			parent_clip = 0
-			if element.floating.inherit_clip {
+			fl := element_extras(layout, &element)
+			if fl != nil && fl.floating.inherit_clip {
 				parent_clip = elements[attachment.target].clip_index
 			}
-			append(roots, Frame_Root{index, element.floating.z_index})
+			append(roots, Frame_Root{index, fl != nil ? fl.floating.z_index : 0})
 		}
 		element.parent_clip = parent_clip
 		element.clip_index = parent_clip
@@ -1814,7 +1973,7 @@ prepaint_record_headless_layers :: proc(state: ^State) {
 	for layer in frame.layers {
 		idx := frame.indices[layer.key]
 		if idx == 0 {continue}
-		b := frame_element_bounds(&frame.elements[idx])
+		b := frame_element_bounds(frame, &frame.elements[idx])
 		density := frame.pixel_density > 0 ? frame.pixel_density : f32(1)
 		w_px := u32(math.ceil(max(b.width, 0) * density))
 		h_px := u32(math.ceil(max(b.height, 0) * density))
@@ -1893,7 +2052,7 @@ prepare_hit_geometry :: proc(frame: ^Element_Frame, interaction: ^Interaction) {
 @(private)
 frame_contains :: proc(layout: ^Layout, index: int, position: [2]f32, use_hit_slop: bool) -> bool {
 	element := &layout.completed.elements[index]
-	bounds := frame_element_bounds(element)
+	bounds := frame_element_bounds(&layout.completed, element)
 	if use_hit_slop {
 		slop := element.pointer_hit_slop
 		bounds = {bounds.x - slop.x, bounds.y - slop.y, bounds.width + 2 * slop.x, bounds.height + 2 * slop.y}
@@ -1904,10 +2063,11 @@ frame_contains :: proc(layout: ^Layout, index: int, position: [2]f32, use_hit_sl
 }
 
 @(private)
-frame_element_bounds :: proc(element: ^Element) -> Bounds {
+frame_element_bounds :: proc(frame: ^Element_Frame, element: ^Element) -> Bounds {
 	bounds := element.geometry.bounds
-	expand := element.floating.expand
-	if expand == {} {return bounds}
+	ex := element_extras(frame, element)
+	if ex == nil || ex.floating.expand == {} {return bounds}
+	expand := ex.floating.expand
 	return {bounds.x - expand.x, bounds.y - expand.y,
 		bounds.width + 2 * expand.x, bounds.height + 2 * expand.y}
 }
@@ -1956,7 +2116,7 @@ previous_bounds :: proc(id: ID = {}, ctx: ^Context = nil) -> (Bounds, bool) {
 	element := resolve_element_id(state, id)
 	data := completed_element(&state.layout, element.id)
 	if data == nil {return {}, false}
-	return frame_element_bounds(data), true
+	return frame_element_bounds(&state.layout.completed, data), true
 }
 
 get_scroll_info :: proc(id: ID = {}, ctx: ^Context = nil) -> Scroll_Info {
@@ -2024,7 +2184,7 @@ get_window_hit_region :: proc(position: [2]f32, ctx: ^Context = nil) -> Window_H
 focus_bounds_reveal :: proc(layout: ^Layout, target: Element_ID, clip_index: u32, keyboard_inset: f32 = 0) {
 	data := completed_element(layout, target.id)
 	if data == nil {return}
-	bounds := frame_element_bounds(data)
+	bounds := frame_element_bounds(&layout.completed, data)
 	clip := clip_index
 	for clip != 0 {
 		entry := layout.completed.clips[clip]
