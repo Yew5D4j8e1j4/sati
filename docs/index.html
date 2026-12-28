@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sati Documentation — Guide, Architecture &amp; Complete API Reference</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="menu-toggle" class="icon-btn mobile-only" aria-label="Toggle navigation" title="Toggle navigation">☰</button>
+      <a href="#guide/overview" class="brand" id="brand-link">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-name">Sati</span>
+        <span class="brand-sub">Documentation</span>
+      </a>
+      <nav class="pillar-tabs" role="tablist" aria-label="Documentation pillars">
+        <button class="pillar-tab" data-pillar="guide" role="tab">General Guide</button>
+        <button class="pillar-tab" data-pillar="verbose" role="tab">Verbose Deep-Dive</button>
+        <button class="pillar-tab" data-pillar="api" role="tab">API Reference</button>
+      </nav>
+    </div>
+    <div class="topbar-right">
+      <button id="search-trigger" class="search-trigger" aria-label="Search documentation">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <span class="search-placeholder">Search guide, internals, and all 2,887 symbols…</span>
+        <kbd>/</kbd>
+      </button>
+      <button id="theme-toggle" class="icon-btn" aria-label="Toggle dark mode" title="Toggle light/dark theme">☾</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="Section navigation">
+      <div id="sidebar-content" class="sidebar-inner"></div>
+    </aside>
+
+    <main class="main" id="main">
+      <div id="content" class="content"></div>
+      <footer class="doc-footer">
+        <span>Sati Immediate-Mode GUI Library for Odin · Zero-SDL Native Wayland / Win32 / Android · CPU Tile &amp; Vulkan Compute Renderers</span>
+      </footer>
+    </main>
+
+    <aside class="toc" id="toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <nav id="toc-list" class="toc-list"></nav>
+    </aside>
+  </div>
+
+  <!-- Global fuzzy search modal -->
+  <div id="search-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Search Sati documentation">
+    <div class="search-dialog">
+      <div class="search-input-row">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input id="search-input" type="text" placeholder="Type a symbol, proc, struct, shader, or topic (e.g. open_control, dmabuf, srgb, backdrop_blur)…" autocomplete="off" spellcheck="false">
+        <div class="search-scope-pills" id="search-scope-pills">
+          <button class="pill active" data-scope="all">All</button>
+          <button class="pill" data-scope="guide">Guide</button>
+          <button class="pill" data-scope="verbose">Verbose</button>
+          <button class="pill" data-scope="api">API</button>
+        </div>
+        <button id="search-close" class="icon-btn" aria-label="Close search">✕</button>
+      </div>
+      <div id="search-meta" class="search-meta"></div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <!-- Registry initialized before content scripts -->
+  <script>
+    window.SATI_DOCS = {
+      guide: [],
+      verbose: [],
+      apiCategories: []
+    };
+  </script>
+
+  <!-- Pillar 1: General Guide -->
+  <script src="guide/guide.js"></script>
+
+  <!-- Pillar 2: Verbose Deep-Dive (14 chapters) -->
+  <script src="verbose/core_and_layout.js"></script>
+  <script src="verbose/text_and_renderers.js"></script>
+  <script src="verbose/platforms_and_kits.js"></script>
+
+  <!-- Pillar 3: Complete SDL3-style API Reference (Public + Private) -->
+  <script src="api/api_core.js"></script>
+  <script src="api/api_input_paint.js"></script>
+  <script src="api/api_text_media.js"></script>
+  <script src="api/api_widgets.js"></script>
+  <script src="api/api_widgets_kde.js"></script>
+  <script src="api/api_platforms.js"></script>
+  <script src="api/api_renderers.js"></script>
+
+  <!-- Interactive App Engine -->
+  <script src="assets/app.js"></script>
+</body>
+</html>
