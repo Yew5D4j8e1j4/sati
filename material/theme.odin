@@ -98,7 +98,31 @@ to_sati_palette :: proc(s: Color_Scheme) -> sati.Theme_Palette {
 	}
 }
 
-// Install a Material 3 Theme on ctx and synchronize Sati's built-in Theme/Palette.
+// Build a sati.Widget_Theme so Sati's built-in Context_Menu and Scrollbar match M3 geometry & elevation.
+to_sati_widget_theme :: proc(s: Color_Scheme) -> sati.Widget_Theme {
+	wt: sati.Widget_Theme
+	wt.widgets[.Context_Menu] = {
+		corner_radius  = SHAPE_RADIUS[.Extra_Small],
+		border_enabled = false,
+		border_width   = 0,
+		padding        = {top = 8, bottom = 8, left = 0, right = 0},
+		font_size      = TYPE_SCALE[.Label_Large].font_size,
+		bg_color       = s.surface_container,
+		text_color     = s.on_surface,
+		item = {
+			height        = 40,
+			corner_radius = 0,
+			padding       = {left = 12, right = 12, top = 8, bottom = 8},
+			bg_color      = s.surface_container,
+			hovered_color = blend_over(s.surface_container, with_alpha(s.on_surface, STATE_HOVER_ALPHA)),
+			pressed_color = blend_over(s.surface_container, with_alpha(s.on_surface, STATE_PRESS_ALPHA)),
+			text_color    = s.on_surface,
+		},
+	}
+	return wt
+}
+
+// Install a Material 3 Theme on ctx and synchronize Sati's built-in Theme/Palette and Widget_Theme.
 set_theme :: proc(theme: Theme, ctx: ^sati.Context = nil) {
 	slot_idx := -1
 	for &slot, i in context_themes {
@@ -121,6 +145,13 @@ set_theme :: proc(theme: Theme, ctx: ^sati.Context = nil) {
 		dark  = to_sati_palette(theme.dark),
 	}
 	sati.set_theme(sati_theme, theme.mode, ctx)
+
+	mode := theme.mode
+	if mode == .System || mode == .Unchanged {
+		mode = sati.get_platform_metrics(ctx).system_theme == .Dark ? .Dark : .Light
+	}
+	active_scheme := mode == .Dark ? theme.dark : theme.light
+	sati.set_widget_theme(to_sati_widget_theme(active_scheme), ctx)
 }
 
 // Clear a context's stored M3 theme slot (optional, e.g. on context teardown).

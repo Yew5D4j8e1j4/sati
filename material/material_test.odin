@@ -96,6 +96,18 @@ material_widgets_headless_render_and_interact :: proc(t: ^testing.T) {
 	if sati.box({width = sati.grow(), height = sati.grow(), color = scheme(&ctx).surface, padding = sati.insets(16), child_gap = 12}, "shot", &ctx) {
 		_ = button("Save", {variant = .Filled}, "save_btn", &ctx)
 		_ = switch_toggle(&sw_on, {label = "Active", show_icons = true}, "shot_sw", &ctx)
+		_ = expressive_button("Morph", {variant = .Filled, size = .M, shape = .Round}, "eb1", &ctx)
+		_ = button_group({"One", "Two"}, &seg_idx, "bg1", ctx = &ctx)
+		_ = connected_button_group({"A", "B", "C"}, &seg_idx, "cg1", ctx = &ctx)
+		_, _ = split_button("Send", {"Schedule", "Save Draft"}, .Filled, id = "sb1", ctx = &ctx)
+		fm_open := false
+		_ = fab_menu(&fm_open, "+", {{icon = "✎", label = "Note"}}, id = "fm1", ctx = &ctx)
+		if floating_toolbar({style = .Vibrant}, "ft1", &ctx) {
+			_ = icon_button("★", {variant = .Standard}, "ft_i1", &ctx)
+		}
+		wavy_linear_progress(0.6, id = "wlp1", ctx = &ctx)
+		wavy_circular_progress(0.6, id = "wcp1", ctx = &ctx)
+		loading_indicator(48, true, "li_exp", &ctx)
 	}
 	w, h, ok := sati.end_frame_to_pixels(&pixels, &ctx)
 	testing.expect(t, ok && w == 640 && h == 480 && len(pixels) == 640 * 480 * 4)
