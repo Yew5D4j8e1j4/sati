@@ -272,6 +272,7 @@ Paint_Layer_Pass :: struct {
 	size:          [2]f32,
 	clear_color:   RGBA,
 	opaque:        bool,
+	blur:          f32,
 	command_start: u32,
 	command_count: u32,
 }

@@ -891,6 +891,56 @@ paint_canvas_triangle :: proc(canvas: ^Paint_Canvas, p0, p1, p2: [2]f32, color: 
 	canvas_triangle(canvas, p0, p1, p2, color, stroke_width, corner_radius, space)
 }
 
+paint_canvas_quad_bezier :: proc(canvas: ^Paint_Canvas, p0, p1, p2: [2]f32, color: Color, thickness: f32 = 1.5, segments: int = 24, space: Shape_Space = .Local) {
+	if canvas == nil {return}
+	n := clamp(segments, 4, 128)
+	prev := p0
+	for i in 1 ..= n {
+		t := f32(i) / f32(n)
+		u := 1.0 - t
+		cur := p0 * (u * u) + p1 * (2.0 * u * t) + p2 * (t * t)
+		canvas_line(canvas, prev, cur, color, thickness, true, space)
+		prev = cur
+	}
+}
+
+paint_canvas_cubic_bezier :: proc(canvas: ^Paint_Canvas, p0, p1, p2, p3: [2]f32, color: Color, thickness: f32 = 1.5, segments: int = 32, space: Shape_Space = .Local) {
+	if canvas == nil {return}
+	n := clamp(segments, 4, 128)
+	prev := p0
+	for i in 1 ..= n {
+		t := f32(i) / f32(n)
+		u := 1.0 - t
+		u2 := u * u
+		t2 := t * t
+		cur := p0 * (u2 * u) + p1 * (3.0 * u2 * t) + p2 * (3.0 * u * t2) + p3 * (t2 * t)
+		canvas_line(canvas, prev, cur, color, thickness, true, space)
+		prev = cur
+	}
+}
+
+paint_canvas_dashed_line :: proc(canvas: ^Paint_Canvas, a, b: [2]f32, color: Color, thickness: f32 = 1.5, dash_len: f32 = 6, gap_len: f32 = 4, space: Shape_Space = .Local) {
+	if canvas == nil || !(dash_len > 0) {return}
+	d := b - a
+	total := math.sqrt(d.x * d.x + d.y * d.y)
+	if total < 0.001 {return}
+	dir := d / total
+	step := dash_len + max(gap_len, 0.5)
+	pos: f32 = 0
+	for pos < total {
+		end := min(pos + dash_len, total)
+		canvas_line(canvas, a + dir * pos, a + dir * end, color, thickness, false, space)
+		pos += step
+	}
+}
+
+paint_canvas_polygon_fill :: proc(canvas: ^Paint_Canvas, points: [][2]f32, color: Color, space: Shape_Space = .Local) {
+	if canvas == nil || len(points) < 3 {return}
+	for i in 1 ..< len(points) - 1 {
+		canvas_triangle(canvas, points[0], points[i], points[i + 1], color, 0, 0, space)
+	}
+}
+
 draw_line :: proc(
 	a, b: [2]f32,
 	color: Color,

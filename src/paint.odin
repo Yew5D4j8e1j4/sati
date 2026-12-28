@@ -912,6 +912,61 @@ emit_order_range :: proc(
 			render.clip_rect_empty(scratch.clip_rects[element.clip_index]) &&
 			subtree_end > order_index
 		element_blur := element.blur
+		if element_blur > 0.0 && !is_layer_pass && u64(len(out.layer_passes)) < u64(max(u32)) {
+			// True isolated offscreen Gaussian layer blur (works identically on Vulkan & CPU with zero background bleed).
+			pad := math.ceil(element_blur * 3.0)
+			ub := Bounds{bounds.x - pad, bounds.y - pad, bounds.width + pad * 2.0, bounds.height + pad * 2.0}
+			if ub.width > 0 && ub.height > 0 {
+				blur_key := element.id ~ 0xB102_0000_0000_0001
+				prev_target := build.target_commands
+				prev_clip := build.clip
+				prev_clip_idx := build.clip_index
+				prev_overlay := build.overlay
+				overlay_depth := len(scratch.overlay_stack)
+
+				sub_clip := render.Clip_Rect{ub.x, ub.y, ub.x + ub.width, ub.y + ub.height}
+				build.target_commands = &out.layer_commands
+				build.overlay = {}
+				build.clip = sub_clip
+				build.clip_index = 0
+				cmd_start := u32(len(out.layer_commands))
+
+				ok := emit_element_visuals(build, images, element, bounds)
+				if ok && !skip_subtree && subtree_end > order_index + 1 {
+					ok = emit_order_range(build, layout, images, order_index + 1, subtree_end, true, sub_clip, element.parent_clip)
+				}
+
+				resize(&scratch.overlay_stack, overlay_depth)
+				build.overlay = prev_overlay
+				build.clip = prev_clip
+				build.clip_index = prev_clip_idx
+				build.target_commands = prev_target
+				if !ok {return false}
+
+				cmd_count := u32(len(out.layer_commands)) - cmd_start
+				if cmd_count > 0 {
+					if _, err := append(&out.layer_passes, render.Paint_Layer_Pass{
+						key           = blur_key,
+						origin        = {ub.x, ub.y},
+						size          = {ub.width, ub.height},
+						clear_color   = {0, 0, 0, 0},
+						opaque        = false,
+						blur          = element_blur,
+						command_start = cmd_start,
+						command_count = cmd_count,
+					}); err != nil {return false}
+					if !render.clip_rect_empty(build.clip) {
+						if !paint_append(build, render_command(ub, {}, render.Paint_Layer_Draw{
+							key     = blur_key,
+							opacity = element_opacity,
+							opaque  = false,
+						})) {return false}
+					}
+				}
+			}
+			order_index = subtree_end
+			continue
+		}
 		if element_opacity < 1.0 || element_blur > 0.0 {
 			target := build.target_commands != nil ? build.target_commands : &out.commands
 			barrier_begin_idx := len(target^)

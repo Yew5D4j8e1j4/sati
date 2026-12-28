@@ -3022,6 +3022,11 @@ cpu_render_frame_rects :: proc(
 			layer_target := Target{layer.pixels[:], w, h, w}
 			layer_clip := [1]Clip{target_clip(layer_target)}
 			execute_commands(r, layer_target, frame, frame.layer_commands[start:end], pass.origin, scale, glyphs, images, layer_clip[:])
+			if pass.blur > 0.1 {
+				sigma := pass.blur * f32(scale)
+				tmp := make([dynamic]u32, 0, w * h, context.temp_allocator)
+				cpu_gaussian_blur_argb(layer.pixels[:w * h], w, h, sigma, &tmp)
+			}
 		}
 	}
 

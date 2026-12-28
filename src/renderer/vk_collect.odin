@@ -541,6 +541,16 @@ gpu_collect_commands :: proc(
 		if !gpu_begin_chunk(renderer) {return false}
 		cmds := frame.layer_commands[pass.command_start : pass.command_start + pass.command_count]
 		if !gpu_collect_command_list(renderer, frame, cmds, layer_clip, scale, rasterizer, images) {return false}
+		if pass.blur > 0.1 && len(renderer.chunks) > chunk_start {
+			last_chunk := &renderer.chunks[len(renderer.chunks) - 1]
+			last_chunk.backdrop_blur = GPU_Backdrop_Blur_Op{
+				active = true,
+				region = {i32(origin_px.x), i32(origin_px.y), i32(origin_px.x) + i32(w_px), i32(origin_px.y) + i32(h_px)},
+				shape  = {origin_px.x, origin_px.y, f32(w_px), f32(h_px)},
+				radii  = {0, 0, 0, 0},
+				sigma  = max(pass.blur * scale, f32(0.25)),
+			}
+		}
 		chunk_count := len(renderer.chunks) - chunk_start
 		if _, err := append(&renderer.layer_plans, VK_Layer_Pass_Plan{
 			key         = pass.key,
