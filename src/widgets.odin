@@ -253,9 +253,10 @@ DEFAULT_BUTTON :: Button_Config{
 }
 
 Button_Scope :: struct {
-	opened:   bool,
-	response: Response,
-	ink:      RGBA,
+	opened:    bool,
+	response:  Response,
+	ink:       RGBA,
+	font_size: u16,
 }
 
 @(deferred_in_out = button_content_end)
@@ -303,7 +304,7 @@ open_button_with_kind :: proc(config: Button_Config, kind: Widget_Kind, id: ID, 
 		return {}
 	}
 	apply_control_cursor(cfg.disabled, response, ctx)
-	return {opened = true, response = response, ink = foreground}
+	return {opened = true, response = response, ink = foreground, font_size = resolve_widget_font_size(config.font_size, DEFAULT_BUTTON.font_size, ws)}
 }
 
 close_button :: proc(scope: Button_Scope, ctx: ^Context = nil) {
@@ -313,8 +314,7 @@ close_button :: proc(scope: Button_Scope, ctx: ^Context = nil) {
 button :: proc(label: string, config: Button_Config = DEFAULT_BUTTON, id: ID = {}, ctx: ^Context = nil) -> bool {
 	scope := button_content(config, id, ctx)
 	if !scope.opened {return false}
-	ws := resolve_widget_style(.Button, ctx)
-	if label != "" {text(label, {color = scope.ink, font_size = resolve_widget_font_size(config.font_size, DEFAULT_BUTTON.font_size, ws)}, ctx)}
+	if label != "" {text(label, {color = scope.ink, font_size = scope.font_size}, ctx)}
 	return scope.response.activated
 }
 

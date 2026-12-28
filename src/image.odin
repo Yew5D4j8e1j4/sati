@@ -36,6 +36,7 @@ Image_Resource :: struct {
 	external:       bool,
 	needs_recovery: bool,
 	status:         Image_Status,
+	premultiplied:  bool,
 	cpu_pixels:     []u8,
 	cpu_pitch:      int,
 }
@@ -201,6 +202,7 @@ load_image_rgba :: proc(pixels: []u8, width, height: i32, premultiplied := false
 			height = int(height),
 		})
 	}
+	entry.premultiplied = true
 	request_frame(state.ctx)
 	return handle
 }
@@ -250,6 +252,7 @@ image_store_cpu :: proc(images: ^Images, entry: ^Image_Resource, pixels: render.
 	entry.cpu_pitch = row_bytes
 	entry.width = u32(pixels.width)
 	entry.height = u32(pixels.height)
+	entry.premultiplied = pixels.premultiplied
 	entry.status = .Ready
 	return true
 }
@@ -265,7 +268,7 @@ image_resolve_cpu :: proc(data: rawptr, handle: render.Image_Handle) -> (render.
 		width           = int(entry.width),
 		height          = int(entry.height),
 		row_pitch_bytes = entry.cpu_pitch,
-		premultiplied   = false,
+		premultiplied   = entry.premultiplied,
 	}, true
 }
 

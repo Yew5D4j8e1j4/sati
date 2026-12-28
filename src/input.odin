@@ -186,8 +186,12 @@ Interaction :: struct {
 	pointer_gesture:       Pointer_Gesture,
 	registration_scope_id: Element_ID,
 	focus_before_scope:    Element_ID,
-	focus_scope_returns:   [32]Focus_Scope_Return,
+	focus_scope_returns:      [32]Focus_Scope_Return,
 	focus_scope_return_count: int,
+	hovered_ancestors:        [32]u64,
+	hovered_ancestor_count:   int,
+	focused_ancestors:        [32]u64,
+	focused_ancestor_count:   int,
 }
 
 @(private)
@@ -1190,8 +1194,8 @@ interact :: proc(id: ID = {}, config: Interaction_Config = {}, ctx: ^Context = n
 		}
 		return {}
 	}
-	hw := is_element_descendant(state, interaction.hovered_target_id, entry.id)
-	fw := interaction.focus.visible && is_element_descendant(state, interaction.focus.id, entry.id)
+	hw := ancestor_chain_contains(interaction.hovered_ancestors[:interaction.hovered_ancestor_count], entry.id.id)
+	fw := interaction.focus.visible && ancestor_chain_contains(interaction.focused_ancestors[:interaction.focused_ancestor_count], entry.id.id)
 	return get_resolved_response(interaction, entry.id, hw, fw)
 }
 
@@ -1331,13 +1335,51 @@ get_or_add_result :: proc(interaction: ^Interaction, id: Element_ID) -> ^Interac
 }
 
 @(private)
+collect_ancestor_chain :: proc(state: ^State, leaf: Element_ID, out: ^[32]u64) -> int {
+	if state == nil || leaf.id == 0 {return 0}
+	cur := state.layout.completed.indices[leaf.id]
+	count: int
+	for count < len(out) && cur > 0 && cur < len(state.layout.completed.elements) {
+		elem := &state.layout.completed.elements[cur]
+		out[count] = elem.id
+		count += 1
+		cur = elem.parent
+	}
+	return count
+}
+
+@(private)
+update_interaction_ancestors :: proc(state: ^State) {
+	if state == nil {return}
+	interaction := &state.interaction
+	interaction.hovered_ancestor_count = collect_ancestor_chain(state, interaction.hovered_target_id, &interaction.hovered_ancestors)
+	interaction.focused_ancestor_count = interaction.focus.visible ? collect_ancestor_chain(state, interaction.focus.id, &interaction.focused_ancestors) : 0
+}
+
+@(private)
+ancestor_chain_contains :: #force_inline proc(chain: []u64, id: u64) -> bool {
+	if id == 0 {return false}
+	for entry in chain {
+		if entry == id {return true}
+	}
+	return false
+}
+
+@(private)
 is_element_descendant :: proc(state: ^State, leaf, ancestor: Element_ID) -> bool {
 	if state == nil || leaf.id == 0 || ancestor.id == 0 {return false}
 	if leaf == ancestor {return true}
+	interaction := &state.interaction
+	if leaf == interaction.hovered_target_id {
+		return ancestor_chain_contains(interaction.hovered_ancestors[:interaction.hovered_ancestor_count], ancestor.id)
+	}
+	if interaction.focus.visible && leaf == interaction.focus.id {
+		return ancestor_chain_contains(interaction.focused_ancestors[:interaction.focused_ancestor_count], ancestor.id)
+	}
 	cur := state.layout.completed.indices[leaf.id]
 	for _ in 0 ..< 256 {
 		if cur <= 0 || cur >= len(state.layout.completed.elements) {return false}
-		elem := state.layout.completed.elements[cur]
+		elem := &state.layout.completed.elements[cur]
 		if elem.id == ancestor.id {return true}
 		cur = elem.parent
 	}
@@ -1435,9 +1477,10 @@ get_response :: proc(id: ID = {}, ctx: ^Context = nil) -> Response {
 		if target.disabled || !is_target_in_scope(&state.interaction, target) {return {}}
 	}
 	elem_id := Element_ID{element.id}
-	hw := is_element_descendant(state, state.interaction.hovered_target_id, elem_id)
-	fw := state.interaction.focus.visible && is_element_descendant(state, state.interaction.focus.id, elem_id)
-	return get_resolved_response(&state.interaction, elem_id, hw, fw)
+	interaction := &state.interaction
+	hw := ancestor_chain_contains(interaction.hovered_ancestors[:interaction.hovered_ancestor_count], elem_id.id)
+	fw := interaction.focus.visible && ancestor_chain_contains(interaction.focused_ancestors[:interaction.focused_ancestor_count], elem_id.id)
+	return get_resolved_response(interaction, elem_id, hw, fw)
 }
 
 set_focus :: proc(id: ID, visible := true, ctx: ^Context = nil) {

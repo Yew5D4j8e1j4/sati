@@ -501,7 +501,11 @@ add_text :: proc(value: string, config: Text_Config, ctx: ^Context, ellipsis := 
 	if err != nil {layout_submit_failed(state, "could not copy text"); return 0}
 	text^ = {state = state, value = owned, config = config, ellipsis = ellipsis || config.ellipsis}
 	text.lines.allocator = allocator
-	if text.config.color == nil {text.config.color = get_palette(ctx).color_text}
+	if text.config.color == nil {
+		if pal := get_palette_ptr(state); pal != nil {
+			text.config.color = pal.color_text
+		}
+	}
 	if text.config.font_size == 0 {text.config.font_size = 18}
 	if !config.unscaled_text {
 		text.config.font_size = scaled_text_size(text.config.font_size, ctx)
@@ -1118,14 +1122,17 @@ Floating_Layer :: struct {
 
 @(private)
 Frame_Text :: struct {
-	state:      ^State,
-	value:      string,
-	config:     Text_Config,
-	lines:      [dynamic]Text_Run,
-	pre_shaped: bool,
-	ellipsis:   bool,
-	offset:     [2]f32,
-	line_origins: [][2]f32,
+	state:         ^State,
+	value:         string,
+	config:        Text_Config,
+	lines:         [dynamic]Text_Run,
+	pre_shaped:    bool,
+	ellipsis:      bool,
+	has_wrapped:   bool,
+	finalized:     bool,
+	wrapped_width: f32,
+	offset:        [2]f32,
+	line_origins:  [][2]f32,
 }
 
 @(private)
@@ -1145,6 +1152,7 @@ next_text_line :: proc(value: string, wrap: Text_Wrap_Mode) -> (line, rest: stri
 @(private)
 frame_text_intrinsic :: proc(text: ^Frame_Text) -> (intrinsic: layout_engine.Intrinsic, ok: bool) {
 	intrinsic.reflow_height = true
+	state := text.state
 	remaining := text.value
 	for {
 		line, rest, more := next_text_line(remaining, text.config.wrap_mode)
@@ -1153,14 +1161,36 @@ frame_text_intrinsic :: proc(text: ^Frame_Text) -> (intrinsic: layout_engine.Int
 		intrinsic.size[.X] = max(intrinsic.size[.X], run.width)
 		intrinsic.size[.Y] = max(intrinsic.size[.Y], text_line_height(text, run))
 		if text.config.wrap_mode == .Words {
-			for words := line; len(words) != 0; {
-				word, _, tail := strings.partition(words, " ")
-				if word != "" {
-					part, measured := frame_shape(text, word, false)
-					if !measured {return {}, false}
-					intrinsic.minimum[.X] = max(intrinsic.minimum[.X], part.width)
+			entry, handle := resolve_font(&state.fonts, text.config.font)
+			density := state.layout.pixel_density
+			pixel_size := u16(max(math.round(f32(text.config.font_size) * density), 1))
+			key := Font_Run_Key{
+				text          = line,
+				font          = handle,
+				pixel_size    = pixel_size,
+				density       = transmute(u32)density,
+				spacing       = transmute(u32)f32(text.config.letter_spacing),
+				right_to_left = text.config.right_to_left,
+			}
+			cached := entry != nil ? &state.fonts.runs[key] : nil
+			if cached != nil && cached.has_max_word {
+				intrinsic.minimum[.X] = max(intrinsic.minimum[.X], cached.max_word_width)
+			} else {
+				max_w: f32
+				for words := line; len(words) != 0; {
+					word, _, tail := strings.partition(words, " ")
+					if word != "" {
+						part, measured := frame_shape(text, word, false)
+						if !measured {return {}, false}
+						max_w = max(max_w, part.width)
+					}
+					words = tail
 				}
-				words = tail
+				if cached != nil {
+					cached.max_word_width = max_w
+					cached.has_max_word = true
+				}
+				intrinsic.minimum[.X] = max(intrinsic.minimum[.X], max_w)
 			}
 		}
 		if !more {break}
@@ -1229,13 +1259,18 @@ add_element :: proc(state: ^State, identifier: ID, kind: Auto_ID_Kind = .Leaf) -
 	element := Element{parent = layout.open}
 	if !identify_element(state, &element, identifier, kind) {return 0}
 	index := len(frame.elements)
-	if _, err := append(&frame.elements, element); err != nil {
-		layout_submit_failed(state, "could not allocate frame element")
-		return 0
-	}
-	_, slot, _, error := map_entry(&frame.indices, element.id)
+	_, slot, inserted, error := map_entry(&frame.indices, element.id)
 	if error != nil {
 		layout_submit_failed(state, "could not index the element handle")
+		return 0
+	}
+	if !inserted {
+		layout_submit_failed(state, "duplicate element key or ID collision")
+		return 0
+	}
+	if _, err := append(&frame.elements, element); err != nil {
+		delete_key(&frame.indices, element.id)
+		layout_submit_failed(state, "could not allocate frame element")
 		return 0
 	}
 	slot^ = index
@@ -1301,6 +1336,8 @@ ellipsize_line :: proc(text: ^Frame_Text, line: string, width: f32) -> (string, 
 wrap_text :: proc(text: ^Frame_Text, width: f32, out_lines: ^[dynamic]Text_Run = nil) -> (height: f32, ok: bool) {
 	if out_lines != nil {clear(out_lines)}
 	remaining := text.value
+	breaks: [dynamic]int
+	breaks.allocator = context.temp_allocator
 	for {
 		line, rest, more := next_text_line(remaining, text.config.wrap_mode)
 		measure, measured := frame_shape(text, line, false)
@@ -1310,21 +1347,35 @@ wrap_text :: proc(text: ^Frame_Text, width: f32, out_lines: ^[dynamic]Text_Run =
 			visible := line
 			take := len(line)
 			if wrap {
-				last_fit := 0
+				clear(&breaks)
 				for character, at in line {
-					if character != ' ' || at == 0 || line[at - 1] == ' ' {continue}
-					run, shaped := frame_shape(text, line[:at], false)
-					if !shaped {return 0, false}
-					if run.width > width {
-						take = last_fit == 0 ? at : last_fit
-						break
+					if character == ' ' && at > 0 && line[at - 1] != ' ' {
+						append(&breaks, at)
 					}
-					last_fit = at
 				}
-				if take == len(line) && last_fit != 0 {
-					run, shaped := frame_shape(text, line, false)
-					if !shaped {return 0, false}
-					if run.width > width {take = last_fit}
+				if len(breaks) > 0 {
+					// Binary search for the rightmost word boundary that fits within `width`.
+					lo, hi := 0, len(breaks)
+					for lo < hi {
+						mid := lo + (hi - lo) / 2
+						run, shaped := frame_shape(text, line[:breaks[mid]], false)
+						if !shaped {return 0, false}
+						if run.width <= width {
+							lo = mid + 1
+						} else {
+							hi = mid
+						}
+					}
+					if lo == 0 {
+						take = breaks[0]
+					} else if lo < len(breaks) {
+						take = breaks[lo - 1]
+					} else {
+						// All prefix breaks fit; check if the full remainder fits.
+						full_run, shaped := frame_shape(text, line, false)
+						if !shaped {return 0, false}
+						if full_run.width > width {take = breaks[len(breaks) - 1]}
+					}
 				}
 				if take != len(line) {visible = strings.trim_right(line[:take], " ")}
 			}
@@ -1337,11 +1388,6 @@ wrap_text :: proc(text: ^Frame_Text, width: f32, out_lines: ^[dynamic]Text_Run =
 				}
 				run, shaped = frame_shape(text, visible, true)
 				if !shaped {return 0, false}
-				if len(run.glyphs) != 0 {
-					glyphs, err := slice.clone(run.glyphs, out_lines.allocator)
-					if err != nil {return 0, false}
-					run.glyphs = glyphs
-				}
 				if _, err := append(out_lines, run); err != nil {return 0, false}
 			} else if !wrap {
 				run = measure
@@ -1362,7 +1408,16 @@ wrap_text :: proc(text: ^Frame_Text, width: f32, out_lines: ^[dynamic]Text_Run =
 
 @(private)
 frame_text_reflow :: proc(element: ^Element, width: f32) -> (height: f32, ok: bool) {
-	return wrap_text(element.text, width)
+	t := element.text
+	if t.finalized {
+		return wrap_text(t, width)
+	}
+	height, ok = wrap_text(t, width, &t.lines)
+	if ok {
+		t.has_wrapped = true
+		t.wrapped_width = width
+	}
+	return height, ok
 }
 
 @(private)
@@ -1473,7 +1528,7 @@ identify_element :: proc(state: ^State, element: ^Element, identifier: ID, kind:
 			element.id = value.id
 		}
 	}
-	if element.id == 0 || element.id in frame.indices {
+	if element.id == 0 {
 		layout_submit_failed(state, "duplicate element key or ID collision")
 		return false
 	}
@@ -1498,8 +1553,7 @@ Element_State_Buffer :: struct {
 }
 
 // Double-buffered linear arena store for per-element POD state.
-// Live entries touched in `curr` survive publish; untouched `prev` entries are reclaimed
-// in O(1) when the buffers swap and the recycled arena resets.
+// Live entries touched in `curr` survive publish; failed frames roll back atomically on discard.
 @(private)
 Element_State_Store :: struct {
 	prev: Element_State_Buffer,
@@ -1564,26 +1618,29 @@ element_state :: proc(
 	if element.id == 0 {return nil, false}
 	key := Element_State_Key{id = element, type = T}
 	store := &state.element_states
-	if existing, found := store.curr.entries[key]; found {
-		return cast(^T)existing, false
+	_, slot, inserted, err := map_entry(&store.curr.entries, key)
+	if err != nil {return nil, false}
+	if !inserted {
+		return cast(^T)slot^, false
 	}
 	prev_ptr, had_prev := store.prev.entries[key]
 	dst: rawptr
 	if size_of(T) > 0 {
 		alloc := scratch_allocator(&store.curr.arena)
 		bytes: []byte
-		err: mem.Allocator_Error
+		alloc_err: mem.Allocator_Error
 		if had_prev {
-			bytes, err = mem.alloc_bytes_non_zeroed(size_of(T), alignment = align_of(T), allocator = alloc)
+			bytes, alloc_err = mem.alloc_bytes_non_zeroed(size_of(T), alignment = align_of(T), allocator = alloc)
 		} else {
-			bytes, err = mem.alloc_bytes(size_of(T), alignment = align_of(T), allocator = alloc)
+			bytes, alloc_err = mem.alloc_bytes(size_of(T), alignment = align_of(T), allocator = alloc)
 		}
-		if err != nil || len(bytes) != size_of(T) {return nil, false}
+		if alloc_err != nil || len(bytes) != size_of(T) {
+			delete_key(&store.curr.entries, key)
+			return nil, false
+		}
 		dst = raw_data(bytes)
 		if had_prev && prev_ptr != nil {mem.copy(dst, prev_ptr, size_of(T))}
 	}
-	_, slot, _, insert_err := map_entry(&store.curr.entries, key)
-	if insert_err != nil {return nil, false}
 	slot^ = dst
 	return cast(^T)dst, !had_prev
 }
@@ -1656,7 +1713,12 @@ prepaint :: proc(state: ^State) -> bool {
 	t_wrap := time.tick_now()
 	for &element in elements {
 		if element.text == nil || element.text.pre_shaped {continue}
-		if _, ok := wrap_text(element.text, element.geometry.bounds.width, &element.text.lines); !ok {return false}
+		if !element.text.has_wrapped || element.text.wrapped_width != element.geometry.bounds.width {
+			if _, ok := wrap_text(element.text, element.geometry.bounds.width, &element.text.lines); !ok {return false}
+			element.text.has_wrapped = true
+			element.text.wrapped_width = element.geometry.bounds.width
+		}
+		element.text.finalized = true
 	}
 	reflow_text_input_canvases(state)
 	state.frame_timings.text_wrap_us = f64(time.tick_since(t_wrap)) / 1000.0
@@ -1703,9 +1765,7 @@ prepaint :: proc(state: ^State) -> bool {
 @(private)
 prepare_geometry :: proc(layout: ^Element_Frame, roots: ^[dynamic]Frame_Root) -> bool {
 	count := len(layout.elements)
-	if reserve(&layout.clips, count) != nil ||
-	   reserve(&layout.order, count - 1) != nil ||
-	   reserve(roots, count) != nil {return false}
+	if reserve(&layout.order, count - 1) != nil {return false}
 	clear(&layout.clips)
 	clear(&layout.order)
 	clear(roots)
@@ -1771,10 +1831,12 @@ prepaint_record_headless_layers :: proc(state: ^State) {
 @(private)
 frame_order :: proc(layout: ^Element_Frame, roots: []Frame_Root) {
 	elements := layout.elements[:]
-	slice.sort_by(roots, proc(a, b: Frame_Root) -> bool {
-		if a.z == b.z {return a.index < b.index}
-		return a.z < b.z
-	})
+	if len(roots) > 1 {
+		slice.sort_by(roots, proc(a, b: Frame_Root) -> bool {
+			if a.z == b.z {return a.index < b.index}
+			return a.z < b.z
+		})
+	}
 	for tree in roots {
 		root := tree.index
 		index := root
@@ -1864,7 +1926,7 @@ scroll_viewport_contains :: proc(clips: []Clip_Geometry, clip: u32, position: [2
 	bounds := clips[clip].bounds
 	if position.x < bounds.x || position.x >= bounds.x + bounds.width ||
 		position.y < bounds.y || position.y >= bounds.y + bounds.height {return false}
-	return clip_chain_contains(clips, clip, position)
+	return clip_chain_contains(clips, clips[clip].parent_index, position)
 }
 
 @(private)

@@ -3809,6 +3809,7 @@ wb_start_system_resize :: proc(data: rawptr, handle: Window_Handle, edge: Resize
 wb_apply_output :: proc(data: rawptr, handle: Window_Handle, out: ^Output) {
 	wb := cast(^Wayland_Backend)data
 	if wb == nil || out == nil {return}
+	flushed := false
 	if wb.pointer != nil && wb.pointer_enter_serial != 0 && wb.pointer_focus == handle {
 		if out.custom_cursor.active && out.custom_cursor.width > 0 && out.custom_cursor.height > 0 &&
 		   len(out.custom_cursor.pixels) >= int(out.custom_cursor.width * out.custom_cursor.height * 4) {
@@ -3839,6 +3840,7 @@ wb_apply_output :: proc(data: rawptr, handle: Window_Handle, out: ^Output) {
 					send(wb.pointer, Pointer_Request.Set_Cursor, {u = wb.pointer_enter_serial}, {o = wb.cursor_surface}, {i = cc.hot_x}, {i = cc.hot_y})
 					wb.last_custom_pixels = pix_ptr
 					wb.has_last_cursor = false
+					flushed = true
 				}
 			}
 		} else if out.cursor == .None {
@@ -3847,6 +3849,7 @@ wb_apply_output :: proc(data: rawptr, handle: Window_Handle, out: ^Output) {
 				wb.last_cursor = .None
 				wb.has_last_cursor = true
 				wb.last_custom_pixels = nil
+				flushed = true
 			}
 		} else if wb.cursor_shape != nil {
 			if !wb.has_last_cursor || wb.last_cursor != out.cursor || wb.last_custom_pixels != nil {
@@ -3854,11 +3857,15 @@ wb_apply_output :: proc(data: rawptr, handle: Window_Handle, out: ^Output) {
 				wb.last_cursor = out.cursor
 				wb.has_last_cursor = true
 				wb.last_custom_pixels = nil
+				flushed = true
 			}
 		}
 	}
-	if wb.text_input != nil && wb.ime_focus == handle {wb_apply_text_input(wb, out.text_input)}
-	_ = wl_display_flush(wb.display)
+	if wb.text_input != nil && wb.ime_focus == handle {
+		wb_apply_text_input(wb, out.text_input)
+		flushed = true
+	}
+	if flushed {_ = wl_display_flush(wb.display)}
 }
 
 @(private)

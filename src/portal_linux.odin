@@ -205,29 +205,12 @@ dbus_append_dict_bytes :: proc(api: ^DBus_API, dict: ^DBus_Message_Iter, key: cs
 	_ = api.message_iter_close_container(dict, &entry)
 }
 
-// Query org.freedesktop.portal.Settings for org.freedesktop.appearance / color-scheme.
+// Query org.freedesktop.portal.Settings for org.freedesktop.appearance / color-scheme
+// on an already-open D-Bus connection (called on the theme watcher background thread).
 // Mapping matches Qt QXdgDesktopPortalThemePrivate::colorSchemeFromXdgPref:
 // 1 = Prefer dark, 2 = Prefer light, 0 = No preference.
 @(private)
-portal_read_color_scheme :: proc() -> (Theme_Mode, bool) {
-	api: DBus_API
-	if !portal_dbus_load(&api) {return .Dark, false}
-	defer portal_dbus_unload(&api)
-
-	err: DBus_Error
-	api.error_init(&err)
-	defer api.error_free(&err)
-
-	conn := api.bus_get_private(DBUS_BUS_SESSION, &err)
-	if conn == nil || api.error_is_set(&err) != 0 {
-		if conn != nil {api.connection_close(conn); api.connection_unref(conn)}
-		return .Dark, false
-	}
-	defer {
-		api.connection_close(conn)
-		api.connection_unref(conn)
-	}
-
+portal_read_color_scheme_on_conn :: proc(api: ^DBus_API, conn: rawptr) -> (u32, bool) {
 	call_read :: proc(api: ^DBus_API, conn: rawptr, method: cstring) -> (u32, bool) {
 		msg := api.message_new_method_call(
 			"org.freedesktop.portal.Desktop",
@@ -277,10 +260,25 @@ portal_read_color_scheme :: proc() -> (Theme_Mode, bool) {
 		return 0, false
 	}
 
-	pref, ok := call_read(&api, conn, "ReadOne")
-	if !ok {
-		pref, ok = call_read(&api, conn, "Read")
+	if pref, ok := call_read(api, conn, "ReadOne"); ok {return pref, true}
+	return call_read(api, conn, "Read")
+}
+
+@(private)
+portal_read_color_scheme :: proc() -> (Theme_Mode, bool) {
+	api: DBus_API
+	if !portal_dbus_load(&api) {return .Dark, false}
+	defer portal_dbus_unload(&api)
+	err: DBus_Error
+	api.error_init(&err)
+	defer api.error_free(&err)
+	conn := api.bus_get_private(DBUS_BUS_SESSION, &err)
+	if conn == nil || api.error_is_set(&err) != 0 {
+		if conn != nil {api.connection_close(conn); api.connection_unref(conn)}
+		return .Dark, false
 	}
+	defer {api.connection_close(conn); api.connection_unref(conn)}
+	pref, ok := portal_read_color_scheme_on_conn(&api, conn)
 	if !ok {return .Dark, false}
 	switch pref {
 	case 1: return .Dark, true
@@ -854,6 +852,12 @@ portal_theme_watcher_loop :: proc(raw: rawptr) {
 	api.bus_add_match(conn, "type='signal',interface='org.freedesktop.portal.Settings',member='SettingChanged'", &err)
 	if api.error_is_set(&err) != 0 {return}
 	api.connection_flush(conn)
+
+	// Query initial color-scheme asynchronously on the watcher thread so window startup never blocks on D-Bus.
+	if pref, ok := portal_read_color_scheme_on_conn(&api, conn); ok && (pref == 1 || pref == 2) {
+		sync.atomic_store(&w.pending_theme, pref)
+		request_frame(w.state.ctx)
+	}
 
 	dbus_fd: c.int = -1
 	if api.connection_get_unix_fd(conn, &dbus_fd) == 0 || dbus_fd < 0 {return}

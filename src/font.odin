@@ -62,10 +62,17 @@ Font_Run_Key :: struct {
 
 @(private)
 Font_Run_Entry :: struct {
-	run: Text_Run,
-	last_frame: u64,
-	positioned: bool,
+	run:            Text_Run,
+	last_frame:     u64,
+	positioned:     bool,
+	has_max_word:   bool,
+	max_word_width: f32,
 }
+
+@(private)
+FONT_RUN_CACHE_TTL_FRAMES :: 300
+@(private)
+FONT_RUN_CACHE_SOFT_CAP   :: 4096
 
 Font_Stats :: struct {
 	shape_calls:     u64,
@@ -216,8 +223,9 @@ font_runs_prune :: proc(fonts: ^Fonts, release_all := false) {
 		fonts.runs_revision = fonts.revision
 		return
 	}
+	ttl: u64 = len(fonts.runs) > FONT_RUN_CACHE_SOFT_CAP ? 1 : FONT_RUN_CACHE_TTL_FRAMES
 	for key, entry in fonts.runs {
-		if fonts.frame - entry.last_frame <= 1 {continue}
+		if fonts.frame - entry.last_frame <= ttl {continue}
 		fonts.stats.cache_evictions += 1
 		delete_key(&fonts.runs, key)
 		delete(key.text, allocator)

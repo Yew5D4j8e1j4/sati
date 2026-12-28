@@ -111,10 +111,16 @@ kde_alt_held :: proc(ctx: ^Context = nil) -> bool {
 
 kde_mnemonic_text :: proc(label: string, style: KDE_Style, ctx: ^Context = nil, color: Color = nil, size: u16 = 0, bold := false) -> KDE_Mnemonic {
 	m := kde_parse_mnemonic(label)
+	kde_draw_mnemonic(m, style, ctx, color, size, bold)
+	return m
+}
+
+@(private)
+kde_draw_mnemonic :: proc(m: KDE_Mnemonic, style: KDE_Style, ctx: ^Context = nil, color: Color = nil, size: u16 = 0, bold := false) {
 	show_underline := m.underline_start >= 0 && m.underline_end > m.underline_start && kde_alt_held(ctx)
 	if !show_underline {
 		kde_text(m.display, style, ctx, color, size, bold)
-		return m
+		return
 	}
 	if box({width = fit(), height = fit()}, ctx = ctx) {
 		kde_text(m.display, style, ctx, color, size, bold)
@@ -125,7 +131,6 @@ kde_mnemonic_text :: proc(label: string, style: KDE_Style, ctx: ^Context = nil, 
 		if c, ok := color.(RGBA); ok {ink = c}
 		draw_line({x0, h - 1}, {x1, h - 1}, ink, 1, false, .Local, ctx)
 	}
-	return m
 }
 
 @(private)
@@ -336,7 +341,7 @@ kde_button :: proc(label: string, style: KDE_Style, config: KDE_Button_Config = 
 	        color = fill, border = {{width = insets(1), color = outline}},
 	        shadow = show_shadow ? shadow[:] : nil}, ctx = ctx) {
 		kde_icon(config.icon, config.icon_size > 0 ? config.icon_size : 16, ctx, config.disabled ? 0.45 : 1)
-		kde_mnemonic_text(label, style, ctx, ink)
+		kde_draw_mnemonic(m, style, ctx, ink)
 		if config.menu_arrow {
 			p := style.palette
 			arrow_col := kde_mix_srgb(ink, p.button.a > 0 ? p.button : p.window, 0.15)
@@ -765,7 +770,10 @@ kde_progress :: proc(value: f32, style: KDE_Style, id: ID = {}, ctx: ^Context = 
 		return
 	}
 
-	label_width := math.ceil(max(kde_text_width(label, style, ctx), kde_text_width("100%", style, ctx)))
+	label_width: f32
+	if text_visible && !is_busy {
+		label_width = math.ceil(max(kde_text_width(label, style, ctx), kde_text_width("100%", style, ctx)))
+	}
 	if box({width = grow(), height = fixed(height), layout_direction = .LeftToRight, child_gap = 4,
 	        padding = {left = 2, right = 2}, alignment = {y = .Center}}, id, ctx) {
 		if kde_progress_groove(grow(), p.window, p.ink, 0.2, ctx, clip = true) {

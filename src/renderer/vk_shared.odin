@@ -30,19 +30,15 @@ VK_Shared_Context :: struct {
 	dummy_img:  VK_Image,
 }
 
-when ODIN_OS == .Windows {
-	// Native Sati windows and their Vulkan queues are owned by the window thread.
-	@(private)
-	vk_shared_contexts: [VK_GPU_Preference]^VK_Shared_Context
-}
+// Native Sati windows and their Vulkan queues are owned by the window thread.
+@(private)
+vk_shared_contexts: [VK_GPU_Preference]^VK_Shared_Context
 
 @(private)
 vk_shared_acquire :: proc(pref: VK_GPU_Preference) -> ^VK_Shared_Context {
-	when ODIN_OS == .Windows {
-		if shared := vk_shared_contexts[pref]; shared != nil {
-			shared.ref_count += 1
-			return shared
-		}
+	if shared := vk_shared_contexts[pref]; shared != nil {
+		shared.ref_count += 1
+		return shared
 	}
 	shared := new(VK_Shared_Context, runtime.heap_allocator())
 	if shared == nil {return nil}
@@ -62,7 +58,7 @@ vk_shared_acquire :: proc(pref: VK_GPU_Preference) -> ^VK_Shared_Context {
 	vk.DestroyCommandPool(dev.device, dev.cmd_pool, nil)
 	shared.dev.cmd_pool = 0
 
-	when ODIN_OS == .Windows {vk_shared_contexts[pref] = shared}
+	vk_shared_contexts[pref] = shared
 	ok = true
 	return shared
 }
@@ -77,6 +73,9 @@ vk_shared_init_pipelines :: proc(shared: ^VK_Shared_Context) -> bool {
 	ubo_at :: proc(b: u32) -> vk.DescriptorSetLayoutBinding {
 		return {binding = b, descriptorType = .UNIFORM_BUFFER, descriptorCount = 1, stageFlags = {.COMPUTE}}
 	}
+	ubo_dyn_at :: proc(b: u32) -> vk.DescriptorSetLayoutBinding {
+		return {binding = b, descriptorType = .UNIFORM_BUFFER_DYNAMIC, descriptorCount = 1, stageFlags = {.COMPUTE}}
+	}
 	img_at :: proc(b: u32) -> vk.DescriptorSetLayoutBinding {
 		return {binding = b, descriptorType = .STORAGE_IMAGE, descriptorCount = 1, stageFlags = {.COMPUTE}}
 	}
@@ -84,32 +83,32 @@ vk_shared_init_pipelines :: proc(shared: ^VK_Shared_Context) -> bool {
 		return {binding = b, descriptorType = .COMBINED_IMAGE_SAMPLER, descriptorCount = 1, stageFlags = {.COMPUTE}}
 	}
 
-	// bin_coarse: set0=[ssbo0], set1=[ssbo0], set2=[ubo0]
+	// bin_coarse: set0=[ssbo0], set1=[ssbo0], set2=[ubo_dyn0]
 	bc0_b := [1]vk.DescriptorSetLayoutBinding{ssbo_at(0)}
 	bc1_b := [1]vk.DescriptorSetLayoutBinding{ssbo_at(0)}
-	bc2_b := [1]vk.DescriptorSetLayoutBinding{ubo_at(0)}
+	bc2_b := [1]vk.DescriptorSetLayoutBinding{ubo_dyn_at(0)}
 	if shared.bc_set0, ok = vk_make_set_layout(&shared.dev, bc0_b[:]); !ok {return false}
 	if shared.bc_set1, ok = vk_make_set_layout(&shared.dev, bc1_b[:]); !ok {return false}
 	if shared.bc_set2, ok = vk_make_set_layout(&shared.dev, bc2_b[:]); !ok {return false}
 	bc_sets := [3]vk.DescriptorSetLayout{shared.bc_set0, shared.bc_set1, shared.bc_set2}
 	if shared.bc_layout, shared.bc_pipe, ok = vk_make_compute_pipeline(&shared.dev, shared.pipeline_cache, VK_BIN_COARSE_SPIRV, bc_sets[:]); !ok {return false}
 
-	// bin_fine: set0=[ssbo0,1], set1=[ssbo0..5], set2=[ubo0]
+	// bin_fine: set0=[ssbo0,1], set1=[ssbo0..5], set2=[ubo_dyn0]
 	bf0_b := [2]vk.DescriptorSetLayoutBinding{ssbo_at(0), ssbo_at(1)}
 	bf1_b := [6]vk.DescriptorSetLayoutBinding{ssbo_at(0), ssbo_at(1), ssbo_at(2), ssbo_at(3), ssbo_at(4), ssbo_at(5)}
-	bf2_b := [1]vk.DescriptorSetLayoutBinding{ubo_at(0)}
+	bf2_b := [1]vk.DescriptorSetLayoutBinding{ubo_dyn_at(0)}
 	if shared.bf_set0, ok = vk_make_set_layout(&shared.dev, bf0_b[:]); !ok {return false}
 	if shared.bf_set1, ok = vk_make_set_layout(&shared.dev, bf1_b[:]); !ok {return false}
 	if shared.bf_set2, ok = vk_make_set_layout(&shared.dev, bf2_b[:]); !ok {return false}
 	bf_sets := [3]vk.DescriptorSetLayout{shared.bf_set0, shared.bf_set1, shared.bf_set2}
 	if shared.bf_layout, shared.bf_pipe, ok = vk_make_compute_pipeline(&shared.dev, shared.pipeline_cache, VK_BIN_FINE_SPIRV, bf_sets[:]); !ok {return false}
 
-	// paint_tiles: set0=[samp0..15, ssbo16..21], set1=[img0], set2=[ubo0]
+	// paint_tiles: set0=[samp0..15, ssbo16..21], set1=[img0], set2=[ubo_dyn0]
 	pt0_b: [22]vk.DescriptorSetLayoutBinding
 	for i in u32(0) ..< 16 {pt0_b[i] = samp_at(i)}
 	for i in u32(0) ..< 6 {pt0_b[16 + i] = ssbo_at(16 + i)}
 	pt1_b := [1]vk.DescriptorSetLayoutBinding{img_at(0)}
-	pt2_b := [1]vk.DescriptorSetLayoutBinding{ubo_at(0)}
+	pt2_b := [1]vk.DescriptorSetLayoutBinding{ubo_dyn_at(0)}
 	if shared.pt_set0, ok = vk_make_set_layout(&shared.dev, pt0_b[:]); !ok {return false}
 	if shared.pt_set1, ok = vk_make_set_layout(&shared.dev, pt1_b[:]); !ok {return false}
 	if shared.pt_set2, ok = vk_make_set_layout(&shared.dev, pt2_b[:]); !ok {return false}
@@ -175,9 +174,9 @@ vk_shared_release :: proc(shared: ^VK_Shared_Context) {
 	shared.ref_count -= 1
 	if shared.ref_count != 0 {return}
 	defer free(shared, runtime.heap_allocator())
-	when ODIN_OS == .Windows {
-		if vk_shared_contexts[shared.pref] == shared {
-			vk_shared_contexts[shared.pref] = nil
+	if vk_shared_contexts[shared.pref] == shared {
+		vk_shared_contexts[shared.pref] = nil
+		when ODIN_OS == .Windows {
 			vk_windows_save_pipeline_cache(&shared.dev, shared.pipeline_cache)
 		}
 	}

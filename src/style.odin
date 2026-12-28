@@ -171,21 +171,27 @@ set_theme :: proc(selection: Theme_Selection, mode: Theme_Mode = .Unchanged, ctx
 	if state.theme != previous_theme || state.theme_mode != previous_mode {request_frame(ctx)}
 }
 
+@(private)
+get_palette_ptr :: proc(state: ^State) -> ^Theme_Palette {
+	if state == nil {return nil}
+	if override, ok := &state.palette_override.(Theme_Palette); ok {
+		return override
+	}
+	mode := state.theme_mode
+	if mode == .System {
+		sys := state.platform.metrics != nil ? state.platform.metrics(state.platform.data).system_theme : state.metrics.system_theme
+		mode = sys == .Light ? .Light : .Dark
+	}
+	return mode == .Light ? &state.theme.light : &state.theme.dark
+}
+
 get_palette :: proc(ctx: ^Context = nil) -> Theme_Palette {
 	state := get_context_state(ctx)
 	if state == nil {
 		log_error("Sati: cannot get theme", "the context is unavailable", "")
 		return {}
 	}
-	if override, ok := state.palette_override.(Theme_Palette); ok {
-		return override
-	}
-	mode := state.theme_mode
-	if mode == .System {
-		sys := get_platform_metrics(ctx).system_theme
-		mode = sys == .Light ? .Light : .Dark
-	}
-	return mode == .Light ? state.theme.light : state.theme.dark
+	return get_palette_ptr(state)^
 }
 
 Widget_Kind :: enum u8 {
@@ -310,6 +316,7 @@ set_widget_theme :: proc(wt: Widget_Theme, ctx: ^Context = nil) {
 	state := get_context_state(ctx)
 	if state == nil {return}
 	state.widget_theme = wt
+	state.resolved_styles_ready = false
 	request_frame(ctx)
 }
 
@@ -319,16 +326,43 @@ get_widget_theme :: proc(ctx: ^Context = nil) -> Widget_Theme {
 	return state.widget_theme
 }
 
+@(private)
+rebuild_resolved_widget_styles :: proc(state: ^State) {
+	g := &state.widget_theme.global
+	for kind in Widget_Kind {
+		state.resolved_widget_styles[kind] = compute_resolved_widget_style(&state.widget_theme.widgets[kind], g)
+	}
+	state.resolved_styles_ready = true
+}
+
+@(private)
+resolve_widget_style_ptr :: proc(kind: Widget_Kind, ctx: ^Context = nil) -> ^Resolved_Widget_Style {
+	state := get_context_state(ctx)
+	if state == nil {return nil}
+	if !state.resolved_styles_ready {
+		rebuild_resolved_widget_styles(state)
+	}
+	return &state.resolved_widget_styles[kind]
+}
+
 resolve_widget_style :: proc(kind: Widget_Kind, ctx: ^Context = nil) -> Resolved_Widget_Style {
+	if ptr := resolve_widget_style_ptr(kind, ctx); ptr != nil {
+		return ptr^
+	}
+	return {
+		corner_radius  = 0,
+		border_enabled = true,
+		border_width   = 1,
+	}
+}
+
+@(private)
+compute_resolved_widget_style :: proc(w, g: ^Widget_Style) -> Resolved_Widget_Style {
 	out := Resolved_Widget_Style{
 		corner_radius  = 0,
 		border_enabled = true,
 		border_width   = 1,
 	}
-	state := get_context_state(ctx)
-	if state == nil {return out}
-	g := state.widget_theme.global
-	w := state.widget_theme.widgets[kind]
 
 	if v, ok := w.corner_radius.(f32); ok {
 		out.corner_radius = max(v, 0)
@@ -477,6 +511,7 @@ theme_scope :: proc(palette: Theme_Palette, widget_theme: Widget_Theme, ctx: ^Co
 	}
 	state.palette_override = palette
 	state.widget_theme = widget_theme
+	state.resolved_styles_ready = false
 	return guard
 }
 
@@ -491,4 +526,5 @@ end_theme_scope :: proc(guard: Theme_Scope_Guard) {
 	if state == nil {return}
 	state.palette_override = guard.prev_palette
 	state.widget_theme = guard.prev_widget_theme
+	state.resolved_styles_ready = false
 }

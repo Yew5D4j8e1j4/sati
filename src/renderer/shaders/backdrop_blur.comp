@@ -27,14 +27,38 @@ float sd_rounded_box(vec2 p, vec2 b, vec4 r) {
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - rad;
 }
 
+shared float s_weights[129];
+
 void main() {
+    float sigma = max(params.cfg.x, 0.25);
+    int rad = clamp(int(params.cfg.y + 0.5), 1, 64);
+    int klen = rad * 2 + 1;
+    uint lid = gl_LocalInvocationID.y * 16u + gl_LocalInvocationID.x;
+
+    // Precompute Gaussian kernel once per 16x16 workgroup (zero exp() in pixel loop).
+    if (int(lid) < klen) {
+        int k = int(lid) - rad;
+        float inv_2s2 = -0.5 / (sigma * sigma);
+        s_weights[lid] = exp(float(k * k) * inv_2s2);
+    }
+    barrier();
+    if (lid == 0u) {
+        float wsum = 0.0;
+        for (int i = 0; i < klen; ++i) {
+            wsum += s_weights[i];
+        }
+        float inv_w = 1.0 / max(wsum, 1e-6);
+        for (int i = 0; i < klen; ++i) {
+            s_weights[i] *= inv_w;
+        }
+    }
+    barrier();
+
     ivec2 px = params.region.xy + ivec2(gl_GlobalInvocationID.xy);
     if (px.x >= params.region.z || px.y >= params.region.w) {
         return;
     }
 
-    float sigma = max(params.cfg.x, 0.25);
-    int rad = clamp(int(params.cfg.y + 0.5), 1, 64);
     bool vertical = params.cfg.z > 0.5;
 
     float cov = 1.0;
@@ -49,30 +73,24 @@ void main() {
         }
     }
 
-    float inv_2s2 = -0.5 / (sigma * sigma);
     vec4 acc = vec4(0.0);
-    float wsum = 0.0;
 
     if (!vertical) {
         int cmin = params.clamp_rect.x;
         int cmax = params.clamp_rect.z;
         for (int k = -rad; k <= rad; ++k) {
-            float wt = exp(float(k * k) * inv_2s2);
             int sx = clamp(px.x + k, cmin, cmax);
-            acc += imageLoad(src_img, ivec2(sx, px.y)) * wt;
-            wsum += wt;
+            acc += imageLoad(src_img, ivec2(sx, px.y)) * s_weights[k + rad];
         }
-        imageStore(dst_img, px, clamp(acc / max(wsum, 1e-6), 0.0, 1.0));
+        imageStore(dst_img, px, clamp(acc, 0.0, 1.0));
     } else {
         int cmin = params.clamp_rect.y;
         int cmax = params.clamp_rect.w;
         for (int k = -rad; k <= rad; ++k) {
-            float wt = exp(float(k * k) * inv_2s2);
             int sy = clamp(px.y + k, cmin, cmax);
-            acc += imageLoad(src_img, ivec2(px.x, sy)) * wt;
-            wsum += wt;
+            acc += imageLoad(src_img, ivec2(px.x, sy)) * s_weights[k + rad];
         }
-        vec4 blurred = clamp(acc / max(wsum, 1e-6), 0.0, 1.0);
+        vec4 blurred = clamp(acc, 0.0, 1.0);
         if (cov < 0.999) {
             vec4 orig = imageLoad(dst_img, px);
             blurred = mix(orig, blurred, cov);

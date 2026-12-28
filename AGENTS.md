@@ -103,6 +103,7 @@ Run this audit before marking any task complete:
 
 ## 5. Sati Project Rules: Qt/KDE Parity & Zero-Assumption Investigation
 
+0. **Verify Odin Idioms Against Local Docs (Never Assume C++ Habits):** Always consult `/home/mom/Projects/sati/docs/odin_idioms.md` and the local Odin compiler docs (`/home/mom/Projects/lib/Odin/odin-docs.md`) before writing Odin code. Never cast untyped constants unnecessarily (`f32(0.0)` → `0`, `u32(1)` → `1`), never write redundant `rawptr(&x)` or `= 0` zero-initializations, use implicit enum selectors, use `or_else`/`or_return`, and pass large structs by pointer on hot paths.
 1. **Stay Strictly IMGUI:** Sati is an immediate-mode GUI library. Match Qt 6 / KDE Breeze / KF6 aesthetics and interaction behaviors strictly within Sati's IMGUI model (`src/`). Never build a parallel retained-mode widget tree or framework.
 2. **Never Prioritize Backwards Compatibility:** This is an unfinished project. Never hold back a cleaner API, struct change, signature change, or architectural fix for backwards compatibility — change whatever is needed cleanly across the codebase.
 3. **Never Assume, Never Skip, Go Deep (Read Every Line & Verify Everything):**

@@ -289,11 +289,13 @@ State :: struct {
 	late_input_sampling:     bool,
 	fonts:               Fonts,
 	layout:              Layout,
-	theme:               Theme,
-	theme_mode:          Theme_Mode,
-	palette_override:    Maybe(Theme_Palette),
-	widget_theme:        Widget_Theme,
-	locale:              Locale,
+	theme:                  Theme,
+	theme_mode:             Theme_Mode,
+	palette_override:       Maybe(Theme_Palette),
+	widget_theme:           Widget_Theme,
+	resolved_widget_styles: [Widget_Kind]Resolved_Widget_Style,
+	resolved_styles_ready:  bool,
+	locale:                 Locale,
 	last_frame_at_ns:    u64,
 	frame_time_ns:       u64,
 	headless_time_ns:    u64,
@@ -595,7 +597,7 @@ init_context :: proc(title: cstring,
 	}
 	state.images.allocator = allocator
 	target.internal = state
-	state.redraw_frames = 2
+	state.redraw_frames = max(state.redraw_frames, 1)
 	succeeded := false
 	defer if !succeeded {
 		deinit(target)
@@ -1344,7 +1346,7 @@ request_frame :: proc(ctx: ^Context = nil) {
 		}
 		return
 	}
-	state.redraw_frames = 2
+	state.redraw_frames = max(state.redraw_frames, 1)
 }
 
 set_fps :: proc(fps: Frame_Rate, ctx: ^Context = nil) -> bool {
@@ -1567,6 +1569,7 @@ prepare_frame :: proc(state: ^State) -> bool {
 	} else {
 		state.interaction.hovered_target_id = {}
 	}
+	update_interaction_ancestors(state)
 	state.focus_before_build = state.interaction.focus
 	state.interaction.registrations, state.spare_registrations = state.spare_registrations, state.interaction.registrations
 	state.interaction.registration_scope_id = {}
@@ -1854,7 +1857,7 @@ platform_lifecycle_resume :: proc(state: ^State) {
 		state.surface_suspended = false
 	}
 	state.app_backgrounded = false
-	state.redraw_frames = 2
+	state.redraw_frames = max(state.redraw_frames, 1)
 	request_frame(state.ctx)
 }
 
@@ -1881,7 +1884,6 @@ present_frame :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
 	if !ready {return false}
 	if recovered {
 		sync_image_uploads(state)
-		recover_image_uploads(state)
 	}
 	viewport, pixel_density, ok := window_layout_metrics(state)
 	if !ok {return false}
@@ -1948,12 +1950,7 @@ present_frame :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
 		return false
 	case .Swapchain_Busy:
 		state.present_skip_transient = true
-		if state.native_window != plat.INVALID_WINDOW {
-			state.redraw_frames = max(state.redraw_frames, 1)
-			return false
-		}
-		// Drain input before rebuilding with current state. A busy swapchain is not a frame failure.
-		state.frame_retry_at_ns = monotonic_now_ns() + 2_000_000
+		state.redraw_frames = max(state.redraw_frames, 1)
 		return false
 	case .Failed:
 		return false
@@ -2039,10 +2036,6 @@ sync_image_uploads :: proc(state: ^State) -> bool {
 		_ = image_store_cpu(images, entry, pixels)
 	}
 	return true
-}
-
-@(private)
-recover_image_uploads :: proc(state: ^State) {
 }
 
 get_painter_stats :: proc(ctx: ^Context = nil) -> Painter_Stats {

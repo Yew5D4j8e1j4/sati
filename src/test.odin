@@ -3117,7 +3117,7 @@ splitter_anchored_overshoot_safe_drag_and_keyboard :: proc(test: ^testing.T) {
 	request_frame(&ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, !c2 && split_w == 200)
-	testing.expect_value(test, state.redraw_frames, u8(2))
+	testing.expect_value(test, state.redraw_frames, u8(1))
 
 	input_push(&state.interaction, {kind = .Pointer_Move, position = {182, 40}})
 	input_push(&state.interaction, {kind = .Pointer_Up, position = {182, 40}, click_count = 1})
@@ -5338,7 +5338,7 @@ platform_lifecycle_suspend_resume_skips_present_without_failures :: proc(t: ^tes
 	platform_lifecycle_resume(state)
 	testing.expect(t, !state.app_backgrounded)
 	testing.expect(t, !state.surface_suspended)
-	testing.expect_value(t, state.redraw_frames, u8(2))
+	testing.expect_value(t, state.redraw_frames, u8(1))
 
 	_, resumed_scheduled := get_frame_deadline(state)
 	testing.expect(t, resumed_scheduled)

@@ -183,7 +183,14 @@ hb_ft_shape_run :: proc(
 	}
 	segs: [dynamic]HB_Seg
 	segs.allocator = context.temp_allocator
-	if len(entry.fallbacks) == 0 {
+	pure_ascii := true
+	for b in transmute([]u8)value {
+		if b >= 0x80 {
+			pure_ascii = false
+			break
+		}
+	}
+	if len(entry.fallbacks) == 0 || pure_ascii {
 		append(&segs, HB_Seg{0, len(value), entry.handle, face})
 	} else {
 		resolve_rune_face :: proc(fonts: ^Fonts, entry: ^Font_Entry, primary: CPU_Font_Face, pixel_size: u16, r: rune) -> (Font, CPU_Font_Face) {

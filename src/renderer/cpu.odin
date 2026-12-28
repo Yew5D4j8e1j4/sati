@@ -249,8 +249,8 @@ simd_blend_solid :: proc(row: []u32, source, weight: u32) {
 	i := 0
 	ptr := raw_data(row)
 	if n >= 8 {
-		src8 := #simd[8]u32{source, source, source, source, source, source, source, source}
-		w8 := #simd[8]u32{weight, weight, weight, weight, weight, weight, weight, weight}
+		src8: #simd[8]u32 = source
+		w8: #simd[8]u32 = weight
 		for i + 8 <= n {
 			p := (^#simd[8]u32)(ptr[i:])
 			dst := intrinsics.unaligned_load(p)
@@ -259,8 +259,8 @@ simd_blend_solid :: proc(row: []u32, source, weight: u32) {
 		}
 	}
 	if i + 4 <= n {
-		src4 := #simd[4]u32{source, source, source, source}
-		w4 := #simd[4]u32{weight, weight, weight, weight}
+		src4: #simd[4]u32 = source
+		w4: #simd[4]u32 = weight
 		p := (^#simd[4]u32)(ptr[i:])
 		dst := intrinsics.unaligned_load(p)
 		intrinsics.unaligned_store(p, src4 + simd_multiply4(dst, w4))
@@ -920,14 +920,28 @@ blit_mask :: proc(target: Target, mask: A8_Mask, x, y: int, brush: Brush, clip: 
 	for row in region.top..<region.bottom {
 		whole_row := [1]Span{{row, region.left, region.right, 255}}
 		spans := path_clip == nil ? whole_row[:] : clip_row(path_clip, row)
+		dst_row := target.pixels[row * target.stride:]
+		src_row := mask.pixels[(row - y) * mask.stride:]
 		for span in spans {
-			for column in max(region.left, span.left)..<min(region.right, span.right) {
-				alpha := coverage_product(u32(mask.pixels[(row - y) * mask.stride + (column - x)]), span.alpha)
-				if alpha == 0 {continue}
-				color := multiply(brush.color, alpha)
-				weight := 255 - (brush.composition == .Source ? alpha : color >> 24)
-				pixel := &target.pixels[row * target.stride + column]
-				pixel^ = color + multiply(pixel^, weight)
+			l := max(region.left, span.left)
+			ri := min(region.right, span.right)
+			if l >= ri {continue}
+			if span.alpha == 255 && brush.composition == .Source_Over {
+				for col in l..<ri {
+					alpha := u32(src_row[col - x])
+					if alpha == 0 {continue}
+					color := alpha == 255 ? brush.color : multiply(brush.color, alpha)
+					weight := 255 - (color >> 24)
+					dst_row[col] = weight == 0 ? color : color + multiply(dst_row[col], weight)
+				}
+			} else {
+				for col in l..<ri {
+					alpha := coverage_product(u32(src_row[col - x]), span.alpha)
+					if alpha == 0 {continue}
+					color := multiply(brush.color, alpha)
+					weight := 255 - (brush.composition == .Source ? alpha : color >> 24)
+					dst_row[col] = color + multiply(dst_row[col], weight)
+				}
 			}
 		}
 	}
@@ -2878,6 +2892,21 @@ Layer_Buffer :: struct {
 	height: int,
 }
 
+@(private)
+CPU_Cached_Glyph :: struct {
+	offset, length: int,
+	width, height:  int,
+	color:          bool,
+}
+
+@(private)
+CPU_Cached_Image :: struct {
+	src_ptr: rawptr,
+	width:   int,
+	height:  int,
+	pixels:  [dynamic]u32,
+}
+
 // Reusable state for rendering Paint_Frame display lists onto any Target.
 // Independent of SDL, Wayland, and windowing.
 CPU_Renderer :: struct {
@@ -2887,7 +2916,10 @@ CPU_Renderer :: struct {
 	clip_mask_id:     u32,
 	clip_mask_used:   bool,
 	glyph_scratch:    [dynamic]u8,
+	glyph_arena:      [dynamic]u8,
+	glyph_cache:      map[Glyph_Key]CPU_Cached_Glyph,
 	image_scratch:    [dynamic]u32,
+	image_cache:      map[Image_Handle]CPU_Cached_Image,
 	path_scratch:     [dynamic]Path_Element,
 	layers:           map[u64]Layer_Buffer,
 	barrier_stack:    [dynamic]Barrier_State,
@@ -2916,7 +2948,10 @@ cpu_init :: proc(allocator := context.allocator) -> CPU_Renderer {
 	r.scratch = init_scratch(allocator)
 	r.clip_mask = init_clip_mask(allocator)
 	r.glyph_scratch.allocator = allocator
+	r.glyph_arena.allocator = allocator
+	r.glyph_cache = make(map[Glyph_Key]CPU_Cached_Glyph, 256, allocator)
 	r.image_scratch.allocator = allocator
+	r.image_cache = make(map[Image_Handle]CPU_Cached_Image, 16, allocator)
 	r.path_scratch.allocator = allocator
 	r.layers = make(map[u64]Layer_Buffer, 16, allocator)
 	r.barrier_stack.allocator = allocator
@@ -2932,7 +2967,13 @@ cpu_destroy :: proc(r: ^CPU_Renderer) {
 	destroy_scratch(&r.scratch)
 	destroy_clip_mask(&r.clip_mask)
 	delete(r.glyph_scratch)
+	delete(r.glyph_arena)
+	delete(r.glyph_cache)
 	delete(r.image_scratch)
+	for _, &ci in r.image_cache {
+		delete(ci.pixels)
+	}
+	delete(r.image_cache)
 	delete(r.path_scratch)
 	for _, &layer in r.layers {
 		delete(layer.pixels)
@@ -3024,8 +3065,14 @@ cpu_render_frame_rects :: proc(
 			execute_commands(r, layer_target, frame, frame.layer_commands[start:end], pass.origin, scale, glyphs, images, layer_clip[:])
 			if pass.blur > 0.1 {
 				sigma := pass.blur * f32(scale)
-				tmp := make([dynamic]u32, 0, w * h, context.temp_allocator)
+				tmp: [dynamic]u32
+				if len(r.barrier_pool) > 0 {
+					tmp = pop(&r.barrier_pool)
+				} else {
+					tmp.allocator = r.allocator
+				}
 				cpu_gaussian_blur_argb(layer.pixels[:w * h], w, h, sigma, &tmp)
+				append(&r.barrier_pool, tmp)
 			}
 		}
 	}
@@ -4137,37 +4184,60 @@ draw_text_cmd :: proc(
 	if glyphs.rasterize == nil || len(d.glyphs) == 0 {return}
 	default_color := d.color.solid
 	for g in d.glyphs {
-		clear(&r.glyph_scratch)
-		bm, ok := glyphs.rasterize(glyphs.data, g.key, &r.glyph_scratch)
-		if !ok || bm.width <= 0 || bm.height <= 0 {continue}
+		cg, cached := r.glyph_cache[g.key]
+		if !cached {
+			clear(&r.glyph_scratch)
+			bm, ok := glyphs.rasterize(glyphs.data, g.key, &r.glyph_scratch)
+			if !ok || bm.width <= 0 || bm.height <= 0 || len(bm.pixels) == 0 {
+				r.glyph_cache[g.key] = {}
+				continue
+			}
+			// Guard cache size against unbounded growth (16 MB arena cap).
+			if len(r.glyph_arena) + len(bm.pixels) > 16 * 1024 * 1024 {
+				clear(&r.glyph_arena)
+				clear(&r.glyph_cache)
+			}
+			off := len(r.glyph_arena)
+			if _, err := append(&r.glyph_arena, ..bm.pixels); err != nil {continue}
+			cg = {
+				offset = off,
+				length = len(bm.pixels),
+				width  = bm.width,
+				height = bm.height,
+				color  = bm.color,
+			}
+			r.glyph_cache[g.key] = cg
+		}
+		if cg.width <= 0 || cg.height <= 0 || cg.length == 0 {continue}
+		bm_pixels := r.glyph_arena[cg.offset : cg.offset + cg.length]
 
 		gx := int(math.round((f64(cmd.bounds.x + g.bounds.x) - ox) * scale))
 		gy := int(math.round((f64(cmd.bounds.y + g.bounds.y) - oy) * scale))
 		ink := g.ink.? or_else default_color
 
-		if bm.color {
+		if cg.color {
 			// Premultiplied RGBA8 color glyph (e.g. CBDT/CBLC color emoji) -> premultiplied 0xAARRGGBB.
-			if resize(&r.image_scratch, bm.width * bm.height) != nil {continue}
-			for i in 0..<bm.width * bm.height {
-				p := bm.pixels[i * 4 : i * 4 + 4]
+			if resize(&r.image_scratch, cg.width * cg.height) != nil {continue}
+			for i in 0..<cg.width * cg.height {
+				p := bm_pixels[i * 4 : i * 4 + 4]
 				r.image_scratch[i] = (u32(p[3]) << 24) | (u32(p[0]) << 16) | (u32(p[1]) << 8) | u32(p[2])
 			}
-			src := Target{r.image_scratch[:bm.width * bm.height], bm.width, bm.height, bm.width}
+			src := Target{r.image_scratch[:cg.width * cg.height], cg.width, cg.height, cg.width}
 			dst_w := f64(g.bounds.width) * scale
 			dst_h := f64(g.bounds.height) * scale
-			if dst_w > 0 && dst_h > 0 && (int(math.round(dst_w)) != bm.width || int(math.round(dst_h)) != bm.height) {
+			if dst_w > 0 && dst_h > 0 && (int(math.round(dst_w)) != cg.width || int(math.round(dst_h)) != cg.height) {
 				dst_rect := Rect{
 					x      = (f64(cmd.bounds.x + g.bounds.x) - ox) * scale,
 					y      = (f64(cmd.bounds.y + g.bounds.y) - oy) * scale,
 					width  = dst_w,
 					height = dst_h,
 				}
-				_ = blit_image_scaled(target, src, dst_rect, {0, 0, f64(bm.width), f64(bm.height)}, .Bilinear, .Source_Over, clip, 255, mask)
+				_ = blit_image_scaled(target, src, dst_rect, {0, 0, f64(cg.width), f64(cg.height)}, .Bilinear, .Source_Over, clip, 255, mask)
 			} else {
 				_ = blit_image(target, src, gx, gy, .Source_Over, clip, mask)
 			}
 		} else {
-			a8 := A8_Mask{bm.pixels, bm.width, bm.height, bm.width}
+			a8 := A8_Mask{bm_pixels, cg.width, cg.height, cg.width}
 			brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, cmd.overlay_index, ink)), .Source_Over}
 			_ = blit_mask(target, a8, gx, gy, brush, clip, mask)
 		}
@@ -4184,40 +4254,73 @@ draw_image_cmd :: proc(
 	img, ok := images.resolve(images.data, d.handle)
 	if !ok || img.pixels == nil || img.width <= 0 || img.height <= 0 {return}
 
-	if resize(&r.image_scratch, img.width * img.height) != nil {return}
 	keep, add, has_overlay := resolve_overlay_chain(frame, cmd.overlay_index)
-	for y in 0..<img.height {
-		row := img.pixels[y * img.row_pitch_bytes:]
-		dst := r.image_scratch[y * img.width:]
-		if img.premultiplied {
-			for x in 0..<img.width {
-				off := x * 4
-				sr, sg, sb, sa := row[off], row[off + 1], row[off + 2], row[off + 3]
-				if has_overlay && sa > 0 {
-					a_f := f32(sa) / 255.0
-					lr := (f32(sr) / 255.0) * keep + add[0] * a_f
-					lg := (f32(sg) / 255.0) * keep + add[1] * a_f
-					lb := (f32(sb) / 255.0) * keep + add[2] * a_f
-					sr, sg, sb = srgb_f32_to_u8(lr), srgb_f32_to_u8(lg), srgb_f32_to_u8(lb)
+	src_pixels: []u32
+	if !has_overlay {
+		entry, exists := &r.image_cache[d.handle]
+		if !exists {
+			r.image_cache[d.handle] = {}
+			entry = &r.image_cache[d.handle]
+			entry.pixels.allocator = r.allocator
+		}
+		if entry.src_ptr != rawptr(img.pixels) || entry.width != img.width || entry.height != img.height {
+			if resize(&entry.pixels, img.width * img.height) != nil {return}
+			for y in 0..<img.height {
+				row := img.pixels[y * img.row_pitch_bytes:]
+				dst := entry.pixels[y * img.width:]
+				if img.premultiplied {
+					for x in 0..<img.width {
+						off := x * 4
+						dst[x] = (u32(row[off + 3]) << 24) | (u32(row[off]) << 16) | (u32(row[off + 1]) << 8) | u32(row[off + 2])
+					}
+				} else {
+					for x in 0..<img.width {
+						off := x * 4
+						dst[x] = argb(row[off], row[off + 1], row[off + 2], row[off + 3])
+					}
 				}
-				dst[x] = (u32(sa) << 24) | (u32(sr) << 16) | (u32(sg) << 8) | u32(sb)
 			}
-		} else {
-			for x in 0..<img.width {
-				off := x * 4
-				sr, sg, sb, sa := row[off], row[off + 1], row[off + 2], row[off + 3]
-				if has_overlay && sa > 0 {
-					lr := (f32(sr) / 255.0) * keep + add[0]
-					lg := (f32(sg) / 255.0) * keep + add[1]
-					lb := (f32(sb) / 255.0) * keep + add[2]
-					sr, sg, sb = srgb_f32_to_u8(lr), srgb_f32_to_u8(lg), srgb_f32_to_u8(lb)
+			entry.src_ptr = img.pixels
+			entry.width = img.width
+			entry.height = img.height
+		}
+		src_pixels = entry.pixels[:img.width * img.height]
+	} else {
+		if resize(&r.image_scratch, img.width * img.height) != nil {return}
+		for y in 0..<img.height {
+			row := img.pixels[y * img.row_pitch_bytes:]
+			dst := r.image_scratch[y * img.width:]
+			if img.premultiplied {
+				for x in 0..<img.width {
+					off := x * 4
+					sr, sg, sb, sa := row[off], row[off + 1], row[off + 2], row[off + 3]
+					if sa > 0 {
+						a_f := f32(sa) / 255.0
+						lr := (f32(sr) / 255.0) * keep + add[0] * a_f
+						lg := (f32(sg) / 255.0) * keep + add[1] * a_f
+						lb := (f32(sb) / 255.0) * keep + add[2] * a_f
+						sr, sg, sb = srgb_f32_to_u8(lr), srgb_f32_to_u8(lg), srgb_f32_to_u8(lb)
+					}
+					dst[x] = (u32(sa) << 24) | (u32(sr) << 16) | (u32(sg) << 8) | u32(sb)
 				}
-				dst[x] = argb(sr, sg, sb, sa)
+			} else {
+				for x in 0..<img.width {
+					off := x * 4
+					sr, sg, sb, sa := row[off], row[off + 1], row[off + 2], row[off + 3]
+					if sa > 0 {
+						lr := (f32(sr) / 255.0) * keep + add[0]
+						lg := (f32(sg) / 255.0) * keep + add[1]
+						lb := (f32(sb) / 255.0) * keep + add[2]
+						sr, sg, sb = srgb_f32_to_u8(lr), srgb_f32_to_u8(lg), srgb_f32_to_u8(lb)
+					}
+					dst[x] = argb(sr, sg, sb, sa)
+				}
 			}
 		}
+		src_pixels = r.image_scratch[:img.width * img.height]
 	}
 
-	src_target := Target{r.image_scratch[:img.width * img.height], img.width, img.height, img.width}
+	src_target := Target{src_pixels, img.width, img.height, img.width}
 	dst_rect := to_raster_rect(cmd.bounds, ox, oy, scale)
 	u0, v0, u1, v1 := f64(d.uv[0]), f64(d.uv[1]), f64(d.uv[2]), f64(d.uv[3])
 	if u1 <= u0 && v1 <= v0 {u0, v0, u1, v1 = 0, 0, 1, 1}
@@ -4253,8 +4356,16 @@ hash_u64 :: #force_inline proc(h, v: u64) -> u64 {
 @(private)
 hash_bytes :: proc(h: u64, data: []byte) -> u64 {
 	acc := h
-	for b in data {
-		acc = (acc ~ u64(b)) * FNV64_PRIME
+	n := len(data)
+	i := 0
+	ptr := raw_data(data)
+	for i + 8 <= n {
+		w := intrinsics.unaligned_load((^u64)(ptr[i:]))
+		acc = (acc ~ w) * FNV64_PRIME
+		i += 8
+	}
+	for ; i < n; i += 1 {
+		acc = (acc ~ u64(data[i])) * FNV64_PRIME
 	}
 	return acc
 }

@@ -114,6 +114,7 @@ vk_create_dmabuf_image :: proc(
 	usage := vk.ImageUsageFlags{.TRANSFER_DST, .TRANSFER_SRC, .COLOR_ATTACHMENT}
 
 	valid_mods := make([dynamic]u64, 0, 8, context.temp_allocator)
+	props_arr: []vk.DrmFormatModifierPropertiesEXT
 	if !dev.is_discrete && dev.has_drm_mod && len(compositor_modifiers) > 0 {
 		mod_props_list := vk.DrmFormatModifierPropertiesListEXT{
 			sType = .DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT,
@@ -124,7 +125,7 @@ vk_create_dmabuf_image :: proc(
 		}
 		vk.GetPhysicalDeviceFormatProperties2(dev.phys, format, &fmt_props)
 		if mod_props_list.drmFormatModifierCount > 0 {
-			props_arr := make([]vk.DrmFormatModifierPropertiesEXT, int(mod_props_list.drmFormatModifierCount), context.temp_allocator)
+			props_arr = make([]vk.DrmFormatModifierPropertiesEXT, int(mod_props_list.drmFormatModifierCount), context.temp_allocator)
 			mod_props_list.pDrmFormatModifierProperties = raw_data(props_arr)
 			vk.GetPhysicalDeviceFormatProperties2(dev.phys, format, &fmt_props)
 			req_feats := vk.FormatFeatureFlags{.TRANSFER_DST, .BLIT_DST}
@@ -224,22 +225,11 @@ vk_create_dmabuf_image :: proc(
 			return {}, false
 		}
 		out.modifier = mod_prop.drmFormatModifier
-
-		mod_props_list := vk.DrmFormatModifierPropertiesListEXT{
-			sType = .DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT,
-		}
-		fmt_props := vk.FormatProperties2{sType = .FORMAT_PROPERTIES_2, pNext = &mod_props_list}
-		vk.GetPhysicalDeviceFormatProperties2(dev.phys, format, &fmt_props)
 		plane_count := 1
-		if mod_props_list.drmFormatModifierCount > 0 {
-			props_arr := make([]vk.DrmFormatModifierPropertiesEXT, int(mod_props_list.drmFormatModifierCount), context.temp_allocator)
-			mod_props_list.pDrmFormatModifierProperties = raw_data(props_arr)
-			vk.GetPhysicalDeviceFormatProperties2(dev.phys, format, &fmt_props)
-			for mp in props_arr {
-				if mp.drmFormatModifier == out.modifier {
-					plane_count = clamp(int(mp.drmFormatModifierPlaneCount), 1, 4)
-					break
-				}
+		for mp in props_arr {
+			if mp.drmFormatModifier == out.modifier {
+				plane_count = clamp(int(mp.drmFormatModifierPlaneCount), 1, 4)
+				break
 			}
 		}
 		plane_aspects := [4]vk.ImageAspectFlags{

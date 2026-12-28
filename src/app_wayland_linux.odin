@@ -58,9 +58,7 @@ when ODIN_PLATFORM_SUBTARGET != .Android {
 		state.fonts.text_backend = hb_ft_text_backend(&state.fonts)
 		state.metrics.ui_scale = 1
 		state.metrics.font_scale = 1
-		if mode, mode_ok := portal_read_color_scheme(); mode_ok {
-			state.metrics.system_theme = mode
-		}
+		state.metrics.system_theme = .Dark
 		native_context_count += 1
 		state.platform = {
 			data = state,

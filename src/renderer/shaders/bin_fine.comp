@@ -210,11 +210,14 @@ void main() {
 
         bool force_uncached = params.flags.x != 0u;
         bool cache_valid = params.flags.w != 0u;
-        uvec2 prev = tile_hashes[tile_id];
+        bool write_cache = !force_uncached || cache_valid;
+        uvec2 prev = write_cache ? tile_hashes[tile_id] : uvec2(0u);
         bool dirty = force_uncached || !cache_valid || (h.x != prev.x) || (h.y != prev.y);
 
         if (dirty) {
-            tile_hashes[tile_id] = h;
+            if (write_cache) {
+                tile_hashes[tile_id] = h;
+            }
             tile_paint_frame[tile_id] = params.flags.y;
             uint slot = atomicAdd(indirect_args.x, 1u);
             dirty_tiles[slot] = tile_id;

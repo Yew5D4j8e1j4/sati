@@ -77,11 +77,28 @@ VK_Layer_Pass_Plan :: struct {
 
 @(private)
 VK_Frame_Resources :: struct {
-	desc_pool:   vk.DescriptorPool,
-	cmd_buf:     VK_Buffer,
-	aux_buf:     VK_Buffer,
-	params_buf:  VK_Buffer,
-	staging_buf: VK_Buffer,
+	desc_pool:        vk.DescriptorPool,
+	persistent_pool:  vk.DescriptorPool,
+	bc_sets:          [3]vk.DescriptorSet,
+	bf_sets:          [3]vk.DescriptorSet,
+	pt_sets:          [3]vk.DescriptorSet,
+	persistent_ready: bool,
+	cached_cmd:       vk.Buffer,
+	cached_aux:       vk.Buffer,
+	cached_coarse:    vk.Buffer,
+	cached_tl:        vk.Buffer,
+	cached_tm:        vk.Buffer,
+	cached_th:        vk.Buffer,
+	cached_dt:        vk.Buffer,
+	cached_tf:        vk.Buffer,
+	cached_target:    vk.ImageView,
+	cached_textures:  [SAMPLER_SLOT_CAPACITY]vk.ImageView,
+	cached_samplers:  [SAMPLER_SLOT_CAPACITY]vk.Sampler,
+	cached_tex_count: u32,
+	cmd_buf:          VK_Buffer,
+	aux_buf:          VK_Buffer,
+	params_buf:       VK_Buffer,
+	staging_buf:      VK_Buffer,
 }
 
 @(private)
@@ -339,10 +356,12 @@ vk_painter_init :: proc(
 	ok: bool
 	if p.indirect_buf, ok = vk_create_buffer(&p.shared.dev, 16, {.STORAGE_BUFFER, .INDIRECT_BUFFER, .TRANSFER_DST}, {.DEVICE_LOCAL}); !ok {return false}
 
-	init_frame_res :: proc(dev: ^VK_Device, res: ^VK_Frame_Resources) -> bool {
-		pool_sizes := [4]vk.DescriptorPoolSize{
+	init_frame_res :: proc(shared: ^VK_Shared_Context, res: ^VK_Frame_Resources) -> bool {
+		dev := &shared.dev
+		pool_sizes := [5]vk.DescriptorPoolSize{
 			{type = .STORAGE_BUFFER, descriptorCount = 256},
-			{type = .UNIFORM_BUFFER, descriptorCount = 96},
+			{type = .UNIFORM_BUFFER, descriptorCount = 64},
+			{type = .UNIFORM_BUFFER_DYNAMIC, descriptorCount = 96},
 			{type = .STORAGE_IMAGE, descriptorCount = 64},
 			{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = 256},
 		}
@@ -353,6 +372,38 @@ vk_painter_init :: proc(
 			pPoolSizes    = raw_data(pool_sizes[:]),
 		}
 		if vk.CreateDescriptorPool(dev.device, &dp_ci, nil, &res.desc_pool) != .SUCCESS {return false}
+
+		pp_sizes := [4]vk.DescriptorPoolSize{
+			{type = .STORAGE_BUFFER, descriptorCount = 20},
+			{type = .UNIFORM_BUFFER_DYNAMIC, descriptorCount = 4},
+			{type = .STORAGE_IMAGE, descriptorCount = 2},
+			{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = 16},
+		}
+		pp_ci := vk.DescriptorPoolCreateInfo{
+			sType         = .DESCRIPTOR_POOL_CREATE_INFO,
+			maxSets       = 9,
+			poolSizeCount = u32(len(pp_sizes)),
+			pPoolSizes    = raw_data(pp_sizes[:]),
+		}
+		if vk.CreateDescriptorPool(dev.device, &pp_ci, nil, &res.persistent_pool) != .SUCCESS {return false}
+
+		layouts := [9]vk.DescriptorSetLayout{
+			shared.bc_set0, shared.bc_set1, shared.bc_set2,
+			shared.bf_set0, shared.bf_set1, shared.bf_set2,
+			shared.pt_set0, shared.pt_set1, shared.pt_set2,
+		}
+		alloc_out: [9]vk.DescriptorSet
+		ai := vk.DescriptorSetAllocateInfo{
+			sType              = .DESCRIPTOR_SET_ALLOCATE_INFO,
+			descriptorPool     = res.persistent_pool,
+			descriptorSetCount = 9,
+			pSetLayouts        = raw_data(layouts[:]),
+		}
+		if vk.AllocateDescriptorSets(dev.device, &ai, raw_data(alloc_out[:])) != .SUCCESS {return false}
+		res.bc_sets = {alloc_out[0], alloc_out[1], alloc_out[2]}
+		res.bf_sets = {alloc_out[3], alloc_out[4], alloc_out[5]}
+		res.pt_sets = {alloc_out[6], alloc_out[7], alloc_out[8]}
+
 		ok_p: bool
 		if res.params_buf, ok_p = vk_create_buffer(dev, 96 * 256, {.UNIFORM_BUFFER}, {.HOST_VISIBLE, .HOST_COHERENT}, true); !ok_p {return false}
 		return true
@@ -375,10 +426,10 @@ vk_painter_init :: proc(
 	}
 
 	if p.offscreen_cmd, p.offscreen_fence, ok = alloc_cmd_fence(&p.shared.dev, p.cmd_pool); !ok {return false}
-	if !init_frame_res(&p.shared.dev, &p.offscreen_res) {return false}
+	if !init_frame_res(p.shared, &p.offscreen_res) {return false}
 	for &slot in p.slots {
 		if slot.cmd, slot.fence, ok = alloc_cmd_fence(&p.shared.dev, p.cmd_pool); !ok {return false}
-		if !init_frame_res(&p.shared.dev, &slot.res) {return false}
+		if !init_frame_res(p.shared, &slot.res) {return false}
 	}
 
 	p.ready = true
@@ -410,6 +461,7 @@ vk_painter_destroy :: proc(p: ^VK_Painter) {
 			vk_destroy_buffer(dev, &res.params_buf)
 			vk_destroy_buffer(dev, &res.staging_buf)
 			if res.desc_pool != 0 {vk.DestroyDescriptorPool(dev.device, res.desc_pool, nil); res.desc_pool = 0}
+			if res.persistent_pool != 0 {vk.DestroyDescriptorPool(dev.device, res.persistent_pool, nil); res.persistent_pool = 0}
 		}
 		for &slot in p.slots {
 			when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
@@ -1082,7 +1134,13 @@ vk_record_collected_frame :: proc(
 		p.output_image.layout = .GENERAL
 	}
 
-	_ = vk.ResetDescriptorPool(p.shared.dev.device, res.desc_pool, {})
+	has_extra_passes := len(p.layer_plans) > 0 || len(p.chunks) - p.main_chunk_start > 1
+	if !has_extra_passes && p.main_chunk_start < len(p.chunks) && p.chunks[p.main_chunk_start].backdrop_blur.active {
+		has_extra_passes = true
+	}
+	if has_extra_passes {
+		_ = vk.ResetDescriptorPool(p.shared.dev.device, res.desc_pool, {})
+	}
 	p.frame_seq += 1
 
 	mem_barrier :: proc(cmd: vk.CommandBuffer, src_acc, dst_acc: vk.AccessFlags, src_st, dst_st: vk.PipelineStageFlags) {
@@ -1120,9 +1178,11 @@ vk_record_collected_frame :: proc(
 		force_uncached := !allow_cache || p.debug.force_uncached || multi_chunk
 		cache_ok := allow_cache && p.cache_valid && !multi_chunk
 
+		use_persistent := allow_cache && len(chunks) == 1 && !chunks[0].backdrop_blur.active
+
 		for chunk, ci in chunks {
 			if ubo_slot^ >= 92 {break}
-			words_per_coarse := max((chunk.cmd_count + 31) / 32, u32(1))
+			words_per_coarse := max((chunk.cmd_count + 31) / 32, 1)
 
 			params := GPU_Bin_Params{
 				dims          = {pw, ph, fine_x, fine_y},
@@ -1133,6 +1193,7 @@ vk_record_collected_frame :: proc(
 				table_offsets = p.table_offsets,
 			}
 			ubo_off := vk.DeviceSize(ubo_slot^) * 256
+			dyn_off := u32(ubo_off)
 			ubo_slot^ += 1
 			mem.copy(rawptr(uintptr(res.params_buf.mapped) + uintptr(ubo_off)), &params, size_of(params))
 
@@ -1140,81 +1201,122 @@ vk_record_collected_frame :: proc(
 			vk.CmdUpdateBuffer(cmd, p.indirect_buf.handle, 0, 16, &init_ind)
 			mem_barrier(cmd, {.TRANSFER_WRITE}, {.SHADER_READ, .SHADER_WRITE}, {.TRANSFER}, {.COMPUTE_SHADER})
 
-			// --- 1. bin_coarse ---
-			bc_s0, ok0 := alloc_set(&p.shared.dev, res.desc_pool, p.shared.bc_set0); if !ok0 {return false}
-			bc_s1, ok1 := alloc_set(&p.shared.dev, res.desc_pool, p.shared.bc_set1); if !ok1 {return false}
-			bc_s2, ok2 := alloc_set(&p.shared.dev, res.desc_pool, p.shared.bc_set2); if !ok2 {return false}
-			bi_cmd := vk.DescriptorBufferInfo{buffer = res.cmd_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
-			bi_crs := vk.DescriptorBufferInfo{buffer = p.coarse_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
-			bi_ubo := vk.DescriptorBufferInfo{buffer = res.params_buf.handle, offset = ubo_off, range = size_of(GPU_Bin_Params)}
-			w_bc := [3]vk.WriteDescriptorSet{
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bc_s0, dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_cmd},
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bc_s1, dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_crs},
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bc_s2, dstBinding = 0, descriptorCount = 1, descriptorType = .UNIFORM_BUFFER, pBufferInfo = &bi_ubo},
+			bc_bind, bf_bind, pt_bind: [3]vk.DescriptorSet
+			need_writes := true
+			if use_persistent {
+				bc_bind = res.bc_sets
+				bf_bind = res.bf_sets
+				pt_bind = res.pt_sets
+				tex_same := res.cached_tex_count == chunk.texture_count
+				if tex_same {
+					for i in 0 ..< int(chunk.texture_count) {
+						if res.cached_textures[i] != chunk.textures[i] || res.cached_samplers[i] != chunk.samplers[i] {
+							tex_same = false
+							break
+						}
+					}
+				}
+				if res.persistent_ready && tex_same &&
+				   res.cached_cmd == res.cmd_buf.handle &&
+				   res.cached_aux == res.aux_buf.handle &&
+				   res.cached_coarse == p.coarse_buf.handle &&
+				   res.cached_tl == p.tile_list_buf.handle &&
+				   res.cached_tm == p.tile_meta_buf.handle &&
+				   res.cached_th == p.tile_hash_buf.handle &&
+				   res.cached_dt == p.dirty_tile_buf.handle &&
+				   res.cached_tf == p.tile_frame_buf.handle &&
+				   res.cached_target == target_view {
+					need_writes = false
+				}
+			} else {
+				ok0, ok1, ok2: bool
+				bc_bind[0], ok0 = alloc_set(&p.shared.dev, res.desc_pool, p.shared.bc_set0); if !ok0 {return false}
+				bc_bind[1], ok1 = alloc_set(&p.shared.dev, res.desc_pool, p.shared.bc_set1); if !ok1 {return false}
+				bc_bind[2], ok2 = alloc_set(&p.shared.dev, res.desc_pool, p.shared.bc_set2); if !ok2 {return false}
+				bf_bind[0], ok0 = alloc_set(&p.shared.dev, res.desc_pool, p.shared.bf_set0); if !ok0 {return false}
+				bf_bind[1], ok1 = alloc_set(&p.shared.dev, res.desc_pool, p.shared.bf_set1); if !ok1 {return false}
+				bf_bind[2], ok2 = alloc_set(&p.shared.dev, res.desc_pool, p.shared.bf_set2); if !ok2 {return false}
+				pt_bind[0], ok0 = alloc_set(&p.shared.dev, res.desc_pool, p.shared.pt_set0); if !ok0 {return false}
+				pt_bind[1], ok1 = alloc_set(&p.shared.dev, res.desc_pool, p.shared.pt_set1); if !ok1 {return false}
+				pt_bind[2], ok2 = alloc_set(&p.shared.dev, res.desc_pool, p.shared.pt_set2); if !ok2 {return false}
 			}
-			vk.UpdateDescriptorSets(p.shared.dev.device, 3, raw_data(w_bc[:]), 0, nil)
-			bc_bind := [3]vk.DescriptorSet{bc_s0, bc_s1, bc_s2}
+
+			if need_writes {
+				bi_cmd := vk.DescriptorBufferInfo{buffer = res.cmd_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
+				bi_crs := vk.DescriptorBufferInfo{buffer = p.coarse_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
+				bi_ubo := vk.DescriptorBufferInfo{buffer = res.params_buf.handle, offset = 0, range = size_of(GPU_Bin_Params)}
+				bi_tl := vk.DescriptorBufferInfo{buffer = p.tile_list_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
+				bi_tm := vk.DescriptorBufferInfo{buffer = p.tile_meta_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
+				bi_th := vk.DescriptorBufferInfo{buffer = p.tile_hash_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
+				bi_dt := vk.DescriptorBufferInfo{buffer = p.dirty_tile_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
+				bi_in := vk.DescriptorBufferInfo{buffer = p.indirect_buf.handle, offset = 0, range = 16}
+				bi_tf := vk.DescriptorBufferInfo{buffer = p.tile_frame_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
+				bi_aux := vk.DescriptorBufferInfo{buffer = res.aux_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
+				out_ii := vk.DescriptorImageInfo{imageView = target_view, imageLayout = .GENERAL}
+				img_infos: [16]vk.DescriptorImageInfo
+				for i in 0 ..< 16 {
+					v := i < int(chunk.texture_count) && chunk.textures[i] != 0 ? chunk.textures[i] : p.shared.dummy_img.view
+					s := i < int(chunk.texture_count) && chunk.samplers[i] != 0 ? chunk.samplers[i] : p.shared.sampler
+					img_infos[i] = {sampler = s, imageView = v, imageLayout = .SHADER_READ_ONLY_OPTIMAL}
+				}
+				w_all: [36]vk.WriteDescriptorSet
+				w_all[0]  = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bc_bind[0], dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_cmd}
+				w_all[1]  = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bc_bind[1], dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_crs}
+				w_all[2]  = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bc_bind[2], dstBinding = 0, descriptorCount = 1, descriptorType = .UNIFORM_BUFFER_DYNAMIC, pBufferInfo = &bi_ubo}
+				w_all[3]  = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_bind[0], dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_cmd}
+				w_all[4]  = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_bind[0], dstBinding = 1, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_crs}
+				w_all[5]  = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_bind[1], dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_tl}
+				w_all[6]  = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_bind[1], dstBinding = 1, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_tm}
+				w_all[7]  = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_bind[1], dstBinding = 2, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_th}
+				w_all[8]  = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_bind[1], dstBinding = 3, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_dt}
+				w_all[9]  = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_bind[1], dstBinding = 4, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_in}
+				w_all[10] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_bind[1], dstBinding = 5, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_tf}
+				w_all[11] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_bind[2], dstBinding = 0, descriptorCount = 1, descriptorType = .UNIFORM_BUFFER_DYNAMIC, pBufferInfo = &bi_ubo}
+				for i in u32(0) ..< 16 {
+					w_all[12 + i] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_bind[0], dstBinding = i, descriptorCount = 1, descriptorType = .COMBINED_IMAGE_SAMPLER, pImageInfo = &img_infos[i]}
+				}
+				w_all[28] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_bind[0], dstBinding = 16, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_cmd}
+				w_all[29] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_bind[0], dstBinding = 17, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_aux}
+				w_all[30] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_bind[0], dstBinding = 18, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_tl}
+				w_all[31] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_bind[0], dstBinding = 19, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_tm}
+				w_all[32] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_bind[0], dstBinding = 20, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_dt}
+				w_all[33] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_bind[0], dstBinding = 21, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_crs}
+				w_all[34] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_bind[1], dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_IMAGE, pImageInfo = &out_ii}
+				w_all[35] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_bind[2], dstBinding = 0, descriptorCount = 1, descriptorType = .UNIFORM_BUFFER_DYNAMIC, pBufferInfo = &bi_ubo}
+				vk.UpdateDescriptorSets(p.shared.dev.device, 36, raw_data(w_all[:]), 0, nil)
+
+				if use_persistent {
+					res.persistent_ready = true
+					res.cached_cmd = res.cmd_buf.handle
+					res.cached_aux = res.aux_buf.handle
+					res.cached_coarse = p.coarse_buf.handle
+					res.cached_tl = p.tile_list_buf.handle
+					res.cached_tm = p.tile_meta_buf.handle
+					res.cached_th = p.tile_hash_buf.handle
+					res.cached_dt = p.dirty_tile_buf.handle
+					res.cached_tf = p.tile_frame_buf.handle
+					res.cached_target = target_view
+					res.cached_textures = chunk.textures
+					res.cached_samplers = chunk.samplers
+					res.cached_tex_count = chunk.texture_count
+				}
+			}
+
+			// --- 1. bin_coarse ---
 			vk.CmdBindPipeline(cmd, .COMPUTE, p.shared.bc_pipe)
-			vk.CmdBindDescriptorSets(cmd, .COMPUTE, p.shared.bc_layout, 0, 3, raw_data(bc_bind[:]), 0, nil)
+			vk.CmdBindDescriptorSets(cmd, .COMPUTE, p.shared.bc_layout, 0, 3, raw_data(bc_bind[:]), 1, &dyn_off)
 			vk.CmdDispatch(cmd, words_per_coarse, coarse_x, coarse_y)
 			mem_barrier(cmd, {.SHADER_WRITE}, {.SHADER_READ}, {.COMPUTE_SHADER}, {.COMPUTE_SHADER})
 
 			// --- 2. bin_fine ---
-			bf_s0, f0 := alloc_set(&p.shared.dev, res.desc_pool, p.shared.bf_set0); if !f0 {return false}
-			bf_s1, f1 := alloc_set(&p.shared.dev, res.desc_pool, p.shared.bf_set1); if !f1 {return false}
-			bf_s2, f2 := alloc_set(&p.shared.dev, res.desc_pool, p.shared.bf_set2); if !f2 {return false}
-			bi_tl := vk.DescriptorBufferInfo{buffer = p.tile_list_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
-			bi_tm := vk.DescriptorBufferInfo{buffer = p.tile_meta_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
-			bi_th := vk.DescriptorBufferInfo{buffer = p.tile_hash_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
-			bi_dt := vk.DescriptorBufferInfo{buffer = p.dirty_tile_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
-			bi_in := vk.DescriptorBufferInfo{buffer = p.indirect_buf.handle, offset = 0, range = 16}
-			bi_tf := vk.DescriptorBufferInfo{buffer = p.tile_frame_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
-			w_bf := [9]vk.WriteDescriptorSet{
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_s0, dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_cmd},
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_s0, dstBinding = 1, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_crs},
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_s1, dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_tl},
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_s1, dstBinding = 1, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_tm},
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_s1, dstBinding = 2, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_th},
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_s1, dstBinding = 3, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_dt},
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_s1, dstBinding = 4, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_in},
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_s1, dstBinding = 5, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_tf},
-				{sType = .WRITE_DESCRIPTOR_SET, dstSet = bf_s2, dstBinding = 0, descriptorCount = 1, descriptorType = .UNIFORM_BUFFER, pBufferInfo = &bi_ubo},
-			}
-			vk.UpdateDescriptorSets(p.shared.dev.device, 9, raw_data(w_bf[:]), 0, nil)
-			bf_bind := [3]vk.DescriptorSet{bf_s0, bf_s1, bf_s2}
 			vk.CmdBindPipeline(cmd, .COMPUTE, p.shared.bf_pipe)
-			vk.CmdBindDescriptorSets(cmd, .COMPUTE, p.shared.bf_layout, 0, 3, raw_data(bf_bind[:]), 0, nil)
+			vk.CmdBindDescriptorSets(cmd, .COMPUTE, p.shared.bf_layout, 0, 3, raw_data(bf_bind[:]), 1, &dyn_off)
 			vk.CmdDispatch(cmd, fine_x, fine_y, 1)
 			mem_barrier(cmd, {.SHADER_WRITE}, {.SHADER_READ, .INDIRECT_COMMAND_READ}, {.COMPUTE_SHADER}, {.COMPUTE_SHADER, .DRAW_INDIRECT})
 
 			// --- 3. paint_tiles (indirect) ---
-			pt_s0, p0 := alloc_set(&p.shared.dev, res.desc_pool, p.shared.pt_set0); if !p0 {return false}
-			pt_s1, p1 := alloc_set(&p.shared.dev, res.desc_pool, p.shared.pt_set1); if !p1 {return false}
-			pt_s2, p2 := alloc_set(&p.shared.dev, res.desc_pool, p.shared.pt_set2); if !p2 {return false}
-			img_infos: [16]vk.DescriptorImageInfo
-			for i in 0 ..< 16 {
-				v := i < int(chunk.texture_count) && chunk.textures[i] != 0 ? chunk.textures[i] : p.shared.dummy_img.view
-				s := i < int(chunk.texture_count) && chunk.samplers[i] != 0 ? chunk.samplers[i] : p.shared.sampler
-				img_infos[i] = {sampler = s, imageView = v, imageLayout = .SHADER_READ_ONLY_OPTIMAL}
-			}
-			bi_aux := vk.DescriptorBufferInfo{buffer = res.aux_buf.handle, offset = 0, range = vk.DeviceSize(vk.WHOLE_SIZE)}
-			out_ii := vk.DescriptorImageInfo{imageView = target_view, imageLayout = .GENERAL}
-			w_pt: [24]vk.WriteDescriptorSet
-			for i in u32(0) ..< 16 {
-				w_pt[i] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_s0, dstBinding = i, descriptorCount = 1, descriptorType = .COMBINED_IMAGE_SAMPLER, pImageInfo = &img_infos[i]}
-			}
-			w_pt[16] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_s0, dstBinding = 16, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_cmd}
-			w_pt[17] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_s0, dstBinding = 17, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_aux}
-			w_pt[18] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_s0, dstBinding = 18, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_tl}
-			w_pt[19] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_s0, dstBinding = 19, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_tm}
-			w_pt[20] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_s0, dstBinding = 20, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_dt}
-			w_pt[21] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_s0, dstBinding = 21, descriptorCount = 1, descriptorType = .STORAGE_BUFFER, pBufferInfo = &bi_crs}
-			w_pt[22] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_s1, dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_IMAGE, pImageInfo = &out_ii}
-			w_pt[23] = {sType = .WRITE_DESCRIPTOR_SET, dstSet = pt_s2, dstBinding = 0, descriptorCount = 1, descriptorType = .UNIFORM_BUFFER, pBufferInfo = &bi_ubo}
-			vk.UpdateDescriptorSets(p.shared.dev.device, 24, raw_data(w_pt[:]), 0, nil)
-			pt_bind := [3]vk.DescriptorSet{pt_s0, pt_s1, pt_s2}
 			vk.CmdBindPipeline(cmd, .COMPUTE, p.shared.pt_pipe)
-			vk.CmdBindDescriptorSets(cmd, .COMPUTE, p.shared.pt_layout, 0, 3, raw_data(pt_bind[:]), 0, nil)
+			vk.CmdBindDescriptorSets(cmd, .COMPUTE, p.shared.pt_layout, 0, 3, raw_data(pt_bind[:]), 1, &dyn_off)
 			vk.CmdDispatchIndirect(cmd, p.indirect_buf.handle, 0)
 			mem_barrier(cmd, {.SHADER_WRITE}, {.SHADER_READ, .TRANSFER_READ}, {.COMPUTE_SHADER}, {.COMPUTE_SHADER, .TRANSFER})
 
@@ -1326,8 +1428,6 @@ vk_record_collected_frame :: proc(
 			vk_cmd_transition_image(cmd, entry.image.handle, .GENERAL, .SHADER_READ_ONLY_OPTIMAL, {.SHADER_WRITE}, {.SHADER_READ}, {.COMPUTE_SHADER}, {.COMPUTE_SHADER})
 			entry.image.layout = .SHADER_READ_ONLY_OPTIMAL
 		}
-		// Layer passes shared tile_hash_buf; invalidate main tile hashes for this frame.
-		p.cache_valid = false
 	}
 
 	// Main scene pass
