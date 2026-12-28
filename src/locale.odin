@@ -1,7 +1,6 @@
 package sati
 
 import "core:fmt"
-import "core:math"
 import "core:strconv"
 import "core:strings"
 

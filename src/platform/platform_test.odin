@@ -318,7 +318,7 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		pres, pres_ok := b.create_presenter(b.data, win_h)
 		testing.expect(t, pres_ok)
 		if !pres_ok {return}
-		for i in 0..<10 {
+		for _ in 0..<10 {
 			if pres.ready(pres.data) {break}
 			_ = b.wait_events(b.data, 100, queue_sink(&q))
 		}
@@ -344,7 +344,7 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 			testing.expect_value(t, res, Presenter_Result.Presented)
 		}
 		testing.expect(t, !pres.ready(pres.data))
-		for i in 0..<10 {
+		for _ in 0..<10 {
 			if pres.ready(pres.data) {break}
 			_ = b.wait_events(b.data, 100, queue_sink(&q))
 		}

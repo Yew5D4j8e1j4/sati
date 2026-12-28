@@ -73,7 +73,7 @@ doc_filter_pill :: proc(app: ^Docs_App, id_str, label: string, active: bool, p: 
 				sati.draw_rect({0, 0, 1, 1}, p.bg_subtle, sati.corners(999), .Normalized)
 			}
 		}
-		if inter.activated do clicked = true
+		if inter.activated {clicked = true}
 		ui_label(label, 12, active ? p.white : p.ink_secondary, active ? app.font_sans_bold : app.font_sans, .None)
 	}
 	return clicked
@@ -92,8 +92,8 @@ doc_widget_btn :: proc(app: ^Docs_App, id_str, label: string, active: bool, p: D
 	}
 	if sati.box(cfg, sati.id(id_str)) {
 		inter := sati.interact()
-		if inter.hovered do sati.set_cursor(.Pointer)
-		if inter.activated do clicked = true
+		if inter.hovered {sati.set_cursor(.Pointer)}
+		if inter.activated {clicked = true}
 		ui_label(label, 13, active ? p.white : p.ink, active ? app.font_sans_bold : app.font_sans, .None)
 	}
 	return clicked
@@ -267,8 +267,8 @@ doc_code_block :: proc(app: ^Docs_App, id_str, code, title, lang: string, p: Doc
 					border        = sel_b,
 				}, sati.id(fmt.tprintf("%s_sel", id_str))) {
 					inter := sati.interact()
-					if inter.hovered do sati.set_cursor(.Pointer)
-					if inter.activated && st != nil do st.select_mode = !st.select_mode
+					if inter.hovered {sati.set_cursor(.Pointer)}
+					if inter.activated && st != nil {st.select_mode = !st.select_mode}
 					ui_label(sel_mode ? "Highlight" : "Select", 12, sel_mode ? p.accent : p.ink_secondary, app.font_sans, .None)
 				}
 
@@ -281,10 +281,10 @@ doc_code_block :: proc(app: ^Docs_App, id_str, code, title, lang: string, p: Doc
 					border        = cb_b,
 				}, sati.id(fmt.tprintf("%s_copy", id_str))) {
 					inter := sati.interact()
-					if inter.hovered do sati.set_cursor(.Pointer)
+					if inter.hovered {sati.set_cursor(.Pointer)}
 					if inter.activated {
 						_ = sati.set_clipboard_text(code)
-						if st != nil do st.copied_until = now + 1.2
+						if st != nil {st.copied_until = now + 1.2}
 					}
 					ui_label(is_copied ? "Copied" : "Copy", 12, is_copied ? p.green : p.ink_secondary, app.font_sans, .None)
 				}
@@ -324,7 +324,7 @@ Case_Tab_State :: struct {
 }
 
 doc_case_tabs :: proc(app: ^Docs_App, id_str: string, cases: []Code_Case, p: Doc_Palette) {
-	if len(cases) == 0 do return
+	if len(cases) == 0 {return}
 	st, _ := sati.element_state(Case_Tab_State, sati.id(id_str))
 	sel := st != nil ? clamp(st.selected, 0, len(cases) - 1) : 0
 
@@ -360,10 +360,10 @@ doc_case_tabs :: proc(app: ^Docs_App, id_str: string, cases: []Code_Case, p: Doc
 					border        = tb,
 				}, sati.id(fmt.tprintf("%s_t_%d", id_str, i))) {
 					inter := sati.interact()
-					if inter.hovered do sati.set_cursor(.Pointer)
+					if inter.hovered {sati.set_cursor(.Pointer)}
 					if inter.activated {
 						sel = i
-						if st != nil do st.selected = i
+						if st != nil {st.selected = i}
 					}
 					ui_label(cs.label, 12, active ? p.accent : p.ink_secondary, active ? app.font_sans_bold : app.font_sans, .None)
 				}
@@ -373,7 +373,7 @@ doc_case_tabs :: proc(app: ^Docs_App, id_str: string, cases: []Code_Case, p: Doc
 			cst, _ := sati.element_state(Code_Block_State, sati.id(fmt.tprintf("%s_cp", id_str)))
 			now := sati.get_frame_time()
 			is_copied := cst != nil && now < cst.copied_until
-			if is_copied do sati.schedule_frame_in(f32(max(0.05, cst.copied_until - now)))
+			if is_copied {sati.schedule_frame_in(f32(max(0.05, cst.copied_until - now)))}
 			cb_b := []sati.Border{{width = sati.insets(1), color = is_copied ? p.green : p.border}}
 			if sati.box(sati.Box_Config{
 				padding       = {left = 9, right = 9, top = 3, bottom = 3},
@@ -382,10 +382,10 @@ doc_case_tabs :: proc(app: ^Docs_App, id_str: string, cases: []Code_Case, p: Doc
 				border        = cb_b,
 			}, sati.id(fmt.tprintf("%s_copy", id_str))) {
 				inter := sati.interact()
-				if inter.hovered do sati.set_cursor(.Pointer)
+				if inter.hovered {sati.set_cursor(.Pointer)}
 				if inter.activated {
 					_ = sati.set_clipboard_text(cur.code)
-					if cst != nil do cst.copied_until = now + 1.2
+					if cst != nil {cst.copied_until = now + 1.2}
 				}
 				ui_label(is_copied ? "Copied" : "Copy", 12, is_copied ? p.green : p.ink_secondary, app.font_sans, .None)
 			}
@@ -465,8 +465,8 @@ doc_callout :: proc(app: ^Docs_App, id_str, variant, title, text: string, p: Doc
 
 doc_table :: proc(app: ^Docs_App, id_str: string, headers: []string, rows: [][]string, p: Doc_Palette) {
 	ncols := len(headers)
-	if ncols == 0 && len(rows) > 0 do ncols = len(rows[0])
-	if ncols == 0 do return
+	if ncols == 0 && len(rows) > 0 {ncols = len(rows[0])}
+	if ncols == 0 {return}
 
 	borders := []sati.Border{{width = sati.insets(1), color = p.border}}
 	tbl := sati.Box_Config{
@@ -587,8 +587,8 @@ draw_widget_frame_pipeline :: proc(app: ^Docs_App, p: Doc_Palette) {
 				border           = sb,
 			}, sati.id(fmt.tprintf("wfp_s_%d", i))) {
 				inter := sati.interact()
-				if inter.hovered do sati.set_cursor(.Pointer)
-				if inter.activated do app.w_fp_stage = i
+				if inter.hovered {sati.set_cursor(.Pointer)}
+				if inter.activated {app.w_fp_stage = i}
 				ui_label(fmt.tprintf("Stage %d", i + 1), 11, p.ink_muted, app.font_sans_bold, .None)
 				ui_label(st, 12, p.ink, app.font_sans_bold, .Words)
 			}
@@ -625,9 +625,9 @@ draw_widget_box_scoping :: proc(app: ^Docs_App, p: Doc_Palette) {
 
 parse_hex_u32 :: proc(s: string, fallback: u32) -> u32 {
 	t := strings.trim_space(s)
-	if strings.has_prefix(t, "#") do t = t[1:]
-	if strings.has_prefix(t, "0x") || strings.has_prefix(t, "0X") do t = t[2:]
-	if len(t) != 6 do return fallback
+	if strings.has_prefix(t, "#") {t = t[1:]}
+	if strings.has_prefix(t, "0x") || strings.has_prefix(t, "0X") {t = t[2:]}
+	if len(t) != 6 {return fallback}
 	if v, ok := strconv.parse_u64_of_base(t, 16); ok {
 		return u32(v)
 	}
@@ -720,7 +720,7 @@ draw_widget_dmabuf_ring :: proc(app: ^Docs_App, p: Doc_Palette) {
 			app.w_ring_gen += 1
 			// Promote any prior GPU slot to COMPOSITOR
 			for i in 0 ..< 5 {
-				if app.w_ring_state[i] == 1 do app.w_ring_state[i] = 2
+				if app.w_ring_state[i] == 1 {app.w_ring_state[i] = 2}
 			}
 			for i in 0 ..< 5 {
 				idx := (app.w_ring_next + i) % 5
@@ -741,7 +741,7 @@ draw_widget_dmabuf_ring :: proc(app: ^Docs_App, p: Doc_Palette) {
 					oldest_idx = i
 				}
 			}
-			if oldest_idx >= 0 do app.w_ring_state[oldest_idx] = 0
+			if oldest_idx >= 0 {app.w_ring_state[oldest_idx] = 0}
 		}
 		if doc_widget_btn(app, "wdr_rsz", app.w_ring_resized ? "Resize: +70px (Reused!)" : "Toggle Resize (+70px)", app.w_ring_resized, p) {
 			app.w_ring_resized = !app.w_ring_resized

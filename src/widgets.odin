@@ -568,7 +568,7 @@ tri_state_checkbox :: proc(
 		box_borders[0] = b
 		active_borders = box_borders[:]
 	}
-	{
+	if true {
 		box({
 			width         = fixed(box_size),
 			height        = fixed(box_size),

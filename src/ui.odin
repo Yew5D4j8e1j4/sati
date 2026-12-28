@@ -22,11 +22,6 @@ srgb_to_linear_f32 :: proc(encoded: f32) -> f32 {
 	return math.pow((encoded + 0.055) / 1.055, 2.4)
 }
 
-@(private)
-linear_to_srgb_f32 :: proc(linear: f32) -> f32 {
-	return linear <= 0.0031308 ? linear * 12.92 : 1.055 * math.pow(linear, 1.0 / 2.4) - 0.055
-}
-
 rgba8 :: proc(r, g, b: u8, a: u8 = 255) -> RGBA {
 	return {f32(r) / 255.0, f32(g) / 255.0, f32(b) / 255.0, f32(a) / 255.0}
 }

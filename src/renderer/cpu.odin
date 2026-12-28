@@ -150,19 +150,19 @@ fill_rect :: proc(target: Target, rect: Rect, brush: Brush, clip: Clip, antialia
 	first := Point{rect.x, rect.y}
 	last := Point{rect.x + rect.width, rect.y + rect.height}
 	if !valid_point(first) || !valid_point(last) {return false}
-	clip := clip_target(target, clip)
-	if empty_clip(clip) {return true}
+	clamped := clip_target(target, clip)
+	if empty_clip(clamped) {return true}
 
 	start := Point{min(first.x, last.x), min(first.y, last.y)}
 	end := Point{max(first.x, last.x), max(first.y, last.y)}
 	output := Span_Output{target = target, brush = brush, mask = mask}
 	if !antialias {
-		left, top := max(round_edge(start.x), clip.left), max(round_edge(start.y), clip.top)
-		right, bottom := min(round_edge(end.x), clip.right), min(round_edge(end.y), clip.bottom)
+		left, top := max(round_edge(start.x), clamped.left), max(round_edge(start.y), clamped.top)
+		right, bottom := min(round_edge(end.x), clamped.right), min(round_edge(end.y), clamped.bottom)
 		for y in top..<bottom {_ = emit_span(&output, y, left, right, 255)}
 		return true
 	}
-	fill_aa_rect(&output, start, end, clip)
+	fill_aa_rect(&output, start, end, clamped)
 	return true
 }
 
@@ -350,10 +350,10 @@ SUBPIXEL :: i64(256)
 fill_path :: proc(target: Target, scratch: ^Scratch, path: []Path_Element, brush: Brush, rule: Fill_Rule, clip: Clip, antialias := true,
                  mask: ^Clip_Mask = nil) -> bool {
 	if !valid_target(target) || scratch == nil {return false}
-	clip := clip_target(target, clip)
-	if empty_clip(clip) {return true}
+	clamped := clip_target(target, clip)
+	if empty_clip(clamped) {return true}
 	output := Span_Output{target = target, brush = brush, mask = mask}
-	return emit_path(&output, scratch, path, rule, clip, antialias)
+	return emit_path(&output, scratch, path, rule, clamped, antialias)
 }
 
 @(private)
@@ -474,21 +474,21 @@ scanline :: proc(scratch: ^Scratch, y: int, x0, x1, delta_y: i64, clip: Clip) ->
 @(private)
 add_cell :: proc(scratch: ^Scratch, x, y: int, cover, area: i64, clip: Clip) -> bool {
 	if cover == 0 || x >= clip.right {return true}
-	x := max(x, clip.left - 1)
+	cx := max(x, clip.left - 1)
 	row := y - scratch.row_top
 	// Like Qt's gray raster, keep each row sorted and accumulate repeated
 	// hits in place. One-based indices remain valid when the buffer grows.
 	previous, next := 0, scratch.row_heads[row]
-	for next != 0 && scratch.cells[next - 1].x < x {
+	for next != 0 && scratch.cells[next - 1].x < cx {
 		previous, next = next, scratch.cells[next - 1].next
 	}
-	if next != 0 && scratch.cells[next - 1].x == x {
+	if next != 0 && scratch.cells[next - 1].x == cx {
 		cell := &scratch.cells[next - 1]
 		cell.cover += cover
 		cell.area += area
 		return true
 	}
-	_, err := append(&scratch.cells, Cell{x, next, cover, area})
+	_, err := append(&scratch.cells, Cell{cx, next, cover, area})
 	if err != nil {return false}
 	index := len(scratch.cells)
 	if previous == 0 {
@@ -3880,7 +3880,7 @@ cpu_shadow_coverage :: proc "contextless" (
 	prep: CPU_Prepared_Blurred_Rect,
 ) -> f32 {
 	if sigma > 0.0 {
-		if min(shape_size.x, shape_size.y) <= 0.0 do return 0.0
+		if min(shape_size.x, shape_size.y) <= 0.0 {return 0.0}
 		r1 := cpu_pick_radius(p, prep.r1)
 		exponent := cpu_pick_radius(p, prep.exponent)
 		sc := cpu_pick_radius(p, prep.scale)

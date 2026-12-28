@@ -95,8 +95,8 @@ load_docs_data :: proc(allocator := context.allocator) -> (data: Docs_Data, tota
 }
 
 contains_fold :: proc(haystack, needle: string) -> bool {
-	if len(needle) == 0 do return true
-	if len(haystack) < len(needle) do return false
+	if len(needle) == 0 {return true}
+	if len(haystack) < len(needle) {return false}
 	hl := strings.to_lower(haystack, context.temp_allocator)
 	nl := strings.to_lower(needle, context.temp_allocator)
 	return strings.contains(hl, nl)

@@ -283,7 +283,7 @@ draw_pillar_tab :: proc(app: ^Docs_App, id_str, label: string, active: bool, p: 
 				sati.draw_rect({0, 0, 1, 1}, p.bg_subtle, sati.corners(5), .Normalized)
 			}
 		}
-		if inter.activated do clicked = true
+		if inter.activated {clicked = true}
 		ui_label(label, 14, active ? p.accent : p.ink_secondary, active ? app.font_sans_bold : app.font_sans, .None)
 	}
 	return clicked
@@ -303,7 +303,6 @@ paint_theme_icon :: proc(canvas: ^sati.Paint_Canvas, bounds: sati.Bounds, raw_da
 		// Sun icon (circle + 8 rays)
 		sati.paint_canvas_circle(canvas, {cx, cy}, 3.6, d.color)
 		for i in 0 ..< 8 {
-			a := f32(i) * (3.14159265 / 4.0)
 			ca := f32(1)
 			sa := f32(0)
 			switch i {
@@ -344,8 +343,8 @@ draw_topbar :: proc(app: ^Docs_App, p: Doc_Palette) {
 			alignment        = {x = .Start, y = .Center},
 		}, sati.id("brand_link")) {
 			inter := sati.interact()
-			if inter.hovered do sati.set_cursor(.Pointer)
-			if inter.activated do navigate_to(app, .Guide, 0)
+			if inter.hovered {sati.set_cursor(.Pointer)}
+			if inter.activated {navigate_to(app, .Guide, 0)}
 
 			if sati.box(sati.Box_Config{
 				width         = sati.fixed(26),
@@ -389,7 +388,7 @@ draw_topbar :: proc(app: ^Docs_App, p: Doc_Palette) {
 			alignment        = {x = .Start, y = .Center},
 		}, sati.id("search_trigger")) {
 			inter := sati.interact()
-			if inter.hovered do sati.set_cursor(.Pointer)
+			if inter.hovered {sati.set_cursor(.Pointer)}
 			if inter.activated {
 				app.search_open = true
 				app.search_focus_req = true
@@ -417,7 +416,7 @@ draw_topbar :: proc(app: ^Docs_App, p: Doc_Palette) {
 			alignment     = {x = .Center, y = .Center},
 		}, sati.id("theme_toggle")) {
 			inter := sati.interact()
-			if inter.hovered do sati.set_cursor(.Pointer)
+			if inter.hovered {sati.set_cursor(.Pointer)}
 			if inter.activated {
 				app.dark = !app.dark
 				sync_docs_theme(make_doc_palette(app.dark), app.dark)
@@ -450,7 +449,7 @@ draw_sidebar_link :: proc(app: ^Docs_App, id_str, label, count_str: string, acti
 				sati.draw_rect({0, 0, 1, 1}, p.bg, sati.corners(5), .Normalized)
 			}
 		}
-		if inter.activated do clicked = true
+		if inter.activated {clicked = true}
 		if sati.box(sati.Box_Config{width = sati.grow()}) {
 			ui_label(label, 13, active ? p.accent : p.ink_secondary, active ? app.font_sans_bold : app.font_sans, .Words, 18)
 		}
@@ -543,7 +542,7 @@ draw_toc_sidebar :: proc(app: ^Docs_App, p: Doc_Palette) {
 				padding = {left = entry.sub ? 12 : 0, top = 3, bottom = 3},
 			}, sati.id(fmt.tprintf("toc_%d", i))) {
 				inter := sati.interact()
-				if inter.hovered do sati.set_cursor(.Pointer)
+				if inter.hovered {sati.set_cursor(.Pointer)}
 				if inter.activated {
 					app.scroll_target_id = entry.anchor_id
 				}
@@ -629,8 +628,8 @@ draw_pager_card :: proc(app: ^Docs_App, id_str, caption, title: string, align_en
 		alignment        = {x = align_end ? .End : .Start, y = .Center},
 	}, sati.id(id_str)) {
 		inter := sati.interact()
-		if inter.hovered do sati.set_cursor(.Pointer)
-		if inter.activated do clicked = true
+		if inter.hovered {sati.set_cursor(.Pointer)}
+		if inter.activated {clicked = true}
 		ui_label(caption, 11, p.ink_muted, app.font_sans, .None)
 		ui_label(title, 14, p.ink, app.font_sans_bold, .None)
 	}
@@ -686,7 +685,7 @@ draw_main_column :: proc(app: ^Docs_App, p: Doc_Palette) {
 }
 
 draw_guide_page :: proc(app: ^Docs_App, p: Doc_Palette) {
-	if len(app.data.guide) == 0 do return
+	if len(app.data.guide) == 0 {return}
 	page := app.data.guide[clamp(app.guide_idx, 0, len(app.data.guide) - 1)]
 
 	doc_selectable("g_h1", page.title, 30, p.ink, app.font_sans_bold, 38)
@@ -717,7 +716,7 @@ draw_guide_page :: proc(app: ^Docs_App, p: Doc_Palette) {
 }
 
 draw_verbose_page :: proc(app: ^Docs_App, p: Doc_Palette) {
-	if len(app.data.verbose) == 0 do return
+	if len(app.data.verbose) == 0 {return}
 	ch := app.data.verbose[clamp(app.verbose_idx, 0, len(app.data.verbose) - 1)]
 
 	doc_selectable("v_h1", fmt.tprintf("Chapter %d — %s", ch.num, ch.title), 30, p.ink, app.font_sans_bold, 38)
@@ -782,8 +781,8 @@ draw_api_overview :: proc(app: ^Docs_App, p: Doc_Palette) {
 					border           = []sati.Border{{width = sati.insets(1), color = p.border}},
 				}, sati.id(fmt.tprintf("cat_card_%d", idx))) {
 					inter := sati.interact()
-					if inter.hovered do sati.set_cursor(.Pointer)
-					if inter.activated do navigate_to(app, .API, idx)
+					if inter.hovered {sati.set_cursor(.Pointer)}
+					if inter.activated {navigate_to(app, .API, idx)}
 
 					if sati.box(sati.Box_Config{layout_direction = .LeftToRight, width = sati.grow(), alignment = {x = .Start, y = .Center}}) {
 						ui_label(cat.title, 15, p.ink, app.font_sans_bold, .Words)
@@ -799,7 +798,7 @@ draw_api_overview :: proc(app: ^Docs_App, p: Doc_Palette) {
 }
 
 draw_api_category :: proc(app: ^Docs_App, p: Doc_Palette) {
-	if len(app.data.api_categories) == 0 do return
+	if len(app.data.api_categories) == 0 {return}
 	cat := app.data.api_categories[clamp(app.api_idx, 0, len(app.data.api_categories) - 1)]
 
 	doc_selectable("api_h1", cat.title, 30, p.ink, app.font_sans_bold, 38)
@@ -814,8 +813,8 @@ draw_api_category :: proc(app: ^Docs_App, p: Doc_Palette) {
 				color         = p.accent_soft,
 			}, sati.id("api_jump_verbose")) {
 				inter := sati.interact()
-				if inter.hovered do sati.set_cursor(.Pointer)
-				if inter.activated do navigate_verbose_by_id(app, cat.verbose_id)
+				if inter.hovered {sati.set_cursor(.Pointer)}
+				if inter.activated {navigate_verbose_by_id(app, cat.verbose_id)}
 				ui_label("Read Verbose Deep-Dive ->", 12, p.accent, app.font_sans_bold, .None)
 			}
 		}
@@ -846,7 +845,7 @@ draw_api_category :: proc(app: ^Docs_App, p: Doc_Palette) {
 				placeholder = fmt.tprintf("Filter %d symbols in %s...", len(cat.items), cat.title),
 				placeholder_color = p.ink_muted, caret_color = p.accent,
 			}, sati.id("api_cat_filter"))
-			if fres.changed do app.api_page = 0
+			if fres.changed {app.api_page = 0}
 
 			if doc_filter_pill(app, "vis_all", "All", app.api_vis == .All, p) { app.api_vis = .All; app.api_page = 0 }
 			if doc_filter_pill(app, "vis_pub", "Public", app.api_vis == .Public, p) { app.api_vis = .Public; app.api_page = 0 }
@@ -881,10 +880,10 @@ draw_api_category :: proc(app: ^Docs_App, p: Doc_Palette) {
 	qf := strings.trim_space(string(app.api_filter[:]))
 	matches := make([dynamic]int, 0, len(cat.items), context.temp_allocator)
 	for it, idx in cat.items {
-		if app.api_vis == .Public && it.is_private do continue
-		if app.api_vis == .Private && !it.is_private do continue
-		if len(app.api_plat) > 0 && it.platform != app.api_plat do continue
-		if len(app.api_kind) > 0 && it.kind != app.api_kind do continue
+		if app.api_vis == .Public && it.is_private {continue}
+		if app.api_vis == .Private && !it.is_private {continue}
+		if len(app.api_plat) > 0 && it.platform != app.api_plat {continue}
+		if len(app.api_kind) > 0 && it.kind != app.api_kind {continue}
 		if len(qf) > 0 && !contains_fold(it.name, qf) && !contains_fold(it.doc, qf) && !contains_fold(it.file, qf) {
 			continue
 		}
@@ -1055,10 +1054,10 @@ draw_search_modal :: proc(app: ^Docs_App, p: Doc_Palette) {
 					placeholder_color = p.ink_muted, caret_color = p.accent,
 				}, sati.id("modal_search_input"))
 
-				if doc_filter_pill(app, "sc_all", "All", app.search_scope == .All, p) do app.search_scope = .All
-				if doc_filter_pill(app, "sc_g", "Guide", app.search_scope == .Guide, p) do app.search_scope = .Guide
-				if doc_filter_pill(app, "sc_v", "Verbose", app.search_scope == .Verbose, p) do app.search_scope = .Verbose
-				if doc_filter_pill(app, "sc_a", "API", app.search_scope == .API, p) do app.search_scope = .API
+				if doc_filter_pill(app, "sc_all", "All", app.search_scope == .All, p) {app.search_scope = .All}
+				if doc_filter_pill(app, "sc_g", "Guide", app.search_scope == .Guide, p) {app.search_scope = .Guide}
+				if doc_filter_pill(app, "sc_v", "Verbose", app.search_scope == .Verbose, p) {app.search_scope = .Verbose}
+				if doc_filter_pill(app, "sc_a", "API", app.search_scope == .API, p) {app.search_scope = .API}
 
 				if sati.box(sati.Box_Config{
 					width = sati.fixed(28), height = sati.fixed(28),
@@ -1067,8 +1066,8 @@ draw_search_modal :: proc(app: ^Docs_App, p: Doc_Palette) {
 					alignment = {x = .Center, y = .Center},
 				}, sati.id("search_close_btn")) {
 					inter := sati.interact()
-					if inter.hovered do sati.set_cursor(.Pointer)
-					if inter.activated do app.search_open = false
+					if inter.hovered {sati.set_cursor(.Pointer)}
+					if inter.activated {app.search_open = false}
 					ui_label("✕", 13, p.ink, app.font_sans, .None)
 				}
 			}
@@ -1079,7 +1078,7 @@ draw_search_modal :: proc(app: ^Docs_App, p: Doc_Palette) {
 			MAX_HITS :: 30
 			if app.search_scope == .All || app.search_scope == .Guide {
 				for g, gi in app.data.guide {
-					if len(hits) >= MAX_HITS do break
+					if len(hits) >= MAX_HITS {break}
 					if len(q) == 0 || contains_fold(g.title, q) || contains_fold(g.summary, q) || contains_fold(g.keywords, q) {
 						append(&hits, Search_Hit{pillar = .Guide, cat_idx = gi, item_idx = -1, title = g.title, subtitle = g.summary, badge = "Guide"})
 					}
@@ -1087,7 +1086,7 @@ draw_search_modal :: proc(app: ^Docs_App, p: Doc_Palette) {
 			}
 			if app.search_scope == .All || app.search_scope == .Verbose {
 				for v, vi in app.data.verbose {
-					if len(hits) >= MAX_HITS do break
+					if len(hits) >= MAX_HITS {break}
 					if len(q) == 0 || contains_fold(v.title, q) || contains_fold(v.summary, q) || contains_fold(v.keywords, q) {
 						append(&hits, Search_Hit{pillar = .Verbose, cat_idx = vi, item_idx = -1, title = fmt.tprintf("%d. %s", v.num, v.title), subtitle = v.summary, badge = "Verbose"})
 					}
@@ -1095,9 +1094,9 @@ draw_search_modal :: proc(app: ^Docs_App, p: Doc_Palette) {
 			}
 			if len(q) > 0 && (app.search_scope == .All || app.search_scope == .API) {
 				for cat, ci in app.data.api_categories {
-					if len(hits) >= MAX_HITS do break
+					if len(hits) >= MAX_HITS {break}
 					for it, ii in cat.items {
-						if len(hits) >= MAX_HITS do break
+						if len(hits) >= MAX_HITS {break}
 						if contains_fold(it.name, q) || contains_fold(it.file, q) {
 							append(&hits, Search_Hit{
 								pillar = .API, cat_idx = ci, item_idx = ii,
@@ -1187,7 +1186,7 @@ main :: proc() {
 	defer virtual.arena_destroy(&arena)
 
 	data, total_syms, ok := load_docs_data(virtual.arena_allocator(&arena))
-	if !ok do return
+	if !ok {return}
 
 	g_app.data = data
 	g_app.total_symbols = total_syms

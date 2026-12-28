@@ -1161,21 +1161,21 @@ has_rounded_corners :: proc(r: [4]f32) -> bool {
 
 @(private)
 device_pixel_rect :: proc(bounding_box: Bounds, scale: f32) -> VK_FRect {
-    left := math.round(bounding_box.x * scale)
-    top := math.round(bounding_box.y * scale)
-    right := math.round((bounding_box.x + bounding_box.width) * scale)
-    bottom := math.round((bounding_box.y + bounding_box.height) * scale)
-    return {x = left, y = top, w = right - left, h = bottom - top}
+	left := math.round(bounding_box.x * scale)
+	top := math.round(bounding_box.y * scale)
+	right := math.round((bounding_box.x + bounding_box.width) * scale)
+	bottom := math.round((bounding_box.y + bounding_box.height) * scale)
+	return {x = left, y = top, w = right - left, h = bottom - top}
 }
 
 @(private)
 quad_radii :: proc(radii: Corner_Radius, scale: f32) -> [4]f32 {
-    return {
-        sanitize_non_neg_scaled(radii.top_left, scale),
-        sanitize_non_neg_scaled(radii.top_right, scale),
-        sanitize_non_neg_scaled(radii.bottom_right, scale),
-        sanitize_non_neg_scaled(radii.bottom_left, scale),
-    }
+	return {
+		sanitize_non_neg_scaled(radii.top_left, scale),
+		sanitize_non_neg_scaled(radii.top_right, scale),
+		sanitize_non_neg_scaled(radii.bottom_right, scale),
+		sanitize_non_neg_scaled(radii.bottom_left, scale),
+	}
 }
 
 GPU_Gradient :: struct {

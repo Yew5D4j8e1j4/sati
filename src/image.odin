@@ -2,13 +2,10 @@ package sati
 
 import render "renderer"
 import "core:c"
-import "core:fmt"
 import "core:mem"
-import "core:math"
 import "core:sync"
 import "core:strings"
 import "core:thread"
-import core_img "core:image"
 import _ "core:image/png"
 import _ "core:image/bmp"
 import _ "core:image/qoi"

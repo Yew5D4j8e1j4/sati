@@ -1,3 +1,4 @@
+#+build linux:android
 package sati
 
 import "core:encoding/endian"

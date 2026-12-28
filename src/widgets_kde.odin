@@ -1213,7 +1213,6 @@ kde_slider :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, page_st
 			val_frac := (f64(clamp(display_val, minimum, maximum)) - f64(minimum)) / range
 			if visual_inv {val_frac = 1 - val_frac}
 			handle_left := f32(math.round(val_frac * f64(travel)))
-			cross_mid := (vertical ? bounds.width : bounds.height) * 0.5
 
 			if resp.middle_pressed && !resp.captured && !resp.pressed {
 				pos := math.round(pick_axis(resp.middle_origin, bounds, vertical))
@@ -4676,8 +4675,8 @@ kde_date_combo :: proc(value: ^KDE_Date, draft: ^[dynamic]u8, popup: ^KDE_Date_P
 			}
 			if box({width = grow(), height = fixed(34), child_gap = 2, layout_direction = .LeftToRight},
 			       "calendar-entry-row", ctx) {
-				field := kde_field(&popup.menu_draft, style, {}, "calendar-date", ctx)
-				if field.submitted {
+				entry_field := kde_field(&popup.menu_draft, style, {}, "calendar-date", ctx)
+				if entry_field.submitted {
 					if date, ok := kde_full_date_parse(string(popup.menu_draft[:])); ok {
 						value^ = date
 						popup.open = false

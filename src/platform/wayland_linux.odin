@@ -472,9 +472,9 @@ registry_global :: proc "c" (data: rawptr, registry: Proxy, name: u32, iface: cs
 	window := cast(^Window)data
 	switch string(iface) {
 	case "wl_compositor":
-		version := min(version, u32(wl_surface_interface.version), 6)
-		if version >= 4 && window.compositor == nil {
-			window.compositor = bind(registry, name, &wl_compositor_interface, version)
+		ver := min(version, u32(wl_surface_interface.version), 6)
+		if ver >= 4 && window.compositor == nil {
+			window.compositor = bind(registry, name, &wl_compositor_interface, ver)
 		}
 	case "wl_shm":
 		if window.shm == nil {window.shm = bind(registry, name, &wl_shm_interface, 1)}
@@ -1278,9 +1278,18 @@ xkb_keysym_to_key :: proc(sym: u32) -> Key {
 	case 0xff56: return .Page_Down
 	case 0xff57: return .End
 	case 0xff67: return .Menu
-	case 0xffbe: return .F1;  case 0xffbf: return .F2;  case 0xffc0: return .F3;  case 0xffc1: return .F4
-	case 0xffc2: return .F5;  case 0xffc3: return .F6;  case 0xffc4: return .F7;  case 0xffc5: return .F8
-	case 0xffc6: return .F9;  case 0xffc7: return .F10; case 0xffc8: return .F11; case 0xffc9: return .F12
+	case 0xffbe: return .F1
+	case 0xffbf: return .F2
+	case 0xffc0: return .F3
+	case 0xffc1: return .F4
+	case 0xffc2: return .F5
+	case 0xffc3: return .F6
+	case 0xffc4: return .F7
+	case 0xffc5: return .F8
+	case 0xffc6: return .F9
+	case 0xffc7: return .F10
+	case 0xffc8: return .F11
+	case 0xffc9: return .F12
 	case 0xffe1: return .Left_Shift
 	case 0xffe2: return .Right_Shift
 	case 0xffe3: return .Left_Ctrl

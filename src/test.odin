@@ -718,12 +718,12 @@ submit_interleaved_scroll_frame :: proc(test: ^testing.T, first, second: ^Contex
 		end_frame(first)
 		return false
 	}
-	{
+	if true {
 		first_open := box({width = fixed(100), height = fixed(60), scroll = {vertical = true}}, "viewport", first)
 		second_open := box({width = fixed(100), height = fixed(60), scroll = {vertical = true}}, "viewport", second)
 		if testing.expect(test, first_open && second_open, "could not declare scroll containers") {
-			{box({width = fixed(60), height = fixed(100)}, "child", first)}
-			{box({width = fixed(90), height = fixed(100)}, "child", second)}
+			if box({width = fixed(60), height = fixed(100)}, "child", first) {}
+			if box({width = fixed(90), height = fixed(100)}, "child", second) {}
 		}
 	}
 	second_finished := testing.expect(test, end_frame(second), "could not publish second context")
@@ -2816,8 +2816,6 @@ dnd_internal_deadzone_hover_drop_order_independence_and_escape_cancel :: proc(te
 	state := get_context_state(&ctx)
 
 	PAYLOAD_KIND :: 7
-	drop_first := false
-	modal_open := false
 	dropped_copy: string
 
 	declare :: proc(drop_first: bool, modal_open: bool, ctx: ^Context) -> (Drag_Source_Result, Drop_Target_Result) {
@@ -7224,16 +7222,14 @@ opaque_full_viewport_occluder_culls_earlier_elements :: proc(t: ^testing.T) {
 
 	// Case 1: unrounded opaque full-viewport overlay culls strictly earlier boxes and sets opaque_backdrop
 	if !testing.expect(t, begin_frame(&ctx)) {return}
-	{
+	if true {
 		if box({width = grow(), height = grow(), color = RGBA{0.1, 0.1, 0.1, 1}}, "base", &ctx) {
-			{box({width = fixed(50), height = fixed(50), color = RGBA{0.8, 0.2, 0.2, 1}}, "under", &ctx)}
+			if box({width = fixed(50), height = fixed(50), color = RGBA{0.8, 0.2, 0.2, 1}}, "under", &ctx) {}
 		}
-		{
-			box({
-				width = grow(), height = grow(), color = RGBA{0.2, 0.3, 0.4, 1},
-				floating = {anchor = .Viewport, z_index = 10},
-			}, "modal", &ctx)
-		}
+		if box({
+			width = grow(), height = grow(), color = RGBA{0.2, 0.3, 0.4, 1},
+			floating = {anchor = .Viewport, z_index = 10},
+		}, "modal", &ctx) {}
 	}
 	if !testing.expect(t, end_frame(&ctx)) {return}
 	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
@@ -7242,17 +7238,15 @@ opaque_full_viewport_occluder_culls_earlier_elements :: proc(t: ^testing.T) {
 
 	// Case 2: rounded or translucent overlay must NOT set opaque_backdrop or cull earlier boxes
 	if !testing.expect(t, begin_frame(&ctx)) {return}
-	{
+	if true {
 		if box({width = grow(), height = grow()}, "base2", &ctx) {
-			{box({width = fixed(50), height = fixed(50), color = RGBA{0.8, 0.2, 0.2, 1}}, "under2", &ctx)}
+			if box({width = fixed(50), height = fixed(50), color = RGBA{0.8, 0.2, 0.2, 1}}, "under2", &ctx) {}
 		}
-		{
-			box({
-				width = grow(), height = grow(), color = RGBA{0.2, 0.3, 0.4, 0.5},
-				corner_radius = corners(8),
-				floating = {anchor = .Viewport, z_index = 10},
-			}, "translucent-modal", &ctx)
-		}
+		if box({
+			width = grow(), height = grow(), color = RGBA{0.2, 0.3, 0.4, 0.5},
+			corner_radius = corners(8),
+			floating = {anchor = .Viewport, z_index = 10},
+		}, "translucent-modal", &ctx) {}
 	}
 	if !testing.expect(t, end_frame(&ctx)) {return}
 	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))
@@ -7268,16 +7262,14 @@ box_opacity_emits_alpha_barrier_and_culls_zero :: proc(t: ^testing.T) {
 	state := get_context_state(&ctx)
 
 	if !testing.expect(t, begin_frame(&ctx)) {return}
-	{
+	if true {
 		if box({width = fixed(100), height = fixed(80), color = RGBA{1, 0, 0, 1}, opacity = 0.5}, "fade", &ctx) {
-			{box({width = fixed(40), height = fixed(40), color = RGBA{0, 0, 1, 1}}, "child", &ctx)}
+			if box({width = fixed(40), height = fixed(40), color = RGBA{0, 0, 1, 1}}, "child", &ctx) {}
 		}
 		if box({width = fixed(50), height = fixed(50), color = RGBA{0, 1, 0, 1}, opacity = 0}, "hidden", &ctx) {
-			{box({width = fixed(20), height = fixed(20), color = RGBA{1, 1, 1, 1}}, "hidden_child", &ctx)}
+			if box({width = fixed(20), height = fixed(20), color = RGBA{1, 1, 1, 1}}, "hidden_child", &ctx) {}
 		}
-		{
-			box({width = grow(), height = grow(), color = RGBA{0.1, 0.2, 0.3, 1}, opacity = 0.5, floating = {anchor = .Viewport}}, "translucent_cover", &ctx)
-		}
+		if box({width = grow(), height = grow(), color = RGBA{0.1, 0.2, 0.3, 1}, opacity = 0.5, floating = {anchor = .Viewport}}, "translucent_cover", &ctx) {}
 	}
 	if !testing.expect(t, end_frame(&ctx)) {return}
 	testing.expect(t, build_paint_frame(&state.layout.completed, &state.images, {}, &state.paint_frame, &state.paint_scratch))

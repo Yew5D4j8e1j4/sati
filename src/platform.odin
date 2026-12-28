@@ -1,9 +1,7 @@
 package sati
 
-import "base:runtime"
 import "core:c"
 import "core:encoding/endian"
-import "core:math"
 import "core:mem"
 import "core:strings"
 import "core:sync"
@@ -1706,7 +1704,7 @@ text_bridge_push_command :: proc(state: ^State, cmd: Text_Command) {
 		if err != nil {return}
 		copy_cmd.text = cloned
 	}
-	{
+	if true {
 		sync.mutex_guard(&tb.mutex)
 		if _, err := append(&tb.queue, copy_cmd); err != nil {
 			if copy_cmd.text != "" {delete(copy_cmd.text, tb.allocator)}
@@ -1790,10 +1788,10 @@ text_bridge_hash_content :: proc(snap: ^Text_Bridge_Snapshot) -> u64 {
 		(u32(snap.autocorrect) << 4)
 	h = fnv64_u32(h, flags)
 	h = fnv64_u32(h, u32(snap.input_kind) | (u32(snap.capitalization) << 8) | (u32(snap.return_key) << 16))
-	h = fnv64_u32(h, transmute(u32)snap.sel_start_u16)
-	h = fnv64_u32(h, transmute(u32)snap.sel_end_u16)
-	h = fnv64_u32(h, transmute(u32)snap.comp_start_u16)
-	h = fnv64_u32(h, transmute(u32)snap.comp_end_u16)
+	h = fnv64_u32(h, u32(snap.sel_start_u16))
+	h = fnv64_u32(h, u32(snap.sel_end_u16))
+	h = fnv64_u32(h, u32(snap.comp_start_u16))
+	h = fnv64_u32(h, u32(snap.comp_end_u16))
 	h = fnv64_str(h, snap.text_utf8)
 	return h
 }
@@ -1839,7 +1837,7 @@ text_bridge_publish :: proc(state: ^State) {
 		return
 	}
 
-	{
+	if true {
 		sync.mutex_guard(&tb.mutex)
 		if ch != tb.content_hash || tb.revision == 0 {
 			tb.revision += 1

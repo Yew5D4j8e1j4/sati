@@ -2,7 +2,6 @@ package sati
 
 import "core:encoding/json"
 import "core:hash"
-import "core:math"
 import "core:mem"
 import "core:slice"
 import "core:strings"

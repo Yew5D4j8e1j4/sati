@@ -1,7 +1,6 @@
 #+build linux
 package sati
 
-import "core:c"
 import "core:mem"
 import "core:strings"
 import "core:sync"

@@ -3,7 +3,6 @@ package sati
 import plat "platform"
 import render "renderer"
 import "base:runtime"
-import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:mem"
@@ -420,7 +419,6 @@ Error :: enum {
 	None,
 	Invalid_Options,
 	Out_Of_Memory,
-	SDL_Init,
 	Window_Create,
 	Window_Size,
 	Font_Init,
@@ -1319,9 +1317,6 @@ restore_window :: proc(ctx: ^Context = nil) -> bool {
 }
 
 @(private)
-IMAGE_WAKE_FALLBACK_NS :: 250_000_000
-
-@(private)
 request_frame_at :: proc(state: ^State, deadline_ns: u64) {
 	if state.frame_wake_at_ns == 0 || deadline_ns < state.frame_wake_at_ns {state.frame_wake_at_ns = deadline_ns}
 }
@@ -1434,12 +1429,8 @@ get_frame_deadline_at :: proc(state: ^State, now: u64) -> (deadline_ns: u64, sch
 	if text_bridge_has_pending_commands(&state.text_bridge) {return now, true}
 	if state.redraw_frames != 0 || state.frame_retry_at_ns != 0 || state.fonts.measure_cache_dirty {return now, true}
 	deadline_ns = state.frame_wake_at_ns
-	results, decoding := image_loader_pending(&state.images.loader)
+	results, _ := image_loader_pending(&state.images.loader)
 	if results {return now, true}
-	if decoding && state.native_window == plat.INVALID_WINDOW &&
-	   (deadline_ns == 0 || deadline_ns > now + IMAGE_WAKE_FALLBACK_NS) {
-		deadline_ns = now + IMAGE_WAKE_FALLBACK_NS
-	}
 	return deadline_ns, deadline_ns != 0
 }
 

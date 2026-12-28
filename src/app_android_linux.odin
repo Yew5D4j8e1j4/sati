@@ -1,4 +1,4 @@
-#+build linux
+#+build linux:android
 package sati
 
 import plat "platform"
