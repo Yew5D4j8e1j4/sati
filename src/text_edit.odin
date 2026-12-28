@@ -1734,6 +1734,13 @@ text_input_impl :: proc(
 		if view != nil {view.had_focus = true}
 	}
 
+	truncated_by_max := false
+	if cfg.max_bytes > 0 && len(buffer^) > cfg.max_bytes {
+		cut := text_snap_utf8(string(buffer[:]), cfg.max_bytes)
+		resize(buffer, cut)
+		truncated_by_max = true
+	}
+
 	real_text := string(buffer[:])
 	if has_focus {
 		rich := (!cfg.password && !cfg.read_only) ? cfg.rich : nil
@@ -1812,7 +1819,7 @@ text_input_impl :: proc(
 		viewport_bounds.y + y_pad,
 	}
 
-	changed := false
+	changed := truncated_by_max
 	submitted := false
 	reveal_caret := gained_focus
 	prev_selection := edit.selection
