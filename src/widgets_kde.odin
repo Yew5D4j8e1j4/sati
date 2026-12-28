@@ -294,12 +294,14 @@ kde_draw_button_frame :: proc(
 
 kde_button :: proc(label: string, style: KDE_Style, config: KDE_Button_Config = {},
                    id: ID = {}, ctx: ^Context = nil) -> bool {
-	elem, resp, opened := open_control(id, {
+	opened := open_box({}, id, ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(elem, {
 		disabled                 = config.disabled,
 		keep_focus               = config.keep_focus,
 		disable_enter_activation = !config.default_button,
 		release_on_pointer_exit  = true,
-	}, ctx)
+	}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 
@@ -381,12 +383,14 @@ KDE_Tool_Button_State :: struct {
 kde_tool_button :: proc(label: string, style: KDE_Style, config: KDE_Tool_Button_Config = {},
                         id: ID = {}, ctx: ^Context = nil) -> bool {
 	instant := config.has_menu && config.popup_mode == .Instant_Popup
-	elem, resp, opened := open_control(id, {
+	opened := open_box({}, id, ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(elem, {
 		disabled                 = config.disabled,
 		keep_focus               = true, // QToolButton uses Qt::TabFocus (click doesn't steal focus)
 		activate_on              = instant ? .Press : .Default,
 		disable_enter_activation = true,
-	}, ctx)
+	}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 
@@ -458,7 +462,9 @@ KDE_Check_State :: enum {Off, Mixed, On}
 kde_check :: proc(label: string, value: ^KDE_Check_State, style: KDE_Style, tristate := false,
                   id: ID = {}, ctx: ^Context = nil, overlay_color: Color = nil, disabled := false) -> bool {
 	if value == nil {return false}
-	elem, resp, opened := open_control(id, {disabled = disabled, disable_enter_activation = true}, ctx)
+	opened := open_box({}, id, ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(elem, {disabled = disabled, disable_enter_activation = true}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 	m := kde_parse_mnemonic(label)
@@ -476,11 +482,13 @@ kde_check :: proc(label: string, value: ^KDE_Check_State, style: KDE_Style, tris
 
 kde_radio :: proc(label: string, checked: bool, style: KDE_Style, id: ID = {}, ctx: ^Context = nil,
                    overlay_color: Color = nil, disabled := false, pointer_only := false) -> bool {
-	elem, resp, opened := open_control(id, {
+	opened := open_box({}, id, ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(elem, {
 		disabled                 = disabled,
 		pointer_only             = pointer_only,
 		disable_enter_activation = true,
-	}, ctx)
+	}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 	m := kde_parse_mnemonic(label)
@@ -878,11 +886,13 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 	for tab in items {
 		if !(tab.width > 0) || math.is_inf(tab.width) {return}
 	}
-	owner, resp, opened := open_control(id, {
+	opened := open_box({}, id, ctx)
+	owner := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(owner, {
 		captures_wheel      = true,
 		captures_touch_drag = config.movable,
 		touch_drag_axis     = .Horizontal,
-	}, ctx)
+	}, ctx) : Response{}
 	if !opened {return}
 	defer close_box(ctx)
 	strip_width := kde_tab_x(items, len(items))
@@ -1178,12 +1188,14 @@ kde_slider :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, page_st
                    config: KDE_Slider_Config = {}) -> bool {
 	if value == nil || maximum <= minimum || page_step < 0 {return false}
 	vertical := config.orientation == .Vertical
-	elem, resp, opened := open_control(id, {
+	opened := open_box({}, id, ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(elem, {
 		disabled            = disabled,
 		captures_wheel      = true,
 		captures_touch_drag = true,
 		touch_drag_axis     = vertical ? .Vertical : .Horizontal,
-	}, ctx)
+	}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 	has_ticks := config.tick_position != .No_Ticks
@@ -1431,11 +1443,13 @@ kde_rating :: proc(value: ^int, count: int, size: f32, icons: KDE_Rating_Icons,
                    id: ID = {}, ctx: ^Context = nil, config: KDE_Rating_Config = {}) -> bool {
 	if value == nil || count <= 0 || !(size > 0) || math.is_inf(size) {return false}
 	max_rating := config.half_steps ? count * 2 : count
-	elem, resp, opened := open_control(id, {
+	opened := open_box({}, id, ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(elem, {
 		disabled            = config.disabled,
 		captures_touch_drag = !config.read_only,
 		touch_drag_axis     = .Horizontal,
-	}, ctx)
+	}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 	w := size * f32(count)
@@ -1547,7 +1561,9 @@ kde_dial :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, id: ID = 
                  wrapping := false, single_step: i32 = 1, page_step: i32 = 10, disabled := false,
                  config: KDE_Dial_Config = {}) -> bool {
 	if value == nil || maximum <= minimum {return false}
-	elem, resp, opened := open_control(id, {disabled = disabled, captures_wheel = true, captures_touch_drag = true}, ctx)
+	opened := open_box({}, id, ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(elem, {disabled = disabled, captures_wheel = true, captures_touch_drag = true}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 	if !configure_box({width = grow(), height = fixed(100)}, ctx) {return false}
@@ -1749,7 +1765,9 @@ kde_shortcut :: proc(recorder: ^KDE_Shortcut_Recorder, style: KDE_Style, id: ID 
 	if recorder == nil {return}
 	max_len := config.max_sequence_length > 0 ? clamp(config.max_sequence_length, 1, len(recorder.value.chords)) : len(recorder.value.chords)
 	state := get_context_state(ctx)
-	elem, resp, opened := open_control(id, {disabled = config.disabled}, ctx)
+	opened := open_box({}, id, ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(elem, {disabled = config.disabled}, ctx) : Response{}
 	if !opened {return}
 	defer close_box(ctx)
 	old := recorder.value
@@ -1802,7 +1820,8 @@ kde_shortcut :: proc(recorder: ^KDE_Shortcut_Recorder, style: KDE_Style, id: ID 
 			kde_text(label, style, ctx, (config.disabled || recorder.value.count == 0) ? p.disabled : p.ink)
 		}
 		if config.clear_button_enabled && !config.disabled && !config.read_only && recorder.value.count > 0 {
-			_, cresp, copen := open_control("clear", {pointer_only = true, keep_focus = true, activate_on = .Press}, ctx)
+			copen := open_box({}, "clear", ctx)
+			cresp := copen ? interact({}, {pointer_only = true, keep_focus = true, activate_on = .Press}, ctx) : Response{}
 			if copen {
 				ccol := cresp.hovered ? kde_hover_color(p) : p.disabled
 				if configure_box({width = fixed(20), height = fixed(20), alignment = {.Center, .Center}}, ctx) {
@@ -2215,12 +2234,13 @@ kde_sections :: proc(
 	ink := disabled ? p.disabled : p.ink
 	for value, i in parts {
 		if i < len(separators) && separators[i] != "" {kde_text(separators[i], style, ctx, color = ink)}
-		_, resp, opened := open_control(id("section", u64(i)), {
+		opened := open_box({}, id("section", u64(i)), ctx)
+		resp := opened ? interact({}, {
 			pointer_only   = true,
 			keep_focus     = true,
 			disabled       = disabled,
 			captures_wheel = true,
-		}, ctx)
+		}, ctx) : Response{}
 		if !opened {continue}
 		if resp.wheel_delta.y != 0 {
 			wheel_y += resp.wheel_delta.y
@@ -2243,7 +2263,8 @@ kde_sections :: proc(
 @(private)
 kde_arrow_control :: proc(direction: Shape_Direction, width, height: f32, style: KDE_Style,
                           id: ID, ctx: ^Context, disabled := false) -> bool {
-	_, resp, opened := open_control(id, {pointer_only = true, keep_focus = true, disabled = disabled}, ctx)
+	opened := open_box({}, id, ctx)
+	resp := opened ? interact({}, {pointer_only = true, keep_focus = true, disabled = disabled}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 	col := disabled ? style.palette.disabled : style.palette.ink
@@ -2483,13 +2504,14 @@ kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style
 		}
 		arr_wheel, arr_mods = a_wheel, a_mods
 	} else {
-		_, arr_resp, arr_open := open_control("calendar-arrow", {
+		arr_open := open_box({}, "calendar-arrow", ctx)
+		arr_resp := arr_open ? interact({}, {
 			pointer_only   = true,
 			keep_focus     = true,
 			disabled       = config.disabled || config.read_only,
 			activate_on    = .Press,
 			captures_wheel = true,
-		}, ctx)
+		}, ctx) : Response{}
 		if arr_open {
 			arr_col := (config.disabled || config.read_only) ? p.disabled :
 			           ((arr_resp.hovered || popup.open) ? kde_hover_color(p) : kde_mix_srgb(p.ink, p.window, 0.15))
@@ -2668,7 +2690,8 @@ kde_calendar :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style,
 				dow := (first_dow + col) % 7
 				disabled := config.disabled || kde_bound_date(d, lo_d, hi_d) != d
 				cell_id := id("day", u64(col))
-				_, resp, opened := open_control(cell_id, {disabled = disabled, pointer_only = true, keep_focus = true, captures_wheel = true}, ctx)
+				opened := open_box({}, cell_id, ctx)
+				resp := opened ? interact({}, {disabled = disabled, pointer_only = true, keep_focus = true, captures_wheel = true}, ctx) : Response{}
 				if !opened {continue}
 				if resp.wheel_delta.y != 0 && !config.disabled {
 					month^ = kde_date_shift_month(month^, resp.wheel_delta.y > 0 ? -1 : 1)
@@ -2705,7 +2728,9 @@ kde_date_popup_destroy :: proc(popup: ^KDE_Date_Popup) {
 @(private)
 kde_calendar_month_picker :: proc(popup: ^KDE_Date_Popup, style: KDE_Style, ctx: ^Context,
                                   lo_d: KDE_Date = KDE_MIN_DATE, hi_d: KDE_Date = KDE_MAX_DATE) {
-	month_id, resp, opened := open_control("month-picker", {pointer_only = true, keep_focus = true}, ctx)
+	opened := open_box({}, "month-picker", ctx)
+	month_id := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(month_id, {pointer_only = true, keep_focus = true}, ctx) : Response{}
 	if !opened {return}
 	if configure_box({width = fixed(105), height = fixed(30), layout_direction = .LeftToRight,
 	                   child_gap = 4, alignment = {x = .Center, y = .Center}}, ctx) {
@@ -2733,7 +2758,8 @@ kde_calendar_month_picker :: proc(popup: ^KDE_Date_Popup, style: KDE_Style, ctx:
 	for i in 1..=12 {
 		can_pick := !(popup.month.year == lo_d.year && i < int(lo_d.month)) &&
 		            !(popup.month.year == hi_d.year && i > int(hi_d.month))
-		_, mresp, mopened := open_control(id("month", u64(i)), {disabled = !can_pick}, ctx)
+		mopened := open_box({}, id("month", u64(i)), ctx)
+		mresp := mopened ? interact({}, {disabled = !can_pick}, ctx) : Response{}
 		if !mopened {continue}
 		if configure_box({width = grow(), height = fixed(29), alignment = {y = .Center}, padding = {left = 8},
 		                  color = mresp.hovered ? style.palette.selection : style.palette.view}, ctx) {
@@ -2752,7 +2778,8 @@ kde_calendar_month_picker :: proc(popup: ^KDE_Date_Popup, style: KDE_Style, ctx:
 kde_calendar_year_picker :: proc(popup: ^KDE_Date_Popup, style: KDE_Style, ctx: ^Context,
                                  lo_d: KDE_Date = KDE_MIN_DATE, hi_d: KDE_Date = KDE_MAX_DATE) {
 	if popup.header != .Year {
-		_, resp, opened := open_control("year-picker", {pointer_only = true, keep_focus = true}, ctx)
+		opened := open_box({}, "year-picker", ctx)
+		resp := opened ? interact({}, {pointer_only = true, keep_focus = true}, ctx) : Response{}
 		if !opened {return}
 		if configure_box({width = fixed(48), height = fixed(30), alignment = {x = .Center, y = .Center}}, ctx) {
 			kde_text(fmt.tprintf("%04d", popup.month.year), style, ctx, bold = !popup.compact_calendar)
@@ -2807,7 +2834,9 @@ kde_calendar_year_picker :: proc(popup: ^KDE_Date_Popup, style: KDE_Style, ctx: 
 @(private)
 kde_calendar_keyboard :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, lo_d, hi_d: KDE_Date, ctx: ^Context) -> bool {
 	if popup.header != .Calendar {return false}
-	elem, _, opened := open_control("calendar-keyboard", ctx = ctx)
+	opened := open_box({}, "calendar-keyboard", ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	if opened {_ = interact(elem, {}, ctx)}
 	if !opened {return false}
 	defer close_box(ctx)
 	if !configure_box({width = fixed(0), height = fixed(0)}, ctx) {return false}
@@ -2886,7 +2915,9 @@ kde_color_plane :: proc(color: ^KDE_Color_Selection, plane: Image_Handle, style:
 	previous := color^
 	if box({width = fixed(256), height = fixed(210), layout_direction = .LeftToRight,
 	        alignment = {y = .Center}, child_gap = 16}, "color-plane-and-value", ctx) {
-		elem, resp, opened := open_control("hue-saturation", {captures_touch_drag = true}, ctx)
+		opened := open_box({}, "hue-saturation", ctx)
+		elem := opened ? get_element_id({}, ctx) : Element_ID{}
+		resp := opened ? interact(elem, {captures_touch_drag = true}, ctx) : Response{}
 		if opened {
 			if configure_box({width = fixed(222), height = fixed(202), padding = insets(1),
 			                  clip = {horizontal = true, vertical = true},
@@ -2906,7 +2937,9 @@ kde_color_plane :: proc(color: ^KDE_Color_Selection, plane: Image_Handle, style:
 			}
 			close_box(ctx)
 		}
-		elem, resp, opened = open_control("value-strip", {captures_touch_drag = true, touch_drag_axis = .Vertical}, ctx)
+		opened = open_box({}, "value-strip", ctx)
+		elem = opened ? get_element_id({}, ctx) : Element_ID{}
+		resp = opened ? interact(elem, {captures_touch_drag = true, touch_drag_axis = .Vertical}, ctx) : Response{}
 		if opened {
 			if configure_box({width = fixed(18), height = fixed(210)}, ctx) {
 				if .Touch_Screen in get_platform_capabilities(ctx) {
@@ -2996,7 +3029,8 @@ kde_clearable_field :: proc(buffer: ^[dynamic]u8, placeholder: string, clear_ico
 	want_clear := !read_only && !disabled && len(buffer^) > 0
 	opacity := animate_bool(child_id(owner, "clr_anim", ctx = ctx), want_clear, 160, ctx)
 	if opacity <= 0.001 {return result}
-	_, resp, opened := open_control("clear", {pointer_only = true, keep_focus = true, disabled = !want_clear}, ctx)
+	opened := open_box({}, "clear", ctx)
+	resp := opened ? interact({}, {pointer_only = true, keep_focus = true, disabled = !want_clear}, ctx) : Response{}
 	if !opened {return result}
 	if resp.hovered && want_clear {set_cursor(.Default, ctx)}
 	// Qt QLineEditIconButton: 22x18 inset 4px from right edge.
@@ -3296,7 +3330,9 @@ kde_combo_popup :: proc(cs: ^KDE_Combo_State, owner, focus_back: Element_ID, ite
 				}
 				continue
 			}
-			row_id, resp, opened := open_control(id("choice", u64(i)), {pointer_only = true, disabled = item.disabled}, ctx)
+			opened := open_box({}, id("choice", u64(i)), ctx)
+			row_id := opened ? get_element_id({}, ctx) : Element_ID{}
+			resp := opened ? interact(row_id, {pointer_only = true, disabled = item.disabled}, ctx) : Response{}
 			if !opened {continue}
 			// During press-drag-release from combo button, combo still holds pointer capture so resp.hovered
 			// is false; check row bounds directly against pointer so dragging highlights & selects cleanly.
@@ -3369,11 +3405,13 @@ kde_combo_box :: proc(selected: ^int, options: []string, style: KDE_Style, widge
 	if selected == nil {return false}
 	items := items_override != nil ? items_override : kde_combo_items_from_strings(options)
 
-	owner, resp, opened := open_control(widget_id, {
+	opened := open_box({}, widget_id, ctx)
+	owner := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(owner, {
 		disabled       = config.disabled,
 		activate_on    = .Press,
 		captures_wheel = true,
-	}, ctx)
+	}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 
@@ -3565,13 +3603,14 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 	cs.prev_draft_len = len(draft^)
 
 	// Breeze SC_ComboBoxArrow: 20x20 inset 2px from right, 10px chevron, opens on press, animated hover.
-	_, arrow_resp, arrow_open := open_control("arrow", {
+	arrow_open := open_box({}, "arrow", ctx)
+	arrow_resp := arrow_open ? interact({}, {
 		pointer_only   = true,
 		keep_focus     = true,
 		disabled       = cfg.disabled || len(items) == 0,
 		activate_on    = .Press,
 		captures_wheel = true,
-	}, ctx)
+	}, ctx) : Response{}
 	if arrow_open {
 		arrow_hover_anim := animate_bool(child_id(owner, "arr_hov", ctx = ctx), !cfg.disabled && len(items) > 0 && (arrow_resp.hovered || cs.open), 100, ctx)
 		arrow_col := (cfg.disabled || len(items) == 0) ? p.disabled :
@@ -3672,7 +3711,8 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 				focus := kde_focus_color(p)
 				for orig_idx, mi in matches {
 					item := items[orig_idx]
-					_, r, op := open_control(id("comp", u64(orig_idx)), {pointer_only = true}, ctx)
+					op := open_box({}, id("comp", u64(orig_idx)), ctx)
+					r := op ? interact({}, {pointer_only = true}, ctx) : Response{}
 					if !op {continue}
 					if r.hovered {cs.completer_hi = mi}
 					is_hi := cs.completer_hi == mi
@@ -3751,12 +3791,14 @@ kde_spin_arrows :: proc(can_up, can_down, disabled: bool, style: KDE_Style, id: 
                         accelerated := false, symbols: KDE_Spin_Button_Symbols = .Up_Down_Arrows,
                         kb_dir: int = 0) -> (step: int, wheel_delta: f32, wheel_mods: Modifiers) {
 	if symbols == .No_Buttons {return}
-	elem, resp, opened := open_control(id, {
+	opened := open_box({}, id, ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(elem, {
 		pointer_only   = true,
 		keep_focus     = true,
 		disabled       = disabled,
 		captures_wheel = true,
-	}, ctx)
+	}, ctx) : Response{}
 	if !opened {return}
 	defer close_box(ctx)
 	arr_w: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 36 : 20
@@ -4316,7 +4358,9 @@ kde_double_spin_box :: proc(value: ^f64, minimum, maximum: f64, style: KDE_Style
 
 // KColorButton paints a recessed swatch inside its Breeze push-button bevel.
 kde_color_button :: proc(color: RGBA, style: KDE_Style, id: ID, ctx: ^Context = nil, disabled := false) -> bool {
-	elem, resp, opened := open_control(id, {disabled = disabled, disable_enter_activation = true}, ctx)
+	opened := open_box({}, id, ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(elem, {disabled = disabled, disable_enter_activation = true}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 	p := style.palette
@@ -4373,7 +4417,8 @@ kde_password_field :: proc(buffer: ^[dynamic]u8, style: KDE_Style, id: ID = {}, 
 
 	show_toggle := !disabled && allow_reveal && (revealed || len(buffer^) > 0)
 	if show_toggle && pst != nil {
-		_, resp, opened := open_control("reveal", {pointer_only = true, keep_focus = true}, ctx)
+		opened := open_box({}, "reveal", ctx)
+		resp := opened ? interact({}, {pointer_only = true, keep_focus = true}, ctx) : Response{}
 		if opened {
 			if resp.hovered {set_cursor(.Default, ctx)}
 			p := style.palette
@@ -4502,7 +4547,8 @@ kde_collapsible_group_box_open :: proc(title: string, expanded: ^bool, style: KD
 	owner := get_element_id({}, ctx)
 	p := style.palette
 
-	_, resp, h_open := open_control("header", {activate_on = .Press, disabled = disabled}, ctx)
+	h_open := open_box({}, "header", ctx)
+	resp := h_open ? interact({}, {activate_on = .Press, disabled = disabled}, ctx) : Response{}
 	if h_open {
 		m := kde_parse_mnemonic(title)
 		mnemonic_hit := !disabled && m.key != .None && shortcut_pressed(m.key, {.Alt}, ctx)
@@ -4706,7 +4752,8 @@ kde_date_combo :: proc(value: ^KDE_Date, draft: ^[dynamic]u8, popup: ^KDE_Date_P
 				                     kde_date_shift_day(today, -1), kde_date_shift_day(today, -7),
 				                     kde_date_shift_month(today, -1), kde_date_shift_month(today, -12)}
 				for label, i in labels {
-					_, resp, opened := open_control(Element_Key{name = "relative-date", index = u64(i)}, ctx = ctx)
+					opened := open_box({}, Element_Key{name = "relative-date", index = u64(i)}, ctx)
+					resp := opened ? interact({}, {}, ctx) : Response{}
 					if !opened {continue}
 					if configure_box({width = grow(), height = fixed(29), alignment = {y = .Center},
 					                  padding = {left = 15}, color = (resp.hovered || resp.focused) ? style.palette.selection : style.palette.window}, ctx) {
@@ -4998,7 +5045,9 @@ kde_toolbox_header :: proc(items: []KDE_Toolbox_Item, current: ^int, index: int,
 	if current == nil || index < 0 || index >= len(items) {return false}
 	item := items[index]
 	p := style.palette
-	elem, resp, opened := open_control(id, {disabled = item.disabled}, ctx)
+	opened := open_box({}, id, ctx)
+	elem := opened ? get_element_id({}, ctx) : Element_ID{}
+	resp := opened ? interact(elem, {disabled = item.disabled}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 
@@ -5123,7 +5172,8 @@ kde_item_view_nav :: proc(selected: ^int, labels: []string, owner: Element_ID, c
 kde_list_item :: proc(label: string, selected: bool, style: KDE_Style, id: ID, ctx: ^Context = nil,
                       icon: Image_Handle = INVALID_IMAGE_HANDLE, indent: f32 = 6, height: f32 = 26,
                       disabled := false) -> (clicked, double_clicked: bool) {
-	_, resp, opened := open_control(id, {disabled = disabled}, ctx)
+	opened := open_box({}, id, ctx)
+	resp := opened ? interact({}, {disabled = disabled}, ctx) : Response{}
 	if !opened {return}
 	defer close_box(ctx)
 	p := style.palette
@@ -5182,7 +5232,8 @@ kde_tree_item :: proc(label: string, selected: bool, has_children: bool, expande
 		}
 	}
 	if has_children && expanded != nil {
-		_, arrow, opened := open_control("expand", {pointer_only = true, activate_on = .Press}, ctx)
+		opened := open_box({}, "expand", ctx)
+		arrow := opened ? interact({}, {pointer_only = true, activate_on = .Press}, ctx) : Response{}
 		if opened {
 			if arrow.pressed {expanded^ = !expanded^; toggled = true; request_frame(ctx)}
 			arr_col := arrow.hovered ? kde_hover_color(p) : p.ink
@@ -5215,7 +5266,8 @@ kde_tree_item :: proc(label: string, selected: bool, has_children: bool, expande
 kde_table_header_cell :: proc(title: string, column: int, sort_column: ^int, descending: ^bool,
                               style: KDE_Style, id: ID, ctx: ^Context = nil, show_right_border := true) -> bool {
 	p := style.palette
-	_, resp, opened := open_control(id, ctx = ctx)
+	opened := open_box({}, id, ctx)
+	resp := opened ? interact({}, {}, ctx) : Response{}
 	if !opened {return false}
 	defer close_box(ctx)
 	if resp.activated && sort_column != nil && descending != nil {
@@ -5253,7 +5305,8 @@ kde_table_header_cell :: proc(title: string, column: int, sort_column: ^int, des
 // Breeze QTableWidget row container with alternating colors, grid border, and hover/selection highlight.
 kde_table_row_open :: proc(selected: bool, row_index: int, style: KDE_Style, id: ID, ctx: ^Context = nil,
                            height: f32 = 30) -> (opened, clicked, double_clicked: bool) {
-	_, resp, op := open_control(id, ctx = ctx)
+	op := open_box({}, id, ctx)
+	resp := op ? interact({}, {}, ctx) : Response{}
 	if !op {return}
 	p := style.palette
 	alternate := p.alternate_view.a > 0 ? p.alternate_view : p.window
@@ -5420,7 +5473,9 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 	anchors := make([]Element_ID, len(menus), context.temp_allocator)
 	for m, i in menus {
 		mn := kde_parse_mnemonic(m.title)
-		anchor, resp, opened := open_control(Element_Key{name = "mb-item", index = u64(i)}, {activate_on = .Press, disabled = m.disabled}, ctx)
+		opened := open_box({}, Element_Key{name = "mb-item", index = u64(i)}, ctx)
+		anchor := opened ? get_element_id({}, ctx) : Element_ID{}
+		resp := opened ? interact(anchor, {activate_on = .Press, disabled = m.disabled}, ctx) : Response{}
 		if !opened {continue}
 		anchors[i] = anchor
 		if !m.disabled && resp.pressed && !opened_via_key && !select_row {
@@ -5521,7 +5576,8 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 				}
 				continue
 			}
-			_, r, op := open_control(Element_Key{name = "row", index = u64(i)}, {keep_focus = true, pointer_only = true, disabled = act.disabled}, ctx)
+			op := open_box({}, Element_Key{name = "row", index = u64(i)}, ctx)
+			r := op ? interact({}, {keep_focus = true, pointer_only = true, disabled = act.disabled}, ctx) : Response{}
 			if !op {continue}
 			if r.hovered && !act.disabled {st.active_row = i}
 			is_sel := !act.disabled && (i == st.active_row || r.hovered)

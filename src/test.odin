@@ -8999,15 +8999,13 @@ kde_views_list_tree_and_table_interactions :: proc(t: ^testing.T) {
 		if dt > 0 {advance_time(dt, ctx)}
 		if !begin_frame(ctx) {return}
 		if box({width = grow(), height = grow(), layout_direction = .TopToBottom, child_gap = 4}, "vroot", ctx) {
-			lv_id, _, lv_op := open_control("lv", {}, ctx)
-			if lv_op {
-				if configure_box({width = grow(), height = fit(), layout_direction = .TopToBottom}, ctx) {
-					nav_ch, nav_act = kde_item_view_nav(sel, labels, lv_id, ctx)
-					for lbl, i in labels {
-						if c, _ := kde_list_item(lbl, sel^ == i, style, id("li", u64(i)), ctx); c {sel^ = i}
-					}
+			if box({width = grow(), height = fit(), layout_direction = .TopToBottom}, "lv", ctx) {
+				lv_id := get_element_id({}, ctx)
+				_ = interact(lv_id, {}, ctx)
+				nav_ch, nav_act = kde_item_view_nav(sel, labels, lv_id, ctx)
+				for lbl, i in labels {
+					if c, _ := kde_list_item(lbl, sel^ == i, style, id("li", u64(i)), ctx); c {sel^ = i}
 				}
-				close_box(ctx)
 			}
 			_, tree_tog = kde_tree_item("Branch", true, true, tree_exp, 0, style, "tr", ctx)
 			if box({width = grow(), height = fixed(30), layout_direction = .LeftToRight}, "th", ctx) {

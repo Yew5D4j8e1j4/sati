@@ -372,18 +372,6 @@ drag_icon_box_end :: proc(_: ID, _: Rich_Box_Config, ctx: ^Context, opened: bool
 	if opened {close_box(ctx)}
 }
 
-open_control :: proc(
-	id: ID = {},
-	interaction: Interaction_Config = {},
-	ctx: ^Context = nil,
-) -> (element: Element_ID, response: Response, opened: bool) {
-	state := get_context_state(ctx)
-	element = open_element(state, id, .Control)
-	if element.id == 0 {return {}, {}, false}
-	response = interact(element, interaction, ctx)
-	return element, response, true
-}
-
 configure_box :: proc(config: Box_Config, ctx: ^Context = nil) -> bool {
 	return configure_open_box(get_context_state(ctx), config)
 }
