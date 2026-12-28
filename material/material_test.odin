@@ -1,0 +1,102 @@
+package material
+
+import "core:testing"
+import sati "../src"
+
+@(test)
+hct_roundtrip_and_baseline_purple_scheme :: proc(t: ^testing.T) {
+	seed := hex_rgb(M3_BASELINE_SEED) // #6750A4
+	hct := hct_from_rgba(seed)
+
+	// Verify CAM16 HCT for baseline M3 purple #6750A4 (hue ≈ 299°, chroma ≈ 48.7, tone ≈ 39.8).
+	testing.expectf(t, abs(hct.hue - 298.98) < 1.0, "baseline purple hue expected ~298.98, got %v", hct.hue)
+	testing.expectf(t, abs(hct.chroma - 48.74) < 2.0, "baseline purple chroma expected ~48.7, got %v", hct.chroma)
+	testing.expectf(t, abs(hct.tone - 39.77) < 1.0, "baseline purple tone expected ~39.8, got %v", hct.tone)
+
+	// Inverse HCT -> RGBA should preserve tone accurately across light and dark tones.
+	for target_tone in ([?]f64{10, 20, 40, 80, 90, 96}) {
+		c := hct_to_rgba(hct.hue, 36.0, target_tone)
+		back := hct_from_rgba(c)
+		testing.expect(t, abs(back.tone - target_tone) < 1.0, "hct_to_rgba should preserve CIE L* tone")
+	}
+
+	light := scheme_from_seed(seed, false)
+	dark := scheme_from_seed(seed, true)
+	testing.expect(t, !light.is_dark && dark.is_dark)
+	// Light surface should be much brighter than dark surface.
+	testing.expect(t, hct_from_rgba(light.surface).tone > 95.0)
+	testing.expect(t, hct_from_rgba(dark.surface).tone < 10.0)
+	// Light primary (~40) vs dark primary (~80).
+	testing.expect(t, abs(hct_from_rgba(light.primary).tone - 40.0) < 1.5)
+	testing.expect(t, abs(hct_from_rgba(dark.primary).tone - 80.0) < 1.5)
+}
+
+@(test)
+material_widgets_headless_render_and_interact :: proc(t: ^testing.T) {
+	ctx: sati.Context
+	if !testing.expect_value(t, sati.init_headless(640, 480, ctx = &ctx), sati.Error.None) {return}
+	defer {
+		clear_theme(&ctx)
+		sati.deinit(&ctx)
+	}
+
+	set_theme(theme_from_seed(hex_rgb(M3_BASELINE_SEED), .Light), &ctx)
+
+	buf: [dynamic]u8
+	defer delete(buf)
+	append(&buf, "hello@material.dev")
+
+	checked := false
+	sw_on := true
+	seg_idx := 0
+	tab_idx := 0
+	nav_idx := 0
+	slider_val: f32 = 0.5
+	dlg_open := false
+
+	for _ in 0 ..< 2 {
+		if !testing.expect(t, sati.begin_frame(&ctx)) {return}
+		if sati.box({layout_direction = .TopToBottom, width = sati.grow(), height = sati.grow(), color = scheme(&ctx).surface}, "root", &ctx) {
+			_ = top_app_bar("Material 3", {nav_icon = "≡"}, "bar", &ctx)
+			_ = tabs({"Overview", "Inputs", "Nav"}, &tab_idx, "tabs", &ctx)
+			if card({variant = .Elevated, width = sati.grow()}, "card1", &ctx) {
+				_ = button("Filled", {variant = .Filled}, "b1", &ctx)
+				_ = button("Tonal", {variant = .Tonal}, "b2", &ctx)
+				_ = button("Outlined", {variant = .Outlined}, "b3", &ctx)
+				_ = icon_button("★", {variant = .Filled, toggle = true, selected = true}, "ib1", &ctx)
+				_ = fab("+", {label = "Create"}, "fab1", &ctx)
+				_ = segmented_button({"Day", "Week", "Month"}, &seg_idx, "seg", ctx = &ctx)
+				_ = text_field(&buf, {variant = .Outlined, label = "Email", supporting_text = "Work address"}, "tf1", &ctx)
+				_ = checkbox(&checked, {label = "Accept"}, "cb1", &ctx)
+				_ = switch_toggle(&sw_on, {label = "Dark mode", show_icons = true}, "sw1", &ctx)
+				_ = radio_button(true, "Option A", id = "rb1", ctx = &ctx)
+				_ = slider(&slider_val, {min_value = 0, max_value = 1, steps = 5}, "sl1", &ctx)
+				linear_progress(0.65, id = "lp1", ctx = &ctx)
+				circular_progress(0.4, id = "cp1", ctx = &ctx)
+				_ = chip("Filter", {variant = .Filter, selected = true}, "ch1", &ctx)
+				_ = list_item("Headline", {supporting_text = "Supporting text", trailing_text = "100+"}, "li1", &ctx)
+				divider(id = "div1", ctx = &ctx)
+				badge("3", "bdg1", &ctx)
+			}
+			_ = navigation_bar({
+				{label = "Home", icon = "⌂"},
+				{label = "Explore", icon = "◎"},
+			}, &nav_idx, "nbar", &ctx)
+			if dialog(&dlg_open, {title = "Confirm"}, "dlg", &ctx) {
+				text("Are you sure?", .Body_Medium, ctx = &ctx)
+			}
+			_ = snackbar("Saved draft", "Undo", "snk", &ctx)
+		}
+		if !testing.expect(t, sati.end_frame(&ctx)) {return}
+	}
+
+	pixels: [dynamic]u8
+	defer delete(pixels)
+	if !testing.expect(t, sati.begin_frame(&ctx)) {return}
+	if sati.box({width = sati.grow(), height = sati.grow(), color = scheme(&ctx).surface, padding = sati.insets(16), child_gap = 12}, "shot", &ctx) {
+		_ = button("Save", {variant = .Filled}, "save_btn", &ctx)
+		_ = switch_toggle(&sw_on, {label = "Active", show_icons = true}, "shot_sw", &ctx)
+	}
+	w, h, ok := sati.end_frame_to_pixels(&pixels, &ctx)
+	testing.expect(t, ok && w == 640 && h == 480 && len(pixels) == 640 * 480 * 4)
+}
