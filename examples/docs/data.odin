@@ -6,6 +6,12 @@ import "core:strings"
 
 DOCS_JSON_BYTES :: #load("docs_data.json")
 
+Inline_Span :: struct {
+	start: int,
+	end:   int,
+	kind:  string, // "bold", "italic", "code"
+}
+
 Code_Case :: struct {
 	label: string,
 	note:  string,
@@ -21,6 +27,7 @@ Doc_Block :: struct {
 	lang:      string,
 	code:      string,
 	widget_id: string,
+	spans:     []Inline_Span,
 	items:     []string,
 	headers:   []string,
 	rows:      [][]string,

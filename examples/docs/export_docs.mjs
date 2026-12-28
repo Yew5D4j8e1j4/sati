@@ -25,6 +25,13 @@ function decodeEntities(s) {
     .replace(/&nbsp;/g, " ");
 }
 
+function cleanCode(s) {
+  return String(s ?? "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\t/g, "    ")
+    .trimEnd();
+}
+
 function stripTags(html) {
   return decodeEntities(
     String(html ?? "")
@@ -35,6 +42,69 @@ function stripTags(html) {
       .replace(/[ \t]{2,}/g, " ")
       .trim()
   );
+}
+
+// Parse inline HTML (<strong>, <em>, <code>) into plain text + UTF-8 byte-offset spans.
+function parseInline(html) {
+  const src = String(html ?? "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  let out = "";
+  const spans = [];
+  const stack = [];
+  let i = 0;
+
+  while (i < src.length) {
+    if (src[i] === "<") {
+      const gt = src.indexOf(">", i);
+      if (gt === -1) break;
+      const tag = src.slice(i + 1, gt).trim().toLowerCase();
+      if (tag === "strong" || tag === "b") {
+        stack.push({ kind: "bold", start: Buffer.byteLength(out, "utf8") });
+      } else if (tag === "/strong" || tag === "/b") {
+        for (let k = stack.length - 1; k >= 0; k--) {
+          if (stack[k].kind === "bold") {
+            const st = stack.splice(k, 1)[0];
+            const end = Buffer.byteLength(out, "utf8");
+            if (end > st.start) spans.push({ start: st.start, end, kind: "bold" });
+            break;
+          }
+        }
+      } else if (tag === "em" || tag === "i") {
+        stack.push({ kind: "italic", start: Buffer.byteLength(out, "utf8") });
+      } else if (tag === "/em" || tag === "/i") {
+        for (let k = stack.length - 1; k >= 0; k--) {
+          if (stack[k].kind === "italic") {
+            const st = stack.splice(k, 1)[0];
+            const end = Buffer.byteLength(out, "utf8");
+            if (end > st.start) spans.push({ start: st.start, end, kind: "italic" });
+            break;
+          }
+        }
+      } else if (tag === "code") {
+        stack.push({ kind: "code", start: Buffer.byteLength(out, "utf8") });
+      } else if (tag === "/code") {
+        for (let k = stack.length - 1; k >= 0; k--) {
+          if (stack[k].kind === "code") {
+            const st = stack.splice(k, 1)[0];
+            const end = Buffer.byteLength(out, "utf8");
+            if (end > st.start) spans.push({ start: st.start, end, kind: "code" });
+            break;
+          }
+        }
+      }
+      i = gt + 1;
+      continue;
+    }
+    const nextLt = src.indexOf("<", i);
+    const chunk = nextLt === -1 ? src.slice(i) : src.slice(i, nextLt);
+    out += decodeEntities(chunk);
+    i = nextLt === -1 ? src.length : nextLt;
+  }
+
+  return { text: out.trim(), spans };
 }
 
 // Execute docs JS modules in a clean sandbox
@@ -59,15 +129,14 @@ for (const f of [
   "api/api_core.js",
   "api/api_input_paint.js",
   "api/api_text_media.js",
-  "api/api_renderers.js",
-  "api/api_platforms.js",
   "api/api_widgets.js",
   "api/api_widgets_kde.js",
+  "api/api_platforms.js",
+  "api/api_renderers.js",
 ]) {
   loadScript(f);
 }
 
-// Parse rendered HTML + sentinel blocks into a typed Block AST
 function extractBlocks(renderFn) {
   const sentinels = [];
   const R = {
@@ -77,7 +146,7 @@ function extractBlocks(renderFn) {
         kind: "code",
         title: String(title || lang),
         lang: String(lang || "odin"),
-        code: String(code || "").trimEnd(),
+        code: cleanCode(code),
       });
       return `\n<sati-sentinel id="${idx}"></sati-sentinel>\n`;
     },
@@ -89,7 +158,7 @@ function extractBlocks(renderFn) {
           label: String(c.label || ""),
           note: stripTags(c.note || ""),
           lang: String(c.lang || "odin"),
-          code: String(c.code || "").trimEnd(),
+          code: cleanCode(c.code),
         })),
       });
       return `\n<sati-sentinel id="${idx}"></sati-sentinel>\n`;
@@ -98,11 +167,6 @@ function extractBlocks(renderFn) {
 
   const html = renderFn(R);
   const blocks = [];
-
-  // Tokenize top-level HTML elements in order
-  const re = /<sati-sentinel id="(\d+)"><\/sati-sentinel>|<div class="callout(?:\s+([a-z]+))?">([\s\S]*?)<\/div>\s*<\/div>|<div class="widget-box" id="([^"]+)">([\s\S]*?)<\/div>\s*<\/div>|<h2[^>]*>([\s\S]*?)<\/h2>|<h3[^>]*>([\s\S]*?)<\/h3>|<p[^>]*>([\s\S]*?)<\/p>|<ul[^>]*>([\s\S]*?)<\/ul>|<ol[^>]*>([\s\S]*?)<\/ol>|<table[^>]*>([\s\S]*?)<\/table>/gi;
-
-  // Simpler robust depth-aware parser for top-level blocks
   let pos = 0;
   const n = html.length;
 
@@ -163,11 +227,13 @@ function extractBlocks(renderFn) {
           .replace(/^<div class="callout[^"]*">/, "")
           .replace(/<\/div>\s*$/, "")
           .replace(/<div class="callout-title">[\s\S]*?<\/div>/, "");
+        const parsed = parseInline(bodyHtml);
         blocks.push({
           kind: "callout",
           variant: cMatch[1] || "info",
           title: stripTags(titleM ? titleM[1] : "Note"),
-          text: stripTags(bodyHtml),
+          text: parsed.text,
+          spans: parsed.spans,
         });
         pos = end;
         continue;
@@ -187,15 +253,15 @@ function extractBlocks(renderFn) {
       if (tag === "h2" || tag === "h3") {
         blocks.push({ kind: tag, text: stripTags(inner) });
       } else if (tag === "p") {
-        const txt = stripTags(inner);
-        if (txt) blocks.push({ kind: "p", text: txt });
+        const parsed = parseInline(inner);
+        if (parsed.text) blocks.push({ kind: "p", text: parsed.text, spans: parsed.spans });
       } else if (tag === "ul" || tag === "ol") {
         const items = [];
         const liRe = /<li[^>]*>([\s\S]*?)<\/li>/gi;
         let m;
         while ((m = liRe.exec(inner)) !== null) {
-          const t = stripTags(m[1]);
-          if (t) items.push(t);
+          const parsed = parseInline(m[1]);
+          if (parsed.text) items.push(parsed.text);
         }
         if (items.length > 0) {
           blocks.push({ kind: tag, items });
@@ -260,14 +326,14 @@ const exported = {
       line: it.line || 0,
       platform: it.platform || "All",
       is_private: Boolean(it.private),
-      sig: it.sig || "",
+      sig: cleanCode(it.sig),
       doc: it.doc || "",
-      example: it.example || "",
+      example: cleanCode(it.example),
       cases: (it.cases || []).map((cs) => ({
         label: cs.label || "",
         note: stripTags(cs.note || ""),
         lang: cs.lang || "odin",
-        code: (cs.code || "").trimEnd(),
+        code: cleanCode(cs.code),
       })),
     })),
   })),
@@ -275,9 +341,6 @@ const exported = {
 
 fs.writeFileSync(outPath, JSON.stringify(exported));
 const totalSymbols = exported.api_categories.reduce((acc, c) => acc + c.items.length, 0);
-const totalBlocks =
-  exported.guide.reduce((a, g) => a + g.blocks.length, 0) +
-  exported.verbose.reduce((a, v) => a + v.blocks.length, 0);
 console.log(
-  `Exported ${exported.guide.length} guide pages, ${exported.verbose.length} verbose chapters (${totalBlocks} blocks), ${exported.api_categories.length} API categories (${totalSymbols} symbols) -> ${outPath} (${(fs.statSync(outPath).size / 1024).toFixed(1)} KB)`
+  `Exported ${exported.guide.length} guide, ${exported.verbose.length} verbose, ${exported.api_categories.length} API (${totalSymbols} symbols) -> ${outPath} (${(fs.statSync(outPath).size / 1024).toFixed(1)} KB)`
 );

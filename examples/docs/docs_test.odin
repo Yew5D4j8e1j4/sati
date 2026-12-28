@@ -20,46 +20,59 @@ docs_app_renders_all_pillars_headless :: proc(t: ^testing.T) {
 	g_app = Docs_App{
 		data          = data,
 		total_symbols = total_syms,
-		dark          = true,
+		dark          = false,
 		w_cl_alpha    = 0.65,
 	}
+	append(&g_app.w_cl_fg_hex, "#0969da")
+	append(&g_app.w_cl_bg_hex, "#0d1117")
 	defer delete(g_app.search_buf)
 	defer delete(g_app.api_filter)
+	defer delete(g_app.w_cl_fg_hex)
+	defer delete(g_app.w_cl_bg_hex)
+	defer destroy_open_symbols(&g_app)
 
-	ctx: sati.Context
-	testing.expect_value(t, sati.init_headless(1360, 860, ctx = &ctx), sati.Error.None)
-	defer sati.deinit(&ctx)
-	sync_docs_theme(make_doc_palette(g_app.dark), g_app.dark, &ctx)
+	testing.expect_value(t, sati.init_headless(1360, 860), sati.Error.None)
+	defer sati.deinit()
+	init_docs_fonts(&g_app)
+	sync_docs_theme(make_doc_palette(g_app.dark), g_app.dark)
 
-	// Render every Guide page
+	// Render every Guide page (Light)
 	for i in 0 ..< len(data.guide) {
 		navigate_to(&g_app, .Guide, i)
-		testing.expect(t, sati.begin_frame(&ctx))
-		draw_ui(&ctx)
-		testing.expect(t, sati.end_frame(&ctx), "guide frame should publish cleanly")
+		testing.expect(t, sati.begin_frame())
+		draw_ui(nil)
+		testing.expect(t, sati.end_frame(), "guide frame should publish cleanly")
 	}
 
-	// Render every Verbose chapter (exercises all 4 interactive widgets)
+	// Render every Verbose chapter (Dark, exercises all 4 interactive widgets)
+	g_app.dark = true
+	sync_docs_theme(make_doc_palette(g_app.dark), g_app.dark)
 	for i in 0 ..< len(data.verbose) {
 		navigate_to(&g_app, .Verbose, i)
-		testing.expect(t, sati.begin_frame(&ctx))
-		draw_ui(&ctx)
-		testing.expect(t, sati.end_frame(&ctx), "verbose frame should publish cleanly")
+		testing.expect(t, sati.begin_frame())
+		draw_ui(nil)
+		testing.expect(t, sati.end_frame(), "verbose frame should publish cleanly")
 	}
 
-	// Render every API category + light theme + global search overlay
+	// Render API Overview grid + every API category
 	g_app.dark = false
-	sync_docs_theme(make_doc_palette(g_app.dark), g_app.dark, &ctx)
+	sync_docs_theme(make_doc_palette(g_app.dark), g_app.dark)
+	navigate_to(&g_app, .API, -1)
+	testing.expect(t, sati.begin_frame())
+	draw_ui(nil)
+	testing.expect(t, sati.end_frame(), "api overview frame should publish cleanly")
+
 	for i in 0 ..< len(data.api_categories) {
 		navigate_to(&g_app, .API, i)
-		testing.expect(t, sati.begin_frame(&ctx))
-		draw_ui(&ctx)
-		testing.expect(t, sati.end_frame(&ctx), "api frame should publish cleanly")
+		testing.expect(t, sati.begin_frame())
+		draw_ui(nil)
+		testing.expect(t, sati.end_frame(), "api category frame should publish cleanly")
 	}
 
-	// Exercise global search overlay
+	// Exercise centered search modal
+	g_app.search_open = true
 	append(&g_app.search_buf, "backdrop_blur")
-	testing.expect(t, sati.begin_frame(&ctx))
-	draw_ui(&ctx)
-	testing.expect(t, sati.end_frame(&ctx), "search overlay frame should publish cleanly")
+	testing.expect(t, sati.begin_frame())
+	draw_ui(nil)
+	testing.expect(t, sati.end_frame(), "search modal frame should publish cleanly")
 }
