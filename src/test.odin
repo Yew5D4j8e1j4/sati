@@ -9433,3 +9433,26 @@ headless_end_frame_to_pixels_zero_leaks_and_tab_expansion :: proc(t: ^testing.T)
 	testing.expect_value(t, len(run.glyphs), 0) // no .notdef tofu box rendered for \t
 	testing.expect(t, run.width > 12.0, "tab should advance by ~4 spaces")
 }
+
+when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+	@(test)
+	fontconfig_system_font_styles_and_fallback_inheritance :: proc(t: ^testing.T) {
+		ctx: Context
+		testing.expect_value(t, init_headless(300, 100, ctx = &ctx), Error.None)
+		defer deinit(&ctx)
+
+		reg, rerr := load_system_font("sans-serif", .Regular, .Normal, 14, &ctx)
+		bold, berr := load_system_font("sans-serif", .Bold, .Normal, 14, &ctx)
+		testing.expect(t, rerr == .None && reg != INVALID_FONT, "sans-serif regular should load via Fontconfig")
+		testing.expect(t, berr == .None && bold != INVALID_FONT, "sans-serif bold should load via Fontconfig")
+
+		testing.expect(t, register_font_style(reg, .Bold, .Normal, bold, &ctx))
+		testing.expect_value(t, resolve_font_style(reg, .Bold, .Normal, &ctx), bold)
+		testing.expect_value(t, resolve_font_style(reg, .Regular, .Normal, &ctx), reg)
+
+		// User-loaded font inherits builtin Fontconfig fallback chain
+		state := get_context_state(&ctx)
+		entry := font_entry(&state.fonts, reg)
+		testing.expect(t, entry != nil && len(entry.fallbacks) > 0, "user-loaded font should inherit system fallbacks")
+	}
+}

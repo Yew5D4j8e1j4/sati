@@ -20,6 +20,28 @@ DEFAULT_FONT_POINT_SIZE :: 20
 
 Font_Hinting :: enum {Default, Light}
 
+Font_Weight :: enum u16 {
+	Thin     = 100,
+	Light    = 300,
+	Regular  = 400,
+	Medium   = 500,
+	SemiBold = 600,
+	Bold     = 700,
+	Black    = 900,
+}
+
+Font_Style :: enum u8 {
+	Normal,
+	Italic,
+}
+
+@(private)
+Font_Style_Key :: struct {
+	base:   Font,
+	weight: Font_Weight,
+	style:  Font_Style,
+}
+
 @(private)
 Font_Entry :: struct {
 	handle:       Font,
@@ -70,6 +92,7 @@ Fonts :: struct {
 	system_emoji_ids: map[string]u32,
 	cpu_ft_cache: CPU_Font_Cache,
 	text_backend: Text_Backend,
+	style_variants: map[Font_Style_Key]Font,
 	stats: Font_Stats,
 }
 
@@ -283,6 +306,10 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 			render.ft_close(ft_check)
 			handle, error := font_add(state, path, face_index, data)
 			if error != .None {return INVALID_FONT, error}
+			if !quiet {
+				if state.builtin_font == DEFAULT_FONT {_ = init_builtin_font(context_state)}
+				inherit_builtin_fallbacks(state, handle)
+			}
 			if state.font_default == DEFAULT_FONT {state.font_default = handle}
 			state.measure_cache_dirty = true
 			state.revision += 1
@@ -300,6 +327,10 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 			}
 			handle, error := font_add(state, path, face_index, data)
 			if error != .None {return INVALID_FONT, error}
+			if !quiet {
+				if state.builtin_font == DEFAULT_FONT {_ = init_builtin_font(context_state)}
+				inherit_builtin_fallbacks(state, handle)
+			}
 			if state.font_default == DEFAULT_FONT {state.font_default = handle}
 			state.measure_cache_dirty = true
 			state.revision += 1
@@ -308,6 +339,106 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 		}
 	}
 	return INVALID_FONT, .Font_Init
+}
+
+@(private)
+inherit_builtin_fallbacks :: proc(state: ^Fonts, handle: Font) {
+	if state == nil || state.builtin_font == DEFAULT_FONT || handle == state.builtin_font {return}
+	builtin := font_entry(state, state.builtin_font)
+	target := font_entry(state, handle)
+	if builtin == nil || target == nil {return}
+	// Copy system fallback chain (symbols, emoji, CJK, etc.) so user-loaded fonts never show tofu boxes.
+	for fb in builtin.fallbacks {
+		if fb == handle {continue}
+		exists := false
+		for cur in target.fallbacks {
+			if cur == fb {exists = true; break}
+		}
+		if !exists {
+			append(&target.fallbacks, fb)
+		}
+	}
+}
+
+register_font_style :: proc(base: Font, weight: Font_Weight, style: Font_Style, variant: Font, ctx: ^Context = nil) -> bool {
+	context_state := get_context_state(ctx)
+	if context_state == nil || variant == INVALID_FONT {return false}
+	resolved_base := base
+	if resolved_base == DEFAULT_FONT {
+		resolved_base = context_state.fonts.font_default != DEFAULT_FONT ? context_state.fonts.font_default : context_state.fonts.builtin_font
+	}
+	context_state.fonts.style_variants[{resolved_base, weight, style}] = variant
+	return true
+}
+
+resolve_font_style :: proc(base: Font, weight: Font_Weight, style: Font_Style, ctx: ^Context = nil) -> Font {
+	context_state := get_context_state(ctx)
+	if context_state == nil {return base}
+	resolved_base := base
+	if resolved_base == DEFAULT_FONT {
+		resolved_base = context_state.fonts.font_default != DEFAULT_FONT ? context_state.fonts.font_default : context_state.fonts.builtin_font
+	}
+	if v, ok := context_state.fonts.style_variants[{resolved_base, weight, style}]; ok {
+		return v
+	}
+	if style == .Italic {
+		if v, ok := context_state.fonts.style_variants[{resolved_base, .Regular, .Italic}]; ok {return v}
+	}
+	if weight >= .SemiBold {
+		if v, ok := context_state.fonts.style_variants[{resolved_base, .Bold, .Normal}]; ok {return v}
+	}
+	return base
+}
+
+load_system_font :: proc(
+	family: string,
+	weight: Font_Weight = .Regular,
+	style: Font_Style = .Normal,
+	point_size: f32 = DEFAULT_FONT_POINT_SIZE,
+	ctx: ^Context = nil,
+) -> (Font, Error) {
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+		if lib, lib_ok := dynlib.load_library("libfontconfig.so.1"); lib_ok {
+			defer dynlib.unload_library(lib)
+			api := Fontconfig_API{
+				lib                      = lib,
+				FcInitLoadConfigAndFonts = cast(proc "c" () -> rawptr)(dynlib.symbol_address(lib, "FcInitLoadConfigAndFonts") or_else nil),
+				FcNameParse              = cast(proc "c" (cstring) -> ^FcPattern)(dynlib.symbol_address(lib, "FcNameParse") or_else nil),
+				FcConfigSubstitute       = cast(proc "c" (rawptr, ^FcPattern, c.int) -> c.int)(dynlib.symbol_address(lib, "FcConfigSubstitute") or_else nil),
+				FcDefaultSubstitute      = cast(proc "c" (^FcPattern))(dynlib.symbol_address(lib, "FcDefaultSubstitute") or_else nil),
+				FcFontMatch              = cast(proc "c" (rawptr, ^FcPattern, ^FcResult) -> ^FcPattern)(dynlib.symbol_address(lib, "FcFontMatch") or_else nil),
+				FcPatternGetString       = cast(proc "c" (^FcPattern, cstring, c.int, ^cstring) -> FcResult)(dynlib.symbol_address(lib, "FcPatternGetString") or_else nil),
+				FcPatternDestroy         = cast(proc "c" (^FcPattern))(dynlib.symbol_address(lib, "FcPatternDestroy") or_else nil),
+				FcConfigDestroy          = cast(proc "c" (rawptr))(dynlib.symbol_address(lib, "FcConfigDestroy") or_else nil),
+			}
+			if api.FcInitLoadConfigAndFonts != nil && api.FcFontMatch != nil && api.FcPatternGetString != nil && api.FcPatternDestroy != nil {
+				cfg := api.FcInitLoadConfigAndFonts()
+				defer if cfg != nil && api.FcConfigDestroy != nil {api.FcConfigDestroy(cfg)}
+				w_str := "regular"
+				switch weight {
+				case .Thin:     w_str = "thin"
+				case .Light:    w_str = "light"
+				case .Regular:  w_str = "regular"
+				case .Medium:   w_str = "medium"
+				case .SemiBold: w_str = "semibold"
+				case .Bold:     w_str = "bold"
+				case .Black:    w_str = "black"
+				}
+				s_str := style == .Italic ? "italic" : "roman"
+				fam := len(family) > 0 ? family : "sans-serif"
+				q := fmt.ctprintf("%s:weight=%s:slant=%s", fam, w_str, s_str)
+				if p, pok := fc_match_path(&api, cfg, q); pok {
+					if c_path, err := strings.clone_to_cstring(p, context.temp_allocator); err == nil {
+						return load_font(c_path, point_size, ctx)
+					}
+				}
+			}
+		}
+		return INVALID_FONT, .Font_Load
+	} else {
+		_ = family; _ = weight; _ = style; _ = point_size; _ = ctx
+		return INVALID_FONT, .Font_Load
+	}
 }
 
 @(private)
@@ -507,6 +638,7 @@ font_shutdown :: proc(state: ^Fonts) {
 	}
 	delete(state.system_emojis)
 	delete(state.system_emoji_ids)
+	delete(state.style_variants)
 	state.system_emojis = {}
 	state.system_emoji_ids = {}
 	delete(state.fonts)
@@ -617,12 +749,14 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 					}
 				}
 				for q in ([?]cstring{
+					"Noto Sans Symbols 2",
+					"Noto Sans Symbols",
+					"DejaVu Sans",
 					"emoji",
 					"sans-serif:lang=ja",
 					"sans-serif:lang=zh-cn",
 					"sans-serif:lang=ko",
 					"sans-serif:lang=ar",
-					"Noto Sans Symbols 2",
 				}) {
 					if p, pok := fc_match_path(&api, cfg, q); pok {
 						append(&fallback_paths, p)
