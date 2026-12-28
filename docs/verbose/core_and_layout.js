@@ -120,18 +120,16 @@
     keywords: "RGBA linear srgb premultiplied alpha gamma blending color_from_srgb linear_to_srgb shadow analytical gaussian backdrop_blur gradient clip mask alpha barrier",
     render(R) {
       return `
-        <h2>Why Colors Must Be Converted: Linear Premultiplied <code>RGBA</code> vs sRGB</h2>
-        <p>Monitor hardware displays light nonlinearly (approximately $\\gamma \\approx 2.2$, formally the IEC 61966-2-1 piecewise sRGB transfer curve). If a renderer blends two sRGB-encoded colors directly (e.g., 50% red over pure green, or dark anti-aliased text over a light background), the math averages <em>gamma-compressed voltages</em> instead of <em>photons</em> — creating muddy dark fringes around text, thin hairlines, and color transitions.</p>
-        <p>Sati therefore enforces a strict color pipeline:</p>
+        <h2>Plain sRGB &amp; Premultiplied sRGB Blending (Qt <code>ARGB32_Premultiplied</code> Parity)</h2>
+        <p>Sati uses plain <strong>sRGB</strong> <code>RGBA</code> (<code>[4]f32</code> in <code>[0, 1]</code>) everywhere — matching Qt <code>QColor</code> / <code>QPainter</code> (<code>ARGB32_Premultiplied</code>), CSS, GTK, Dear ImGui, and egui:</p>
         <ul>
-          <li><strong>Input:</strong> Callers convert sRGB UI colors via <code>color_from_srgb({r, g, b, a})</code> into linear-light <code>RGBA</code> floats in <code>[0, 1]</code>.</li>
-          <li><strong>Blending:</strong> Both the CPU rasterizer and Vulkan shaders premultiply RGB by alpha (<code>rgb * a</code>) and composite in linear space (<code>src + (1 - src.a) * dst</code>), eliminating dark fringe artifacts completely on anti-aliased SDF edges, glyphs, and translucent gradients.</li>
-          <li><strong>Output:</strong> Only at final pixel store into the 8-bit sRGB framebuffer does the renderer encode linear light back to sRGB (<code>linear_to_srgb</code>).</li>
+          <li><strong>No gamma footguns:</strong> <code>sati.RGBA{0.5, 0.5, 0.5, 1}</code>, <code>sati.rgba8(128, 128, 128)</code>, and <code>sati.color_hex(0x808080)</code> all produce exact <code>#808080</code> sRGB gray with zero conversion.</li>
+          <li><strong>Fast premultiplied sRGB blending:</strong> Both <code>cpu.odin</code> and <code>paint_tiles.comp</code> premultiply RGB by alpha (<code>rgb * a</code>) and composite directly in sRGB (<code>src + (1 - src.a) * dst</code>) — zero per-pixel <code>pow(x, 1/2.4)</code> instructions and exact pixel parity with Qt/CSS/browsers.</li>
         </ul>
 
         <div class="widget-box" id="widget-color-lab">
-          <div class="widget-title">Interactive sRGB ↔ Linear Premultiplied Color Explorer</div>
-          <div class="widget-sub">Try saturated complements (e.g. Red <code>#ff0000</code> over Green <code>#00ff00</code> at alpha <code>0.50</code>) to see why Sati's linear blending avoids the dark muddy band of naive sRGB blending.</div>
+          <div class="widget-title">Interactive sRGB Premultiplied Color Explorer</div>
+          <div class="widget-sub">Pick any foreground/background hex and alpha to see exact <code>sati.RGBA</code>, <code>sati.color_hex</code>, <code>sati.rgba8</code>, and premultiplied sRGB blending output.</div>
           <div class="widget-controls">
             <label>Foreground sRGB: <input id="cl-fg" type="color" value="#ff1a1a"></label>
             <label>Background sRGB: <input id="cl-bg" type="color" value="#00e640"></label>

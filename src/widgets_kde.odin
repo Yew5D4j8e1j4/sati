@@ -49,22 +49,12 @@ kde_alpha :: proc(c: RGBA, alpha: f32) -> RGBA {
 
 kde_darken_srgb :: proc(c: RGBA, factor: f32) -> RGBA {
 	if factor <= 0 {return c}
-	encoded: [4]f32
-	for i in 0 ..< 3 {
-		encoded[i] = clamp(linear_to_srgb_f32(c[i]) / factor, 0, 1)
-	}
-	encoded[3] = c.a
-	return color_from_srgb(encoded)
+	return {clamp(c.r / factor, 0, 1), clamp(c.g / factor, 0, 1), clamp(c.b / factor, 0, 1), c.a}
 }
 
 kde_lighten_srgb :: proc(c: RGBA, factor: f32) -> RGBA {
 	if factor <= 0 {return c}
-	encoded: [4]f32
-	for i in 0 ..< 3 {
-		encoded[i] = clamp(linear_to_srgb_f32(c[i]) * factor, 0, 1)
-	}
-	encoded[3] = c.a
-	return color_from_srgb(encoded)
+	return {clamp(c.r * factor, 0, 1), clamp(c.g * factor, 0, 1), clamp(c.b * factor, 0, 1), c.a}
 }
 
 KDE_Mnemonic :: struct {
@@ -450,14 +440,12 @@ kde_tool_button :: proc(label: string, style: KDE_Style, config: KDE_Tool_Button
 
 @(private)
 kde_mix_srgb :: proc(a, b: RGBA, weight: f32) -> RGBA {
-	encoded: [4]f32
-	for i in 0..<3 {
-		x := linear_to_srgb_f32(a[i])
-		y := linear_to_srgb_f32(b[i])
-		encoded[i] = math.round((x + (y-x)*weight)*255)/255
+	return {
+		math.round((a.r + (b.r - a.r) * weight) * 255) / 255,
+		math.round((a.g + (b.g - a.g) * weight) * 255) / 255,
+		math.round((a.b + (b.b - a.b) * weight) * 255) / 255,
+		a.a + (b.a - a.a) * weight,
 	}
-	encoded[3] = a.a + (b.a-a.a)*weight
-	return color_from_srgb(encoded)
 }
 
 KDE_Check_State :: enum {Off, Mixed, On}
@@ -2876,9 +2864,9 @@ kde_color_set_rgb :: proc(color: ^KDE_Color_Selection, rgb: [3]int) {
 
 kde_color_set_hsv :: proc(color: ^KDE_Color_Selection, hsv: [3]int) {
 	rgb := cp_hsv_to_linear_rgba(f32(hsv[0]), f32(hsv[1])/255, f32(hsv[2])/255, 1)
-	color^ = {{int(math.round(linear_to_srgb_f32(rgb.r)*255)),
-	           int(math.round(linear_to_srgb_f32(rgb.g)*255)),
-	           int(math.round(linear_to_srgb_f32(rgb.b)*255))}, hsv}
+	color^ = {{int(math.round(rgb.r*255)),
+	           int(math.round(rgb.g*255)),
+	           int(math.round(rgb.b*255))}, hsv}
 }
 
 kde_color_rgba :: proc(color: KDE_Color_Selection) -> RGBA {
@@ -2939,9 +2927,9 @@ kde_color_plane :: proc(color: ^KDE_Color_Selection, plane: Image_Handle, style:
 }
 
 kde_color_set_initial :: proc(color: ^KDE_Color_Selection, initial: RGBA) {
-	kde_color_set_rgb(color, {int(math.round(linear_to_srgb_f32(initial.r)*255)),
-	                          int(math.round(linear_to_srgb_f32(initial.g)*255)),
-	                          int(math.round(linear_to_srgb_f32(initial.b)*255))})
+	kde_color_set_rgb(color, {int(math.round(clamp(initial.r, 0, 1)*255)),
+	                          int(math.round(clamp(initial.g, 0, 1)*255)),
+	                          int(math.round(clamp(initial.b, 0, 1)*255))})
 }
 
 @(private)

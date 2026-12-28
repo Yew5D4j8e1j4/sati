@@ -417,14 +417,7 @@ image_decode :: proc(path: cstring, linear_premultiply := true) -> Decoded_Image
 }
 
 @(private)
-image_srgb_table :: proc() -> (linear_rgb: [256]f32) {
-	for &value, encoded in linear_rgb {value = srgb_to_linear_f32(f32(encoded) / 255)}
-	return
-}
-
-@(private)
 image_premultiply_rgba :: proc(img: Decoded_Image) {
-	linear_rgb := image_srgb_table()
 	total := img.width * img.height
 	for i in 0 ..< total {
 		pixel := img.pixels[i * IMAGE_BYTES_PER_PIXEL:][:IMAGE_BYTES_PER_PIXEL]
@@ -434,9 +427,9 @@ image_premultiply_rgba :: proc(img: Decoded_Image) {
 			pixel[0], pixel[1], pixel[2] = 0, 0, 0
 			continue
 		}
-		coverage := f32(alpha) / 255
+		a := u32(alpha)
 		for &channel in pixel[:3] {
-			channel = u8(math.round(linear_to_srgb_f32(linear_rgb[channel] * coverage) * 255))
+			channel = u8((u32(channel) * a + 127) / 255)
 		}
 	}
 }

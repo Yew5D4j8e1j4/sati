@@ -758,12 +758,12 @@
       linBar.style.background = rgbCss(mixLin[0], mixLin[1], mixLin[2]);
       srgbBar.style.background = rgbCss(mixSrgb[0], mixSrgb[1], mixSrgb[2]);
       outCode.textContent =
-`// sRGB hex ${fgInput.value.toUpperCase()} at alpha ${a.toFixed(2)}
-sati_col := sati.color_from_srgb({${(fr/255).toFixed(4)}, ${(fg/255).toFixed(4)}, ${(fb/255).toFixed(4)}, ${a.toFixed(4)}})
-// Stored internally as linear RGBA:
-// RGBA{${lf[0].toFixed(4)}, ${lf[1].toFixed(4)}, ${lf[2].toFixed(4)}, ${a.toFixed(4)}}
-// Premultiplied linear sent to shader/CPU blender:
-// (${(lf[0]*a).toFixed(4)}, ${(lf[1]*a).toFixed(4)}, ${(lf[2]*a).toFixed(4)}, ${a.toFixed(4)})`;
+`// Plain sRGB ${fgInput.value.toUpperCase()} at alpha ${a.toFixed(2)} (Qt / CSS ARGB32_Premultiplied parity)
+c1 := sati.color_hex(0x${fgInput.value.replace("#", "")}, ${a.toFixed(2)})
+c2 := sati.rgba8(${fr}, ${fg}, ${fb}, ${Math.round(a * 255)})
+c3 := sati.RGBA{${(fr/255).toFixed(4)}, ${(fg/255).toFixed(4)}, ${(fb/255).toFixed(4)}, ${a.toFixed(4)}}
+// Premultiplied sRGB sent to CPU & Vulkan blender:
+// (${((fr/255)*a).toFixed(4)}, ${((fg/255)*a).toFixed(4)}, ${((fb/255)*a).toFixed(4)}, ${a.toFixed(4)})`;
     }
     fgInput.addEventListener("input", update);
     bgInput.addEventListener("input", update);

@@ -406,9 +406,9 @@ cpu_renderer_executes_paint_frame_commands :: proc(t: ^testing.T) {
 
 	testing.expect(t, cpu_render_frame(&r, target, &frame))
 
-	// Clear color pixel in untouched corner (linear 0.94, 0.94, 0.95 -> sRGB 248, 248, 249)
+	// Clear color pixel in untouched corner (sRGB 0.94, 0.94, 0.95 -> 240, 240, 242)
 	clear_px := pixels[0]
-	testing.expect_value(t, clear_px, argb(248, 248, 249, 255))
+	testing.expect_value(t, clear_px, argb(240, 240, 242, 255))
 	// Center of gradient + 50% white barrier must differ from clear color
 	testing.expect(t, pixels[14 * 64 + 32] != clear_px)
 	// Circle center must differ from clear color
@@ -596,9 +596,8 @@ cpu_renderer_overlay_nodes_tint_and_invalidate_dirty_tiles :: proc(t: ^testing.T
 	testing.expect(t, has1)
 	testing.expect(t, cpu_render_frame(&r, target, &frame, {}, {}, dmg1))
 
-	// Linear green (0, 1, 0) tinted with premul red (0.5, 0, 0, 0.5) -> linear (0.5, 0.5, 0.0)
-	// sRGB(0.5) = round((1.055 * 0.5^(1/2.4) - 0.055) * 255) = 188
-	expected := argb(188, 188, 0, 255)
+	// sRGB green (0, 1, 0) tinted with premul sRGB red (0.5, 0, 0, 0.5) -> (0.5, 0.5, 0.0) -> (128, 128, 0)
+	expected := argb(128, 128, 0, 255)
 	testing.expect_value(t, pixels[16 * w + 16], expected)
 
 	// Changing the overlay tint in place must invalidate dirty tiles
@@ -606,7 +605,7 @@ cpu_renderer_overlay_nodes_tint_and_invalidate_dirty_tiles :: proc(t: ^testing.T
 	dmg2, has2 := cpu_compute_dirty_rect(&r, &frame, w, h)
 	testing.expect(t, has2)
 	testing.expect(t, cpu_render_frame(&r, target, &frame, {}, {}, dmg2))
-	testing.expect_value(t, pixels[16 * w + 16], argb(0, 188, 188, 255))
+	testing.expect_value(t, pixels[16 * w + 16], argb(0, 128, 128, 255))
 }
 
 when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {

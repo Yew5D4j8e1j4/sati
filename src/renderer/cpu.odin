@@ -3357,14 +3357,12 @@ srgb_u8_to_linear :: proc(v: u8) -> f32 {
 }
 
 @(private)
-linear_to_srgb_u8 :: proc(v: f32) -> u8 {
-	clamped := clamp(v, 0.0, 1.0)
-	srgb := clamped <= 0.0031308 ? clamped * 12.92 : 1.055 * math.pow(clamped, 1.0 / 2.4) - 0.055
-	return u8(clamp(int(math.round(f64(srgb) * 255.0)), 0, 255))
+srgb_f32_to_u8 :: proc(v: f32) -> u8 {
+	return u8(clamp(int(math.round(f64(clamp(v, 0.0, 1.0)) * 255.0)), 0, 255))
 }
 
 // Evaluate Paint_Overlay_Node chain matching shaders/paint_tiles.comp:apply_overlays.
-// Node tints are linear premultiplied RGBA; returns (keep, add_rgb).
+// Node tints are premultiplied sRGB RGBA; returns (keep, add_rgb).
 @(private)
 resolve_overlay_chain :: proc(frame: ^Paint_Frame, overlay_index: u32) -> (keep: f32, add: [3]f32, active: bool) {
 	if overlay_index == 0 || frame == nil || int(overlay_index) > len(frame.overlay_nodes) {
@@ -3403,10 +3401,10 @@ apply_overlay_rgba :: proc(frame: ^Paint_Frame, overlay_index: u32, c: RGBA) -> 
 
 @(private)
 rgba_to_argb :: proc(c: RGBA, force_opaque := false) -> u32 {
-	r := linear_to_srgb_u8(c.r)
-	g := linear_to_srgb_u8(c.g)
-	b := linear_to_srgb_u8(c.b)
-	a := force_opaque ? u8(255) : u8(clamp(int(math.round(f64(c.a) * 255.0)), 0, 255))
+	r := srgb_f32_to_u8(c.r)
+	g := srgb_f32_to_u8(c.g)
+	b := srgb_f32_to_u8(c.b)
+	a := force_opaque ? u8(255) : srgb_f32_to_u8(c.a)
 	return argb(r, g, b, a)
 }
 
@@ -3532,10 +3530,10 @@ resolve_paint_gradient :: proc(frame: ^Paint_Frame, color: Paint_Color, overlay_
 		sc := apply_overlay_rgba(frame, overlay_index, s.color)
 		stops[i] = {
 			position = f64(s.offset),
-			r = linear_to_srgb_u8(sc.r),
-			g = linear_to_srgb_u8(sc.g),
-			b = linear_to_srgb_u8(sc.b),
-			a = u8(clamp(int(math.round(f64(sc.a) * 255.0)), 0, 255)),
+			r = srgb_f32_to_u8(sc.r),
+			g = srgb_f32_to_u8(sc.g),
+			b = srgb_f32_to_u8(sc.b),
+			a = srgb_f32_to_u8(sc.a),
 		}
 	}
 	return init_linear_gradient(out, origin, end, stops[:n], .Pad, .Source_Over)
@@ -4192,10 +4190,10 @@ draw_image_cmd :: proc(
 				sr, sg, sb, sa := row[off], row[off + 1], row[off + 2], row[off + 3]
 				if has_overlay && sa > 0 {
 					a_f := f32(sa) / 255.0
-					lr := srgb_u8_to_linear(sr) * keep + add[0] * a_f
-					lg := srgb_u8_to_linear(sg) * keep + add[1] * a_f
-					lb := srgb_u8_to_linear(sb) * keep + add[2] * a_f
-					sr, sg, sb = linear_to_srgb_u8(lr), linear_to_srgb_u8(lg), linear_to_srgb_u8(lb)
+					lr := (f32(sr) / 255.0) * keep + add[0] * a_f
+					lg := (f32(sg) / 255.0) * keep + add[1] * a_f
+					lb := (f32(sb) / 255.0) * keep + add[2] * a_f
+					sr, sg, sb = srgb_f32_to_u8(lr), srgb_f32_to_u8(lg), srgb_f32_to_u8(lb)
 				}
 				dst[x] = (u32(sa) << 24) | (u32(sr) << 16) | (u32(sg) << 8) | u32(sb)
 			}
@@ -4204,10 +4202,10 @@ draw_image_cmd :: proc(
 				off := x * 4
 				sr, sg, sb, sa := row[off], row[off + 1], row[off + 2], row[off + 3]
 				if has_overlay && sa > 0 {
-					lr := srgb_u8_to_linear(sr) * keep + add[0]
-					lg := srgb_u8_to_linear(sg) * keep + add[1]
-					lb := srgb_u8_to_linear(sb) * keep + add[2]
-					sr, sg, sb = linear_to_srgb_u8(lr), linear_to_srgb_u8(lg), linear_to_srgb_u8(lb)
+					lr := (f32(sr) / 255.0) * keep + add[0]
+					lg := (f32(sg) / 255.0) * keep + add[1]
+					lb := (f32(sb) / 255.0) * keep + add[2]
+					sr, sg, sb = srgb_f32_to_u8(lr), srgb_f32_to_u8(lg), srgb_f32_to_u8(lb)
 				}
 				dst[x] = argb(sr, sg, sb, sa)
 			}

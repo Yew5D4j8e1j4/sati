@@ -97,7 +97,7 @@ layout(std140, set = 2, binding = 0) uniform PaintParams {
     uvec4 dims;          // viewport_w, viewport_h, fine_x, fine_y
     uvec4 counts;        // coarse_x, coarse_y, cmd_count, words_per_coarse
     uvec4 flags;         // force_uncached, frame_seq, is_continuation, cache_valid
-    vec4  clear_color;   // premultiplied linear
+    vec4  clear_color;   // straight sRGB RGBA
     vec4  origin;        // layer pass origin offset
     uvec4 table_offsets; // grad_off, overlay_off, clip_off, poly_off
 } params;
@@ -193,14 +193,14 @@ vec2 polyline_point(uint idx) {
 vec4 gradient_paint(uint index, vec2 pos) {
     vec4 colour = gradient_color(index, pos);
     if (colour.a <= 0.0) return vec4(0.0);
-    vec3 encoded = clamp(linear_to_encoded(colour.rgb / colour.a)
+    vec3 encoded = clamp((colour.rgb / colour.a)
         + dither_threshold(pos) * DITHER_STEP, 0.0, 1.0);
     return vec4(encoded * colour.a, colour.a);
 }
 
 vec4 premul_rgba(vec4 straight) {
     float a = clamp(straight.a, 0.0, 1.0);
-    return vec4(linear_to_encoded(clamp(straight.rgb, 0.0, 1.0)) * a, a);
+    return vec4(clamp(straight.rgb, 0.0, 1.0) * a, a);
 }
 
 vec4 unpack_half_rgba(float lo_rg, float hi_ba) {
@@ -439,7 +439,7 @@ vec4 apply_overlays(vec4 painted, uint overlay_index, vec2 pos) {
         uint ob = params.table_offsets.y + (index - 1u) * 2u;
         uvec2 links = floatBitsToUint(aux[ob + 0u].xy);
         vec4 node_tint = aux[ob + 1u];
-        vec4 tint = links.y != 0u ? gradient_paint(links.y, pos) : encode_premul_srgb(node_tint);
+        vec4 tint = links.y != 0u ? gradient_paint(links.y, pos) : node_tint;
         add += tint.rgb * keep;
         keep *= 1.0 - tint.a;
         index = links.x;

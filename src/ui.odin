@@ -29,10 +29,23 @@ linear_to_srgb_f32 :: proc(linear: f32) -> f32 {
 
 color_from_srgb :: proc(encoded: RGBA) -> RGBA {
 	return {
-		srgb_to_linear_f32(clamp(encoded.r, 0, 1)),
-		srgb_to_linear_f32(clamp(encoded.g, 0, 1)),
-		srgb_to_linear_f32(clamp(encoded.b, 0, 1)),
+		clamp(encoded.r, 0, 1),
+		clamp(encoded.g, 0, 1),
+		clamp(encoded.b, 0, 1),
 		clamp(encoded.a, 0, 1),
+	}
+}
+
+rgba8 :: proc(r, g, b: u8, a: u8 = 255) -> RGBA {
+	return {f32(r) / 255.0, f32(g) / 255.0, f32(b) / 255.0, f32(a) / 255.0}
+}
+
+color_hex :: proc(rgb: u32, a: f32 = 1.0) -> RGBA {
+	return {
+		f32((rgb >> 16) & 0xFF) / 255.0,
+		f32((rgb >> 8) & 0xFF) / 255.0,
+		f32(rgb & 0xFF) / 255.0,
+		clamp(a, 0, 1),
 	}
 }
 

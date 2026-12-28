@@ -27,41 +27,41 @@ RADIUS_LG   :: Corner_Radius{WIDGET_RADIUS_LG, WIDGET_RADIUS_LG, WIDGET_RADIUS_L
 RADIUS_XL   :: Corner_Radius{WIDGET_RADIUS_XL, WIDGET_RADIUS_XL, WIDGET_RADIUS_XL, WIDGET_RADIUS_XL}
 RADIUS_PILL :: Corner_Radius{WIDGET_RADIUS_PILL, WIDGET_RADIUS_PILL, WIDGET_RADIUS_PILL, WIDGET_RADIUS_PILL}
 
-GRUVBOX_BG0_H       :: RGBA{0.01228649, 0.01444384, 0.01520851, 1.0} // #1d2021 - deep recessed well
-GRUVBOX_BG0         :: RGBA{0.02121901, 0.02121901, 0.02121901, 1.0} // #282828 - base dark canvas
-GRUVBOX_BG0_S       :: RGBA{0.03189603, 0.02955683, 0.02842604, 1.0} // #32302f - elevated panel / header
-GRUVBOX_BG1         :: RGBA{0.04518620, 0.03954624, 0.03688945, 1.0} // #3c3836 - control surface
-GRUVBOX_BG2         :: RGBA{0.08021982, 0.06662594, 0.05951124, 1.0} // #504945 - hover surface / border
-GRUVBOX_BG3         :: RGBA{0.13286832, 0.10702310, 0.08865559, 1.0} // #665c54 - menu border / bevel highlight
-GRUVBOX_BG4         :: RGBA{0.20155625, 0.15896084, 0.12743768, 1.0} // #7c6f64 - hovered border / knob off
+GRUVBOX_BG0_H       :: RGBA{0.113725, 0.125490, 0.129412, 1.0} // #1d2021 - deep recessed well
+GRUVBOX_BG0         :: RGBA{0.156863, 0.156863, 0.156863, 1.0} // #282828 - base dark canvas
+GRUVBOX_BG0_S       :: RGBA{0.196078, 0.188235, 0.184314, 1.0} // #32302f - elevated panel / header
+GRUVBOX_BG1         :: RGBA{0.235294, 0.219608, 0.211765, 1.0} // #3c3836 - control surface
+GRUVBOX_BG2         :: RGBA{0.313725, 0.286275, 0.270588, 1.0} // #504945 - hover surface / border
+GRUVBOX_BG3         :: RGBA{0.400000, 0.360784, 0.329412, 1.0} // #665c54 - menu border / bevel highlight
+GRUVBOX_BG4         :: RGBA{0.486275, 0.435294, 0.392157, 1.0} // #7c6f64 - hovered border / knob off
 
-GRUVBOX_FG0         :: RGBA{0.96468625, 0.87962240, 0.57112483, 1.0} // #fbf1c7 - bright cream ink
-GRUVBOX_FG1         :: RGBA{0.83076988, 0.70837578, 0.44520119, 1.0} // #ebdbb2 - primary ink
-GRUVBOX_FG2         :: RGBA{0.66538730, 0.55201140, 0.35640014, 1.0} // #d5c4a1 - subtle bright ink
-GRUVBOX_FG3         :: RGBA{0.50888132, 0.42326767, 0.29177065, 1.0} // #bdae93 - secondary ink
-GRUVBOX_GRAY        :: RGBA{0.28744084, 0.22696587, 0.17464740, 1.0} // #928374 - muted / placeholder
+GRUVBOX_FG0         :: RGBA{0.984314, 0.945098, 0.780392, 1.0} // #fbf1c7 - bright cream ink
+GRUVBOX_FG1         :: RGBA{0.921569, 0.858824, 0.698039, 1.0} // #ebdbb2 - primary ink
+GRUVBOX_FG2         :: RGBA{0.835294, 0.768627, 0.631373, 1.0} // #d5c4a1 - subtle bright ink
+GRUVBOX_FG3         :: RGBA{0.741176, 0.682353, 0.576471, 1.0} // #bdae93 - secondary ink
+GRUVBOX_GRAY        :: RGBA{0.572549, 0.513725, 0.454902, 1.0} // #928374 - muted / placeholder
 
-GRUVBOX_RED         :: RGBA{0.96468625, 0.06662594, 0.03433981, 1.0} // #fb4934 - danger / invalid
-GRUVBOX_RED_DIM     :: RGBA{0.60382734, 0.01764195, 0.01228649, 1.0} // #cc241d - danger depth lip
-GRUVBOX_RED_BG      :: RGBA{0.04518620, 0.01599629, 0.01444384, 1.0} // #3c2220 - danger tint surface
-GRUVBOX_GREEN       :: RGBA{0.47932018, 0.49693300, 0.01938236, 1.0} // #b8bb26 - active toggle / positive
-GRUVBOX_GREEN_DIM   :: RGBA{0.31398871, 0.30946892, 0.01032982, 1.0} // #98971a - green depth lip
-GRUVBOX_GREEN_TRACK :: RGBA{0.03189603, 0.04231141, 0.01680738, 1.0} // #323a23 - recessed green groove
-GRUVBOX_YELLOW      :: RGBA{0.95597335, 0.50888132, 0.02842604, 1.0} // #fabd2f - focus ring / warning
-GRUVBOX_YELLOW_DIM  :: RGBA{0.67954247, 0.31854678, 0.01520851, 1.0} // #d79921 - warning depth lip
-GRUVBOX_YELLOW_BG   :: RGBA{0.04666509, 0.03433981, 0.01520851, 1.0} // #3d3421 - warning tint surface
-GRUVBOX_BLUE        :: RGBA{0.22696587, 0.37626212, 0.31398871, 1.0} // #83a598 - info accent
-GRUVBOX_BLUE_BG     :: RGBA{0.01938236, 0.03310477, 0.03189603, 1.0} // #263332 - info tint surface
-GRUVBOX_PURPLE      :: RGBA{0.65140564, 0.23839757, 0.32777810, 1.0} // #d3869b - secondary accent
-GRUVBOX_AQUA        :: RGBA{0.27049779, 0.52711513, 0.20155625, 1.0} // #8ec07c - soft highlight
-GRUVBOX_ORANGE      :: RGBA{0.99110210, 0.21586050, 0.00972122, 1.0} // #fe8019 - signature Gruvbox accent
-GRUVBOX_ORANGE_DIM  :: RGBA{0.67244316, 0.10946171, 0.00439144, 1.0} // #d65d0e - orange depth lip
+GRUVBOX_RED         :: RGBA{0.984314, 0.286275, 0.203922, 1.0} // #fb4934 - danger / invalid
+GRUVBOX_RED_DIM     :: RGBA{0.800000, 0.141176, 0.113725, 1.0} // #cc241d - danger depth lip
+GRUVBOX_RED_BG      :: RGBA{0.235294, 0.133333, 0.125490, 1.0} // #3c2220 - danger tint surface
+GRUVBOX_GREEN       :: RGBA{0.721569, 0.733333, 0.149020, 1.0} // #b8bb26 - active toggle / positive
+GRUVBOX_GREEN_DIM   :: RGBA{0.596078, 0.592157, 0.101961, 1.0} // #98971a - green depth lip
+GRUVBOX_GREEN_TRACK :: RGBA{0.196078, 0.227451, 0.137255, 1.0} // #323a23 - recessed green groove
+GRUVBOX_YELLOW      :: RGBA{0.980392, 0.741176, 0.184314, 1.0} // #fabd2f - focus ring / warning
+GRUVBOX_YELLOW_DIM  :: RGBA{0.843137, 0.600000, 0.129412, 1.0} // #d79921 - warning depth lip
+GRUVBOX_YELLOW_BG   :: RGBA{0.239216, 0.203922, 0.129412, 1.0} // #3d3421 - warning tint surface
+GRUVBOX_BLUE        :: RGBA{0.513725, 0.647059, 0.596078, 1.0} // #83a598 - info accent
+GRUVBOX_BLUE_BG     :: RGBA{0.149020, 0.200000, 0.196078, 1.0} // #263332 - info tint surface
+GRUVBOX_PURPLE      :: RGBA{0.827451, 0.525490, 0.607843, 1.0} // #d3869b - secondary accent
+GRUVBOX_AQUA        :: RGBA{0.556863, 0.752941, 0.486275, 1.0} // #8ec07c - soft highlight
+GRUVBOX_ORANGE      :: RGBA{0.996078, 0.501961, 0.098039, 1.0} // #fe8019 - signature Gruvbox accent
+GRUVBOX_ORANGE_DIM  :: RGBA{0.839216, 0.364706, 0.054902, 1.0} // #d65d0e - orange depth lip
 
-GRUVBOX_SELECTED_BG :: RGBA{0.06301002, 0.04518620, 0.02955683, 1.0} // #473c30 - warm amber selection
-GRUVBOX_BEVEL_TOP   :: RGBA{0.96398752, 0.87941546, 0.57048160, 0.10} // warm top-edge keycap sheen
-GRUVBOX_BEVEL_BOT   :: RGBA{0.00657140, 0.00745287, 0.00798583, 0.65} // grounded bottom depth lip
-GRUVBOX_INSET_TOP   :: RGBA{0.00489631, 0.00542287, 0.00598106, 0.55} // top shadow inside recessed wells
-GRUVBOX_BACKDROP    :: RGBA{0.00657140, 0.00745287, 0.00798583, 0.68} // warm dark modal scrim
+GRUVBOX_SELECTED_BG :: RGBA{0.278431, 0.235294, 0.188235, 1.0} // #473c30 - warm amber selection
+GRUVBOX_BEVEL_TOP   :: RGBA{0.984000, 0.945000, 0.780000, 0.10} // warm top-edge keycap sheen
+GRUVBOX_BEVEL_BOT   :: RGBA{0.075000, 0.082000, 0.086000, 0.65} // grounded bottom depth lip
+GRUVBOX_INSET_TOP   :: RGBA{0.060000, 0.065000, 0.070000, 0.55} // top shadow inside recessed wells
+GRUVBOX_BACKDROP    :: RGBA{0.075000, 0.082000, 0.086000, 0.68} // warm dark modal scrim
 
 GRUVBOX_DARK_PALETTE :: Theme_Palette{
 	color_background      = GRUVBOX_BG0,
@@ -89,9 +89,9 @@ GRUVBOX_DARK_PALETTE :: Theme_Palette{
 	color_text_disabled   = GRUVBOX_BG4,
 	color_text_muted         = GRUVBOX_GRAY,
 	color_text_subtle        = GRUVBOX_BG4,
-	color_primary            = {0.05951124, 0.07036010, 0.03560131, 1.0},
-	color_primary_hovered    = {0.08650046, 0.10702310, 0.04518620, 1.0},
-	color_primary_pressed    = {0.03310477, 0.04231141, 0.02028856, 1.0},
+	color_primary            = {0.270588, 0.294118, 0.207843, 1.0},
+	color_primary_hovered    = {0.325490, 0.360784, 0.235294, 1.0},
+	color_primary_pressed    = {0.200000, 0.227451, 0.152941, 1.0},
 	color_accent_border      = GRUVBOX_ORANGE_DIM,
 	color_accent_text        = GRUVBOX_FG0,
 	color_selection_inactive = GRUVBOX_BG1,
@@ -6244,7 +6244,7 @@ cp_hsv_to_linear_rgba :: proc(h, s, v, a: f32) -> RGBA {
 	case hh < 300: sr, sg, sb = x, 0, c
 	case:          sr, sg, sb = c, 0, x
 	}
-	return {cp_srgb_to_linear(sr + m), cp_srgb_to_linear(sg + m), cp_srgb_to_linear(sb + m), clamp(a, 0, 1)}
+	return {clamp(sr + m, 0, 1), clamp(sg + m, 0, 1), clamp(sb + m, 0, 1), clamp(a, 0, 1)}
 }
 
 color_picker :: proc(
@@ -6270,10 +6270,7 @@ color_picker :: proc(
 
 	cur := value^
 	if !ps.synced || cur != ps.last_rgba {
-		sr := cp_linear_to_srgb(cur.r)
-		sg := cp_linear_to_srgb(cur.g)
-		sb := cp_linear_to_srgb(cur.b)
-		nh, ns, nv := cp_srgb_to_hsv(sr, sg, sb)
+		nh, ns, nv := cp_srgb_to_hsv(clamp(cur.r, 0, 1), clamp(cur.g, 0, 1), clamp(cur.b, 0, 1))
 		if ns > 1e-4 && nv > 1e-4 {ps.h = nh}
 		ps.s = ns
 		ps.v = nv

@@ -483,19 +483,19 @@ sati.text_input(&secret, {password = true, read_only = false}, "pw")`
     keywords: "RGBA color_from_srgb linear srgb Gradient Shadow backdrop_blur blur opacity load_font load_font_data load_image load_svg load_svg_layers draw_rect draw_line",
     render(R) {
       return `
-        <h2>Color Representation: Linear <code>RGBA</code> vs sRGB</h2>
-        <div class="callout danger">
-          <div class="callout-title">Most Common Mistake</div>
-          <p><code>sati.RGBA</code> is <strong>linear-light</strong> <code>[4]f32</code>, <strong>NOT</strong> sRGB! Writing <code>sati.RGBA{0.5, 0.5, 0.5, 1}</code> produces ~73% visual gray, not 50% sRGB gray. Always convert sRGB UI colors with <code>sati.color_from_srgb({r, g, b, a})</code>. See <a href="#verbose/color-and-paint">Verbose Ch. 3</a> for the exact math and live visualizer.</p>
+        <h2>Color Representation: Plain sRGB (Qt / CSS Parity)</h2>
+        <div class="callout tip">
+          <div class="callout-title">Direct sRGB &amp; Premultiplied sRGB Blending</div>
+          <p><code>sati.RGBA</code> is plain <strong>sRGB</strong> <code>[4]f32</code> in <code>[0, 1]</code>, blended in premultiplied sRGB (<code>ARGB32_Premultiplied</code>) identically to Qt <code>QPainter</code>, CSS, GTK, Dear ImGui, and egui. Pass normalized sRGB floats directly, or use <code>sati.rgba8(r, g, b, a)</code> / <code>sati.color_hex(0xRRGGBB, a)</code>.</p>
         </div>
 
         ${R.renderCaseTabs([
           {
-            label: "Solid Color (sRGB -> Linear)",
-            note: "Convert CSS/hex sRGB colors once (or via a helper) with <code>color_from_srgb</code>. Alpha stays linear.",
-            code: `bg     := sati.color_from_srgb({0.14, 0.16, 0.20, 1.0})
-accent := sati.color_from_srgb({0.04, 0.41, 0.85, 1.0})
-tint   := sati.color_from_srgb({0.0, 0.0, 0.0, 0.45}) // 45% translucent black`
+            label: "Solid sRGB Colors (Direct, rgba8, hex)",
+            note: "All three forms produce identical sRGB <code>RGBA</code> values with zero gamma conversion overhead.",
+            code: `bg     := sati.RGBA{0.14, 0.16, 0.20, 1.0}
+accent := sati.color_hex(0x0969da)
+tint   := sati.rgba8(0, 0, 0, 115) // ~45% translucent black`
           },
           {
             label: "Linear & Radial Gradients",

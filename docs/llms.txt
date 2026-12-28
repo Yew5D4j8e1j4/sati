@@ -14,7 +14,7 @@
   - CPU Fallback (src/renderer/cpu.odin): Dirty-tile spatial hashing + Qt-style front-buffer copy-back over Wayland SHM / Win32 DIB.
 
 ## 2. Critical API Invariants & Common Mistakes
-- COLOR SPACE: sati.RGBA is LINEAR-LIGHT [4]f32, NOT sRGB! Always convert sRGB UI colors via sati.color_from_srgb({r, g, b, a}).
+- COLOR SPACE: sati.RGBA is plain sRGB [4]f32 in [0, 1], blended in premultiplied sRGB (ARGB32_Premultiplied) identically to Qt QPainter, CSS, GTK, Dear ImGui, and egui. Use sati.RGBA{r, g, b, a}, sati.rgba8(r, g, b, a), or sati.color_hex(0xRRGGBB, a). (color_from_srgb is kept as a zero-cost clamp identity for backwards compatibility.)
 - THREE BOX APIS:
   1. sati.box(cfg, id) — @(deferred_in_out = box_end). Auto-closes at end of `if` scope. Never call close_box() manually after sati.box().
   2. sati.open_box(cfg, id) + defer sati.close_box() — manual LIFO for early returns / helper builders.

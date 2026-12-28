@@ -17,7 +17,7 @@ Open [docs/index.html](docs/index.html) directly in any browser (works straight 
 - **Dual Renderers:**
   - **Vulkan Compute Tile Renderer (default: `.Integrated` GPU):** `bin_coarse.comp` (128px) → `bin_fine.comp` (16px + dirty tile hash) → indirect `paint_tiles.comp` + `backdrop_blur.comp` (2-pass separable Gaussian). Uses a **5-slot zero-swapchain DMA-BUF ring** with explicit `wp_linux_drm_syncobj_v1` timelines on Wayland, DirectComposition external memory on Windows, and `VK_KHR_android_surface` (`MAILBOX` preferred) on Android.
   - **CPU Dirty-Tile Rasterizer (automatic fallback or `.CPU`):** 1:1 visual parity with Vulkan, spatial tile hashing, and Qt-style front-buffer copy-back over Wayland SHM / Win32 DIB.
-- **Linear Premultiplied Color Space:** `sati.RGBA` is linear-light `[4]f32`; convert sRGB colors with `sati.color_from_srgb({r, g, b, a})`.
+- **Standard sRGB Color Space (Qt / CSS Parity):** `sati.RGBA` is plain sRGB `[4]f32` in `[0, 1]` (plus `sati.rgba8(r, g, b, a)` and `sati.color_hex(0xRRGGBB, a)`), blended in premultiplied sRGB (`ARGB32_Premultiplied`) identically to Qt `QPainter`, CSS, GTK, Dear ImGui, and egui.
 
 ## Quick Start
 

@@ -5818,7 +5818,7 @@ image_premultiply_rgba_handles_opaque_transparent_and_translucent :: proc(t: ^te
 	pixels := [12]u8{
 		200, 100, 50, 255, // opaque: unchanged
 		200, 100, 50, 0,   // transparent: zeroed
-		255, 255, 255, 128, // translucent white: linear-premultiplied
+		255, 255, 255, 128, // translucent white: sRGB ARGB32_Premultiplied
 	}
 	image_premultiply_rgba({pixels = &pixels[0], width = 3, height = 1})
 	testing.expect_value(t, pixels[0], u8(200))
@@ -5829,7 +5829,7 @@ image_premultiply_rgba_handles_opaque_transparent_and_translucent :: proc(t: ^te
 	testing.expect_value(t, pixels[5], u8(0))
 	testing.expect_value(t, pixels[6], u8(0))
 	testing.expect_value(t, pixels[7], u8(0))
-	testing.expect(t, pixels[8] > 128 && pixels[8] < 255)
+	testing.expect_value(t, pixels[8], u8(128))
 	testing.expect_value(t, pixels[11], u8(128))
 }
 

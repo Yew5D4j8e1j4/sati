@@ -18,7 +18,7 @@ Svg_Fill_Rule :: enum u8 {
 
 Svg_Layer :: struct {
 	path:      string,
-	color:     RGBA,          // Linear RGBA (converted via color_from_srgb)
+	color:     RGBA,          // Straight sRGB RGBA
 	opacity:   f32,           // 0..1; 0 defaults to 1.0 when color.a > 0
 	fill_rule: Svg_Fill_Rule,
 }
@@ -1083,9 +1083,9 @@ rasterize_svg_layers :: proc(
 		}
 		gray_worker_reset(&worker)
 		svg_rasterize_path(&worker, layer.path, ox, oy, sx, sy)
-		sr := linear_to_srgb_f32(clamp(layer.color.r, 0, 1))
-		sg := linear_to_srgb_f32(clamp(layer.color.g, 0, 1))
-		sb := linear_to_srgb_f32(clamp(layer.color.b, 0, 1))
+		sr := clamp(layer.color.r, 0, 1)
+		sg := clamp(layer.color.g, 0, 1)
+		sb := clamp(layer.color.b, 0, 1)
 		op := layer.opacity > 0 ? layer.opacity : f32(1.0)
 		alpha := clamp(layer.color.a * op, 0, 1)
 		gray_sweep_blend(&worker, pixels, width, height, sr, sg, sb, alpha, layer.fill_rule)
