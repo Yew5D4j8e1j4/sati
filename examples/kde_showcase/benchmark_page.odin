@@ -6,6 +6,7 @@ import "core:os"
 import "core:slice"
 import "core:time"
 import sati "../../src"
+import kde "../../src/widgets/kde"
 
 Bench_Tab :: enum {
 	Table_10K,
@@ -14,7 +15,7 @@ Bench_Tab :: enum {
 	Telemetry,
 }
 
-BENCH_TABS_INIT := [4]sati.KDE_Tab{
+BENCH_TABS_INIT := [4]kde.KDE_Tab{
 	{key = u64(Bench_Tab.Table_10K),      label = "10,000-row table", width = 140},
 	{key = u64(Bench_Tab.Waveforms),      label = "Live waveforms",   width = 125},
 	{key = u64(Bench_Tab.Heavy_Controls), label = "200+ controls",    width = 120},
@@ -68,16 +69,16 @@ BENCH_HEAVY_ROWS :: 40
 BENCH_TABLE_ROWS :: 10000
 
 Bench_State :: struct {
-	tabs:              [4]sati.KDE_Tab,
+	tabs:              [4]kde.KDE_Tab,
 	selected_tab:      u64,
 	table_selected:    int,
-	table_auto_scroll: sati.KDE_Check_State,
-	table_virtualized: sati.KDE_Check_State,
+	table_auto_scroll: kde.KDE_Check_State,
+	table_virtualized: kde.KDE_Check_State,
 	table_auto_row:    int,
 	wave_running:      bool,
 	wave_phase:        f32,
 	heavy_split_w:     f32,
-	heavy_checks:      [BENCH_HEAVY_ROWS]sati.KDE_Check_State,
+	heavy_checks:      [BENCH_HEAVY_ROWS]kde.KDE_Check_State,
 	heavy_sliders:     [BENCH_HEAVY_ROWS]i32,
 	heavy_clicks:      [BENCH_HEAVY_ROWS]int,
 	outline_bd:        [1]sati.Border,
@@ -256,7 +257,7 @@ bench_pct :: proc(vals: []f64, p: f64) -> f64 {
 
 draw_benchmarks :: proc(ctx: ^sati.Context) {
 	p := g.style.palette
-	sati.kde_tabs(bench.tabs[:], &bench.selected_tab, g.style, {handle_ctrl_tab = true}, "bench-tabs", ctx)
+	kde.kde_tabs(bench.tabs[:], &bench.selected_tab, g.style, {handle_ctrl_tab = true}, "bench-tabs", ctx)
 	if !sati.open_box({
 		width            = sati.grow(),
 		height           = sati.grow(),
@@ -279,16 +280,16 @@ draw_benchmarks :: proc(ctx: ^sati.Context) {
 
 draw_bench_table_10k :: proc(ctx: ^sati.Context) {
 	p := g.style.palette
-	active_accent := sati.kde_active_accent(p, ctx)
-	hi_ink := sati.kde_highlighted_text_color(p, active_accent)
+	active_accent := kde.kde_active_accent(p, ctx)
+	hi_ink := kde.kde_highlighted_text_color(p, active_accent)
 
 	if sati.box({width = sati.grow(), height = sati.fit(), layout_direction = .LeftToRight, child_gap = 12, alignment = {y = .Center}}, "bt-hdr", ctx) {
 		is_virt := bench.table_virtualized == .On
 		row_total := is_virt ? BENCH_TABLE_ROWS : 2000
 		label(fmt.tprintf(is_virt ? "Virtualized table: %d rows (only visible rows built)" : "Full unvirtualized table: %d rows (tests paint/render culling)", row_total), ctx)
 		sati.box({width = sati.grow()}, "bt-sp", ctx)
-		sati.kde_check("Virtualized", &bench.table_virtualized, g.style, id = "bt-virt", ctx = ctx)
-		sati.kde_check("Auto-scroll", &bench.table_auto_scroll, g.style, id = "bt-auto", ctx = ctx)
+		kde.kde_check("Virtualized", &bench.table_virtualized, g.style, id = "bt-virt", ctx = ctx)
+		kde.kde_check("Auto-scroll", &bench.table_auto_scroll, g.style, id = "bt-auto", ctx = ctx)
 	}
 
 	col_w := [6]f32{80, 110, 80, 80, 80, 0}
@@ -305,7 +306,7 @@ draw_bench_table_10k :: proc(ctx: ^sati.Context) {
 		for name, ci in col_names {
 			w := col_w[ci] > 0 ? sati.fixed(col_w[ci]) : sati.grow()
 			if sati.box({width = w, height = sati.grow(), alignment = {y = .Center}}, fmt.tprintf("bt-ch-%d", ci), ctx) {
-				sati.kde_text(name, g.style, ctx, p.ink, bold = true)
+				kde.kde_text(name, g.style, ctx, p.ink, bold = true)
 			}
 		}
 	}
@@ -375,7 +376,7 @@ draw_bench_table_10k :: proc(ctx: ^sati.Context) {
 				for txt, ci in cells {
 					w := col_w[ci] > 0 ? sati.fixed(col_w[ci]) : sati.grow()
 					if sati.box({width = w, height = sati.grow(), alignment = {y = .Center}}, fmt.tprintf("bt-c-%d-%d", row, ci), ctx) {
-						sati.kde_text(txt, g.style, ctx, fg)
+						kde.kde_text(txt, g.style, ctx, fg)
 					}
 				}
 			}
@@ -392,7 +393,7 @@ draw_bench_waveforms :: proc(ctx: ^sati.Context) {
 	if sati.box({width = sati.grow(), height = sati.fit(), layout_direction = .LeftToRight, child_gap = 12, alignment = {y = .Center}}, "bw-hdr", ctx) {
 		label("4-channel continuous vector waveforms (720 polyline vertices/frame)", ctx)
 		sati.box({width = sati.grow()}, "bw-sp", ctx)
-		if sati.kde_button(bench.wave_running ? "Pause" : "Resume", g.style, {}, "bw-toggle", ctx) {
+		if kde.kde_button(bench.wave_running ? "Pause" : "Resume", g.style, {}, "bw-toggle", ctx) {
 			bench.wave_running = !bench.wave_running
 		}
 	}
@@ -431,7 +432,7 @@ draw_bench_waveforms :: proc(ctx: ^sati.Context) {
 			defer sati.close_box(ctx)
 			if sati.open_box({width = sati.fixed(110), height = sati.grow(), layout_direction = .TopToBottom, alignment = {y = .Center}, child_gap = 4}, fmt.tprintf("bw-lbl-%d", ci), ctx) {
 				defer sati.close_box(ctx)
-				sati.kde_text(ch.name, g.style, ctx, ch.color)
+				kde.kde_text(ch.name, g.style, ctx, ch.color)
 				sati.text(ch.value, {font = g.style.font, font_size = 18, color = ch.color}, ctx = ctx)
 			}
 			if sati.open_box({width = sati.grow(), height = sati.grow(), clip = {vertical = true, horizontal = true}}, fmt.tprintf("bw-plot-%d", ci), ctx) {
@@ -488,11 +489,11 @@ draw_bench_heavy_controls :: proc(ctx: ^sati.Context) {
 	if sati.open_scroll_pane(left_sp, "bh-left", ctx) {
 		defer sati.close_scroll_pane(left_sp, ctx)
 		for i in 0 ..< BENCH_HEAVY_ROWS {
-			sati.kde_check(fmt.tprintf("Channel %02d enabled", i + 1), &bench.heavy_checks[i], g.style, id = sati.ID(fmt.tprintf("bh-chk-%d", i)), ctx = ctx)
+			kde.kde_check(fmt.tprintf("Channel %02d enabled", i + 1), &bench.heavy_checks[i], g.style, id = sati.ID(fmt.tprintf("bh-chk-%d", i)), ctx = ctx)
 		}
 	}
 
-	sati.kde_splitter(&bench.heavy_split_w, .Horizontal, 140, 420, g.style, {thickness = 1, resize_target = "bh-left", skip_drag_followup = true}, "bh-splitter", ctx)
+	kde.kde_splitter(&bench.heavy_split_w, .Horizontal, 140, 420, g.style, {thickness = 1, resize_target = "bh-left", skip_drag_followup = true}, "bh-splitter", ctx)
 
 	right_sp := sati.Scroll_Pane_Config{
 		width             = sati.grow(),
@@ -512,9 +513,9 @@ draw_bench_heavy_controls :: proc(ctx: ^sati.Context) {
 		for i in 0 ..< BENCH_HEAVY_ROWS {
 			if sati.open_box({width = sati.grow(), height = sati.fit(), layout_direction = .LeftToRight, child_gap = 8, alignment = {y = .Center}}, fmt.tprintf("bh-r-%d", i), ctx) {
 				defer sati.close_box(ctx)
-				sati.kde_slider(&bench.heavy_sliders[i], 0, 100, g.style, id = sati.ID(fmt.tprintf("bh-sl-%d", i)), ctx = ctx)
-				sati.kde_progress(f32(bench.heavy_sliders[i]) / 100.0, g.style, sati.ID(fmt.tprintf("bh-pr-%d", i)), ctx)
-				if sati.kde_button(fmt.tprintf("Reset (%d)", bench.heavy_clicks[i]), g.style, {}, sati.ID(fmt.tprintf("bh-btn-%d", i)), ctx) {
+				kde.kde_slider(&bench.heavy_sliders[i], 0, 100, g.style, id = sati.ID(fmt.tprintf("bh-sl-%d", i)), ctx = ctx)
+				kde.kde_progress(f32(bench.heavy_sliders[i]) / 100.0, g.style, sati.ID(fmt.tprintf("bh-pr-%d", i)), ctx)
+				if kde.kde_button(fmt.tprintf("Reset (%d)", bench.heavy_clicks[i]), g.style, {}, sati.ID(fmt.tprintf("bh-btn-%d", i)), ctx) {
 					bench.heavy_clicks[i] += 1
 					bench.heavy_sliders[i] = 50
 				}
@@ -549,7 +550,7 @@ draw_bench_telemetry :: proc(ctx: ^sati.Context) {
 		for opt, oi in gpu_opts {
 			btn_id := sati.ID(fmt.tprintf("btel-gpu-%d", oi))
 			active := cur_gpu == opt.pref
-			if sati.kde_button(opt.label, g.style, {checked = active, width = sati.fit()}, btn_id, ctx) && !active {
+			if kde.kde_button(opt.label, g.style, {checked = active, width = sati.fit()}, btn_id, ctx) && !active {
 				if sati.set_gpu_preference(opt.pref, ctx) {
 					bench.ring_count = 0
 					bench.ring_head = 0
@@ -575,7 +576,7 @@ draw_bench_telemetry :: proc(ctx: ^sati.Context) {
 		for opt, fi in fps_opts {
 			btn_id := sati.ID(fmt.tprintf("btel-fps-%d", fi))
 			active := is_mode && cur_mode == opt.mode
-			if sati.kde_button(opt.label, g.style, {checked = active, width = sati.fit()}, btn_id, ctx) && !active {
+			if kde.kde_button(opt.label, g.style, {checked = active, width = sati.fit()}, btn_id, ctx) && !active {
 				_ = sati.set_fps(opt.mode, ctx)
 				bench.ring_count = 0
 				bench.ring_head = 0
@@ -583,16 +584,16 @@ draw_bench_telemetry :: proc(ctx: ^sati.Context) {
 			sati.tooltip(btn_id, opt.tip, id = sati.ID(fmt.tprintf("btel-ftip-%d", fi)), ctx = ctx)
 		}
 		sati.box({width = sati.grow()}, "btel-fsp", ctx)
-		if sati.kde_button("Reset stats", g.style, {width = sati.fit()}, "btel-rst", ctx) {
+		if kde.kde_button("Reset stats", g.style, {width = sati.fit()}, "btel-rst", ctx) {
 			bench.ring_count = 0
 			bench.ring_head = 0
 		}
 		if bench.csv_recording {
-			if sati.kde_button(fmt.tprintf("Stop CSV (%d)", bench.csv_written), g.style, {width = sati.fit()}, "btel-rec", ctx) {
+			if kde.kde_button(fmt.tprintf("Stop CSV (%d)", bench.csv_written), g.style, {width = sati.fit()}, "btel-rec", ctx) {
 				bench_stop_csv()
 			}
 		} else {
-			if sati.kde_button("Record CSV", g.style, {width = sati.fit()}, "btel-rec", ctx) {
+			if kde.kde_button("Record CSV", g.style, {width = sati.fit()}, "btel-rec", ctx) {
 				_ = bench_start_csv("sati_telemetry.csv")
 			}
 		}
@@ -656,7 +657,7 @@ draw_bench_telemetry :: proc(ctx: ^sati.Context) {
 			ws := [4]f32{220, 120, 120, 120}
 			for h, hi in hdrs {
 				if sati.box({width = sati.fixed(ws[hi]), height = sati.grow(), alignment = {y = .Center}}, fmt.tprintf("btel-hc-%d", hi), ctx) {
-					sati.kde_text(h, g.style, ctx, p.ink, bold = true)
+					kde.kde_text(h, g.style, ctx, p.ink, bold = true)
 				}
 			}
 		}
@@ -674,7 +675,7 @@ draw_bench_telemetry :: proc(ctx: ^sati.Context) {
 				ws := [4]f32{220, 120, 120, 120}
 				for v, vi in vals {
 					if sati.box({width = sati.fixed(ws[vi]), height = sati.grow(), alignment = {y = .Center}}, fmt.tprintf("btel-c-%d-%d", ri, vi), ctx) {
-						sati.kde_text(v, g.style, ctx, p.ink)
+						kde.kde_text(v, g.style, ctx, p.ink)
 					}
 				}
 			}

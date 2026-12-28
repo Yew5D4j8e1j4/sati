@@ -7,6 +7,7 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 import sati "../../src"
+import kde "../../src/widgets/kde"
 
 Font_Face :: struct {
 	style, path: string,
@@ -33,7 +34,7 @@ Font_Dialog :: struct {
 	family, face, system, points: int,
 	drafts: [3][dynamic]u8,
 	sample: [dynamic]u8,
-	underline, strike: sati.KDE_Check_State,
+	underline, strike: kde.KDE_Check_State,
 	marks: sati.Rich_Text,
 	preview: sati.Font,
 	preview_path: string,
@@ -309,7 +310,7 @@ font_list_field :: proc(title: string, width, list_height: f32, names: []string,
 	font_dialog_label(title, ctx)
 	cfg := sati.Text_Input_Config{}
 	if numeric {cfg.input_kind = .Number; cfg.max_bytes = 3}
-	input := sati.kde_field(draft, style_for(ctx), cfg, "edit", ctx)
+	input := kde.kde_field(draft, style_for(ctx), cfg, "edit", ctx)
 	reveal := reveal
 	if input.changed && !numeric {
 		row := font_find_prefix(names, string(draft[:]))
@@ -320,14 +321,14 @@ font_list_field :: proc(title: string, width, list_height: f32, names: []string,
 	if widest != nil {
 		if widest^ == 0 {
 			style := style_for(ctx)
-			for name in names {widest^ = max(widest^, sati.kde_text_width(name, style, ctx) + 10)}
+			for name in names {widest^ = max(widest^, kde.kde_text_width(name, style, ctx) + 10)}
 		}
 		content_width = widest^
 	}
 	list_changed, list_submitted := font_list(names, selection, list_height, content_width, reveal, initial_focus, focus_id, ctx)
 	if list_changed {
 		font_draft(draft, names[selection^])
-		if numeric {sati.kde_select_field("edit", len(draft^), ctx)}
+		if numeric {kde.kde_select_field("edit", len(draft^), ctx)}
 		changed = true
 		sati.request_frame(ctx)
 	}
@@ -430,8 +431,8 @@ draw_font_dialog :: proc(ctx: ^sati.Context) {
 			if font_dialog_group("Effects", sati.grow(), sati.fixed(92), ctx) {
 				if sati.box({width = sati.grow(), layout_direction = .TopToBottom,
 				             padding = {top = 6, left = 8, right = 8}, child_gap = 6}, "effect-fields", ctx) {
-					sati.kde_check("Strikeout", &dialog.strike, style_for(ctx), id = "strike", ctx = ctx)
-					sati.kde_check("Underline", &dialog.underline, style_for(ctx), id = "underline", ctx = ctx)
+					kde.kde_check("Strikeout", &dialog.strike, style_for(ctx), id = "strike", ctx = ctx)
+					kde.kde_check("Underline", &dialog.underline, style_for(ctx), id = "underline", ctx = ctx)
 				}
 				sati.close_box(ctx)
 			}
@@ -464,7 +465,7 @@ draw_font_dialog :: proc(ctx: ^sati.Context) {
 			if dialog.strike == .On {spans[count] = {0, len(dialog.sample), .Strike}; count += 1}
 			sati.rich_text_assign(&dialog.marks, spans[:count])
 			if sati.box({width = sati.grow(), padding = {top = 6, left = 8, right = 8}}, ctx = ctx) {
-				sample := sati.kde_field(&dialog.sample, style, {height = sati.fixed(102), text_alignment = .Center,
+				sample := kde.kde_field(&dialog.sample, style, {height = sati.fixed(102), text_alignment = .Center,
 				                                               rich = &dialog.marks}, "sample", ctx)
 				if sample.changed && g.trace_input {fmt.printf("font sample=%s\n", string(dialog.sample[:]))}
 				accept = accept || sample.submitted

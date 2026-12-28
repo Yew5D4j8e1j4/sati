@@ -9,6 +9,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:time"
 import sati "../../src"
+import kde "../../src/widgets/kde"
 
 WINDOW_WIDTH :: 1010
 WINDOW_HEIGHT :: 690
@@ -36,14 +37,14 @@ Trace_Control :: enum {Slider, Dial, Shortcut, Date, Time, Tabs, Editor_Split}
 
 Gallery :: struct {
 	page: Page,
-	style: sati.KDE_Style,
-	shortcut: sati.KDE_Shortcut_Recorder,
+	style: kde.KDE_Style,
+	shortcut: kde.KDE_Shortcut_Recorder,
 	shortcut_pending: bool,
-	date: sati.KDE_Date,
-	clock: sati.KDE_Time,
-	calendar: sati.KDE_Date_Popup,
-	kde_date: sati.KDE_Date,
-	kde_date_popup: sati.KDE_Date_Popup,
+	date: kde.KDE_Date,
+	clock: kde.KDE_Time,
+	calendar: kde.KDE_Date_Popup,
+	kde_date: kde.KDE_Date,
+	kde_date_popup: kde.KDE_Date_Popup,
 	kde_date_text: [dynamic]u8,
 	kde_color: sati.RGBA,
 	busy_started: f64,
@@ -55,7 +56,7 @@ Gallery :: struct {
 	rich_trace_selection: sati.Text_Selection,
 	count: int,
 	toolbox_names: [3][dynamic]u8,
-	check, mixed, running: sati.KDE_Check_State,
+	check, mixed, running: kde.KDE_Check_State,
 	radio, folder, file, section, toolbox, rating: int,
 	descending, banner, input_dialog, question: bool,
 	menu: Showcase_Menu,
@@ -84,7 +85,7 @@ Gallery :: struct {
 	font_dialog: Font_Dialog,
 	page_font_path: string,
 	file_dialog: sati.Dialog_Handle,
-	tabs: [3]sati.KDE_Tab,
+	tabs: [3]kde.KDE_Tab,
 	selected_tab: u64,
 	split_width, editor_width, views_width, inspector_width: f32,
 	show_inspector, trace_input, screenshot_palette: bool,
@@ -99,23 +100,23 @@ g := Gallery{
 	selected_tab = 1, split_width = 193, editor_width = 389, views_width = 200, inspector_width = 154,
 }
 
-load_showcase_style :: proc(font_path, bold_path: string, ctx: ^sati.Context) -> (sati.KDE_Style, bool) {
-	style := sati.KDE_Style{palette = sati.kde_reference_palette(), font_size = 13}
+load_showcase_style :: proc(font_path, bold_path: string, ctx: ^sati.Context) -> (kde.KDE_Style, bool) {
+	style := kde.KDE_Style{palette = kde.kde_reference_palette(), font_size = 13}
 	if !g.screenshot_palette {
 		// BreezeGhost's live KDE color sets. The older screenshot palette
 		// remains separately selectable for comparison.
-		style.palette.header = sati.kde_srgb(0xdee0e2)
-		style.palette.inactive_header = sati.kde_srgb(0xeff0f1)
-		style.palette.view = sati.kde_srgb(0xffffff)
-		style.palette.group = sati.kde_srgb(0xf4f5f5)
-		style.palette.button = sati.kde_srgb(0xfcfcfc)
-		style.palette.disabled_button = sati.kde_srgb(0xf0f0f0)
-		style.palette.disabled_button_ink = sati.kde_srgb(0xa8a9aa)
-		style.palette.focus = sati.kde_srgb(0x686b6f)
-		style.palette.grid = sati.kde_srgb(0xc4c8cc)
-		style.palette.alternate_view = sati.kde_srgb(0xf7f7f7)
-		style.palette.ink = sati.kde_srgb(0x232629)
-		style.palette.accent = sati.kde_srgb(0x95979a)
+		style.palette.header = kde.kde_srgb(0xdee0e2)
+		style.palette.inactive_header = kde.kde_srgb(0xeff0f1)
+		style.palette.view = kde.kde_srgb(0xffffff)
+		style.palette.group = kde.kde_srgb(0xf4f5f5)
+		style.palette.button = kde.kde_srgb(0xfcfcfc)
+		style.palette.disabled_button = kde.kde_srgb(0xf0f0f0)
+		style.palette.disabled_button_ink = kde.kde_srgb(0xa8a9aa)
+		style.palette.focus = kde.kde_srgb(0x686b6f)
+		style.palette.grid = kde.kde_srgb(0xc4c8cc)
+		style.palette.alternate_view = kde.kde_srgb(0xf7f7f7)
+		style.palette.ink = kde.kde_srgb(0x232629)
+		style.palette.accent = kde.kde_srgb(0x95979a)
 	}
 	for path, i in ([2]string{font_path, bold_path}) {
 		if path == "" {continue}
@@ -127,7 +128,7 @@ load_showcase_style :: proc(font_path, bold_path: string, ctx: ^sati.Context) ->
 		}
 		if i == 0 {style.font = font} else {style.bold_font = font}
 	}
-	palette := sati.kde_widget_palette(style.palette)
+	palette := kde.kde_widget_palette(style.palette)
 	sati.set_theme(sati.Theme{name = "KDE Breeze reference", light = palette, dark = palette}, .Light, ctx)
 	if style.font != sati.DEFAULT_FONT && sati.set_default_font(style.font, ctx) != .None {return style, false}
 	return style, true
@@ -187,7 +188,7 @@ initialize :: proc(assets, font_path, bold_path: string, ctx: ^sati.Context) -> 
 	return true
 }
 
-add_password_mask_fallback :: proc(style: ^sati.KDE_Style, ctx: ^sati.Context) {
+add_password_mask_fallback :: proc(style: ^kde.KDE_Style, ctx: ^sati.Context) {
 	when ODIN_PLATFORM_SUBTARGET == .Android {
 		return
 	} else when ODIN_OS == .Windows {
@@ -294,8 +295,8 @@ main :: proc() {
 	defer {
 		delete(g.search); delete(g.search_applied); delete(g.name); delete(g.plain); delete(g.rich); delete(g.dialog_text); delete(g.password)
 		sati.rich_text_destroy(&g.rich_doc)
-		sati.kde_date_popup_destroy(&g.calendar)
-		sati.kde_date_popup_destroy(&g.kde_date_popup)
+		kde.kde_date_popup_destroy(&g.calendar)
+		kde.kde_date_popup_destroy(&g.kde_date_popup)
 		delete(g.kde_date_text)
 		for value in g.items {delete(value)}
 		delete(g.items); delete(g.item_text)
@@ -310,18 +311,18 @@ main :: proc() {
 		for &edit in g.number_states {delete(edit.draft)}
 	}
 	if !initialize(assets, font, bold_font, &ctx) {os.exit(1)}
-	date, date_ok := sati.kde_local_date()
+	date, date_ok := kde.kde_local_date()
 	if !date_ok {
 		fmt.eprintln("Could not read the desktop's local date.")
 		os.exit(1)
 	}
 	g.date, g.kde_date = date, date
 	g.shortcut.value = {chords = {0 = {key = .K, modifiers = {.Ctrl}}}, count = 1}
-	if !sati.kde_shortcut_attach(&g.shortcut, &ctx) {
+	if !kde.kde_shortcut_attach(&g.shortcut, &ctx) {
 		fmt.eprintln("Could not attach the shortcut recorder.")
 		os.exit(1)
 	}
-	defer sati.kde_shortcut_detach(&g.shortcut)
+	defer kde.kde_shortcut_detach(&g.shortcut)
 	if record_csv != "" {
 		_ = bench_start_csv(record_csv, record_frames)
 	}
@@ -379,15 +380,15 @@ capture_pages :: proc(dir: string, ctx: ^sati.Context) -> bool {
 }
 
 label :: proc(value: string, ctx: ^sati.Context, size: u16 = 0) {
-	sati.kde_text(value, style_for(ctx), ctx, size = size)
+	kde.kde_text(value, style_for(ctx), ctx, size = size)
 }
 
 button :: proc(value: string, id: sati.ID, ctx: ^sati.Context, width: f32 = 0,
                icon: Maybe(Icon) = nil, disabled := false) -> bool {
-	cfg := sati.KDE_Button_Config{disabled = disabled, overlay_color = search_highlight(value)}
+	cfg := kde.KDE_Button_Config{disabled = disabled, overlay_color = search_highlight(value)}
 	if width > 0 {cfg.width = sati.fixed(width)}
 	if tag, ok := icon.(Icon); ok {cfg.icon = g.icons[tag]}
-	return sati.kde_button(value, g.style, cfg, id, ctx)
+	return kde.kde_button(value, g.style, cfg, id, ctx)
 }
 
 draw :: proc(ctx: ^sati.Context) {
@@ -398,8 +399,8 @@ draw :: proc(ctx: ^sati.Context) {
 	}
 	bench.has_drawn = true
 	p := g.style.palette
-	header := sati.kde_menu_bar_color(p, ctx)
-	if g.page != .Controls {sati.kde_shortcut_blur(&g.shortcut)}
+	header := kde.kde_menu_bar_color(p, ctx)
+	if g.page != .Controls {kde.kde_shortcut_blur(&g.shortcut)}
 	sa := sati.get_platform_metrics(ctx).safe_area
 	if !sati.open_box({width = sati.grow(), height = sati.grow(), color = p.window,
 	              padding = {left = sa.left, top = sa.top, right = sa.right, bottom = sa.bottom},
@@ -474,9 +475,9 @@ draw_navigation :: proc(header: sati.RGBA, ctx: ^sati.Context) {
 					break
 				}
 			}
-			active_accent := sati.kde_active_accent(p, ctx)
-			hi_ink := sati.kde_highlighted_text_color(p, active_accent)
-			focus := sati.kde_focus_color(p)
+			active_accent := kde.kde_active_accent(p, ctx)
+			hi_ink := kde.kde_highlighted_text_color(p, active_accent)
+			focus := kde.kde_focus_color(p)
 			for idx in 0..<visible_count {
 				page := visible_pages[idx]
 				name := PAGE_NAMES[page]
@@ -486,21 +487,21 @@ draw_navigation :: proc(header: sati.RGBA, ctx: ^sati.Context) {
 				if resp.pressed || resp.activated {g.page = page}
 				selected := g.page == page
 				fill: sati.Color
-				bd := [1]sati.Border{{width = sati.insets(1), color = sati.kde_alpha(focus, 0.8)}}
+				bd := [1]sati.Border{{width = sati.insets(1), color = kde.kde_alpha(focus, 0.8)}}
 				show_bd := false
 				if selected {
-					fill = resp.hovered ? sati.kde_lighten_srgb(active_accent, 1.1) : active_accent
+					fill = resp.hovered ? kde.kde_lighten_srgb(active_accent, 1.1) : active_accent
 				} else if resp.hovered || resp.focused {
-					fill = sati.kde_alpha(focus, 0.3)
+					fill = kde.kde_alpha(focus, 0.3)
 					show_bd = true
 				}
 				if sati.configure_box({width = sati.grow(), height = sati.fixed(59), child_gap = 2,
 				                       layout_direction = .TopToBottom, alignment = {x = .Center, y = .Center},
 				                       color = fill, corner_radius = sati.corners(5),
 				                       border = show_bd ? bd[:] : nil}, ctx) {
-					sati.kde_icon(g.icons[PAGE_ICONS[page]], 32, ctx)
+					kde.kde_icon(g.icons[PAGE_ICONS[page]], 32, ctx)
 					// KPageListView explicitly uses bold font (kpageview_p.cpp:91-93).
-					sati.kde_text(name, g.style, ctx, selected ? hi_ink : p.ink, bold = true)
+					kde.kde_text(name, g.style, ctx, selected ? hi_ink : p.ink, bold = true)
 				}
 				sati.close_box(ctx)
 			}

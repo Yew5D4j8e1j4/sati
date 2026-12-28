@@ -3,6 +3,7 @@ package main
 import "core:fmt"
 import "core:math"
 import sati "../../src"
+import kde "../../src/widgets/kde"
 
 Showcase_Menu :: enum {None, Go, View}
 
@@ -31,12 +32,12 @@ draw_menu_bar :: proc(ctx: ^sati.Context) {
 
 	anchors: [Showcase_Menu]sati.Element_ID
 	// Breeze QMainWindow tools area: header bg + 1px bottom separator, 0 bar margins.
-	if sati.box({width = sati.grow(), height = sati.fit(min = 28), color = sati.kde_menu_bar_color(p, ctx),
+	if sati.box({width = sati.grow(), height = sati.fit(min = 28), color = kde.kde_menu_bar_color(p, ctx),
 	             layout_direction = .LeftToRight, alignment = {y = .Center},
 	             border = {{width = {bottom = 1}, color = p.outline}}}, "menu", ctx) {
 		for raw_title, i in ([2]string{"&Go", "&View"}) {
 			menu := Showcase_Menu(i+1)
-			m := sati.kde_parse_mnemonic(raw_title)
+			m := kde.kde_parse_mnemonic(raw_title)
 			anchor, response, opened := sati.open_control(sati.ID(m.display), {activate_on = .Press}, ctx)
 			if !opened {continue}
 			anchors[menu] = anchor
@@ -49,18 +50,18 @@ draw_menu_bar :: proc(ctx: ^sati.Context) {
 			fill: sati.Color
 			ink := p.ink
 			if is_open {
-				fill = sati.kde_focus_color(p)
-				ink = sati.kde_highlighted_text_color(p)
+				fill = kde.kde_focus_color(p)
+				ink = kde.kde_highlighted_text_color(p)
 			} else if is_hot {
-				fill = sati.kde_hover_color(p)
-				ink = sati.kde_highlighted_text_color(p)
+				fill = kde.kde_hover_color(p)
+				ink = kde.kde_highlighted_text_color(p)
 			}
 			// Breeze MenuBarItem_MarginWidth = 10, MenuBarItem_MarginHeight = 6, radius 4.5.
-			item_w := math.ceil(sati.kde_text_width(m.display, g.style, ctx)) + 20
+			item_w := math.ceil(kde.kde_text_width(m.display, g.style, ctx)) + 20
 			if sati.configure_box({width = sati.fixed(item_w), height = sati.fixed(f32(g.style.font_size) + 14),
 			                       color = fill, corner_radius = sati.corners(4.5),
 			                       alignment = {x = .Center, y = .Center}}, ctx) {
-				sati.kde_mnemonic_text(raw_title, g.style, ctx, ink)
+				kde.kde_mnemonic_text(raw_title, g.style, ctx, ink)
 			}
 			sati.close_box(ctx)
 		}
@@ -121,7 +122,7 @@ draw_menu_row :: proc(title: string, menu: Showcase_Menu, index: int, ctx: ^sati
 	if !opened {return false}
 	if response.hovered {g.menu_row = index}
 	p := g.style.palette
-	focus := sati.kde_focus_color(p)
+	focus := kde.kde_focus_color(p)
 	is_selected := index == g.menu_row || response.hovered
 	is_sunken := response.held
 	fill: sati.Color
@@ -129,21 +130,21 @@ draw_menu_row :: proc(title: string, menu: Showcase_Menu, index: int, ctx: ^sati
 	ink := p.ink
 	if is_sunken {
 		fill = focus
-		ink = sati.kde_highlighted_text_color(p)
+		ink = kde.kde_highlighted_text_color(p)
 	} else if is_selected {
-		fill = sati.kde_alpha(focus, 0.3)
+		fill = kde.kde_alpha(focus, 0.3)
 	}
 	if sati.configure_box({width = sati.grow(), height = sati.fixed(29), color = fill,
 	                       border = (is_selected || is_sunken) ? bd[:] : nil,
 	                       layout_direction = .LeftToRight, child_gap = 6, padding = {left = 8, right = 8},
 	                       corner_radius = sati.corners(4.5), alignment = {y = .Center}}, ctx) {
 		if menu == .Go {
-			sati.kde_icon(g.icons[Icon(index)], 16, ctx)
+			kde.kde_icon(g.icons[Icon(index)], 16, ctx)
 		} else {
 			// Breeze checkable QMenu item: 20x20 Breeze checkbox indicator (not checkmark icon).
 			if sati.box({width = sati.fixed(20), height = sati.fixed(20), padding = sati.insets(2)}, ctx = ctx) {
 				base_btn := p.button.a > 0 ? p.button : p.window
-				chk_fill := g.show_inspector ? sati.kde_alpha(focus, 0.3) : base_btn
+				chk_fill := g.show_inspector ? kde.kde_alpha(focus, 0.3) : base_btn
 				chk_bd := g.show_inspector ? focus : p.outline
 				if sati.box({width = sati.fixed(16), height = sati.fixed(16), color = chk_fill,
 				             corner_radius = sati.corners(4),
@@ -154,7 +155,7 @@ draw_menu_row :: proc(title: string, menu: Showcase_Menu, index: int, ctx: ^sati
 				}
 			}
 		}
-		sati.kde_text(title, g.style, ctx, ink)
+		kde.kde_text(title, g.style, ctx, ink)
 	}
 	sati.close_box(ctx)
 	return response.activated
@@ -178,7 +179,7 @@ draw_inspector :: proc(ctx: ^sati.Context) {
 		             border = {{width = {bottom = 1}, color = p.outline}}}, "inspector-header", ctx) {
 			label("Inspector", ctx)
 			if sati.box({width = sati.grow()}, ctx = ctx) {}
-			if sati.kde_button("", g.style, {width = sati.fixed(28), icon = g.icons[.Close], flat = true}, "inspector-close", ctx) {
+			if kde.kde_button("", g.style, {width = sati.fixed(28), icon = g.icons[.Close], flat = true}, "inspector-close", ctx) {
 				g.show_inspector = false
 				if g.trace_input {fmt.println("inspector closed")}
 				sati.request_frame(ctx)

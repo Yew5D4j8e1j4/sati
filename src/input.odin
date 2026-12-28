@@ -52,7 +52,6 @@ Platform_Output :: struct {
 	text_input:        Text_Input_Area,
 }
 
-@(private)
 Input_Event_Kind :: enum u8 {
 	Pointer_Move,
 	Pointer_Down,
@@ -993,7 +992,6 @@ raw_key_events :: proc(out: []Raw_Key_Event, ctx: ^Context = nil) -> int {
 	return count
 }
 
-@(private)
 navigation_back_targeted :: proc(id: Element_ID, ctx: ^Context = nil) -> bool {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open || state.layout.layout_failed || id.id == 0 {return false}
@@ -2503,4 +2501,145 @@ open_drag_preview :: proc(config: Drag_Preview_Config = {}, id: ID = {}, ctx: ^C
 
 close_drag_preview :: proc(scope: Layer_Scope, ctx: ^Context = nil) {
 	close_layer_box(scope, ctx)
+}
+
+// Public input/window queries for standalone widget kits.
+
+clear_focus :: proc(ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil {return}
+	state.interaction.focus = {}
+	request_frame(ctx)
+}
+
+get_modifiers :: proc(ctx: ^Context = nil) -> Modifiers {
+	state := get_context_state(ctx)
+	return state != nil ? state.interaction.input.modifiers : {}
+}
+
+get_hovered_element :: proc(ctx: ^Context = nil) -> Element_ID {
+	state := get_context_state(ctx)
+	return state != nil ? state.interaction.hovered_target_id : {}
+}
+
+get_last_pointer_kind :: proc(ctx: ^Context = nil) -> Pointer_Kind {
+	state := get_context_state(ctx)
+	return state != nil ? state.interaction.input.pointer.last_kind : .Mouse
+}
+
+is_element_descendant_of :: proc(child, ancestor: Element_ID, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	return state != nil && is_element_descendant(state, child, ancestor)
+}
+
+set_pointer_hit_slop :: proc(slop: [2]f32, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || state.layout.open <= 0 {return}
+	state.layout.building.elements[state.layout.open].pointer_hit_slop = slop
+}
+
+left_pointer_released :: proc(ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil {return false}
+	for ev in state.interaction.input.events {
+		if ev.kind == .Pointer_Up && ev.button == .Left {return true}
+	}
+	return false
+}
+
+// Consume the first unconsumed printable Text_Input event (e.g. for combo/list type-ahead search).
+consume_typed_text :: proc(ctx: ^Context = nil) -> (typed: string, ok: bool) {
+	state := get_context_state(ctx)
+	if state == nil {return "", false}
+	for &ev in state.interaction.input.events {
+		if ev.consumed || ev.kind != .Text_Input {continue}
+		txt := input_event_text(&state.interaction.input, ev)
+		if len(txt) > 0 && txt[0] >= 0x20 {
+			ev.consumed = true
+			return txt, true
+		}
+	}
+	return "", false
+}
+
+has_pending_text_input :: proc(ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil {return false}
+	for ev in state.interaction.input.events {
+		if !ev.consumed && ev.kind == .Text_Input {return true}
+	}
+	return false
+}
+
+Key_Event :: struct {
+	down:         bool,
+	repeat:       bool,
+	key:          Key,
+	modifiers:    Modifiers,
+	timestamp_ns: u64,
+}
+
+// Collect unconsumed Key_Down/Key_Up events for custom shortcut recorders.
+consume_key_events :: proc(out: []Key_Event, preserve_tab: bool = true, ctx: ^Context = nil) -> (count: int, lost_focus: bool) {
+	state := get_context_state(ctx)
+	if state == nil {return 0, false}
+	for &ev in state.interaction.input.events {
+		if ev.kind == .Window_Focus && !ev.focused {
+			lost_focus = true
+			continue
+		}
+		if ev.consumed || (ev.kind != .Key_Down && ev.kind != .Key_Up) {continue}
+		if count < len(out) {
+			out[count] = {
+				down         = ev.kind == .Key_Down,
+				repeat       = ev.repeat,
+				key          = ev.key,
+				modifiers    = ev.modifiers,
+				timestamp_ns = ev.timestamp_ns,
+			}
+			count += 1
+		}
+		is_tab := ev.kind == .Key_Down && ev.key == .Tab && (ev.modifiers == {} || ev.modifiers == {.Shift})
+		if !(preserve_tab && is_tab) {
+			ev.consumed = true
+		}
+	}
+	return count, lost_focus
+}
+
+// Public headless input injection helpers for external widget test suites.
+Headless_Input_Event :: struct {
+	kind:         Input_Event_Kind,
+	key:          Key,
+	button:       Mouse_Button,
+	position:     [2]f32,
+	wheel_delta:  [2]f32,
+	modifiers:    Modifiers,
+	click_count:  u8,
+	repeat:       bool,
+	focused:      bool,
+	timestamp_ns: u64,
+}
+
+headless_push_input :: proc(ev: Headless_Input_Event, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || !state.headless {return}
+	input_push(&state.interaction, {
+		kind         = ev.kind,
+		key          = ev.key,
+		button       = ev.button,
+		position     = ev.position,
+		wheel_delta  = ev.wheel_delta,
+		modifiers    = ev.modifiers,
+		click_count  = ev.click_count,
+		repeat       = ev.repeat,
+		focused      = ev.focused,
+		timestamp_ns = ev.timestamp_ns,
+	})
+}
+
+headless_push_text :: proc(str: string, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || !state.headless {return}
+	input_push_text(&state.interaction, str)
 }

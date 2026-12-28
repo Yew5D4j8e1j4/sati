@@ -2,19 +2,20 @@ package main
 
 import "core:fmt"
 import sati "../../src"
+import kde "../../src/widgets/kde"
 
 Dialog_Kind :: enum {None, Title, Question, Color, Font}
 
 Dialog_Window :: struct {
 	ctx: sati.Context,
 	kind: Dialog_Kind,
-	font: sati.KDE_Style,
+	font: kde.KDE_Style,
 	icons: [Icon]sati.Image_Handle,
 }
 
 dialog_window: Dialog_Window
 
-style_for :: proc(ctx: ^sati.Context) -> sati.KDE_Style {
+style_for :: proc(ctx: ^sati.Context) -> kde.KDE_Style {
 	return ctx == &dialog_window.ctx ? dialog_window.font : g.style
 }
 
@@ -63,7 +64,7 @@ sync_dialog_window :: proc(owner: ^sati.Context, assets, font_path, bold_path: s
 
 	kind := requested_dialog()
 	if kind == .None {return}
-	sati.kde_shortcut_blur(&g.shortcut)
+	kde.kde_shortcut_blur(&g.shortcut)
 	titles := #partial [Dialog_Kind]cstring{.Title = "Enter title", .Question = "Keep draft?",
 	                             .Color = "Choose color", .Font = "Choose font"}
 	sizes := #partial [Dialog_Kind][2]i32{.Title = {200, 116}, .Question = {254, 124},
@@ -135,7 +136,7 @@ draw_dialog_window :: proc(ctx: ^sati.Context) {
 dialog_button :: proc(label: string, id: sati.ID, icon: Icon, ctx: ^sati.Context, primary := false) -> bool {
 	active := sati.is_window_focused(ctx)
 	no_focus := sati.get_focus(ctx).id == 0
-	return sati.kde_button(label, style_for(ctx), {
+	return kde.kde_button(label, style_for(ctx), {
 		width = sati.fixed(84), icon = icon_for(icon, ctx), default_button = primary && active,
 	}, id, ctx) || (primary && no_focus && sati.shortcut_pressed(.Enter, {}, ctx))
 }

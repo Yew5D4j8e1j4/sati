@@ -3,6 +3,7 @@ package main
 import "core:fmt"
 import "core:strings"
 import sati "../../src"
+import kde "../../src/widgets/kde"
 
 LIST_DRAG :: u32(1)
 DESKTOP_DRAG :: u32(2)
@@ -130,7 +131,7 @@ draw_drag_list :: proc(title: string, column: int, ctx: ^sati.Context) -> int {
 	defer sati.close_box(ctx)
 	drop := sati.drop_target(LIST_DRAG, {}, ctx)
 	if drop.hovered {
-		config.border[0].color = sati.kde_hover_color(p)
+		config.border[0].color = kde.kde_hover_color(p)
 		sati.configure_box(config, ctx)
 	}
 	label(title, ctx)

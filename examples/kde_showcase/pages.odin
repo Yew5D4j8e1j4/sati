@@ -3,6 +3,7 @@ package main
 import "core:fmt"
 import "core:strings"
 import sati "../../src"
+import kde "../../src/widgets/kde"
 
 trace_geometry :: proc(control: Trace_Control, id: sati.ID, ctx: ^sati.Context) {
 	if !g.trace_input {return}
@@ -51,21 +52,21 @@ draw_controls :: proc(ctx: ^sati.Context) {
 	p := g.style.palette
 	if !sati.open_box({width = sati.grow(), child_gap = 6, layout_direction = .LeftToRight}, "controls", ctx) {return}
 	defer sati.close_box(ctx)
-	if sati.kde_group_box_open("Buttons and choices", g.style, {width = sati.grow()}, "grp-buttons", ctx) {
-		form := sati.kde_form_begin(g.style, "form-buttons", ctx)
-		if sati.kde_form_row_open(&form, "Push buttons", ctx, overlay_color = search_highlight("Push buttons")) {
-			if sati.kde_button("&Increment", g.style, {icon = g.icons[.Add], overlay_color = search_highlight("Increment")}, "increment", ctx) {
+	if kde.kde_group_box_open("Buttons and choices", g.style, {width = sati.grow()}, "grp-buttons", ctx) {
+		form := kde.kde_form_begin(g.style, "form-buttons", ctx)
+		if kde.kde_form_row_open(&form, "Push buttons", ctx, overlay_color = search_highlight("Push buttons")) {
+			if kde.kde_button("&Increment", g.style, {icon = g.icons[.Add], overlay_color = search_highlight("Increment")}, "increment", ctx) {
 				g.count += 1
 			}
-			sati.kde_button("Disabled", g.style, {disabled = true, overlay_color = search_highlight("Disabled")}, "disabled", ctx)
-			sati.kde_form_row_close(ctx)
+			kde.kde_button("Disabled", g.style, {disabled = true, overlay_color = search_highlight("Disabled")}, "disabled", ctx)
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Count", ctx, overlay_color = search_highlight("Count")) {
+		if kde.kde_form_row_open(&form, "Count", ctx, overlay_color = search_highlight("Count")) {
 			search_label(fmt.tprintf("%d", g.count), ctx)
-			sati.kde_form_row_close(ctx)
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Tool button", ctx, overlay_color = search_highlight("Tool button")) {
-			_ = sati.kde_tool_button("Options", g.style, {
+		if kde.kde_form_row_open(&form, "Tool button", ctx, overlay_color = search_highlight("Tool button")) {
+			_ = kde.kde_tool_button("Options", g.style, {
 				icon          = g.icons[.Configure],
 				popup_mode    = .Instant_Popup,
 				has_menu      = true,
@@ -83,15 +84,15 @@ draw_controls :: proc(ctx: ^sati.Context) {
 				if panel.opened {
 					_, r, op := sati.open_control("reset", {pointer_only = true}, ctx)
 					if op {
-						focus := sati.kde_focus_color(p)
-						row_bg: sati.Color = r.held ? sati.Color(focus) : (r.hovered ? sati.Color(sati.kde_alpha(focus, 0.3)) : nil)
+						focus := kde.kde_focus_color(p)
+						row_bg: sati.Color = r.held ? sati.Color(focus) : (r.hovered ? sati.Color(kde.kde_alpha(focus, 0.3)) : nil)
 						row_bd := [1]sati.Border{{width = sati.insets(1), color = focus}}
 						if sati.configure_box({
 							width = sati.grow(), height = sati.fixed(29), alignment = {y = .Center},
 							padding = {left = 8, right = 8}, corner_radius = sati.corners(4.5),
 							color = row_bg, border = (r.hovered || r.held) ? row_bd[:] : nil,
 						}, ctx) {
-							sati.kde_text("Reset count", g.style, ctx, r.held ? sati.kde_highlighted_text_color(p) : p.ink)
+							kde.kde_text("Reset count", g.style, ctx, r.held ? kde.kde_highlighted_text_color(p) : p.ink)
 						}
 						sati.close_box(ctx)
 						if r.activated {g.count = 0; g.options_open = false}
@@ -99,29 +100,29 @@ draw_controls :: proc(ctx: ^sati.Context) {
 					sati.close_popover(panel, ctx)
 				}
 			}
-			sati.kde_form_row_close(ctx)
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Checkbox", ctx, overlay_color = search_highlight("Checkbox")) {
-			sati.kde_check("Show previews", &g.check, g.style, id = "previews", ctx = ctx, overlay_color = search_highlight("Show previews"))
-			sati.kde_form_row_close(ctx)
+		if kde.kde_form_row_open(&form, "Checkbox", ctx, overlay_color = search_highlight("Checkbox")) {
+			kde.kde_check("Show previews", &g.check, g.style, id = "previews", ctx = ctx, overlay_color = search_highlight("Show previews"))
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Tri-state", ctx, overlay_color = search_highlight("Tri-state")) {
-			sati.kde_check("Include subfolders", &g.mixed, g.style, true, "subfolders", ctx, search_highlight("Include subfolders"))
-			sati.kde_form_row_close(ctx)
+		if kde.kde_form_row_open(&form, "Tri-state", ctx, overlay_color = search_highlight("Tri-state")) {
+			kde.kde_check("Include subfolders", &g.mixed, g.style, true, "subfolders", ctx, search_highlight("Include subfolders"))
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Radio group", ctx, overlay_color = search_highlight("Radio group")) {
+		if kde.kde_form_row_open(&form, "Radio group", ctx, overlay_color = search_highlight("Radio group")) {
 			radio_labels := [2]string{"Compact", "Comfortable"}
 			radio_ov := [2]sati.Color{search_highlight("Compact"), search_highlight("Comfortable")}
-			sati.kde_radio_group(&g.radio, radio_labels[:], g.style, "density", ctx, overlays = radio_ov[:])
-			sati.kde_form_row_close(ctx)
+			kde.kde_radio_group(&g.radio, radio_labels[:], g.style, "density", ctx, overlays = radio_ov[:])
+			kde.kde_form_row_close(ctx)
 		}
-		sati.kde_form_end(&form, ctx)
-		sati.kde_group_box_close(ctx)
+		kde.kde_form_end(&form, ctx)
+		kde.kde_group_box_close(ctx)
 	}
-	if sati.kde_group_box_open("Fields and ranges", g.style, {width = sati.grow()}, "grp-fields", ctx) {
-		form := sati.kde_form_begin(g.style, "form-fields", ctx)
-		if sati.kde_form_row_open(&form, "&Line edit", ctx, overlay_color = search_highlight("Line edit")) {
-			if sati.kde_clearable_field(&g.name, "Enter a name", g.icons[.Clear], g.style, "name", ctx).changed && g.trace_input {
+	if kde.kde_group_box_open("Fields and ranges", g.style, {width = sati.grow()}, "grp-fields", ctx) {
+		form := kde.kde_form_begin(g.style, "form-fields", ctx)
+		if kde.kde_form_row_open(&form, "&Line edit", ctx, overlay_color = search_highlight("Line edit")) {
+			if kde.kde_clearable_field(&g.name, "Enter a name", g.icons[.Clear], g.style, "name", ctx).changed && g.trace_input {
 				fmt.printf("name value=%s\n", string(g.name[:]))
 			}
 			if sati.shortcut_pressed(.L, {.Alt}, ctx) {
@@ -129,14 +130,14 @@ draw_controls :: proc(ctx: ^sati.Context) {
 					sati.set_focus(sati.child_id(name_id, "edit", ctx = ctx), true, ctx)
 				}
 			}
-			sati.kde_form_row_close(ctx)
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Combo box", ctx, overlay_color = search_highlight("Combo box")) {
+		if kde.kde_form_row_open(&form, "Combo box", ctx, overlay_color = search_highlight("Combo box")) {
 			overlay: sati.Color
 			for value in g.combo_items {
 				if overlay = search_highlight(value); overlay != nil {break}
 			}
-			result := sati.kde_editable_combo(&g.combo_text, &g.combo, g.combo_items[:], g.style, "combo", ctx, overlay)
+			result := kde.kde_editable_combo(&g.combo_text, &g.combo, g.combo_items[:], g.style, "combo", ctx, overlay)
 			if result.submitted && len(g.combo_text) > 0 {
 				value := string(g.combo_text[:])
 				g.combo = len(g.combo_items)
@@ -152,66 +153,66 @@ draw_controls :: proc(ctx: ^sati.Context) {
 				if g.combo == len(g.combo_items) {append(&g.combo_items, strings.clone(value))}
 				if g.trace_input {fmt.printf("combo accepted=%s\n", value)}
 			}
-			sati.kde_form_row_close(ctx)
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Spin box", ctx, overlay_color = search_highlight("Spin box")) {
+		if kde.kde_form_row_open(&form, "Spin box", ctx, overlay_color = search_highlight("Spin box")) {
 			val := i32(g.amount)
-			if sati.kde_spin_box(&val, 0, 100, g.style, "Spin box", ctx) {g.amount = f32(val)}
-			sati.kde_form_row_close(ctx)
+			if kde.kde_spin_box(&val, 0, 100, g.style, "Spin box", ctx) {g.amount = f32(val)}
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Decimal", ctx, overlay_color = search_highlight("Decimal")) {
-			_ = sati.kde_double_spin_box(&g.decimal, 0, 99.99, g.style, "Decimal", ctx, single_step = 0.25, decimals = 2)
-			sati.kde_form_row_close(ctx)
+		if kde.kde_form_row_open(&form, "Decimal", ctx, overlay_color = search_highlight("Decimal")) {
+			_ = kde.kde_double_spin_box(&g.decimal, 0, 99.99, g.style, "Decimal", ctx, single_step = 0.25, decimals = 2)
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Date", ctx, overlay_color = search_highlight("Date")) {
+		if kde.kde_form_row_open(&form, "Date", ctx, overlay_color = search_highlight("Date")) {
 			trace_geometry(.Date, "date", ctx)
-			if sati.kde_date_edit(&g.date, &g.calendar, g.style, "date", ctx) && g.trace_input {
-				fmt.printf("date value=%s\n", sati.kde_date_text(g.date))
+			if kde.kde_date_edit(&g.date, &g.calendar, g.style, "date", ctx) && g.trace_input {
+				fmt.printf("date value=%s\n", kde.kde_date_text(g.date))
 			}
-			sati.kde_form_row_close(ctx)
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Time", ctx, overlay_color = search_highlight("Time")) {
+		if kde.kde_form_row_open(&form, "Time", ctx, overlay_color = search_highlight("Time")) {
 			trace_geometry(.Time, "time", ctx)
-			if sati.kde_time_edit(&g.clock, g.style, "time", ctx) && g.trace_input {
-				fmt.printf("time value=%s\n", sati.kde_time_text(g.clock))
+			if kde.kde_time_edit(&g.clock, g.style, "time", ctx) && g.trace_input {
+				fmt.printf("time value=%s\n", kde.kde_time_text(g.clock))
 			}
-			sati.kde_form_row_close(ctx)
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Shortcut", ctx, overlay_color = search_highlight("Shortcut")) {
+		if kde.kde_form_row_open(&form, "Shortcut", ctx, overlay_color = search_highlight("Shortcut")) {
 			trace_geometry(.Shortcut, "shortcut", ctx)
-			changed, pending := sati.kde_shortcut(&g.shortcut, g.style, "shortcut", ctx)
+			changed, pending := kde.kde_shortcut(&g.shortcut, g.style, "shortcut", ctx)
 			if g.trace_input && (changed || pending != g.shortcut_pending) {
-				fmt.printf("shortcut pending=%v value=%s\n", pending, sati.kde_shortcut_text(g.shortcut.value))
+				fmt.printf("shortcut pending=%v value=%s\n", pending, kde.kde_shortcut_text(g.shortcut.value))
 			}
 			g.shortcut_pending = pending
-			sati.kde_form_row_close(ctx)
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Slider", ctx, overlay_color = search_highlight("Slider")) {
+		if kde.kde_form_row_open(&form, "Slider", ctx, overlay_color = search_highlight("Slider")) {
 			trace_geometry(.Slider, "slider", ctx)
 			value := i32(g.amount)
-			if sati.kde_slider(&value, 0, 100, g.style, id = "slider", ctx = ctx) {
+			if kde.kde_slider(&value, 0, 100, g.style, id = "slider", ctx = ctx) {
 				g.amount = f32(value)
 				if g.trace_input {fmt.printf("slider value=%d\n", value)}
 				sati.request_frame(ctx)
 			}
-			sati.kde_form_row_close(ctx)
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Progress", ctx, overlay_color = search_highlight("Progress")) {
-			sati.kde_progress(g.amount/100, g.style, "progress", ctx)
-			sati.kde_form_row_close(ctx)
+		if kde.kde_form_row_open(&form, "Progress", ctx, overlay_color = search_highlight("Progress")) {
+			kde.kde_progress(g.amount/100, g.style, "progress", ctx)
+			kde.kde_form_row_close(ctx)
 		}
-		if sati.kde_form_row_open(&form, "Dial", ctx, overlay_color = search_highlight("Dial")) {
+		if kde.kde_form_row_open(&form, "Dial", ctx, overlay_color = search_highlight("Dial")) {
 			trace_geometry(.Dial, "dial", ctx)
 			value := i32(g.amount)
-			if sati.kde_dial(&value, 0, 100, g.style, "dial", ctx) {
+			if kde.kde_dial(&value, 0, 100, g.style, "dial", ctx) {
 				g.amount = f32(value)
 				if g.trace_input {fmt.printf("dial value=%d\n", value)}
 				sati.request_frame(ctx)
 			}
-			sati.kde_form_row_close(ctx)
+			kde.kde_form_row_close(ctx)
 		}
-		sati.kde_form_end(&form, ctx)
-		sati.kde_group_box_close(ctx)
+		kde.kde_form_end(&form, ctx)
+		kde.kde_group_box_close(ctx)
 	}
 }
 
@@ -224,7 +225,7 @@ draw_editors :: proc(ctx: ^sati.Context) {
 	                              corner_radius = sati.corners(5)}
 	if sati.box(pane, "plain-pane", ctx) {
 		search_label("Plain text", ctx)
-		sati.kde_field(&g.plain, g.style, cfg, "plain", ctx)
+		kde.kde_field(&g.plain, g.style, cfg, "plain", ctx)
 		search_label(plain_count_label(), ctx)
 	}
 	ed_bounds, ed_known := sati.previous_bounds("editors", ctx)
@@ -240,20 +241,20 @@ draw_editors :: proc(ctx: ^sati.Context) {
 	if sati.box(pane, "rich-pane", ctx) {
 		search_label("Rich text", ctx)
 		field := sati.get_element_id("rich", ctx)
-		bold, can_undo := sati.kde_editor_state(field, ctx)
+		bold, can_undo := kde.kde_editor_state(field, ctx)
 		format, undo := false, false
 		if sati.box({width = sati.grow(), layout_direction = .LeftToRight}, "format", ctx) {
-			format = sati.kde_button("Bold", g.style, {width = sati.fit(), icon = g.icons[.Bold], icon_size = 22, overlay_color = search_highlight("Bold"),
+			format = kde.kde_button("Bold", g.style, {width = sati.fit(), icon = g.icons[.Bold], icon_size = 22, overlay_color = search_highlight("Bold"),
 			                         checked = bold, keep_focus = true, flat = true}, "bold", ctx)
-			undo = sati.kde_button("Undo", g.style, {width = sati.fit(), icon = g.icons[.Undo], icon_size = 22, overlay_color = search_highlight("Undo"),
+			undo = kde.kde_button("Undo", g.style, {width = sati.fit(), icon = g.icons[.Undo], icon_size = 22, overlay_color = search_highlight("Undo"),
 			                       disabled = !can_undo, keep_focus = true, flat = true}, "undo", ctx)
 		}
 		if format {sati.set_focus(field, true, ctx)}
-		if undo {sati.kde_editor_undo(field, ctx)}
+		if undo {kde.kde_editor_undo(field, ctx)}
 		cfg.rich = &g.rich_doc
-		cfg.rich_layout = sati.kde_document_layout(g.style)
+		cfg.rich_layout = kde.kde_document_layout(g.style)
 		cfg.padding = sati.insets(5)
-		result := sati.kde_field(&g.rich, g.style, cfg, "rich", ctx)
+		result := kde.kde_field(&g.rich, g.style, cfg, "rich", ctx)
 		if format && sati.rich_text_toggle(&g.rich_doc, .Bold, field, ctx) && g.trace_input {
 			fmt.println("rich bold toggled")
 		}
@@ -283,24 +284,24 @@ item_row :: proc(name: string, selected: bool, id: sati.ID, ctx: ^sati.Context,
 	if !opened {return false}
 	defer sati.close_box(ctx)
 	p := g.style.palette
-	accent := sati.kde_active_accent(p, ctx)
-	focus := sati.kde_focus_color(p)
+	accent := kde.kde_active_accent(p, ctx)
+	focus := kde.kde_focus_color(p)
 	fill: sati.Color
-	bd := [1]sati.Border{{width = sati.insets(1), color = sati.kde_alpha(focus, 0.8)}}
+	bd := [1]sati.Border{{width = sati.insets(1), color = kde.kde_alpha(focus, 0.8)}}
 	show_bd := false
 	if selected {
-		fill = resp.hovered ? sati.kde_lighten_srgb(accent, 1.1) : accent
+		fill = resp.hovered ? kde.kde_lighten_srgb(accent, 1.1) : accent
 	} else if resp.hovered {
-		fill = sati.kde_alpha(focus, 0.3)
+		fill = kde.kde_alpha(focus, 0.3)
 		show_bd = true
 	}
-	ink := selected ? sati.kde_highlighted_text_color(p, accent) : p.ink
+	ink := selected ? kde.kde_highlighted_text_color(p, accent) : p.ink
 	if sati.configure_box({width = sati.grow(), height = sati.fixed(height), layout_direction = .LeftToRight,
 	                       alignment = {y = .Center}, padding = {left = indent, right = 4}, child_gap = 5,
 	                       corner_radius = sati.corners(5), color = fill,
 	                       border = show_bd ? bd[:] : nil}, ctx) {
-		if tag, ok := icon.(Icon); ok {sati.kde_icon(g.icons[tag], 16, ctx)}
-		sati.kde_text(name, g.style, ctx, ink)
+		if tag, ok := icon.(Icon); ok {kde.kde_icon(g.icons[tag], 16, ctx)}
+		kde.kde_text(name, g.style, ctx, ink)
 	}
 	return resp.pressed || resp.activated
 }
@@ -317,11 +318,11 @@ table_header :: proc(title: string, column: int, ctx: ^sati.Context) -> bool {
 	base := p.button.a > 0 ? p.button : p.window
 	fill := base
 	if resp.held {
-		fill = sati.kde_alpha(sati.kde_focus_color(p), 0.2)
+		fill = kde.kde_alpha(kde.kde_focus_color(p), 0.2)
 	} else if resp.hovered {
-		fill = sati.kde_alpha(sati.kde_hover_color(p), 0.2)
+		fill = kde.kde_alpha(kde.kde_hover_color(p), 0.2)
 	}
-	rim := sati.kde_alpha(p.ink, 0.2)
+	rim := kde.kde_alpha(p.ink, 0.2)
 	sorted := g.sort_column == column
 	if sati.configure_box({width = sati.grow(), height = sati.fixed(30), color = fill,
 	                       padding = {left = 6, right = sorted ? 20 : 6},
@@ -348,27 +349,27 @@ file_table_row :: proc(index, row: int, ctx: ^sati.Context) {
 	alternate := p.alternate_view.a > 0 ? p.alternate_view : p.window
 	grid := p.grid.a > 0 ? p.grid : p.outline
 	selected := g.file == index
-	accent := sati.kde_active_accent(p, ctx)
-	focus := sati.kde_focus_color(p)
+	accent := kde.kde_active_accent(p, ctx)
+	focus := kde.kde_focus_color(p)
 	fill := row % 2 == 0 ? p.view : alternate
 	if selected {
-		fill = resp.hovered ? sati.kde_lighten_srgb(accent, 1.1) : accent
+		fill = resp.hovered ? kde.kde_lighten_srgb(accent, 1.1) : accent
 	} else if resp.hovered {
-		fill = sati.kde_alpha(focus, 0.3)
+		fill = kde.kde_alpha(focus, 0.3)
 	}
-	ink := selected ? sati.kde_highlighted_text_color(p, accent) : p.ink
+	ink := selected ? kde.kde_highlighted_text_color(p, accent) : p.ink
 	if sati.configure_box({width = sati.grow(), height = sati.fixed(30), layout_direction = .LeftToRight,
 	                       padding = {bottom = 1},
 	                       color = fill, border = {{width = {bottom = 1}, color = grid}}}, ctx) {
 		if sati.box({width = sati.grow(), height = sati.grow(), layout_direction = .LeftToRight,
 		             padding = {left = 5}, child_gap = 6, alignment = {y = .Center},
 		             border = {{width = {right = 1}, color = grid}}}, ctx = ctx) {
-			sati.kde_icon(g.icons[.File], 16, ctx)
-			sati.kde_text(FILE_NAMES[index], g.style, ctx, ink)
+			kde.kde_icon(g.icons[.File], 16, ctx)
+			kde.kde_text(FILE_NAMES[index], g.style, ctx, ink)
 		}
 		if sati.box({width = sati.grow(), height = sati.grow(), padding = {left = 5},
 		             alignment = {y = .Center}}, ctx = ctx) {
-			sati.kde_text(FILE_TYPES[index/3], g.style, ctx, ink)
+			kde.kde_text(FILE_TYPES[index/3], g.style, ctx, ink)
 		}
 	}
 }
@@ -387,7 +388,7 @@ tree_branch :: proc(name: string, selected: bool, expanded: ^bool, indent: f32, 
 	                   alignment = {y = .Center}}, sati.ID(name), ctx) {return false}
 	defer sati.close_box(ctx)
 	p := g.style.palette
-	branch_col := sati.kde_alpha(p.ink, 0.25)
+	branch_col := kde.kde_alpha(p.ink, 0.25)
 	if indent > 0 {
 		if sati.box({width = sati.fixed(indent), height = sati.grow()}, ctx = ctx) {
 			// Breeze branch connector line on folder level (x = indent - 11).
@@ -399,7 +400,7 @@ tree_branch :: proc(name: string, selected: bool, expanded: ^bool, indent: f32, 
 	_, arrow, opened := sati.open_control("expand-folder", {pointer_only = true, activate_on = .Press}, ctx)
 	if opened {
 		if arrow.pressed {expanded^ = !expanded^}
-		arr_col := arrow.hovered ? sati.kde_hover_color(p) : p.ink
+		arr_col := arrow.hovered ? kde.kde_hover_color(p) : p.ink
 		if sati.configure_box({width = sati.fixed(20), height = sati.fixed(20), alignment = {.Center, .Center}}, ctx) {
 			if sati.box({width = sati.fixed(10), height = sati.fixed(10)}, ctx = ctx) {
 				sati.draw_chevron(expanded^ ? .Down : .Right, arr_col, 1, ctx)
@@ -419,11 +420,11 @@ draw_views :: proc(ctx: ^sati.Context) {
 	                  border = {{width = sati.insets(1), color = p.outline}}}, "views-tree", ctx) {
 		hdr_bg := p.button.a > 0 ? p.button : p.window
 		if sati.box({width = sati.grow(), height = sati.fixed(30), padding = {left = 6},
-		             color = hdr_bg, border = {{width = {bottom = 1}, color = sati.kde_alpha(p.ink, 0.2)}},
+		             color = hdr_bg, border = {{width = {bottom = 1}, color = kde.kde_alpha(p.ink, 0.2)}},
 		             alignment = {y = .Center}}, ctx = ctx) {label("Folders", ctx)}
 		if tree_branch("Workspace", g.folder == -1, &g.root_expanded, 0, ctx) {g.folder = -1; g.file = -1; g.tree_file = -1}
 		if g.root_expanded {
-			branch_col := sati.kde_alpha(p.ink, 0.25)
+			branch_col := kde.kde_alpha(p.ink, 0.25)
 			for folder, i in FOLDERS {
 				has_sib := i != len(FOLDERS) - 1
 				if tree_branch(folder, g.folder == i && g.tree_file < 0, &g.folder_expanded[i], 20, ctx, has_sib) {
@@ -565,26 +566,26 @@ draw_title_dialog :: proc(ctx: ^sati.Context) {
 	if sati.box({width = sati.grow(), height = sati.fixed(18), alignment = {y = .Center}}, "title-label", ctx) {
 		label("Title", ctx)
 	}
-	field := sati.kde_field(&g.dialog_text, st, {}, "title", ctx)
+	field := kde.kde_field(&g.dialog_text, st, {}, "title", ctx)
 	if !g.title_focused {
 		if field.focused {
 			g.title_focused = true
-			sati.kde_select_field("title", len(g.dialog_text), ctx)
+			kde.kde_select_field("title", len(g.dialog_text), ctx)
 		} else {
 			sati.set_focus("title", true, ctx)
 			sati.request_frame(ctx)
 		}
 	}
-	dbb := sati.kde_dialog_button_box_begin(st, "title-actions", ctx)
+	dbb := kde.kde_dialog_button_box_begin(st, "title-actions", ctx)
 	if dbb.opened {
-		if sati.kde_dialog_button_box_button(&dbb, "OK", true, icon_for(.Ok, ctx), "accept-title", ctx) || field.submitted {
+		if kde.kde_dialog_button_box_button(&dbb, "OK", true, icon_for(.Ok, ctx), "accept-title", ctx) || field.submitted {
 			set_dialog_result(string(g.dialog_text[:]))
 			g.input_dialog = false
 		}
-		if sati.kde_dialog_button_box_button(&dbb, "Cancel", false, icon_for(.Cancel, ctx), "cancel-title", ctx, is_cancel = true) {
+		if kde.kde_dialog_button_box_button(&dbb, "Cancel", false, icon_for(.Cancel, ctx), "cancel-title", ctx, is_cancel = true) {
 			g.input_dialog = false
 		}
-		sati.kde_dialog_button_box_end(&dbb, ctx)
+		kde.kde_dialog_button_box_end(&dbb, ctx)
 	}
 }
 
@@ -592,21 +593,21 @@ draw_question_dialog :: proc(ctx: ^sati.Context) {
 	st := style_for(ctx)
 	if sati.box({width = sati.grow(), height = sati.fixed(64), layout_direction = .LeftToRight,
 	             alignment = {y = .Center}, child_gap = 19}, "question-content", ctx) {
-		sati.kde_icon(icon_for(.Question_Large, ctx), 64, ctx)
+		kde.kde_icon(icon_for(.Question_Large, ctx), 64, ctx)
 		sati.selectable_text("Keep a copy of the draft?", {font = st.font, font_size = st.font_size, color = st.palette.ink,
 		                                                   width = sati.grow(), height = sati.fit()}, "question-label", ctx)
 	}
 	yes_key := sati.shortcut_pressed(.Y, {}, ctx)
 	no_key := sati.shortcut_pressed(.N, {}, ctx)
-	dbb := sati.kde_dialog_button_box_begin(st, "question-actions", ctx)
+	dbb := kde.kde_dialog_button_box_begin(st, "question-actions", ctx)
 	if dbb.opened {
-		if sati.kde_dialog_button_box_button(&dbb, "Yes", true, icon_for(.Ok, ctx), "yes", ctx) || yes_key {
+		if kde.kde_dialog_button_box_button(&dbb, "Yes", true, icon_for(.Ok, ctx), "yes", ctx) || yes_key {
 			g.question = false; set_dialog_result("Draft kept")
 		}
-		if sati.kde_dialog_button_box_button(&dbb, "No", false, icon_for(.Cancel, ctx), "no", ctx, is_cancel = true) || no_key {
+		if kde.kde_dialog_button_box_button(&dbb, "No", false, icon_for(.Cancel, ctx), "no", ctx, is_cancel = true) || no_key {
 			g.question = false; set_dialog_result("Draft discarded")
 		}
-		sati.kde_dialog_button_box_end(&dbb, ctx)
+		kde.kde_dialog_button_box_end(&dbb, ctx)
 	}
 }
 
@@ -617,7 +618,7 @@ draw_layouts :: proc(ctx: ^sati.Context) {
 		tab.overlay_color = nil
 		if tab.key != g.selected_tab && search_tab(tab.key, string(g.search_applied[:])) {tab.overlay_color = search_highlight_ink()}
 	}
-	changed, moved, _ := sati.kde_tabs(g.tabs[:], &g.selected_tab, g.style, {movable = true, drag_distance = 10, handle_ctrl_tab = true}, "layout-tabs", ctx)
+	changed, moved, _ := kde.kde_tabs(g.tabs[:], &g.selected_tab, g.style, {movable = true, drag_distance = 10, handle_ctrl_tab = true}, "layout-tabs", ctx)
 	if g.trace_input && (changed || moved) {
 		fmt.printf("tabs selected=%d order=%d,%d,%d moved=%v\n", g.selected_tab, g.tabs[0].key, g.tabs[1].key, g.tabs[2].key, moved)
 	}
@@ -630,7 +631,7 @@ draw_layouts :: proc(ctx: ^sati.Context) {
 	case 1:
 		if sati.box({width = sati.grow(), height = sati.grow(), layout_direction = .LeftToRight}, "splitter-page", ctx) {
 			layout_sections(ctx)
-			sati.kde_splitter(&g.split_width, .Horizontal, 80, 470, g.style, {thickness = 1, resize_target = "sections-frame", skip_drag_followup = true}, "split", ctx)
+			kde.kde_splitter(&g.split_width, .Horizontal, 80, 470, g.style, {thickness = 1, resize_target = "sections-frame", skip_drag_followup = true}, "split", ctx)
 			if surface(sati.grow(), sati.grow(), ctx) {
 				if sati.box({width = sati.grow(), height = sati.grow(), padding = sati.insets(8), child_gap = 8,
 				             layout_direction = .TopToBottom, clip = {vertical = true}, scroll = {vertical = true}}, "section-browser", ctx) {
@@ -680,19 +681,19 @@ draw_toolbox :: proc(ctx: ^sati.Context) {
 	if !sati.open_box({width = sati.grow(), height = sati.grow(), layout_direction = .TopToBottom},
 	                   "toolbox-page", ctx) {return}
 	defer sati.close_box(ctx)
-	tb_items := [3]sati.KDE_Toolbox_Item{
+	tb_items := [3]kde.KDE_Toolbox_Item{
 		{title = "General", overlay_color = search_highlight("General")},
 		{title = "Appearance", overlay_color = search_highlight("Appearance")},
 		{title = "Advanced", overlay_color = search_highlight("Advanced")},
 	}
 	for item, i in tb_items {
-		sati.kde_toolbox_header(tb_items[:], &g.toolbox, i, g.style, sati.id("toolbox-tab", u64(i)), ctx)
+		kde.kde_toolbox_header(tb_items[:], &g.toolbox, i, g.style, sati.id("toolbox-tab", u64(i)), ctx)
 		if g.toolbox == i {
 			title := item.title
 			if sati.box({width = sati.grow(), height = sati.grow(), padding = {top = 8,left = 6,right = 6},
 			             color = p.window}, ctx = ctx) {
 				if form_row("Name", 38, 32, ctx) {
-					sati.kde_field(&g.toolbox_names[i], g.style, {}, sati.ID(title), ctx)
+					kde.kde_field(&g.toolbox_names[i], g.style, {}, sati.ID(title), ctx)
 					sati.close_box(ctx)
 				}
 			}
@@ -700,7 +701,7 @@ draw_toolbox :: proc(ctx: ^sati.Context) {
 	}
 }
 
-scroll_checks: [24]sati.KDE_Check_State
+scroll_checks: [24]kde.KDE_Check_State
 
 scroll_layout :: proc(ctx: ^sati.Context) {
 	p := g.style.palette
@@ -714,7 +715,7 @@ scroll_layout :: proc(ctx: ^sati.Context) {
 	if sati.scroll_pane(cfg, "scroll-demo", ctx) {
 		for &checked, i in scroll_checks {
 			value := fmt.tprintf("Item %d", i+1)
-			if sati.kde_check(value, &checked, g.style, id = sati.ID(value), ctx = ctx, overlay_color = search_highlight(value)) && g.trace_input {
+			if kde.kde_check(value, &checked, g.style, id = sati.ID(value), ctx = ctx, overlay_color = search_highlight(value)) && g.trace_input {
 				fmt.printf("scroll item=%d checked=%v\n", i+1, checked == .On)
 			}
 		}
@@ -724,7 +725,7 @@ scroll_layout :: proc(ctx: ^sati.Context) {
 draw_kde :: proc(ctx: ^sati.Context) {
 	if !sati.open_box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 6}, "kde-page", ctx) {return}
 	defer sati.close_box(ctx)
-	sati.kde_message_widget(&g.banner, "The draft has unsaved changes.", .Warning, g.style,
+	kde.kde_message_widget(&g.banner, "The draft has unsaved changes.", .Warning, g.style,
 	                        g.icons[.Warning], g.icons[.Close], "warning", ctx)
 	if !sati.open_box({width = sati.grow(), layout_direction = .LeftToRight, child_gap = 6}, "kde-columns", ctx) {return}
 	if sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 6}, "kde-controls", ctx) {
@@ -738,27 +739,27 @@ draw_kde_controls :: proc(ctx: ^sati.Context) {
 	if group_open("KDE inputs", sati.grow(), ctx) {
 		row_gap(ctx)
 		if form_row("Color button", 101, 31, ctx) {
-			if sati.kde_color_button(g.kde_color, g.style, "swatch", ctx) {
+			if kde.kde_color_button(g.kde_color, g.style, "swatch", ctx) {
 				color_dialog_open(&g.color_dialog, g.kde_color, true)
 			}
 			sati.close_box(ctx)
 		}
 		row_gap(ctx)
 		if form_row("Date combo box", 101, 32, ctx) {
-			if sati.kde_date_combo(&g.kde_date, &g.kde_date_text, &g.kde_date_popup, g.style, "date-combo", ctx) && g.trace_input {
+			if kde.kde_date_combo(&g.kde_date, &g.kde_date_text, &g.kde_date_popup, g.style, "date-combo", ctx) && g.trace_input {
 				fmt.printf("date combo=%s\n", string(g.kde_date_text[:]))
 			}
 			sati.close_box(ctx)
 		}
 		row_gap(ctx)
 		if form_row("Password field", 101, 32, ctx) {
-			sati.kde_password_field(&g.password, g.style, "password", ctx, reveal_mode = .Always)
+			kde.kde_password_field(&g.password, g.style, "password", ctx, reveal_mode = .Always)
 			sati.close_box(ctx)
 		}
 		row_gap(ctx)
 		if form_row("Rating", 101, 22, ctx) {
 			if sati.box({width = sati.grow(), alignment = {x = .Center}}, ctx = ctx) {
-				sati.kde_rating(&g.rating, 5, 22, {g.icons[.Rating], g.icons[.Unrated], g.icons[.Rating_Preview]}, "rating", ctx)
+				kde.kde_rating(&g.rating, 5, 22, {g.icons[.Rating], g.icons[.Unrated], g.icons[.Rating_Preview]}, "rating", ctx)
 			}
 			sati.close_box(ctx)
 		}
@@ -768,27 +769,27 @@ draw_kde_controls :: proc(ctx: ^sati.Context) {
 	if group_open("KDE indicators", sati.grow(), ctx) {
 		row_gap(ctx)
 		if form_row("Capacity bar", 141, 18, ctx) {
-			sati.kde_progress(.63, g.style, "capacity", ctx, "63 GB of 100 GB", height = 18)
+			kde.kde_progress(.63, g.style, "capacity", ctx, "63 GB of 100 GB", height = 18)
 			sati.close_box(ctx)
 		}
 		row_gap(ctx)
 		if form_row("Busy indicator and LED", 141, 22, ctx) {
 			now := sati.get_frame_time(ctx)
-			if sati.kde_check("Running", &g.running, g.style, id = "running", ctx = ctx, overlay_color = search_highlight("Running")) {
+			if kde.kde_check("Running", &g.running, g.style, id = "running", ctx = ctx, overlay_color = search_highlight("Running")) {
 				g.busy_started = now
 				if g.trace_input {fmt.printf("indicator running=%v\n", g.running == .On)}
 			}
 			if g.running == .On {
 				frame := max(0, int((now-g.busy_started)*30))%len(g.busy)
-				sati.kde_icon(g.busy[frame], 16, ctx)
+				kde.kde_icon(g.busy[frame], 16, ctx)
 				sati.schedule_frame_in(1.0/30, ctx)
 			}
-			sati.kde_icon(g.icons[g.running == .On ? .Led_On : .Led_Off], 16, ctx)
+			kde.kde_icon(g.icons[g.running == .On ? .Led_On : .Led_Off], 16, ctx)
 			sati.close_box(ctx)
 		}
 		row_gap(ctx)
 		if form_row("Inline message", 141, 34, ctx) {
-			if sati.kde_button("Show message", g.style, {width = sati.grow(), overlay_color = search_highlight("Show message")}, "show-message", ctx) {g.banner = true}
+			if kde.kde_button("Show message", g.style, {width = sati.grow(), overlay_color = search_highlight("Show message")}, "show-message", ctx) {g.banner = true}
 			sati.close_box(ctx)
 		}
 		if sati.box({height = sati.fixed(8)}, ctx = ctx) {}
@@ -800,10 +801,10 @@ draw_editable_list :: proc(ctx: ^sati.Context) {
 	if !sati.open_box({width = sati.grow(), padding = {left = 6, right = 6},
 	                   layout_direction = .TopToBottom, child_gap = 6}, "editable-list", ctx) {return}
 	defer sati.close_box(ctx)
-	if !sati.kde_collapsible_group_box_open("Editable list", &g.items_open, g.style, "editable-collapsible", ctx) {return}
-	defer sati.kde_collapsible_group_box_close(ctx)
+	if !kde.kde_collapsible_group_box_open("Editable list", &g.items_open, g.style, "editable-collapsible", ctx) {return}
+	defer kde.kde_collapsible_group_box_close(ctx)
 	edit_id := sati.child_id(sati.get_element_id({}, ctx), "entry", ctx = ctx)
-	edit := sati.kde_field(&g.item_text, g.style, {}, edit_id, ctx)
+	edit := kde.kde_field(&g.item_text, g.style, {}, edit_id, ctx)
 	if edit.changed && g.item_selection >= 0 {
 		row := g.item_selection
 		entered := string(g.item_text[:])

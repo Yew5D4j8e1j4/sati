@@ -1,4 +1,6 @@
-package sati
+package kde
+
+import sati "../.."
 
 import "core:c/libc"
 import "core:fmt"
@@ -6,69 +8,68 @@ import "core:math"
 import "core:strconv"
 import "core:strings"
 import "core:time/datetime"
-import plat "platform"
+import plat "../../platform"
 
 // Logical sizes and sRGB colors measured on the Qt showcase (Breeze 6.8.4).
 // The stock system palette can be supplied by the app instead.
 KDE_Palette :: struct {
-	window, view, group, ink, disabled, outline, accent, selection, inactive_tab: RGBA,
-	inactive_accent, header, inactive_header, alternate_view: RGBA,
-	button, disabled_button, disabled_button_ink, focus, hover, highlighted_text, grid: RGBA,
+	window, view, group, ink, disabled, outline, accent, selection, inactive_tab: sati.RGBA,
+	inactive_accent, header, inactive_header, alternate_view: sati.RGBA,
+	button, disabled_button, disabled_button_ink, focus, hover, highlighted_text, grid: sati.RGBA,
 }
 
-kde_focus_color :: proc(p: KDE_Palette) -> RGBA {
+kde_focus_color :: proc(p: KDE_Palette) -> sati.RGBA {
 	return p.focus.a > 0 ? p.focus : p.accent
 }
 
-kde_hover_color :: proc(p: KDE_Palette) -> RGBA {
+kde_hover_color :: proc(p: KDE_Palette) -> sati.RGBA {
 	if p.hover.a > 0 {return p.hover}
 	return kde_focus_color(p)
 }
 
-kde_highlighted_text_color :: proc(p: KDE_Palette, bg: RGBA = {}) -> RGBA {
+kde_highlighted_text_color :: proc(p: KDE_Palette, bg: sati.RGBA = {}) -> sati.RGBA {
 	ref := bg.a > 0 ? bg : p.accent
 	lum := 0.2126 * ref.r + 0.7152 * ref.g + 0.0722 * ref.b
 	if lum > 0.35 {return p.ink}
 	if p.highlighted_text.a > 0 {return p.highlighted_text}
-	return RGBA{1, 1, 1, 1}
+	return sati.RGBA{1, 1, 1, 1}
 }
 
-kde_active_accent :: proc(p: KDE_Palette, ctx: ^Context = nil) -> RGBA {
-	state := get_context_state(ctx)
-	if state != nil && !state.interaction.input.window_focused && p.inactive_accent.a > 0 {
+kde_active_accent :: proc(p: KDE_Palette, ctx: ^sati.Context = nil) -> sati.RGBA {
+	if !sati.is_window_focused(ctx) && p.inactive_accent.a > 0 {
 		return p.inactive_accent
 	}
 	return p.accent
 }
 
-kde_alpha :: proc(c: RGBA, alpha: f32) -> RGBA {
+kde_alpha :: proc(c: sati.RGBA, alpha: f32) -> sati.RGBA {
 	out := c
 	out.a = clamp(alpha, 0, 1)
 	return out
 }
 
-kde_darken_srgb :: proc(c: RGBA, factor: f32) -> RGBA {
+kde_darken_srgb :: proc(c: sati.RGBA, factor: f32) -> sati.RGBA {
 	if factor <= 0 {return c}
 	return {clamp(c.r / factor, 0, 1), clamp(c.g / factor, 0, 1), clamp(c.b / factor, 0, 1), c.a}
 }
 
-kde_lighten_srgb :: proc(c: RGBA, factor: f32) -> RGBA {
+kde_lighten_srgb :: proc(c: sati.RGBA, factor: f32) -> sati.RGBA {
 	if factor <= 0 {return c}
 	return {clamp(c.r * factor, 0, 1), clamp(c.g * factor, 0, 1), clamp(c.b * factor, 0, 1), c.a}
 }
 
 KDE_Mnemonic :: struct {
 	display:         string,
-	key:             Key,
+	key:             sati.Key,
 	underline_start: int,
 	underline_end:   int,
 }
 
-kde_key_for_ascii :: proc(b: u8) -> Key {
+kde_key_for_ascii :: proc(b: u8) -> sati.Key {
 	c := b
 	if c >= 'a' && c <= 'z' {c -= 'a' - 'A'}
-	if c >= 'A' && c <= 'Z' {return Key(int(Key.A) + int(c - 'A'))}
-	if c >= '0' && c <= '9' {return Key(int(Key.Num_0) + int(c - '0'))}
+	if c >= 'A' && c <= 'Z' {return sati.Key(int(sati.Key.A) + int(c - 'A'))}
+	if c >= '0' && c <= '9' {return sati.Key(int(sati.Key.Num_0) + int(c - '0'))}
 	return .None
 }
 
@@ -104,57 +105,56 @@ kde_parse_mnemonic :: proc(label: string) -> KDE_Mnemonic {
 	return out
 }
 
-kde_alt_held :: proc(ctx: ^Context = nil) -> bool {
-	state := get_context_state(ctx)
-	return state != nil && .Alt in state.interaction.input.modifiers
+kde_alt_held :: proc(ctx: ^sati.Context = nil) -> bool {
+	return .Alt in sati.get_modifiers(ctx)
 }
 
-kde_mnemonic_text :: proc(label: string, style: KDE_Style, ctx: ^Context = nil, color: Color = nil, size: u16 = 0, bold := false) -> KDE_Mnemonic {
+kde_mnemonic_text :: proc(label: string, style: KDE_Style, ctx: ^sati.Context = nil, color: sati.Color = nil, size: u16 = 0, bold := false) -> KDE_Mnemonic {
 	m := kde_parse_mnemonic(label)
 	kde_draw_mnemonic(m, style, ctx, color, size, bold)
 	return m
 }
 
 @(private)
-kde_draw_mnemonic :: proc(m: KDE_Mnemonic, style: KDE_Style, ctx: ^Context = nil, color: Color = nil, size: u16 = 0, bold := false) {
+kde_draw_mnemonic :: proc(m: KDE_Mnemonic, style: KDE_Style, ctx: ^sati.Context = nil, color: sati.Color = nil, size: u16 = 0, bold := false) {
 	show_underline := m.underline_start >= 0 && m.underline_end > m.underline_start && kde_alt_held(ctx)
 	if !show_underline {
 		kde_text(m.display, style, ctx, color, size, bold)
 		return
 	}
-	if box({width = fit(), height = fit()}, ctx = ctx) {
+	if sati.box({width = sati.fit(), height = sati.fit()}, ctx = ctx) {
 		kde_text(m.display, style, ctx, color, size, bold)
 		x0 := kde_text_width(m.display[:m.underline_start], style, ctx)
 		x1 := kde_text_width(m.display[:m.underline_end], style, ctx)
 		h := f32(size > 0 ? size : style.font_size) + 4
 		ink := style.palette.ink
-		if c, ok := color.(RGBA); ok {ink = c}
-		draw_line({x0, h - 1}, {x1, h - 1}, ink, 1, false, .Local, ctx)
+		if c, ok := color.(sati.RGBA); ok {ink = c}
+		sati.draw_line({x0, h - 1}, {x1, h - 1}, ink, 1, false, .Local, ctx)
 	}
 }
 
 @(private)
 KDE_Focus_Line_Paint :: struct {
-	color: RGBA,
+	color: sati.RGBA,
 }
 
 @(private)
-kde_paint_focus_line :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr) {
+kde_paint_focus_line :: proc(canvas: ^sati.Paint_Canvas, bounds: sati.Bounds, data: rawptr) {
 	d := cast(^KDE_Focus_Line_Paint)data
 	if bounds.width <= 0 || bounds.height <= 0 {return}
 	y := bounds.height + 2
-	canvas_line(canvas, {0, y}, {bounds.width, y}, d.color, 1, false, .Local)
+	sati.paint_canvas_line(canvas, {0, y}, {bounds.width, y}, d.color, 1, false, .Local)
 }
 
 // Breeze Helper::renderFocusLine: 1px horizontal line 2px below the label text bounding box.
 @(private)
-kde_render_focus_line :: proc(color: RGBA, opacity: f32, ctx: ^Context) {
+kde_render_focus_line :: proc(color: sati.RGBA, opacity: f32, ctx: ^sati.Context) {
 	if opacity <= 0.001 {return}
-	draw_custom(kde_paint_focus_line, KDE_Focus_Line_Paint{color = kde_alpha(color, opacity)}, .Background, ctx)
+	sati.draw_custom(kde_paint_focus_line, KDE_Focus_Line_Paint{color = kde_alpha(color, opacity)}, .Background, ctx)
 }
 
-kde_srgb :: proc(rgb: u32) -> RGBA {
-	return color_hex(rgb)
+kde_srgb :: proc(rgb: u32) -> sati.RGBA {
+	return sati.color_hex(rgb)
 }
 
 kde_reference_palette :: proc() -> KDE_Palette {
@@ -166,9 +166,8 @@ kde_reference_palette :: proc() -> KDE_Palette {
 	}
 }
 
-kde_menu_bar_color :: proc(palette: KDE_Palette, ctx: ^Context = nil) -> RGBA {
-	state := get_context_state(ctx)
-	if state != nil && !state.interaction.input.window_focused && palette.inactive_header.a > 0 {
+kde_menu_bar_color :: proc(palette: KDE_Palette, ctx: ^sati.Context = nil) -> sati.RGBA {
+	if !sati.is_window_focused(ctx) && palette.inactive_header.a > 0 {
 		return palette.inactive_header
 	}
 	return palette.header.a > 0 ? palette.header : palette.window
@@ -176,32 +175,28 @@ kde_menu_bar_color :: proc(palette: KDE_Palette, ctx: ^Context = nil) -> RGBA {
 
 KDE_Style :: struct {
 	palette: KDE_Palette,
-	font, bold_font: Font,
+	font, bold_font: sati.Font,
 	font_size: u16,
 }
 
-kde_text :: proc(value: string, style: KDE_Style, ctx: ^Context = nil, color: Color = nil, size: u16 = 0, bold := false) {
-	text(value, {font = bold && style.bold_font != DEFAULT_FONT ? style.bold_font : style.font, font_size = size > 0 ? size : style.font_size, wrap_mode = .None,
-	             color = color != nil ? color : Color(style.palette.ink)}, ctx)
+kde_text :: proc(value: string, style: KDE_Style, ctx: ^sati.Context = nil, color: sati.Color = nil, size: u16 = 0, bold := false) {
+	sati.text(value, {font = bold && style.bold_font != sati.DEFAULT_FONT ? style.bold_font : style.font, font_size = size > 0 ? size : style.font_size, wrap_mode = .None,
+	             color = color != nil ? color : sati.Color(style.palette.ink)}, ctx)
 }
 
-kde_text_width :: proc(value: string, style: KDE_Style, ctx: ^Context = nil) -> f32 {
-	state := get_context_state(ctx)
-	if state == nil || value == "" {return 0}
-	run, ok := shape_text(&state.fonts, style.font, scaled_text_size(style.font_size, ctx),
-	                      get_pixel_density(ctx), 0, value, context.temp_allocator, positions = false)
-	return ok ? run.width : 0
+kde_text_width :: proc(value: string, style: KDE_Style, ctx: ^sati.Context = nil) -> f32 {
+	return sati.measure_text_width(value, style.font, style.font_size, ctx)
 }
 
-kde_icon :: proc(icon: Image_Handle, size: f32, ctx: ^Context = nil, opacity: f32 = 1) {
-	if icon != INVALID_IMAGE_HANDLE {
-		if rich_box({width = fixed(size), height = fixed(size), image = icon, opacity = opacity}, ctx = ctx) {}
+kde_icon :: proc(icon: sati.Image_Handle, size: f32, ctx: ^sati.Context = nil, opacity: f32 = 1) {
+	if icon != sati.INVALID_IMAGE_HANDLE {
+		if sati.rich_box({width = sati.fixed(size), height = sati.fixed(size), image = icon, opacity = opacity}, ctx = ctx) {}
 	}
 }
 
 KDE_Button_Config :: struct {
-	width:          Axis_Sizing,
-	icon:           Image_Handle,
+	width:          sati.Axis_Sizing,
+	icon:           sati.Image_Handle,
 	icon_size:      f32,
 	disabled:       bool,
 	menu_arrow:     bool,
@@ -210,7 +205,7 @@ KDE_Button_Config :: struct {
 	flat:           bool,
 	default_button: bool,
 	auto_repeat:    bool,
-	overlay_color:  Color,
+	overlay_color:  sati.Color,
 }
 
 @(private)
@@ -221,13 +216,13 @@ KDE_Button_State :: struct {
 
 @(private)
 kde_draw_button_frame :: proc(
-	elem: Element_ID,
-	resp: Response,
+	elem: sati.Element_ID,
+	resp: sati.Response,
 	visual_down: bool,
 	config: KDE_Button_Config,
 	style: KDE_Style,
-	ctx: ^Context,
-) -> (fill, outline: Color, ink: RGBA, show_shadow: bool) {
+	ctx: ^sati.Context,
+) -> (fill, outline: sati.Color, ink: sati.RGBA, show_shadow: bool) {
 	p := style.palette
 	base := p.button.a > 0 ? p.button : p.window
 	focus := kde_focus_color(p)
@@ -238,17 +233,16 @@ kde_draw_button_frame :: proc(
 		ink = p.disabled_button_ink.a > 0 ? p.disabled_button_ink : p.disabled
 	}
 	rim := p.button.a > 0 ? kde_mix_srgb(base, ink, 0.2) : p.outline
-	active := false
-	if state := get_context_state(ctx); state != nil {active = state.interaction.input.window_focused}
+	active := sati.is_window_focused(ctx)
 
 	down := visual_down && !config.disabled
 	highlight_pen := (resp.hovered || resp.focused || down) && !config.disabled
-	bg_t := animate_bool(child_id(elem, "bg_anim", ctx = ctx), down, 100, ctx)
-	pen_t := animate_bool(child_id(elem, "pen_anim", ctx = ctx), highlight_pen, 100, ctx)
+	bg_t := sati.animate_bool(sati.child_id(elem, "bg_anim", ctx = ctx), down, 100, ctx)
+	pen_t := sati.animate_bool(sati.child_id(elem, "pen_anim", ctx = ctx), highlight_pen, 100, ctx)
 
 	if config.flat {
-		base_fill := RGBA{}
-		base_pen := RGBA{}
+		base_fill := sati.RGBA{}
+		base_pen := sati.RGBA{}
 		if !config.disabled {
 			if config.default_button && active {
 				base_fill = kde_alpha(focus, 0.125)
@@ -293,62 +287,62 @@ kde_draw_button_frame :: proc(
 }
 
 kde_button :: proc(label: string, style: KDE_Style, config: KDE_Button_Config = {},
-                   id: ID = {}, ctx: ^Context = nil) -> bool {
-	opened := open_box({}, id, ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(elem, {
+                   id: sati.ID = {}, ctx: ^sati.Context = nil) -> bool {
+	opened := sati.open_box({}, id, ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(elem, {
 		disabled                 = config.disabled,
 		keep_focus               = config.keep_focus,
 		disable_enter_activation = !config.default_button,
 		release_on_pointer_exit  = true,
-	}, ctx) : Response{}
+	}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 
-	btn_state, _ := element_state(KDE_Button_State, elem, ctx)
-	now := get_frame_time(ctx)
+	btn_state, _ := sati.element_state(KDE_Button_State, elem, ctx)
+	now := sati.get_frame_time(ctx)
 	m := kde_parse_mnemonic(label)
 	activated := resp.activated
-	if !config.disabled && m.key != .None && shortcut_pressed(m.key, {.Alt}, ctx) {
+	if !config.disabled && m.key != .None && sati.shortcut_pressed(m.key, {.Alt}, ctx) {
 		activated = true
 		if btn_state != nil {
 			btn_state.animate_click_until = now + 0.100
-			schedule_frame_in(0.100, ctx)
+			sati.schedule_frame_in(0.100, ctx)
 		}
 	}
 	if config.auto_repeat && !config.disabled && btn_state != nil {
 		if resp.pressed {
 			btn_state.next_repeat = now + 0.300
-			schedule_frame_in(0.300, ctx)
+			sati.schedule_frame_in(0.300, ctx)
 		} else if resp.held && btn_state.next_repeat > 0 {
 			if now >= btn_state.next_repeat {
 				activated = true
 				btn_state.next_repeat = now + 0.100
 			}
-			schedule_frame_in(f32(max(btn_state.next_repeat - now, 0.01)), ctx)
+			sati.schedule_frame_in(f32(max(btn_state.next_repeat - now, 0.01)), ctx)
 		} else if !resp.captured {
 			btn_state.next_repeat = 0
 		}
 	}
 	anim_down := btn_state != nil && btn_state.animate_click_until > now
-	if anim_down {schedule_frame_in(f32(btn_state.animate_click_until - now), ctx)}
+	if anim_down {sati.schedule_frame_in(f32(btn_state.animate_click_until - now), ctx)}
 	visual_down := resp.held || anim_down
 
 	fill, outline, ink, show_shadow := kde_draw_button_frame(elem, resp, visual_down, config, style, ctx)
-	if !configure_rich_box({width = config.width != {} ? config.width : fit(min = 80), height = fixed(34),
-	                   padding = insets(1), overlay_color = config.overlay_color}, ctx) {return false}
-	shadow := [1]Shadow{{color = RGBA{0, 0, 0, 0.125}, offset = {0, 1}}}
-	if rich_box({width = grow(), height = grow(), padding = {left = 7, right = 7}, child_gap = 4,
-	        layout_direction = .LeftToRight, alignment = {x = .Center, y = .Center}, corner_radius = corners(5),
-	        color = fill, border = {{width = insets(1), color = outline}},
+	if !sati.configure_rich_box({width = config.width != {} ? config.width : sati.fit(min = 80), height = sati.fixed(34),
+	                   padding = sati.insets(1), overlay_color = config.overlay_color}, ctx) {return false}
+	shadow := [1]sati.Shadow{{color = sati.RGBA{0, 0, 0, 0.125}, offset = {0, 1}}}
+	if sati.rich_box({width = sati.grow(), height = sati.grow(), padding = {left = 7, right = 7}, child_gap = 4,
+	        layout_direction = .LeftToRight, alignment = {x = .Center, y = .Center}, corner_radius = sati.corners(5),
+	        color = fill, border = {{width = sati.insets(1), color = outline}},
 	        shadow = show_shadow ? shadow[:] : nil}, ctx = ctx) {
 		kde_icon(config.icon, config.icon_size > 0 ? config.icon_size : 16, ctx, config.disabled ? 0.45 : 1)
 		kde_draw_mnemonic(m, style, ctx, ink)
 		if config.menu_arrow {
 			p := style.palette
 			arrow_col := kde_mix_srgb(ink, p.button.a > 0 ? p.button : p.window, 0.15)
-			if box({width = fixed(16), height = fixed(16), alignment = {.Center, .Center}}, ctx = ctx) {
-				draw_chevron(.Down, arrow_col, 1, ctx)
+			if sati.box({width = sati.fixed(16), height = sati.fixed(16), alignment = {.Center, .Center}}, ctx = ctx) {
+				sati.draw_chevron(.Down, arrow_col, 1, ctx)
 			}
 		}
 	}
@@ -362,8 +356,8 @@ KDE_Tool_Popup_Mode :: enum {
 }
 
 KDE_Tool_Button_Config :: struct {
-	width:         Axis_Sizing,
-	icon:          Image_Handle,
+	width:         sati.Axis_Sizing,
+	icon:          sati.Image_Handle,
 	icon_size:     f32,
 	disabled:      bool,
 	checked:       bool,
@@ -371,7 +365,7 @@ KDE_Tool_Button_Config :: struct {
 	popup_mode:    KDE_Tool_Popup_Mode,
 	has_menu:      bool,
 	menu_open:     ^bool,
-	overlay_color: Color,
+	overlay_color: sati.Color,
 }
 
 @(private)
@@ -381,20 +375,20 @@ KDE_Tool_Button_State :: struct {
 
 // QToolButton with Breeze InlineLarge menu arrow, TabFocus, and InstantPopup press-to-open.
 kde_tool_button :: proc(label: string, style: KDE_Style, config: KDE_Tool_Button_Config = {},
-                        id: ID = {}, ctx: ^Context = nil) -> bool {
+                        id: sati.ID = {}, ctx: ^sati.Context = nil) -> bool {
 	instant := config.has_menu && config.popup_mode == .Instant_Popup
-	opened := open_box({}, id, ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(elem, {
+	opened := sati.open_box({}, id, ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(elem, {
 		disabled                 = config.disabled,
 		keep_focus               = true, // QToolButton uses Qt::TabFocus (click doesn't steal focus)
 		activate_on              = instant ? .Press : .Default,
 		disable_enter_activation = true,
-	}, ctx) : Response{}
+	}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 
-	tb_state, _ := element_state(KDE_Tool_Button_State, elem, ctx)
+	tb_state, _ := sati.element_state(KDE_Tool_Button_State, elem, ctx)
 	menu_is_open := config.menu_open != nil && config.menu_open^
 	activated := resp.activated
 	if instant && config.menu_open != nil {
@@ -406,7 +400,7 @@ kde_tool_button :: proc(label: string, style: KDE_Style, config: KDE_Tool_Button
 				config.menu_open^ = true
 			}
 			menu_is_open = config.menu_open^
-			request_frame(ctx)
+			sati.request_frame(ctx)
 		}
 	}
 	if tb_state != nil {tb_state.was_open = menu_is_open}
@@ -421,14 +415,14 @@ kde_tool_button :: proc(label: string, style: KDE_Style, config: KDE_Tool_Button
 	fill, outline, ink, show_shadow := kde_draw_button_frame(elem, resp, visual_down, btn_cfg, style, ctx)
 
 	inline_large := config.has_menu && label != ""
-	if !configure_rich_box({width = config.width != {} ? config.width : fit(), height = fixed(34),
-	                   padding = insets(1), overlay_color = config.overlay_color}, ctx) {return false}
-	shadow := [1]Shadow{{color = RGBA{0, 0, 0, 0.125}, offset = {0, 1}}}
-	if rich_box({width = grow(), height = grow(), padding = {left = 7, right = inline_large ? 0 : 7},
-	        layout_direction = .LeftToRight, alignment = {x = .Center, y = .Center}, corner_radius = corners(5),
-	        color = fill, border = {{width = insets(1), color = outline}},
+	if !sati.configure_rich_box({width = config.width != {} ? config.width : sati.fit(), height = sati.fixed(34),
+	                   padding = sati.insets(1), overlay_color = config.overlay_color}, ctx) {return false}
+	shadow := [1]sati.Shadow{{color = sati.RGBA{0, 0, 0, 0.125}, offset = {0, 1}}}
+	if sati.rich_box({width = sati.grow(), height = sati.grow(), padding = {left = 7, right = inline_large ? 0 : 7},
+	        layout_direction = .LeftToRight, alignment = {x = .Center, y = .Center}, corner_radius = sati.corners(5),
+	        color = fill, border = {{width = sati.insets(1), color = outline}},
 	        shadow = show_shadow ? shadow[:] : nil}, ctx = ctx) {
-		if box({width = grow(), height = grow(), child_gap = 4, layout_direction = .LeftToRight,
+		if sati.box({width = sati.grow(), height = sati.grow(), child_gap = 4, layout_direction = .LeftToRight,
 		        alignment = {x = .Center, y = .Center}}, ctx = ctx) {
 			kde_icon(config.icon, config.icon_size > 0 ? config.icon_size : 16, ctx, config.disabled ? 0.45 : 1)
 			if label != "" {kde_mnemonic_text(label, style, ctx, ink)}
@@ -437,9 +431,9 @@ kde_tool_button :: proc(label: string, style: KDE_Style, config: KDE_Tool_Button
 			// Breeze SC_ToolButtonMenu: 20px strip shifted 4px inward, 10px arrow in arrowColor.
 			p := style.palette
 			arrow_col := kde_mix_srgb(ink, p.button.a > 0 ? p.button : p.window, 0.15)
-			if box({width = fixed(20), height = grow(), padding = {right = 4}, alignment = {.Center, .Center}}, ctx = ctx) {
-				if box({width = fixed(10), height = fixed(10)}, ctx = ctx) {
-					draw_chevron(.Down, arrow_col, 1, ctx)
+			if sati.box({width = sati.fixed(20), height = sati.grow(), padding = {right = 4}, alignment = {.Center, .Center}}, ctx = ctx) {
+				if sati.box({width = sati.fixed(10), height = sati.fixed(10)}, ctx = ctx) {
+					sati.draw_chevron(.Down, arrow_col, 1, ctx)
 				}
 			}
 		}
@@ -448,7 +442,7 @@ kde_tool_button :: proc(label: string, style: KDE_Style, config: KDE_Tool_Button
 }
 
 @(private)
-kde_mix_srgb :: proc(a, b: RGBA, weight: f32) -> RGBA {
+kde_mix_srgb :: proc(a, b: sati.RGBA, weight: f32) -> sati.RGBA {
 	return {
 		math.round((a.r + (b.r - a.r) * weight) * 255) / 255,
 		math.round((a.g + (b.g - a.g) * weight) * 255) / 255,
@@ -460,15 +454,15 @@ kde_mix_srgb :: proc(a, b: RGBA, weight: f32) -> RGBA {
 KDE_Check_State :: enum {Off, Mixed, On}
 
 kde_check :: proc(label: string, value: ^KDE_Check_State, style: KDE_Style, tristate := false,
-                  id: ID = {}, ctx: ^Context = nil, overlay_color: Color = nil, disabled := false) -> bool {
+                  id: sati.ID = {}, ctx: ^sati.Context = nil, overlay_color: sati.Color = nil, disabled := false) -> bool {
 	if value == nil {return false}
-	opened := open_box({}, id, ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(elem, {disabled = disabled, disable_enter_activation = true}, ctx) : Response{}
+	opened := sati.open_box({}, id, ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(elem, {disabled = disabled, disable_enter_activation = true}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	m := kde_parse_mnemonic(label)
-	activated := resp.activated || (!disabled && m.key != .None && shortcut_pressed(m.key, {.Alt}, ctx))
+	activated := resp.activated || (!disabled && m.key != .None && sati.shortcut_pressed(m.key, {.Alt}, ctx))
 	if activated {
 		#partial switch value^ {
 		case .Off: value^ = tristate ? .Mixed : .On
@@ -480,51 +474,51 @@ kde_check :: proc(label: string, value: ^KDE_Check_State, style: KDE_Style, tris
 	return activated
 }
 
-kde_radio :: proc(label: string, checked: bool, style: KDE_Style, id: ID = {}, ctx: ^Context = nil,
-                   overlay_color: Color = nil, disabled := false, pointer_only := false) -> bool {
-	opened := open_box({}, id, ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(elem, {
+kde_radio :: proc(label: string, checked: bool, style: KDE_Style, id: sati.ID = {}, ctx: ^sati.Context = nil,
+                   overlay_color: sati.Color = nil, disabled := false, pointer_only := false) -> bool {
+	opened := sati.open_box({}, id, ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(elem, {
 		disabled                 = disabled,
 		pointer_only             = pointer_only,
 		disable_enter_activation = true,
-	}, ctx) : Response{}
+	}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	m := kde_parse_mnemonic(label)
-	activated := resp.activated || (!disabled && m.key != .None && shortcut_pressed(m.key, {.Alt}, ctx))
+	activated := resp.activated || (!disabled && m.key != .None && sati.shortcut_pressed(m.key, {.Alt}, ctx))
 	kde_draw_indicator(elem, label, checked || activated ? .On : .Off, true, resp, style, ctx, overlay_color, disabled)
 	return activated
 }
 
 // Exclusive QRadioButton + QButtonGroup: single Tab stop on the active item,
 // Left/Right/Up/Down arrow keys immediately move selection and focus without wrap.
-kde_radio_group :: proc(selected: ^int, labels: []string, style: KDE_Style, id: ID = {},
-                        ctx: ^Context = nil, vertical := false, gap: f32 = 6,
-                        overlays: []Color = nil) -> bool {
+kde_radio_group :: proc(selected: ^int, labels: []string, style: KDE_Style, id: sati.ID = {},
+                        ctx: ^sati.Context = nil, vertical := false, gap: f32 = 6,
+                        overlays: []sati.Color = nil) -> bool {
 	if selected == nil || len(labels) == 0 {return false}
-	if !open_box({
-		width            = fit(),
-		height           = fit(),
+	if !sati.open_box({
+		width            = sati.fit(),
+		height           = sati.fit(),
 		layout_direction = vertical ? .TopToBottom : .LeftToRight,
 		alignment        = {y = .Center},
 		child_gap        = gap,
 	}, id, ctx) {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 
-	group_id := get_element_id({}, ctx)
+	group_id := sati.get_element_id({}, ctx)
 	active_idx := clamp(selected^, 0, len(labels) - 1)
 	old := selected^
-	focused := get_focus(ctx)
+	focused := sati.get_focus(ctx)
 
 	moved_to := -1
 	for _, i in labels {
-		item_id := child_id(group_id, "radio", u64(i), ctx)
-		item_elem := get_element_id(item_id, ctx)
+		item_id := sati.child_id(group_id, "radio", u64(i), ctx)
+		item_elem := sati.get_element_id(item_id, ctx)
 		if focused == item_elem {
 			dir := 0
-			if key_pressed(.Left, item_elem, ctx = ctx) || key_pressed(.Up, item_elem, ctx = ctx) {dir = -1}
-			if key_pressed(.Right, item_elem, ctx = ctx) || key_pressed(.Down, item_elem, ctx = ctx) {dir = 1}
+			if sati.key_pressed(.Left, item_elem, ctx = ctx) || sati.key_pressed(.Up, item_elem, ctx = ctx) {dir = -1}
+			if sati.key_pressed(.Right, item_elem, ctx = ctx) || sati.key_pressed(.Down, item_elem, ctx = ctx) {dir = 1}
 			next := clamp(i + dir, 0, len(labels) - 1)
 			if dir != 0 && next != i {
 				selected^ = next
@@ -536,22 +530,22 @@ kde_radio_group :: proc(selected: ^int, labels: []string, style: KDE_Style, id: 
 
 	active_idx = clamp(selected^, 0, len(labels) - 1)
 	for label, i in labels {
-		item_id := child_id(group_id, "radio", u64(i), ctx)
-		ov: Color = i < len(overlays) ? overlays[i] : nil
+		item_id := sati.child_id(group_id, "radio", u64(i), ctx)
+		ov: sati.Color = i < len(overlays) ? overlays[i] : nil
 		if kde_radio(label, active_idx == i, style, item_id, ctx, ov, pointer_only = (i != active_idx)) {
 			selected^ = i
-			set_focus(item_id, false, ctx)
+			sati.set_focus(item_id, false, ctx)
 		}
 	}
 	if moved_to >= 0 {
-		set_focus(child_id(group_id, "radio", u64(moved_to), ctx), true, ctx)
+		sati.set_focus(sati.child_id(group_id, "radio", u64(moved_to), ctx), true, ctx)
 	}
 	return selected^ != old
 }
 
 @(private)
-kde_draw_indicator :: proc(elem: Element_ID, label: string, value: KDE_Check_State, radio: bool,
-                           resp: Response, style: KDE_Style, ctx: ^Context, overlay_color: Color, disabled := false) {
+kde_draw_indicator :: proc(elem: sati.Element_ID, label: string, value: KDE_Check_State, radio: bool,
+                           resp: sati.Response, style: KDE_Style, ctx: ^sati.Context, overlay_color: sati.Color, disabled := false) {
 	p := style.palette
 	base_btn := p.button.a > 0 ? p.button : p.window
 	focus := kde_focus_color(p)
@@ -560,9 +554,9 @@ kde_draw_indicator :: proc(elem: Element_ID, label: string, value: KDE_Check_Sta
 	rim := p.button.a > 0 ? kde_mix_srgb(p.window, p.ink, 0.2) : p.outline
 
 	is_on := value != .Off
-	check_t := animate_bool(child_id(elem, "chk_anim", ctx = ctx), is_on, 100, ctx)
-	hover_t := animate_bool(child_id(elem, "hov_anim", ctx = ctx), resp.hovered && !disabled, 100, ctx)
-	focus_t := animate_bool(child_id(elem, "foc_anim", ctx = ctx), resp.focused && !disabled, 100, ctx)
+	check_t := sati.animate_bool(sati.child_id(elem, "chk_anim", ctx = ctx), is_on, 100, ctx)
+	hover_t := sati.animate_bool(sati.child_id(elem, "hov_anim", ctx = ctx), resp.hovered && !disabled, 100, ctx)
+	focus_t := sati.animate_bool(sati.child_id(elem, "foc_anim", ctx = ctx), resp.focused && !disabled, 100, ctx)
 
 	fill := resp.held && !disabled ? kde_darken_srgb(base_btn, 1.10) : base_btn
 	if check_t > 0 && !disabled {
@@ -574,58 +568,55 @@ kde_draw_indicator :: proc(elem: Element_ID, label: string, value: KDE_Check_Sta
 	}
 
 	// Breeze: 20x20 indicator (inset 2px -> 16x16 visual box) + 4px item spacing = 24px text start.
-	if !configure_rich_box({width = fit(), height = fit(min = 22), child_gap = 4, layout_direction = .LeftToRight,
+	if !sati.configure_rich_box({width = sati.fit(), height = sati.fit(min = 22), child_gap = 4, layout_direction = .LeftToRight,
 	                   alignment = {y = .Center}, overlay_color = overlay_color}, ctx) {return}
-	if box({width = fixed(20), height = fixed(20), padding = insets(2)}, ctx = ctx) {
-		if box({width = fixed(16), height = fixed(16), color = fill,
-		        corner_radius = corners(radio ? 8 : 4),
-		        border = {width = insets(1), color = border_col}}, ctx = ctx) {
+	if sati.box({width = sati.fixed(20), height = sati.fixed(20), padding = sati.insets(2)}, ctx = ctx) {
+		if sati.box({width = sati.fixed(16), height = sati.fixed(16), color = fill,
+		        corner_radius = sati.corners(radio ? 8 : 4),
+		        border = {width = sati.insets(1), color = border_col}}, ctx = ctx) {
 			switch value {
 			case .Off:
 			case .Mixed:
 				// Breeze CheckPartial: 3 horizontal 2x2 squares at (3,7), (7,7), (11,7).
-				draw_rect({3, 7, 2, 2}, ink, ctx = ctx)
-				draw_rect({7, 7, 2, 2}, ink, ctx = ctx)
-				draw_rect({11, 7, 2, 2}, ink, ctx = ctx)
+				sati.draw_rect({3, 7, 2, 2}, ink, ctx = ctx)
+				sati.draw_rect({7, 7, 2, 2}, ink, ctx = ctx)
+				sati.draw_rect({11, 7, 2, 2}, ink, ctx = ctx)
 			case .On:
 				if radio {
 					// Breeze RadioOn: centered 6x6 dot (radius 3) scaled by animation.
 					r := 3 * max(check_t, 0.01)
-					draw_rect({8 - r, 8 - r, r * 2, r * 2}, ink, corners(r), ctx = ctx)
+					sati.draw_rect({8 - r, 8 - r, r * 2, r * 2}, ink, sati.corners(r), ctx = ctx)
 				} else {
 					// Breeze CheckOn: 2px polyline (4,8)->(7,11)->(12.5,5.5).
-					draw_polyline({{4, 8}, {7, 11}, {12.5, 5.5}}, ink, 2.0, ctx = ctx)
+					sati.draw_polyline({{4, 8}, {7, 11}, {12.5, 5.5}}, ink, 2.0, ctx = ctx)
 				}
 			}
 		}
 	}
-	if box({width = fit(), height = fit()}, "lbl", ctx) {
+	if sati.box({width = sati.fit(), height = sati.fit()}, "lbl", ctx) {
 		kde_mnemonic_text(label, style, ctx, ink)
 		// Breeze renderFocusLine: 1px focus line 2px below label text (never on indicator border).
 		kde_render_focus_line(focus, focus_t, ctx)
 	}
 }
 
-kde_field :: proc(buffer: ^[dynamic]u8, style: KDE_Style, config: Text_Input_Config = {},
-                  id: ID = {}, ctx: ^Context = nil) -> Text_Input_Result {
+kde_field :: proc(buffer: ^[dynamic]u8, style: KDE_Style, config: sati.Text_Input_Config = {},
+                  id: sati.ID = {}, ctx: ^sati.Context = nil) -> sati.Text_Input_Result {
 	cfg := kde_field_config(config, style)
 	if cfg.password_mask == 0 {cfg.password_mask = '●'}
 	p := style.palette
-	elem := get_element_id(id, ctx)
-	focused := get_focus(ctx) == elem
-	hovered := false
-	if state := get_context_state(ctx); state != nil && !cfg.disabled {
-		hovered = state.interaction.hovered_target_id == elem
-	}
+	elem := sati.get_element_id(id, ctx)
+	focused := sati.get_focus(ctx) == elem
+	hovered := !cfg.disabled && sati.get_hovered_element(ctx) == elem
 	outline := p.outline
 	if !cfg.disabled {
 		if focused {outline = kde_focus_color(p)} else if hovered {outline = kde_hover_color(p)}
 	}
-	cfg.border = {width = insets(1), color = outline}
-	return text_input(buffer, cfg, id, ctx)
+	cfg.border = {width = sati.insets(1), color = outline}
+	return sati.text_input(buffer, cfg, id, ctx)
 }
 
-kde_document_layout :: proc(style: KDE_Style) -> Rich_Text_Layout {
+kde_document_layout :: proc(style: KDE_Style) -> sati.Rich_Text_Layout {
 	return {
 		bold_font = style.bold_font, heading_size = 20, heading_line_height = 28,
 		body_line_height = 18, bullet_indent = 40, bullet_gap = 6, bullet_radius = 3,
@@ -633,10 +624,10 @@ kde_document_layout :: proc(style: KDE_Style) -> Rich_Text_Layout {
 }
 
 @(private)
-kde_field_config :: proc(config: Text_Input_Config, style: KDE_Style) -> Text_Input_Config {
+kde_field_config :: proc(config: sati.Text_Input_Config, style: KDE_Style) -> sati.Text_Input_Config {
 	cfg := config
-	if cfg.width == {} {cfg.width = grow()}
-	if cfg.height == {} {cfg.height = fixed(32)}
+	if cfg.width == {} {cfg.width = sati.grow()}
+	if cfg.height == {} {cfg.height = sati.fixed(32)}
 	cfg.explicit_style = true
 	cfg.font = style.font
 	cfg.font_size = style.font_size
@@ -646,7 +637,7 @@ kde_field_config :: proc(config: Text_Input_Config, style: KDE_Style) -> Text_In
 	cfg.selection_color = style.palette.selection
 	cfg.caret_color = style.palette.ink
 	if cfg.padding == {} {cfg.padding = {left = 6, right = 6, top = 5, bottom = 5}}
-	if cfg.corner_radius == {} {cfg.corner_radius = corners(cfg.multiline ? 0 : 5)}
+	if cfg.corner_radius == {} {cfg.corner_radius = sati.corners(cfg.multiline ? 0 : 5)}
 	return cfg
 }
 
@@ -654,14 +645,14 @@ kde_field_config :: proc(config: Text_Input_Config, style: KDE_Style) -> Text_In
 KDE_PROGRESS_THICKNESS :: 6
 
 @(private)
-kde_progress_groove :: proc(width: Axis_Sizing, window, ink: RGBA, opacity: f32, ctx: ^Context, clip := false) -> bool {
+kde_progress_groove :: proc(width: sati.Axis_Sizing, window, ink: sati.RGBA, opacity: f32, ctx: ^sati.Context, clip := false) -> bool {
 	rim := ink
 	rim.a = 0.2 // Breeze frame contrast for the reference profile.
-	return open_box({
-		width = width, height = fixed(KDE_PROGRESS_THICKNESS),
-		corner_radius = corners(KDE_PROGRESS_THICKNESS * 0.5),
+	return sati.open_box({
+		width = width, height = sati.fixed(KDE_PROGRESS_THICKNESS),
+		corner_radius = sati.corners(KDE_PROGRESS_THICKNESS * 0.5),
 		color = kde_mix_srgb(window, ink, 0.7 * opacity),
-		border = {width = insets(1), color = rim},
+		border = {width = sati.insets(1), color = rim},
 		clip = {horizontal = clip},
 	}, ctx = ctx)
 }
@@ -673,36 +664,36 @@ KDE_Progress_Paint :: struct {
 	inverted: bool,
 	v:        f32,
 	now:      f64,
-	accent:   RGBA,
+	accent:   sati.RGBA,
 }
 
 @(private)
-kde_paint_progress_fill :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr) {
+kde_paint_progress_fill :: proc(canvas: ^sati.Paint_Canvas, bounds: sati.Bounds, data: rawptr) {
 	d := cast(^KDE_Progress_Paint)data
 	if d.vertical {
 		if bounds.height <= 0 {return}
 		if d.is_busy {
 			phase := f32(math.mod(d.now * 90.0, f64(bounds.height + 28))) - 14
-			canvas_rect(canvas, {0, phase, KDE_PROGRESS_THICKNESS, 14}, d.accent, corners(KDE_PROGRESS_THICKNESS * 0.5))
+			sati.paint_canvas_rect(canvas, {0, phase, KDE_PROGRESS_THICKNESS, 14}, d.accent, sati.corners(KDE_PROGRESS_THICKNESS * 0.5))
 		} else if d.v > 0 {
 			fh := bounds.height * d.v
 			fy := d.inverted ? f32(0) : (bounds.height - fh)
-			canvas_rect(canvas, {0, fy, KDE_PROGRESS_THICKNESS, fh}, d.accent, corners(KDE_PROGRESS_THICKNESS * 0.5))
+			sati.paint_canvas_rect(canvas, {0, fy, KDE_PROGRESS_THICKNESS, fh}, d.accent, sati.corners(KDE_PROGRESS_THICKNESS * 0.5))
 		}
 	} else {
 		if bounds.width <= 0 {return}
 		if d.is_busy {
 			phase := f32(math.mod(d.now * 90.0, f64(bounds.width + 28))) - 14
-			canvas_rect(canvas, {phase, 0, 14, KDE_PROGRESS_THICKNESS}, d.accent, corners(KDE_PROGRESS_THICKNESS * 0.5))
+			sati.paint_canvas_rect(canvas, {phase, 0, 14, KDE_PROGRESS_THICKNESS}, d.accent, sati.corners(KDE_PROGRESS_THICKNESS * 0.5))
 		} else if d.v > 0 {
 			fw := bounds.width * d.v
-			canvas_rect(canvas, {bounds.width - fw, 0, fw, KDE_PROGRESS_THICKNESS}, d.accent, corners(KDE_PROGRESS_THICKNESS * 0.5))
+			sati.paint_canvas_rect(canvas, {bounds.width - fw, 0, fw, KDE_PROGRESS_THICKNESS}, d.accent, sati.corners(KDE_PROGRESS_THICKNESS * 0.5))
 		}
 	}
 }
 
 KDE_Progress_Config :: struct {
-	orientation:         Slider_Orientation, // .Horizontal (default) or .Vertical
+	orientation:         sati.Slider_Orientation, // .Horizontal (default) or .Vertical
 	inverted_appearance: bool,
 	format:              string, // Qt format placeholders: "%p%", "%v", "%m" (default "%p%")
 	minimum:             i32,    // Optional integer range for %v/%m and busy (min == 0 && max == 0)
@@ -738,11 +729,9 @@ kde_progress_format_text :: proc(value_frac: f32, val_i, min_i, max_i: i32, has_
 	return strings.to_string(b)
 }
 
-kde_progress :: proc(value: f32, style: KDE_Style, id: ID = {}, ctx: ^Context = nil, display: string = "",
+kde_progress :: proc(value: f32, style: KDE_Style, id: sati.ID = {}, ctx: ^sati.Context = nil, display: string = "",
                      height: f32 = 20, text_visible := true, busy := false, disabled := false,
                      config: KDE_Progress_Config = {}) {
-	state := get_context_state(ctx)
-	if state == nil {return}
 	is_busy := busy || (config.has_range && config.minimum == 0 && config.maximum == 0)
 	v: f32
 	val_i: i32
@@ -758,22 +747,22 @@ kde_progress :: proc(value: f32, style: KDE_Style, id: ID = {}, ctx: ^Context = 
 
 	if config.orientation == .Vertical {
 		rim := p.ink; rim.a = 0.2
-		if open_box({width = fixed(max(height, KDE_PROGRESS_THICKNESS)), height = grow(), alignment = {.Center, .Center}}, id, ctx) {
-			if open_box({
-				width = fixed(KDE_PROGRESS_THICKNESS), height = grow(),
-				corner_radius = corners(KDE_PROGRESS_THICKNESS * 0.5),
+		if sati.open_box({width = sati.fixed(max(height, KDE_PROGRESS_THICKNESS)), height = sati.grow(), alignment = {.Center, .Center}}, id, ctx) {
+			if sati.open_box({
+				width = sati.fixed(KDE_PROGRESS_THICKNESS), height = sati.grow(),
+				corner_radius = sati.corners(KDE_PROGRESS_THICKNESS * 0.5),
 				color = kde_mix_srgb(p.window, p.ink, 0.14),
-				border = {width = insets(1), color = rim},
+				border = {width = sati.insets(1), color = rim},
 				clip = {vertical = true},
 			}, ctx = ctx) {
-				draw_custom(kde_paint_progress_fill, KDE_Progress_Paint{
+				sati.draw_custom(kde_paint_progress_fill, KDE_Progress_Paint{
 					vertical = true, is_busy = is_busy, inverted = config.inverted_appearance,
-					v = v, now = get_frame_time(ctx), accent = accent,
+					v = v, now = sati.get_frame_time(ctx), accent = accent,
 				}, .Background, ctx)
-				if is_busy {request_frame(ctx)}
-				close_box(ctx)
+				if is_busy {sati.request_frame(ctx)}
+				sati.close_box(ctx)
 			}
-			close_box(ctx)
+			sati.close_box(ctx)
 		}
 		return
 	}
@@ -782,31 +771,31 @@ kde_progress :: proc(value: f32, style: KDE_Style, id: ID = {}, ctx: ^Context = 
 	if text_visible && !is_busy {
 		label_width = math.ceil(max(kde_text_width(label, style, ctx), kde_text_width("100%", style, ctx)))
 	}
-	if box({width = grow(), height = fixed(height), layout_direction = .LeftToRight, child_gap = 4,
+	if sati.box({width = sati.grow(), height = sati.fixed(height), layout_direction = .LeftToRight, child_gap = 4,
 	        padding = {left = 2, right = 2}, alignment = {y = .Center}}, id, ctx) {
-		if kde_progress_groove(grow(), p.window, p.ink, 0.2, ctx, clip = true) {
+		if kde_progress_groove(sati.grow(), p.window, p.ink, 0.2, ctx, clip = true) {
 			if is_busy {
 				// Breeze indeterminate progress: 14px scrolling accent segment.
-				draw_custom(kde_paint_progress_fill, KDE_Progress_Paint{
+				sati.draw_custom(kde_paint_progress_fill, KDE_Progress_Paint{
 					vertical = false, is_busy = true, inverted = config.inverted_appearance,
-					v = v, now = get_frame_time(ctx), accent = accent,
+					v = v, now = sati.get_frame_time(ctx), accent = accent,
 				}, .Background, ctx)
-				request_frame(ctx)
+				sati.request_frame(ctx)
 			} else if v > 0 {
 				if config.inverted_appearance {
-					draw_custom(kde_paint_progress_fill, KDE_Progress_Paint{
+					sati.draw_custom(kde_paint_progress_fill, KDE_Progress_Paint{
 						vertical = false, is_busy = false, inverted = true,
 						v = v, accent = accent,
 					}, .Background, ctx)
-				} else if open_box({width = percent(v), height = grow(), clip = {horizontal = true}}, ctx = ctx) {
-					if kde_progress_groove(grow(KDE_PROGRESS_THICKNESS), p.window, accent, 1, ctx) {close_box(ctx)}
-					close_box(ctx)
+				} else if sati.open_box({width = sati.percent(v), height = sati.grow(), clip = {horizontal = true}}, ctx = ctx) {
+					if kde_progress_groove(sati.grow(KDE_PROGRESS_THICKNESS), p.window, accent, 1, ctx) {sati.close_box(ctx)}
+					sati.close_box(ctx)
 				}
 			}
-			close_box(ctx)
+			sati.close_box(ctx)
 		}
 		if text_visible && !is_busy {
-			if box({width = fixed(label_width), height = grow(), alignment = {.Center, .Center}}, ctx = ctx) {
+			if sati.box({width = sati.fixed(label_width), height = sati.grow(), alignment = {.Center, .Center}}, ctx = ctx) {
 				kde_text(label, style, ctx, disabled ? p.disabled : p.ink)
 			}
 		}
@@ -817,10 +806,10 @@ KDE_Tab :: struct {
 	key:           u64,
 	label:         string,
 	width:         f32,
-	icon:          Image_Handle,
+	icon:          sati.Image_Handle,
 	disabled:      bool,
 	closable:      bool, // Per-tab override or enabled globally via KDE_Tab_Config.closable
-	overlay_color: Color,
+	overlay_color: sati.Color,
 }
 
 KDE_Tab_Config :: struct {
@@ -872,8 +861,8 @@ kde_tab_offset :: proc(anim: ^KDE_Tab_Motion, now: f64) -> f32 {
 }
 
 @(private)
-kde_tab_motion :: proc(strip: Element_ID, key: u64, ctx: ^Context) -> ^KDE_Tab_Motion {
-	motion, _ := element_state(KDE_Tab_Motion, child_id(strip, "motion", key, ctx), ctx)
+kde_tab_motion :: proc(strip: sati.Element_ID, key: u64, ctx: ^sati.Context) -> ^KDE_Tab_Motion {
+	motion, _ := sati.element_state(KDE_Tab_Motion, sati.child_id(strip, "motion", key, ctx), ctx)
 	return motion
 }
 
@@ -881,34 +870,34 @@ kde_tab_motion :: proc(strip: Element_ID, key: u64, ctx: ^Context) -> ^KDE_Tab_M
 // keys must be stable and unique, and widths are logical units.
 // Returns (selection_changed, tab_moved, closed_key) where closed_key != 0 when a tab's close button was clicked.
 kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE_Tab_Config = KDE_TABS,
-                 id: ID = {}, ctx: ^Context = nil) -> (changed, moved: bool, closed_key: u64) {
+                 id: sati.ID = {}, ctx: ^sati.Context = nil) -> (changed, moved: bool, closed_key: u64) {
 	if len(items) == 0 || selected == nil {return}
 	for tab in items {
 		if !(tab.width > 0) || math.is_inf(tab.width) {return}
 	}
-	opened := open_box({}, id, ctx)
-	owner := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(owner, {
+	opened := sati.open_box({}, id, ctx)
+	owner := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(owner, {
 		captures_wheel      = true,
 		captures_touch_drag = config.movable,
 		touch_drag_axis     = .Horizontal,
-	}, ctx) : Response{}
+	}, ctx) : sati.Response{}
 	if !opened {return}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	strip_width := kde_tab_x(items, len(items))
-	if !configure_box({width = fixed(strip_width), height = fixed(30), layout_direction = .LeftToRight, clip = {horizontal = true}}, ctx) {
+	if !sati.configure_box({width = sati.fixed(strip_width), height = sati.fixed(30), layout_direction = .LeftToRight, clip = {horizontal = true}}, ctx) {
 		return
 	}
-	drag, _ := element_state(KDE_Tab_Drag, owner, ctx)
+	drag, _ := sati.element_state(KDE_Tab_Drag, owner, ctx)
 	if drag == nil {return}
-	bounds, has_bounds := previous_bounds(owner, ctx)
-	now := get_frame_time(ctx)
+	bounds, has_bounds := sati.previous_bounds(owner, ctx)
+	now := sati.get_frame_time(ctx)
 
 	// Ctrl+Tab / Ctrl+Shift+Tab wraps across enabled tabs (QTabWidget).
 	if config.handle_ctrl_tab && drag.phase == .Idle {
 		ctrl_dir := 0
-		if shortcut_pressed(.Tab, {.Ctrl, .Shift}, ctx) {ctrl_dir = -1}
-		else if shortcut_pressed(.Tab, {.Ctrl}, ctx)    {ctrl_dir = 1}
+		if sati.shortcut_pressed(.Tab, {.Ctrl, .Shift}, ctx) {ctrl_dir = -1}
+		else if sati.shortcut_pressed(.Tab, {.Ctrl}, ctx)    {ctrl_dir = 1}
 		if ctrl_dir != 0 {
 			cur_i := -1
 			for tab, i in items {if tab.key == selected^ {cur_i = i; break}}
@@ -942,7 +931,7 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 		i := kde_tab_at(items, px)
 		if i >= 0 && !items[i].disabled && (config.closable || items[i].closable) {
 			closed_key = items[i].key
-			request_frame(ctx)
+			sati.request_frame(ctx)
 		}
 	}
 	if has_bounds && resp.pressed {
@@ -955,11 +944,11 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 			if tab_closable && px >= tab_right - 22 && px <= tab_right - 4 && py >= 6 && py <= 24 {
 				close_hit_tab = i
 				closed_key = items[i].key
-				request_frame(ctx)
+				sati.request_frame(ctx)
 			} else {
 				changed = selected^ != items[i].key
 				selected^ = items[i].key
-				if changed {request_frame(ctx)}
+				if changed {sati.request_frame(ctx)}
 				if config.movable {
 					drag^ = {.Pressed, selected^, resp.press_origin}
 				}
@@ -973,7 +962,7 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 		for tab, i in items {
 			if tab.key == drag.key {dragged = i; break}
 		}
-		if dragged < 0 || !config.movable || (!resp.captured && !resp.released) || shortcut_pressed(.Escape, {}, ctx) {
+		if dragged < 0 || !config.movable || (!resp.captured && !resp.released) || sati.shortcut_pressed(.Escape, {}, ctx) {
 			drag^ = {}
 		}
 	}
@@ -1014,18 +1003,18 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 			drag^ = {}
 		}
 	}
-	if get_focus(ctx) == owner && drag.phase == .Idle {
+	if sati.get_focus(ctx) == owner && drag.phase == .Idle {
 		dir := 0
-		if key_pressed(.Left, owner, ctx = ctx)  {dir = -1}
-		if key_pressed(.Right, owner, ctx = ctx) {dir = 1}
-		if key_pressed(.Home, owner, ctx = ctx) {
+		if sati.key_pressed(.Left, owner, ctx = ctx)  {dir = -1}
+		if sati.key_pressed(.Right, owner, ctx = ctx) {dir = 1}
+		if sati.key_pressed(.Home, owner, ctx = ctx) {
 			for tab in items {
 				if !tab.disabled {
 					if selected^ != tab.key {selected^ = tab.key; changed = true}
 					break
 				}
 			}
-		} else if key_pressed(.End, owner, ctx = ctx) {
+		} else if sati.key_pressed(.End, owner, ctx = ctx) {
 			for j := len(items) - 1; j >= 0; j -= 1 {
 				if !items[j].disabled {
 					if selected^ != items[j].key {selected^ = items[j].key; changed = true}
@@ -1055,7 +1044,7 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 		offset := kde_tab_offset(kde_tab_motion(owner, tab.key, ctx), now)
 		following := drag.phase == .Dragging && drag.key == tab.key
 		if following {offset = resp.pointer_position.x - drag.origin.x}
-		if offset != 0 && !following {request_frame(ctx)}
+		if offset != 0 && !following {sati.request_frame(ctx)}
 		active := tab.key == selected^
 		p := style.palette
 		fill := active ? p.group : (config.document_mode ? p.window : p.inactive_tab)
@@ -1063,25 +1052,25 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 			fill = kde_mix_srgb(fill, kde_hover_color(p), 0.2)
 		}
 		tab_closable := config.closable || tab.closable
-		if rich_box({
-			width = fixed(tab.width), height = fixed(30), layout_direction = .LeftToRight,
+		if sati.rich_box({
+			width = sati.fixed(tab.width), height = sati.fixed(30), layout_direction = .LeftToRight,
 			alignment = {x = .Center, y = .Center}, child_gap = 4, padding = {left = 6, right = 6},
 			floating = {anchor = .Parent, offset = {x+offset, 0}, z_index = following ? 3 : active ? 2 : 1, inherit_clip = true},
 			color = fill, overlay_color = tab.overlay_color,
 			corner_radius = {top_left = active || i == 0 ? 5 : 0, top_right = active || i == len(items)-1 ? 5 : 0},
-			border = active ? []Border{{width = {left = 1, right = 1, top = 1}, color = p.outline},
-			                            {width = {top = 3}, color = p.accent}} : []Border{{width = {bottom = 1}, color = p.outline}},
-		}, child_id(owner, "tab", tab.key, ctx), ctx) {
-			if tab.icon != INVALID_IMAGE_HANDLE {
+			border = active ? []sati.Border{{width = {left = 1, right = 1, top = 1}, color = p.outline},
+			                            {width = {top = 3}, color = p.accent}} : []sati.Border{{width = {bottom = 1}, color = p.outline}},
+		}, sati.child_id(owner, "tab", tab.key, ctx), ctx) {
+			if tab.icon != sati.INVALID_IMAGE_HANDLE {
 				kde_icon(tab.icon, 16, ctx, tab.disabled ? 0.45 : 1)
 			}
 			kde_text(tab.label, style, ctx, tab.disabled ? p.disabled : p.ink)
 			if tab_closable && !tab.disabled {
 				close_hov := i == hovered && ptr_local.x >= x + tab.width - 22 && ptr_local.x <= x + tab.width - 4 && ptr_local.y >= 6 && ptr_local.y <= 24
 				x_col := close_hov ? kde_hover_color(p) : p.disabled
-				if box({width = fixed(14), height = fixed(14), alignment = {.Center, .Center}}, ctx = ctx) {
-					draw_line({3, 3}, {11, 11}, x_col, 1.2, false, .Local, ctx)
-					draw_line({11, 3}, {3, 11}, x_col, 1.2, false, .Local, ctx)
+				if sati.box({width = sati.fixed(14), height = sati.fixed(14), alignment = {.Center, .Center}}, ctx = ctx) {
+					sati.draw_line({3, 3}, {11, 11}, x_col, 1.2, false, .Local, ctx)
+					sati.draw_line({11, 3}, {3, 11}, x_col, 1.2, false, .Local, ctx)
 				}
 			}
 		}
@@ -1090,7 +1079,7 @@ kde_tabs :: proc(items: []KDE_Tab, selected: ^u64, style: KDE_Style, config: KDE
 	return
 }
 
-kde_widget_palette :: proc(p: KDE_Palette) -> Theme_Palette {
+kde_widget_palette :: proc(p: KDE_Palette) -> sati.Theme_Palette {
 	return {
 		color_background = p.window, color_recessed = p.group, color_input = p.view,
 		color_sidebar = p.group, color_header = p.header.a > 0 ? p.header : p.window, color_menu = p.view, color_surface = p.group,
@@ -1114,7 +1103,7 @@ KDE_Slider_Tick_Position :: enum {
 }
 
 KDE_Slider_Config :: struct {
-	orientation:         Slider_Orientation, // .Horizontal (default) or .Vertical
+	orientation:         sati.Slider_Orientation, // .Horizontal (default) or .Vertical
 	inverted_appearance: bool,
 	inverted_controls:   bool,
 	no_tracking:         bool, // false (default) = live updates during drag; true = commit on release
@@ -1138,7 +1127,7 @@ kde_apply_range_wheel :: proc(
 	accum: ^f32,
 	value: ^i32,
 	minimum, maximum, single_step, page_step: i32,
-	resp: Response,
+	resp: sati.Response,
 	inverted_controls := false,
 	wrapping := false,
 ) {
@@ -1184,44 +1173,44 @@ kde_slider_value_at :: proc(left, travel: f32, minimum, maximum: i32, inverted :
 // Breeze QSlider: horizontal/vertical, 20-unit handle + 6-unit groove, page-step repeat stopping at
 // pressValue (qslider.cpp:354), middle-click absolute seek, tickmarks, invertedAppearance/Controls, no_tracking.
 kde_slider :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, page_step: i32 = 10,
-                   id: ID = {}, ctx: ^Context = nil, single_step: i32 = 1, disabled := false,
+                   id: sati.ID = {}, ctx: ^sati.Context = nil, single_step: i32 = 1, disabled := false,
                    config: KDE_Slider_Config = {}) -> bool {
 	if value == nil || maximum <= minimum || page_step < 0 {return false}
 	vertical := config.orientation == .Vertical
-	opened := open_box({}, id, ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(elem, {
+	opened := sati.open_box({}, id, ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(elem, {
 		disabled            = disabled,
 		captures_wheel      = true,
 		captures_touch_drag = true,
 		touch_drag_axis     = vertical ? .Vertical : .Horizontal,
-	}, ctx) : Response{}
+	}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	has_ticks := config.tick_position != .No_Ticks
 	cross_dim: f32 = has_ticks ? 28 : 20
-	if .Touch_Screen in get_platform_capabilities(ctx) {
+	if .Touch_Screen in sati.get_platform_capabilities(ctx) {
 		cross_dim = max(cross_dim, 32)
 	}
 	if vertical {
-		if !configure_box({width = fixed(cross_dim), height = grow(min = 20)}, ctx) {return false}
+		if !sati.configure_box({width = sati.fixed(cross_dim), height = sati.grow(min = 20)}, ctx) {return false}
 	} else {
-		if !configure_box({width = grow(min = 20), height = fixed(cross_dim)}, ctx) {return false}
+		if !sati.configure_box({width = sati.grow(min = 20), height = sati.fixed(cross_dim)}, ctx) {return false}
 	}
-	state, _ := element_state(KDE_Slider_Gesture, elem, ctx)
+	state, _ := sati.element_state(KDE_Slider_Gesture, elem, ctx)
 	if state == nil {return false}
-	bounds, known := previous_bounds(elem, ctx)
+	bounds, known := sati.previous_bounds(elem, ctx)
 	p := style.palette
 	old := value^
 	range := f64(maximum) - f64(minimum)
 	// Vertical QSlider has minimum at bottom unless inverted_appearance is true.
 	visual_inv := vertical ? !config.inverted_appearance : config.inverted_appearance
-	now := get_frame_time(ctx)
+	now := sati.get_frame_time(ctx)
 
-	pick_axis :: proc(pt: [2]f32, b: Bounds, vert: bool) -> f32 {
+	pick_axis :: proc(pt: [2]f32, b: sati.Bounds, vert: bool) -> f32 {
 		return vert ? (pt.y - b.y) : (pt.x - b.x)
 	}
-	pick_cross :: proc(pt: [2]f32, b: Bounds, vert: bool) -> f32 {
+	pick_cross :: proc(pt: [2]f32, b: sati.Bounds, vert: bool) -> f32 {
 		return vert ? (pt.x - b.x) : (pt.y - b.y)
 	}
 
@@ -1242,7 +1231,7 @@ kde_slider :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, page_st
 				if visual_inv {vf = 1 - vf}
 				left := f32(math.round(vf * f64(travel)))
 				state^ = {mode = .Middle_Thumb, click_offset = pos - left, drag_value = v}
-				set_focus(elem, false, ctx)
+				sati.set_focus(elem, false, ctx)
 			} else if resp.pressed && state.mode != .Middle_Thumb && !resp.middle_held {
 				pos := pick_axis(resp.press_origin, bounds, vertical)
 				if pos >= handle_left && pos < handle_left + 20 {
@@ -1286,7 +1275,7 @@ kde_slider :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, page_st
 							else {value^ = next; state.next_repeat = now + .05}
 						}
 					}
-					if state.mode == .Page {schedule_frame_in(f32(state.next_repeat - now), ctx)}
+					if state.mode == .Page {sati.schedule_frame_in(f32(state.next_repeat - now), ctx)}
 				} else {
 					state.mode = .Idle
 				}
@@ -1313,7 +1302,7 @@ kde_slider :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, page_st
 	sunken := !disabled && (state.mode == .Thumb || state.mode == .Middle_Thumb)
 	btn_fill := disabled ? (p.disabled_button.a > 0 ? p.disabled_button : kde_srgb(0xe3e5e7)) : (p.button.a > 0 ? p.button : p.window)
 	btn_rim := p.button.a > 0 ? kde_mix_srgb(btn_fill, disabled ? p.disabled : p.ink, 0.2) : p.outline
-	hov_t := animate_bool(child_id(elem, "hov", ctx = ctx), handle_hovered || sunken || resp.focused, 100, ctx)
+	hov_t := sati.animate_bool(sati.child_id(elem, "hov", ctx = ctx), handle_hovered || sunken || resp.focused, 100, ctx)
 	target_col := (handle_hovered || sunken) ? kde_hover_color(p) : kde_focus_color(p)
 	handle_outline := disabled ? btn_rim : kde_mix_srgb(btn_rim, target_col, hov_t)
 	accent := kde_active_accent(p, ctx)
@@ -1337,8 +1326,8 @@ kde_slider :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, page_st
 		btn_fill      = btn_fill,
 		handle_outline = handle_outline,
 	}
-	draw_custom(kde_paint_slider_track, paint_data, .Background, ctx)
-	draw_custom(kde_paint_slider_handle, paint_data, .Foreground, ctx)
+	sati.draw_custom(kde_paint_slider_track, paint_data, .Background, ctx)
+	sati.draw_custom(kde_paint_slider_handle, paint_data, .Foreground, ctx)
 	return old != value^
 }
 
@@ -1348,11 +1337,11 @@ KDE_Slider_Paint :: struct {
 	tick_position: KDE_Slider_Tick_Position,
 	tick_interval, minimum, maximum: i32,
 	draw_frac: f64,
-	unfilled_rim, unfilled_fill, accent, accent_inner, tick_col, btn_fill, handle_outline: RGBA,
+	unfilled_rim, unfilled_fill, accent, accent_inner, tick_col, btn_fill, handle_outline: sati.RGBA,
 }
 
 @(private)
-kde_paint_slider_track :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr) {
+kde_paint_slider_track :: proc(canvas: ^sati.Paint_Canvas, bounds: sati.Bounds, data: rawptr) {
 	d := cast(^KDE_Slider_Paint)data
 	major_len := d.vertical ? bounds.height : bounds.width
 	travel := max(major_len - 20, 1)
@@ -1361,38 +1350,38 @@ kde_paint_slider_track :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawp
 	groove_len := max(major_len - 4, 0)
 	if d.vertical {
 		gx := cross_mid - 3
-		canvas_rect(canvas, {gx, 2, 6, groove_len}, d.unfilled_rim, corners(3))
-		if groove_len > 2 {canvas_rect(canvas, {gx + 1, 3, 4, groove_len - 2}, d.unfilled_fill, corners(2))}
+		sati.paint_canvas_rect(canvas, {gx, 2, 6, groove_len}, d.unfilled_rim, sati.corners(3))
+		if groove_len > 2 {sati.paint_canvas_rect(canvas, {gx + 1, 3, 4, groove_len - 2}, d.unfilled_fill, sati.corners(2))}
 		if !d.disabled {
 			if d.visual_inv {
 				fh := clamp(major_len - 2 - center_major, 0, groove_len)
 				if fh > 0 {
-					canvas_rect(canvas, {gx, center_major, 6, fh}, d.accent, corners(3))
-					if fh > 2 {canvas_rect(canvas, {gx + 1, center_major + 1, 4, fh - 2}, d.accent_inner, corners(2))}
+					sati.paint_canvas_rect(canvas, {gx, center_major, 6, fh}, d.accent, sati.corners(3))
+					if fh > 2 {sati.paint_canvas_rect(canvas, {gx + 1, center_major + 1, 4, fh - 2}, d.accent_inner, sati.corners(2))}
 				}
 			} else {
 				fh := clamp(center_major - 2, 0, groove_len)
 				if fh > 0 {
-					canvas_rect(canvas, {gx, 2, 6, fh}, d.accent, corners(3))
-					if fh > 2 {canvas_rect(canvas, {gx + 1, 3, 4, fh - 2}, d.accent_inner, corners(2))}
+					sati.paint_canvas_rect(canvas, {gx, 2, 6, fh}, d.accent, sati.corners(3))
+					if fh > 2 {sati.paint_canvas_rect(canvas, {gx + 1, 3, 4, fh - 2}, d.accent_inner, sati.corners(2))}
 				}
 			}
 		}
 	} else {
 		gy := cross_mid - 3
-		canvas_rect(canvas, {2, gy, groove_len, 6}, d.unfilled_rim, corners(3))
-		if groove_len > 2 {canvas_rect(canvas, {3, gy + 1, groove_len - 2, 4}, d.unfilled_fill, corners(2))}
+		sati.paint_canvas_rect(canvas, {2, gy, groove_len, 6}, d.unfilled_rim, sati.corners(3))
+		if groove_len > 2 {sati.paint_canvas_rect(canvas, {3, gy + 1, groove_len - 2, 4}, d.unfilled_fill, sati.corners(2))}
 		if !d.disabled {
 			if d.visual_inv {
 				fw := clamp(major_len - 2 - center_major, 0, groove_len)
 				if fw > 0 {
-					canvas_rect(canvas, {center_major, gy, fw, 6}, d.accent, corners(3))
-					if fw > 2 {canvas_rect(canvas, {center_major + 1, gy + 1, fw - 2, 4}, d.accent_inner, corners(2))}
+					sati.paint_canvas_rect(canvas, {center_major, gy, fw, 6}, d.accent, sati.corners(3))
+					if fw > 2 {sati.paint_canvas_rect(canvas, {center_major + 1, gy + 1, fw - 2, 4}, d.accent_inner, sati.corners(2))}
 				}
 			} else if center_major > 2 {
 				fw := clamp(center_major - 2, 0, groove_len)
-				canvas_rect(canvas, {2, gy, fw, 6}, d.accent, corners(3))
-				if fw > 2 {canvas_rect(canvas, {3, gy + 1, fw - 2, 4}, d.accent_inner, corners(2))}
+				sati.paint_canvas_rect(canvas, {2, gy, fw, 6}, d.accent, sati.corners(3))
+				if fw > 2 {sati.paint_canvas_rect(canvas, {3, gy + 1, fw - 2, 4}, d.accent_inner, sati.corners(2))}
 			}
 		}
 	}
@@ -1403,19 +1392,19 @@ kde_paint_slider_track :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawp
 			if d.visual_inv {tf = 1 - tf}
 			tp := 10 + f32(math.round(tf * f64(travel)))
 			if d.tick_position == .Ticks_Above || d.tick_position == .Ticks_Both_Sides {
-				if d.vertical {canvas_line(canvas, {0, tp}, {4, tp}, d.tick_col, 1, false)}
-				else          {canvas_line(canvas, {tp, 0}, {tp, 4}, d.tick_col, 1, false)}
+				if d.vertical {sati.paint_canvas_line(canvas, {0, tp}, {4, tp}, d.tick_col, 1, false)}
+				else          {sati.paint_canvas_line(canvas, {tp, 0}, {tp, 4}, d.tick_col, 1, false)}
 			}
 			if d.tick_position == .Ticks_Below || d.tick_position == .Ticks_Both_Sides {
-				if d.vertical {canvas_line(canvas, {bounds.width - 4, tp}, {bounds.width, tp}, d.tick_col, 1, false)}
-				else          {canvas_line(canvas, {tp, bounds.height - 4}, {tp, bounds.height}, d.tick_col, 1, false)}
+				if d.vertical {sati.paint_canvas_line(canvas, {bounds.width - 4, tp}, {bounds.width, tp}, d.tick_col, 1, false)}
+				else          {sati.paint_canvas_line(canvas, {tp, bounds.height - 4}, {tp, bounds.height}, d.tick_col, 1, false)}
 			}
 		}
 	}
 }
 
 @(private)
-kde_paint_slider_handle :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr) {
+kde_paint_slider_handle :: proc(canvas: ^sati.Paint_Canvas, bounds: sati.Bounds, data: rawptr) {
 	d := cast(^KDE_Slider_Paint)data
 	major_len := d.vertical ? bounds.height : bounds.width
 	travel := max(major_len - 20, 1)
@@ -1423,13 +1412,13 @@ kde_paint_slider_handle :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: raw
 	center_major := 10 + f32(math.round(d.draw_frac * f64(travel)))
 	handle_pt := d.vertical ? [2]f32{cross_mid, center_major} : [2]f32{center_major, cross_mid}
 	if !d.disabled && !d.sunken {
-		canvas_circle(canvas, handle_pt + {0, 1}, 8.5, RGBA{0, 0, 0, 0.125})
+		sati.paint_canvas_circle(canvas, handle_pt + {0, 1}, 8.5, sati.RGBA{0, 0, 0, 0.125})
 	}
-	canvas_circle(canvas, handle_pt, 8.5, d.btn_fill)
-	canvas_circle(canvas, handle_pt, 8.5, d.handle_outline, 1)
+	sati.paint_canvas_circle(canvas, handle_pt, 8.5, d.btn_fill)
+	sati.paint_canvas_circle(canvas, handle_pt, 8.5, d.handle_outline, 1)
 }
 
-KDE_Rating_Icons :: struct {selected, unselected, preview: Image_Handle}
+KDE_Rating_Icons :: struct {selected, unselected, preview: sati.Image_Handle}
 
 KDE_Rating_Config :: struct {
 	half_steps: bool, // KF6 KRatingWidget::setHalfStepsEnabled (max = count * 2)
@@ -1440,26 +1429,26 @@ KDE_Rating_Config :: struct {
 // KDE Frameworks 6.32 KRatingWidget: whole-star or half-star mode, hover preview,
 // click-to-set/clear, and Left/Right/Up/Down/Home/End keyboard support.
 kde_rating :: proc(value: ^int, count: int, size: f32, icons: KDE_Rating_Icons,
-                   id: ID = {}, ctx: ^Context = nil, config: KDE_Rating_Config = {}) -> bool {
+                   id: sati.ID = {}, ctx: ^sati.Context = nil, config: KDE_Rating_Config = {}) -> bool {
 	if value == nil || count <= 0 || !(size > 0) || math.is_inf(size) {return false}
 	max_rating := config.half_steps ? count * 2 : count
-	opened := open_box({}, id, ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(elem, {
+	opened := sati.open_box({}, id, ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(elem, {
 		disabled            = config.disabled,
 		captures_touch_drag = !config.read_only,
 		touch_drag_axis     = .Horizontal,
-	}, ctx) : Response{}
+	}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	w := size * f32(count)
-	if !configure_box({width = fixed(w), height = fixed(size), layout_direction = .LeftToRight}, ctx) {return false}
+	if !sati.configure_box({width = sati.fixed(w), height = sati.fixed(size), layout_direction = .LeftToRight}, ctx) {return false}
 
 	old := clamp(value^, 0, max_rating)
 	value^ = old
 	hover := -1
 	if !config.disabled && !config.read_only {
-		if bounds, ok := previous_bounds(elem, ctx); ok && (resp.hovered || resp.pressed || resp.captured) {
+		if bounds, ok := sati.previous_bounds(elem, ctx); ok && (resp.hovered || resp.pressed || resp.captured) {
 			point := (resp.pressed && !resp.captured ? resp.press_origin : resp.pointer_position) - [2]f32{bounds.x, bounds.y}
 			if (resp.captured || (point.x >= 0 && point.x < w && point.y >= 0 && point.y < size)) {
 				if config.half_steps {
@@ -1474,14 +1463,14 @@ kde_rating :: proc(value: ^int, count: int, size: f32, icons: KDE_Rating_Icons,
 		} else if resp.captured && hover >= 0 {
 			value^ = hover
 		}
-		if get_focus(ctx) == elem {
-			if key_pressed(.Right, elem, ctx = ctx) || key_pressed(.Up, elem, ctx = ctx) {
+		if sati.get_focus(ctx) == elem {
+			if sati.key_pressed(.Right, elem, ctx = ctx) || sati.key_pressed(.Up, elem, ctx = ctx) {
 				value^ = min(value^ + 1, max_rating)
-			} else if key_pressed(.Left, elem, ctx = ctx) || key_pressed(.Down, elem, ctx = ctx) {
+			} else if sati.key_pressed(.Left, elem, ctx = ctx) || sati.key_pressed(.Down, elem, ctx = ctx) {
 				value^ = max(value^ - 1, 0)
-			} else if key_pressed(.Home, elem, ctx = ctx) {
+			} else if sati.key_pressed(.Home, elem, ctx = ctx) {
 				value^ = 0
-			} else if key_pressed(.End, elem, ctx = ctx) {
+			} else if sati.key_pressed(.End, elem, ctx = ctx) {
 				value^ = max_rating
 			}
 		}
@@ -1499,31 +1488,31 @@ kde_rating :: proc(value: ^int, count: int, size: f32, icons: KDE_Rating_Icons,
 		if solid >= threshold {
 			icon = icons.selected
 		} else if config.half_steps && solid >= half_threshold {
-			icon = icons.preview != INVALID_IMAGE_HANDLE ? icons.preview : icons.selected
+			icon = icons.preview != sati.INVALID_IMAGE_HANDLE ? icons.preview : icons.selected
 		} else if preview >= threshold || (config.half_steps && preview >= half_threshold) {
 			icon = icons.preview
 		}
 		kde_icon(icon, size, ctx, opacity)
 	}
-	if old != value^ {request_frame(ctx)}
+	if old != value^ {sati.request_frame(ctx)}
 	return old != value^
 }
 
 @(private)
-kde_range_key :: proc(value: ^i32, minimum, maximum, single_step, page_step: i32, id: Element_ID, ctx: ^Context,
+kde_range_key :: proc(value: ^i32, minimum, maximum, single_step, page_step: i32, id: sati.Element_ID, ctx: ^sati.Context,
                       inverted_controls := false, wrapping := false) {
-	if get_focus(ctx) != id {return}
+	if sati.get_focus(ctx) != id {return}
 	sign: i32 = inverted_controls ? -1 : 1
-	if key_pressed(.Left, id, ctx = ctx) || key_pressed(.Down, id, ctx = ctx) {
+	if sati.key_pressed(.Left, id, ctx = ctx) || sati.key_pressed(.Down, id, ctx = ctx) {
 		value^ = kde_slider_step(value^, -single_step * sign, minimum, maximum, wrapping)
 	}
-	if key_pressed(.Right, id, ctx = ctx) || key_pressed(.Up, id, ctx = ctx) {
+	if sati.key_pressed(.Right, id, ctx = ctx) || sati.key_pressed(.Up, id, ctx = ctx) {
 		value^ = kde_slider_step(value^, single_step * sign, minimum, maximum, wrapping)
 	}
-	if key_pressed(.Page_Down, id, ctx = ctx) {value^ = kde_slider_step(value^, -page_step * sign, minimum, maximum, wrapping)}
-	if key_pressed(.Page_Up, id, ctx = ctx) {value^ = kde_slider_step(value^, page_step * sign, minimum, maximum, wrapping)}
-	if key_pressed(.Home, id, ctx = ctx) {value^ = minimum}
-	if key_pressed(.End, id, ctx = ctx) {value^ = maximum}
+	if sati.key_pressed(.Page_Down, id, ctx = ctx) {value^ = kde_slider_step(value^, -page_step * sign, minimum, maximum, wrapping)}
+	if sati.key_pressed(.Page_Up, id, ctx = ctx) {value^ = kde_slider_step(value^, page_step * sign, minimum, maximum, wrapping)}
+	if sati.key_pressed(.Home, id, ctx = ctx) {value^ = minimum}
+	if sati.key_pressed(.End, id, ctx = ctx) {value^ = maximum}
 }
 
 KDE_Dial_Config :: struct {
@@ -1533,7 +1522,7 @@ KDE_Dial_Config :: struct {
 }
 
 @(private)
-kde_dial_value_at :: proc(point: [2]f32, bounds: Bounds, minimum, maximum: i32, wrapping := false, inverted := false) -> i32 {
+kde_dial_value_at :: proc(point: [2]f32, bounds: sati.Bounds, minimum, maximum: i32, wrapping := false, inverted := false) -> i32 {
 	x := f64(point.x - bounds.x - bounds.width*.5)
 	y := f64(bounds.y + bounds.height*.5 - point.y)
 	angle := math.atan2(y, x)
@@ -1557,18 +1546,18 @@ KDE_Dial_State :: struct {
 
 // Qt's dial mapping. Breeze reserves 20 px for the handle and paints a two-pass
 // 6 px groove; Breeze deliberately omits tickmarks even when notchesVisible=true.
-kde_dial :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, id: ID = {}, ctx: ^Context = nil,
+kde_dial :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, id: sati.ID = {}, ctx: ^sati.Context = nil,
                  wrapping := false, single_step: i32 = 1, page_step: i32 = 10, disabled := false,
                  config: KDE_Dial_Config = {}) -> bool {
 	if value == nil || maximum <= minimum {return false}
-	opened := open_box({}, id, ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(elem, {disabled = disabled, captures_wheel = true, captures_touch_drag = true}, ctx) : Response{}
+	opened := sati.open_box({}, id, ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(elem, {disabled = disabled, captures_wheel = true, captures_touch_drag = true}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
-	if !configure_box({width = grow(), height = fixed(100)}, ctx) {return false}
-	bounds, known := previous_bounds(elem, ctx)
-	dstate, _ := element_state(KDE_Dial_State, elem, ctx)
+	defer sati.close_box(ctx)
+	if !sati.configure_box({width = sati.grow(), height = sati.fixed(100)}, ctx) {return false}
+	bounds, known := sati.previous_bounds(elem, ctx)
+	dstate, _ := sati.element_state(KDE_Dial_State, elem, ctx)
 
 	old := value^
 	if !disabled {
@@ -1610,7 +1599,7 @@ kde_dial :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, id: ID = 
 	sunken := !disabled && resp.captured
 	btn_fill := disabled ? (p.disabled_button.a > 0 ? p.disabled_button : kde_srgb(0xe3e5e7)) : (p.button.a > 0 ? p.button : p.window)
 	btn_rim := p.button.a > 0 ? kde_mix_srgb(btn_fill, disabled ? p.disabled : p.ink, 0.2) : p.outline
-	hov_t := animate_bool(child_id(elem, "hov", ctx = ctx), handle_hovered || sunken || resp.focused, 100, ctx)
+	hov_t := sati.animate_bool(sati.child_id(elem, "hov", ctx = ctx), handle_hovered || sunken || resp.focused, 100, ctx)
 	target_col := (handle_hovered || sunken) ? kde_hover_color(p) : kde_focus_color(p)
 	handle_outline := disabled ? btn_rim : kde_mix_srgb(btn_rim, target_col, hov_t)
 	bg_fg := kde_mix_srgb(p.window, p.ink, 0.2)
@@ -1630,8 +1619,8 @@ kde_dial :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, id: ID = 
 		btn_fill       = btn_fill,
 		handle_outline = handle_outline,
 	}
-	draw_custom(kde_paint_dial_groove, paint_data, .Background, ctx)
-	draw_custom(kde_paint_dial_handle, paint_data, .Foreground, ctx)
+	sati.draw_custom(kde_paint_dial_groove, paint_data, .Background, ctx)
+	sati.draw_custom(kde_paint_dial_handle, paint_data, .Foreground, ctx)
 	return old != value^
 }
 
@@ -1639,40 +1628,40 @@ kde_dial :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, id: ID = 
 KDE_Dial_Paint :: struct {
 	disabled, sunken: bool,
 	fraction, start, span, angle: f32,
-	bg_fg, bg_inner, accent, accent_inner, btn_fill, handle_outline: RGBA,
+	bg_fg, bg_inner, accent, accent_inner, btn_fill, handle_outline: sati.RGBA,
 }
 
 @(private)
-kde_paint_dial_groove :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr) {
+kde_paint_dial_groove :: proc(canvas: ^sati.Paint_Canvas, bounds: sati.Bounds, data: rawptr) {
 	d := cast(^KDE_Dial_Paint)data
 	radius := min(bounds.width, bounds.height) * 0.5 - 10
 	if radius <= 0 {return}
 	center := [2]f32{bounds.width * 0.5, bounds.height * 0.5}
-	canvas_arc(canvas, center, radius, d.start, d.span, d.bg_fg, 6)
-	canvas_arc(canvas, center, radius, d.start, d.span, d.bg_inner, 4)
+	sati.paint_canvas_arc(canvas, center, radius, d.start, d.span, d.bg_fg, 6)
+	sati.paint_canvas_arc(canvas, center, radius, d.start, d.span, d.bg_inner, 4)
 	if !d.disabled && d.fraction > 0 {
-		canvas_arc(canvas, center, radius, d.start, d.span * d.fraction, d.accent, 6)
-		canvas_arc(canvas, center, radius, d.start, d.span * d.fraction, d.accent_inner, 4)
+		sati.paint_canvas_arc(canvas, center, radius, d.start, d.span * d.fraction, d.accent, 6)
+		sati.paint_canvas_arc(canvas, center, radius, d.start, d.span * d.fraction, d.accent_inner, 4)
 	}
 }
 
 @(private)
-kde_paint_dial_handle :: proc(canvas: ^Paint_Canvas, bounds: Bounds, data: rawptr) {
+kde_paint_dial_handle :: proc(canvas: ^sati.Paint_Canvas, bounds: sati.Bounds, data: rawptr) {
 	d := cast(^KDE_Dial_Paint)data
 	radius := min(bounds.width, bounds.height) * 0.5 - 10
 	if radius <= 0 {return}
 	center := [2]f32{bounds.width * 0.5, bounds.height * 0.5}
 	handle := center + radius * [2]f32{math.cos(d.angle), math.sin(d.angle)}
 	if !d.disabled && !d.sunken {
-		canvas_circle(canvas, handle + {0, 1}, 8.5, RGBA{0, 0, 0, 0.125})
+		sati.paint_canvas_circle(canvas, handle + {0, 1}, 8.5, sati.RGBA{0, 0, 0, 0.125})
 	}
-	canvas_circle(canvas, handle, 8.5, d.btn_fill)
-	canvas_circle(canvas, handle, 8.5, d.handle_outline, 1)
+	sati.paint_canvas_circle(canvas, handle, 8.5, d.btn_fill)
+	sati.paint_canvas_circle(canvas, handle, 8.5, d.handle_outline, 1)
 }
 
 KDE_Key_Combination :: struct {
-	key:       Key,
-	modifiers: Modifiers,
+	key:       sati.Key,
+	modifiers: sati.Modifiers,
 }
 
 KDE_Shortcut_Value :: struct {
@@ -1683,13 +1672,13 @@ KDE_Shortcut_Value :: struct {
 KDE_Shortcut_Recorder :: struct {
 	value:     KDE_Shortcut_Value,
 	armed:     bool,
-	first_key: Key,
+	first_key: sati.Key,
 	deadline:  f64,
 }
 
 // Kept as a lightweight lifecycle hook; Sati's own input stream now supplies
 // all key presses, key releases, and focus changes without an SDL event watch.
-kde_shortcut_attach :: proc(recorder: ^KDE_Shortcut_Recorder, ctx: ^Context = nil) -> bool {
+kde_shortcut_attach :: proc(recorder: ^KDE_Shortcut_Recorder, ctx: ^sati.Context = nil) -> bool {
 	return recorder != nil
 }
 
@@ -1714,8 +1703,8 @@ KDE_Shortcut_Config :: struct {
 }
 
 @(private)
-kde_shortcut_apply :: proc(recorder: ^KDE_Shortcut_Recorder, event: Input_Event, now: f64, max_len: int) {
-	if event.kind == .Key_Up {
+kde_shortcut_apply :: proc(recorder: ^KDE_Shortcut_Recorder, event: sati.Key_Event, now: f64, max_len: int) {
+	if !event.down {
 		if recorder.first_key != .None && event.key == recorder.first_key {
 			if recorder.value.count >= max_len {
 				recorder.first_key, recorder.deadline = .None, 0
@@ -1725,7 +1714,7 @@ kde_shortcut_apply :: proc(recorder: ^KDE_Shortcut_Recorder, event: Input_Event,
 		}
 		return
 	}
-	if event.kind != .Key_Down || event.repeat {return}
+	if event.repeat {return}
 	mods := event.modifiers
 	if event.key == .Tab && (mods == {} || mods == {.Shift}) {
 		recorder.first_key, recorder.deadline = .None, 0
@@ -1760,42 +1749,34 @@ kde_shortcut_text :: proc(value: KDE_Shortcut_Value, allocator := context.temp_a
 }
 
 // Breeze QKeySequenceEdit: 1..4-chord recorder, 1s finish delay, Backspace clear, optional clear button, disabled/read_only.
-kde_shortcut :: proc(recorder: ^KDE_Shortcut_Recorder, style: KDE_Style, id: ID = {},
-                     ctx: ^Context = nil, config: KDE_Shortcut_Config = {}) -> (changed, pending: bool) {
+kde_shortcut :: proc(recorder: ^KDE_Shortcut_Recorder, style: KDE_Style, id: sati.ID = {},
+                     ctx: ^sati.Context = nil, config: KDE_Shortcut_Config = {}) -> (changed, pending: bool) {
 	if recorder == nil {return}
 	max_len := config.max_sequence_length > 0 ? clamp(config.max_sequence_length, 1, len(recorder.value.chords)) : len(recorder.value.chords)
-	state := get_context_state(ctx)
-	opened := open_box({}, id, ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(elem, {disabled = config.disabled}, ctx) : Response{}
+	opened := sati.open_box({}, id, ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(elem, {disabled = config.disabled}, ctx) : sati.Response{}
 	if !opened {return}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	old := recorder.value
-	now := get_frame_time(ctx)
+	now := sati.get_frame_time(ctx)
 	lost_focus := false
-	if state != nil && recorder.armed && !config.disabled && !config.read_only {
-		for &event in state.interaction.input.events {
-			if event.kind == .Window_Focus && !event.focused {
-				lost_focus = true
-				continue
-			}
-			if event.consumed || (event.kind != .Key_Down && event.kind != .Key_Up) {continue}
-			is_tab_finish := event.kind == .Key_Down && event.key == .Tab &&
-			                 (event.modifiers == {} || event.modifiers == {.Shift})
+	if recorder.armed && !config.disabled && !config.read_only {
+		key_buf: [16]sati.Key_Event
+		n_keys, lf := sati.consume_key_events(key_buf[:], true, ctx)
+		lost_focus = lf
+		for event in key_buf[:n_keys] {
 			t := event.timestamp_ns > 0 ? f64(event.timestamp_ns) / 1e9 : now
 			if recorder.deadline > 0 && t >= recorder.deadline {
 				recorder.first_key, recorder.deadline = .None, 0
 			}
 			kde_shortcut_apply(recorder, event, t, max_len)
-			// Finish immediately when max_len chord is recorded if first_key was already released.
 			if recorder.value.count >= max_len && recorder.deadline > 0 {
 				recorder.first_key, recorder.deadline = .None, 0
 			}
-			// QKeySequenceEdit intercepts ShortcutOverride/KeyPress so global shortcuts don't fire.
-			if !is_tab_finish {event.consumed = true}
 		}
 	}
-	if lost_focus || get_focus(ctx) != elem || config.disabled || config.read_only {
+	if lost_focus || sati.get_focus(ctx) != elem || config.disabled || config.read_only {
 		kde_shortcut_blur(recorder)
 	} else {
 		recorder.armed = true
@@ -1803,36 +1784,36 @@ kde_shortcut :: proc(recorder: ^KDE_Shortcut_Recorder, style: KDE_Style, id: ID 
 			if now >= recorder.deadline {
 				recorder.first_key, recorder.deadline = .None, 0
 			} else {
-				schedule_frame_in(f32(recorder.deadline - now), ctx)
+				sati.schedule_frame_in(f32(recorder.deadline - now), ctx)
 			}
 		}
 	}
 	pending = recorder.first_key != .None && recorder.value.count < max_len
 	p := style.palette
 	outline := config.disabled ? p.outline : (resp.focused ? kde_focus_color(p) : (resp.hovered ? kde_hover_color(p) : p.outline))
-	if configure_box({width = grow(), height = fixed(32), layout_direction = .LeftToRight, alignment = {y = .Center},
-	                   padding = {left = 6, top = 1, right = 2, bottom = 1}, color = p.view, corner_radius = corners(5),
-	                   border = {width = insets(1), color = outline}}, ctx) {
-		if box({width = grow(), height = grow(), alignment = {y = .Center}, clip = {horizontal = true}}, "label", ctx) {
+	if sati.configure_box({width = sati.grow(), height = sati.fixed(32), layout_direction = .LeftToRight, alignment = {y = .Center},
+	                   padding = {left = 6, top = 1, right = 2, bottom = 1}, color = p.view, corner_radius = sati.corners(5),
+	                   border = {width = sati.insets(1), color = outline}}, ctx) {
+		if sati.box({width = sati.grow(), height = sati.grow(), alignment = {y = .Center}, clip = {horizontal = true}}, "label", ctx) {
 			label := kde_shortcut_text(recorder.value)
 			if pending && label != "" {label = fmt.tprintf("%s, ...", label)}
 			if !pending && label == "" {label = "Press shortcut"}
 			kde_text(label, style, ctx, (config.disabled || recorder.value.count == 0) ? p.disabled : p.ink)
 		}
 		if config.clear_button_enabled && !config.disabled && !config.read_only && recorder.value.count > 0 {
-			copen := open_box({}, "clear", ctx)
-			cresp := copen ? interact({}, {pointer_only = true, keep_focus = true, activate_on = .Press}, ctx) : Response{}
+			copen := sati.open_box({}, "clear", ctx)
+			cresp := copen ? sati.interact({}, {pointer_only = true, keep_focus = true, activate_on = .Press}, ctx) : sati.Response{}
 			if copen {
 				ccol := cresp.hovered ? kde_hover_color(p) : p.disabled
-				if configure_box({width = fixed(20), height = fixed(20), alignment = {.Center, .Center}}, ctx) {
-					draw_line({6, 6}, {14, 14}, ccol, 1.2, false, .Local, ctx)
-					draw_line({14, 6}, {6, 14}, ccol, 1.2, false, .Local, ctx)
+				if sati.configure_box({width = sati.fixed(20), height = sati.fixed(20), alignment = {.Center, .Center}}, ctx) {
+					sati.draw_line({6, 6}, {14, 14}, ccol, 1.2, false, .Local, ctx)
+					sati.draw_line({14, 6}, {6, 14}, ccol, 1.2, false, .Local, ctx)
 				}
-				close_box(ctx)
+				sati.close_box(ctx)
 				if cresp.pressed {
 					recorder.value = {}
 					recorder.first_key, recorder.deadline = .None, 0
-					request_frame(ctx)
+					sati.request_frame(ctx)
 				}
 			}
 		}
@@ -1856,13 +1837,13 @@ KDE_Date_Time_Config :: struct {
 	no_calendar_popup: bool, // false (default) = calendar dropdown; true = spin arrows
 	use_24h:           Maybe(bool), // nil = infer from display_format or locale.time_format_short
 	display_format:    string, // optional Qt format string e.g. "ddd MMM d yyyy", "HH:mm:ss.zzz"
-	locale:            Locale,
+	locale:            sati.Locale,
 }
 
 KDE_Calendar_Config :: struct {
 	min_date:          KDE_Date,
 	max_date:          KDE_Date,
-	locale:            Locale,
+	locale:            sati.Locale,
 	show_week_numbers: Maybe(bool), // nil = !compact_calendar (Qt default ISOWeekNumbers)
 	grid_visible:      bool,
 	read_only:         bool,
@@ -2000,8 +1981,8 @@ kde_dt_parse_format :: proc(format: string) -> KDE_DT_Parsed_Format {
 }
 
 @(private)
-kde_dt_format_section :: proc(sec: KDE_DT_Section, date: KDE_Date, tm: KDE_Time, loc: Locale) -> string {
-	l := locale_normalized(loc)
+kde_dt_format_section :: proc(sec: KDE_DT_Section, date: KDE_Date, tm: KDE_Time, loc: sati.Locale) -> string {
+	l := sati.locale_normalized(loc)
 	short_days := [7]string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
 	long_days  := [7]string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
 	short_mons := [12]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
@@ -2039,8 +2020,8 @@ kde_dt_format_section :: proc(sec: KDE_DT_Section, date: KDE_Date, tm: KDE_Time,
 	return ""
 }
 
-kde_date_text :: proc(value: KDE_Date, loc: Locale = DEFAULT_LOCALE, display_format: string = "") -> string {
-	l := locale_normalized(loc)
+kde_date_text :: proc(value: KDE_Date, loc: sati.Locale = sati.DEFAULT_LOCALE, display_format: string = "") -> string {
+	l := sati.locale_normalized(loc)
 	fmt_str := display_format != "" ? display_format : l.date_format_short
 	pf := kde_dt_parse_format(fmt_str)
 	b := strings.builder_make(0, 32, context.temp_allocator)
@@ -2052,8 +2033,8 @@ kde_date_text :: proc(value: KDE_Date, loc: Locale = DEFAULT_LOCALE, display_for
 	return strings.to_string(b)
 }
 
-kde_time_text :: proc(value: KDE_Time, loc: Locale = DEFAULT_LOCALE, display_format: string = "") -> string {
-	l := locale_normalized(loc)
+kde_time_text :: proc(value: KDE_Time, loc: sati.Locale = sati.DEFAULT_LOCALE, display_format: string = "") -> string {
+	l := sati.locale_normalized(loc)
 	fmt_str := display_format != "" ? display_format : l.time_format_short
 	pf := kde_dt_parse_format(fmt_str)
 	b := strings.builder_make(0, 32, context.temp_allocator)
@@ -2106,8 +2087,8 @@ kde_iso_week_number :: proc(d: KDE_Date) -> int {
 
 // Section kind: 0 = Month, 1 = Day, 2 = Year.
 @(private)
-kde_date_section_order :: proc(loc: Locale) -> (order: [3]int, seps: [3]string, four_digit_year: bool) {
-	l := locale_normalized(loc)
+kde_date_section_order :: proc(loc: sati.Locale) -> (order: [3]int, seps: [3]string, four_digit_year: bool) {
+	l := sati.locale_normalized(loc)
 	if strings.has_prefix(l.date_format_short, "yyyy") {
 		return {2, 0, 1}, {"", "-", "-"}, true
 	}
@@ -2156,55 +2137,55 @@ KDE_Section_Event :: struct {
 
 @(private)
 kde_section_keys :: proc(
-	edit: ^KDE_Section_Editor, elem: Element_ID, max_section: int, clock, read_only, disabled: bool, ctx: ^Context,
+	edit: ^KDE_Section_Editor, elem: sati.Element_ID, max_section: int, clock, read_only, disabled: bool, ctx: ^sati.Context,
 ) -> KDE_Section_Event {
 	event := KDE_Section_Event{digit = -1, meridiem = -1}
 	edit.section = clamp(edit.section, 0, max_section)
-	if get_focus(ctx) != elem || disabled {
+	if sati.get_focus(ctx) != elem || disabled {
 		edit.digits = 0
 		return event
 	}
 	// Tab / Shift+Tab navigate internal sections before letting focus leave (qdatetimeedit.cpp:1292-1308).
-	if edit.section < max_section && key_pressed(.Tab, elem, {}, ctx) {
+	if edit.section < max_section && sati.key_pressed(.Tab, elem, {}, ctx) {
 		edit.section += 1
 		edit.digits = 0
-	} else if edit.section > 0 && key_pressed(.Tab, elem, {.Shift}, ctx) {
+	} else if edit.section > 0 && sati.key_pressed(.Tab, elem, {.Shift}, ctx) {
 		edit.section -= 1
 		edit.digits = 0
 	}
-	if key_pressed(.Left, elem, {.Ctrl}, ctx) || key_pressed(.Left, elem, {}, ctx) {
+	if sati.key_pressed(.Left, elem, {.Ctrl}, ctx) || sati.key_pressed(.Left, elem, {}, ctx) {
 		edit.section = max(edit.section - 1, 0)
 		edit.digits = 0
 	}
-	if key_pressed(.Right, elem, {.Ctrl}, ctx) || key_pressed(.Right, elem, {}, ctx) {
+	if sati.key_pressed(.Right, elem, {.Ctrl}, ctx) || sati.key_pressed(.Right, elem, {}, ctx) {
 		edit.section = min(edit.section + 1, max_section)
 		edit.digits = 0
 	}
 	// Separator key advances to next section (QDateTimeEdit::keyPressEvent).
 	if !clock && edit.section < max_section &&
-	   (key_pressed(.Slash, elem, ctx = ctx) || key_pressed(.Period, elem, ctx = ctx) || key_pressed(.Minus, elem, ctx = ctx)) {
+	   (sati.key_pressed(.Slash, elem, ctx = ctx) || sati.key_pressed(.Period, elem, ctx = ctx) || sati.key_pressed(.Minus, elem, ctx = ctx)) {
 		edit.section += 1
 		edit.digits = 0
 	}
-	if clock && edit.section < max_section && key_pressed(.Semicolon, elem, {.Shift}, ctx) {
+	if clock && edit.section < max_section && sati.key_pressed(.Semicolon, elem, {.Shift}, ctx) {
 		edit.section += 1
 		edit.digits = 0
 	}
 	if read_only {return event}
-	if key_pressed(.Up, elem, {.Ctrl}, ctx)     {event.step = 10}
-	else if key_pressed(.Up, elem, ctx = ctx)   {event.step = 1}
-	if key_pressed(.Down, elem, {.Ctrl}, ctx)   {event.step = -10}
-	else if key_pressed(.Down, elem, ctx = ctx) {event.step = -1}
-	if key_pressed(.Page_Up, elem, ctx = ctx)   {event.step = 10}
-	if key_pressed(.Page_Down, elem, ctx = ctx) {event.step = -10}
-	if event.step != 0 || key_pressed(.Enter, elem, ctx = ctx) {edit.digits = 0}
+	if sati.key_pressed(.Up, elem, {.Ctrl}, ctx)     {event.step = 10}
+	else if sati.key_pressed(.Up, elem, ctx = ctx)   {event.step = 1}
+	if sati.key_pressed(.Down, elem, {.Ctrl}, ctx)   {event.step = -10}
+	else if sati.key_pressed(.Down, elem, ctx = ctx) {event.step = -1}
+	if sati.key_pressed(.Page_Up, elem, ctx = ctx)   {event.step = 10}
+	if sati.key_pressed(.Page_Down, elem, ctx = ctx) {event.step = -10}
+	if event.step != 0 || sati.key_pressed(.Enter, elem, ctx = ctx) {edit.digits = 0}
 	if clock && max_section == 2 && edit.section == 2 {
-		if key_pressed(.A, elem, ctx = ctx) {event.meridiem = 0}
-		if key_pressed(.P, elem, ctx = ctx) {event.meridiem = 1}
+		if sati.key_pressed(.A, elem, ctx = ctx) {event.meridiem = 0}
+		if sati.key_pressed(.P, elem, ctx = ctx) {event.meridiem = 1}
 		return event
 	}
 	for i in 0..<10 {
-		if key_pressed(Key(int(Key.Num_0)+i), elem, ctx = ctx) {event.digit = i; break}
+		if sati.key_pressed(sati.Key(int(sati.Key.Num_0)+i), elem, ctx = ctx) {event.digit = i; break}
 	}
 	return event
 }
@@ -2227,20 +2208,20 @@ kde_numeric_prefix :: proc(edit: ^KDE_Section_Editor, digit, max_value, max_sect
 
 @(private)
 kde_sections :: proc(
-	parts, separators: []string, edit: ^KDE_Section_Editor, owner: Element_ID, style: KDE_Style,
-	disabled: bool, ctx: ^Context,
-) -> (wheel_y: f32, wheel_mods: Modifiers) {
+	parts, separators: []string, edit: ^KDE_Section_Editor, owner: sati.Element_ID, style: KDE_Style,
+	disabled: bool, ctx: ^sati.Context,
+) -> (wheel_y: f32, wheel_mods: sati.Modifiers) {
 	p := style.palette
 	ink := disabled ? p.disabled : p.ink
 	for value, i in parts {
 		if i < len(separators) && separators[i] != "" {kde_text(separators[i], style, ctx, color = ink)}
-		opened := open_box({}, id("section", u64(i)), ctx)
-		resp := opened ? interact({}, {
+		opened := sati.open_box({}, sati.id("section", u64(i)), ctx)
+		resp := opened ? sati.interact({}, {
 			pointer_only   = true,
 			keep_focus     = true,
 			disabled       = disabled,
 			captures_wheel = true,
-		}, ctx) : Response{}
+		}, ctx) : sati.Response{}
 		if !opened {continue}
 		if resp.wheel_delta.y != 0 {
 			wheel_y += resp.wheel_delta.y
@@ -2248,45 +2229,45 @@ kde_sections :: proc(
 		}
 		if resp.pressed && !disabled {
 			edit.section, edit.digits = i, 0
-			set_focus(owner, true, ctx)
+			sati.set_focus(owner, true, ctx)
 		}
-		selected := !disabled && get_focus(ctx) == owner && edit.section == i
-		if configure_box({height = fixed(20), alignment = {y = .Center},
-		                  color = selected ? Color(p.selection) : nil}, ctx) {
+		selected := !disabled && sati.get_focus(ctx) == owner && edit.section == i
+		if sati.configure_box({height = sati.fixed(20), alignment = {y = .Center},
+		                  color = selected ? sati.Color(p.selection) : nil}, ctx) {
 			kde_text(value, style, ctx, color = ink)
 		}
-		close_box(ctx)
+		sati.close_box(ctx)
 	}
 	return
 }
 
 @(private)
-kde_arrow_control :: proc(direction: Shape_Direction, width, height: f32, style: KDE_Style,
-                          id: ID, ctx: ^Context, disabled := false) -> bool {
-	opened := open_box({}, id, ctx)
-	resp := opened ? interact({}, {pointer_only = true, keep_focus = true, disabled = disabled}, ctx) : Response{}
+kde_arrow_control :: proc(direction: sati.Shape_Direction, width, height: f32, style: KDE_Style,
+                          id: sati.ID, ctx: ^sati.Context, disabled := false) -> bool {
+	opened := sati.open_box({}, id, ctx)
+	resp := opened ? sati.interact({}, {pointer_only = true, keep_focus = true, disabled = disabled}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	col := disabled ? style.palette.disabled : style.palette.ink
-	if configure_box({width = fixed(width), height = fixed(height), alignment = {x = .Center, y = .Center}}, ctx) {
-		if box({width = fixed(20), height = fixed(17)}, ctx = ctx) {
-			draw_chevron(direction, col, 1, ctx)
+	if sati.configure_box({width = sati.fixed(width), height = sati.fixed(height), alignment = {x = .Center, y = .Center}}, ctx) {
+		if sati.box({width = sati.fixed(20), height = sati.fixed(17)}, ctx = ctx) {
+			sati.draw_chevron(direction, col, 1, ctx)
 		}
 	}
 	return resp.activated
 }
 
 @(private)
-kde_date_time_box :: proc(style: KDE_Style, resp: Response, disabled: bool, ctx: ^Context) -> bool {
+kde_date_time_box :: proc(style: KDE_Style, resp: sati.Response, disabled: bool, ctx: ^sati.Context) -> bool {
 	p := style.palette
 	outline := p.outline
 	if !disabled {
 		if resp.focused {outline = kde_focus_color(p)} else if resp.hovered {outline = kde_hover_color(p)}
 	}
-	return configure_box({
-		width = grow(), height = fixed(32), color = p.view, corner_radius = corners(5),
+	return sati.configure_box({
+		width = sati.grow(), height = sati.fixed(32), color = p.view, corner_radius = sati.corners(5),
 		layout_direction = .LeftToRight, alignment = {y = .Center}, padding = {left = 6, top = 1, right = 1, bottom = 1},
-		border = {width = insets(1), color = outline},
+		border = {width = sati.insets(1), color = outline},
 	}, ctx)
 }
 
@@ -2309,16 +2290,16 @@ kde_ms_to_time :: proc(ms: int) -> KDE_Time {
 
 // Breeze QTimeEdit: locale-aware 12h & 24h, seconds/msec & custom Qt display_format ("HH:mm:ss.zzz"),
 // section Tab/arrow/separator navigation, wheel over sections & arrows, min/max time, wrapping, read_only, disabled.
-kde_time_edit :: proc(value: ^KDE_Time, style: KDE_Style, id: ID = {}, ctx: ^Context = nil,
+kde_time_edit :: proc(value: ^KDE_Time, style: KDE_Style, id: sati.ID = {}, ctx: ^sati.Context = nil,
                       config: KDE_Date_Time_Config = {}) -> bool {
 	if value == nil {return false}
-	if !open_box({}, id, ctx) {return false}
-	defer close_box(ctx)
-	elem := get_element_id({}, ctx)
-	edit, _ := element_state(KDE_Section_Editor, elem, ctx)
+	if !sati.open_box({}, id, ctx) {return false}
+	defer sati.close_box(ctx)
+	elem := sati.get_element_id({}, ctx)
+	edit, _ := sati.element_state(KDE_Section_Editor, elem, ctx)
 	if edit == nil {return false}
 
-	loc := locale_resolve(config.locale, ctx)
+	loc := sati.locale_resolve(config.locale, ctx)
 	fmt_str := config.display_format
 	if fmt_str == "" {
 		if v, ok := config.use_24h.?; ok {
@@ -2341,12 +2322,12 @@ kde_time_edit :: proc(value: ^KDE_Time, style: KDE_Style, id: ID = {}, ctx: ^Con
 	keys := kde_section_keys(edit, elem, max_section, true, config.read_only, config.disabled, ctx)
 	cur_sec = pf.sections[clamp(edit.section, 0, max_section)]
 	// Also accept A/P whenever the active section is Am_Pm (regardless of index).
-	if !config.disabled && !config.read_only && get_focus(ctx) == elem && cur_sec.kind == .Am_Pm && keys.meridiem < 0 {
-		if key_pressed(.A, elem, ctx = ctx) {keys.meridiem = 0}
-		if key_pressed(.P, elem, ctx = ctx) {keys.meridiem = 1}
+	if !config.disabled && !config.read_only && sati.get_focus(ctx) == elem && cur_sec.kind == .Am_Pm && keys.meridiem < 0 {
+		if sati.key_pressed(.A, elem, ctx = ctx) {keys.meridiem = 0}
+		if sati.key_pressed(.P, elem, ctx = ctx) {keys.meridiem = 1}
 	}
 
-	resp := interact(elem, {
+	resp := sati.interact(elem, {
 		disabled         = config.disabled,
 		captures_wheel   = true,
 		captures_tab     = edit.section < max_section,
@@ -2356,8 +2337,8 @@ kde_time_edit :: proc(value: ^KDE_Time, style: KDE_Style, id: ID = {}, ctx: ^Con
 	step := keys.step
 
 	sec_wheel_y: f32
-	sec_wheel_mods: Modifiers
-	if box({width = grow(), height = grow(), layout_direction = .LeftToRight,
+	sec_wheel_mods: sati.Modifiers
+	if sati.box({width = sati.grow(), height = sati.grow(), layout_direction = .LeftToRight,
 	        alignment = {y = .Center}}, ctx = ctx) {
 		parts: [8]string
 		seps: [8]string
@@ -2375,7 +2356,7 @@ kde_time_edit :: proc(value: ^KDE_Time, style: KDE_Style, id: ID = {}, ctx: ^Con
 	arrow_step, arrow_wheel, arrow_mods := kde_spin_arrows(can_up, can_down, config.disabled, style, "arrows", ctx, kb_dir = keys.step)
 	if arrow_step != 0 && !config.read_only {
 		step += arrow_step
-		if .Touch_Screen not_in get_platform_capabilities(ctx) {set_focus(elem, true, ctx)}
+		if .Touch_Screen not_in sati.get_platform_capabilities(ctx) {sati.set_focus(elem, true, ctx)}
 	}
 
 	wheel_y := resp.wheel_delta.y + sec_wheel_y + arrow_wheel
@@ -2429,7 +2410,7 @@ kde_time_edit :: proc(value: ^KDE_Time, style: KDE_Style, id: ID = {}, ctx: ^Con
 		}
 		value^ = kde_ms_to_time(clamp(kde_time_to_ms(value^), min_ms, max_ms))
 	}
-	if old != value^ {request_frame(ctx)}
+	if old != value^ {sati.request_frame(ctx)}
 	return old != value^
 }
 
@@ -2437,22 +2418,22 @@ kde_time_edit :: proc(value: ^KDE_Time, style: KDE_Style, id: ID = {}, ctx: ^Con
 // Tab/arrow/separator navigation, wheel over sections & arrow, optional calendar popup or spin arrows,
 // min/max date, wrapping, read_only, disabled.
 kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style,
-                      id: ID = {}, ctx: ^Context = nil, config: KDE_Date_Time_Config = {}) -> bool {
+                      id: sati.ID = {}, ctx: ^sati.Context = nil, config: KDE_Date_Time_Config = {}) -> bool {
 	if value == nil || kde_date_ordinal(value^) == 0 {return false}
-	if !open_box({}, id, ctx) {return false}
-	defer close_box(ctx)
-	elem := get_element_id({}, ctx)
-	edit, _ := element_state(KDE_Section_Editor, elem, ctx)
+	if !sati.open_box({}, id, ctx) {return false}
+	defer sati.close_box(ctx)
+	elem := sati.get_element_id({}, ctx)
+	edit, _ := sati.element_state(KDE_Section_Editor, elem, ctx)
 	if edit == nil {return false}
 
 	if edit.restore_focus && (popup == nil || !popup.open) && !config.disabled {
-		if .Touch_Screen not_in get_platform_capabilities(ctx) {
-			set_focus(elem, true, ctx)
+		if .Touch_Screen not_in sati.get_platform_capabilities(ctx) {
+			sati.set_focus(elem, true, ctx)
 		}
 		edit.restore_focus = false
 	}
 
-	loc := locale_resolve(config.locale, ctx)
+	loc := sati.locale_resolve(config.locale, ctx)
 	fmt_str := config.display_format != "" ? config.display_format : loc.date_format_short
 	pf := kde_dt_parse_format(fmt_str)
 	if pf.count == 0 {pf = kde_dt_parse_format("M/d/yy")}
@@ -2462,12 +2443,12 @@ kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style
 	old := value^
 	value^ = kde_bound_date(value^, lo_d, hi_d)
 
-	focused := get_focus(ctx) == elem && !config.disabled
+	focused := sati.get_focus(ctx) == elem && !config.disabled
 	open_popup_key := !config.no_calendar_popup && popup != nil && focused && !config.read_only &&
-	                  (key_pressed(.F4, elem, {}, ctx) || key_pressed(.Down, elem, {.Alt}, ctx))
+	                  (sati.key_pressed(.F4, elem, {}, ctx) || sati.key_pressed(.Down, elem, {.Alt}, ctx))
 
 	keys := kde_section_keys(edit, elem, max_section, false, config.read_only, config.disabled, ctx)
-	resp := interact(elem, {
+	resp := sati.interact(elem, {
 		disabled         = config.disabled,
 		captures_wheel   = true,
 		captures_tab     = edit.section < max_section,
@@ -2477,8 +2458,8 @@ kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style
 	step := keys.step
 
 	sec_wheel_y: f32
-	sec_wheel_mods: Modifiers
-	if box({width = grow(), height = grow(), layout_direction = .LeftToRight,
+	sec_wheel_mods: sati.Modifiers
+	if sati.box({width = sati.grow(), height = sati.grow(), layout_direction = .LeftToRight,
 	        alignment = {y = .Center}}, ctx = ctx) {
 		parts: [8]string
 		seps: [8]string
@@ -2492,7 +2473,7 @@ kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style
 
 	p := style.palette
 	arr_wheel: f32
-	arr_mods: Modifiers
+	arr_mods: sati.Modifiers
 	if config.no_calendar_popup || popup == nil {
 		cur_ord := kde_date_ordinal(value^)
 		can_up := !config.read_only && (config.wrapping || cur_ord < kde_date_ordinal(hi_d))
@@ -2500,27 +2481,27 @@ kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style
 		a_step, a_wheel, a_mods := kde_spin_arrows(can_up, can_down, config.disabled, style, "arrows", ctx, kb_dir = keys.step)
 		if a_step != 0 && !config.read_only {
 			step += a_step
-			if .Touch_Screen not_in get_platform_capabilities(ctx) {set_focus(elem, true, ctx)}
+			if .Touch_Screen not_in sati.get_platform_capabilities(ctx) {sati.set_focus(elem, true, ctx)}
 		}
 		arr_wheel, arr_mods = a_wheel, a_mods
 	} else {
-		arr_open := open_box({}, "calendar-arrow", ctx)
-		arr_resp := arr_open ? interact({}, {
+		arr_open := sati.open_box({}, "calendar-arrow", ctx)
+		arr_resp := arr_open ? sati.interact({}, {
 			pointer_only   = true,
 			keep_focus     = true,
 			disabled       = config.disabled || config.read_only,
 			activate_on    = .Press,
 			captures_wheel = true,
-		}, ctx) : Response{}
+		}, ctx) : sati.Response{}
 		if arr_open {
 			arr_col := (config.disabled || config.read_only) ? p.disabled :
 			           ((arr_resp.hovered || popup.open) ? kde_hover_color(p) : kde_mix_srgb(p.ink, p.window, 0.15))
-			arr_w: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 36 : 20
-			arr_h: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 28 : 20
-			if configure_box({width = fixed(arr_w), height = fixed(arr_h), padding = {right = 2}, alignment = {.Center, .Center}}, ctx) {
-				if box({width = fixed(10), height = fixed(10)}, ctx = ctx) {draw_chevron(.Down, arr_col, 1, ctx)}
+			arr_w: f32 = .Touch_Screen in sati.get_platform_capabilities(ctx) ? 36 : 20
+			arr_h: f32 = .Touch_Screen in sati.get_platform_capabilities(ctx) ? 28 : 20
+			if sati.configure_box({width = sati.fixed(arr_w), height = sati.fixed(arr_h), padding = {right = 2}, alignment = {.Center, .Center}}, ctx) {
+				if sati.box({width = sati.fixed(10), height = sati.fixed(10)}, ctx = ctx) {sati.draw_chevron(.Down, arr_col, 1, ctx)}
 			}
-			close_box(ctx)
+			sati.close_box(ctx)
 		}
 		arr_wheel, arr_mods = arr_resp.wheel_delta.y, arr_resp.wheel_modifiers
 		if (arr_resp.pressed || open_popup_key) && !config.disabled && !config.read_only {
@@ -2530,7 +2511,7 @@ kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style
 				popup.original = value^
 				popup.header = .Calendar
 			}
-			request_frame(ctx)
+			sati.request_frame(ctx)
 		}
 	}
 
@@ -2573,53 +2554,53 @@ kde_date_edit :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style
 			read_only = config.read_only,
 			disabled  = config.disabled,
 		}
-		cfg := DEFAULT_POPOVER
+		cfg := sati.DEFAULT_POPOVER
 		cfg.color = style.palette.view
-		cfg.width = fixed(343)
+		cfg.width = sati.fixed(343)
 		cfg.padding = {}
 		cfg.child_gap = 0
 		cfg.corner_radius = {}
 		cfg.offset = {}
-		cfg.border = {width = insets(1), color = style.palette.outline}
+		cfg.border = {width = sati.insets(1), color = style.palette.outline}
 		cfg.dismiss_on_escape = false
-		scope := open_popover(&popup.open, elem, cfg, "calendar-popup", ctx)
+		scope := sati.open_popover(&popup.open, elem, cfg, "calendar-popup", ctx)
 		if scope.opened {
-			if popup.header == .Calendar && shortcut_pressed(.Escape, {}, ctx) {
+			if popup.header == .Calendar && sati.shortcut_pressed(.Escape, {}, ctx) {
 				value^ = popup.original
 				popup.open = false
 				edit.restore_focus = true
-				request_frame(ctx)
+				sati.request_frame(ctx)
 			} else if kde_calendar(value, popup, style, ctx, cal_cfg) {
 				popup.open = false
 				edit.restore_focus = true
-				request_frame(ctx)
+				sati.request_frame(ctx)
 			}
-			close_popover(scope, ctx)
+			sati.close_popover(scope, ctx)
 		}
 	}
-	if old != value^ {request_frame(ctx)}
+	if old != value^ {sati.request_frame(ctx)}
 	return old != value^
 }
 
 // Standalone public QCalendarWidget (also used inside QDateEdit popup).
 kde_calendar_widget :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style,
-                            id: ID = {}, ctx: ^Context = nil, config: KDE_Calendar_Config = {}) -> bool {
+                            id: sati.ID = {}, ctx: ^sati.Context = nil, config: KDE_Calendar_Config = {}) -> bool {
 	if value == nil || popup == nil {return false}
 	if popup.month.year == 0 {popup.month = {value.year, value.month, 1}}
 	p := style.palette
-	if !open_box({
-		width = fixed(343), height = fit(), layout_direction = .TopToBottom,
-		color = p.view, border = {width = insets(1), color = p.outline},
+	if !sati.open_box({
+		width = sati.fixed(343), height = sati.fit(), layout_direction = .TopToBottom,
+		color = p.view, border = {width = sati.insets(1), color = p.outline},
 	}, id, ctx) {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	return kde_calendar(value, popup, style, ctx, config)
 }
 
 @(private)
-kde_calendar :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style, ctx: ^Context,
+kde_calendar :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style, ctx: ^sati.Context,
                      config: KDE_Calendar_Config = {}) -> bool {
 	p := style.palette
-	loc := locale_resolve(config.locale, ctx)
+	loc := sati.locale_resolve(config.locale, ctx)
 	lo_d, hi_d := kde_resolve_date_bounds(config.min_date, config.max_date)
 	month := &popup.month
 	if month.year == 0 {month^ = {value.year, value.month, 1}}
@@ -2629,16 +2610,16 @@ kde_calendar :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style,
 
 	cell_height, header_height: f32 = compact ? 24 : 30, compact ? 40 : 30
 	shift: i64
-	if box({width = grow(), height = fixed(header_height), color = compact ? p.window : p.accent,
+	if sati.box({width = sati.grow(), height = sati.fixed(header_height), color = compact ? p.window : p.accent,
 	        layout_direction = .LeftToRight, alignment = {y = .Center}}, "month-bar", ctx) {
 		if compact {
 			if kde_arrow_control(.Left, 26, header_height, style, "previous-year", ctx, config.disabled) {shift = -12}
 		}
 		if kde_arrow_control(.Left, 28, header_height, style, "previous-month", ctx, config.disabled) {shift = -1}
-		if box({width = grow(), height = grow()}, ctx = ctx) {}
+		if sati.box({width = sati.grow(), height = sati.grow()}, ctx = ctx) {}
 		kde_calendar_month_picker(popup, style, ctx, lo_d, hi_d)
 		kde_calendar_year_picker(popup, style, ctx, lo_d, hi_d)
-		if box({width = grow(), height = grow()}, ctx = ctx) {}
+		if sati.box({width = sati.grow(), height = sati.grow()}, ctx = ctx) {}
 		if kde_arrow_control(.Right, 28, header_height, style, "next-month", ctx, config.disabled) {shift = 1}
 		if compact {
 			if kde_arrow_control(.Right, 26, header_height, style, "next-year", ctx, config.disabled) {shift = 12}
@@ -2646,7 +2627,7 @@ kde_calendar :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style,
 	}
 	if shift != 0 && !config.disabled {
 		month^ = kde_date_shift_month(month^, shift)
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 	chosen := false
 	if !config.disabled && !config.read_only {
@@ -2656,13 +2637,13 @@ kde_calendar :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style,
 	first_dow := clamp(loc.first_day_of_week, 0, 6) // 0=Sun, 1=Mon
 	day_names := [7]string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
 	weekday_bg := p.alternate_view.a > 0 ? p.alternate_view : p.window
-	if box({width = grow(), height = fixed(cell_height), color = weekday_bg, layout_direction = .LeftToRight}, "weekdays", ctx) {
+	if sati.box({width = sati.grow(), height = sati.fixed(cell_height), color = weekday_bg, layout_direction = .LeftToRight}, "weekdays", ctx) {
 		if show_weeks {
-			if box({width = fixed(28), height = grow(), alignment = {.Center, .Center}}, "wk-hdr", ctx) {}
+			if sati.box({width = sati.fixed(28), height = sati.grow(), alignment = {.Center, .Center}}, "wk-hdr", ctx) {}
 		}
 		for col in 0..<7 {
 			dow := (first_dow + col) % 7
-			if box({width = grow(), height = grow(), alignment = {x = .Center, y = .Center}}, ctx = ctx) {
+			if sati.box({width = sati.grow(), height = sati.grow(), alignment = {x = .Center, y = .Center}}, ctx = ctx) {
 				kde_text(day_names[dow], style, ctx, (dow == 0 || dow == 6) ? kde_srgb(compact ? 0x990000 : 0xff0000) : p.ink,
 				         bold = compact)
 			}
@@ -2674,12 +2655,12 @@ kde_calendar :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style,
 	start -= datetime.Ordinal(back)
 
 	hi_ink := kde_highlighted_text_color(p, p.accent)
-	grid_bd := [1]Border{{width = {right = 1, bottom = 1}, color = kde_alpha(p.outline, 0.5)}}
+	grid_bd := [1]sati.Border{{width = {right = 1, bottom = 1}, color = kde_alpha(p.outline, 0.5)}}
 	for row in 0..<6 {
-		if box({width = grow(), height = fixed(cell_height), layout_direction = .LeftToRight}, id("week", u64(row)), ctx) {
+		if sati.box({width = sati.grow(), height = sati.fixed(cell_height), layout_direction = .LeftToRight}, sati.id("week", u64(row)), ctx) {
 			if show_weeks {
 				if row_first, err := datetime.ordinal_to_date(start + datetime.Ordinal(row * 7)); err == .None {
-					if box({width = fixed(28), height = grow(), color = weekday_bg, alignment = {.Center, .Center}}, "wk-num", ctx) {
+					if sati.box({width = sati.fixed(28), height = sati.grow(), color = weekday_bg, alignment = {.Center, .Center}}, "wk-num", ctx) {
 						kde_text(fmt.tprintf("%d", kde_iso_week_number(row_first)), style, ctx, color = p.disabled)
 					}
 				}
@@ -2689,19 +2670,19 @@ kde_calendar :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style,
 				if err != .None {continue}
 				dow := (first_dow + col) % 7
 				disabled := config.disabled || kde_bound_date(d, lo_d, hi_d) != d
-				cell_id := id("day", u64(col))
-				opened := open_box({}, cell_id, ctx)
-				resp := opened ? interact({}, {disabled = disabled, pointer_only = true, keep_focus = true, captures_wheel = true}, ctx) : Response{}
+				cell_id := sati.id("day", u64(col))
+				opened := sati.open_box({}, cell_id, ctx)
+				resp := opened ? sati.interact({}, {disabled = disabled, pointer_only = true, keep_focus = true, captures_wheel = true}, ctx) : sati.Response{}
 				if !opened {continue}
 				if resp.wheel_delta.y != 0 && !config.disabled {
 					month^ = kde_date_shift_month(month^, resp.wheel_delta.y > 0 ? -1 : 1)
-					request_frame(ctx)
+					sati.request_frame(ctx)
 				}
 				if resp.activated && !config.read_only {value^ = d; chosen = true}
 				cell_bg := disabled ? p.window : (d == value^ ? p.accent : resp.hovered ? p.selection : p.view)
-				if configure_box({
-					width = grow(), height = grow(), alignment = {x = .Center, y = .Center},
-					corner_radius = corners(compact && d == value^ ? 5 : 0),
+				if sati.configure_box({
+					width = sati.grow(), height = sati.grow(), alignment = {x = .Center, y = .Center},
+					corner_radius = sati.corners(compact && d == value^ ? 5 : 0),
 					color = cell_bg,
 					border = config.grid_visible ? grid_bd[0] : {},
 				}, ctx) {
@@ -2710,7 +2691,7 @@ kde_calendar :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, style: KDE_Style,
 					       (dow == 0 || dow == 6) ? kde_srgb(compact ? 0x990000 : 0xff0000) : p.ink
 					kde_text(fmt.tprintf("%d", d.day), style, ctx, ink, bold = compact && d == value^)
 				}
-				close_box(ctx)
+				sati.close_box(ctx)
 			}
 		}
 	}
@@ -2726,91 +2707,88 @@ kde_date_popup_destroy :: proc(popup: ^KDE_Date_Popup) {
 }
 
 @(private)
-kde_calendar_month_picker :: proc(popup: ^KDE_Date_Popup, style: KDE_Style, ctx: ^Context,
+kde_calendar_month_picker :: proc(popup: ^KDE_Date_Popup, style: KDE_Style, ctx: ^sati.Context,
                                   lo_d: KDE_Date = KDE_MIN_DATE, hi_d: KDE_Date = KDE_MAX_DATE) {
-	opened := open_box({}, "month-picker", ctx)
-	month_id := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(month_id, {pointer_only = true, keep_focus = true}, ctx) : Response{}
+	opened := sati.open_box({}, "month-picker", ctx)
+	month_id := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(month_id, {pointer_only = true, keep_focus = true}, ctx) : sati.Response{}
 	if !opened {return}
-	if configure_box({width = fixed(105), height = fixed(30), layout_direction = .LeftToRight,
+	if sati.configure_box({width = sati.fixed(105), height = sati.fixed(30), layout_direction = .LeftToRight,
 	                   child_gap = 4, alignment = {x = .Center, y = .Center}}, ctx) {
 		kde_text(fmt.tprintf("%v", datetime.Month(popup.month.month)), style, ctx, bold = !popup.compact_calendar)
 		if !popup.compact_calendar {
-			if box({width = fixed(20), height = fixed(17)}, ctx = ctx) {draw_chevron(.Down, style.palette.ink, 1, ctx)}
+			if sati.box({width = sati.fixed(20), height = sati.fixed(17)}, ctx = ctx) {sati.draw_chevron(.Down, style.palette.ink, 1, ctx)}
 		}
 	}
-	close_box(ctx)
+	sati.close_box(ctx)
 	if resp.activated {popup.header = popup.header == .Months ? .Calendar : .Months}
 	if popup.header != .Months {return}
 	open := true
-	cfg := DEFAULT_POPOVER
+	cfg := sati.DEFAULT_POPOVER
 	cfg.color = style.palette.view
-	cfg.width = fixed(107)
+	cfg.width = sati.fixed(107)
 	cfg.padding = {top = 4, bottom = 4}
-	cfg.corner_radius = corners(4)
+	cfg.corner_radius = sati.corners(4)
 	cfg.child_gap = 0
 	cfg.offset = {}
-	cfg.border = {width = insets(1), color = style.palette.outline}
-	scope := open_popover(&open, month_id, cfg, "month-menu", ctx)
+	cfg.border = {width = sati.insets(1), color = style.palette.outline}
+	scope := sati.open_popover(&open, month_id, cfg, "month-menu", ctx)
 	if !scope.opened {return}
-	defer close_popover(scope, ctx)
+	defer sati.close_popover(scope, ctx)
 	if !open {popup.header = .Calendar; return}
 	for i in 1..=12 {
 		can_pick := !(popup.month.year == lo_d.year && i < int(lo_d.month)) &&
 		            !(popup.month.year == hi_d.year && i > int(hi_d.month))
-		mopened := open_box({}, id("month", u64(i)), ctx)
-		mresp := mopened ? interact({}, {disabled = !can_pick}, ctx) : Response{}
+		mopened := sati.open_box({}, sati.id("month", u64(i)), ctx)
+		mresp := mopened ? sati.interact({}, {disabled = !can_pick}, ctx) : sati.Response{}
 		if !mopened {continue}
-		if configure_box({width = grow(), height = fixed(29), alignment = {y = .Center}, padding = {left = 8},
+		if sati.configure_box({width = sati.grow(), height = sati.fixed(29), alignment = {y = .Center}, padding = {left = 8},
 		                  color = mresp.hovered ? style.palette.selection : style.palette.view}, ctx) {
 			kde_text(fmt.tprintf("%v", datetime.Month(i)), style, ctx, can_pick ? style.palette.ink : style.palette.disabled)
 		}
-		close_box(ctx)
+		sati.close_box(ctx)
 		if mresp.activated {
 			popup.month.month = i8(i)
 			popup.header = .Calendar
-			request_frame(ctx)
+			sati.request_frame(ctx)
 		}
 	}
 }
 
 @(private)
-kde_calendar_year_picker :: proc(popup: ^KDE_Date_Popup, style: KDE_Style, ctx: ^Context,
+kde_calendar_year_picker :: proc(popup: ^KDE_Date_Popup, style: KDE_Style, ctx: ^sati.Context,
                                  lo_d: KDE_Date = KDE_MIN_DATE, hi_d: KDE_Date = KDE_MAX_DATE) {
 	if popup.header != .Year {
-		opened := open_box({}, "year-picker", ctx)
-		resp := opened ? interact({}, {pointer_only = true, keep_focus = true}, ctx) : Response{}
+		opened := sati.open_box({}, "year-picker", ctx)
+		resp := opened ? sati.interact({}, {pointer_only = true, keep_focus = true}, ctx) : sati.Response{}
 		if !opened {return}
-		if configure_box({width = fixed(48), height = fixed(30), alignment = {x = .Center, y = .Center}}, ctx) {
+		if sati.configure_box({width = sati.fixed(48), height = sati.fixed(30), alignment = {x = .Center, y = .Center}}, ctx) {
 			kde_text(fmt.tprintf("%04d", popup.month.year), style, ctx, bold = !popup.compact_calendar)
 		}
-		close_box(ctx)
+		sati.close_box(ctx)
 		if resp.activated {
 			popup.header = .Year
 			popup.year_has_focus = false
 			clear(&popup.year_draft)
 			append(&popup.year_draft, fmt.tprintf("%04d", popup.month.year))
-			request_frame(ctx)
+			sati.request_frame(ctx)
 		}
 		return
 	}
 	// Escape cancels year editing and returns to calendar view (qcalendarwidget.cpp:3159-3163).
-	if shortcut_pressed(.Escape, {}, ctx) {
+	if sati.shortcut_pressed(.Escape, {}, ctx) {
 		popup.header = .Calendar
-		request_frame(ctx)
+		sati.request_frame(ctx)
 		return
 	}
-	if box({width = fixed(48), height = fixed(30)}, "year-slot", ctx) {
-		cfg := Text_Input_Config{width = fixed(48), height = fixed(30), max_bytes = 4,
+	if sati.box({width = sati.fixed(48), height = sati.fixed(30)}, "year-slot", ctx) {
+		cfg := sati.Text_Input_Config{width = sati.fixed(48), height = sati.fixed(30), max_bytes = 4,
 		                         input_kind = .Number, padding = {left = 3, top = 4}}
-		if !popup.year_has_focus {set_focus("year-editor", true, ctx)}
+		if !popup.year_has_focus {sati.set_focus("year-editor", true, ctx)}
 		result := kde_field(&popup.year_draft, style, cfg, "year-editor", ctx)
 		if result.focused && !popup.year_has_focus {
 			popup.year_has_focus = true
-			if state := get_context_state(ctx); state != nil {
-				state.text_edit.selection = {anchor = 0, cursor = len(popup.year_draft)}
-				request_frame(ctx)
-			}
+			sati.set_text_selection(sati.get_element_id("year-editor", ctx), 0, len(popup.year_draft), ctx)
 		}
 		if result.submitted || (popup.year_has_focus && result.lost_focus) {
 			year: i64
@@ -2825,47 +2803,47 @@ kde_calendar_year_picker :: proc(popup: ^KDE_Date_Popup, style: KDE_Style, ctx: 
 				if popup.month.year == hi_d.year {popup.month.month = min(popup.month.month, hi_d.month)}
 			}
 			popup.header = .Calendar
-			request_frame(ctx)
+			sati.request_frame(ctx)
 		}
-		if !popup.year_has_focus {request_frame(ctx)}
+		if !popup.year_has_focus {sati.request_frame(ctx)}
 	}
 }
 
 @(private)
-kde_calendar_keyboard :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, lo_d, hi_d: KDE_Date, ctx: ^Context) -> bool {
+kde_calendar_keyboard :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, lo_d, hi_d: KDE_Date, ctx: ^sati.Context) -> bool {
 	if popup.header != .Calendar {return false}
-	opened := open_box({}, "calendar-keyboard", ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	if opened {_ = interact(elem, {}, ctx)}
+	opened := sati.open_box({}, "calendar-keyboard", ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	if opened {_ = sati.interact(elem, {}, ctx)}
 	if !opened {return false}
-	defer close_box(ctx)
-	if !configure_box({width = fixed(0), height = fixed(0)}, ctx) {return false}
-	if !popup.compact_calendar && get_focus(ctx) != elem {set_focus(elem, true, ctx)}
-	if key_pressed(.Enter, elem, ctx = ctx) || key_pressed(.Keypad_Enter, elem, ctx = ctx) {
+	defer sati.close_box(ctx)
+	if !sati.configure_box({width = sati.fixed(0), height = sati.fixed(0)}, ctx) {return false}
+	if !popup.compact_calendar && sati.get_focus(ctx) != elem {sati.set_focus(elem, true, ctx)}
+	if sati.key_pressed(.Enter, elem, ctx = ctx) || sati.key_pressed(.Keypad_Enter, elem, ctx = ctx) {
 		return true
 	}
 	days := 0
-	if key_pressed(.Right, elem, ctx = ctx) {days = 1}
-	if key_pressed(.Left, elem, ctx = ctx) {days = -1}
-	if key_pressed(.Up, elem, ctx = ctx) {days = -7}
-	if key_pressed(.Down, elem, ctx = ctx) {days = 7}
-	if key_pressed(.Page_Up, elem, ctx = ctx) {
+	if sati.key_pressed(.Right, elem, ctx = ctx) {days = 1}
+	if sati.key_pressed(.Left, elem, ctx = ctx) {days = -1}
+	if sati.key_pressed(.Up, elem, ctx = ctx) {days = -7}
+	if sati.key_pressed(.Down, elem, ctx = ctx) {days = 7}
+	if sati.key_pressed(.Page_Up, elem, ctx = ctx) {
 		shifted := kde_date_shift_month(value^, -1)
 		last, _ := datetime.last_day_of_month(shifted.year, shifted.month)
 		value^ = kde_bound_date({shifted.year, shifted.month, min(value.day, last)}, lo_d, hi_d)
 		popup.month = {value.year, value.month, 1}
 	}
-	if key_pressed(.Page_Down, elem, ctx = ctx) {
+	if sati.key_pressed(.Page_Down, elem, ctx = ctx) {
 		shifted := kde_date_shift_month(value^, 1)
 		last, _ := datetime.last_day_of_month(shifted.year, shifted.month)
 		value^ = kde_bound_date({shifted.year, shifted.month, min(value.day, last)}, lo_d, hi_d)
 		popup.month = {value.year, value.month, 1}
 	}
-	if key_pressed(.Home, elem, ctx = ctx) {
+	if sati.key_pressed(.Home, elem, ctx = ctx) {
 		value^ = kde_bound_date({value.year, value.month, 1}, lo_d, hi_d)
 		popup.month = {value.year, value.month, 1}
 	}
-	if key_pressed(.End, elem, ctx = ctx) {
+	if sati.key_pressed(.End, elem, ctx = ctx) {
 		last, _ := datetime.last_day_of_month(value.year, value.month)
 		value^ = kde_bound_date({value.year, value.month, last}, lo_d, hi_d)
 		popup.month = {value.year, value.month, 1}
@@ -2881,11 +2859,45 @@ kde_calendar_keyboard :: proc(value: ^KDE_Date, popup: ^KDE_Date_Popup, lo_d, hi
 }
 
 // Selects the contents of an already focused kde_field.
-kde_select_field :: proc(id: ID, bytes: int, ctx: ^Context = nil) {
-	state := get_context_state(ctx)
-	if state == nil || state.text_edit.owner != get_element_id(id, ctx) {return}
-	state.text_edit.selection = {anchor = 0, cursor = bytes}
-	request_frame(ctx)
+kde_select_field :: proc(id: sati.ID, bytes: int, ctx: ^sati.Context = nil) {
+	sati.set_text_selection(sati.get_element_id(id, ctx), 0, bytes, ctx)
+}
+
+@(private)
+cp_srgb_to_hsv :: proc(r, g, b: f32) -> (h, s, v: f32) {
+	cmax := max(r, max(g, b))
+	cmin := min(r, min(g, b))
+	delta := cmax - cmin
+	v = cmax
+	s = cmax > 1e-6 ? delta / cmax : 0
+	if delta <= 1e-6 {
+		h = 0
+	} else if cmax == r {
+		h = 60.0 * math.mod_f32((g - b) / delta + 6.0, 6.0)
+	} else if cmax == g {
+		h = 60.0 * ((b - r) / delta + 2.0)
+	} else {
+		h = 60.0 * ((r - g) / delta + 4.0)
+	}
+	return
+}
+
+@(private)
+cp_hsv_to_linear_rgba :: proc(h, s, v, a: f32) -> sati.RGBA {
+	hh := math.mod_f32(math.mod_f32(h, 360.0) + 360.0, 360.0)
+	c := clamp(v, 0, 1) * clamp(s, 0, 1)
+	x := c * (1.0 - abs(math.mod_f32(hh / 60.0, 2.0) - 1.0))
+	m := clamp(v, 0, 1) - c
+	sr, sg, sb: f32
+	switch {
+	case hh < 60:  sr, sg, sb = c, x, 0
+	case hh < 120: sr, sg, sb = x, c, 0
+	case hh < 180: sr, sg, sb = 0, c, x
+	case hh < 240: sr, sg, sb = 0, x, c
+	case hh < 300: sr, sg, sb = x, 0, c
+	case:          sr, sg, sb = c, 0, x
+	}
+	return {clamp(sr + m, 0, 1), clamp(sg + m, 0, 1), clamp(sb + m, 0, 1), clamp(a, 0, 1)}
 }
 
 KDE_Color_Selection :: struct {
@@ -2905,83 +2917,81 @@ kde_color_set_hsv :: proc(color: ^KDE_Color_Selection, hsv: [3]int) {
 	           int(math.round(rgb.b*255))}, hsv}
 }
 
-kde_color_rgba :: proc(color: KDE_Color_Selection) -> RGBA {
-	return RGBA{f32(color.rgb[0]) / 255, f32(color.rgb[1]) / 255, f32(color.rgb[2]) / 255, 1}
+kde_color_rgba :: proc(color: KDE_Color_Selection) -> sati.RGBA {
+	return sati.RGBA{f32(color.rgb[0]) / 255, f32(color.rgb[1]) / 255, f32(color.rgb[2]) / 255, 1}
 }
 
 // QColorDialog's hue/saturation plane and separate value strip. The plane
 // asset is generated by export-icons.cpp using Qt's integer HSV mapping.
-kde_color_plane :: proc(color: ^KDE_Color_Selection, plane: Image_Handle, style: KDE_Style, ctx: ^Context) -> bool {
+kde_color_plane :: proc(color: ^KDE_Color_Selection, plane: sati.Image_Handle, style: KDE_Style, ctx: ^sati.Context) -> bool {
 	previous := color^
-	if box({width = fixed(256), height = fixed(210), layout_direction = .LeftToRight,
+	if sati.box({width = sati.fixed(256), height = sati.fixed(210), layout_direction = .LeftToRight,
 	        alignment = {y = .Center}, child_gap = 16}, "color-plane-and-value", ctx) {
-		opened := open_box({}, "hue-saturation", ctx)
-		elem := opened ? get_element_id({}, ctx) : Element_ID{}
-		resp := opened ? interact(elem, {captures_touch_drag = true}, ctx) : Response{}
+		opened := sati.open_box({}, "hue-saturation", ctx)
+		elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+		resp := opened ? sati.interact(elem, {captures_touch_drag = true}, ctx) : sati.Response{}
 		if opened {
-			if configure_box({width = fixed(222), height = fixed(202), padding = insets(1),
+			if sati.configure_box({width = sati.fixed(222), height = sati.fixed(202), padding = sati.insets(1),
 			                  clip = {horizontal = true, vertical = true},
-			                  border = {width = insets(1), color = style.palette.outline}}, ctx) {
-				if bounds, known := previous_bounds(elem, ctx); known && (resp.pressed || resp.captured || resp.released) {
+			                  border = {width = sati.insets(1), color = style.palette.outline}}, ctx) {
+				if bounds, known := sati.previous_bounds(elem, ctx); known && (resp.pressed || resp.captured || resp.released) {
 					x := clamp(int(resp.pointer_position.x-bounds.x)-1, 0, 219)
 					y := clamp(int(resp.pointer_position.y-bounds.y)-1, 0, 199)
 					kde_color_set_hsv(color, {clamp(360-x*360/219, 0, 359), 255-y*255/199, color.hsv[2]})
 				}
-				if rich_box({width = fixed(220), height = fixed(200), image = plane}, ctx = ctx) {
+				if sati.rich_box({width = sati.fixed(220), height = sati.fixed(200), image = plane}, ctx = ctx) {
 					x := f32((360-color.hsv[0])*219/360)
 					y := f32((255-color.hsv[1])*199/255)
 					// Foreground rectangles keep the cross above the image.
-					draw_rect({x-9, y, 20, 2}, kde_srgb(0), ctx = ctx, layer = .Foreground)
-					draw_rect({x, y-9, 2, 20}, kde_srgb(0), ctx = ctx, layer = .Foreground)
+					sati.draw_rect({x-9, y, 20, 2}, kde_srgb(0), ctx = ctx, layer = .Foreground)
+					sati.draw_rect({x, y-9, 2, 20}, kde_srgb(0), ctx = ctx, layer = .Foreground)
 				}
 			}
-			close_box(ctx)
+			sati.close_box(ctx)
 		}
-		opened = open_box({}, "value-strip", ctx)
-		elem = opened ? get_element_id({}, ctx) : Element_ID{}
-		resp = opened ? interact(elem, {captures_touch_drag = true, touch_drag_axis = .Vertical}, ctx) : Response{}
+		opened = sati.open_box({}, "value-strip", ctx)
+		elem = opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+		resp = opened ? sati.interact(elem, {captures_touch_drag = true, touch_drag_axis = .Vertical}, ctx) : sati.Response{}
 		if opened {
-			if configure_box({width = fixed(18), height = fixed(210)}, ctx) {
-				if .Touch_Screen in get_platform_capabilities(ctx) {
-					if st := get_context_state(ctx); st != nil && st.layout.open >= 0 {
-						st.layout.building.elements[st.layout.open].pointer_hit_slop[0] = 10
-					}
+			if sati.configure_box({width = sati.fixed(18), height = sati.fixed(210)}, ctx) {
+				if .Touch_Screen in sati.get_platform_capabilities(ctx) {
+					sati.set_pointer_hit_slop({10, 0}, ctx)
 				}
-				if bounds, known := previous_bounds(elem, ctx); known && (resp.pressed || resp.captured || resp.released) {
+				if bounds, known := sati.previous_bounds(elem, ctx); known && (resp.pressed || resp.captured || resp.released) {
 					y := clamp(int(resp.pointer_position.y-bounds.y)-5, 0, 199)
 					kde_color_set_hsv(color, {color.hsv[0], color.hsv[1], 255-y*255/199})
 				}
-				draw_rect({0, 4, 14, 202}, style.palette.outline, ctx = ctx)
+				sati.draw_rect({0, 4, 14, 202}, style.palette.outline, ctx = ctx)
 				for y in 0..<200 {
 					rgb := cp_hsv_to_linear_rgba(f32(color.hsv[0]), f32(color.hsv[1])/255, f32(255-y*255/199)/255, 1)
-					draw_rect({1, f32(5+y), 12, 1}, rgb, ctx = ctx)
+					sati.draw_rect({1, f32(5+y), 12, 1}, rgb, ctx = ctx)
 				}
 				y := f32(5+(255-color.hsv[2])*199/255)
-				draw_triangle({14,y}, {18,y-5}, {18,y+5}, style.palette.ink, ctx = ctx)
+				sati.draw_triangle({14,y}, {18,y-5}, {18,y+5}, style.palette.ink, ctx = ctx)
 			}
-			close_box(ctx)
+			sati.close_box(ctx)
 		}
 	}
-	if previous != color^ {request_frame(ctx)}
+	if previous != color^ {sati.request_frame(ctx)}
 	return previous != color^
 }
 
-kde_color_set_initial :: proc(color: ^KDE_Color_Selection, initial: RGBA) {
+kde_color_set_initial :: proc(color: ^KDE_Color_Selection, initial: sati.RGBA) {
 	kde_color_set_rgb(color, {int(math.round(clamp(initial.r, 0, 1)*255)),
 	                          int(math.round(clamp(initial.g, 0, 1)*255)),
 	                          int(math.round(clamp(initial.b, 0, 1)*255))})
 }
 
 @(private)
-kde_field_group :: proc(style: KDE_Style, id: ID, ctx: ^Context, overlay_color: Color = nil, disabled := false, framed := true) -> bool {
-	if !open_box({}, id, ctx) {return false}
-	owner := get_element_id({}, ctx)
-	edit := get_element_id("edit", ctx)
-	focused := edit.id != 0 && get_focus(ctx) == edit
+kde_field_group :: proc(style: KDE_Style, id: sati.ID, ctx: ^sati.Context, overlay_color: sati.Color = nil, disabled := false, framed := true) -> bool {
+	if !sati.open_box({}, id, ctx) {return false}
+	owner := sati.get_element_id({}, ctx)
+	edit := sati.get_element_id("edit", ctx)
+	focused := edit.id != 0 && sati.get_focus(ctx) == edit
 	hovered := false
-	if state := get_context_state(ctx); state != nil && !disabled {
-		hovered = state.interaction.hovered_target_id == owner ||
-		          is_element_descendant(state, state.interaction.hovered_target_id, owner)
+	if !disabled {
+		h_el := sati.get_hovered_element(ctx)
+		hovered = h_el == owner || sati.is_element_descendant_of(h_el, owner, ctx)
 	}
 	p := style.palette
 	outline := p.outline
@@ -2989,21 +2999,21 @@ kde_field_group :: proc(style: KDE_Style, id: ID, ctx: ^Context, overlay_color: 
 		if focused {outline = kde_focus_color(p)} else if hovered {outline = kde_hover_color(p)}
 	}
 	border_w: f32 = framed ? 1 : 0
-	configured := configure_rich_box({width = grow(), height = fixed(32), layout_direction = .LeftToRight,
-	                             padding = insets(border_w),
-	                             alignment = {y = .Center}, color = framed ? Color(p.view) : Color(RGBA{}),
-	                             corner_radius = framed ? corners(5) : {},
+	configured := sati.configure_rich_box({width = sati.grow(), height = sati.fixed(32), layout_direction = .LeftToRight,
+	                             padding = sati.insets(border_w),
+	                             alignment = {y = .Center}, color = framed ? sati.Color(p.view) : sati.Color(sati.RGBA{}),
+	                             corner_radius = framed ? sati.corners(5) : {},
 	                             overlay_color = overlay_color,
-	                             border = {{width = insets(border_w), color = framed ? outline : RGBA{}}}}, ctx)
-	if !configured {close_box(ctx)}
+	                             border = {{width = sati.insets(border_w), color = framed ? outline : sati.RGBA{}}}}, ctx)
+	if !configured {sati.close_box(ctx)}
 	return configured
 }
 
 @(private)
 kde_field_inner :: proc(buffer: ^[dynamic]u8, style: KDE_Style, placeholder: string,
-                         ctx: ^Context, read_only := false, disabled := false, password := false,
+                         ctx: ^sati.Context, read_only := false, disabled := false, password := false,
                          captures_wheel := false, disable_context_menu := false,
-                         text_alignment: Text_Alignment = .Left) -> Text_Input_Result {
+                         text_alignment: sati.Text_Alignment = .Left) -> sati.Text_Input_Result {
 	cfg := kde_field_config({
 		placeholder          = placeholder,
 		read_only            = read_only,
@@ -3014,37 +3024,37 @@ kde_field_inner :: proc(buffer: ^[dynamic]u8, style: KDE_Style, placeholder: str
 		text_alignment       = text_alignment,
 	}, style)
 	if cfg.password_mask == 0 {cfg.password_mask = '●'}
-	cfg.color = RGBA{}
-	cfg.border = {width = insets(0), color = RGBA{}}
-	return text_input(buffer, cfg, "edit", ctx)
+	cfg.color = sati.RGBA{}
+	cfg.border = {width = sati.insets(0), color = sati.RGBA{}}
+	return sati.text_input(buffer, cfg, "edit", ctx)
 }
 
-kde_clearable_field :: proc(buffer: ^[dynamic]u8, placeholder: string, clear_icon: Image_Handle,
-                             style: KDE_Style, widget_id: ID, ctx: ^Context = nil,
-                             read_only := false, disabled := false) -> Text_Input_Result {
+kde_clearable_field :: proc(buffer: ^[dynamic]u8, placeholder: string, clear_icon: sati.Image_Handle,
+                             style: KDE_Style, widget_id: sati.ID, ctx: ^sati.Context = nil,
+                             read_only := false, disabled := false) -> sati.Text_Input_Result {
 	if buffer == nil || !kde_field_group(style, widget_id, ctx, disabled = disabled) {return {}}
-	defer close_box(ctx)
-	owner := get_element_id({}, ctx)
+	defer sati.close_box(ctx)
+	owner := sati.get_element_id({}, ctx)
 	result := kde_field_inner(buffer, style, placeholder, ctx, read_only = read_only, disabled = disabled)
 	want_clear := !read_only && !disabled && len(buffer^) > 0
-	opacity := animate_bool(child_id(owner, "clr_anim", ctx = ctx), want_clear, 160, ctx)
+	opacity := sati.animate_bool(sati.child_id(owner, "clr_anim", ctx = ctx), want_clear, 160, ctx)
 	if opacity <= 0.001 {return result}
-	opened := open_box({}, "clear", ctx)
-	resp := opened ? interact({}, {pointer_only = true, keep_focus = true, disabled = !want_clear}, ctx) : Response{}
+	opened := sati.open_box({}, "clear", ctx)
+	resp := opened ? sati.interact({}, {pointer_only = true, keep_focus = true, disabled = !want_clear}, ctx) : sati.Response{}
 	if !opened {return result}
-	if resp.hovered && want_clear {set_cursor(.Default, ctx)}
+	if resp.hovered && want_clear {sati.set_cursor(.Default, ctx)}
 	// Qt QLineEditIconButton: 22x18 inset 4px from right edge.
-	if configure_box({width = fixed(22), height = fixed(18), padding = {right = 4},
+	if sati.configure_box({width = sati.fixed(22), height = sati.fixed(18), padding = {right = 4},
 	                  alignment = {x = .Center, y = .Center}}, ctx) {
 		icon_alpha := opacity * (resp.held ? 0.65 : 1.0)
 		kde_icon(clear_icon, 16, ctx, icon_alpha)
 	}
-	close_box(ctx)
+	sati.close_box(ctx)
 	if resp.activated {
 		clear(buffer)
-		set_focus("edit", true, ctx)
+		sati.set_focus("edit", true, ctx)
 		result.changed = true
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 	return result
 }
@@ -3069,7 +3079,7 @@ KDE_Combo_Completion_Mode :: enum {
 
 KDE_Combo_Item :: struct {
 	label:     string,
-	icon:      Image_Handle,
+	icon:      sati.Image_Handle,
 	disabled:  bool,
 	separator: bool,
 }
@@ -3083,7 +3093,7 @@ KDE_Combo_Config :: struct {
 	completion_mode:    KDE_Combo_Completion_Mode,
 	duplicates_enabled: bool,
 	max_count:          int, // 0 = unlimited
-	overlay_color:      Color,
+	overlay_color:      sati.Color,
 }
 
 @(private)
@@ -3226,8 +3236,8 @@ kde_combo_apply_insert :: proc(items: ^[dynamic]string, selected: ^int, text: st
 }
 
 @(private)
-kde_combo_popup :: proc(cs: ^KDE_Combo_State, owner, focus_back: Element_ID, items: []KDE_Combo_Item,
-                        style: KDE_Style, config: KDE_Combo_Config, ctx: ^Context) -> (picked: int, did_pick: bool) {
+kde_combo_popup :: proc(cs: ^KDE_Combo_State, owner, focus_back: sati.Element_ID, items: []KDE_Combo_Item,
+                        style: KDE_Style, config: KDE_Combo_Config, ctx: ^sati.Context) -> (picked: int, did_pick: bool) {
 	picked = -1
 	if !cs.open || len(items) == 0 {return}
 	p := style.palette
@@ -3235,78 +3245,69 @@ kde_combo_popup :: proc(cs: ^KDE_Combo_State, owner, focus_back: Element_ID, ite
 	vis_rows := min(len(items), max_vis)
 	needs_scroll := len(items) > max_vis
 
-	cfg := DEFAULT_POPOVER
-	if bounds, known := previous_bounds(owner, ctx); known {cfg.width = fixed(bounds.width)}
-	cfg.height = fixed(f32(vis_rows) * 28 + 8)
-	cfg.padding = insets(4)
+	cfg := sati.DEFAULT_POPOVER
+	if bounds, known := sati.previous_bounds(owner, ctx); known {cfg.width = sati.fixed(bounds.width)}
+	cfg.height = sati.fixed(f32(vis_rows) * 28 + 8)
+	cfg.padding = sati.insets(4)
 	cfg.child_gap = 0
 	cfg.offset = {}
-	cfg.corner_radius = corners(5)
+	cfg.corner_radius = sati.corners(5)
 	cfg.color = p.group
-	cfg.border = {width = insets(1), color = p.outline}
+	cfg.border = {width = sati.insets(1), color = p.outline}
 	cfg.dismiss_on_escape = false
 
-	scope := open_popover(&cs.open, owner, cfg, "choices", ctx)
+	scope := sati.open_popover(&cs.open, owner, cfg, "choices", ctx)
 	if !scope.opened {return}
 
 	restore_focus := false
 	// Track drag-from-open (qcombobox.cpp:1008-1015: manhattanLength > 9 enables release-to-select).
-	state := get_context_state(ctx)
-	pointer := get_pointer_position(ctx)
-	pointer_released := false
-	if state != nil {
-		if cs.open_from_press {
-			d := abs(pointer.x - cs.open_press_pos.x) + abs(pointer.y - cs.open_press_pos.y)
-			if d > 9 {cs.dragged_from_open = true}
-		}
-		for ev in state.interaction.input.events {
-			if ev.kind == .Pointer_Up && ev.button == .Left {
-				pointer_released = true
-				break
-			}
-		}
+	pointer := sati.get_pointer_position(ctx)
+	if cs.open_from_press {
+		d := abs(pointer.x - cs.open_press_pos.x) + abs(pointer.y - cs.open_press_pos.y)
+		if d > 9 {cs.dragged_from_open = true}
 	}
+	pointer_released := sati.left_pointer_released(ctx)
 
-	if shortcut_pressed(.Up, {}, ctx) {
+	if sati.shortcut_pressed(.Up, {}, ctx) {
 		if n := kde_combo_step_enabled(items, cs.highlighted, -1); n >= 0 {cs.highlighted = n}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
-	if shortcut_pressed(.Down, {}, ctx) {
+	if sati.shortcut_pressed(.Down, {}, ctx) {
 		if n := kde_combo_step_enabled(items, cs.highlighted, 1); n >= 0 {cs.highlighted = n}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
-	if shortcut_pressed(.Page_Up, {}, ctx) {
+	if sati.shortcut_pressed(.Page_Up, {}, ctx) {
 		target := max(0, cs.highlighted - vis_rows)
 		if !kde_combo_item_selectable(items, target) {
 			if n := kde_combo_step_enabled(items, target - 1, 1); n >= 0 {target = n}
 		}
 		if kde_combo_item_selectable(items, target) {cs.highlighted = target}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
-	if shortcut_pressed(.Page_Down, {}, ctx) {
+	if sati.shortcut_pressed(.Page_Down, {}, ctx) {
 		target := min(len(items) - 1, cs.highlighted + vis_rows)
 		if !kde_combo_item_selectable(items, target) {
 			if n := kde_combo_step_enabled(items, target + 1, -1); n >= 0 {target = n}
 		}
 		if kde_combo_item_selectable(items, target) {cs.highlighted = target}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
-	if shortcut_pressed(.Home, {}, ctx) {
+	if sati.shortcut_pressed(.Home, {}, ctx) {
 		if n := kde_combo_first_enabled(items); n >= 0 {cs.highlighted = n}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
-	if shortcut_pressed(.End, {}, ctx) {
+	if sati.shortcut_pressed(.End, {}, ctx) {
 		if n := kde_combo_last_enabled(items); n >= 0 {cs.highlighted = n}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
-	if shortcut_pressed(.Escape, {}, ctx) || navigation_back_targeted(scope.focus_scope.id, ctx) {
+	if sati.shortcut_pressed(.Escape, {}, ctx) || sati.navigation_back_targeted(scope.focus_scope.id, ctx) {
 		cs.open = false
 		cs.open_from_press = false
 		cs.dragged_from_open = false
 		restore_focus = true
-		request_frame(ctx)
-	} else if shortcut_pressed(.Enter, {}, ctx) || shortcut_pressed(.Keypad_Enter, {}, ctx) ||
-	          shortcut_pressed(.F4, {}, ctx) || shortcut_pressed(.Down, {.Alt}, ctx) || shortcut_pressed(.Up, {.Alt}, ctx) {
+		sati.request_frame(ctx)
+	} else if sati.shortcut_pressed(.Enter, {}, ctx) || sati.shortcut_pressed(.Keypad_Enter, {}, ctx) ||
+	          sati.shortcut_pressed(.F4, {}, ctx) || sati.shortcut_pressed(.Down, {.Alt}, ctx) || sati.shortcut_pressed(.Up, {.Alt}, ctx) {
 		if kde_combo_item_selectable(items, cs.highlighted) {
 			picked = cs.highlighted
 			did_pick = true
@@ -3315,50 +3316,50 @@ kde_combo_popup :: proc(cs: ^KDE_Combo_State, owner, focus_back: Element_ID, ite
 		cs.open_from_press = false
 		cs.dragged_from_open = false
 		restore_focus = true
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 
 	render_rows :: proc(cs: ^KDE_Combo_State, items: []KDE_Combo_Item, style: KDE_Style,
 	                    pointer: [2]f32, pointer_released: bool, picked: ^int, did_pick: ^bool,
-	                    restore_focus: ^bool, ctx: ^Context) {
+	                    restore_focus: ^bool, ctx: ^sati.Context) {
 		p := style.palette
 		focus := kde_focus_color(p)
 		for item, i in items {
 			if item.separator {
-				if box({width = grow(), height = fixed(9), alignment = {y = .Center}, padding = {left = 6, right = 6}}, id("sep", u64(i)), ctx) {
-					if box({width = grow(), height = fixed(1), color = p.outline}, ctx = ctx) {}
+				if sati.box({width = sati.grow(), height = sati.fixed(9), alignment = {y = .Center}, padding = {left = 6, right = 6}}, sati.id("sep", u64(i)), ctx) {
+					if sati.box({width = sati.grow(), height = sati.fixed(1), color = p.outline}, ctx = ctx) {}
 				}
 				continue
 			}
-			opened := open_box({}, id("choice", u64(i)), ctx)
-			row_id := opened ? get_element_id({}, ctx) : Element_ID{}
-			resp := opened ? interact(row_id, {pointer_only = true, disabled = item.disabled}, ctx) : Response{}
+			opened := sati.open_box({}, sati.id("choice", u64(i)), ctx)
+			row_id := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+			resp := opened ? sati.interact(row_id, {pointer_only = true, disabled = item.disabled}, ctx) : sati.Response{}
 			if !opened {continue}
 			// During press-drag-release from combo button, combo still holds pointer capture so resp.hovered
 			// is false; check row bounds directly against pointer so dragging highlights & selects cleanly.
 			drag_over := false
 			if cs.dragged_from_open && !item.disabled {
-				if rb, ok := previous_bounds(row_id, ctx); ok {
+				if rb, ok := sati.previous_bounds(row_id, ctx); ok {
 					drag_over = pointer.x >= rb.x && pointer.x <= rb.x + rb.width &&
 					            pointer.y >= rb.y && pointer.y <= rb.y + rb.height
 				}
 			}
 			if (resp.hovered || drag_over) && !item.disabled {cs.highlighted = i}
 			is_hi := cs.highlighted == i && !item.disabled
-			row_bg: Color = is_hi ? Color(kde_alpha(focus, 0.3)) : nil
-			row_bd := [1]Border{{width = insets(1), color = focus}}
-			if configure_box({
-				width = grow(), height = fixed(28), layout_direction = .LeftToRight,
+			row_bg: sati.Color = is_hi ? sati.Color(kde_alpha(focus, 0.3)) : nil
+			row_bd := [1]sati.Border{{width = sati.insets(1), color = focus}}
+			if sati.configure_box({
+				width = sati.grow(), height = sati.fixed(28), layout_direction = .LeftToRight,
 				alignment = {y = .Center}, child_gap = 6,
-				padding = {left = 8, right = 8}, corner_radius = corners(4.5),
+				padding = {left = 8, right = 8}, corner_radius = sati.corners(4.5),
 				color = row_bg, border = is_hi ? row_bd[0] : {},
 			}, ctx) {
-				if item.icon != INVALID_IMAGE_HANDLE {
+				if item.icon != sati.INVALID_IMAGE_HANDLE {
 					kde_icon(item.icon, 16, ctx, item.disabled ? 0.45 : 1)
 				}
-				kde_text(item.label, style, ctx, color = item.disabled ? Color(p.disabled) : Color(p.ink))
+				kde_text(item.label, style, ctx, color = item.disabled ? sati.Color(p.disabled) : sati.Color(p.ink))
 			}
-			close_box(ctx)
+			sati.close_box(ctx)
 			drag_release_pick := pointer_released && cs.dragged_from_open && (resp.hovered || drag_over) && !item.disabled
 			if (resp.activated || drag_release_pick) && !item.disabled {
 				picked^ = i
@@ -3367,17 +3368,17 @@ kde_combo_popup :: proc(cs: ^KDE_Combo_State, owner, focus_back: Element_ID, ite
 				cs.open_from_press = false
 				cs.dragged_from_open = false
 				restore_focus^ = true
-				request_frame(ctx)
+				sati.request_frame(ctx)
 			}
 		}
 	}
 
 	if needs_scroll {
-		scfg := DEFAULT_SCROLL_PANE
-		scfg.width = grow()
-		scfg.height = grow()
+		scfg := sati.DEFAULT_SCROLL_PANE
+		scfg.width = sati.grow()
+		scfg.height = sati.grow()
 		scfg.scroll = {vertical = true}
-		if scroll_pane(scfg, "list_scroll", ctx) {
+		if sati.scroll_pane(scfg, "list_scroll", ctx) {
 			render_rows(cs, items, style, pointer, pointer_released, &picked, &did_pick, &restore_focus, ctx)
 		}
 	} else {
@@ -3389,72 +3390,72 @@ kde_combo_popup :: proc(cs: ^KDE_Combo_State, owner, focus_back: Element_ID, ite
 		cs.dragged_from_open = false
 	}
 
-	close_popover(scope, ctx)
+	sati.close_popover(scope, ctx)
 	if restore_focus || !cs.open {
 		cs.restore_focus = true
-		if .Touch_Screen not_in get_platform_capabilities(ctx) {
-			set_focus(focus_back, true, ctx)
+		if .Touch_Screen not_in sati.get_platform_capabilities(ctx) {
+			sati.set_focus(focus_back, true, ctx)
 		}
 	}
 	return
 }
 
 // Non-editable Breeze QComboBox (breezestyle.cpp:7848-7928, qcombobox.cpp:3427-3678).
-kde_combo_box :: proc(selected: ^int, options: []string, style: KDE_Style, widget_id: ID = {},
-                      ctx: ^Context = nil, config: KDE_Combo_Config = {}, items_override: []KDE_Combo_Item = nil) -> bool {
+kde_combo_box :: proc(selected: ^int, options: []string, style: KDE_Style, widget_id: sati.ID = {},
+                      ctx: ^sati.Context = nil, config: KDE_Combo_Config = {}, items_override: []KDE_Combo_Item = nil) -> bool {
 	if selected == nil {return false}
 	items := items_override != nil ? items_override : kde_combo_items_from_strings(options)
 
-	opened := open_box({}, widget_id, ctx)
-	owner := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(owner, {
+	opened := sati.open_box({}, widget_id, ctx)
+	owner := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(owner, {
 		disabled       = config.disabled,
 		activate_on    = .Press,
 		captures_wheel = true,
-	}, ctx) : Response{}
+	}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 
-	cs, _ := element_state(KDE_Combo_State, owner, ctx)
+	cs, _ := sati.element_state(KDE_Combo_State, owner, ctx)
 	if cs == nil {return false}
 	if cs.restore_focus && !cs.open && !config.disabled {
-		if .Touch_Screen not_in get_platform_capabilities(ctx) {
-			set_focus(owner, true, ctx)
+		if .Touch_Screen not_in sati.get_platform_capabilities(ctx) {
+			sati.set_focus(owner, true, ctx)
 		}
 		cs.restore_focus = false
 	}
 
 	p := style.palette
-	focused := get_focus(ctx) == owner && !config.disabled
+	focused := sati.get_focus(ctx) == owner && !config.disabled
 	hovered := resp.hovered && !config.disabled
 	down := (resp.held || cs.open) && !config.disabled
 	empty := len(items) == 0
 
 	// Breeze button frame animation (breezestyle.cpp:7849-7865).
-	bg_anim := animate_bool(child_id(owner, "bg_anim", ctx = ctx), down, 100, ctx)
-	pen_anim := animate_bool(child_id(owner, "pen_anim", ctx = ctx), hovered || focused || down, 100, ctx)
-	base_bg := config.no_frame ? RGBA{} : p.group
+	bg_anim := sati.animate_bool(sati.child_id(owner, "bg_anim", ctx = ctx), down, 100, ctx)
+	pen_anim := sati.animate_bool(sati.child_id(owner, "pen_anim", ctx = ctx), hovered || focused || down, 100, ctx)
+	base_bg := config.no_frame ? sati.RGBA{} : p.group
 	bg_col := down || bg_anim > 0.001 ? kde_mix_srgb(base_bg, kde_alpha(kde_focus_color(p), 0.22), bg_anim) : base_bg
 	pen_col := kde_mix_srgb(p.outline, focused ? kde_focus_color(p) : kde_hover_color(p), pen_anim)
 	if config.disabled {pen_col = p.outline}
 	border_w: f32 = config.no_frame && !hovered && !focused && !down ? 0 : 1
 
-	if !configure_rich_box({
-		width = grow(), height = fixed(32), layout_direction = .LeftToRight,
+	if !sati.configure_rich_box({
+		width = sati.grow(), height = sati.fixed(32), layout_direction = .LeftToRight,
 		padding = {left = 8, right = 2, top = 1, bottom = 1},
 		alignment = {y = .Center},
-		color = bg_col, corner_radius = corners(5),
+		color = bg_col, corner_radius = sati.corners(5),
 		overlay_color = config.overlay_color,
-		border = {{width = insets(border_w), color = border_w > 0 ? pen_col : RGBA{}}},
+		border = {{width = sati.insets(border_w), color = border_w > 0 ? pen_col : sati.RGBA{}}},
 	}, ctx) {return false}
 
 	// Label + optional leading icon (or placeholder when selected < 0).
-	if box({width = grow(), height = grow(), layout_direction = .LeftToRight, alignment = {y = .Center}, child_gap = 6, clip = {horizontal = true}}, "label", ctx) {
+	if sati.box({width = sati.grow(), height = sati.grow(), layout_direction = .LeftToRight, alignment = {y = .Center}, child_gap = 6, clip = {horizontal = true}}, "label", ctx) {
 		if selected^ >= 0 && selected^ < len(items) {
-			if items[selected^].icon != INVALID_IMAGE_HANDLE {
+			if items[selected^].icon != sati.INVALID_IMAGE_HANDLE {
 				kde_icon(items[selected^].icon, 16, ctx, config.disabled ? 0.45 : 1)
 			}
-			kde_text(items[selected^].label, style, ctx, color = config.disabled ? Color(p.disabled) : Color(p.ink))
+			kde_text(items[selected^].label, style, ctx, color = config.disabled ? sati.Color(p.disabled) : sati.Color(p.ink))
 		} else if config.placeholder_text != "" {
 			kde_text(config.placeholder_text, style, ctx, color = p.disabled)
 		}
@@ -3463,14 +3464,14 @@ kde_combo_box :: proc(selected: ^int, options: []string, style: KDE_Style, widge
 	// Arrow (SC_ComboBoxArrow: 20x20, 10px chevron).
 	arrow_col := (config.disabled || empty) ? p.disabled :
 	             ((focused && !hovered) ? p.ink : kde_mix_srgb(p.ink, p.window, 0.15))
-	if box({width = fixed(20), height = fixed(20), alignment = {x = .Center, y = .Center}}, "arrow", ctx) {
-		if box({width = fixed(10), height = fixed(10)}, ctx = ctx) {
-			draw_chevron(.Down, arrow_col, 1, ctx)
+	if sati.box({width = sati.fixed(20), height = sati.fixed(20), alignment = {x = .Center, y = .Center}}, "arrow", ctx) {
+		if sati.box({width = sati.fixed(10), height = sati.fixed(10)}, ctx = ctx) {
+			sati.draw_chevron(.Down, arrow_col, 1, ctx)
 		}
 	}
 
 	// Open/close popup on press, Space, F4, Alt+Down.
-	toggle_key := focused && (key_pressed(.Space, owner, {}, ctx) || key_pressed(.F4, owner, {}, ctx) || key_pressed(.Down, owner, {.Alt}, ctx))
+	toggle_key := focused && (sati.key_pressed(.Space, owner, {}, ctx) || sati.key_pressed(.F4, owner, {}, ctx) || sati.key_pressed(.Down, owner, {.Alt}, ctx))
 	if resp.pressed && !config.disabled {
 		if cs.was_open {
 			cs.open = false
@@ -3478,10 +3479,10 @@ kde_combo_box :: proc(selected: ^int, options: []string, style: KDE_Style, widge
 			cs.open = true
 			cs.open_from_press = true
 			cs.dragged_from_open = false
-			cs.open_press_pos = get_pointer_position(ctx)
+			cs.open_press_pos = sati.get_pointer_position(ctx)
 			cs.highlighted = kde_combo_item_selectable(items, selected^) ? selected^ : kde_combo_first_enabled(items)
 		}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	} else if toggle_key && !empty {
 		cs.open = !cs.open
 		if cs.open {
@@ -3489,30 +3490,27 @@ kde_combo_box :: proc(selected: ^int, options: []string, style: KDE_Style, widge
 			cs.dragged_from_open = false
 			cs.highlighted = kde_combo_item_selectable(items, selected^) ? selected^ : kde_combo_first_enabled(items)
 		}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 
 	next := selected^
 	if !cs.open && !config.disabled && !empty {
 		if focused {
-			if key_pressed(.Up, owner, {}, ctx) || key_pressed(.Page_Up, owner, {}, ctx) {
+			if sati.key_pressed(.Up, owner, {}, ctx) || sati.key_pressed(.Page_Up, owner, {}, ctx) {
 				if n := kde_combo_step_enabled(items, selected^, -1); n >= 0 {next = n}
-			} else if key_pressed(.Down, owner, {}, ctx) || key_pressed(.Page_Down, owner, {}, ctx) {
+			} else if sati.key_pressed(.Down, owner, {}, ctx) || sati.key_pressed(.Page_Down, owner, {}, ctx) {
 				if n := kde_combo_step_enabled(items, selected^, 1); n >= 0 {next = n}
-			} else if key_pressed(.Home, owner, {}, ctx) {
+			} else if sati.key_pressed(.Home, owner, {}, ctx) {
 				if n := kde_combo_first_enabled(items); n >= 0 {next = n}
-			} else if key_pressed(.End, owner, {}, ctx) {
+			} else if sati.key_pressed(.End, owner, {}, ctx) {
 				if n := kde_combo_last_enabled(items); n >= 0 {next = n}
-			} else if state := get_context_state(ctx); state != nil {
-				// Type-ahead keyboard search (qcombobox.cpp:3558-3562).
-				for &ev in state.interaction.input.events {
-					if ev.consumed || ev.kind != .Text_Input {continue}
-					typed := input_event_text(&state.interaction.input, ev)
-					if len(typed) > 0 && typed[0] >= 0x20 {
-						ev.consumed = true
-						if found := kde_combo_keyboard_search(cs, items, selected^, typed, state.frame_time_ns); found >= 0 {
-							next = found
-						}
+			} else {
+				now_ns := u64(sati.get_frame_time(ctx) * 1e9)
+				for {
+					typed, tok := sati.consume_typed_text(ctx)
+					if !tok {break}
+					if found := kde_combo_keyboard_search(cs, items, selected^, typed, now_ns); found >= 0 {
+						next = found
 					}
 				}
 			}
@@ -3530,7 +3528,7 @@ kde_combo_box :: proc(selected: ^int, options: []string, style: KDE_Style, widge
 
 	if next != selected^ && 0 <= next && next < len(items) {
 		selected^ = next
-		request_frame(ctx)
+		sati.request_frame(ctx)
 		return true
 	}
 	return false
@@ -3538,34 +3536,34 @@ kde_combo_box :: proc(selected: ^int, options: []string, style: KDE_Style, widge
 
 // Editable Breeze QComboBox with caller-owned draft (breezestyle.cpp:7837-7906, qcombobox.cpp:3427-3665).
 kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []string, style: KDE_Style,
-                            widget_id: ID, ctx: ^Context = nil, overlay_color: Color = nil, disabled := false,
-                            config: KDE_Combo_Config = {}, items_override: []KDE_Combo_Item = nil) -> Text_Input_Result {
+                            widget_id: sati.ID, ctx: ^sati.Context = nil, overlay_color: sati.Color = nil, disabled := false,
+                            config: KDE_Combo_Config = {}, items_override: []KDE_Combo_Item = nil) -> sati.Text_Input_Result {
 	cfg := config
 	if overlay_color != nil {cfg.overlay_color = overlay_color}
 	if disabled {cfg.disabled = true}
 	if draft == nil || selected == nil || !kde_field_group(style, widget_id, ctx, cfg.overlay_color, cfg.disabled, framed = !cfg.no_frame) {return {}}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 
 	items := items_override != nil ? items_override : kde_combo_items_from_strings(options)
-	owner := get_element_id({}, ctx)
-	cs, _ := element_state(KDE_Combo_State, owner, ctx)
+	owner := sati.get_element_id({}, ctx)
+	cs, _ := sati.element_state(KDE_Combo_State, owner, ctx)
 	if cs == nil {return {}}
 	p := style.palette
 
 	// Optional leading icon for current matching item in editable mode (QComboBox icon).
-	if selected^ >= 0 && selected^ < len(items) && items[selected^].icon != INVALID_IMAGE_HANDLE &&
+	if selected^ >= 0 && selected^ < len(items) && items[selected^].icon != sati.INVALID_IMAGE_HANDLE &&
 	   string(draft[:]) == items[selected^].label {
-		if box({width = fixed(22), height = fixed(20), padding = {left = 6}, alignment = {y = .Center}}, "lead_icon", ctx) {
+		if sati.box({width = sati.fixed(22), height = sati.fixed(20), padding = {left = 6}, alignment = {y = .Center}}, "lead_icon", ctx) {
 			kde_icon(items[selected^].icon, 16, ctx, cfg.disabled ? 0.45 : 1)
 		}
 	}
 
 	pre_len := len(draft^)
 	result := kde_field_inner(draft, style, cfg.placeholder_text, ctx, disabled = cfg.disabled, captures_wheel = true)
-	field := get_element_id("edit", ctx)
+	field := sati.get_element_id("edit", ctx)
 	if cs.restore_focus && !cs.open && !cs.completer_open && !cfg.disabled {
-		if .Touch_Screen not_in get_platform_capabilities(ctx) {
-			set_focus(field, true, ctx)
+		if .Touch_Screen not_in sati.get_platform_capabilities(ctx) {
+			sati.set_focus(field, true, ctx)
 		}
 		cs.restore_focus = false
 	}
@@ -3576,8 +3574,8 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 		if typed_forward && len(draft^) > 0 {
 			prefix_lower := strings.to_lower(string(draft[:]), context.temp_allocator)
 			if cfg.completion_mode == .Inline_Completion {
-				s := get_context_state(ctx)
-				at_end := s != nil && s.text_edit.owner == field && s.text_edit.selection.cursor == len(draft^)
+				is_owner, _, _, _, _ := sati.get_text_edit_state(field, ctx)
+				at_end := is_owner && sati.get_text_selection(ctx).cursor == len(draft^)
 				if at_end {
 					for item in items {
 						if item.disabled || item.separator || len(item.label) <= len(draft^) {continue}
@@ -3585,8 +3583,7 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 							typed_len := len(draft^)
 							clear(draft)
 							append(draft, item.label)
-							s.text_edit.selection = {anchor = typed_len, cursor = len(draft^)}
-							request_frame(ctx)
+							sati.set_text_selection(field, typed_len, len(draft^), ctx)
 							break
 						}
 					}
@@ -3594,7 +3591,7 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 			} else if cfg.completion_mode == .Popup_Completion {
 				cs.completer_open = true
 				cs.completer_hi = 0
-				request_frame(ctx)
+				sati.request_frame(ctx)
 			}
 		} else if result.changed && len(draft^) == 0 {
 			cs.completer_open = false
@@ -3603,30 +3600,30 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 	cs.prev_draft_len = len(draft^)
 
 	// Breeze SC_ComboBoxArrow: 20x20 inset 2px from right, 10px chevron, opens on press, animated hover.
-	arrow_open := open_box({}, "arrow", ctx)
-	arrow_resp := arrow_open ? interact({}, {
+	arrow_open := sati.open_box({}, "arrow", ctx)
+	arrow_resp := arrow_open ? sati.interact({}, {
 		pointer_only   = true,
 		keep_focus     = true,
 		disabled       = cfg.disabled || len(items) == 0,
 		activate_on    = .Press,
 		captures_wheel = true,
-	}, ctx) : Response{}
+	}, ctx) : sati.Response{}
 	if arrow_open {
-		arrow_hover_anim := animate_bool(child_id(owner, "arr_hov", ctx = ctx), !cfg.disabled && len(items) > 0 && (arrow_resp.hovered || cs.open), 100, ctx)
+		arrow_hover_anim := sati.animate_bool(sati.child_id(owner, "arr_hov", ctx = ctx), !cfg.disabled && len(items) > 0 && (arrow_resp.hovered || cs.open), 100, ctx)
 		arrow_col := (cfg.disabled || len(items) == 0) ? p.disabled :
 		             kde_mix_srgb(kde_mix_srgb(p.ink, p.window, 0.15), kde_hover_color(p), arrow_hover_anim)
-		arr_w: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 36 : 20
-		arr_h: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 28 : 20
-		if configure_box({width = fixed(arr_w), height = fixed(arr_h), padding = {right = 2},
+		arr_w: f32 = .Touch_Screen in sati.get_platform_capabilities(ctx) ? 36 : 20
+		arr_h: f32 = .Touch_Screen in sati.get_platform_capabilities(ctx) ? 28 : 20
+		if sati.configure_box({width = sati.fixed(arr_w), height = sati.fixed(arr_h), padding = {right = 2},
 		                  alignment = {x = .Center, y = .Center}}, ctx) {
-			if box({width = fixed(10), height = fixed(10)}, ctx = ctx) {
-				draw_chevron(.Down, arrow_col, 1, ctx)
+			if sati.box({width = sati.fixed(10), height = sati.fixed(10)}, ctx = ctx) {
+				sati.draw_chevron(.Down, arrow_col, 1, ctx)
 			}
 		}
-		close_box(ctx)
+		sati.close_box(ctx)
 	}
 
-	toggle_key := key_pressed(.F4, field, {}, ctx) || key_pressed(.Down, field, {.Alt}, ctx)
+	toggle_key := sati.key_pressed(.F4, field, {}, ctx) || sati.key_pressed(.Down, field, {.Alt}, ctx)
 	if arrow_resp.pressed && !cfg.disabled {
 		if cs.was_open {
 			cs.open = false
@@ -3634,10 +3631,10 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 			cs.open = true
 			cs.open_from_press = true
 			cs.dragged_from_open = false
-			cs.open_press_pos = get_pointer_position(ctx)
+			cs.open_press_pos = sati.get_pointer_position(ctx)
 			cs.highlighted = kde_combo_item_selectable(items, selected^) ? selected^ : kde_combo_first_enabled(items)
 		}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	} else if toggle_key && !cfg.disabled {
 		cs.open = !cs.open && len(items) > 0
 		if cs.open {
@@ -3645,16 +3642,16 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 			cs.dragged_from_open = false
 			cs.highlighted = kde_combo_item_selectable(items, selected^) ? selected^ : kde_combo_first_enabled(items)
 		}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 
 	next := selected^
 	force_sync_draft := false
 	if !cs.open && !cfg.disabled && len(items) > 0 {
 		// Up/Down/PageUp/PageDown (ignoring Ctrl+Up/Down per qcombobox.cpp:3514, 3524).
-		if key_pressed(.Up, field, {}, ctx) || key_pressed(.Page_Up, field, {}, ctx) {
+		if sati.key_pressed(.Up, field, {}, ctx) || sati.key_pressed(.Page_Up, field, {}, ctx) {
 			if n := kde_combo_step_enabled(items, selected^, -1); n >= 0 {next = n}
-		} else if key_pressed(.Down, field, {}, ctx) || key_pressed(.Page_Down, field, {}, ctx) {
+		} else if sati.key_pressed(.Down, field, {}, ctx) || sati.key_pressed(.Page_Down, field, {}, ctx) {
 			if n := kde_combo_step_enabled(items, selected^, 1); n >= 0 {next = n}
 		}
 		// Wheel over EITHER the edit field OR the arrow steps items and blocks parent scroll_pane.
@@ -3684,25 +3681,25 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 			cs.completer_open = false
 		} else {
 			cs.completer_hi = clamp(cs.completer_hi, 0, len(matches) - 1)
-			pcfg := DEFAULT_POPOVER
-			if bounds, known := previous_bounds(owner, ctx); known {pcfg.width = fixed(bounds.width)}
+			pcfg := sati.DEFAULT_POPOVER
+			if bounds, known := sati.previous_bounds(owner, ctx); known {pcfg.width = sati.fixed(bounds.width)}
 			vis := min(len(matches), cfg.max_visible_items > 0 ? cfg.max_visible_items : 10)
-			pcfg.height = fixed(f32(vis) * 28 + 8)
-			pcfg.padding = insets(4)
+			pcfg.height = sati.fixed(f32(vis) * 28 + 8)
+			pcfg.padding = sati.insets(4)
 			pcfg.child_gap = 0
 			pcfg.offset = {}
-			pcfg.corner_radius = corners(5)
+			pcfg.corner_radius = sati.corners(5)
 			pcfg.color = p.group
-			pcfg.border = {width = insets(1), color = p.outline}
+			pcfg.border = {width = sati.insets(1), color = p.outline}
 			pcfg.dismiss_on_escape = false
-			pscope := open_popover(&cs.completer_open, owner, pcfg, "completer", ctx)
+			pscope := sati.open_popover(&cs.completer_open, owner, pcfg, "completer", ctx)
 			if pscope.opened {
-				if shortcut_pressed(.Up, {}, ctx)   {cs.completer_hi = max(0, cs.completer_hi - 1)}
-				if shortcut_pressed(.Down, {}, ctx) {cs.completer_hi = min(len(matches) - 1, cs.completer_hi + 1)}
-				if shortcut_pressed(.Escape, {}, ctx) || navigation_back_targeted(pscope.focus_scope.id, ctx) {
+				if sati.shortcut_pressed(.Up, {}, ctx)   {cs.completer_hi = max(0, cs.completer_hi - 1)}
+				if sati.shortcut_pressed(.Down, {}, ctx) {cs.completer_hi = min(len(matches) - 1, cs.completer_hi + 1)}
+				if sati.shortcut_pressed(.Escape, {}, ctx) || sati.navigation_back_targeted(pscope.focus_scope.id, ctx) {
 					cs.completer_open = false
 					cs.restore_focus = true
-				} else if shortcut_pressed(.Enter, {}, ctx) || shortcut_pressed(.Keypad_Enter, {}, ctx) {
+				} else if sati.shortcut_pressed(.Enter, {}, ctx) || sati.shortcut_pressed(.Keypad_Enter, {}, ctx) {
 					next = matches[cs.completer_hi]
 					force_sync_draft = true
 					cs.completer_open = false
@@ -3711,23 +3708,23 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 				focus := kde_focus_color(p)
 				for orig_idx, mi in matches {
 					item := items[orig_idx]
-					op := open_box({}, id("comp", u64(orig_idx)), ctx)
-					r := op ? interact({}, {pointer_only = true}, ctx) : Response{}
+					op := sati.open_box({}, sati.id("comp", u64(orig_idx)), ctx)
+					r := op ? sati.interact({}, {pointer_only = true}, ctx) : sati.Response{}
 					if !op {continue}
 					if r.hovered {cs.completer_hi = mi}
 					is_hi := cs.completer_hi == mi
-					row_bd := [1]Border{{width = insets(1), color = focus}}
-					if configure_box({
-						width = grow(), height = fixed(28), layout_direction = .LeftToRight,
+					row_bd := [1]sati.Border{{width = sati.insets(1), color = focus}}
+					if sati.configure_box({
+						width = sati.grow(), height = sati.fixed(28), layout_direction = .LeftToRight,
 						alignment = {y = .Center}, child_gap = 6,
-						padding = {left = 8, right = 8}, corner_radius = corners(4.5),
-						color = is_hi ? Color(kde_alpha(focus, 0.3)) : nil,
+						padding = {left = 8, right = 8}, corner_radius = sati.corners(4.5),
+						color = is_hi ? sati.Color(kde_alpha(focus, 0.3)) : nil,
 						border = is_hi ? row_bd[0] : {},
 					}, ctx) {
-						if item.icon != INVALID_IMAGE_HANDLE {kde_icon(item.icon, 16, ctx)}
+						if item.icon != sati.INVALID_IMAGE_HANDLE {kde_icon(item.icon, 16, ctx)}
 						kde_text(item.label, style, ctx)
 					}
-					close_box(ctx)
+					sati.close_box(ctx)
 					if r.activated {
 						next = orig_idx
 						force_sync_draft = true
@@ -3735,7 +3732,7 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 						cs.restore_focus = true
 					}
 				}
-				close_popover(pscope, ctx)
+				sati.close_popover(pscope, ctx)
 			}
 		}
 	}
@@ -3746,7 +3743,7 @@ kde_editable_combo :: proc(draft: ^[dynamic]u8, selected: ^int, options: []strin
 		clear(draft)
 		append(draft, items[next].label)
 		result.changed = true
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 	return result
 }
@@ -3787,28 +3784,28 @@ KDE_Spin_Repeat :: struct {
 // 5% acceleration down to 10ms, drag-switching between Up and Down (qabstractspinbox.cpp:1299-1307),
 // UpDownArrows / PlusMinus / NoButtons symbols, and keyboard press visual highlight.
 @(private)
-kde_spin_arrows :: proc(can_up, can_down, disabled: bool, style: KDE_Style, id: ID, ctx: ^Context,
+kde_spin_arrows :: proc(can_up, can_down, disabled: bool, style: KDE_Style, id: sati.ID, ctx: ^sati.Context,
                         accelerated := false, symbols: KDE_Spin_Button_Symbols = .Up_Down_Arrows,
-                        kb_dir: int = 0) -> (step: int, wheel_delta: f32, wheel_mods: Modifiers) {
+                        kb_dir: int = 0) -> (step: int, wheel_delta: f32, wheel_mods: sati.Modifiers) {
 	if symbols == .No_Buttons {return}
-	opened := open_box({}, id, ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(elem, {
+	opened := sati.open_box({}, id, ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(elem, {
 		pointer_only   = true,
 		keep_focus     = true,
 		disabled       = disabled,
 		captures_wheel = true,
-	}, ctx) : Response{}
+	}, ctx) : sati.Response{}
 	if !opened {return}
-	defer close_box(ctx)
-	arr_w: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 36 : 20
-	arr_h: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 28 : 20
-	if !configure_box({width = fixed(arr_w), height = fixed(arr_h), padding = {right = 2},
+	defer sati.close_box(ctx)
+	arr_w: f32 = .Touch_Screen in sati.get_platform_capabilities(ctx) ? 36 : 20
+	arr_h: f32 = .Touch_Screen in sati.get_platform_capabilities(ctx) ? 28 : 20
+	if !sati.configure_box({width = sati.fixed(arr_w), height = sati.fixed(arr_h), padding = {right = 2},
 	                   layout_direction = .TopToBottom, alignment = {.Center, .Center}}, ctx) {return}
 
-	rep, _ := element_state(KDE_Spin_Repeat, elem, ctx)
-	bounds, known := previous_bounds(elem, ctx)
-	now := get_frame_time(ctx)
+	rep, _ := sati.element_state(KDE_Spin_Repeat, elem, ctx)
+	bounds, known := sati.previous_bounds(elem, ctx)
+	now := sati.get_frame_time(ctx)
 	wheel_delta = resp.wheel_delta.y
 	wheel_mods = resp.wheel_modifiers
 
@@ -3824,11 +3821,11 @@ kde_spin_arrows :: proc(can_up, can_down, disabled: bool, style: KDE_Style, id: 
 			if press_y < bounds.height * 0.5 && can_up {
 				step = mult
 				rep^ = {dir = mult, next_repeat = now + 0.500, interval = 0.150}
-				schedule_frame_in(0.500, ctx)
+				sati.schedule_frame_in(0.500, ctx)
 			} else if press_y >= bounds.height * 0.5 && can_down {
 				step = -mult
 				rep^ = {dir = -mult, next_repeat = now + 0.500, interval = 0.150}
-				schedule_frame_in(0.500, ctx)
+				sati.schedule_frame_in(0.500, ctx)
 			}
 		} else if resp.captured && rep.dir != 0 {
 			// QAbstractSpinBox::mouseMoveEvent: switch direction if dragged onto the opposite arrow;
@@ -3850,7 +3847,7 @@ kde_spin_arrows :: proc(can_up, can_down, disabled: bool, style: KDE_Style, id: 
 					if accelerated {rep.interval = max(0.010, rep.interval * 0.95)}
 					rep.next_repeat = now + rep.interval
 				}
-				schedule_frame_in(f32(max(rep.next_repeat - now, 0.01)), ctx)
+				sati.schedule_frame_in(f32(max(rep.next_repeat - now, 0.01)), ctx)
 			}
 		} else if !resp.captured {
 			rep^ = {}
@@ -3863,19 +3860,19 @@ kde_spin_arrows :: proc(can_up, can_down, disabled: bool, style: KDE_Style, id: 
 	up_col := (disabled || !can_up) ? p.disabled : ((hover_up || kb_dir > 0) ? hover_col : base_arrow)
 	dn_col := (disabled || !can_down) ? p.disabled : ((hover_dn || kb_dir < 0) ? hover_col : base_arrow)
 
-	if box({width = grow(), height = fixed(10), alignment = {.Center, .Center}}, ctx = ctx) {
+	if sati.box({width = sati.grow(), height = sati.fixed(10), alignment = {.Center, .Center}}, ctx = ctx) {
 		if symbols == .Plus_Minus {
-			draw_line({5, 5}, {13, 5}, up_col, 1, false, .Local, ctx)
-			draw_line({9, 1}, {9, 9}, up_col, 1, false, .Local, ctx)
-		} else if box({width = fixed(10), height = fixed(10)}, ctx = ctx) {
-			draw_chevron(.Up, up_col, 1, ctx)
+			sati.draw_line({5, 5}, {13, 5}, up_col, 1, false, .Local, ctx)
+			sati.draw_line({9, 1}, {9, 9}, up_col, 1, false, .Local, ctx)
+		} else if sati.box({width = sati.fixed(10), height = sati.fixed(10)}, ctx = ctx) {
+			sati.draw_chevron(.Up, up_col, 1, ctx)
 		}
 	}
-	if box({width = grow(), height = fixed(10), alignment = {.Center, .Center}}, ctx = ctx) {
+	if sati.box({width = sati.grow(), height = sati.fixed(10), alignment = {.Center, .Center}}, ctx = ctx) {
 		if symbols == .Plus_Minus {
-			draw_line({5, 5}, {13, 5}, dn_col, 1, false, .Local, ctx)
-		} else if box({width = fixed(10), height = fixed(10)}, ctx = ctx) {
-			draw_chevron(.Down, dn_col, 1, ctx)
+			sati.draw_line({5, 5}, {13, 5}, dn_col, 1, false, .Local, ctx)
+		} else if sati.box({width = sati.fixed(10), height = sati.fixed(10)}, ctx = ctx) {
+			sati.draw_chevron(.Down, dn_col, 1, ctx)
 		}
 	}
 	return
@@ -3914,8 +3911,8 @@ KDE_Spin_Config :: struct {
 	show_group_separator: bool,
 	display_integer_base: int, // 0 or 10 = decimal; 2..36 supported for integer spin boxes
 	no_frame:             bool,
-	alignment:            Text_Alignment,
-	locale:               Locale,
+	alignment:            sati.Text_Alignment,
+	locale:               sati.Locale,
 }
 
 @(private)
@@ -3958,18 +3955,18 @@ kde_spin_adaptive_step :: proc(v: f64, steps: int, decimals: int) -> f64 {
 }
 
 @(private)
-kde_spin_format_string :: proc(v: f64, config: KDE_Spin_Config, ctx: ^Context = nil) -> string {
+kde_spin_format_string :: proc(v: f64, config: KDE_Spin_Config, ctx: ^sati.Context = nil) -> string {
 	if config.special_value_text != "" && abs(v - config.minimum) < 1e-9 {
 		return config.special_value_text
 	}
-	loc := locale_resolve(config.locale, ctx)
+	loc := sati.locale_resolve(config.locale, ctx)
 	num_str: string
 	base := config.display_integer_base
 	if config.decimals <= 0 {
 		iv := i64(math.round(v))
-		num_str = locale_format_int(iv, loc, config.show_group_separator, base, context.temp_allocator)
+		num_str = sati.locale_format_int(iv, loc, config.show_group_separator, base, context.temp_allocator)
 	} else {
-		num_str = locale_format_float(kde_spin_round(v, config.decimals), config.decimals, loc, config.show_group_separator, context.temp_allocator)
+		num_str = sati.locale_format_float(kde_spin_round(v, config.decimals), config.decimals, loc, config.show_group_separator, context.temp_allocator)
 	}
 	if config.prefix == "" && config.suffix == "" {return num_str}
 	return fmt.tprintf("%s%s%s", config.prefix, num_str, config.suffix)
@@ -3978,11 +3975,11 @@ kde_spin_format_string :: proc(v: f64, config: KDE_Spin_Config, ctx: ^Context = 
 // Mirrors QSpinBoxPrivate::validateAndInterpret & QDoubleSpinBoxPrivate::validateAndInterpret
 // (qspinbox.cpp:1079-1145, 1265-1384) with Locale-aware decimal/group/sign handling.
 @(private)
-kde_spin_validate :: proc(raw: string, config: KDE_Spin_Config, ctx: ^Context = nil) -> (state: KDE_Spin_Validator_State, parsed: f64) {
+kde_spin_validate :: proc(raw: string, config: KDE_Spin_Config, ctx: ^sati.Context = nil) -> (state: KDE_Spin_Validator_State, parsed: f64) {
 	if config.special_value_text != "" && raw == config.special_value_text {
 		return .Acceptable, config.minimum
 	}
-	loc := locale_resolve(config.locale, ctx)
+	loc := sati.locale_resolve(config.locale, ctx)
 	s := raw
 	if config.prefix != "" {
 		if strings.has_prefix(s, config.prefix) {
@@ -4069,28 +4066,26 @@ kde_spin_validate :: proc(raw: string, config: KDE_Spin_Config, ctx: ^Context = 
 }
 
 @(private)
-kde_spin_select_body :: proc(field: Element_ID, total_len: int, config: KDE_Spin_Config, st: ^KDE_Spin_State, ctx: ^Context) {
-	state := get_context_state(ctx)
-	if state == nil {return}
-	if state.text_edit.owner != field {
+kde_spin_select_body :: proc(field: sati.Element_ID, total_len: int, config: KDE_Spin_Config, st: ^KDE_Spin_State, ctx: ^sati.Context) {
+	is_owner, _, _, _, _ := sati.get_text_edit_state(field, ctx)
+	if !is_owner {
 		if st != nil {st.pending_select_body = true}
 		return
 	}
 	start := min(len(config.prefix), total_len)
 	end := max(start, total_len - len(config.suffix))
-	state.text_edit.selection = {anchor = start, cursor = end}
+	sati.set_text_selection(field, start, end, ctx)
 	if st != nil {st.pending_select_body = false}
-	request_frame(ctx)
 }
 
 @(private)
-kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id: ID, ctx: ^Context) -> bool {
+kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id: sati.ID, ctx: ^sati.Context) -> bool {
 	if value == nil || config.maximum < config.minimum {return false}
 	if !kde_field_group(style, id, ctx, disabled = config.disabled, framed = !config.no_frame) {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 
-	owner := get_element_id({}, ctx)
-	st, _ := element_state(KDE_Spin_State, owner, ctx)
+	owner := sati.get_element_id({}, ctx)
+	st, _ := sati.element_state(KDE_Spin_State, owner, ctx)
 	if st == nil {return false}
 	old := value^
 	value^ = clamp(kde_spin_round(value^, config.decimals), config.minimum, config.maximum)
@@ -4109,39 +4104,24 @@ kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id
 	draft^ = make([dynamic]u8, st.draft_len, max(st.draft_len + 16, 64), context.temp_allocator)
 	copy(draft[:], st.draft_buf[:st.draft_len])
 
-	field := get_element_id("edit", ctx)
-	pre_focused := get_focus(ctx) == field
+	field := sati.get_element_id("edit", ctx)
+	pre_focused := sati.get_focus(ctx) == field
 	// Typing while specialValueText is displayed replaces specialValueText cleanly instead of appending to it.
 	if pre_focused && !config.disabled && !config.read_only && config.special_value_text != "" &&
 	   string(st.draft_buf[:st.draft_len]) == config.special_value_text {
-		if s := get_context_state(ctx); s != nil && s.text_edit.owner == field {
-			has_text_input := false
-			for ev in s.interaction.input.events {
-				if !ev.consumed && ev.kind == .Text_Input {
-					has_text_input = true
-					break
-				}
-			}
-			if has_text_input {
-				s.text_edit.selection = {anchor = 0, cursor = st.draft_len}
-			}
+		if sati.has_pending_text_input(ctx) {
+			sati.set_text_selection(field, 0, st.draft_len, ctx)
 		}
 	}
 	// Prefix/suffix-aware Ctrl+A, Shift+Home, Shift+End before text_input consumes them (qabstractspinbox.cpp:1036-1065).
 	if pre_focused && !config.disabled && (config.prefix != "" || config.suffix != "") {
-		if key_pressed(.A, field, {.Ctrl}, ctx) {
+		if sati.key_pressed(.A, field, {.Ctrl}, ctx) {
 			kde_spin_select_body(field, st.draft_len, config, st, ctx)
-		} else if key_pressed(.Home, field, {.Shift}, ctx) {
-			if s := get_context_state(ctx); s != nil && s.text_edit.owner == field {
-				s.text_edit.selection.cursor = min(len(config.prefix), st.draft_len)
-				request_frame(ctx)
-			}
-		} else if key_pressed(.End, field, {.Shift}, ctx) {
-			if s := get_context_state(ctx); s != nil && s.text_edit.owner == field {
-				start := min(len(config.prefix), st.draft_len)
-				s.text_edit.selection.cursor = max(start, st.draft_len - len(config.suffix))
-				request_frame(ctx)
-			}
+		} else if sati.key_pressed(.Home, field, {.Shift}, ctx) {
+			sati.set_text_cursor(field, min(len(config.prefix), st.draft_len), ctx)
+		} else if sati.key_pressed(.End, field, {.Shift}, ctx) {
+			start := min(len(config.prefix), st.draft_len)
+			sati.set_text_cursor(field, max(start, st.draft_len - len(config.suffix)), ctx)
 		}
 	}
 
@@ -4152,7 +4132,7 @@ kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id
 		disable_context_menu = true,
 		text_alignment = config.alignment,
 	)
-	focused := get_focus(ctx) == field
+	focused := sati.get_focus(ctx) == field
 	if st.pending_select_body && focused {
 		kde_spin_select_body(field, st.draft_len, config, st, ctx)
 	}
@@ -4165,10 +4145,8 @@ kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id
 			// QLineEdit validator rejection: revert to previous valid/intermediate text.
 			clear(draft)
 			append(draft, ..st.prev_buf[:st.prev_len])
-			if s := get_context_state(ctx); s != nil && s.text_edit.owner == field {
-				s.text_edit.selection = text_clamp_selection(s.text_edit.selection, string(draft[:]))
-			}
-			request_frame(ctx)
+			sati.clamp_text_selection(field, string(draft[:]), ctx)
+			sati.request_frame(ctx)
 		case .Intermediate:
 			kde_spin_set_buf(&st.draft_buf, &st.draft_len, new_text)
 			kde_spin_set_buf(&st.prev_buf, &st.prev_len, new_text)
@@ -4191,12 +4169,12 @@ kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id
 
 	key_steps := 0
 	if focused && !config.disabled && !config.read_only {
-		if key_pressed(.Up, field, {.Ctrl}, ctx)   {if can_up {key_steps += 10}}
-		else if key_pressed(.Up, field, {}, ctx)   {if can_up {key_steps += 1}}
-		if key_pressed(.Down, field, {.Ctrl}, ctx) {if can_down {key_steps -= 10}}
-		else if key_pressed(.Down, field, {}, ctx) {if can_down {key_steps -= 1}}
-		if key_pressed(.Page_Up, field, {}, ctx)   {if can_up {key_steps += 10}}
-		if key_pressed(.Page_Down, field, {}, ctx) {if can_down {key_steps -= 10}}
+		if sati.key_pressed(.Up, field, {.Ctrl}, ctx)   {if can_up {key_steps += 10}}
+		else if sati.key_pressed(.Up, field, {}, ctx)   {if can_up {key_steps += 1}}
+		if sati.key_pressed(.Down, field, {.Ctrl}, ctx) {if can_down {key_steps -= 10}}
+		else if sati.key_pressed(.Down, field, {}, ctx) {if can_down {key_steps -= 1}}
+		if sati.key_pressed(.Page_Up, field, {}, ctx)   {if can_up {key_steps += 10}}
+		if sati.key_pressed(.Page_Down, field, {}, ctx) {if can_down {key_steps -= 10}}
 	}
 
 	arrow_step, arrow_wheel_y, arrow_wheel_mods := kde_spin_arrows(
@@ -4225,19 +4203,16 @@ kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id
 	menu_step := 0
 	if !config.disabled {
 		if res.response.secondary_pressed && !focused {
-			set_focus(field, true, ctx)
+			sati.set_focus(field, true, ctx)
 			focused = true
 		}
-		can_undo, can_redo, can_cut, can_copy := false, false, false, false
-		if s := get_context_state(ctx); s != nil && s.text_edit.owner == field {
-			_, _, sel_emp := text_selection_bounds(s.text_edit.selection)
-			can_undo = !config.read_only && s.text_edit.undo_cursor > 0
-			can_redo = !config.read_only && s.text_edit.undo_cursor + 1 < len(s.text_edit.undo_entries)
-			can_cut = !config.read_only && !sel_emp
-			can_copy = !sel_emp
-		}
-		can_paste := !config.read_only && has_clipboard_text(ctx)
-		menu_items := [?]Menu_Item{
+		is_owner, has_sel, ed_undo, ed_redo, _ := sati.get_text_edit_state(field, ctx)
+		can_undo := is_owner && !config.read_only && ed_undo
+		can_redo := is_owner && !config.read_only && ed_redo
+		can_cut := is_owner && !config.read_only && has_sel
+		can_copy := is_owner && has_sel
+		can_paste := !config.read_only && sati.has_clipboard_text(ctx)
+		menu_items := [?]sati.Menu_Item{
 			{label = "Undo", shortcut = "Ctrl+Z", disabled = !can_undo},
 			{label = "Redo", shortcut = "Ctrl+Y", disabled = !can_redo},
 			{separator = true},
@@ -4250,18 +4225,16 @@ kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id
 			{label = "Step up", disabled = !can_up},
 			{label = "Step down", disabled = !can_down},
 		}
-		if idx, clicked := context_menu(field, menu_items[:], ctx = ctx); clicked {
-			if s := get_context_state(ctx); s != nil {
-				switch idx {
-				case 0: text_bridge_push_command(s, {kind = .Undo, target_owner = field})
-				case 1: text_bridge_push_command(s, {kind = .Redo, target_owner = field})
-				case 3: text_bridge_push_command(s, {kind = .Cut, target_owner = field})
-				case 4: text_bridge_push_command(s, {kind = .Copy, target_owner = field})
-				case 5: text_bridge_push_command(s, {kind = .Paste, target_owner = field})
-				case 7: kde_spin_select_body(field, st.draft_len, config, st, ctx)
-				case 9: menu_step = 1
-				case 10: menu_step = -1
-				}
+		if idx, clicked := sati.context_menu(field, menu_items[:], ctx = ctx); clicked {
+			switch idx {
+			case 0: sati.push_text_command(field, .Undo, ctx)
+			case 1: sati.push_text_command(field, .Redo, ctx)
+			case 3: sati.push_text_command(field, .Cut, ctx)
+			case 4: sati.push_text_command(field, .Copy, ctx)
+			case 5: sati.push_text_command(field, .Paste, ctx)
+			case 7: kde_spin_select_body(field, st.draft_len, config, st, ctx)
+			case 9: menu_step = 1
+			case 10: menu_step = -1
 			}
 		}
 	}
@@ -4295,16 +4268,16 @@ kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id
 		kde_spin_set_buf(&st.prev_buf, &st.prev_len, formatted)
 		st.last_val = value^
 		st.pending_emit = false
-		if .Touch_Screen not_in get_platform_capabilities(ctx) || key_steps != 0 {
-			set_focus(field, true, ctx)
+		if .Touch_Screen not_in sati.get_platform_capabilities(ctx) || key_steps != 0 {
+			sati.set_focus(field, true, ctx)
 			kde_spin_select_body(field, st.draft_len, config, st, ctx)
 		}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 
 	// Commit on Enter (clearing undo + selecting body) or focus-out (applying correctionMode).
 	if res.submitted || (st.was_focused && !focused) {
-		if res.submitted {text_clear_undo(field, ctx)}
+		if res.submitted {sati.text_clear_undo(field, ctx)}
 		vstate, parsed := kde_spin_validate(string(st.draft_buf[:st.draft_len]), config, ctx)
 		if vstate == .Acceptable {
 			value^ = parsed
@@ -4317,13 +4290,13 @@ kde_spin_core :: proc(value: ^f64, style: KDE_Style, config: KDE_Spin_Config, id
 		st.last_val = value^
 		st.pending_emit = false
 		if res.submitted {kde_spin_select_body(field, st.draft_len, config, st, ctx)}
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 	st.was_focused = focused
 	return abs(old - value^) > 1e-9
 }
 
-kde_spin_box :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, id: ID = {}, ctx: ^Context = nil,
+kde_spin_box :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, id: sati.ID = {}, ctx: ^sati.Context = nil,
                      single_step: i32 = 1, wrapping := false, disabled := false, read_only := false,
                      config: KDE_Spin_Config = {}) -> bool {
 	if value == nil {return false}
@@ -4341,7 +4314,7 @@ kde_spin_box :: proc(value: ^i32, minimum, maximum: i32, style: KDE_Style, id: I
 	return changed
 }
 
-kde_double_spin_box :: proc(value: ^f64, minimum, maximum: f64, style: KDE_Style, id: ID = {}, ctx: ^Context = nil,
+kde_double_spin_box :: proc(value: ^f64, minimum, maximum: f64, style: KDE_Style, id: sati.ID = {}, ctx: ^sati.Context = nil,
                             single_step: f64 = 1.0, decimals: int = 2, wrapping := false,
                             disabled := false, read_only := false, config: KDE_Spin_Config = {}) -> bool {
 	if value == nil {return false}
@@ -4357,22 +4330,22 @@ kde_double_spin_box :: proc(value: ^f64, minimum, maximum: f64, style: KDE_Style
 }
 
 // KColorButton paints a recessed swatch inside its Breeze push-button bevel.
-kde_color_button :: proc(color: RGBA, style: KDE_Style, id: ID, ctx: ^Context = nil, disabled := false) -> bool {
-	opened := open_box({}, id, ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(elem, {disabled = disabled, disable_enter_activation = true}, ctx) : Response{}
+kde_color_button :: proc(color: sati.RGBA, style: KDE_Style, id: sati.ID, ctx: ^sati.Context = nil, disabled := false) -> bool {
+	opened := sati.open_box({}, id, ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(elem, {disabled = disabled, disable_enter_activation = true}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	p := style.palette
 	fill, outline, _, show_shadow := kde_draw_button_frame(elem, resp, resp.held, {disabled = disabled}, style, ctx)
-	if !configure_box({width = grow(min = 80), height = fixed(32), padding = insets(1)}, ctx) {return false}
-	shadow := [1]Shadow{{color = RGBA{0, 0, 0, 0.125}, offset = {0, 1}}}
-	if rich_box({width = grow(), height = grow(), padding = insets(5), corner_radius = corners(5),
-	        color = fill, border = {{width = insets(1), color = outline}},
+	if !sati.configure_box({width = sati.grow(min = 80), height = sati.fixed(32), padding = sati.insets(1)}, ctx) {return false}
+	shadow := [1]sati.Shadow{{color = sati.RGBA{0, 0, 0, 0.125}, offset = {0, 1}}}
+	if sati.rich_box({width = sati.grow(), height = sati.grow(), padding = sati.insets(5), corner_radius = sati.corners(5),
+	        color = fill, border = {{width = sati.insets(1), color = outline}},
 	        shadow = show_shadow ? shadow[:] : nil}, ctx = ctx) {
 		swatch_fill := disabled ? p.window : color
-		if box({width = grow(), height = grow(), color = swatch_fill,
-		        border = {width = insets(1), color = p.outline}}, ctx = ctx) {}
+		if sati.box({width = sati.grow(), height = sati.grow(), color = swatch_fill,
+		        border = {width = sati.insets(1), color = p.outline}}, ctx = ctx) {}
 	}
 	return resp.activated
 }
@@ -4393,13 +4366,13 @@ KDE_Password_State :: struct {
 
 // KPasswordLineEdit: QLineEdit in Password mode with trailing visibility toggle button.
 // Supports .Always, .Only_On_New (hides toggle on pre-populated password until cleared), .Never, read_only, disabled.
-kde_password_field :: proc(buffer: ^[dynamic]u8, style: KDE_Style, id: ID = {}, ctx: ^Context = nil,
+kde_password_field :: proc(buffer: ^[dynamic]u8, style: KDE_Style, id: sati.ID = {}, ctx: ^sati.Context = nil,
                            reveal_mode: KDE_Password_Reveal_Mode = .Always, placeholder: string = "",
-                           disabled := false, read_only := false) -> Text_Input_Result {
+                           disabled := false, read_only := false) -> sati.Text_Input_Result {
 	if buffer == nil || !kde_field_group(style, id, ctx, disabled = disabled) {return {}}
-	defer close_box(ctx)
-	owner := get_element_id({}, ctx)
-	pst, _ := element_state(KDE_Password_State, owner, ctx)
+	defer sati.close_box(ctx)
+	owner := sati.get_element_id({}, ctx)
+	pst, _ := sati.element_state(KDE_Password_State, owner, ctx)
 	if pst != nil {
 		if !pst.inited {
 			pst.inited = true
@@ -4417,29 +4390,29 @@ kde_password_field :: proc(buffer: ^[dynamic]u8, style: KDE_Style, id: ID = {}, 
 
 	show_toggle := !disabled && allow_reveal && (revealed || len(buffer^) > 0)
 	if show_toggle && pst != nil {
-		opened := open_box({}, "reveal", ctx)
-		resp := opened ? interact({}, {pointer_only = true, keep_focus = true}, ctx) : Response{}
+		opened := sati.open_box({}, "reveal", ctx)
+		resp := opened ? sati.interact({}, {pointer_only = true, keep_focus = true}, ctx) : sati.Response{}
 		if opened {
-			if resp.hovered {set_cursor(.Default, ctx)}
+			if resp.hovered {sati.set_cursor(.Default, ctx)}
 			p := style.palette
 			ink := resp.hovered || resp.held ? kde_hover_color(p) : kde_mix_srgb(p.ink, p.view, 0.2)
-			rev_w: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 36 : 22
-			rev_h: f32 = .Touch_Screen in get_platform_capabilities(ctx) ? 28 : 18
-			if configure_box({width = fixed(rev_w), height = fixed(rev_h), padding = {right = 4},
+			rev_w: f32 = .Touch_Screen in sati.get_platform_capabilities(ctx) ? 36 : 22
+			rev_h: f32 = .Touch_Screen in sati.get_platform_capabilities(ctx) ? 28 : 18
+			if sati.configure_box({width = sati.fixed(rev_w), height = sati.fixed(rev_h), padding = {right = 4},
 			                  alignment = {.Center, .Center}}, ctx) {
-				draw_circle({9, 9}, 5.5, ink, 1.25, ctx = ctx)
-				draw_circle({9, 9}, 2.2, ink, ctx = ctx)
+				sati.draw_circle({9, 9}, 5.5, ink, 1.25, ctx = ctx)
+				sati.draw_circle({9, 9}, 2.2, ink, ctx = ctx)
 				if !revealed {
-					draw_line({3, 14}, {15, 4}, ink, 1.4, true, .Local, ctx)
+					sati.draw_line({3, 14}, {15, 4}, ink, 1.4, true, .Local, ctx)
 				}
 			}
-			close_box(ctx)
+			sati.close_box(ctx)
 			if resp.activated {
 				pst.revealed = !pst.revealed
-				if .Touch_Screen not_in get_platform_capabilities(ctx) {
-					set_focus("edit", true, ctx)
+				if .Touch_Screen not_in sati.get_platform_capabilities(ctx) {
+					sati.set_focus("edit", true, ctx)
 				}
-				request_frame(ctx)
+				sati.request_frame(ctx)
 			}
 		}
 	}
@@ -4464,14 +4437,14 @@ KDE_Message_State :: struct {
 // selectable text, optional action buttons, optional flat close button, and 500ms animation.
 // Returns the clicked action index (0..len(actions)-1) or -1 if none was clicked.
 kde_message_widget :: proc(visible: ^bool, message: string, type: KDE_Message_Type, style: KDE_Style,
-                           icon: Image_Handle = INVALID_IMAGE_HANDLE, close_icon: Image_Handle = INVALID_IMAGE_HANDLE,
-                           id: ID = {}, ctx: ^Context = nil, close_button_visible := true, actions: []string = nil) -> int {
+                           icon: sati.Image_Handle = sati.INVALID_IMAGE_HANDLE, close_icon: sati.Image_Handle = sati.INVALID_IMAGE_HANDLE,
+                           id: sati.ID = {}, ctx: ^sati.Context = nil, close_button_visible := true, actions: []string = nil) -> int {
 	if visible == nil {return -1}
-	elem := get_element_id(id, ctx)
-	mst, _ := element_state(KDE_Message_State, elem, ctx)
+	elem := sati.get_element_id(id, ctx)
+	mst, _ := sati.element_state(KDE_Message_State, elem, ctx)
 	target := f32(visible^ ? 1 : 0)
 	progress := target
-	now := get_frame_time(ctx)
+	now := sati.get_frame_time(ctx)
 	if mst != nil {
 		if !mst.inited {
 			mst.progress = target
@@ -4482,7 +4455,7 @@ kde_message_widget :: proc(visible: ^bool, message: string, type: KDE_Message_Ty
 			step := dt / 0.500
 			if target > mst.progress {mst.progress = min(mst.progress + step, 1)}
 			else {mst.progress = max(mst.progress - step, 0)}
-			if mst.progress != target {request_frame(ctx)}
+			if mst.progress != target {sati.request_frame(ctx)}
 		}
 		mst.last_time = now
 		progress = mst.progress
@@ -4490,7 +4463,7 @@ kde_message_widget :: proc(visible: ^bool, message: string, type: KDE_Message_Ty
 	if progress <= 0.001 {return -1}
 
 	p := style.palette
-	accent: RGBA
+	accent: sati.RGBA
 	switch type {
 	case .Positive:    accent = kde_srgb(0x27ae60)
 	case .Information: accent = kde_srgb(0x3daee9)
@@ -4501,22 +4474,22 @@ kde_message_widget :: proc(visible: ^bool, message: string, type: KDE_Message_Ty
 	h_factor := min(progress * 2, 1)
 	opacity := progress * progress
 	clicked_action := -1
-	if rich_box({width = grow(), height = fixed(42 * h_factor), color = fill, opacity = opacity,
-	        padding = insets(6), layout_direction = .LeftToRight, child_gap = 6,
-	        alignment = {y = .Center}, corner_radius = corners(2.4), clip = {vertical = true},
-	        border = {{width = insets(1), color = accent}}}, id, ctx) {
+	if sati.rich_box({width = sati.grow(), height = sati.fixed(42 * h_factor), color = fill, opacity = opacity,
+	        padding = sati.insets(6), layout_direction = .LeftToRight, child_gap = 6,
+	        alignment = {y = .Center}, corner_radius = sati.corners(2.4), clip = {vertical = true},
+	        border = {{width = sati.insets(1), color = accent}}}, id, ctx) {
 		kde_icon(icon, 22, ctx)
-		selectable_text(message, {font = style.font, font_size = style.font_size, color = p.ink,
-		                          width = grow(), height = fit()}, "msg-text", ctx)
+		sati.selectable_text(message, {font = style.font, font_size = style.font_size, color = p.ink,
+		                          width = sati.grow(), height = sati.fit()}, "msg-text", ctx)
 		for act, i in actions {
-			if kde_button(act, style, {width = fit(min = 52)}, Element_Key{name = "msg-act", index = u64(i)}, ctx) {
+			if kde_button(act, style, {width = sati.fit(min = 52)}, sati.Element_Key{name = "msg-act", index = u64(i)}, ctx) {
 				clicked_action = i
 			}
 		}
 		if close_button_visible {
-			if kde_button("", style, {width = fixed(28), icon = close_icon, flat = true}, "close-message", ctx) {
+			if kde_button("", style, {width = sati.fixed(28), icon = close_icon, flat = true}, "close-message", ctx) {
 				visible^ = false
-				request_frame(ctx)
+				sati.request_frame(ctx)
 			}
 		}
 	}
@@ -4525,73 +4498,73 @@ kde_message_widget :: proc(visible: ^bool, message: string, type: KDE_Message_Ty
 
 // KTitleWidget: Breeze banner header with bold title, optional subtitle comment, and optional icon.
 kde_title_widget :: proc(title: string, style: KDE_Style, comment: string = "",
-                         icon: Image_Handle = INVALID_IMAGE_HANDLE, id: ID = {}, ctx: ^Context = nil) {
+                         icon: sati.Image_Handle = sati.INVALID_IMAGE_HANDLE, id: sati.ID = {}, ctx: ^sati.Context = nil) {
 	p := style.palette
-	if box({width = grow(), height = fit(), layout_direction = .LeftToRight, child_gap = 10,
+	if sati.box({width = sati.grow(), height = sati.fit(), layout_direction = .LeftToRight, child_gap = 10,
 	        padding = {left = 8, right = 8, top = 6, bottom = 6}, alignment = {y = .Center}}, id, ctx) {
-		if box({width = grow(), height = fit(), layout_direction = .TopToBottom, child_gap = 2}, ctx = ctx) {
+		if sati.box({width = sati.grow(), height = sati.fit(), layout_direction = .TopToBottom, child_gap = 2}, ctx = ctx) {
 			kde_text(title, style, ctx, p.ink, size = style.font_size + 4, bold = true)
 			if comment != "" {
 				kde_text(comment, style, ctx, p.disabled)
 			}
 		}
-		if icon != INVALID_IMAGE_HANDLE {kde_icon(icon, 24, ctx)}
+		if icon != sati.INVALID_IMAGE_HANDLE {kde_icon(icon, 24, ctx)}
 	}
 }
 
 // KCollapsibleGroupBox: 20x20 hover-tinted chevron, toggles on press/Space/Enter/Alt+mnemonic, 150ms height animation.
 kde_collapsible_group_box_open :: proc(title: string, expanded: ^bool, style: KDE_Style,
-                                       id: ID = {}, ctx: ^Context = nil, disabled := false) -> bool {
+                                       id: sati.ID = {}, ctx: ^sati.Context = nil, disabled := false) -> bool {
 	if expanded == nil {return false}
-	if !open_box({width = grow(), height = fit(), layout_direction = .TopToBottom}, id, ctx) {return false}
-	owner := get_element_id({}, ctx)
+	if !sati.open_box({width = sati.grow(), height = sati.fit(), layout_direction = .TopToBottom}, id, ctx) {return false}
+	owner := sati.get_element_id({}, ctx)
 	p := style.palette
 
-	h_open := open_box({}, "header", ctx)
-	resp := h_open ? interact({}, {activate_on = .Press, disabled = disabled}, ctx) : Response{}
+	h_open := sati.open_box({}, "header", ctx)
+	resp := h_open ? sati.interact({}, {activate_on = .Press, disabled = disabled}, ctx) : sati.Response{}
 	if h_open {
 		m := kde_parse_mnemonic(title)
-		mnemonic_hit := !disabled && m.key != .None && shortcut_pressed(m.key, {.Alt}, ctx)
+		mnemonic_hit := !disabled && m.key != .None && sati.shortcut_pressed(m.key, {.Alt}, ctx)
 		if !disabled && (resp.pressed || resp.activated || mnemonic_hit) {
 			expanded^ = !expanded^
-			request_frame(ctx)
+			sati.request_frame(ctx)
 		}
 		arr_col := disabled ? p.disabled : ((resp.hovered || resp.focused) ? kde_hover_color(p) : p.ink)
-		if configure_box({width = grow(), height = fixed(22), layout_direction = .LeftToRight,
+		if sati.configure_box({width = sati.grow(), height = sati.fixed(22), layout_direction = .LeftToRight,
 		                  child_gap = 4, alignment = {y = .Center}}, ctx) {
-			if box({width = fixed(20), height = fixed(20), alignment = {.Center, .Center}}, ctx = ctx) {
-				if box({width = fixed(10), height = fixed(10)}, ctx = ctx) {
-					draw_chevron(expanded^ ? .Down : .Right, arr_col, 1, ctx)
+			if sati.box({width = sati.fixed(20), height = sati.fixed(20), alignment = {.Center, .Center}}, ctx = ctx) {
+				if sati.box({width = sati.fixed(10), height = sati.fixed(10)}, ctx = ctx) {
+					sati.draw_chevron(expanded^ ? .Down : .Right, arr_col, 1, ctx)
 				}
 			}
-			kde_mnemonic_text(title, style, ctx, color = disabled ? Color(p.disabled) : Color(p.ink))
+			kde_mnemonic_text(title, style, ctx, color = disabled ? sati.Color(p.disabled) : sati.Color(p.ink))
 		}
-		close_box(ctx)
+		sati.close_box(ctx)
 	}
 
-	t := animate_bool(child_id(owner, "col_anim", ctx = ctx), expanded^, 150, ctx)
+	t := sati.animate_bool(sati.child_id(owner, "col_anim", ctx = ctx), expanded^, 150, ctx)
 	if t <= 0.001 {
-		close_box(ctx)
+		sati.close_box(ctx)
 		return false
 	}
-	body_id := child_id(owner, "body", ctx = ctx)
-	h := fit()
+	body_id := sati.child_id(owner, "body", ctx = ctx)
+	h := sati.fit()
 	if t < 0.999 {
-		if prev, ok := previous_bounds(body_id, ctx); ok && prev.height > 0 {
-			h = fixed(prev.height * t)
+		if prev, ok := sati.previous_bounds(body_id, ctx); ok && prev.height > 0 {
+			h = sati.fixed(prev.height * t)
 		}
 	}
-	if !open_box({width = grow(), height = h, padding = {left = 20, top = 4}, child_gap = 6,
+	if !sati.open_box({width = sati.grow(), height = h, padding = {left = 20, top = 4}, child_gap = 6,
 	              layout_direction = .TopToBottom, clip = {vertical = t < 0.999}}, body_id, ctx) {
-		close_box(ctx)
+		sati.close_box(ctx)
 		return false
 	}
 	return true
 }
 
-kde_collapsible_group_box_close :: proc(ctx: ^Context = nil) {
-	close_box(ctx) // body
-	close_box(ctx) // outer
+kde_collapsible_group_box_close :: proc(ctx: ^sati.Context = nil) {
+	sati.close_box(ctx) // body
+	sati.close_box(ctx) // outer
 }
 
 @(private)
@@ -4629,7 +4602,7 @@ kde_date_shift_day :: proc(date: KDE_Date, days: int) -> KDE_Date {
 }
 
 @(private)
-kde_date_week_choices :: proc(date: KDE_Date, style: KDE_Style, ctx: ^Context) -> (KDE_Date, bool) {
+kde_date_week_choices :: proc(date: KDE_Date, style: KDE_Style, ctx: ^sati.Context) -> (KDE_Date, bool) {
 	jan := kde_date_ordinal({date.year, 1, 1})
 	jan_fourth := jan + 3
 	week_one := jan_fourth - datetime.Ordinal((int(datetime.day_of_week(jan_fourth))+6)%7)
@@ -4653,11 +4626,11 @@ kde_date_week_choices :: proc(date: KDE_Date, style: KDE_Style, ctx: ^Context) -
 		}
 		labels[i] = fmt.tprintf("Week %d%s", week, suffix)
 	}
-	cfg := DEFAULT_DROPDOWN
-	cfg.width, cfg.height = fixed(89), fixed(32)
+	cfg := sati.DEFAULT_DROPDOWN
+	cfg.width, cfg.height = sati.fixed(89), sati.fixed(32)
 	cfg.padding = {left = 5, right = 3}
-	cfg.color, cfg.font_size, cfg.corner_radius = style.palette.window, style.font_size, corners(4)
-	if dropdown(&current, labels[:count], cfg, "week", ctx) {
+	cfg.color, cfg.font_size, cfg.corner_radius = style.palette.window, style.font_size, sati.corners(4)
+	if sati.dropdown(&current, labels[:count], cfg, "week", ctx) {
 		d, err := datetime.ordinal_to_date(week_start + datetime.Ordinal(current*7+weekday))
 		if err == .None {return kde_bound_date(d), true}
 	}
@@ -4667,25 +4640,25 @@ kde_date_week_choices :: proc(date: KDE_Date, style: KDE_Style, ctx: ^Context) -
 // KDateComboBox uses four digits in the short-date editor and adds the
 // relative date actions below the calendar.
 kde_date_combo :: proc(value: ^KDE_Date, draft: ^[dynamic]u8, popup: ^KDE_Date_Popup,
-                       style: KDE_Style, id: ID, ctx: ^Context = nil, disabled := false, read_only := false) -> bool {
+                       style: KDE_Style, id: sati.ID, ctx: ^sati.Context = nil, disabled := false, read_only := false) -> bool {
 	if value == nil || draft == nil || popup == nil || !kde_field_group(style, id, ctx, disabled = disabled) {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	old := value^
-	field_id := get_element_id("edit", ctx)
-	open_key := !disabled && !read_only && get_focus(ctx) == field_id &&
-	            (key_pressed(.F4, field_id, {}, ctx) || key_pressed(.Down, field_id, {.Alt}, ctx))
+	field_id := sati.get_element_id("edit", ctx)
+	open_key := !disabled && !read_only && sati.get_focus(ctx) == field_id &&
+	            (sati.key_pressed(.F4, field_id, {}, ctx) || sati.key_pressed(.Down, field_id, {.Alt}, ctx))
 	if !popup.open && !disabled && !read_only {
-		if key_pressed(.Up, field_id, ctx = ctx) {
+		if sati.key_pressed(.Up, field_id, ctx = ctx) {
 			value^ = kde_date_shift_day(value^, 1)
-		} else if key_pressed(.Down, field_id, ctx = ctx) {
+		} else if sati.key_pressed(.Down, field_id, ctx = ctx) {
 			value^ = kde_date_shift_day(value^, -1)
-		} else if key_pressed(.Page_Up, field_id, ctx = ctx) {
+		} else if sati.key_pressed(.Page_Up, field_id, ctx = ctx) {
 			value^ = kde_date_shift_month(value^, 1)
-		} else if key_pressed(.Page_Down, field_id, ctx = ctx) {
+		} else if sati.key_pressed(.Page_Down, field_id, ctx = ctx) {
 			value^ = kde_date_shift_month(value^, -1)
 		}
 	}
-	if old != value^ || (len(draft^) == 0 && get_focus(ctx) != field_id) {
+	if old != value^ || (len(draft^) == 0 && sati.get_focus(ctx) != field_id) {
 		clear(draft)
 		append(draft, kde_full_date_text(value^))
 	}
@@ -4708,26 +4681,26 @@ kde_date_combo :: proc(value: ^KDE_Date, draft: ^[dynamic]u8, popup: ^KDE_Date_P
 		append(&popup.menu_draft, kde_full_date_text(value^))
 	}
 	if popup.open {
-		cfg := DEFAULT_POPOVER
-		cfg.width = fixed(288)
+		cfg := sati.DEFAULT_POPOVER
+		cfg.width = sati.fixed(288)
 		cfg.color = style.palette.window
-		cfg.padding = insets(4)
+		cfg.padding = sati.insets(4)
 		cfg.offset = {}
 		cfg.child_gap = 0
-		cfg.corner_radius = corners(4)
-		cfg.border = {width = insets(1), color = style.palette.outline}
+		cfg.corner_radius = sati.corners(4)
+		cfg.border = {width = sati.insets(1), color = style.palette.outline}
 		cfg.dismiss_on_escape = false
-		scope := open_popover(&popup.open, get_element_id({}, ctx), cfg, "kde-date-menu", ctx)
+		scope := sati.open_popover(&popup.open, sati.get_element_id({}, ctx), cfg, "kde-date-menu", ctx)
 		if scope.opened {
-			if popup.header == .Calendar && (shortcut_pressed(.Escape, {}, ctx) || navigation_back_targeted(scope.focus_scope.id, ctx)) {
+			if popup.header == .Calendar && (sati.shortcut_pressed(.Escape, {}, ctx) || sati.navigation_back_targeted(scope.focus_scope.id, ctx)) {
 				value^ = popup.original
 				popup.open = false
-				request_frame(ctx)
+				sati.request_frame(ctx)
 			} else if kde_calendar(value, popup, style, ctx) {
 				popup.open = false
-				request_frame(ctx)
+				sati.request_frame(ctx)
 			}
-			if box({width = grow(), height = fixed(34), child_gap = 2, layout_direction = .LeftToRight},
+			if sati.box({width = sati.grow(), height = sati.fixed(34), child_gap = 2, layout_direction = .LeftToRight},
 			       "calendar-entry-row", ctx) {
 				entry_field := kde_field(&popup.menu_draft, style, {}, "calendar-date", ctx)
 				if entry_field.submitted {
@@ -4743,7 +4716,7 @@ kde_date_combo :: proc(value: ^KDE_Date, draft: ^[dynamic]u8, popup: ^KDE_Date_P
 					append(&popup.menu_draft, kde_full_date_text(date))
 				}
 			}
-			if box({width = grow(), height = fixed(1), color = style.palette.outline}, ctx = ctx) {}
+			if sati.box({width = sati.grow(), height = sati.fixed(1), color = style.palette.outline}, ctx = ctx) {}
 			if today, ok := kde_local_date(); ok {
 				labels := [9]string{"Next Year", "Next Month", "Next Week", "Tomorrow", "Today", "Yesterday",
 				                    "Last Week", "Last Month", "Last Year"}
@@ -4752,84 +4725,70 @@ kde_date_combo :: proc(value: ^KDE_Date, draft: ^[dynamic]u8, popup: ^KDE_Date_P
 				                     kde_date_shift_day(today, -1), kde_date_shift_day(today, -7),
 				                     kde_date_shift_month(today, -1), kde_date_shift_month(today, -12)}
 				for label, i in labels {
-					opened := open_box({}, Element_Key{name = "relative-date", index = u64(i)}, ctx)
-					resp := opened ? interact({}, {}, ctx) : Response{}
+					opened := sati.open_box({}, sati.Element_Key{name = "relative-date", index = u64(i)}, ctx)
+					resp := opened ? sati.interact({}, {}, ctx) : sati.Response{}
 					if !opened {continue}
-					if configure_box({width = grow(), height = fixed(29), alignment = {y = .Center},
+					if sati.configure_box({width = sati.grow(), height = sati.fixed(29), alignment = {y = .Center},
 					                  padding = {left = 15}, color = (resp.hovered || resp.focused) ? style.palette.selection : style.palette.window}, ctx) {
 						kde_text(label, style, ctx)
 					}
-					close_box(ctx)
+					sati.close_box(ctx)
 					if resp.activated {value^ = dates[i]; popup.open = false}
 				}
 			}
-			close_popover(scope, ctx)
+			sati.close_popover(scope, ctx)
 		}
 	}
 	if old != value^ {
 		clear(draft)
 		append(draft, kde_full_date_text(value^))
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 	return old != value^
 }
 
 // The toolbar queries and edits the same history and insertion marks as its
 // associated text field. Undo is routed through the normal editor command.
-kde_editor_state :: proc(field: Element_ID, ctx: ^Context = nil) -> (bold, can_undo: bool) {
-	state := get_context_state(ctx)
-	if state == nil || field.id == 0 {return}
-	edit := &state.text_edit
-	if edit.owner == field {
-		start, end, empty := text_selection_bounds(edit.selection)
-		if edit.rich != nil {
-			marks := rich_marks_at(edit.rich.spans[:], start, end, empty)
-			if empty && edit.typing_at == start {marks = edit.typing_marks}
-			bold = .Bold in marks
-		}
-		can_undo = edit.undo_cursor > 0
-	} else if history, ok := edit.suspended_undo[field]; ok {
-		can_undo = history.undo_cursor > 0
-	}
-	return
+kde_editor_state :: proc(field: sati.Element_ID, ctx: ^sati.Context = nil) -> (bold, can_undo: bool) {
+	_, _, cu, _, rb := sati.get_text_edit_state(field, ctx)
+	return rb, cu
 }
 
-kde_editor_undo :: proc(field: Element_ID, ctx: ^Context = nil) {
-	state := get_context_state(ctx)
-	if state == nil || field.id == 0 {return}
-	set_focus(field, true, ctx)
-	text_bridge_push_command(state, {kind = .Undo, target_owner = field})
+kde_editor_undo :: proc(field: sati.Element_ID, ctx: ^sati.Context = nil) {
+	if field.id == 0 {return}
+	sati.set_focus(field, true, ctx)
+	sati.push_text_command(field, .Undo, ctx)
 }
 
 // --- Phase 0: Shared Breeze Layout & Dialog Helpers ---
 
 KDE_Group_Box_Config :: struct {
-	width:           Axis_Sizing,
+	width:           sati.Axis_Sizing,
 	flat:            bool,
 	checkable:       bool,
 	checked:         ^bool,
-	content_padding: Insets,
+	content_padding: sati.Insets,
 	child_gap:       f32,
 }
 
 kde_group_box_open :: proc(title: string, style: KDE_Style, config: KDE_Group_Box_Config = {},
-                           id: ID = {}, ctx: ^Context = nil) -> bool {
+                           id: sati.ID = {}, ctx: ^sati.Context = nil) -> bool {
 	p := style.palette
-	w := config.width != {} ? config.width : grow()
+	w := config.width != {} ? config.width : sati.grow()
 	gap := config.child_gap > 0 ? config.child_gap : 6
-	pad := config.content_padding != {} ? config.content_padding : insets(6)
-	outer_pad := config.flat ? insets(0) : insets(2) // Breeze Frame_FrameWidth = 2
-	bg: Color = config.flat ? nil : Color(p.group)
-	bd := config.flat ? Border{} : Border{width = insets(1), color = p.outline}
+	pad := config.content_padding != {} ? config.content_padding : sati.insets(6)
+	outer_pad := config.flat ? sati.insets(0) : sati.insets(2) // Breeze Frame_FrameWidth = 2
+	bg: sati.Color = config.flat ? nil : sati.Color(p.group)
+	bd := config.flat ? sati.Border{} : sati.Border{width = sati.insets(1), color = p.outline}
 
-	if !open_box({
-		width = w, height = fit(), layout_direction = .TopToBottom,
-		padding = outer_pad, corner_radius = config.flat ? {} : corners(5),
+	if !sati.open_box({
+		width = w, height = sati.fit(), layout_direction = .TopToBottom,
+		padding = outer_pad, corner_radius = config.flat ? {} : sati.corners(5),
 		color = bg, border = bd,
 	}, id, ctx) {return false}
 
 	// Title row: Breeze GroupBox_TitleMarginWidth = 4 top/bottom, horizontally centered.
-	if box({width = grow(), height = fit(), padding = {top = 4, bottom = 4},
+	if sati.box({width = sati.grow(), height = sati.fit(), padding = {top = 4, bottom = 4},
 	        layout_direction = .LeftToRight, alignment = {x = .Center, y = .Center}}, "title", ctx) {
 		if config.checkable && config.checked != nil {
 			st := config.checked^ ? KDE_Check_State.On : KDE_Check_State.Off
@@ -4843,17 +4802,17 @@ kde_group_box_open :: proc(title: string, style: KDE_Style, config: KDE_Group_Bo
 		}
 	}
 
-	if !open_box({width = grow(), height = fit(), layout_direction = .TopToBottom,
+	if !sati.open_box({width = sati.grow(), height = sati.fit(), layout_direction = .TopToBottom,
 	              padding = pad, child_gap = gap}, "content", ctx) {
-		close_box(ctx)
+		sati.close_box(ctx)
 		return false
 	}
 	return true
 }
 
-kde_group_box_close :: proc(ctx: ^Context = nil) {
-	close_box(ctx) // content
-	close_box(ctx) // outer group
+kde_group_box_close :: proc(ctx: ^sati.Context = nil) {
+	sati.close_box(ctx) // content
+	sati.close_box(ctx) // outer group
 }
 
 @(private)
@@ -4862,7 +4821,7 @@ KDE_Form_State :: struct {
 }
 
 KDE_Form :: struct {
-	id:           Element_ID,
+	id:           sati.Element_ID,
 	style:        KDE_Style,
 	label_width:  f32,
 	next_width:   f32,
@@ -4870,60 +4829,60 @@ KDE_Form :: struct {
 	row_index:    u64,
 }
 
-kde_form_begin :: proc(style: KDE_Style, id: ID = {}, ctx: ^Context = nil, spacing: f32 = 6) -> KDE_Form {
-	if !open_box({width = grow(), height = fit(), layout_direction = .TopToBottom, child_gap = spacing}, id, ctx) {
+kde_form_begin :: proc(style: KDE_Style, id: sati.ID = {}, ctx: ^sati.Context = nil, spacing: f32 = 6) -> KDE_Form {
+	if !sati.open_box({width = sati.grow(), height = sati.fit(), layout_direction = .TopToBottom, child_gap = spacing}, id, ctx) {
 		return {}
 	}
-	el_id := get_element_id({}, ctx)
-	st, _ := element_state(KDE_Form_State, el_id, ctx = ctx)
+	el_id := sati.get_element_id({}, ctx)
+	st, _ := sati.element_state(KDE_Form_State, el_id, ctx = ctx)
 	lw := st != nil ? st.label_width : 0
 	return {id = el_id, style = style, label_width = lw, opened = true}
 }
 
 // Opens a QFormLayout row with Breeze AlignRight label and AllNonFixedFieldsGrow field column.
 // Uses Qt's min(rowHeight, labelHeight * 7 / 4) vertical label alignment rule automatically.
-kde_form_row_open :: proc(form: ^KDE_Form, label: string, ctx: ^Context = nil, buddy: ID = {},
-                          overlay_color: Color = nil) -> bool {
+kde_form_row_open :: proc(form: ^KDE_Form, label: string, ctx: ^sati.Context = nil, buddy: sati.ID = {},
+                          overlay_color: sati.Color = nil) -> bool {
 	if form == nil || !form.opened {return false}
-	row_id := child_id(form.id, "row", form.row_index, ctx)
+	row_id := sati.child_id(form.id, "row", form.row_index, ctx)
 	form.row_index += 1
 	m := kde_parse_mnemonic(label)
 	measured := math.ceil(kde_text_width(m.display, form.style, ctx))
 	if measured > form.next_width {form.next_width = measured}
-	if m.key != .None && buddy != {} && shortcut_pressed(m.key, {.Alt}, ctx) {
-		set_focus(buddy, true, ctx)
+	if m.key != .None && buddy != {} && sati.shortcut_pressed(m.key, {.Alt}, ctx) {
+		sati.set_focus(buddy, true, ctx)
 	}
-	if !open_box({width = grow(), height = fit(), layout_direction = .LeftToRight,
+	if !sati.open_box({width = sati.grow(), height = sati.fit(), layout_direction = .LeftToRight,
 	              child_gap = 6, alignment = {y = .Start}}, row_id, ctx) {return false}
-	prev, _ := previous_bounds(row_id, ctx)
+	prev, _ := sati.previous_bounds(row_id, ctx)
 	label_h := f32(form.style.font_size) + 5
 	cap_h := math.floor(label_h * 7.0 / 4.0)
 	col_h := prev.height > 0 ? min(prev.height, cap_h) : label_h
 	lw := form.label_width > 0 ? form.label_width : measured
-	if rich_box({width = fixed(lw), height = fixed(col_h), alignment = {x = .End, y = .Center},
+	if sati.rich_box({width = sati.fixed(lw), height = sati.fixed(col_h), alignment = {x = .End, y = .Center},
 	        overlay_color = overlay_color}, "label", ctx) {
 		kde_mnemonic_text(label, form.style, ctx)
 	}
-	if !open_box({width = grow(), height = fit(), layout_direction = .LeftToRight,
+	if !sati.open_box({width = sati.grow(), height = sati.fit(), layout_direction = .LeftToRight,
 	              child_gap = 6, alignment = {y = .Center}}, "field", ctx) {
-		close_box(ctx)
+		sati.close_box(ctx)
 		return false
 	}
 	return true
 }
 
-kde_form_row_close :: proc(ctx: ^Context = nil) {
-	close_box(ctx) // field
-	close_box(ctx) // row
+kde_form_row_close :: proc(ctx: ^sati.Context = nil) {
+	sati.close_box(ctx) // field
+	sati.close_box(ctx) // row
 }
 
-kde_form_end :: proc(form: ^KDE_Form, ctx: ^Context = nil) {
+kde_form_end :: proc(form: ^KDE_Form, ctx: ^sati.Context = nil) {
 	if form == nil || !form.opened {return}
-	close_box(ctx)
-	if st, _ := element_state(KDE_Form_State, form.id, ctx = ctx); st != nil {
+	sati.close_box(ctx)
+	if st, _ := sati.element_state(KDE_Form_State, form.id, ctx = ctx); st != nil {
 		if abs(st.label_width - form.next_width) > 0.5 {
 			st.label_width = form.next_width
-			request_frame(ctx)
+			sati.request_frame(ctx)
 		}
 	}
 	form.opened = false
@@ -4936,30 +4895,24 @@ KDE_Dialog_Button_Box :: struct {
 	active_window:  bool,
 	enter_pressed:  bool,
 	escape_pressed: bool,
-	focused_in_box: Element_ID,
+	focused_in_box: sati.Element_ID,
 	opened:         bool,
 }
 
-kde_dialog_button_box_begin :: proc(style: KDE_Style, id: ID = {}, ctx: ^Context = nil) -> KDE_Dialog_Button_Box {
-	if !open_box({width = grow(), height = fit(), layout_direction = .LeftToRight,
+kde_dialog_button_box_begin :: proc(style: KDE_Style, id: sati.ID = {}, ctx: ^sati.Context = nil) -> KDE_Dialog_Button_Box {
+	if !sati.open_box({width = sati.grow(), height = sati.fit(), layout_direction = .LeftToRight,
 	              alignment = {x = .End, y = .Center}, child_gap = 6}, id, ctx) {
 		return {}
 	}
-	active := false
-	focused := Element_ID{}
-	if state := get_context_state(ctx); state != nil {
-		active = state.interaction.input.window_focused
-		focused = state.interaction.focus.id
+	active := sati.is_window_focused(ctx)
+	focused := sati.get_focus(ctx)
+	box_id := sati.get_element_id({}, ctx)
+	focused_in_box := sati.Element_ID{}
+	if focused.id != 0 && sati.is_element_descendant_of(focused, box_id, ctx) {
+		focused_in_box = focused
 	}
-	box_id := get_element_id({}, ctx)
-	focused_in_box := Element_ID{}
-	if focused.id != 0 {
-		if state := get_context_state(ctx); state != nil && is_element_descendant(state, focused, box_id) {
-			focused_in_box = focused
-		}
-	}
-	enter := shortcut_pressed(.Enter, {}, ctx) || shortcut_pressed(.Keypad_Enter, {}, ctx)
-	esc := shortcut_pressed(.Escape, {}, ctx)
+	enter := sati.shortcut_pressed(.Enter, {}, ctx) || sati.shortcut_pressed(.Keypad_Enter, {}, ctx)
+	esc := sati.shortcut_pressed(.Escape, {}, ctx)
 	return {
 		style          = style,
 		active_window  = active,
@@ -4971,10 +4924,10 @@ kde_dialog_button_box_begin :: proc(style: KDE_Style, id: ID = {}, ctx: ^Context
 }
 
 kde_dialog_button_box_button :: proc(dbb: ^KDE_Dialog_Button_Box, label: string, primary := false,
-                                     icon: Image_Handle = INVALID_IMAGE_HANDLE, id: ID = {},
-                                     ctx: ^Context = nil, is_cancel := false, disabled := false) -> bool {
+                                     icon: sati.Image_Handle = sati.INVALID_IMAGE_HANDLE, id: sati.ID = {},
+                                     ctx: ^sati.Context = nil, is_cancel := false, disabled := false) -> bool {
 	if dbb == nil || !dbb.opened {return false}
-	btn_id := get_element_id(id, ctx)
+	btn_id := sati.get_element_id(id, ctx)
 	is_default := false
 	if dbb.focused_in_box.id != 0 {
 		is_default = dbb.focused_in_box == btn_id
@@ -4982,7 +4935,7 @@ kde_dialog_button_box_button :: proc(dbb: ^KDE_Dialog_Button_Box, label: string,
 		is_default = primary
 	}
 	clicked := kde_button(label, dbb.style, {
-		width          = fit(min = 80),
+		width          = sati.fit(min = 80),
 		icon           = icon,
 		default_button = is_default && !disabled,
 		disabled       = disabled,
@@ -4998,9 +4951,9 @@ kde_dialog_button_box_button :: proc(dbb: ^KDE_Dialog_Button_Box, label: string,
 	return clicked
 }
 
-kde_dialog_button_box_end :: proc(dbb: ^KDE_Dialog_Button_Box, ctx: ^Context = nil) {
+kde_dialog_button_box_end :: proc(dbb: ^KDE_Dialog_Button_Box, ctx: ^sati.Context = nil) {
 	if dbb == nil || !dbb.opened {return}
-	close_box(ctx)
+	sati.close_box(ctx)
 	dbb.opened = false
 }
 
@@ -5008,7 +4961,7 @@ kde_dialog_button_box_end :: proc(dbb: ^KDE_Dialog_Button_Box, ctx: ^Context = n
 
 KDE_Splitter_Config :: struct {
 	thickness:          f32, // 0 defaults to 1px Breeze hairline
-	resize_target:      ID,
+	resize_target:      sati.ID,
 	skip_drag_followup: bool,
 	collapse_threshold: f32, // >0 enables QSplitter::childrenCollapsible collapse/restore
 	rubber_band:        bool, // true == QSplitter::opaqueResize = false
@@ -5016,10 +4969,10 @@ KDE_Splitter_Config :: struct {
 }
 
 // Breeze QSplitter handle wrapping Sati's splitter with Breeze outline/hover/focus colors.
-kde_splitter :: proc(value: ^f32, axis: Splitter_Axis, min_value, max_value: f32, style: KDE_Style,
-                     config: KDE_Splitter_Config = {}, id: ID = {}, ctx: ^Context = nil) -> bool {
+kde_splitter :: proc(value: ^f32, axis: sati.Splitter_Axis, min_value, max_value: f32, style: KDE_Style,
+                     config: KDE_Splitter_Config = {}, id: sati.ID = {}, ctx: ^sati.Context = nil) -> bool {
 	p := style.palette
-	scfg := DEFAULT_SPLITTER
+	scfg := sati.DEFAULT_SPLITTER
 	scfg.thickness = config.thickness > 0 ? config.thickness : 1
 	scfg.color = p.outline
 	scfg.color_hovered = kde_hover_color(p)
@@ -5029,74 +4982,74 @@ kde_splitter :: proc(value: ^f32, axis: Splitter_Axis, min_value, max_value: f32
 	scfg.collapse_threshold = config.collapse_threshold
 	scfg.resize_mode = config.rubber_band ? .Rubber_Band : .Live
 	scfg.disabled = config.disabled
-	return splitter(value, axis, min_value, max_value, scfg, id, ctx)
+	return sati.splitter(value, axis, min_value, max_value, scfg, id, ctx)
 }
 
 KDE_Toolbox_Item :: struct {
 	title:         string,
-	icon:          Image_Handle,
+	icon:          sati.Image_Handle,
 	disabled:      bool,
-	overlay_color: Color,
+	overlay_color: sati.Color,
 }
 
 // Breeze QToolBox tab header with Up/Down/Home/End keyboard navigation across items.
 kde_toolbox_header :: proc(items: []KDE_Toolbox_Item, current: ^int, index: int, style: KDE_Style,
-                           id: ID = {}, ctx: ^Context = nil) -> bool {
+                           id: sati.ID = {}, ctx: ^sati.Context = nil) -> bool {
 	if current == nil || index < 0 || index >= len(items) {return false}
 	item := items[index]
 	p := style.palette
-	opened := open_box({}, id, ctx)
-	elem := opened ? get_element_id({}, ctx) : Element_ID{}
-	resp := opened ? interact(elem, {disabled = item.disabled}, ctx) : Response{}
+	opened := sati.open_box({}, id, ctx)
+	elem := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+	resp := opened ? sati.interact(elem, {disabled = item.disabled}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 
 	changed := false
 	if !item.disabled && resp.activated && current^ != index {
 		current^ = index
 		changed = true
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
-	if get_focus(ctx) == elem && !item.disabled {
-		if key_pressed(.Down, elem, ctx = ctx) {
+	if sati.get_focus(ctx) == elem && !item.disabled {
+		if sati.key_pressed(.Down, elem, ctx = ctx) {
 			for j := index + 1; j < len(items); j += 1 {
 				if !items[j].disabled {current^ = j; changed = true; break}
 			}
-		} else if key_pressed(.Up, elem, ctx = ctx) {
+		} else if sati.key_pressed(.Up, elem, ctx = ctx) {
 			for j := index - 1; j >= 0; j -= 1 {
 				if !items[j].disabled {current^ = j; changed = true; break}
 			}
-		} else if key_pressed(.Home, elem, ctx = ctx) {
+		} else if sati.key_pressed(.Home, elem, ctx = ctx) {
 			for j in 0 ..< len(items) {
 				if !items[j].disabled {current^ = j; changed = true; break}
 			}
-		} else if key_pressed(.End, elem, ctx = ctx) {
+		} else if sati.key_pressed(.End, elem, ctx = ctx) {
 			for j := len(items) - 1; j >= 0; j -= 1 {
 				if !items[j].disabled {current^ = j; changed = true; break}
 			}
 		}
-		if changed {request_frame(ctx)}
+		if changed {sati.request_frame(ctx)}
 	}
 
 	selected := current^ == index
 	line := item.disabled ? p.outline : (selected ? kde_focus_color(p) : (resp.hovered || resp.focused ? kde_hover_color(p) : p.outline))
-	icon_w: f32 = item.icon != INVALID_IMAGE_HANDLE ? 22 : 0
+	icon_w: f32 = item.icon != sati.INVALID_IMAGE_HANDLE ? 22 : 0
 	tab_w := max(f32(80), kde_text_width(item.title, style, ctx) + 16 + icon_w)
-	if configure_rich_box({
-		width = grow(), height = fixed(30), layout_direction = .LeftToRight,
+	if sati.configure_rich_box({
+		width = sati.grow(), height = sati.fixed(30), layout_direction = .LeftToRight,
 		alignment = {y = .End}, overlay_color = item.overlay_color,
 	}, ctx) {
-		if box({width = grow(), height = fixed(1), color = line}, ctx = ctx) {}
-		if box({
-			width = fixed(tab_w), height = grow(), layout_direction = .LeftToRight,
+		if sati.box({width = sati.grow(), height = sati.fixed(1), color = line}, ctx = ctx) {}
+		if sati.box({
+			width = sati.fixed(tab_w), height = sati.grow(), layout_direction = .LeftToRight,
 			alignment = {x = .Center, y = .Center}, child_gap = 6,
 			corner_radius = {top_left = 4.5, top_right = 4.5},
 			border = {width = {top = 1, left = 1, right = 1}, color = line},
 		}, ctx = ctx) {
-			if item.icon != INVALID_IMAGE_HANDLE {kde_icon(item.icon, 16, ctx, item.disabled ? 0.45 : 1)}
+			if item.icon != sati.INVALID_IMAGE_HANDLE {kde_icon(item.icon, 16, ctx, item.disabled ? 0.45 : 1)}
 			kde_text(item.title, style, ctx, item.disabled ? p.disabled : p.ink)
 		}
-		if box({width = grow(), height = fixed(1), color = line}, ctx = ctx) {}
+		if sati.box({width = sati.grow(), height = sati.fixed(1), color = line}, ctx = ctx) {}
 	}
 	return changed
 }
@@ -5111,34 +5064,33 @@ KDE_Item_Search_State :: struct {
 }
 
 // Keyboard navigation + 400ms type-ahead search matching QAbstractItemView::keyPressEvent / keyboardSearch.
-kde_item_view_nav :: proc(selected: ^int, labels: []string, owner: Element_ID, ctx: ^Context, page_size := 10) -> (changed, activated: bool) {
-	if selected == nil || len(labels) == 0 || get_focus(ctx) != owner {return}
+kde_item_view_nav :: proc(selected: ^int, labels: []string, owner: sati.Element_ID, ctx: ^sati.Context, page_size := 10) -> (changed, activated: bool) {
+	if selected == nil || len(labels) == 0 || sati.get_focus(ctx) != owner {return}
 	old := selected^
 	n := len(labels)
-	if key_pressed(.Down, owner, ctx = ctx) {
+	if sati.key_pressed(.Down, owner, ctx = ctx) {
 		selected^ = clamp(old < 0 ? 0 : old + 1, 0, n - 1)
-	} else if key_pressed(.Up, owner, ctx = ctx) {
+	} else if sati.key_pressed(.Up, owner, ctx = ctx) {
 		selected^ = clamp(old < 0 ? n - 1 : old - 1, 0, n - 1)
-	} else if key_pressed(.Page_Down, owner, ctx = ctx) {
+	} else if sati.key_pressed(.Page_Down, owner, ctx = ctx) {
 		selected^ = clamp((old < 0 ? 0 : old) + max(page_size, 1), 0, n - 1)
-	} else if key_pressed(.Page_Up, owner, ctx = ctx) {
+	} else if sati.key_pressed(.Page_Up, owner, ctx = ctx) {
 		selected^ = clamp((old < 0 ? n - 1 : old) - max(page_size, 1), 0, n - 1)
-	} else if key_pressed(.Home, owner, ctx = ctx) {
+	} else if sati.key_pressed(.Home, owner, ctx = ctx) {
 		selected^ = 0
-	} else if key_pressed(.End, owner, ctx = ctx) {
+	} else if sati.key_pressed(.End, owner, ctx = ctx) {
 		selected^ = n - 1
-	} else if key_pressed(.Enter, owner, ctx = ctx) || key_pressed(.Keypad_Enter, owner, ctx = ctx) {
+	} else if sati.key_pressed(.Enter, owner, ctx = ctx) || sati.key_pressed(.Keypad_Enter, owner, ctx = ctx) {
 		if selected^ >= 0 && selected^ < n {activated = true}
-	} else if state := get_context_state(ctx); state != nil {
-		ss, _ := element_state(KDE_Item_Search_State, owner, ctx)
+	} else {
+		ss, _ := sati.element_state(KDE_Item_Search_State, owner, ctx)
 		if ss != nil {
-			for &ev in state.interaction.input.events {
-				if ev.consumed || ev.kind != .Text_Input {continue}
-				typed := input_event_text(&state.interaction.input, ev)
-				if len(typed) == 0 || typed[0] < 0x20 {continue}
-				ev.consumed = true
+			now_ns := u64(sati.get_frame_time(ctx) * 1e9)
+			for {
+				typed, tok := sati.consume_typed_text(ctx)
+				if !tok {break}
 				KEY_INTERVAL_NS :: u64(400_000_000)
-				timed_out := ss.length == 0 || state.frame_time_ns - ss.last_time_ns > KEY_INTERVAL_NS
+				timed_out := ss.length == 0 || now_ns - ss.last_time_ns > KEY_INTERVAL_NS
 				same_char := !timed_out && ss.length == len(typed) && strings.equal_fold(string(ss.buf[:ss.length]), typed)
 				if timed_out {
 					k := min(len(typed), len(ss.buf))
@@ -5150,7 +5102,7 @@ kde_item_view_nav :: proc(selected: ^int, labels: []string, owner: Element_ID, c
 					copy(ss.buf[ss.length:ss.length + k], typed[:k])
 					ss.length += k
 				}
-				ss.last_time_ns = state.frame_time_ns
+				ss.last_time_ns = now_ns
 				query := strings.to_lower(string(ss.buf[:ss.length]), context.temp_allocator)
 				start := same_char ? (max(selected^, 0) + 1) % n : max(selected^, 0)
 				for off in 0 ..< n {
@@ -5164,41 +5116,41 @@ kde_item_view_nav :: proc(selected: ^int, labels: []string, owner: Element_ID, c
 		}
 	}
 	changed = selected^ != old
-	if changed {request_frame(ctx)}
+	if changed {sati.request_frame(ctx)}
 	return
 }
 
 // Breeze QListWidget item row with active/inactive accent selection, hover border, icon, and double-click.
-kde_list_item :: proc(label: string, selected: bool, style: KDE_Style, id: ID, ctx: ^Context = nil,
-                      icon: Image_Handle = INVALID_IMAGE_HANDLE, indent: f32 = 6, height: f32 = 26,
+kde_list_item :: proc(label: string, selected: bool, style: KDE_Style, id: sati.ID, ctx: ^sati.Context = nil,
+                      icon: sati.Image_Handle = sati.INVALID_IMAGE_HANDLE, indent: f32 = 6, height: f32 = 26,
                       disabled := false) -> (clicked, double_clicked: bool) {
-	opened := open_box({}, id, ctx)
-	resp := opened ? interact({}, {disabled = disabled}, ctx) : Response{}
+	opened := sati.open_box({}, id, ctx)
+	resp := opened ? sati.interact({}, {disabled = disabled}, ctx) : sati.Response{}
 	if !opened {return}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	p := style.palette
 	accent := kde_active_accent(p, ctx)
 	focus := kde_focus_color(p)
-	fill: Color = nil
+	fill: sati.Color = nil
 	show_bd := false
 	if !disabled {
 		if selected {
-			fill = resp.hovered ? Color(kde_lighten_srgb(accent, 1.1)) : Color(accent)
+			fill = resp.hovered ? sati.Color(kde_lighten_srgb(accent, 1.1)) : sati.Color(accent)
 			show_bd = resp.focused
 		} else if resp.hovered || resp.focused {
-			fill = Color(kde_alpha(focus, 0.3))
+			fill = sati.Color(kde_alpha(focus, 0.3))
 			show_bd = true
 		}
 	}
-	bd := [1]Border{{width = insets(1), color = focus}}
+	bd := [1]sati.Border{{width = sati.insets(1), color = focus}}
 	ink := disabled ? p.disabled : (selected ? kde_highlighted_text_color(p, accent) : p.ink)
-	if configure_box({
-		width = grow(), height = fixed(height), layout_direction = .LeftToRight,
+	if sati.configure_box({
+		width = sati.grow(), height = sati.fixed(height), layout_direction = .LeftToRight,
 		alignment = {y = .Center}, padding = {left = indent, right = 4}, child_gap = 5,
-		corner_radius = corners(5), color = fill,
+		corner_radius = sati.corners(5), color = fill,
 		border = show_bd ? bd[0] : {},
 	}, ctx) {
-		if icon != INVALID_IMAGE_HANDLE {kde_icon(icon, 16, ctx, disabled ? 0.45 : 1)}
+		if icon != sati.INVALID_IMAGE_HANDLE {kde_icon(icon, 16, ctx, disabled ? 0.45 : 1)}
 		kde_text(label, style, ctx, ink)
 	}
 	if !disabled {
@@ -5210,70 +5162,70 @@ kde_list_item :: proc(label: string, selected: bool, style: KDE_Style, id: ID, c
 
 // Breeze QTreeWidget row with branch lines, 20x20 expand chevron, double-click toggle, and Left/Right expand/collapse.
 kde_tree_item :: proc(label: string, selected: bool, has_children: bool, expanded: ^bool, level: int,
-                      style: KDE_Style, id: ID, ctx: ^Context = nil, icon: Image_Handle = INVALID_IMAGE_HANDLE,
+                      style: KDE_Style, id: sati.ID, ctx: ^sati.Context = nil, icon: sati.Image_Handle = sati.INVALID_IMAGE_HANDLE,
                       has_sibling := false, ancestor_lines: u32 = 0) -> (clicked, toggled: bool) {
-	if !open_box({width = grow(), height = fixed(26), layout_direction = .LeftToRight,
+	if !sati.open_box({width = sati.grow(), height = sati.fixed(26), layout_direction = .LeftToRight,
 	              alignment = {y = .Center}}, id, ctx) {return}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	p := style.palette
 	branch_col := kde_alpha(p.ink, 0.25)
 	if level > 0 {
 		indent := f32(level) * 20
-		if box({width = fixed(indent), height = grow()}, ctx = ctx) {
+		if sati.box({width = sati.fixed(indent), height = sati.grow()}, ctx = ctx) {
 			for anc in 0 ..< level - 1 {
 				if (ancestor_lines & (1 << u32(anc))) != 0 {
 					ax := f32(anc) * 20 + 9
-					draw_rect({ax, 0, 1, 26}, branch_col, ctx = ctx)
+					sati.draw_rect({ax, 0, 1, 26}, branch_col, ctx = ctx)
 				}
 			}
 			cx := indent - 11
-			draw_rect({cx, 0, 1, has_sibling ? 26 : 14}, branch_col, ctx = ctx)
-			draw_rect({cx, 13, 11, 1}, branch_col, ctx = ctx)
+			sati.draw_rect({cx, 0, 1, has_sibling ? 26 : 14}, branch_col, ctx = ctx)
+			sati.draw_rect({cx, 13, 11, 1}, branch_col, ctx = ctx)
 		}
 	}
 	if has_children && expanded != nil {
-		opened := open_box({}, "expand", ctx)
-		arrow := opened ? interact({}, {pointer_only = true, activate_on = .Press}, ctx) : Response{}
+		opened := sati.open_box({}, "expand", ctx)
+		arrow := opened ? sati.interact({}, {pointer_only = true, activate_on = .Press}, ctx) : sati.Response{}
 		if opened {
-			if arrow.pressed {expanded^ = !expanded^; toggled = true; request_frame(ctx)}
+			if arrow.pressed {expanded^ = !expanded^; toggled = true; sati.request_frame(ctx)}
 			arr_col := arrow.hovered ? kde_hover_color(p) : p.ink
-			if configure_box({width = fixed(20), height = fixed(20), alignment = {.Center, .Center}}, ctx) {
-				if box({width = fixed(10), height = fixed(10)}, ctx = ctx) {
-					draw_chevron(expanded^ ? .Down : .Right, arr_col, 1, ctx)
+			if sati.configure_box({width = sati.fixed(20), height = sati.fixed(20), alignment = {.Center, .Center}}, ctx) {
+				if sati.box({width = sati.fixed(10), height = sati.fixed(10)}, ctx = ctx) {
+					sati.draw_chevron(expanded^ ? .Down : .Right, arr_col, 1, ctx)
 				}
 			}
-			close_box(ctx)
+			sati.close_box(ctx)
 		}
 	} else {
-		if box({width = fixed(20), height = fixed(20)}, ctx = ctx) {}
+		if sati.box({width = sati.fixed(20), height = sati.fixed(20)}, ctx = ctx) {}
 	}
-	lbl_id := get_element_id("label", ctx)
-	if has_children && expanded != nil && get_focus(ctx) == lbl_id {
-		if !expanded^ && key_pressed(.Right, lbl_id, ctx = ctx) {expanded^ = true; toggled = true; request_frame(ctx)}
-		else if expanded^ && key_pressed(.Left, lbl_id, ctx = ctx) {expanded^ = false; toggled = true; request_frame(ctx)}
+	lbl_id := sati.get_element_id("label", ctx)
+	if has_children && expanded != nil && sati.get_focus(ctx) == lbl_id {
+		if !expanded^ && sati.key_pressed(.Right, lbl_id, ctx = ctx) {expanded^ = true; toggled = true; sati.request_frame(ctx)}
+		else if expanded^ && sati.key_pressed(.Left, lbl_id, ctx = ctx) {expanded^ = false; toggled = true; sati.request_frame(ctx)}
 	}
 	c, dbl := kde_list_item(label, selected, style, "label", ctx, icon = icon, indent = 4)
 	clicked = c
 	if dbl && has_children && expanded != nil {
 		expanded^ = !expanded^
 		toggled = true
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 	return
 }
 
 // Breeze QTableWidget header cell with sort indicator chevron.
 kde_table_header_cell :: proc(title: string, column: int, sort_column: ^int, descending: ^bool,
-                              style: KDE_Style, id: ID, ctx: ^Context = nil, show_right_border := true) -> bool {
+                              style: KDE_Style, id: sati.ID, ctx: ^sati.Context = nil, show_right_border := true) -> bool {
 	p := style.palette
-	opened := open_box({}, id, ctx)
-	resp := opened ? interact({}, {}, ctx) : Response{}
+	opened := sati.open_box({}, id, ctx)
+	resp := opened ? sati.interact({}, {}, ctx) : sati.Response{}
 	if !opened {return false}
-	defer close_box(ctx)
+	defer sati.close_box(ctx)
 	if resp.activated && sort_column != nil && descending != nil {
 		descending^ = column == sort_column^ && !descending^
 		sort_column^ = column
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 	base := p.button.a > 0 ? p.button : p.window
 	fill := base
@@ -5282,20 +5234,20 @@ kde_table_header_cell :: proc(title: string, column: int, sort_column: ^int, des
 	rim := kde_alpha(p.ink, 0.2)
 	sorted := sort_column != nil && sort_column^ == column
 	desc := descending != nil && descending^
-	if configure_box({
-		width = grow(), height = fixed(30), color = fill,
+	if sati.configure_box({
+		width = sati.grow(), height = sati.fixed(30), color = fill,
 		padding = {left = 6, right = sorted ? 20 : 6},
 		border = {width = {bottom = 1, right = show_right_border ? 1 : 0}, color = rim},
 		alignment = {x = .Center, y = .Center},
 	}, ctx) {
 		kde_text(title, style, ctx)
 		if sorted {
-			if rich_box({
-				width = fixed(10), height = fixed(10),
+			if sati.rich_box({
+				width = sati.fixed(10), height = sati.fixed(10),
 				floating = {anchor = .Parent, target_alignment = {x = .End, y = .Center},
 				            self_alignment = {x = .End, y = .Center}, offset = {-6, 0}, inherit_clip = true},
 			}, ctx = ctx) {
-				draw_chevron(desc ? .Down : .Up, p.ink, 1, ctx)
+				sati.draw_chevron(desc ? .Down : .Up, p.ink, 1, ctx)
 			}
 		}
 	}
@@ -5303,10 +5255,10 @@ kde_table_header_cell :: proc(title: string, column: int, sort_column: ^int, des
 }
 
 // Breeze QTableWidget row container with alternating colors, grid border, and hover/selection highlight.
-kde_table_row_open :: proc(selected: bool, row_index: int, style: KDE_Style, id: ID, ctx: ^Context = nil,
+kde_table_row_open :: proc(selected: bool, row_index: int, style: KDE_Style, id: sati.ID, ctx: ^sati.Context = nil,
                            height: f32 = 30) -> (opened, clicked, double_clicked: bool) {
-	op := open_box({}, id, ctx)
-	resp := op ? interact({}, {}, ctx) : Response{}
+	op := sati.open_box({}, id, ctx)
+	resp := op ? sati.interact({}, {}, ctx) : sati.Response{}
 	if !op {return}
 	p := style.palette
 	alternate := p.alternate_view.a > 0 ? p.alternate_view : p.window
@@ -5319,33 +5271,33 @@ kde_table_row_open :: proc(selected: bool, row_index: int, style: KDE_Style, id:
 	} else if resp.hovered {
 		fill = kde_alpha(focus, 0.3)
 	}
-	if !configure_box({
-		width = grow(), height = fixed(height), layout_direction = .LeftToRight,
+	if !sati.configure_box({
+		width = sati.grow(), height = sati.fixed(height), layout_direction = .LeftToRight,
 		padding = {bottom = 1}, color = fill,
 		border = {width = {bottom = 1}, color = grid},
 	}, ctx) {
-		close_box(ctx)
+		sati.close_box(ctx)
 		return
 	}
 	return true, resp.pressed || resp.activated, resp.pressed && resp.click_count >= 2
 }
 
-kde_table_row_close :: proc(ctx: ^Context = nil) {
-	close_box(ctx)
+kde_table_row_close :: proc(ctx: ^sati.Context = nil) {
+	sati.close_box(ctx)
 }
 
-kde_table_cell :: proc(text: string, selected: bool, style: KDE_Style, ctx: ^Context = nil,
-                       icon: Image_Handle = INVALID_IMAGE_HANDLE, show_right_border := true) {
+kde_table_cell :: proc(text: string, selected: bool, style: KDE_Style, ctx: ^sati.Context = nil,
+                       icon: sati.Image_Handle = sati.INVALID_IMAGE_HANDLE, show_right_border := true) {
 	p := style.palette
 	grid := p.grid.a > 0 ? p.grid : p.outline
 	accent := kde_active_accent(p, ctx)
 	ink := selected ? kde_highlighted_text_color(p, accent) : p.ink
-	if box({
-		width = grow(), height = grow(), layout_direction = .LeftToRight,
+	if sati.box({
+		width = sati.grow(), height = sati.grow(), layout_direction = .LeftToRight,
 		padding = {left = 5, right = 5}, child_gap = 6, alignment = {y = .Center},
-		border = show_right_border ? Border{width = {right = 1}, color = grid} : {},
+		border = show_right_border ? sati.Border{width = {right = 1}, color = grid} : {},
 	}, ctx = ctx) {
-		if icon != INVALID_IMAGE_HANDLE {kde_icon(icon, 16, ctx)}
+		if icon != sati.INVALID_IMAGE_HANDLE {kde_icon(icon, 16, ctx)}
 		kde_text(text, style, ctx, ink)
 	}
 }
@@ -5355,7 +5307,7 @@ kde_table_cell :: proc(text: string, selected: bool, style: KDE_Style, ctx: ^Con
 KDE_Menu_Action :: struct {
 	label:     string,
 	shortcut:  string,
-	icon:      Image_Handle,
+	icon:      sati.Image_Handle,
 	checkable: bool,
 	checked:   bool,
 	disabled:  bool,
@@ -5393,18 +5345,18 @@ kde_menu_step_enabled :: proc(items: []KDE_Menu_Action, start, dir: int) -> int 
 // Left/Right menu switching, Up/Down/Home/End/Tab skipping separators & disabled items,
 // Enter activation (Breeze SH_Menu_SpaceActivatesItem = false), Escape close, checkable rows.
 // Returns (menu_index, item_index, activated).
-kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, ctx: ^Context = nil) -> (menu_idx, item_idx: int, activated: bool) {
+kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: sati.ID = {}, ctx: ^sati.Context = nil) -> (menu_idx, item_idx: int, activated: bool) {
 	menu_idx, item_idx = -1, -1
 	if len(menus) == 0 {return}
 	p := style.palette
-	if !open_box({
-		width = grow(), height = fit(min = 28), color = kde_menu_bar_color(p, ctx),
+	if !sati.open_box({
+		width = sati.grow(), height = sati.fit(min = 28), color = kde_menu_bar_color(p, ctx),
 		layout_direction = .LeftToRight, alignment = {y = .Center},
 		border = {width = {bottom = 1}, color = p.outline},
 	}, id, ctx) {return}
-	owner := get_element_id({}, ctx)
-	st, _ := element_state(KDE_Menu_Bar_State, owner, ctx)
-	if st == nil {close_box(ctx); return}
+	owner := sati.get_element_id({}, ctx)
+	st, _ := sati.element_state(KDE_Menu_Bar_State, owner, ctx)
+	if st == nil {sati.close_box(ctx); return}
 	if !st.inited {
 		st.open_menu = -1
 		st.active_row = -1
@@ -5413,14 +5365,14 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 	if st.open_menu >= len(menus) {st.open_menu = -1}
 
 	opened_via_key := false
-	if shortcut_pressed(.F10, {}, ctx) {
+	if sati.shortcut_pressed(.F10, {}, ctx) {
 		for m, i in menus {
 			if !m.disabled {
 				st.open_menu = i
 				st.active_row = kde_menu_step_enabled(m.items, -1, 1)
-				st.last_pointer = get_pointer_position(ctx)
+				st.last_pointer = sati.get_pointer_position(ctx)
 				opened_via_key = true
-				request_frame(ctx)
+				sati.request_frame(ctx)
 				break
 			}
 		}
@@ -5429,53 +5381,53 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 		for m, i in menus {
 			if m.disabled {continue}
 			mn := kde_parse_mnemonic(m.title)
-			if mn.key != .None && shortcut_pressed(mn.key, {.Alt}, ctx) {
+			if mn.key != .None && sati.shortcut_pressed(mn.key, {.Alt}, ctx) {
 				st.open_menu = i
 				st.active_row = kde_menu_step_enabled(m.items, -1, 1)
-				st.last_pointer = get_pointer_position(ctx)
+				st.last_pointer = sati.get_pointer_position(ctx)
 				opened_via_key = true
-				request_frame(ctx)
+				sati.request_frame(ctx)
 				break
 			}
 		}
 	}
 
 	if st.open_menu >= 0 {
-		if shortcut_pressed(.Right, {}, ctx) {
+		if sati.shortcut_pressed(.Right, {}, ctx) {
 			for step in 1 ..= len(menus) {
 				j := (st.open_menu + step) %% len(menus)
 				if !menus[j].disabled {
 					st.open_menu = j
 					st.active_row = kde_menu_step_enabled(menus[j].items, -1, 1)
-					request_frame(ctx)
+					sati.request_frame(ctx)
 					break
 				}
 			}
-		} else if shortcut_pressed(.Left, {}, ctx) {
+		} else if sati.shortcut_pressed(.Left, {}, ctx) {
 			for step in 1 ..= len(menus) {
 				j := (st.open_menu - step) %% len(menus)
 				if !menus[j].disabled {
 					st.open_menu = j
 					st.active_row = kde_menu_step_enabled(menus[j].items, -1, 1)
-					request_frame(ctx)
+					sati.request_frame(ctx)
 					break
 				}
 			}
-		} else if shortcut_pressed(.Escape, {}, ctx) {
+		} else if sati.shortcut_pressed(.Escape, {}, ctx) {
 			st.open_menu = -1
 			st.active_row = -1
-			request_frame(ctx)
+			sati.request_frame(ctx)
 		}
 	}
 
-	select_row := st.open_menu >= 0 && (shortcut_pressed(.Enter, {}, ctx) || shortcut_pressed(.Keypad_Enter, {}, ctx))
+	select_row := st.open_menu >= 0 && (sati.shortcut_pressed(.Enter, {}, ctx) || sati.shortcut_pressed(.Keypad_Enter, {}, ctx))
 
-	anchors := make([]Element_ID, len(menus), context.temp_allocator)
+	anchors := make([]sati.Element_ID, len(menus), context.temp_allocator)
 	for m, i in menus {
 		mn := kde_parse_mnemonic(m.title)
-		opened := open_box({}, Element_Key{name = "mb-item", index = u64(i)}, ctx)
-		anchor := opened ? get_element_id({}, ctx) : Element_ID{}
-		resp := opened ? interact(anchor, {activate_on = .Press, disabled = m.disabled}, ctx) : Response{}
+		opened := sati.open_box({}, sati.Element_Key{name = "mb-item", index = u64(i)}, ctx)
+		anchor := opened ? sati.get_element_id({}, ctx) : sati.Element_ID{}
+		resp := opened ? sati.interact(anchor, {activate_on = .Press, disabled = m.disabled}, ctx) : sati.Response{}
 		if !opened {continue}
 		anchors[i] = anchor
 		if !m.disabled && resp.pressed && !opened_via_key && !select_row {
@@ -5485,13 +5437,13 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 			} else {
 				st.open_menu = i
 				st.active_row = -1
-				st.last_pointer = get_pointer_position(ctx)
+				st.last_pointer = sati.get_pointer_position(ctx)
 			}
-			request_frame(ctx)
+			sati.request_frame(ctx)
 		}
 		is_open := st.open_menu == i
 		is_hot := !m.disabled && resp.hovered
-		fill: Color
+		fill: sati.Color
 		ink := m.disabled ? p.disabled : p.ink
 		if is_open {
 			fc := kde_focus_color(p)
@@ -5503,30 +5455,29 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 			ink = kde_highlighted_text_color(p, hc)
 		}
 		item_w := math.ceil(kde_text_width(mn.display, style, ctx)) + 20
-		if configure_box({
-			width = fixed(item_w), height = fixed(f32(style.font_size) + 14),
-			color = fill, corner_radius = corners(4.5), alignment = {.Center, .Center},
+		if sati.configure_box({
+			width = sati.fixed(item_w), height = sati.fixed(f32(style.font_size) + 14),
+			color = fill, corner_radius = sati.corners(4.5), alignment = {.Center, .Center},
 		}, ctx) {
 			kde_mnemonic_text(m.title, style, ctx, ink)
 		}
-		close_box(ctx)
+		sati.close_box(ctx)
 	}
-	close_box(ctx)
+	sati.close_box(ctx)
 
 	if st.open_menu < 0 {return}
 
 	// Hover-switch between open menus when pointer moves onto another top-level menu item.
-	st_ctx := get_context_state(ctx)
-	pointer := get_pointer_position(ctx)
-	if (st_ctx == nil || st_ctx.interaction.input.pointer.last_kind != .Touch) && pointer != st.last_pointer {
+	pointer := sati.get_pointer_position(ctx)
+	if sati.get_last_pointer_kind(ctx) != .Touch && pointer != st.last_pointer {
 		st.last_pointer = pointer
 		for i in 0 ..< len(menus) {
 			if i == st.open_menu || menus[i].disabled {continue}
-			if b, ok := previous_bounds(anchors[i], ctx); ok &&
+			if b, ok := sati.previous_bounds(anchors[i], ctx); ok &&
 			   pointer.x >= b.x && pointer.x < b.x + b.width && pointer.y >= b.y && pointer.y < b.y + b.height {
 				st.open_menu = i
 				st.active_row = -1
-				request_frame(ctx)
+				sati.request_frame(ctx)
 				break
 			}
 		}
@@ -5535,55 +5486,55 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 	cur_idx := st.open_menu
 	cur_menu := menus[cur_idx]
 	open := true
-	pcfg := DEFAULT_POPOVER
-	pcfg.width = fixed(cur_menu.width > 0 ? cur_menu.width : 176)
-	pcfg.padding = insets(4)
+	pcfg := sati.DEFAULT_POPOVER
+	pcfg.width = sati.fixed(cur_menu.width > 0 ? cur_menu.width : 176)
+	pcfg.padding = sati.insets(4)
 	pcfg.child_gap = 0
 	pcfg.offset = {}
 	pcfg.color = p.group
-	pcfg.corner_radius = corners(5)
-	pcfg.border = {width = insets(1), color = p.outline}
+	pcfg.corner_radius = sati.corners(5)
+	pcfg.border = {width = sati.insets(1), color = p.outline}
 	pcfg.dismiss_on_escape = false
 
-	popup := open_popover(&open, anchors[cur_idx], pcfg, Element_Key{name = "mb-popup", index = u64(owner.id)}, ctx)
+	popup := sati.open_popover(&open, anchors[cur_idx], pcfg, sati.Element_Key{name = "mb-popup", index = u64(owner.id)}, ctx)
 	if popup.opened {
-		panel := get_element_id({}, ctx)
-		_ = interact(panel, {}, ctx)
-		if get_focus(ctx) != panel {set_focus(panel, false, ctx)}
-		if navigation_back_targeted(popup.focus_scope.id, ctx) {
+		panel := sati.get_element_id({}, ctx)
+		_ = sati.interact(panel, {}, ctx)
+		if sati.get_focus(ctx) != panel {sati.set_focus(panel, false, ctx)}
+		if sati.navigation_back_targeted(popup.focus_scope.id, ctx) {
 			open = false
 		}
-		if shortcut_pressed(.Down, {}, ctx) || shortcut_pressed(.Tab, {}, ctx) {
+		if sati.shortcut_pressed(.Down, {}, ctx) || sati.shortcut_pressed(.Tab, {}, ctx) {
 			st.active_row = kde_menu_step_enabled(cur_menu.items, st.active_row, 1)
-			request_frame(ctx)
-		} else if shortcut_pressed(.Up, {}, ctx) || shortcut_pressed(.Tab, {.Shift}, ctx) {
+			sati.request_frame(ctx)
+		} else if sati.shortcut_pressed(.Up, {}, ctx) || sati.shortcut_pressed(.Tab, {.Shift}, ctx) {
 			start := st.active_row < 0 ? len(cur_menu.items) : st.active_row
 			st.active_row = kde_menu_step_enabled(cur_menu.items, start, -1)
-			request_frame(ctx)
-		} else if shortcut_pressed(.Home, {}, ctx) {
+			sati.request_frame(ctx)
+		} else if sati.shortcut_pressed(.Home, {}, ctx) {
 			st.active_row = kde_menu_step_enabled(cur_menu.items, -1, 1)
-			request_frame(ctx)
-		} else if shortcut_pressed(.End, {}, ctx) {
+			sati.request_frame(ctx)
+		} else if sati.shortcut_pressed(.End, {}, ctx) {
 			st.active_row = kde_menu_step_enabled(cur_menu.items, len(cur_menu.items), -1)
-			request_frame(ctx)
+			sati.request_frame(ctx)
 		}
 
 		focus := kde_focus_color(p)
 		for act, i in cur_menu.items {
 			if act.separator {
-				if box({width = grow(), height = fixed(9), alignment = {y = .Center}, padding = {left = 6, right = 6}}, Element_Key{name = "sep", index = u64(i)}, ctx) {
-					if box({width = grow(), height = fixed(1), color = p.outline}, ctx = ctx) {}
+				if sati.box({width = sati.grow(), height = sati.fixed(9), alignment = {y = .Center}, padding = {left = 6, right = 6}}, sati.Element_Key{name = "sep", index = u64(i)}, ctx) {
+					if sati.box({width = sati.grow(), height = sati.fixed(1), color = p.outline}, ctx = ctx) {}
 				}
 				continue
 			}
-			op := open_box({}, Element_Key{name = "row", index = u64(i)}, ctx)
-			r := op ? interact({}, {keep_focus = true, pointer_only = true, disabled = act.disabled}, ctx) : Response{}
+			op := sati.open_box({}, sati.Element_Key{name = "row", index = u64(i)}, ctx)
+			r := op ? sati.interact({}, {keep_focus = true, pointer_only = true, disabled = act.disabled}, ctx) : sati.Response{}
 			if !op {continue}
 			if r.hovered && !act.disabled {st.active_row = i}
 			is_sel := !act.disabled && (i == st.active_row || r.hovered)
 			is_sun := !act.disabled && r.held
-			row_fill: Color
-			row_bd := [1]Border{{width = insets(1), color = focus}}
+			row_fill: sati.Color
+			row_bd := [1]sati.Border{{width = sati.insets(1), color = focus}}
 			row_ink := act.disabled ? p.disabled : p.ink
 			if is_sun {
 				row_fill = focus
@@ -5591,33 +5542,33 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 			} else if is_sel {
 				row_fill = kde_alpha(focus, 0.3)
 			}
-			if configure_box({
-				width = grow(), height = fixed(29), color = row_fill,
+			if sati.configure_box({
+				width = sati.grow(), height = sati.fixed(29), color = row_fill,
 				border = (is_sel || is_sun) ? row_bd[0] : {},
 				layout_direction = .LeftToRight, child_gap = 6, padding = {left = 8, right = 8},
-				corner_radius = corners(4.5), alignment = {y = .Center},
+				corner_radius = sati.corners(4.5), alignment = {y = .Center},
 			}, ctx) {
 				if act.checkable {
-					if box({width = fixed(20), height = fixed(20), padding = insets(2)}, ctx = ctx) {
+					if sati.box({width = sati.fixed(20), height = sati.fixed(20), padding = sati.insets(2)}, ctx = ctx) {
 						base_btn := p.button.a > 0 ? p.button : p.window
 						chk_fill := act.checked ? kde_alpha(focus, 0.3) : base_btn
 						chk_bd := act.checked ? focus : p.outline
-						if box({width = fixed(16), height = fixed(16), color = chk_fill,
-						        corner_radius = corners(4), border = {width = insets(1), color = chk_bd}}, ctx = ctx) {
-							if act.checked {draw_polyline({{4, 8}, {7, 11}, {12.5, 5.5}}, row_ink, 2.0, ctx = ctx)}
+						if sati.box({width = sati.fixed(16), height = sati.fixed(16), color = chk_fill,
+						        corner_radius = sati.corners(4), border = {width = sati.insets(1), color = chk_bd}}, ctx = ctx) {
+							if act.checked {sati.draw_polyline({{4, 8}, {7, 11}, {12.5, 5.5}}, row_ink, 2.0, ctx = ctx)}
 						}
 					}
-				} else if act.icon != INVALID_IMAGE_HANDLE {
+				} else if act.icon != sati.INVALID_IMAGE_HANDLE {
 					kde_icon(act.icon, 16, ctx, act.disabled ? 0.45 : 1)
 				}
-				if box({width = grow(), height = grow(), alignment = {y = .Center}}, ctx = ctx) {
+				if sati.box({width = sati.grow(), height = sati.grow(), alignment = {y = .Center}}, ctx = ctx) {
 					kde_text(act.label, style, ctx, row_ink)
 				}
 				if act.shortcut != "" {
 					kde_text(act.shortcut, style, ctx, p.disabled)
 				}
 			}
-			close_box(ctx)
+			sati.close_box(ctx)
 			if !act.disabled && (r.activated || (select_row && i == st.active_row)) {
 				menu_idx = cur_idx
 				item_idx = i
@@ -5625,12 +5576,12 @@ kde_menu_bar :: proc(menus: []KDE_Menu_Bar_Menu, style: KDE_Style, id: ID = {}, 
 				open = false
 			}
 		}
-		close_popover(popup, ctx)
+		sati.close_popover(popup, ctx)
 	}
 	if !open {
 		st.open_menu = -1
 		st.active_row = -1
-		request_frame(ctx)
+		sati.request_frame(ctx)
 	}
 	return
 }

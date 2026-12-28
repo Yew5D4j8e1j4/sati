@@ -5,10 +5,11 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 import sati "../../src"
+import kde "../../src/widgets/kde"
 
 Color_Dialog :: struct {
 	open, swatch: bool,
-	color: sati.KDE_Color_Selection,
+	color: kde.KDE_Color_Selection,
 	fields: [6]sati.Number_Input_State,
 	html: [dynamic]u8,
 	custom: [16]Maybe([3]int),
@@ -18,7 +19,7 @@ Color_Dialog :: struct {
 	screen_reply: ^os.File,
 }
 
-color_hex :: proc(color: sati.KDE_Color_Selection) -> string {
+color_hex :: proc(color: kde.KDE_Color_Selection) -> string {
 	return fmt.tprintf("#%02x%02x%02x", color.rgb[0], color.rgb[1], color.rgb[2])
 }
 
@@ -30,7 +31,7 @@ color_sync_hex :: proc(dialog: ^Color_Dialog) {
 color_dialog_open :: proc(dialog: ^Color_Dialog, initial: sati.RGBA, swatch: bool) {
 	dialog.open, dialog.swatch = true, swatch
 	dialog.custom_next = 0
-	sati.kde_color_set_initial(&dialog.color, initial)
+	kde.kde_color_set_initial(&dialog.color, initial)
 	color_sync_hex(dialog)
 	if g.trace_input {fmt.printf("color initial=%s\n", string(dialog.html[:]))}
 }
@@ -71,12 +72,12 @@ color_wells :: proc(dialog: ^Color_Dialog, rows: int, custom: bool, ctx: ^sati.C
 				_, response, opened := sati.open_control(sati.id("well", u64(col)), ctx = ctx)
 				if !opened {continue}
 				if sati.configure_box({width = sati.fixed(28), height = sati.fixed(24), padding = sati.insets(3)}, ctx) {
-					fill := sati.kde_srgb(u32(rgb[0]<<16 | rgb[1]<<8 | rgb[2]))
+					fill := kde.kde_srgb(u32(rgb[0]<<16 | rgb[1]<<8 | rgb[2]))
 					if sati.box({width = sati.grow(), height = sati.grow(), color = fill}, ctx = ctx) {}
 				}
 				sati.close_box(ctx)
 				if response.activated {
-					sati.kde_color_set_rgb(&dialog.color, rgb)
+					kde.kde_color_set_rgb(&dialog.color, rgb)
 					color_sync_hex(dialog)
 					if custom {dialog.custom_next = index}
 				}
@@ -102,9 +103,9 @@ color_channel :: proc(dialog: ^Color_Dialog, channel: int, name: string, ctx: ^s
 	if sati.number_input(&value, &dialog.fields[channel], cfg, "value", ctx).changed {
 		readings[channel%3] = int(value)
 		if channel < 3 {
-			sati.kde_color_set_hsv(&dialog.color, readings^)
+			kde.kde_color_set_hsv(&dialog.color, readings^)
 		} else {
-			sati.kde_color_set_rgb(&dialog.color, readings^)
+			kde.kde_color_set_rgb(&dialog.color, readings^)
 		}
 		color_sync_hex(dialog)
 	}
@@ -134,9 +135,9 @@ draw_color_dialog :: proc(ctx: ^sati.Context) {
 		}
 		if sati.box({width = sati.grow(), layout_direction = .TopToBottom, padding = {top = 5},
 		             child_gap = 17}, "color-editor", ctx) {
-			if sati.kde_color_plane(&dialog.color, icon_for(.Color_Plane, ctx), style_for(ctx), ctx) {color_sync_hex(dialog)}
+			if kde.kde_color_plane(&dialog.color, icon_for(.Color_Plane, ctx), style_for(ctx), ctx) {color_sync_hex(dialog)}
 			if sati.box({width = sati.grow(), layout_direction = .LeftToRight, child_gap = 5}, "components", ctx) {
-				if sati.box({width = sati.fixed(59), height = sati.fixed(151), color = sati.kde_color_rgba(dialog.color),
+				if sati.box({width = sati.fixed(59), height = sati.fixed(151), color = kde.kde_color_rgba(dialog.color),
 				             border = {{width = sati.insets(1), color = style_for(ctx).palette.outline}}}, "preview", ctx) {}
 				if sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 6}, "fields", ctx) {
 					hsv_names := [3]string{"Hue:", "Sat:", "Val:"}
@@ -150,10 +151,10 @@ draw_color_dialog :: proc(ctx: ^sati.Context) {
 					if sati.box({layout_direction = .LeftToRight, alignment = {y = .Center},
 					             padding = {top = 6}, child_gap = 5}, "hex-row", ctx) {
 						label("HTML:", ctx)
-						input := sati.kde_field(&dialog.html, style_for(ctx), {width = sati.fixed(135), max_bytes = 7}, "html", ctx)
+						input := kde.kde_field(&dialog.html, style_for(ctx), {width = sati.fixed(135), max_bytes = 7}, "html", ctx)
 						if input.changed {
 							if rgb, ok := color_parse_hex(string(dialog.html[:])); ok {
-								sati.kde_color_set_rgb(&dialog.color, rgb)
+								kde.kde_color_set_rgb(&dialog.color, rgb)
 								sati.request_frame(ctx)
 							}
 						}
@@ -166,7 +167,7 @@ draw_color_dialog :: proc(ctx: ^sati.Context) {
 	             alignment = {x = .End}}, "color-actions", ctx) {
 		if dialog_button("OK", "accept-color", .Ok, ctx, primary = true) {
 			if dialog.swatch {
-				g.kde_color = sati.kde_color_rgba(dialog.color)
+				g.kde_color = kde.kde_color_rgba(dialog.color)
 				if g.trace_input {fmt.printf("color button=%s\n", color_hex(dialog.color))}
 			} else {
 				set_dialog_result(color_hex(dialog.color))
@@ -212,7 +213,7 @@ color_screen_poll :: proc(dialog: ^Color_Dialog, ctx: ^sati.Context) {
 	if !strings.has_prefix(reply, "(u) ") {return}
 	pixel, ok := strconv.parse_u64(reply[4:], 10)
 	if !ok || pixel > u64(max(u32)) {return}
-	sati.kde_color_set_rgb(&dialog.color, {int((pixel>>16)&255), int((pixel>>8)&255), int(pixel&255)})
+	kde.kde_color_set_rgb(&dialog.color, {int((pixel>>16)&255), int((pixel>>8)&255), int(pixel&255)})
 	color_sync_hex(dialog)
 	if g.trace_input {fmt.printf("screen color=%s\n", color_hex(dialog.color))}
 }

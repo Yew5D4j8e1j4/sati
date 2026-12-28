@@ -3,6 +3,7 @@ package main
 import "core:fmt"
 import "core:strings"
 import sati "../../src"
+import kde "../../src/widgets/kde"
 
 // KPageView searches labels, buttons and combo entries. These are the
 // static labels of the showcase's pages, including hidden tab pages.
@@ -94,11 +95,11 @@ search_label :: proc(value: string, ctx: ^sati.Context) {
 }
 
 draw_page_search :: proc(ctx: ^sati.Context) {
-	changed := sati.kde_field(&g.search, g.style, {placeholder = "Search…",
+	changed := kde.kde_field(&g.search, g.style, {placeholder = "Search…",
 	         padding = {left = 32, right = 25, top = 5, bottom = 5}}, "page-search", ctx).changed
 	if sati.rich_box({width = sati.fixed(16), height = sati.fixed(16),
 	             floating = {anchor = .Parent, offset = {12, 17}, z_index = 1}}, "search-icon", ctx) {
-		sati.kde_icon(g.icons[.Search], 16, ctx)
+		kde.kde_icon(g.icons[.Search], 16, ctx)
 	}
 	if len(g.search) > 0 {
 		_, clear_response, opened := sati.open_control("search-clear", {pointer_only = true, keep_focus = true}, ctx)
@@ -107,7 +108,7 @@ draw_page_search :: proc(ctx: ^sati.Context) {
 				alignment = {x = .Center, y = .Center},
 				floating = {anchor = .Parent, target_alignment = {x = .End},
 				            self_alignment = {x = .End}, offset = {-4, 9}, z_index = 2}}, ctx) {
-				sati.kde_icon(g.icons[.Clear], 16, ctx)
+				kde.kde_icon(g.icons[.Clear], 16, ctx)
 			}
 			sati.close_box(ctx)
 			if clear_response.activated {

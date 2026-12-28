@@ -3517,3 +3517,66 @@ rich_paint_line :: proc(
 		}
 	}
 }
+
+// Public text measurement and editor control helpers for standalone widget kits.
+
+measure_text_width :: proc(str: string, font: Font, font_size: u16, ctx: ^Context = nil) -> f32 {
+	state := get_context_state(ctx)
+	if state == nil || len(str) == 0 {return 0}
+	run, ok := shape_text(&state.fonts, font, scaled_text_size(font_size, ctx),
+	                      get_pixel_density(ctx), 0, str, context.temp_allocator, positions = false)
+	return ok ? run.width : 0
+}
+
+get_text_selection :: proc(ctx: ^Context = nil) -> Text_Selection {
+	state := get_context_state(ctx)
+	return state != nil ? state.text_edit.selection : {}
+}
+
+set_text_selection :: proc(field: Element_ID, anchor, cursor: int, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || field.id == 0 || state.text_edit.owner != field {return}
+	state.text_edit.selection = {anchor = anchor, cursor = cursor}
+	request_frame(ctx)
+}
+
+set_text_cursor :: proc(field: Element_ID, cursor: int, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || field.id == 0 || state.text_edit.owner != field {return}
+	state.text_edit.selection.cursor = cursor
+	request_frame(ctx)
+}
+
+clamp_text_selection :: proc(field: Element_ID, str: string, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || field.id == 0 || state.text_edit.owner != field {return}
+	state.text_edit.selection = text_clamp_selection(state.text_edit.selection, str)
+}
+
+get_text_edit_state :: proc(field: Element_ID, ctx: ^Context = nil) -> (is_owner, has_selection, can_undo, can_redo, rich_bold: bool) {
+	state := get_context_state(ctx)
+	if state == nil || field.id == 0 {return}
+	edit := &state.text_edit
+	if edit.owner == field {
+		is_owner = true
+		start, end, empty := text_selection_bounds(edit.selection)
+		has_selection = !empty
+		can_undo = edit.undo_cursor > 0
+		can_redo = edit.undo_cursor + 1 < len(edit.undo_entries)
+		if edit.rich != nil {
+			marks := rich_marks_at(edit.rich.spans[:], start, end, empty)
+			if empty && edit.typing_at == start {marks = edit.typing_marks}
+			rich_bold = .Bold in marks
+		}
+	} else if history, ok := edit.suspended_undo[field]; ok {
+		can_undo = history.undo_cursor > 0
+		can_redo = history.undo_cursor + 1 < len(history.undo_entries)
+	}
+	return
+}
+
+push_text_command :: proc(field: Element_ID, kind: Text_Command_Kind, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil || field.id == 0 {return}
+	text_bridge_push_command(state, {kind = kind, target_owner = field})
+}
