@@ -1076,7 +1076,30 @@ gpu_collect_primitive :: proc(
 		}
 		return gpu_begin_chunk(renderer)
 
-	case Paint_Shape_Group_Begin, Paint_Shape_Group_End, Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End:
+	case Paint_Alpha_Barrier_End:
+		if is_finite_f32(data.blur) && data.blur > 0.1 {
+			bounds := VK_FRect{command.bounds.x * scale, command.bounds.y * scale, command.bounds.width * scale, command.bounds.height * scale}
+			if !gpu_rect_culled(bounds, clip) {
+				if bbox, visible := clip_pixel_bbox(bounds, clip); visible {
+					sigma := max(data.blur * scale, f32(0.25))
+					if len(renderer.chunks) == 0 {
+						if !gpu_begin_chunk(renderer) {return false}
+					}
+					chunk := &renderer.chunks[len(renderer.chunks) - 1]
+					chunk.backdrop_blur = GPU_Backdrop_Blur_Op{
+						active = true,
+						region = {i32(bbox[0]), i32(bbox[1]), i32(bbox[2]), i32(bbox[3])},
+						shape  = {bounds.x, bounds.y, bounds.w, bounds.h},
+						radii  = {0, 0, 0, 0},
+						sigma  = sigma,
+					}
+					return gpu_begin_chunk(renderer)
+				}
+			}
+		}
+		return true
+
+	case Paint_Shape_Group_Begin, Paint_Shape_Group_End, Paint_Alpha_Barrier_Begin:
 		return true
 	}
 	return true
