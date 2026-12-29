@@ -31,6 +31,7 @@ const uint CMD_FLAG_INSET          = 1u << 2u;
 const uint CMD_FLAG_ROUND_CAP      = 1u << 3u;
 const uint CMD_FLAG_FULL_CIRCLE    = 1u << 3u;
 const uint CMD_FLAG_IN_SHAPE_GROUP = 1u << 4u;
+const uint CMD_FLAG_TRANSFORMED    = 1u << 5u;
 
 const uint CSG_UNION            = 0u;
 const uint CSG_SUBTRACT         = 1u;
@@ -646,10 +647,26 @@ vec4 eval_command(GPU_Command cmd, vec2 p) {
     }
 
     if (kind == CMD_IMAGE || kind == CMD_LAYER) {
-        vec2 frac = (p - cmd.p0.xy) / max(cmd.p0.zw, vec2(1e-6));
+        vec2 lp = p;
+        vec2 ddx_px = vec2(1.0, 0.0);
+        vec2 ddy_px = vec2(0.0, 1.0);
+        bool is_xf = (kind == CMD_LAYER) && ((cflags & CMD_FLAG_TRANSFORMED) != 0u);
+        if (is_xf) {
+            uint off = cmd.meta.z;
+            vec4 t0 = aux[off + 2u];
+            vec4 t1 = aux[off + 3u];
+            vec2 d = p - t0.xy;
+            lp = t1.zw + vec2(dot(d, t0.zw), dot(d, t1.xy));
+            ddx_px = vec2(t0.z, t1.x);
+            ddy_px = vec2(t0.w, t1.y);
+        }
+        vec2 inv_size = 1.0 / max(cmd.p0.zw, vec2(1e-6));
+        vec2 frac = (lp - cmd.p0.xy) * inv_size;
         vec2 uv = mix(cmd.p1.xy, cmd.p1.zw, frac);
-        vec2 uv_per_px = (cmd.p1.zw - cmd.p1.xy) / max(cmd.p0.zw, vec2(1e-6));
-        vec4 texel = sample_tex(tex_slot, uv, vec2(uv_per_px.x, 0.0), vec2(0.0, uv_per_px.y));
+        vec2 uv_span = cmd.p1.zw - cmd.p1.xy;
+        vec2 duv_dx = ddx_px * inv_size * uv_span;
+        vec2 duv_dy = ddy_px * inv_size * uv_span;
+        vec4 texel = sample_tex(tex_slot, uv, duv_dx, duv_dy);
 
         float cov = 1.0;
         float opacity = 1.0;
@@ -657,9 +674,9 @@ vec4 eval_command(GPU_Command cmd, vec2 p) {
             uint off = cmd.meta.z;
             vec4 radii = aux[off];
             opacity = aux[off + 1u].x;
-            if (any(greaterThan(radii, vec4(0.0)))) {
+            if (is_xf || any(greaterThan(radii, vec4(0.0)))) {
                 vec2 half_size = cmd.p0.zw * 0.5;
-                vec2 centre_to_point = p - (cmd.p0.xy + half_size);
+                vec2 centre_to_point = lp - (cmd.p0.xy + half_size);
                 float r = min(pick_radius(centre_to_point, radii), min(half_size.x, half_size.y));
                 float d = rounded_box_distance(centre_to_point, r, half_size);
                 vec2 ctp = abs(centre_to_point) - half_size + r;

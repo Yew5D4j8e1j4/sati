@@ -8042,3 +8042,88 @@ text_input_drag_selected_text_starts_external_drag_and_moves :: proc(t: ^testing
 	testing.expect_value(t, string(state.headless_platform.last_external_drag_payload), "Copy")
 	testing.expect(t, .Copy in state.headless_platform.last_external_drag_actions && !(.Move in state.headless_platform.last_external_drag_actions))
 }
+
+@(test)
+test_easing_keyframes_vec2_color :: proc(t: ^testing.T) {
+	testing.expect_value(t, eval_easing(.Linear, 0.5), f32(0.5))
+	testing.expect(t, eval_easing(.Standard, 0.5) > 0.7, "M3 Standard curve accelerates early")
+	testing.expect(t, eval_easing(.Back_Out, 0.7) > 1.0, "Back_Out overshoots slightly before settling")
+	testing.expect_value(t, eval_easing(.Bounce_Out, 1.0), f32(1.0))
+
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 240, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	kfs := [?]Keyframe{
+		{time = 0.0, value = 0, easing = .Linear},
+		{time = 0.5, value = 100, easing = .Linear},
+		{time = 1.0, value = 20, easing = .Linear},
+	}
+
+	step := proc(kfs: []Keyframe, target: f32, ctx: ^Context) -> (kf_v, eased_v: f32, v2: [2]f32, col: RGBA) {
+		_ = begin_frame(ctx)
+		if box({width = grow(), height = grow()}, "r", ctx) {
+			kf_v = animate_keyframes({}, kfs, 1.0, .Once, true, ctx)
+			eased_v = animate_eased({}, target, 200, .Standard, ctx)
+			v2 = animate_vec2({}, {target, target * 2}, 50, ctx)
+			col = animate_color({}, {target > 0 ? 1 : 0, 0, 0, 1}, 50, ctx)
+		}
+		_ = end_frame(ctx)
+		return
+	}
+
+	// Frame 0 initializes state and establishes the frame clock.
+	kf0, ea0, _, _ := step(kfs[:], 0, &ctx)
+	testing.expect(t, abs(kf0) < 0.01)
+	testing.expect(t, abs(ea0) < 0.01)
+
+	// Advance 0.5s in 0.05s steps -> kf hits peak 100, eased hits 10.
+	kf_mid, ea_mid: f32
+	v2_mid: [2]f32
+	col_mid: RGBA
+	for _ in 0 ..< 10 {
+		advance_time(0.05, &ctx)
+		kf_mid, ea_mid, v2_mid, col_mid = step(kfs[:], 10, &ctx)
+	}
+	testing.expect(t, abs(kf_mid - 100) < 2.0, "keyframe timeline should reach 100 at t=0.5")
+	testing.expect(t, abs(ea_mid - 10) < 0.05, "animate_eased should settle at target 10 after 500ms")
+	testing.expect(t, v2_mid.x > 9.5 && v2_mid.y > 19.0, "animate_vec2 should converge to target")
+	testing.expect(t, col_mid.r > 0.95, "animate_color should converge to red")
+
+	// Advance another 0.5s -> kf settles at 20.
+	for _ in 0 ..< 10 {
+		advance_time(0.05, &ctx)
+		kf_mid, _, _, _ = step(kfs[:], 10, &ctx)
+	}
+	testing.expect(t, abs(kf_mid - 20) < 1.0, "keyframe timeline should finish at 20 at t=1.0")
+}
+
+@(test)
+test_transform_2d_render :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(200, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	pixels: [dynamic]u8
+	defer delete(pixels)
+
+	_ = begin_frame(&ctx)
+	if box({width = grow(), height = grow(), color = RGBA{0, 0, 0, 1}, alignment = {.Center, .Center}}, "root", &ctx) {
+		// 80x20 horizontal red bar rotated 90 degrees -> becomes 20x80 vertical red bar centered at (100, 100).
+		if rich_box({
+			width     = fixed(80),
+			height    = fixed(20),
+			color     = RGBA{1, 0, 0, 1},
+			transform = {rotate = math.PI * 0.5},
+		}, "bar", &ctx) {}
+	}
+	w, h, ok := end_frame_to_pixels(&pixels, &ctx)
+	if !testing.expect(t, ok && w == 200 && h == 200) {return}
+
+	// Pixel at (100, 70) is inside the rotated 20x80 vertical bar -> should be red!
+	idx_in := (70 * 200 + 100) * 4
+	testing.expect(t, pixels[idx_in] > 200 && pixels[idx_in + 1] < 20, "rotated bar should paint at (100, 70)")
+	// Pixel at (70, 100) was inside the unrotated 80x20 bar, now outside -> should be black!
+	idx_out := (100 * 200 + 70) * 4
+	testing.expect(t, pixels[idx_out] < 20, "unrotated area (70, 100) should be black after 90 deg rotation")
+}

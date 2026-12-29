@@ -887,28 +887,98 @@ vk_append_layer :: proc(
 	scale: f32,
 ) -> bool {
 	if !is_finite_bounds(command.bounds) || data.opacity <= 0 {return true}
-	pixel_bounds := device_pixel_rect(command.bounds, scale)
-	if gpu_rect_culled(pixel_bounds, clip) {return true}
 	entry, ok := &p.layer_cache[data.key]
 	if !ok || entry.image.view == 0 {return true}
+
+	xf := data.transform
+	needs_mat := transform_needs_matrix(xf)
+	tx := xf.translate.x * scale
+	ty := xf.translate.y * scale
+
+	pixel_bounds := device_pixel_rect(command.bounds, scale)
 	radii := quad_radii(command.radii, scale)
-	aa_pad := f32(1.0) if has_rounded_corners(radii) else f32(0.0)
-	padded := VK_FRect{pixel_bounds.x - aa_pad, pixel_bounds.y - aa_pad, pixel_bounds.w + 2 * aa_pad, pixel_bounds.h + 2 * aa_pad}
-	bbox, visible := clip_pixel_bbox(padded, clip)
-	if !visible {return true}
-	slot, bound := gpu_chunk_sampler_slot(p, entry.image.view, p.shared.sampler)
-	if !bound {return false}
 	alpha := clamp(data.opacity, 0, 1)
+
 	flags: u32 = 0
 	aux_off: u32 = 0
 	aux_cnt: u32 = 0
-	if has_rounded_corners(radii) || alpha < 1.0 {
+	bbox: [4]f32
+	visible: bool
+
+	if needs_mat {
+		sc := transform_resolved_scale(xf)
+		if abs(sc.x) < 1e-4 || abs(sc.y) < 1e-4 {return true}
+		orig := transform_resolved_origin(xf)
+		psx := pixel_bounds.x + pixel_bounds.w * orig.x
+		psy := pixel_bounds.y + pixel_bounds.h * orig.y
+		pdx := psx + tx
+		pdy := psy + ty
+
+		c := math.cos_f32(xf.rotate)
+		s := math.sin_f32(xf.rotate)
+		// Forward: p_dst = p_d + R(angle) * S(sx, sy) * (p_src - p_s)
+		corners := [4][2]f32{
+			{pixel_bounds.x, pixel_bounds.y},
+			{pixel_bounds.x + pixel_bounds.w, pixel_bounds.y},
+			{pixel_bounds.x + pixel_bounds.w, pixel_bounds.y + pixel_bounds.h},
+			{pixel_bounds.x, pixel_bounds.y + pixel_bounds.h},
+		}
+		min_x := max(f32)
+		min_y := max(f32)
+		max_x := -max(f32)
+		max_y := -max(f32)
+		for pt in corners {
+			lx := (pt.x - psx) * sc.x
+			ly := (pt.y - psy) * sc.y
+			wx := pdx + c * lx - s * ly
+			wy := pdy + s * lx + c * ly
+			min_x = min(min_x, wx)
+			min_y = min(min_y, wy)
+			max_x = max(max_x, wx)
+			max_y = max(max_y, wy)
+		}
+		aa_pad: f32 = 1.5
+		padded := VK_FRect{min_x - aa_pad, min_y - aa_pad, (max_x - min_x) + 2 * aa_pad, (max_y - min_y) + 2 * aa_pad}
+		bbox, visible = clip_pixel_bbox(padded, clip)
+		if !visible {return true}
+
+		// Inverse: p_src = p_s + S(1/sx, 1/sy) * R(-angle) * (p_dst - p_d)
+		inv_sx := 1 / sc.x
+		inv_sy := 1 / sc.y
+		inv_m00 := c * inv_sx
+		inv_m01 := s * inv_sx
+		inv_m10 := -s * inv_sy
+		inv_m11 := c * inv_sy
+
 		aux_ok: bool
-		aux_off, aux_ok = gpu_push_aux(p, radii, {alpha, 0, 0, 0})
+		aux_off, aux_ok = gpu_push_aux(p,
+			radii,
+			{alpha, 0, 0, 0},
+			{pdx, pdy, inv_m00, inv_m01},
+			{inv_m10, inv_m11, psx, psy},
+		)
 		if !aux_ok {return false}
-		flags |= CMD_FLAG_HAS_AUX
-		aux_cnt = 2
+		flags |= CMD_FLAG_HAS_AUX | CMD_FLAG_TRANSFORMED
+		aux_cnt = 4
+	} else {
+		pixel_bounds.x += tx
+		pixel_bounds.y += ty
+		if gpu_rect_culled(pixel_bounds, clip) {return true}
+		aa_pad := f32(1.0) if has_rounded_corners(radii) else f32(0.0)
+		padded := VK_FRect{pixel_bounds.x - aa_pad, pixel_bounds.y - aa_pad, pixel_bounds.w + 2 * aa_pad, pixel_bounds.h + 2 * aa_pad}
+		bbox, visible = clip_pixel_bbox(padded, clip)
+		if !visible {return true}
+		if has_rounded_corners(radii) || alpha < 1.0 {
+			aux_ok: bool
+			aux_off, aux_ok = gpu_push_aux(p, radii, {alpha, 0, 0, 0})
+			if !aux_ok {return false}
+			flags |= CMD_FLAG_HAS_AUX
+			aux_cnt = 2
+		}
 	}
+
+	slot, bound := gpu_chunk_sampler_slot(p, entry.image.view, p.shared.sampler)
+	if !bound {return false}
 	meta_y := (command.clip_index & 0xFFFF) | ((command.overlay_index & 0xFFFF) << 16)
 	dep := gpu_command_dep_hash(p, command.clip_index, command.overlay_index, 0, aux_off, aux_cnt, entry.revision)
 	return gpu_append_command(p, GPU_Command{

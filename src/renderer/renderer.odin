@@ -260,10 +260,42 @@ Paint_Backdrop_Blur :: struct {
 	radius: f32,
 }
 
+Transform_2D :: struct {
+	translate: [2]f32,        // visual-only offset in logical px (does not reflow layout)
+	scale:     [2]f32,        // {0, 0} or {1, 1} = identity (1x)
+	rotate:    f32,           // radians clockwise
+	origin:    Maybe([2]f32), // normalized pivot in [0..1]; nil defaults to center {0.5, 0.5}
+}
+
+transform_resolved_scale :: proc(t: Transform_2D) -> [2]f32 {
+	sx := t.scale.x != 0 ? t.scale.x : 1
+	sy := t.scale.y != 0 ? t.scale.y : 1
+	return {sx, sy}
+}
+
+transform_resolved_origin :: proc(t: Transform_2D) -> [2]f32 {
+	if o, ok := t.origin.?; ok {return o}
+	return {0.5, 0.5}
+}
+
+transform_is_active :: proc(t: Transform_2D) -> bool {
+	if t.translate.x != 0 || t.translate.y != 0 {return true}
+	if t.rotate != 0 {return true}
+	sc := transform_resolved_scale(t)
+	return sc.x != 1 || sc.y != 1
+}
+
+transform_needs_matrix :: proc(t: Transform_2D) -> bool {
+	if t.rotate != 0 {return true}
+	sc := transform_resolved_scale(t)
+	return sc.x != 1 || sc.y != 1
+}
+
 Paint_Layer_Draw :: struct {
-	key:     u64,
-	opacity: f32,
-	opaque:  bool,
+	key:       u64,
+	opacity:   f32,
+	opaque:    bool,
+	transform: Transform_2D,
 }
 
 Paint_Layer_Pass :: struct {

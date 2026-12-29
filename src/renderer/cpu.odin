@@ -3390,15 +3390,131 @@ dispatch_draw_cmd :: proc(
 			src_target := Target{layer.pixels[:], layer.width, layer.height, layer.width}
 			op := u8(clamp(int(math.round(f64(d.opacity) * 255.0)), 0, 255))
 			comp: Composition = d.opaque && op == 255 ? .Source : .Source_Over
-			if int(math.round(dst.width)) == layer.width && int(math.round(dst.height)) == layer.height && op == 255 {
-				_ = blit_image(active_target, src_target, int(math.round(dst.x)), int(math.round(dst.y)), comp, clip, mask)
+			if transform_needs_matrix(d.transform) {
+				blit_layer_transformed(active_target, src_target, dst, d.transform, scale, op, clip, mask)
 			} else {
-				_ = blit_image_scaled(active_target, src_target, dst, {0, 0, f64(layer.width), f64(layer.height)}, .Bilinear, comp, clip, op, mask)
+				dst.x += f64(d.transform.translate.x) * scale
+				dst.y += f64(d.transform.translate.y) * scale
+				if int(math.round(dst.width)) == layer.width && int(math.round(dst.height)) == layer.height && op == 255 {
+					_ = blit_image(active_target, src_target, int(math.round(dst.x)), int(math.round(dst.y)), comp, clip, mask)
+				} else {
+					_ = blit_image_scaled(active_target, src_target, dst, {0, 0, f64(layer.width), f64(layer.height)}, .Bilinear, comp, clip, op, mask)
+				}
 			}
 		}
 	case Paint_Backdrop_Blur:
 		draw_backdrop_blur_cmd(r, active_target, cmd, d, ox, oy, scale, clip, mask)
 	case Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End, Paint_Shape_Group_Begin, Paint_Shape_Group_End:
+	}
+}
+
+@(private)
+blit_layer_transformed :: proc(
+	target, image: Target,
+	dst_rect: Rect,
+	xf: Transform_2D,
+	scale: f64,
+	opacity: u8,
+	clip: Clip,
+	path_clip: ^Clip_Mask = nil,
+) {
+	if !valid_target(target) || !valid_target(image) || opacity == 0 {return}
+	if dst_rect.width <= 0 || dst_rect.height <= 0 || image.width <= 0 || image.height <= 0 {return}
+	sc := transform_resolved_scale(xf)
+	if abs(sc.x) < 1e-4 || abs(sc.y) < 1e-4 {return}
+
+	cl := clip_target(target, clip)
+	if empty_clip(cl) {return}
+
+	orig := transform_resolved_origin(xf)
+	psx := dst_rect.x + dst_rect.width * f64(orig.x)
+	psy := dst_rect.y + dst_rect.height * f64(orig.y)
+	pdx := psx + f64(xf.translate.x) * scale
+	pdy := psy + f64(xf.translate.y) * scale
+
+	c := math.cos_f64(f64(xf.rotate))
+	s := math.sin_f64(f64(xf.rotate))
+	sx := f64(sc.x)
+	sy := f64(sc.y)
+
+	corners := [4][2]f64{
+		{dst_rect.x, dst_rect.y},
+		{dst_rect.x + dst_rect.width, dst_rect.y},
+		{dst_rect.x + dst_rect.width, dst_rect.y + dst_rect.height},
+		{dst_rect.x, dst_rect.y + dst_rect.height},
+	}
+	min_x, min_y := max(f64), max(f64)
+	max_x, max_y := -max(f64), -max(f64)
+	for pt in corners {
+		lx := (pt.x - psx) * sx
+		ly := (pt.y - psy) * sy
+		wx := pdx + c * lx - s * ly
+		wy := pdy + s * lx + c * ly
+		min_x = min(min_x, wx)
+		min_y = min(min_y, wy)
+		max_x = max(max_x, wx)
+		max_y = max(max_y, wy)
+	}
+
+	left := max(int(math.floor(min_x)) - 1, cl.left)
+	top := max(int(math.floor(min_y)) - 1, cl.top)
+	right := min(int(math.ceil(max_x)) + 1, cl.right)
+	bottom := min(int(math.ceil(max_y)) + 1, cl.bottom)
+	if left >= right || top >= bottom {return}
+
+	inv_sx := 1.0 / sx
+	inv_sy := 1.0 / sy
+	inv_m00 := c * inv_sx
+	inv_m01 := s * inv_sx
+	inv_m10 := -s * inv_sy
+	inv_m11 := c * inv_sy
+
+	img_w := f64(image.width)
+	img_h := f64(image.height)
+	max_ix := image.width - 1
+	max_iy := image.height - 1
+	op_u32 := u32(opacity)
+
+	for row in top ..< bottom {
+		whole_row := [1]Span{{row, left, right, 255}}
+		spans := path_clip == nil ? whole_row[:] : clip_row(path_clip, row)
+		py := f64(row) + 0.5 - pdy
+		for span in spans {
+			sleft := max(left, span.left)
+			sright := min(right, span.right)
+			if sleft >= sright {continue}
+			span_cov := u32(span.alpha)
+			dst_row := target.pixels[row * target.stride:]
+			for col in sleft ..< sright {
+				px := f64(col) + 0.5 - pdx
+				lx := psx + inv_m00 * px + inv_m01 * py
+				ly := psy + inv_m10 * px + inv_m11 * py
+				u := (lx - dst_rect.x) / dst_rect.width * img_w - 0.5
+				v := (ly - dst_rect.y) / dst_rect.height * img_h - 0.5
+				if u < -1.0 || u > img_w || v < -1.0 || v > img_h {continue}
+				edge_d := max(max(-u - 0.5, u - (img_w - 0.5)), max(-v - 0.5, v - (img_h - 0.5)))
+				edge_cov := clamp(0.5 - edge_d, 0.0, 1.0)
+				if edge_cov <= 0 {continue}
+
+				x1 := int(math.floor(u))
+				y1 := int(math.floor(v))
+				distx := u32(clamp(int(math.round((u - f64(x1)) * 255.0)), 0, 255))
+				disty := u32(clamp(int(math.round((v - f64(y1)) * 255.0)), 0, 255))
+				cx1 := clamp(x1, 0, max_ix)
+				cx2 := clamp(x1 + 1, 0, max_ix)
+				cy1 := clamp(y1, 0, max_iy)
+				cy2 := clamp(y1 + 1, 0, max_iy)
+				s1 := image.pixels[cy1 * image.stride:]
+				s2 := image.pixels[cy2 * image.stride:]
+				color := interpolate_4_pixels(s1[cx1], s1[cx2], s2[cx1], s2[cx2], distx, disty)
+
+				cov := u32(math.round(edge_cov * f64(op_u32) * f64(span_cov) / 255.0))
+				if cov == 0 {continue}
+				premul := cov == 255 ? color : multiply(color, cov)
+				weight := 255 - (premul >> 24)
+				dst_row[col] = weight == 0 ? premul : premul + multiply(dst_row[col], weight)
+			}
+		}
 	}
 }
 

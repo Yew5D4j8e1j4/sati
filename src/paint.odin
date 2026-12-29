@@ -922,12 +922,14 @@ emit_order_range :: proc(
 			render.clip_rect_empty(scratch.clip_rects[element.clip_index]) &&
 			subtree_end > order_index
 		element_blur := ex != nil ? ex.blur : 0
-		if element_blur > 0.0 && !is_layer_pass && u64(len(out.layer_passes)) < u64(max(u32)) {
-			// True isolated offscreen Gaussian layer blur (works identically on Vulkan & CPU with zero background bleed).
-			pad := math.ceil(element_blur * 3.0)
+		element_xf := ex != nil ? ex.transform : {}
+		has_xf := render.transform_is_active(element_xf)
+		if (element_blur > 0.0 || has_xf) && !is_layer_pass && u64(len(out.layer_passes)) < u64(max(u32)) {
+			// Isolated offscreen layer for Gaussian blur and/or 2D visual transform (Vulkan & CPU 1:1).
+			pad := element_blur > 0.0 ? math.ceil(element_blur * 3.0) : f32(0)
 			ub := Bounds{bounds.x - pad, bounds.y - pad, bounds.width + pad * 2.0, bounds.height + pad * 2.0}
 			if ub.width > 0 && ub.height > 0 {
-				blur_key := element.id ~ 0xB102_0000_0000_0001
+				layer_key := element.id ~ (element_blur > 0.0 ? u64(0xB102_0000_0000_0001) : u64(0x7A4F_0000_0000_0001))
 				prev_target := build.target_commands
 				prev_clip := build.clip
 				prev_clip_idx := build.clip_index
@@ -956,7 +958,7 @@ emit_order_range :: proc(
 				cmd_count := u32(len(out.layer_commands)) - cmd_start
 				if cmd_count > 0 {
 					if _, err := append(&out.layer_passes, render.Paint_Layer_Pass{
-						key           = blur_key,
+						key           = layer_key,
 						origin        = {ub.x, ub.y},
 						size          = {ub.width, ub.height},
 						clear_color   = {0, 0, 0, 0},
@@ -967,9 +969,10 @@ emit_order_range :: proc(
 					}); err != nil {return false}
 					if !render.clip_rect_empty(build.clip) {
 						if !paint_append(build, render_command(ub, {}, render.Paint_Layer_Draw{
-							key     = blur_key,
-							opacity = element_opacity,
-							opaque  = false,
+							key       = layer_key,
+							opacity   = element_opacity,
+							opaque    = false,
+							transform = element_xf,
 						})) {return false}
 					}
 				}

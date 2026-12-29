@@ -178,3 +178,306 @@ animate_f32 :: proc(id: ID, target: f32, half_life_ms: f32 = 50, ctx: ^Context =
 	}
 	return anim.current
 }
+
+// -----------------------------------------------------------------------------
+// Easing Curves, Cubic-Bezier, Multi-Stop Keyframes, Vec2 & Color Animation
+// -----------------------------------------------------------------------------
+
+Easing :: enum u8 {
+	Linear,
+	Ease_In,               // CSS ease-in (0.42, 0, 1, 1)
+	Ease_Out,              // CSS ease-out (0, 0, 0.58, 1)
+	Ease_In_Out,           // CSS ease-in-out (0.42, 0, 0.58, 1)
+	Standard,              // M3 Standard (0.2, 0, 0, 1)
+	Emphasized_Decelerate, // M3 Emphasized Decelerate (0.05, 0.7, 0.1, 1)
+	Emphasized_Accelerate, // M3 Emphasized Accelerate (0.3, 0, 0.8, 0.15)
+	Back_Out,              // Slight overshoot settle
+	Bounce_Out,            // Classic bounce settle
+}
+
+Cubic_Bezier :: struct {
+	x1, y1, x2, y2: f32,
+}
+
+@(private)
+bezier_sample :: proc(a1, a2, t: f32) -> f32 {
+	// ((1 - 3*a2 + 3*a1)*t + (3*a2 - 6*a1))*t + 3*a1) * t
+	c3 := 1 - 3 * a2 + 3 * a1
+	c2 := 3 * a2 - 6 * a1
+	c1 := 3 * a1
+	return ((c3 * t + c2) * t + c1) * t
+}
+
+@(private)
+bezier_slope :: proc(a1, a2, t: f32) -> f32 {
+	c3 := 1 - 3 * a2 + 3 * a1
+	c2 := 3 * a2 - 6 * a1
+	c1 := 3 * a1
+	return (3 * c3 * t + 2 * c2) * t + c1
+}
+
+// Evaluate a CSS / Material cubic-bezier(x1, y1, x2, y2) curve at normalized progress t in [0, 1].
+eval_cubic_bezier :: proc(b: Cubic_Bezier, t: f32) -> f32 {
+	if t <= 0 {return 0}
+	if t >= 1 {return 1}
+	// Newton-Raphson for x(u) = t, falling back to bisection when slope is flat.
+	u := t
+	for _ in 0 ..< 6 {
+		dx := bezier_sample(b.x1, b.x2, u) - t
+		if abs(dx) < 1e-5 {break}
+		sl := bezier_slope(b.x1, b.x2, u)
+		if abs(sl) < 1e-5 {break}
+		u = clamp(u - dx / sl, 0, 1)
+	}
+	if abs(bezier_sample(b.x1, b.x2, u) - t) > 1e-4 {
+		lo: f32 = 0
+		hi: f32 = 1
+		u = t
+		for _ in 0 ..< 14 {
+			x := bezier_sample(b.x1, b.x2, u)
+			if abs(x - t) < 1e-5 {break}
+			if x < t {lo = u} else {hi = u}
+			u = (lo + hi) * 0.5
+		}
+	}
+	return bezier_sample(b.y1, b.y2, u)
+}
+
+// Evaluate a built-in Easing curve at normalized progress t in [0, 1].
+eval_easing :: proc(easing: Easing, t: f32) -> f32 {
+	ct := clamp(t, 0, 1)
+	switch easing {
+	case .Linear:
+		return ct
+	case .Ease_In:
+		return eval_cubic_bezier({0.42, 0, 1, 1}, ct)
+	case .Ease_Out:
+		return eval_cubic_bezier({0, 0, 0.58, 1}, ct)
+	case .Ease_In_Out:
+		return eval_cubic_bezier({0.42, 0, 0.58, 1}, ct)
+	case .Standard:
+		return eval_cubic_bezier({0.2, 0, 0, 1}, ct)
+	case .Emphasized_Decelerate:
+		return eval_cubic_bezier({0.05, 0.7, 0.1, 1}, ct)
+	case .Emphasized_Accelerate:
+		return eval_cubic_bezier({0.3, 0, 0.8, 0.15}, ct)
+	case .Back_Out:
+		c1 :: f32(1.70158)
+		c3 :: c1 + 1
+		u := ct - 1
+		return 1 + c3 * u * u * u + c1 * u * u
+	case .Bounce_Out:
+		n1 :: f32(7.5625)
+		d1 :: f32(2.75)
+		if ct < 1 / d1 {
+			return n1 * ct * ct
+		} else if ct < 2 / d1 {
+			u := ct - 1.5 / d1
+			return n1 * u * u + 0.75
+		} else if ct < 2.5 / d1 {
+			u := ct - 2.25 / d1
+			return n1 * u * u + 0.9375
+		}
+		u := ct - 2.625 / d1
+		return n1 * u * u + 0.984375
+	}
+	return ct
+}
+
+@(private)
+Animated_Eased :: struct {
+	start_val:   f32,
+	target_val:  f32,
+	current_val: f32,
+	elapsed_ms:  f32,
+}
+
+// Animate a scalar toward target over duration_ms using the chosen Easing curve.
+// Retargeting smoothly starts from the current in-flight value.
+animate_eased :: proc(
+	id: ID,
+	target: f32,
+	duration_ms: f32 = 220,
+	easing: Easing = .Standard,
+	ctx: ^Context = nil,
+) -> f32 {
+	anim, created := element_state(Animated_Eased, id, ctx = ctx)
+	if anim == nil {return target}
+	if created || get_platform_metrics(ctx).reduced_motion || duration_ms <= 0 || !is_finite_f32(target) {
+		anim^ = {start_val = target, target_val = target, current_val = target, elapsed_ms = duration_ms}
+		return target
+	}
+	if anim.target_val != target {
+		anim.start_val = anim.current_val
+		anim.target_val = target
+		anim.elapsed_ms = 0
+	}
+	if anim.elapsed_ms < duration_ms {
+		anim.elapsed_ms = min(anim.elapsed_ms + get_frame_dt(ctx) * 1000, duration_ms)
+		frac := anim.elapsed_ms / max(duration_ms, 0.001)
+		e := eval_easing(easing, frac)
+		anim.current_val = anim.start_val + (anim.target_val - anim.start_val) * e
+		if anim.elapsed_ms < duration_ms {
+			request_frame(ctx)
+		} else {
+			anim.current_val = anim.target_val
+		}
+	}
+	return anim.current_val
+}
+
+Keyframe :: struct {
+	time:   f32,    // normalized 0..1 along the timeline
+	value:  f32,
+	easing: Easing, // easing used for the segment starting at this keyframe
+}
+
+Keyframe_Mode :: enum u8 {
+	Once,
+	Loop,
+	Ping_Pong,
+}
+
+@(private)
+Keyframe_State :: struct {
+	elapsed: f32,
+	was_act: bool,
+}
+
+// Evaluate a multi-stop keyframe timeline. Keyframes must be ordered by ascending `time` in [0, 1].
+// When `active` transitions from false -> true in `.Once` mode, the timeline restarts from 0.
+animate_keyframes :: proc(
+	id: ID,
+	keyframes: []Keyframe,
+	duration_sec: f32,
+	mode: Keyframe_Mode = .Once,
+	active: bool = true,
+	ctx: ^Context = nil,
+) -> f32 {
+	if len(keyframes) == 0 {return 0}
+	if len(keyframes) == 1 {return keyframes[0].value}
+	st, created := element_state(Keyframe_State, id, ctx = ctx)
+	if st == nil {return keyframes[0].value}
+	if created {
+		st.elapsed = 0
+		st.was_act = active
+	}
+	if get_platform_metrics(ctx).reduced_motion || duration_sec <= 0 {
+		return active ? keyframes[len(keyframes) - 1].value : keyframes[0].value
+	}
+	if active && !st.was_act && mode == .Once {
+		st.elapsed = 0
+	}
+	st.was_act = active
+
+	if active {
+		st.elapsed += get_frame_dt(ctx)
+		switch mode {
+		case .Once:
+			if st.elapsed < duration_sec {
+				request_frame(ctx)
+			} else {
+				st.elapsed = duration_sec
+			}
+		case .Loop, .Ping_Pong:
+			request_frame(ctx)
+		}
+	}
+
+	raw_t := st.elapsed / max(duration_sec, 0.001)
+	norm_t: f32
+	switch mode {
+	case .Once:
+		norm_t = clamp(raw_t, 0, 1)
+	case .Loop:
+		norm_t = raw_t - math.floor(raw_t)
+	case .Ping_Pong:
+		cyc := raw_t - math.floor(raw_t * 0.5) * 2
+		norm_t = cyc <= 1 ? cyc : 2 - cyc
+	}
+
+	if norm_t <= keyframes[0].time {return keyframes[0].value}
+	last := keyframes[len(keyframes) - 1]
+	if norm_t >= last.time {return last.value}
+
+	for i in 0 ..< len(keyframes) - 1 {
+		a := keyframes[i]
+		b := keyframes[i + 1]
+		if norm_t >= a.time && norm_t <= b.time {
+			span := max(b.time - a.time, 1e-6)
+			seg_t := (norm_t - a.time) / span
+			e := eval_easing(a.easing, seg_t)
+			return a.value + (b.value - a.value) * e
+		}
+	}
+	return last.value
+}
+
+@(private)
+Animated_Vec2 :: struct {
+	current: [2]f32,
+}
+
+animate_vec2 :: proc(id: ID, target: [2]f32, half_life_ms: f32 = 50, ctx: ^Context = nil) -> [2]f32 {
+	anim, created := element_state(Animated_Vec2, id, ctx = ctx)
+	if anim == nil {return target}
+	if created || get_platform_metrics(ctx).reduced_motion || half_life_ms <= 0 {
+		anim.current = target
+		return target
+	}
+	dx := target.x - anim.current.x
+	dy := target.y - anim.current.y
+	if abs(dx) <= 0.0005 && abs(dy) <= 0.0005 {
+		anim.current = target
+		return target
+	}
+	dt := get_frame_dt(ctx)
+	if dt > 0 {
+		alpha := 1 - math.exp(-math.LN2 * (dt * 1000) / max(half_life_ms, 0.001))
+		anim.current.x += dx * alpha
+		anim.current.y += dy * alpha
+	}
+	if abs(target.x - anim.current.x) <= 0.0005 && abs(target.y - anim.current.y) <= 0.0005 {
+		anim.current = target
+	} else {
+		request_frame(ctx)
+	}
+	return anim.current
+}
+
+@(private)
+Animated_Color :: struct {
+	current: RGBA,
+}
+
+animate_color :: proc(id: ID, target: RGBA, half_life_ms: f32 = 50, ctx: ^Context = nil) -> RGBA {
+	anim, created := element_state(Animated_Color, id, ctx = ctx)
+	if anim == nil {return target}
+	if created || get_platform_metrics(ctx).reduced_motion || half_life_ms <= 0 {
+		anim.current = target
+		return target
+	}
+	dr := target.r - anim.current.r
+	dg := target.g - anim.current.g
+	db := target.b - anim.current.b
+	da := target.a - anim.current.a
+	if abs(dr) <= 0.0005 && abs(dg) <= 0.0005 && abs(db) <= 0.0005 && abs(da) <= 0.0005 {
+		anim.current = target
+		return target
+	}
+	dt := get_frame_dt(ctx)
+	if dt > 0 {
+		alpha := 1 - math.exp(-math.LN2 * (dt * 1000) / max(half_life_ms, 0.001))
+		anim.current.r += dr * alpha
+		anim.current.g += dg * alpha
+		anim.current.b += db * alpha
+		anim.current.a += da * alpha
+	}
+	if abs(target.r - anim.current.r) <= 0.0005 && abs(target.g - anim.current.g) <= 0.0005 &&
+	   abs(target.b - anim.current.b) <= 0.0005 && abs(target.a - anim.current.a) <= 0.0005 {
+		anim.current = target
+	} else {
+		request_frame(ctx)
+	}
+	return anim.current
+}

@@ -85,6 +85,8 @@ CMD_FLAG_ROUND_CAP      :: u32(1) << 3
 CMD_FLAG_FULL_CIRCLE    :: u32(1) << 3
 @(private)
 CMD_FLAG_IN_SHAPE_GROUP :: u32(1) << 4
+@(private)
+CMD_FLAG_TRANSFORMED    :: u32(1) << 5
 
 @(private)
 GPU_Command :: struct {
