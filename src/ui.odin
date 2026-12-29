@@ -13,6 +13,7 @@ import layout_engine "layout"
 
 RGBA :: render.RGBA
 Transform_2D :: render.Transform_2D
+Transform_3D :: render.Transform_3D
 Blend_Mode :: render.Blend_Mode
 Color_Filter :: render.Color_Filter
 Color :: union {

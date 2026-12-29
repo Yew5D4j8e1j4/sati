@@ -261,10 +261,31 @@ Paint_Backdrop_Blur :: struct {
 }
 
 Transform_2D :: struct {
-	translate: [2]f32,        // visual-only offset in logical px (does not reflow layout)
-	scale:     [2]f32,        // {0, 0} or {1, 1} = identity (1x)
-	rotate:    f32,           // radians clockwise
-	origin:    Maybe([2]f32), // normalized pivot in [0..1]; nil defaults to center {0.5, 0.5}
+	translate:   [2]f32,        // visual-only offset in logical px (does not reflow layout)
+	scale:       [2]f32,        // {0, 0} or {1, 1} = identity (1x)
+	rotate:      f32,           // radians clockwise around Z axis
+	origin:      Maybe([2]f32), // normalized pivot in [0..1]; nil defaults to center {0.5, 0.5}
+	skew:        [2]f32,        // radians {skew_x, skew_y}
+	rotate_x:    f32,           // 3D pitch in radians around X axis
+	rotate_y:    f32,           // 3D yaw in radians around Y axis
+	perspective: f32,           // perspective focal distance in logical px (e.g. 800); 0 = orthographic
+}
+
+Transform_3D :: Transform_2D
+
+Transform_Homography :: struct {
+	// Forward 3x3 homography mapping local offset (lx, ly, 1) -> (wx*w, wy*w, w):
+	//   [ h00 h01 0 ]
+	//   [ h10 h11 0 ]
+	//   [ h20 h21 1 ]
+	h00, h01: f64,
+	h10, h11: f64,
+	h20, h21: f64,
+	// Inverse 3x3 homography mapping screen offset (dx, dy, 1) -> (lx*w, ly*w, w):
+	inv00, inv01: f64,
+	inv10, inv11: f64,
+	inv20, inv21: f64,
+	valid:        bool,
 }
 
 transform_resolved_scale :: proc(t: Transform_2D) -> [2]f32 {
@@ -280,15 +301,113 @@ transform_resolved_origin :: proc(t: Transform_2D) -> [2]f32 {
 
 transform_is_active :: proc(t: Transform_2D) -> bool {
 	if t.translate.x != 0 || t.translate.y != 0 {return true}
-	if t.rotate != 0 {return true}
+	return transform_needs_matrix(t)
+}
+
+transform_needs_matrix :: proc(t: Transform_2D) -> bool {
+	if t.rotate != 0 || t.rotate_x != 0 || t.rotate_y != 0 || t.skew.x != 0 || t.skew.y != 0 {return true}
 	sc := transform_resolved_scale(t)
 	return sc.x != 1 || sc.y != 1
 }
 
-transform_needs_matrix :: proc(t: Transform_2D) -> bool {
-	if t.rotate != 0 {return true}
+// Builds the exact 3x3 projective homography and its analytical inverse for
+// perspective(d) * rotateY(ry) * rotateX(rx) * rotateZ(rz) * skew(kx, ky) * scale(sx, sy).
+transform_compute_homography :: proc(t: Transform_2D, scale: f64) -> Transform_Homography {
 	sc := transform_resolved_scale(t)
-	return sc.x != 1 || sc.y != 1
+	sx := f64(sc.x)
+	sy := f64(sc.y)
+	if abs(sx) < 1e-4 || abs(sy) < 1e-4 {return {}}
+
+	tx_k := t.skew.x != 0 ? math.tan_f64(f64(t.skew.x)) : 0.0
+	ty_k := t.skew.y != 0 ? math.tan_f64(f64(t.skew.y)) : 0.0
+
+	// M_sk = skew * scale
+	a00 := sx
+	a01 := tx_k * sy
+	a10 := ty_k * sx
+	a11 := sy
+
+	// Rotate Z
+	cz := math.cos_f64(f64(t.rotate))
+	sz := math.sin_f64(f64(t.rotate))
+	b00 := cz * a00 - sz * a10
+	b01 := cz * a01 - sz * a11
+	b10 := sz * a00 + cz * a10
+	b11 := sz * a01 + cz * a11
+
+	// Rotate X (pitch): y' = cx*y, z' = sx_r*y
+	cx := math.cos_f64(f64(t.rotate_x))
+	sx_r := math.sin_f64(f64(t.rotate_x))
+	c00 := b00
+	c01 := b01
+	c10 := cx * b10
+	c11 := cx * b11
+	c20 := sx_r * b10
+	c21 := sx_r * b11
+
+	// Rotate Y (yaw): x'' = cy*x' + sy_r*z', z'' = -sy_r*x' + cy*z'
+	cy := math.cos_f64(f64(t.rotate_y))
+	sy_r := math.sin_f64(f64(t.rotate_y))
+	h00 := cy * c00 + sy_r * c20
+	h01 := cy * c01 + sy_r * c21
+	h10 := c10
+	h11 := c11
+	z20 := -sy_r * c00 + cy * c20
+	z21 := -sy_r * c01 + cy * c21
+
+	inv_d := (t.perspective > 1e-3 && scale > 0) ? (-1.0 / (f64(t.perspective) * scale)) : 0.0
+	h20 := z20 * inv_d
+	h21 := z21 * inv_d
+
+	det := h00 * h11 - h01 * h10
+	if abs(det) < 1e-8 {return {}}
+	inv_det := 1.0 / det
+
+	return Transform_Homography{
+		h00   = h00,
+		h01   = h01,
+		h10   = h10,
+		h11   = h11,
+		h20   = h20,
+		h21   = h21,
+		inv00 = h11 * inv_det,
+		inv01 = -h01 * inv_det,
+		inv10 = -h10 * inv_det,
+		inv11 = h00 * inv_det,
+		inv20 = (h10 * h21 - h11 * h20) * inv_det,
+		inv21 = (h01 * h20 - h00 * h21) * inv_det,
+		valid = true,
+	}
+}
+
+transform_project_aabb :: proc(
+	h: Transform_Homography,
+	rx, ry, rw, rh: f64,
+	psx, psy, pdx, pdy: f64,
+) -> (min_x, min_y, max_x, max_y: f64, ok: bool) {
+	corners := [4][2]f64{
+		{rx, ry},
+		{rx + rw, ry},
+		{rx + rw, ry + rh},
+		{rx, ry + rh},
+	}
+	min_x, min_y = max(f64), max(f64)
+	max_x, max_y = -max(f64), -max(f64)
+	any_valid := false
+	for pt in corners {
+		lx := pt.x - psx
+		ly := pt.y - psy
+		w := h.h20 * lx + h.h21 * ly + 1.0
+		if w <= 1e-3 {w = 1e-3}
+		wx := pdx + (h.h00 * lx + h.h01 * ly) / w
+		wy := pdy + (h.h10 * lx + h.h11 * ly) / w
+		min_x = min(min_x, wx)
+		min_y = min(min_y, wy)
+		max_x = max(max_x, wx)
+		max_y = max(max_y, wy)
+		any_valid = true
+	}
+	return min_x, min_y, max_x, max_y, any_valid
 }
 
 Blend_Mode :: enum u8 {

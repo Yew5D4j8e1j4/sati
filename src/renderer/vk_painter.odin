@@ -988,54 +988,36 @@ vk_append_layer :: proc(
 	need_aux := needs_mat || has_cf || has_mask || has_rounded_corners(radii) || alpha < 1.0
 
 	if needs_mat {
-		sc := transform_resolved_scale(xf)
-		if abs(sc.x) < 1e-4 || abs(sc.y) < 1e-4 {return true}
+		h := transform_compute_homography(xf, f64(scale))
+		if !h.valid {return true}
 		orig := transform_resolved_origin(xf)
 		psx := pixel_bounds.x + pixel_bounds.w * orig.x
 		psy := pixel_bounds.y + pixel_bounds.h * orig.y
 		pdx := psx + tx
 		pdy := psy + ty
 
-		c := math.cos_f32(xf.rotate)
-		s := math.sin_f32(xf.rotate)
-		corners := [4][2]f32{
-			{pixel_bounds.x, pixel_bounds.y},
-			{pixel_bounds.x + pixel_bounds.w, pixel_bounds.y},
-			{pixel_bounds.x + pixel_bounds.w, pixel_bounds.y + pixel_bounds.h},
-			{pixel_bounds.x, pixel_bounds.y + pixel_bounds.h},
-		}
-		min_x := max(f32)
-		min_y := max(f32)
-		max_x := -max(f32)
-		max_y := -max(f32)
-		for pt in corners {
-			lx := (pt.x - psx) * sc.x
-			ly := (pt.y - psy) * sc.y
-			wx := pdx + c * lx - s * ly
-			wy := pdy + s * lx + c * ly
-			min_x = min(min_x, wx)
-			min_y = min(min_y, wy)
-			max_x = max(max_x, wx)
-			max_y = max(max_y, wy)
-		}
+		min_x, min_y, max_x, max_y, proj_ok := transform_project_aabb(
+			h,
+			f64(pixel_bounds.x), f64(pixel_bounds.y), f64(pixel_bounds.w), f64(pixel_bounds.h),
+			f64(psx), f64(psy), f64(pdx), f64(pdy),
+		)
+		if !proj_ok {return true}
 		aa_pad: f32 = 1.5
-		padded := VK_FRect{min_x - aa_pad, min_y - aa_pad, (max_x - min_x) + 2 * aa_pad, (max_y - min_y) + 2 * aa_pad}
+		padded := VK_FRect{
+			f32(min_x) - aa_pad,
+			f32(min_y) - aa_pad,
+			f32(max_x - min_x) + 2 * aa_pad,
+			f32(max_y - min_y) + 2 * aa_pad,
+		}
 		bbox, visible = clip_pixel_bbox(padded, clip)
 		if !visible {return true}
-
-		inv_sx := 1 / sc.x
-		inv_sy := 1 / sc.y
-		inv_m00 := c * inv_sx
-		inv_m01 := s * inv_sx
-		inv_m10 := -s * inv_sy
-		inv_m11 := c * inv_sy
 
 		aux_ok: bool
 		aux_off, aux_ok = gpu_push_aux(p,
 			radii,
-			{alpha, transmute(f32)data.mask_gradient, 0, 0},
-			{pdx, pdy, inv_m00, inv_m01},
-			{inv_m10, inv_m11, psx, psy},
+			{alpha, transmute(f32)data.mask_gradient, f32(h.inv20), f32(h.inv21)},
+			{pdx, pdy, f32(h.inv00), f32(h.inv01)},
+			{f32(h.inv10), f32(h.inv11), psx, psy},
 		)
 		if !aux_ok {return false}
 		flags |= CMD_FLAG_HAS_AUX | CMD_FLAG_TRANSFORMED

@@ -8226,3 +8226,58 @@ test_path_2d_and_clip_path :: proc(t: ^testing.T) {
 	so_idx := (5 * 240 + 125) * 4
 	testing.expect(t, pixels[so_idx + 1] < 20, "star clip_path outer corner should be clipped")
 }
+
+@(test)
+test_transform_3d_perspective :: proc(t: ^testing.T) {
+	// 1. Verify exact analytical H * H^-1 roundtrip with 3D perspective + skew + rotations.
+	xf := Transform_3D{
+		scale       = {1.15, 0.9},
+		skew        = {0.15, -0.08},
+		rotate      = 0.25,
+		rotate_x    = 0.35,
+		rotate_y    = 0.55,
+		perspective = 600,
+	}
+	h := render.transform_compute_homography(xf, 1.0)
+	if !testing.expect(t, h.valid) {return}
+	lx, ly := 42.5, -27.25
+	w := h.h20 * lx + h.h21 * ly + 1.0
+	sx := (h.h00 * lx + h.h01 * ly) / w
+	sy := (h.h10 * lx + h.h11 * ly) / w
+	iw := h.inv20 * sx + h.inv21 * sy + 1.0
+	rlx := (h.inv00 * sx + h.inv01 * sy) / iw
+	rly := (h.inv10 * sx + h.inv11 * sy) / iw
+	testing.expect(t, abs(rlx - lx) < 1e-6 && abs(rly - ly) < 1e-6, "Homography inverse must roundtrip local coordinates exactly")
+
+	// 2. Render a perspective-tilted red card (rotate_y = +0.65, perspective = 320):
+	//    Left side has positive z (closer to camera -> taller), right side has negative z (farther -> shorter).
+	ctx: Context
+	if !testing.expect(t, init_headless(240, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	pixels: [dynamic]u8
+	defer delete(pixels)
+
+	_ = begin_frame(&ctx)
+	if box({width = grow(), height = grow(), alignment = {.Center, .Center}, color = RGBA{0, 0, 0, 1}}, "root", &ctx) {
+		if rich_box({
+			width     = fixed(120),
+			height    = fixed(120),
+			color     = RGBA{1, 0, 0, 1},
+			transform = {rotate_y = 0.65, perspective = 320},
+		}, "card3d", &ctx) {}
+	}
+	w_px, h_px, ok := end_frame_to_pixels(&pixels, &ctx)
+	if !testing.expect(t, ok && w_px == 240 && h_px == 200) {return}
+
+	// Measure vertical span of red pixels on the left side (x=95) vs right side (x=145).
+	span_at :: proc(px: []u8, width, height, x: int) -> int {
+		count := 0
+		for y in 0 ..< height {
+			if px[(y * width + x) * 4] > 180 {count += 1}
+		}
+		return count
+	}
+	left_h := span_at(pixels[:], 240, 200, 80)
+	right_h := span_at(pixels[:], 240, 200, 160)
+	testing.expect(t, left_h > 100 && right_h > 60 && left_h > right_h + 15, "Perspective rotate_y must foreshorten the far edge compared to the near edge")
+}

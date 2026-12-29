@@ -3513,8 +3513,8 @@ blit_layer_transformed :: proc(
 	if !valid_target(target) || !valid_target(image) || opacity == 0 {return}
 	if dst_rect.width <= 0 || dst_rect.height <= 0 || image.width <= 0 || image.height <= 0 {return}
 	xf := d.transform
-	sc := transform_resolved_scale(xf)
-	if abs(sc.x) < 1e-4 || abs(sc.y) < 1e-4 {return}
+	h := transform_compute_homography(xf, scale)
+	if !h.valid {return}
 
 	cl := clip_target(target, clip)
 	if empty_clip(cl) {return}
@@ -3535,42 +3535,18 @@ blit_layer_transformed :: proc(
 	pdx := psx + f64(xf.translate.x) * scale
 	pdy := psy + f64(xf.translate.y) * scale
 
-	c := math.cos_f64(f64(xf.rotate))
-	s := math.sin_f64(f64(xf.rotate))
-	sx := f64(sc.x)
-	sy := f64(sc.y)
-
-	corners := [4][2]f64{
-		{dst_rect.x, dst_rect.y},
-		{dst_rect.x + dst_rect.width, dst_rect.y},
-		{dst_rect.x + dst_rect.width, dst_rect.y + dst_rect.height},
-		{dst_rect.x, dst_rect.y + dst_rect.height},
-	}
-	min_x, min_y := max(f64), max(f64)
-	max_x, max_y := -max(f64), -max(f64)
-	for pt in corners {
-		lx := (pt.x - psx) * sx
-		ly := (pt.y - psy) * sy
-		wx := pdx + c * lx - s * ly
-		wy := pdy + s * lx + c * ly
-		min_x = min(min_x, wx)
-		min_y = min(min_y, wy)
-		max_x = max(max_x, wx)
-		max_y = max(max_y, wy)
-	}
+	min_x, min_y, max_x, max_y, proj_ok := transform_project_aabb(
+		h,
+		dst_rect.x, dst_rect.y, dst_rect.width, dst_rect.height,
+		psx, psy, pdx, pdy,
+	)
+	if !proj_ok {return}
 
 	left := max(int(math.floor(min_x)) - 1, cl.left)
 	top := max(int(math.floor(min_y)) - 1, cl.top)
 	right := min(int(math.ceil(max_x)) + 1, cl.right)
 	bottom := min(int(math.ceil(max_y)) + 1, cl.bottom)
 	if left >= right || top >= bottom {return}
-
-	inv_sx := 1.0 / sx
-	inv_sy := 1.0 / sy
-	inv_m00 := c * inv_sx
-	inv_m01 := s * inv_sx
-	inv_m10 := -s * inv_sy
-	inv_m11 := c * inv_sy
 
 	img_w := f64(image.width)
 	img_h := f64(image.height)
@@ -3590,12 +3566,23 @@ blit_layer_transformed :: proc(
 			dst_row := target.pixels[row * target.stride:]
 			for col in sleft ..< sright {
 				px := f64(col) + 0.5 - pdx
-				lx := psx + inv_m00 * px + inv_m01 * py
-				ly := psy + inv_m10 * px + inv_m11 * py
+				w := h.inv20 * px + h.inv21 * py + 1.0
+				if w <= 1e-4 {continue}
+				inv_w := 1.0 / w
+				num_x := h.inv00 * px + h.inv01 * py
+				num_y := h.inv10 * px + h.inv11 * py
+				lx := psx + num_x * inv_w
+				ly := psy + num_y * inv_w
 				u := (lx - dst_rect.x) / dst_rect.width * img_w - 0.5
 				v := (ly - dst_rect.y) / dst_rect.height * img_h - 0.5
 				if u < -1.0 || u > img_w || v < -1.0 || v > img_h {continue}
-				edge_d := max(max(-u - 0.5, u - (img_w - 0.5)), max(-v - 0.5, v - (img_h - 0.5)))
+				inv_w2 := inv_w * inv_w
+				ddx_x := (h.inv00 * w - num_x * h.inv20) * inv_w2
+				ddx_y := (h.inv10 * w - num_y * h.inv20) * inv_w2
+				ddy_x := (h.inv01 * w - num_x * h.inv21) * inv_w2
+				ddy_y := (h.inv11 * w - num_y * h.inv21) * inv_w2
+				px_scale := max(0.5 * (math.sqrt(ddx_x * ddx_x + ddx_y * ddx_y) + math.sqrt(ddy_x * ddy_x + ddy_y * ddy_y)), 1e-4)
+				edge_d := max(max(-u - 0.5, u - (img_w - 0.5)), max(-v - 0.5, v - (img_h - 0.5))) / px_scale
 				edge_cov := clamp(0.5 - edge_d, 0.0, 1.0)
 				if edge_cov <= 0 {continue}
 
@@ -4772,11 +4759,34 @@ command_pixel_bounds :: proc(frame: ^Paint_Frame, cmd: Render_Command, ox, oy, s
 
 	x0, y0, x1, y1: f64
 	switch d in cmd.data {
-	case Paint_Rect, Paint_Border, Paint_Image, Paint_Layer_Draw, Paint_Text:
+	case Paint_Rect, Paint_Border, Paint_Image, Paint_Text:
 		r := to_raster_rect(cmd.bounds, ox, oy, scale)
 		pad := 1.0
 		if _, is_text := cmd.data.(Paint_Text); is_text {pad = 4.0}
 		x0, y0, x1, y1 = r.x - pad, r.y - pad, r.x + r.width + pad, r.y + r.height + pad
+	case Paint_Layer_Draw:
+		r := to_raster_rect(cmd.bounds, ox, oy, scale)
+		if transform_needs_matrix(d.transform) {
+			h := transform_compute_homography(d.transform, scale)
+			if h.valid {
+				orig := transform_resolved_origin(d.transform)
+				psx := r.x + r.width * f64(orig.x)
+				psy := r.y + r.height * f64(orig.y)
+				pdx := psx + f64(d.transform.translate.x) * scale
+				pdy := psy + f64(d.transform.translate.y) * scale
+				if min_x, min_y, max_x, max_y, ok := transform_project_aabb(h, r.x, r.y, r.width, r.height, psx, psy, pdx, pdy); ok {
+					x0, y0, x1, y1 = min_x - 2.0, min_y - 2.0, max_x + 2.0, max_y + 2.0
+				} else {
+					x0, y0, x1, y1 = r.x - 1.0, r.y - 1.0, r.x + r.width + 1.0, r.y + r.height + 1.0
+				}
+			} else {
+				return {}
+			}
+		} else {
+			tx := f64(d.transform.translate.x) * scale
+			ty := f64(d.transform.translate.y) * scale
+			x0, y0, x1, y1 = r.x + tx - 1.0, r.y + ty - 1.0, r.x + r.width + tx + 1.0, r.y + r.height + ty + 1.0
+		}
 	case Paint_Shadow:
 		r := to_raster_rect(cmd.bounds, ox, oy, scale)
 		ex := (f64(abs(d.spread)) + 1.5 * f64(max(0.0, d.blur)) + 2.0) * scale
