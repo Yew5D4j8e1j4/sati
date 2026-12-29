@@ -40,7 +40,7 @@ header_bar :: proc(
 			back_clicked = icon_button("go-previous-symbolic", {style = .Flat}, "back", ctx)
 		} else if config.menu_btn {
 			// Balance trailing menu button so title stays visually centered.
-			_ = sati.box({width = sati.fixed(34), height = sati.fixed(34)}, "lpad", ctx)
+			if sati.box({width = sati.fixed(34), height = sati.fixed(34)}, "lpad", ctx) {}
 		}
 
 		if sati.box({
@@ -58,7 +58,7 @@ header_bar :: proc(
 		if config.menu_btn {
 			menu_clicked = icon_button("open-menu-symbolic", {style = .Flat}, "menu", ctx)
 		} else if config.back_btn {
-			_ = sati.box({width = sati.fixed(34), height = sati.fixed(34)}, "rpad", ctx)
+			if sati.box({width = sati.fixed(34), height = sati.fixed(34)}, "rpad", ctx) {}
 		}
 	}
 	return back_clicked, menu_clicked

@@ -206,6 +206,7 @@ icon_button :: proc(
 FAB_Size :: enum u8 {
 	Regular, // 56x56, Large (16dp) radius
 	Small,   // 40x40, Medium (12dp) radius
+	Medium,  // 72x72, Large_Increased (20dp) M3 Expressive FAB
 	Large,   // 96x96, Extra_Large (28dp) radius
 }
 
@@ -274,6 +275,10 @@ fab :: proc(
 			w, h = sati.fixed(56), sati.fixed(56)
 			rad = .Large
 			icon_role = .Title_Large
+		case .Medium:
+			w, h = sati.fixed(72), sati.fixed(72)
+			rad = .Large
+			icon_role = .Headline_Small
 		case .Large:
 			w, h = sati.fixed(96), sati.fixed(96)
 			rad = .Extra_Large

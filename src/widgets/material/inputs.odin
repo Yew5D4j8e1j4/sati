@@ -504,6 +504,9 @@ Slider_Config :: struct {
 	max_value: f32,
 	steps:     int,
 	width:     sati.Axis_Sizing,
+	height:    sati.Axis_Sizing, // used when vertical = true (defaults to 180dp)
+	centered:  bool,             // M3 centered slider (active fill grows outward from midpoint)
+	vertical:  bool,             // M3 vertical orientation slider
 	disabled:  bool,
 }
 
@@ -523,6 +526,45 @@ slider :: proc(
 	active_col := config.disabled ? with_alpha(s.on_surface, DISABLED_TEXT_ALPHA) : s.primary
 	inactive_col := config.disabled ? with_alpha(s.on_surface, DISABLED_CONT_ALPHA) : s.surface_container_highest
 	thumb_col := config.disabled ? with_alpha(s.on_surface, DISABLED_TEXT_ALPHA) : s.primary
+
+	if config.vertical {
+		vh := config.height.mode != .Fit || config.height.min > 0 || config.height.max > 0 ? config.height : sati.fixed(180)
+		pad_y: f32 = 12
+		if sati.box({width = sati.fixed(40), height = vh}, id, ctx) {
+			el := sati.get_element_id(ctx = ctx)
+			resp := sati.interact(el, {disabled = config.disabled, captures_touch_drag = true, touch_drag_axis = .Vertical}, ctx)
+			if !config.disabled && (resp.hovered || resp.captured || resp.dragging) {
+				sati.set_cursor(.Pointer, ctx)
+			}
+			bounds, has_bounds := sati.previous_bounds(el, ctx)
+			if !config.disabled && has_bounds && (resp.pressed || resp.captured || resp.dragging) {
+				usable := max(bounds.height - pad_y * 2, 1)
+				frac := 1 - clamp((resp.pointer_position.y - (bounds.y + pad_y)) / usable, 0, 1)
+				if config.steps > 0 {frac = math.round(frac * f32(config.steps)) / f32(config.steps)}
+				next_val := lo + frac * (hi - lo)
+				if next_val != value^ {
+					value^ = next_val
+					changed = true
+					sati.request_frame(ctx)
+				}
+			}
+			frac := clamp((value^ - lo) / (hi - lo), 0, 1)
+			track_h := has_bounds ? max(bounds.height - pad_y * 2, 1) : 156
+			cx: f32 = 20
+			thumb_y := pad_y + (1 - frac) * track_h
+			gap_half: f32 = 6
+			if thumb_y - gap_half > pad_y {
+				sati.draw_rect({cx - 6, pad_y, 12, (thumb_y - gap_half) - pad_y}, inactive_col, {top_left = 6, top_right = 6, bottom_left = 2, bottom_right = 2}, layer = .Background, ctx = ctx)
+			}
+			bot_end := pad_y + track_h
+			if thumb_y + gap_half < bot_end {
+				sati.draw_rect({cx - 6, thumb_y + gap_half, 12, bot_end - (thumb_y + gap_half)}, active_col, {top_left = 2, top_right = 2, bottom_left = 6, bottom_right = 6}, layer = .Background, ctx = ctx)
+			}
+			handle_h: f32 = (!config.disabled && (resp.captured || resp.dragging)) ? 2.5 : 4
+			sati.draw_rect({cx - 16, thumb_y - handle_h * 0.5, 32, handle_h}, thumb_col, sati.corners(2), layer = .Foreground, ctx = ctx)
+		}
+		return changed
+	}
 
 	if sati.box({width = w, height = sati.fixed(40)}, id, ctx) {
 		el := sati.get_element_id(ctx = ctx)
@@ -570,14 +612,25 @@ slider :: proc(
 		thumb_x := pad_x + frac * track_w
 		// M3 2024+ Slider: 12dp track with 6dp gap around 4x32dp vertical pill handle + floating value pill while dragging.
 		gap_half: f32 = 6
-		active_end := thumb_x - gap_half
-		if active_end > pad_x {
-			sati.draw_rect({pad_x, cy - 6, active_end - pad_x, 12}, active_col, {top_left = 6, bottom_left = 6, top_right = 2, bottom_right = 2}, layer = .Background, ctx = ctx)
-		}
-		inactive_start := thumb_x + gap_half
 		track_end := pad_x + track_w
-		if inactive_start < track_end {
-			sati.draw_rect({inactive_start, cy - 6, track_end - inactive_start, 12}, inactive_col, {top_left = 2, bottom_left = 2, top_right = 6, bottom_right = 6}, layer = .Background, ctx = ctx)
+		if config.centered {
+			mid_x := pad_x + track_w * 0.5
+			sati.draw_rect({pad_x, cy - 6, track_w, 12}, inactive_col, sati.corners(6), layer = .Background, ctx = ctx)
+			if thumb_x > mid_x + gap_half {
+				sati.draw_rect({mid_x, cy - 6, thumb_x - gap_half - mid_x, 12}, active_col, {top_right = 2, bottom_right = 2}, layer = .Background, ctx = ctx)
+			} else if thumb_x < mid_x - gap_half {
+				sati.draw_rect({thumb_x + gap_half, cy - 6, mid_x - (thumb_x + gap_half), 12}, active_col, {top_left = 2, bottom_left = 2}, layer = .Background, ctx = ctx)
+			}
+			sati.draw_circle({mid_x, cy}, 2.5, s.on_surface_variant, layer = .Foreground, ctx = ctx)
+		} else {
+			active_end := thumb_x - gap_half
+			if active_end > pad_x {
+				sati.draw_rect({pad_x, cy - 6, active_end - pad_x, 12}, active_col, {top_left = 6, bottom_left = 6, top_right = 2, bottom_right = 2}, layer = .Background, ctx = ctx)
+			}
+			inactive_start := thumb_x + gap_half
+			if inactive_start < track_end {
+				sati.draw_rect({inactive_start, cy - 6, track_end - inactive_start, 12}, inactive_col, {top_left = 2, bottom_left = 2, top_right = 6, bottom_right = 6}, layer = .Background, ctx = ctx)
+			}
 		}
 		if config.steps > 0 && config.steps <= 20 {
 			for i in 0 ..= config.steps {

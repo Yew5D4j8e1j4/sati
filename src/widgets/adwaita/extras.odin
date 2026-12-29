@@ -251,6 +251,14 @@ close_bottom_sheet_if :: proc(
 	}
 }
 
+@(private)
+Adw_Sheet_Drag :: struct {
+	dragging: bool,
+	start_y:  f32,
+	drag_y:   f32,
+	extra_h:  f32,
+}
+
 @(deferred_in_out = close_bottom_sheet_if)
 bottom_sheet :: proc(
 	open: ^bool,
@@ -283,38 +291,87 @@ bottom_sheet :: proc(
 	}
 
 	scrim_el := sati.get_element_id(ctx = ctx)
+	st, _ := sati.element_state(Adw_Sheet_Drag, scrim_el, ctx)
 	scrim_resp := sati.interact(scrim_el, {pointer_only = true}, ctx)
 	if scrim_resp.activated || sati.shortcut_pressed(.Escape, {}, ctx) {
 		open^ = false
+		if st != nil {st^ = {}}
 		sati.request_frame(ctx)
 		sati.close_box(ctx)
 		return false
 	}
 
+	drag_down := st != nil ? max(st.drag_y, 0) : 0
+	drag_up := st != nil ? max(-st.drag_y, 0) : 0
+	min_h := clamp(180 + (st != nil ? st.extra_h : 0) + drag_up, 180, 520)
+
 	shadows := [1]sati.Shadow{{color = {0, 0, 0, p.is_dark ? 0.55 : 0.20}, offset = {0, -4}, blur = 24}}
 	if !sati.open_rich_box({
 		layout_direction = .TopToBottom,
 		width            = sati.grow(max = 560),
-		height           = sati.fit(min = 180),
-		padding          = {left = 20, right = 20, top = 10, bottom = 24},
+		height           = sati.fit(min = min_h),
+		padding          = {left = 20, right = 20, top = 8, bottom = 24},
 		child_gap        = 12,
 		alignment        = {.Center, .Start},
 		color            = p.dialog_bg,
 		corner_radius    = {top_left = 16, top_right = 16},
 		shadow           = shadows[:],
 		consume_pointer  = true,
+		floating = {
+			anchor           = .Viewport,
+			target_alignment = {.Center, .End},
+			self_alignment   = {.Center, .End},
+			offset           = {0, drag_down},
+			z_index          = 96,
+		},
 	}, "sheet", ctx) {
 		sati.close_box(ctx)
 		return false
 	}
 
-	// Libadwaita drag handle pill.
+	// Libadwaita interactive drag handle pill (mouse + touch drag to expand or swipe down to dismiss).
 	if sati.box({
-		width         = sati.fixed(36),
-		height        = sati.fixed(4),
-		color         = with_alpha(p.window_fg, 0.25),
-		corner_radius = sati.corners(2),
-	}, "handle", ctx) {}
+		width     = sati.fixed(72),
+		height    = sati.fixed(22),
+		alignment = {.Center, .Center},
+	}, "handle_hit", ctx) {
+		hdl_el := sati.get_element_id(ctx = ctx)
+		hdl_r := sati.interact(hdl_el, {pointer_only = true}, ctx)
+		if hdl_r.hovered || hdl_r.captured || hdl_r.dragging {
+			sati.set_cursor(.Resize_Vertical, ctx)
+		}
+		if st != nil {
+			if hdl_r.pressed {
+				st.dragging = true
+				st.start_y = hdl_r.pointer_position.y
+				st.drag_y = 0
+			}
+			if hdl_r.released && st.dragging {
+				if st.drag_y >= 80 {
+					open^ = false
+					st^ = {}
+				} else {
+					if st.drag_y < -20 {
+						st.extra_h = clamp(st.extra_h - st.drag_y, 0, 320)
+					} else if st.drag_y > 20 && st.extra_h > 0 {
+						st.extra_h = max(st.extra_h - st.drag_y, 0)
+					}
+					st.dragging = false
+					st.drag_y = 0
+				}
+				sati.request_frame(ctx)
+			} else if (hdl_r.captured || hdl_r.dragging) && st.dragging {
+				st.drag_y = hdl_r.pointer_position.y - st.start_y
+				sati.request_frame(ctx)
+			}
+		}
+		if sati.box({
+			width         = sati.fixed(36),
+			height        = sati.fixed(4),
+			color         = with_alpha(p.window_fg, (st != nil && st.dragging) ? 0.50 : 0.25),
+			corner_radius = sati.corners(2),
+		}, "handle", ctx) {}
+	}
 
 	if len(title) > 0 {
 		text(title, .Title_3, p.dialog_fg, ctx = ctx)

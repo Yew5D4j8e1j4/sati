@@ -101,11 +101,14 @@ Chip_Variant :: enum u8 {
 }
 
 Chip_Config :: struct {
-	variant:  Chip_Variant,
-	icon:     string,
-	selected: bool,
-	elevated: bool,
-	disabled: bool,
+	variant:   Chip_Variant,
+	icon:      string,
+	avatar:    string, // 1-2 char initials rendered in a 24dp circular avatar
+	selected:  bool,
+	elevated:  bool,
+	closable:  bool,  // renders trailing X dismiss button (sets dismissed^ = true when clicked)
+	dismissed: ^bool,
+	disabled:  bool,
 }
 
 chip :: proc(
@@ -149,14 +152,15 @@ chip :: proc(
 	shadows, shadow_count := elevation_shadows(elev, s.shadow)
 	borders := [1]sati.Border{{width = sati.insets(1), color = border_col}}
 	show_check := config.variant == .Filter && config.selected
-	has_leading := show_check || len(config.icon) > 0
-	pad_left: f32 = has_leading ? 8 : 16
+	has_leading := show_check || len(config.icon) > 0 || len(config.avatar) > 0
+	pad_left: f32 = len(config.avatar) > 0 ? 4 : (has_leading ? 8 : 16)
+	pad_right: f32 = config.closable ? 8 : 16
 
 	activated := false
 	if sati.rich_box({
 		width         = sati.fit(),
 		height        = sati.fixed(32),
-		padding       = {left = pad_left, right = 16},
+		padding       = {left = pad_left, right = pad_right},
 		child_gap     = 8,
 		alignment     = {.Center, .Center},
 		color         = bg.a > 0 ? sati.Color(bg) : nil,
@@ -175,10 +179,37 @@ chip :: proc(
 			if sati.box({width = sati.fixed(14), height = sati.fixed(14)}, "chk", ctx) {
 				sati.draw_checkmark(fg, 1.8, ctx)
 			}
+		} else if len(config.avatar) > 0 {
+			if sati.box({
+				width         = sati.fixed(24),
+				height        = sati.fixed(24),
+				alignment     = {.Center, .Center},
+				color         = s.primary_container,
+				corner_radius = shape_corners(.Full),
+			}, "av", ctx) {
+				text(config.avatar, .Label_Small, s.on_primary_container, ctx = ctx)
+			}
 		} else if len(config.icon) > 0 {
 			text(config.icon, .Label_Large, is_selected ? fg : s.primary, ctx = ctx)
 		}
 		text(label, .Label_Large, fg, ctx = ctx)
+		if config.closable && !config.disabled {
+			if sati.box({
+				width         = sati.fixed(18),
+				height        = sati.fixed(18),
+				alignment     = {.Center, .Center},
+				corner_radius = shape_corners(.Full),
+			}, "cls", ctx) {
+				c_el := sati.get_element_id(ctx = ctx)
+				c_r := sati.interact(c_el, {}, ctx)
+				if c_r.hovered || c_r.held {sati.set_cursor(.Pointer, ctx)}
+				if c_r.activated {
+					if config.dismissed != nil {config.dismissed^ = true}
+					sati.request_frame(ctx)
+				}
+				text("✕", .Label_Small, fg, ctx = ctx)
+			}
+		}
 		activated = resp.activated && !config.disabled
 	}
 	return activated
@@ -262,19 +293,19 @@ divider :: proc(
 ) {
 	s := scheme(ctx)
 	if vertical {
-		_ = sati.box({
+		if sati.box({
 			width  = sati.fixed(1),
 			height = sati.grow(),
 			color  = s.outline_variant,
-		}, id, ctx)
+		}, id, ctx) {}
 		return
 	}
 	if inset_left > 0 || inset_right > 0 {
 		if sati.box({width = sati.grow(), padding = {left = inset_left, right = inset_right}}, id, ctx) {
-			_ = sati.box({width = sati.grow(), height = sati.fixed(1), color = s.outline_variant}, "line", ctx)
+			if sati.box({width = sati.grow(), height = sati.fixed(1), color = s.outline_variant}, "line", ctx) {}
 		}
 	} else {
-		_ = sati.box({width = sati.grow(), height = sati.fixed(1), color = s.outline_variant}, id, ctx)
+		if sati.box({width = sati.grow(), height = sati.fixed(1), color = s.outline_variant}, id, ctx) {}
 	}
 }
 
@@ -282,12 +313,12 @@ divider :: proc(
 badge :: proc(label: string = "", id: sati.ID = {}, ctx: ^sati.Context = nil) {
 	s := scheme(ctx)
 	if len(label) == 0 {
-		_ = sati.box({
+		if sati.box({
 			width         = sati.fixed(6),
 			height        = sati.fixed(6),
 			color         = s.error,
 			corner_radius = shape_corners(.Full),
-		}, id, ctx)
+		}, id, ctx) {}
 		return
 	}
 	if sati.box({

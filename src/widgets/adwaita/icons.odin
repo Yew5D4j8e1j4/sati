@@ -160,11 +160,11 @@ draw_icon :: proc(
 	if strings.has_suffix(icon, "-symbolic") {
 		h := load_symbolic_icon(icon, i32(size * 2), color, ctx)
 		if h != sati.INVALID_IMAGE_HANDLE {
-			_ = sati.rich_box({
+			if sati.rich_box({
 				width  = sati.fixed(size),
 				height = sati.fixed(size),
 				image  = h,
-			}, id, ctx)
+			}, id, ctx) {}
 			return
 		}
 		// Never dump raw "-symbolic" icon name strings into layout; draw a clean subtle ring fallback.

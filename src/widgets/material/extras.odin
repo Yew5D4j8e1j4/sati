@@ -28,18 +28,29 @@ window_size_class :: proc(viewport_width: f32) -> Window_Size_Class {
 	return .Extra_Large
 }
 
-// M3 Modal Bottom Sheet with 32x4dp drag handle, scrim, and Escape/scrim dismissal.
+// M3 Modal or Standard Bottom Sheet with interactive 32x4dp drag handle.
+@(private)
+M3_Sheet_Drag :: struct {
+	dragging: bool,
+	start_y:  f32,
+	drag_y:   f32,
+	extra_h:  f32,
+}
+
 @(private)
 close_m3_bottom_sheet_if :: proc(
 	open: ^bool,
 	title: string = "",
 	id: sati.ID = "m3_bottom_sheet",
 	ctx: ^sati.Context = nil,
+	standard: bool = false,
 	opened: bool = false,
 ) {
 	if opened {
 		sati.close_box(ctx)
-		sati.close_box(ctx)
+		if !standard {
+			sati.close_box(ctx)
+		}
 	}
 }
 
@@ -49,64 +60,122 @@ bottom_sheet :: proc(
 	title: string = "",
 	id: sati.ID = "m3_bottom_sheet",
 	ctx: ^sati.Context = nil,
+	standard: bool = false,
 ) -> bool {
 	if open == nil || !open^ {return false}
-	if sati.shortcut_pressed(.Escape, {}, ctx) {
+	if !standard && sati.shortcut_pressed(.Escape, {}, ctx) {
 		open^ = false
 		sati.request_frame(ctx)
 		return false
 	}
 	s := scheme(ctx)
 
-	if !sati.open_rich_box({
-		width           = sati.grow(),
-		height          = sati.grow(),
-		alignment       = {.Center, .End},
-		color           = with_alpha(s.scrim, 0.32),
-		consume_pointer = true,
-		floating = {
-			anchor           = .Viewport,
-			target_alignment = {.Start, .Start},
-			self_alignment   = {.Start, .Start},
-			z_index          = 95,
-		},
-	}, id, ctx) {
-		return false
+	state_anchor := sati.get_element_id(id, ctx)
+	if !standard {
+		if !sati.open_rich_box({
+			width           = sati.grow(),
+			height          = sati.grow(),
+			alignment       = {.Center, .End},
+			color           = with_alpha(s.scrim, 0.32),
+			consume_pointer = true,
+			floating = {
+				anchor           = .Viewport,
+				target_alignment = {.Start, .Start},
+				self_alignment   = {.Start, .Start},
+				z_index          = 95,
+			},
+		}, id, ctx) {
+			return false
+		}
+		state_anchor = sati.get_element_id(ctx = ctx)
+		scrim_resp := sati.interact(state_anchor, {pointer_only = true}, ctx)
+		if scrim_resp.activated || sati.shortcut_pressed(.Escape, {}, ctx) {
+			open^ = false
+			if st, _ := sati.element_state(M3_Sheet_Drag, state_anchor, ctx); st != nil {st^ = {}}
+			sati.request_frame(ctx)
+			sati.close_box(ctx)
+			return false
+		}
 	}
 
-	scrim_el := sati.get_element_id(ctx = ctx)
-	scrim_resp := sati.interact(scrim_el, {pointer_only = true}, ctx)
-	if scrim_resp.activated || sati.shortcut_pressed(.Escape, {}, ctx) {
-		open^ = false
-		sati.request_frame(ctx)
-		sati.close_box(ctx)
-		return false
-	}
+	st, _ := sati.element_state(M3_Sheet_Drag, state_anchor, ctx)
+	drag_down := st != nil ? max(st.drag_y, 0) : 0
+	drag_up := st != nil ? max(-st.drag_y, 0) : 0
+	min_h := clamp(200 + (st != nil ? st.extra_h : 0) + drag_up, 200, 560)
 
 	shadows, shadow_count := elevation_shadows(.Level_3, s.shadow)
+	sheet_id: sati.ID = standard ? id : sati.ID("sheet")
 	if !sati.open_rich_box({
 		layout_direction = .TopToBottom,
 		width            = sati.grow(max = 640),
-		height           = sati.fit(min = 200),
-		padding          = {left = 24, right = 24, top = 16, bottom = 28},
-		child_gap        = 16,
+		height           = sati.fit(min = min_h),
+		padding          = {left = 24, right = 24, top = 8, bottom = 28},
+		child_gap        = 14,
 		alignment        = {.Center, .Start},
 		color            = s.surface_container_low,
 		corner_radius    = {top_left = 28, top_right = 28},
 		shadow           = shadows[:shadow_count],
 		consume_pointer  = true,
-	}, "sheet", ctx) {
-		sati.close_box(ctx)
+		floating = {
+			anchor           = .Viewport,
+			target_alignment = {.Center, .End},
+			self_alignment   = {.Center, .End},
+			offset           = {0, drag_down},
+			z_index          = standard ? 75 : 96,
+		},
+	}, sheet_id, ctx) {
+		if !standard {sati.close_box(ctx)}
 		return false
 	}
 
-	// M3 32x4dp drag handle.
+	if standard {
+		state_anchor = sati.get_element_id(ctx = ctx)
+		st, _ = sati.element_state(M3_Sheet_Drag, state_anchor, ctx)
+	}
+
+	// M3 32x4dp interactive drag handle (mouse + touch drag up to expand, drag down >= 80px to dismiss).
 	if sati.box({
-		width         = sati.fixed(32),
-		height        = sati.fixed(4),
-		color         = with_alpha(s.on_surface_variant, 0.40),
-		corner_radius = sati.corners(2),
-	}, "handle", ctx) {}
+		width     = sati.fixed(72),
+		height    = sati.fixed(24),
+		alignment = {.Center, .Center},
+	}, "handle_hit", ctx) {
+		hdl_el := sati.get_element_id(ctx = ctx)
+		hdl_r := sati.interact(hdl_el, {pointer_only = true}, ctx)
+		if hdl_r.hovered || hdl_r.captured || hdl_r.dragging {
+			sati.set_cursor(.Resize_Vertical, ctx)
+		}
+		if st != nil {
+			if hdl_r.pressed {
+				st.dragging = true
+				st.start_y = hdl_r.pointer_position.y
+				st.drag_y = 0
+			}
+			if hdl_r.released && st.dragging {
+				if st.drag_y >= 80 {
+					open^ = false
+					st^ = {}
+				} else {
+					if st.drag_y < -20 {
+						st.extra_h = clamp(st.extra_h - st.drag_y, 0, 340)
+					} else if st.drag_y > 20 && st.extra_h > 0 {
+						st.extra_h = max(st.extra_h - st.drag_y, 0)
+					}
+					st.dragging = false
+					st.drag_y = 0
+				}
+				sati.request_frame(ctx)
+			} else if (hdl_r.captured || hdl_r.dragging) && st.dragging {
+				st.drag_y = hdl_r.pointer_position.y - st.start_y
+				sati.request_frame(ctx)
+			}
+		}
+		if sati.box({
+			width         = sati.fixed(32),
+			height        = sati.fixed(4),
+			color         = with_alpha(s.on_surface_variant, (st != nil && st.dragging) ? 0.72 : 0.40),
+			corner_radius = sati.corners(2),
+		}, "handle", ctx) {}
+	}
 
 	if len(title) > 0 {
 		text(title, .Title_Large, s.on_surface, ctx = ctx)
@@ -114,18 +183,21 @@ bottom_sheet :: proc(
 	return true
 }
 
-// M3 Modal Side Sheet (right-aligned 320-400dp panel with header, close button, and scrim).
+// M3 Modal or Standard Side Sheet (right-aligned 360dp panel with header, close button, and optional scrim).
 @(private)
 close_m3_side_sheet_if :: proc(
 	open: ^bool,
 	title: string = "",
 	id: sati.ID = "m3_side_sheet",
 	ctx: ^sati.Context = nil,
+	standard: bool = false,
 	opened: bool = false,
 ) {
 	if opened {
 		sati.close_box(ctx)
-		sati.close_box(ctx)
+		if !standard {
+			sati.close_box(ctx)
+		}
 	}
 }
 
@@ -135,41 +207,46 @@ side_sheet :: proc(
 	title: string = "",
 	id: sati.ID = "m3_side_sheet",
 	ctx: ^sati.Context = nil,
+	standard: bool = false,
 ) -> bool {
 	if open == nil || !open^ {return false}
-	if sati.shortcut_pressed(.Escape, {}, ctx) {
+	if !standard && sati.shortcut_pressed(.Escape, {}, ctx) {
 		open^ = false
 		sati.request_frame(ctx)
 		return false
 	}
 	s := scheme(ctx)
 
-	if !sati.open_rich_box({
-		width           = sati.grow(),
-		height          = sati.grow(),
-		alignment       = {.End, .Start},
-		color           = with_alpha(s.scrim, 0.32),
-		consume_pointer = true,
-		floating = {
-			anchor           = .Viewport,
-			target_alignment = {.Start, .Start},
-			self_alignment   = {.Start, .Start},
-			z_index          = 95,
-		},
-	}, id, ctx) {
-		return false
-	}
+	if !standard {
+		if !sati.open_rich_box({
+			width           = sati.grow(),
+			height          = sati.grow(),
+			alignment       = {.End, .Start},
+			color           = with_alpha(s.scrim, 0.32),
+			consume_pointer = true,
+			floating = {
+				anchor           = .Viewport,
+				target_alignment = {.Start, .Start},
+				self_alignment   = {.Start, .Start},
+				z_index          = 95,
+			},
+		}, id, ctx) {
+			return false
+		}
 
-	scrim_el := sati.get_element_id(ctx = ctx)
-	scrim_resp := sati.interact(scrim_el, {pointer_only = true}, ctx)
-	if scrim_resp.activated || sati.shortcut_pressed(.Escape, {}, ctx) {
-		open^ = false
-		sati.request_frame(ctx)
-		sati.close_box(ctx)
-		return false
+		scrim_el := sati.get_element_id(ctx = ctx)
+		scrim_resp := sati.interact(scrim_el, {pointer_only = true}, ctx)
+		if scrim_resp.activated || sati.shortcut_pressed(.Escape, {}, ctx) {
+			open^ = false
+			sati.request_frame(ctx)
+			sati.close_box(ctx)
+			return false
+		}
 	}
 
 	shadows, shadow_count := elevation_shadows(.Level_3, s.shadow)
+	panel_id: sati.ID = standard ? id : sati.ID("panel")
+	borders := [1]sati.Border{{width = {left = 1}, color = s.outline_variant}}
 	if !sati.open_rich_box({
 		layout_direction = .TopToBottom,
 		width            = sati.fixed(360),
@@ -177,11 +254,18 @@ side_sheet :: proc(
 		padding          = sati.insets(24),
 		child_gap        = 16,
 		color            = s.surface_container_low,
-		corner_radius    = {top_left = 16, bottom_left = 16},
-		shadow           = shadows[:shadow_count],
+		corner_radius    = standard ? sati.Corner_Radius{} : sati.Corner_Radius{top_left = 16, bottom_left = 16},
+		border           = standard ? borders[:] : nil,
+		shadow           = standard ? nil : shadows[:shadow_count],
 		consume_pointer  = true,
-	}, "panel", ctx) {
-		sati.close_box(ctx)
+		floating = standard ? sati.Floating_Config{
+			anchor           = .Viewport,
+			target_alignment = {.End, .Start},
+			self_alignment   = {.End, .Start},
+			z_index          = 75,
+		} : {},
+	}, panel_id, ctx) {
+		if !standard {sati.close_box(ctx)}
 		return false
 	}
 

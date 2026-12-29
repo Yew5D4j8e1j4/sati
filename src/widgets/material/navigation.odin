@@ -8,10 +8,18 @@ import sati "../.."
 // - Navigation Rail (80dp side rail with 56x32dp active pill indicator)
 // - Tabs (Primary & Secondary, 48dp height with 3dp primary active indicator)
 
+Top_App_Bar_Style :: enum u8 {
+	Small,
+	Center_Aligned,
+	Medium, // 112dp two-row header
+	Large,  // 152dp two-row display header
+}
+
 Top_App_Bar_Config :: struct {
 	nav_icon: string,
 	scrolled: bool,
 	centered: bool,
+	style:    Top_App_Bar_Style,
 }
 
 top_app_bar :: proc(
@@ -22,6 +30,29 @@ top_app_bar :: proc(
 ) -> (nav_clicked: bool) {
 	s := scheme(ctx)
 	bg := config.scrolled ? s.surface_container : s.surface
+	is_centered := config.centered || config.style == .Center_Aligned
+
+	if config.style == .Medium || config.style == .Large {
+		bar_h: f32 = config.style == .Large ? 140 : 104
+		title_role: Type_Role = config.style == .Large ? .Headline_Medium : .Headline_Small
+		if sati.box({
+			layout_direction = .TopToBottom,
+			width            = sati.grow(),
+			height           = sati.fixed(bar_h),
+			padding          = {left = 8, right = 16, top = 8, bottom = 16},
+			color            = bg,
+		}, id, ctx) {
+			if sati.box({width = sati.grow(), height = sati.fixed(40), alignment = {.Start, .Center}}, "top", ctx) {
+				if len(config.nav_icon) > 0 {
+					nav_clicked = icon_button(config.nav_icon, {variant = .Standard}, "nav", ctx)
+				}
+			}
+			if sati.box({width = sati.grow(), height = sati.grow(), padding = {left = 8}, alignment = {.Start, .End}}, "bot", ctx) {
+				text(title, title_role, s.on_surface, ellipsis = true, ctx = ctx)
+			}
+		}
+		return nav_clicked
+	}
 
 	bar_h := max(64 + density_delta(ctx) * 2, 48)
 	if sati.box({
@@ -39,7 +70,7 @@ top_app_bar :: proc(
 			width     = sati.grow(),
 			height    = sati.grow(),
 			padding   = {left = len(config.nav_icon) > 0 ? 4 : 8},
-			alignment = {config.centered ? .Center : .Start, .Center},
+			alignment = {is_centered ? .Center : .Start, .Center},
 		}, "title_wrap", ctx) {
 			text(title, .Title_Large, s.on_surface, ellipsis = true, ctx = ctx)
 		}
@@ -128,15 +159,63 @@ navigation_bar :: proc(
 	return changed
 }
 
-// M3 Navigation Rail (80dp width, 56x32dp active pill indicator).
+// M3 Navigation Rail (80dp collapsed or 220dp M3 Expressive expanded horizontal pill rail).
 navigation_rail :: proc(
 	items: []Nav_Item,
 	selected: ^int,
 	id: sati.ID = "nav_rail",
 	ctx: ^sati.Context = nil,
+	expanded: bool = false,
 ) -> (changed: bool) {
 	if selected == nil || len(items) == 0 {return false}
 	s := scheme(ctx)
+
+	if expanded {
+		if sati.box({
+			layout_direction = .TopToBottom,
+			width            = sati.fixed(220),
+			height           = sati.grow(),
+			padding          = {top = 12, bottom = 12, left = 12, right = 12},
+			child_gap        = 4,
+			alignment        = {.Start, .Start},
+			color            = s.surface,
+		}, id, ctx) {
+			for item, i in items {
+				active := selected^ == i
+				item_id := sati.id("rail_item", u64(i))
+				pill_bg := active ? sati.Color(s.secondary_container) : nil
+				fg := active ? s.on_secondary_container : s.on_surface_variant
+				if sati.rich_box({
+					width         = sati.grow(),
+					height        = sati.fixed(48),
+					padding       = {left = 16, right = 16},
+					child_gap     = 12,
+					alignment     = {.Start, .Center},
+					color         = pill_bg,
+					corner_radius = shape_corners(.Full),
+					clip          = {horizontal = true, vertical = true},
+				}, item_id, ctx) {
+					el := sati.get_element_id(ctx = ctx)
+					resp := sati.interact(el, {}, ctx)
+					if resp.hovered || resp.held {sati.set_cursor(.Pointer, ctx)}
+					if resp.activated && selected^ != i {
+						selected^ = i
+						changed = true
+						sati.request_frame(ctx)
+					}
+					draw_state_layer(el, resp, fg, false, ctx)
+					text(item.icon, .Title_Medium, fg, ctx = ctx)
+					if sati.box({width = sati.grow()}, "lbl", ctx) {
+						text(item.label, .Label_Large, active ? s.on_secondary_container : s.on_surface, ellipsis = true, ctx = ctx)
+					}
+					if len(item.badge) > 0 {
+						badge(item.badge == "•" ? "" : item.badge, "bdg", ctx)
+					}
+				}
+			}
+		}
+		return changed
+	}
 
 	if sati.box({
 		layout_direction = .TopToBottom,
@@ -205,12 +284,14 @@ navigation_rail :: proc(
 	return changed
 }
 
-// M3 Tabs (48dp height, outline_variant bottom divider, 3dp primary active indicator).
+// M3 Tabs (Primary or Secondary full-width underline, fixed or horizontally scrollable).
 tabs :: proc(
 	labels: []string,
 	selected: ^int,
 	id: sati.ID = "tabs",
 	ctx: ^sati.Context = nil,
+	secondary: bool = false,
+	scrollable: bool = false,
 ) -> (changed: bool) {
 	if selected == nil || len(labels) == 0 {return false}
 	s := scheme(ctx)
@@ -221,14 +302,17 @@ tabs :: proc(
 		height = sati.fixed(48),
 		color  = s.surface,
 		border = bot_border[:],
+		scroll = scrollable ? sati.Scroll_Config{horizontal = true} : {},
+		clip   = scrollable ? sati.Clip_Config{horizontal = true} : {},
 	}, id, ctx) {
 		for lbl, i in labels {
 			active := selected^ == i
 			tab_id := sati.id("tab", u64(i))
-			fg := active ? s.primary : s.on_surface_variant
+			fg := active ? (secondary ? s.on_surface : s.primary) : s.on_surface_variant
 			if sati.rich_box({
-				width     = sati.grow(),
+				width     = scrollable ? sati.fit(min = 96) : sati.grow(),
 				height    = sati.grow(),
+				padding   = scrollable ? sati.Insets{left = 16, right = 16} : {},
 				alignment = {.Center, .Center},
 				clip      = {horizontal = true, vertical = true},
 			}, tab_id, ctx) {
@@ -245,14 +329,18 @@ tabs :: proc(
 				if active {
 					b, has_b := sati.previous_bounds(el, ctx)
 					tw := has_b ? b.width : 80
-					ind_w := clamp(tw * 0.5, 24, tw - 16)
-					sati.draw_rect(
-						{(tw - ind_w) * 0.5, 45, ind_w, 3},
-						s.primary,
-						{top_left = 3, top_right = 3},
-						layer = .Foreground,
-						ctx = ctx,
-					)
+					if secondary {
+						sati.draw_rect({0, 46, tw, 2}, s.primary, layer = .Foreground, ctx = ctx)
+					} else {
+						ind_w := clamp(tw * 0.5, 24, tw - 16)
+						sati.draw_rect(
+							{(tw - ind_w) * 0.5, 45, ind_w, 3},
+							s.primary,
+							{top_left = 3, top_right = 3},
+							layer = .Foreground,
+							ctx = ctx,
+						)
+					}
 				}
 			}
 		}

@@ -166,3 +166,86 @@ material_behavior_contrast_switch_drag_sheets_and_range_slider :: proc(t: ^testi
 	if !testing.expect(t, run_frame(&sw, &bs_open, &ss_open, &lo, &hi, &ctx)) {return}
 	testing.expect(t, sw, "dragging M3 switch thumb past midpoint should toggle it on")
 }
+
+@(test)
+material_new_widgets_and_sheet_drag :: proc(t: ^testing.T) {
+	ctx: sati.Context
+	if !testing.expect(t, sati.init_headless(960, 720, ctx = &ctx) == .None) {return}
+	defer {
+		clear_theme(&ctx)
+		sati.deinit(&ctx)
+	}
+	set_theme(theme_from_seed(hex_rgb(M3_BASELINE_SEED), .Light, .Tonal_Spot), &ctx)
+
+	bs_open := true
+	mn_open := true
+	dr_open := false
+	sv_open := false
+	fs_open := false
+	dr_sel := 0
+	dd_sel := 0
+	tab_sel := 0
+	sel_d := Date{2026, 12, 10}
+	end_d := Date{2026, 12, 18}
+	sel_t := Time_Of_Day{14, 30}
+	cv: f32 = 0.2
+	vv: f32 = 0.6
+	ref := false
+	sbuf: [dynamic]u8
+	defer delete(sbuf)
+
+	run_frame := proc(
+		bs_open, mn_open, dr_open, sv_open, fs_open, ref: ^bool,
+		dr_sel, dd_sel, tab_sel: ^int,
+		sel_d, end_d: ^Date,
+		sel_t: ^Time_Of_Day,
+		cv, vv: ^f32,
+		sbuf: ^[dynamic]u8,
+		ctx: ^sati.Context,
+	) -> bool {
+		if !sati.begin_frame(ctx) {return false}
+		s := scheme(ctx)
+		if sati.box({layout_direction = .TopToBottom, width = sati.grow(), height = sati.grow(), color = s.surface}, "root", ctx) {
+			_ = top_app_bar("Test", {nav_icon = "≡", style = .Medium}, "ab", ctx)
+			_ = tabs({"One", "Two", "Three"}, tab_sel, "st", ctx, secondary = true, scrollable = true)
+			_ = exposed_dropdown_menu("Country", {"US", "CA", "JP"}, dd_sel, true, sati.fixed(200), s.surface, false, "dd", ctx)
+			_ = slider(cv, {min_value = -1, max_value = 1, centered = true}, "cs", ctx)
+			_ = slider(vv, {min_value = 0, max_value = 1, vertical = true}, "vs", ctx)
+			_ = date_picker(sel_d, end_d, {2026, 12, 28}, nil, "dp", ctx)
+			_ = time_picker(sel_t, "tp", ctx)
+			_ = pull_to_refresh(ref, "Pull", "ptr", ctx)
+			_ = carousel({{title = "A", color = s.primary_container, fg = s.on_primary_container}}, 120, "car", ctx)
+			_, _ = bottom_app_bar({"✓", "✎"}, "+", "bab", ctx)
+			if docked_toolbar(true, "dtb", ctx) {
+				_ = button("OK", {variant = .Filled}, "ok", ctx)
+			}
+			_ = menu(mn_open, {{label = "Cut", trailing_text = "Ctrl+X"}}, 180, "mn", ctx)
+		}
+		_ = navigation_drawer(dr_open, {{label = "Inbox", icon = "✉"}}, dr_sel, "Drawer", true, "dr", ctx)
+		_ = search_view(sv_open, sbuf, {"Item 1"}, "Search", "sv", ctx)
+		if fullscreen_dialog(fs_open, "New", "Save", nil, "fs", ctx) {
+			text("Body", .Body_Medium, ctx = ctx)
+		}
+		if bottom_sheet(bs_open, "Sheet", "bs", ctx) {
+			text("Drag me", .Body_Medium, ctx = ctx)
+		}
+		return sati.end_frame(ctx)
+	}
+
+	// Render initial frame with bottom_sheet and menu open.
+	if !testing.expect(t, run_frame(&bs_open, &mn_open, &dr_open, &sv_open, &fs_open, &ref, &dr_sel, &dd_sel, &tab_sel, &sel_d, &end_d, &sel_t, &cv, &vv, &sbuf, &ctx)) {return}
+	if !testing.expect(t, run_frame(&bs_open, &mn_open, &dr_open, &sv_open, &fs_open, &ref, &dr_sel, &dd_sel, &tab_sel, &sel_d, &end_d, &sel_t, &cv, &vv, &sbuf, &ctx)) {return}
+
+	// Verify dragging the bottom_sheet handle down >= 80px dismisses it!
+	// Handle hit area is centered horizontally (x = 480) near the top of the 200px bottom sheet (y ~ 540).
+	start_pt := [2]f32{480, 540}
+	end_pt := [2]f32{480, 650}
+	sati.headless_push_input({kind = .Pointer_Move, position = start_pt}, &ctx)
+	sati.headless_push_input({kind = .Pointer_Down, position = start_pt, click_count = 1}, &ctx)
+	if !testing.expect(t, run_frame(&bs_open, &mn_open, &dr_open, &sv_open, &fs_open, &ref, &dr_sel, &dd_sel, &tab_sel, &sel_d, &end_d, &sel_t, &cv, &vv, &sbuf, &ctx)) {return}
+	sati.headless_push_input({kind = .Pointer_Move, position = end_pt}, &ctx)
+	if !testing.expect(t, run_frame(&bs_open, &mn_open, &dr_open, &sv_open, &fs_open, &ref, &dr_sel, &dd_sel, &tab_sel, &sel_d, &end_d, &sel_t, &cv, &vv, &sbuf, &ctx)) {return}
+	sati.headless_push_input({kind = .Pointer_Up, position = end_pt, click_count = 1}, &ctx)
+	if !testing.expect(t, run_frame(&bs_open, &mn_open, &dr_open, &sv_open, &fs_open, &ref, &dr_sel, &dd_sel, &tab_sel, &sel_d, &end_d, &sel_t, &cv, &vv, &sbuf, &ctx)) {return}
+	testing.expect(t, !bs_open, "dragging bottom_sheet handle down >= 80px should dismiss it")
+}

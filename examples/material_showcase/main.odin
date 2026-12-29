@@ -17,37 +17,56 @@ SEED_PRESETS :: [?]struct {
 }
 
 App_State :: struct {
-	dark_mode:     bool,
-	seed_idx:      int,
-	variant_idx:   int,
-	density_idx:   int,
-	tab_idx:       int,
-	nav_idx:       int,
-	seg_idx:       int,
-	cb_a, cb_b:    bool,
-	sw_a, sw_b:    bool,
-	radio_idx:     int,
-	slider_val:    f32,
-	step_val:      f32,
-	chip_sel:      [3]bool,
-	dialog_open:   bool,
-	sheet_open:    bool,
-	side_open:     bool,
-	show_snackbar: bool,
-	filled_buf:    [dynamic]u8,
-	outlined_buf:  [dynamic]u8,
-	search_buf:    [dynamic]u8,
-	range_lo:      f32,
-	range_hi:      f32,
-	exp_toggle:    bool,
-	exp_group_idx: int,
-	exp_conn_idx:  int,
-	fab_menu_open: bool,
-	toolbar_float: bool,
-	status_msg:    string,
-	font_reg:      sati.Font,
-	font_med:      sati.Font,
-	initialized:   bool,
+	dark_mode:      bool,
+	seed_idx:       int,
+	variant_idx:    int,
+	density_idx:    int,
+	tab_idx:        int,
+	sec_tab_idx:    int,
+	nav_idx:        int,
+	rail_expanded:  bool,
+	drawer_open:    bool,
+	drawer_sel:     int,
+	seg_idx:        int,
+	cb_a, cb_b:     bool,
+	sw_a, sw_b:     bool,
+	radio_idx:      int,
+	slider_val:     f32,
+	step_val:       f32,
+	center_val:     f32,
+	vert_val:       f32,
+	chip_sel:       [3]bool,
+	chip_dismissed: bool,
+	dialog_open:    bool,
+	fs_dialog_open: bool,
+	sheet_open:     bool,
+	side_open:      bool,
+	search_open:    bool,
+	menu_open:      bool,
+	rich_tip_open:  bool,
+	dropdown_idx:   int,
+	show_snackbar:  bool,
+	show_docked_tb: bool,
+	refreshing:     bool,
+	filled_buf:     [dynamic]u8,
+	outlined_buf:   [dynamic]u8,
+	search_buf:     [dynamic]u8,
+	date_in_buf:    [dynamic]u8,
+	sel_date:       m3x.Date,
+	range_end:      m3x.Date,
+	date_range_on:  bool,
+	sel_time:       m3x.Time_Of_Day,
+	range_lo:       f32,
+	range_hi:       f32,
+	exp_toggle:     bool,
+	exp_group_idx:  int,
+	exp_conn_idx:   int,
+	fab_menu_open:  bool,
+	toolbar_float:  bool,
+	status_msg:     string,
+	font_reg:       sati.Font,
+	font_med:       sati.Font,
+	initialized:    bool,
 }
 
 app: App_State
@@ -72,9 +91,13 @@ main :: proc() {
 		sw_a       = true,
 		slider_val = 0.65,
 		step_val   = 0.40,
+		center_val = 0.25,
+		vert_val   = 0.70,
 		range_lo   = 0.20,
 		range_hi   = 0.80,
 		chip_sel   = {true, false, true},
+		sel_date   = {2026, 12, 28},
+		sel_time   = {14, 30},
 	}
 	append(&app.filled_buf, "Material 3")
 	append(&app.outlined_buf, "hello@sati.dev")
@@ -82,8 +105,9 @@ main :: proc() {
 		delete(app.filled_buf)
 		delete(app.outlined_buf)
 		delete(app.search_buf)
+		delete(app.date_in_buf)
 	}
-	if sati.open_window(build_ui, "Sati Material Design 3 Showcase", 1080, 760) != .None {
+	if sati.open_window(build_ui, "Sati Material Design 3 Showcase", 1160, 820) != .None {
 		return
 	}
 	defer sati.deinit()
@@ -104,17 +128,18 @@ build_ui :: proc(ctx: ^sati.Context) {
 		height           = sati.grow(),
 		color            = s.surface,
 	}, "root", ctx) {
-		if m3x.top_app_bar("Material 3 Expressive (M3X)", {nav_icon = "≡", scrolled = true}, "app_bar", ctx) {
-			app.show_snackbar = !app.show_snackbar
+		if m3x.top_app_bar("Material 3 Expressive", {nav_icon = "≡", scrolled = true}, "app_bar", ctx) {
+			app.drawer_open = !app.drawer_open
 		}
 
 		if sati.box({width = sati.grow(), height = sati.grow()}, "body_row", ctx) {
 			_ = m3x.navigation_rail({
-				{label = "Expressive", icon = "✦", badge = "New"},
+				{label = "Expressive", icon = "✦", badge = "4"},
 				{label = "Widgets", icon = "◈"},
 				{label = "Inputs", icon = "✎", badge = "•"},
+				{label = "Pickers", icon = "▦"},
 				{label = "Colors", icon = "◐"},
-			}, &app.nav_idx, "rail", ctx)
+			}, &app.nav_idx, "rail", ctx, app.rail_expanded)
 
 			m3x.divider(vertical = true, id = "rail_div", ctx = ctx)
 
@@ -127,23 +152,41 @@ build_ui :: proc(ctx: ^sati.Context) {
 				scroll           = {vertical = true},
 			}, "content", ctx) {
 				if m3x.card({variant = .Outlined, width = sati.grow(), child_gap = 12}, "theme_card", ctx) {
-					if sati.box({width = sati.grow(), child_gap = 16, alignment = {.Start, .Center}}, "theme_top", ctx) {
-						m3x.text("Dynamic Color (HCT)", .Title_Medium, ctx = ctx)
-						if m3x.switch_toggle(&app.dark_mode, {label = "Dark Mode", show_icons = true}, "dark_sw", ctx) {
+					if sati.rich_box({width = sati.grow(), child_gap = 10, cross_gap = 8, flex_wrap = true, alignment = {.Start, .Center}}, "theme_top", ctx) {
+						m3x.text("Theme & Overlays", .Title_Medium, ctx = ctx)
+						if m3x.switch_toggle(&app.dark_mode, {label = "Dark", show_icons = true}, "dark_sw", ctx) {
 							apply_m3(ctx)
 						}
-						if m3x.button("Dialog", {variant = .Tonal}, "open_dlg", ctx) {
-							app.dialog_open = true
+						if m3x.button(app.rail_expanded ? "Collapse Rail" : "Expand Rail", {variant = .Outlined}, "exp_rail", ctx) {
+							app.rail_expanded = !app.rail_expanded
 						}
-						if m3x.button("Bottom Sheet", {variant = .Outlined}, "open_bs", ctx) {
-							app.sheet_open = true
+						if m3x.button("Dialog", {variant = .Tonal}, "open_dlg", ctx) {app.dialog_open = true}
+						if m3x.button("Full-Screen", {variant = .Tonal}, "open_fs", ctx) {app.fs_dialog_open = true}
+						if m3x.button("Bottom Sheet", {variant = .Outlined}, "open_bs", ctx) {app.sheet_open = true}
+						if m3x.button("Side Sheet", {variant = .Outlined}, "open_ss", ctx) {app.side_open = true}
+						if m3x.button("Search View", {variant = .Outlined}, "open_sv", ctx) {app.search_open = true}
+						if sati.box({width = sati.fit(), height = sati.fit()}, "menu_wrap", ctx) {
+							if m3x.button("Menu ▾", {variant = .Outlined}, "open_mn", ctx) {app.menu_open = !app.menu_open}
+							picked := m3x.menu(&app.menu_open, {
+								{label = "Cut", leading_icon = "✂", trailing_text = "Ctrl+X"},
+								{label = "Copy", leading_icon = "❐", trailing_text = "Ctrl+C"},
+								{label = "Paste", leading_icon = "❏", trailing_text = "Ctrl+V", divider_after = true},
+								{label = "Settings", leading_icon = "⚙"},
+								{label = "Archived", leading_icon = "▤", disabled = true},
+							}, 210, "demo_menu", ctx)
+							if picked >= 0 {
+								app.status_msg = "Selected menu item"
+								app.show_snackbar = true
+							}
 						}
-						if m3x.button("Side Sheet", {variant = .Outlined}, "open_ss", ctx) {
-							app.side_open = true
+						if sati.box({width = sati.fit(), height = sati.fit()}, "rtip_wrap", ctx) {
+							if m3x.button("Rich Tooltip", {variant = .Text}, "open_rt", ctx) {app.rich_tip_open = !app.rich_tip_open}
+							if m3x.rich_tooltip(&app.rich_tip_open, "Keyboard & Touch", "Drag handles on bottom sheets, sliders, carousels, and the analog clock dial work with mouse and touch.", "Got it", "demo_rt", ctx) {
+								app.status_msg = "Tooltip action triggered"
+								app.show_snackbar = true
+							}
 						}
-						if m3x.button("Snackbar", {variant = .Text}, "open_snk", ctx) {
-							app.show_snackbar = !app.show_snackbar
-						}
+						if m3x.button("Snackbar", {variant = .Text}, "open_snk", ctx) {app.show_snackbar = !app.show_snackbar}
 					}
 					if sati.box({width = sati.grow(), child_gap = 8, alignment = {.Start, .Center}}, "seeds", ctx) {
 						presets := SEED_PRESETS
@@ -219,41 +262,76 @@ build_ui :: proc(ctx: ^sati.Context) {
 								_ = m3x.icon_button("✎", {variant = .Standard}, "tb_1", ctx)
 								_ = m3x.icon_button("★", {variant = .Standard}, "tb_2", ctx)
 								_ = m3x.icon_button("⚙", {variant = .Standard}, "tb_3", ctx)
-								if m3x.button(app.toolbar_float ? "Dock" : "Float", {variant = .Filled}, "tb_fl", ctx) {
+								if m3x.button(app.toolbar_float ? "Unfloat" : "Float", {variant = .Filled}, "tb_fl", ctx) {
 									app.toolbar_float = !app.toolbar_float
+								}
+								if m3x.button(app.show_docked_tb ? "Hide Dock" : "Docked Bar", {variant = .Tonal}, "tb_dk", ctx) {
+									app.show_docked_tb = !app.show_docked_tb
 								}
 							}
 						}
 					}
+
+					if m3x.card({variant = .Outlined, width = sati.grow(), child_gap = 12}, "exp_car_card", ctx) {
+						m3x.text("Multi-Browse Carousel (Drag Horizontally) & Pull-to-Refresh", .Title_Medium, ctx = ctx)
+						if m3x.pull_to_refresh(&app.refreshing, "Drag down to refresh", "exp_ptr", ctx) {
+							app.status_msg = "Refresh triggered"
+							app.show_snackbar = true
+						}
+						car_idx := m3x.carousel({
+							{title = "Hero Card", subtitle = "Drag or click to focus", color = s.primary_container, fg = s.on_primary_container},
+							{title = "Secondary", subtitle = "Dynamic width morph", color = s.secondary_container, fg = s.on_secondary_container},
+							{title = "Tertiary", subtitle = "Touch + mouse drag", color = s.tertiary_container, fg = s.on_tertiary_container},
+							{title = "Surface", subtitle = "Container highest", color = s.surface_container_highest, fg = s.on_surface},
+							{title = "Accent", subtitle = "Primary surface", color = s.primary, fg = s.on_primary},
+						}, 148, "exp_car", ctx)
+						if car_idx >= 0 {
+							app.status_msg = fmt.tprintf("Focused carousel item %d", car_idx + 1)
+							app.show_snackbar = true
+						}
+					}
 				} else if app.nav_idx == 1 {
-					_ = m3x.tabs({"Buttons & Chips", "Cards & Lists", "Progress"}, &app.tab_idx, "tabs", ctx)
+					_ = m3x.tabs({"Buttons & Chips", "Cards & Lists", "Bars & Progress"}, &app.tab_idx, "tabs", ctx)
+					_ = m3x.tabs({"Overview", "Specs", "Tokens", "States", "Motion", "Layout"}, &app.sec_tab_idx, "sec_tabs", ctx, secondary = true, scrollable = true)
 
 					if app.tab_idx == 0 {
 						if m3x.card({variant = .Elevated, width = sati.grow(), child_gap = 16}, "btn_card", ctx) {
-							m3x.text("Buttons", .Title_Medium, ctx = ctx)
+							m3x.text("Buttons, FAB Sizes & Plain Tooltip", .Title_Medium, ctx = ctx)
 							if sati.box({child_gap = 12, alignment = {.Start, .Center}}, "btn_row", ctx) {
 								_ = m3x.button("Filled", {variant = .Filled}, "b_fill", ctx)
 								_ = m3x.button("Tonal", {variant = .Tonal}, "b_tonal", ctx)
 								_ = m3x.button("Elevated", {variant = .Elevated}, "b_elev", ctx)
 								_ = m3x.button("Outlined", {variant = .Outlined}, "b_out", ctx)
-								_ = m3x.button("Text", {variant = .Text}, "b_txt", ctx)
+								if sati.box({width = sati.fit(), height = sati.fit()}, "tip_host", ctx) {
+									el := sati.get_element_id(ctx = ctx)
+									r := sati.interact(el, {pointer_only = true}, ctx)
+									_ = m3x.button("Hover for Tooltip", {variant = .Text}, "b_txt", ctx)
+									m3x.plain_tooltip(r, "Plain M3 Tooltip", "ptip", ctx)
+								}
 								_ = m3x.button("Disabled", {variant = .Filled, disabled = true}, "b_dis", ctx)
 							}
 							if sati.box({child_gap = 12, alignment = {.Start, .Center}}, "fab_row", ctx) {
 								_ = m3x.fab("+", {size = .Small, color_role = .Surface}, "fab_s", ctx)
 								_ = m3x.fab("+", {size = .Regular, color_role = .Primary}, "fab_r", ctx)
-								_ = m3x.fab("✎", {label = "Compose", color_role = .Tertiary}, "fab_ext", ctx)
+								_ = m3x.fab("✦", {size = .Medium, color_role = .Secondary}, "fab_m", ctx)
+								_ = m3x.fab("+", {size = .Large, color_role = .Tertiary}, "fab_l", ctx)
+								_ = m3x.fab("✎", {label = "Compose", color_role = .Primary}, "fab_ext", ctx)
 								_ = m3x.icon_button("★", {variant = .Filled, toggle = true, selected = true}, "ib_f", ctx)
 								_ = m3x.icon_button("♥", {variant = .Tonal, toggle = true, selected = true}, "ib_t", ctx)
 								_ = m3x.icon_button("⚙", {variant = .Outlined}, "ib_o", ctx)
 							}
 							_ = m3x.segmented_button({"Day", "Week", "Month", "Year"}, &app.seg_idx, "seg_demo", ctx = ctx)
-							if sati.box({child_gap = 8}, "chips_row", ctx) {
+							if sati.box({child_gap = 8, alignment = {.Start, .Center}}, "chips_row", ctx) {
 								chip_labels := [3]string{"Filter A", "Filter B", "Filter C"}
 								for lbl, i in chip_labels {
 									if m3x.chip(lbl, {variant = .Filter, selected = app.chip_sel[i]}, sati.id("fc", u64(i)), ctx) {
 										app.chip_sel[i] = !app.chip_sel[i]
 									}
+								}
+								if !app.chip_dismissed {
+									_ = m3x.chip("Alex Rivera", {variant = .Input, avatar = "AR", closable = true, dismissed = &app.chip_dismissed}, "ic_av", ctx)
+								} else if m3x.chip("Restore Chip", {variant = .Suggestion, icon = "↺"}, "ic_rst", ctx) {
+									app.chip_dismissed = false
 								}
 							}
 						}
@@ -281,7 +359,7 @@ build_ui :: proc(ctx: ^sati.Context) {
 						}
 					} else {
 						if m3x.card({variant = .Outlined, width = sati.grow(), child_gap = 16}, "prog_card", ctx) {
-							m3x.text("Progress Indicators & Badges", .Title_Medium, ctx = ctx)
+							m3x.text("Progress Indicators, Badges & App Bars", .Title_Medium, ctx = ctx)
 							m3x.linear_progress(app.slider_val, id = "lp_det", ctx = ctx)
 							m3x.linear_progress(indeterminate = true, id = "lp_ind", ctx = ctx)
 							if sati.box({child_gap = 20, alignment = {.Start, .Center}}, "cp_row", ctx) {
@@ -291,11 +369,13 @@ build_ui :: proc(ctx: ^sati.Context) {
 								m3x.badge("9", "bdg_9", ctx)
 								m3x.badge("99+", "bdg_99", ctx)
 							}
+							_ = m3x.top_app_bar("Medium Top App Bar", {nav_icon = "←", scrolled = true, style = .Medium}, "med_bar", ctx)
+							_, _ = m3x.bottom_app_bar({"✓", "✎", "⌕", "⚙"}, "+", "demo_bab", ctx)
 						}
 					}
 				} else if app.nav_idx == 2 {
 					if m3x.card({variant = .Outlined, width = sati.grow(), child_gap = 16}, "inputs_card", ctx) {
-						m3x.text("Search Bar, Text Fields & Selection Controls", .Title_Medium, ctx = ctx)
+						m3x.text("Search Bar, Text Fields, Exposed Dropdown & Sliders", .Title_Medium, ctx = ctx)
 						_ = m3x.search_bar(&app.search_buf, "Search Material 3 components…", id = "m3_sb", ctx = ctx)
 						if sati.box({width = sati.grow(), child_gap = 16}, "tf_row", ctx) {
 							_ = m3x.text_field(&app.filled_buf, {
@@ -311,6 +391,10 @@ build_ui :: proc(ctx: ^sati.Context) {
 								max_bytes       = 64,
 							}, "tf_outlined", ctx)
 						}
+						if sati.box({width = sati.grow(), child_gap = 16, alignment = {.Start, .Center}}, "dd_row", ctx) {
+							_ = m3x.exposed_dropdown_menu("Country (Outlined)", {"United States", "Canada", "Japan", "Germany", "Brazil"}, &app.dropdown_idx, true, sati.fixed(240), s.surface, false, "dd_out", ctx)
+							_ = m3x.exposed_dropdown_menu("Country (Filled)", {"United States", "Canada", "Japan", "Germany", "Brazil"}, &app.dropdown_idx, false, sati.fixed(240), s.surface, false, "dd_fil", ctx)
+						}
 						if sati.box({child_gap = 24, alignment = {.Start, .Center}}, "sel_row", ctx) {
 							_ = m3x.checkbox(&app.cb_a, {label = "Checked"}, "cb_a", ctx)
 							_ = m3x.checkbox(&app.cb_b, {label = "Unchecked"}, "cb_b", ctx)
@@ -322,13 +406,32 @@ build_ui :: proc(ctx: ^sati.Context) {
 							if m3x.radio_button(app.radio_idx == 1, "Comfortable", id = "r1", ctx = ctx) {app.radio_idx = 1}
 							if m3x.radio_button(app.radio_idx == 2, "Spacious", id = "r2", ctx = ctx) {app.radio_idx = 2}
 						}
-						if sati.box({layout_direction = .TopToBottom, width = sati.grow(), child_gap = 4}, "sl_col", ctx) {
-							m3x.text(fmt.tprintf("Continuous Slider: %.0f%%", app.slider_val * 100), .Label_Medium, s.on_surface_variant, ctx = ctx)
-							_ = m3x.slider(&app.slider_val, {min_value = 0, max_value = 1, width = sati.fixed(320)}, "sl_cont", ctx)
-							m3x.text(fmt.tprintf("Discrete Slider (5 steps): %.0f%%", app.step_val * 100), .Label_Medium, s.on_surface_variant, ctx = ctx)
-							_ = m3x.slider(&app.step_val, {min_value = 0, max_value = 1, steps = 5, width = sati.fixed(320)}, "sl_disc", ctx)
-							m3x.text(fmt.tprintf("Range Slider: %.0f%% – %.0f%%", app.range_lo * 100, app.range_hi * 100), .Label_Medium, s.on_surface_variant, ctx = ctx)
-							_ = m3x.range_slider(&app.range_lo, &app.range_hi, 0, 1, sati.fixed(320), id = "sl_rng", ctx = ctx)
+						if sati.box({width = sati.grow(), child_gap = 28, alignment = {.Start, .Start}}, "sl_wrap", ctx) {
+							if sati.box({layout_direction = .TopToBottom, width = sati.grow(), child_gap = 4}, "sl_col", ctx) {
+								m3x.text(fmt.tprintf("Continuous Slider: %.0f%%", app.slider_val * 100), .Label_Medium, s.on_surface_variant, ctx = ctx)
+								_ = m3x.slider(&app.slider_val, {min_value = 0, max_value = 1, width = sati.fixed(320)}, "sl_cont", ctx)
+								m3x.text(fmt.tprintf("Discrete Slider (5 steps): %.0f%%", app.step_val * 100), .Label_Medium, s.on_surface_variant, ctx = ctx)
+								_ = m3x.slider(&app.step_val, {min_value = 0, max_value = 1, steps = 5, width = sati.fixed(320)}, "sl_disc", ctx)
+								m3x.text(fmt.tprintf("Centered Slider: %+.0f", app.center_val * 100), .Label_Medium, s.on_surface_variant, ctx = ctx)
+								_ = m3x.slider(&app.center_val, {min_value = -1, max_value = 1, centered = true, width = sati.fixed(320)}, "sl_cen", ctx)
+								m3x.text(fmt.tprintf("Range Slider: %.0f%% – %.0f%%", app.range_lo * 100, app.range_hi * 100), .Label_Medium, s.on_surface_variant, ctx = ctx)
+								_ = m3x.range_slider(&app.range_lo, &app.range_hi, 0, 1, sati.fixed(320), id = "sl_rng", ctx = ctx)
+							}
+							if sati.box({layout_direction = .TopToBottom, child_gap = 6, alignment = {.Center, .Start}}, "vsl_col", ctx) {
+								m3x.text(fmt.tprintf("Vertical %.0f%%", app.vert_val * 100), .Label_Medium, s.on_surface_variant, ctx = ctx)
+								_ = m3x.slider(&app.vert_val, {min_value = 0, max_value = 1, vertical = true, height = sati.fixed(180)}, "sl_vert", ctx)
+							}
+						}
+					}
+				} else if app.nav_idx == 3 {
+					if m3x.card({variant = .Outlined, width = sati.grow(), child_gap = 16}, "pick_card", ctx) {
+						if sati.box({width = sati.grow(), child_gap = 16, alignment = {.Start, .Center}}, "pick_hdr", ctx) {
+							m3x.text("Date Picker & Analog Time Picker", .Title_Medium, ctx = ctx)
+							_ = m3x.switch_toggle(&app.date_range_on, {label = "Date Range Mode"}, "dr_sw", ctx)
+						}
+						if sati.rich_box({width = sati.grow(), child_gap = 24, cross_gap = 20, flex_wrap = true, alignment = {.Start, .Start}}, "pick_row", ctx) {
+							_ = m3x.date_picker(&app.sel_date, app.date_range_on ? &app.range_end : nil, {2026, 12, 28}, &app.date_in_buf, "demo_dp", ctx)
+							_ = m3x.time_picker(&app.sel_time, "demo_tp", ctx)
 						}
 					}
 				} else {
@@ -372,8 +475,52 @@ build_ui :: proc(ctx: ^sati.Context) {
 			}
 		}
 
+		if app.show_docked_tb {
+			if m3x.docked_toolbar(true, "demo_docked", ctx) {
+				_ = m3x.icon_button("◀", {variant = .Standard}, "dt_1", ctx)
+				_ = m3x.icon_button("▶", {variant = .Standard}, "dt_2", ctx)
+				_ = m3x.icon_button("★", {variant = .Standard}, "dt_3", ctx)
+				_ = m3x.icon_button("⚙", {variant = .Standard}, "dt_4", ctx)
+				if m3x.button("Done", {variant = .Filled}, "dt_done", ctx) {app.show_docked_tb = false}
+			}
+		}
+
+		if m3x.navigation_drawer(&app.drawer_open, {
+			{section_title = "Mail"},
+			{label = "Inbox", icon = "✉", badge = "24"},
+			{label = "Outbox", icon = "➤"},
+			{label = "Favorites", icon = "★", badge = "3"},
+			{section_title = "Labels", divider_above = true},
+			{label = "Work", icon = "◈"},
+			{label = "Personal", icon = "◐"},
+		}, &app.drawer_sel, "Material 3 Drawer", true, "demo_drawer", ctx) {
+			app.status_msg = "Switched drawer destination"
+			app.show_snackbar = true
+		}
+
+		if m3x.search_view(&app.search_open, &app.search_buf, {
+			"Bottom Sheet drag handle",
+			"Analog Time Picker",
+			"Exposed Dropdown Menu",
+			"Multi-Browse Carousel",
+			"Navigation Drawer",
+		}, "Search components…", "demo_sv", ctx) >= 0 {
+			app.status_msg = "Selected search suggestion"
+			app.show_snackbar = true
+		}
+
+		fs_saved := false
+		if m3x.fullscreen_dialog(&app.fs_dialog_open, "Create Event", "Save", &fs_saved, "demo_fs", ctx) {
+			_ = m3x.text_field(&app.filled_buf, {variant = .Outlined, label = "Event Title", surface_color = s.surface, width = sati.grow(max = 520)}, "fs_t", ctx)
+			_ = m3x.date_picker(&app.sel_date, nil, {2026, 12, 28}, &app.date_in_buf, "fs_dp", ctx)
+		}
+		if fs_saved {
+			app.status_msg = "Event saved"
+			app.show_snackbar = true
+		}
+
 		if m3x.bottom_sheet(&app.sheet_open, "Material 3 Bottom Sheet", "demo_bs", ctx) {
-			m3x.text("Press Escape or click outside to dismiss. Drag handle and Extra_Large top corners follow M3 spec.", .Body_Medium, s.on_surface_variant, wrap_mode = .Words, ctx = ctx)
+			m3x.text("Drag the handle up to expand or down to dismiss. Press Escape or click outside to close.", .Body_Medium, s.on_surface_variant, wrap_mode = .Words, ctx = ctx)
 			if m3x.button("Done", {variant = .Filled}, "bs_done", ctx) {app.sheet_open = false}
 		}
 

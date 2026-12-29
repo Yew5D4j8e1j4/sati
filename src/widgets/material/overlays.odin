@@ -92,6 +92,94 @@ dialog :: proc(
 	return true
 }
 
+// M3 Full-Screen Dialog: fills the entire viewport with a 56dp top header (close X, title, primary action)
+// and a scrollable body area. Closes on X click or Escape.
+@(private)
+close_fullscreen_dialog_if :: proc(
+	open: ^bool,
+	title: string,
+	action_label: string = "Save",
+	action_clicked: ^bool = nil,
+	id: sati.ID = "m3_fs_dialog",
+	ctx: ^sati.Context = nil,
+	opened: bool = false,
+) {
+	if opened {
+		sati.close_box(ctx)
+		sati.close_box(ctx)
+	}
+}
+
+@(deferred_in_out = close_fullscreen_dialog_if)
+fullscreen_dialog :: proc(
+	open: ^bool,
+	title: string,
+	action_label: string = "Save",
+	action_clicked: ^bool = nil,
+	id: sati.ID = "m3_fs_dialog",
+	ctx: ^sati.Context = nil,
+) -> bool {
+	if open == nil || !open^ {return false}
+	if sati.shortcut_pressed(.Escape, {}, ctx) {
+		open^ = false
+		sati.request_frame(ctx)
+		return false
+	}
+	s := scheme(ctx)
+	if !sati.open_rich_box({
+		layout_direction = .TopToBottom,
+		width            = sati.grow(),
+		height           = sati.grow(),
+		color            = s.surface,
+		consume_pointer  = true,
+		floating = {
+			anchor           = .Viewport,
+			target_alignment = {.Start, .Start},
+			self_alignment   = {.Start, .Start},
+			z_index          = 102,
+		},
+	}, id, ctx) {
+		return false
+	}
+	if sati.box({
+		width     = sati.grow(),
+		height    = sati.fixed(56),
+		padding   = {left = 8, right = 12},
+		child_gap = 8,
+		alignment = {.Start, .Center},
+		color     = s.surface_container,
+	}, "hdr", ctx) {
+		if icon_button("✕", {variant = .Standard}, "close", ctx) {
+			open^ = false
+			sati.request_frame(ctx)
+		}
+		if sati.box({width = sati.grow()}, "t", ctx) {
+			text(title, .Title_Large, s.on_surface, ellipsis = true, ctx = ctx)
+		}
+		if len(action_label) > 0 {
+			if button(action_label, {variant = .Text}, "save", ctx) {
+				if action_clicked != nil {action_clicked^ = true}
+				open^ = false
+				sati.request_frame(ctx)
+			}
+		}
+	}
+	divider(id = "d", ctx = ctx)
+	if !sati.open_box({
+		layout_direction = .TopToBottom,
+		width            = sati.grow(),
+		height           = sati.grow(),
+		padding          = sati.insets(24),
+		child_gap        = 16,
+		scroll           = {vertical = true},
+		clip             = {vertical = true},
+	}, "body", ctx) {
+		sati.close_box(ctx)
+		return false
+	}
+	return true
+}
+
 // M3 Snackbar: floating bottom-center inverse_surface bar with optional action button.
 snackbar :: proc(
 	message: string,

@@ -75,7 +75,7 @@ preferences_group :: proc(
 // Crisp 1px hairline divider between rows inside a preferences_group.
 row_separator :: proc(id: sati.ID = {}, ctx: ^sati.Context = nil) {
 	p := palette(ctx)
-	_ = sati.box({width = sati.grow(), height = sati.fixed(1), color = p.border}, id, ctx)
+	if sati.box({width = sati.grow(), height = sati.fixed(1), color = p.border}, id, ctx) {}
 }
 
 Action_Row_Config :: struct {

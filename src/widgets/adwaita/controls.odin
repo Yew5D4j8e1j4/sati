@@ -304,12 +304,12 @@ level_bar :: proc(
 
 	if sati.box({width = w, height = sati.fixed(6), child_gap = 3}, id, ctx) {
 		for i in 0 ..< max_segments {
-			_ = sati.box({
+			if sati.box({
 				width         = sati.grow(),
 				height        = sati.grow(),
 				color         = i < v ? fill_col : p.button_hover_bg,
 				corner_radius = sati.corners(3),
-			}, sati.id("seg", u64(i)), ctx)
+			}, sati.id("seg", u64(i)), ctx) {}
 		}
 	}
 }
