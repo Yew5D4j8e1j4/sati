@@ -34,12 +34,14 @@ draw_menu_bar :: proc(ctx: ^sati.Context) {
 	// Breeze QMainWindow tools area: header bg + 1px bottom separator, 0 bar margins.
 	if sati.box({width = sati.grow(), height = sati.fit(min = 28), color = kde.kde_menu_bar_color(p, ctx),
 	             layout_direction = .LeftToRight, alignment = {y = .Center},
-	             border = {{width = {bottom = 1}, color = p.outline}}}, "menu", ctx) {
+	             border = {width = {bottom = 1}, color = p.outline}}, "menu", ctx) {
 		for raw_title, i in ([2]string{"&Go", "&View"}) {
 			menu := Showcase_Menu(i+1)
 			m := kde.kde_parse_mnemonic(raw_title)
-			anchor, response, opened := sati.open_control(sati.ID(m.display), {activate_on = .Press}, ctx)
+			opened := sati.open_box({}, sati.ID(m.display), ctx)
 			if !opened {continue}
+			anchor := sati.get_element_id({}, ctx)
+			response := sati.interact({}, {activate_on = .Press}, ctx)
 			anchors[menu] = anchor
 			if response.pressed && !open_go && !open_view && !select_row {
 				g.menu, g.menu_row = g.menu == menu ? .None : menu, -1
@@ -88,7 +90,7 @@ draw_menu_bar :: proc(ctx: ^sati.Context) {
 	appearance.width = sati.fixed(active == .Go ? 168 : 150)
 	appearance.padding, appearance.child_gap, appearance.offset = sati.insets(4), 0, {}
 	appearance.color, appearance.corner_radius = p.group, sati.corners(5)
-	appearance.border = {{width = sati.insets(1), color = p.outline}}
+	appearance.border = {width = sati.insets(1), color = p.outline}
 	popup := sati.open_popover(&open, anchors[active], appearance, "menu-popup", ctx)
 	if popup.opened {
 		panel := sati.get_element_id({}, ctx)
@@ -118,7 +120,8 @@ draw_menu_bar :: proc(ctx: ^sati.Context) {
 }
 
 draw_menu_row :: proc(title: string, menu: Showcase_Menu, index: int, ctx: ^sati.Context) -> bool {
-	_, response, opened := sati.open_control(sati.id("menu-row", u64(index)), {keep_focus = true, pointer_only = true}, ctx)
+	opened := sati.open_box({}, sati.id("menu-row", u64(index)), ctx)
+	response := opened ? sati.interact({}, {keep_focus = true, pointer_only = true}, ctx) : sati.Response{}
 	if !opened {return false}
 	if response.hovered {g.menu_row = index}
 	p := g.style.palette
@@ -126,7 +129,7 @@ draw_menu_row :: proc(title: string, menu: Showcase_Menu, index: int, ctx: ^sati
 	is_selected := index == g.menu_row || response.hovered
 	is_sunken := response.held
 	fill: sati.Color
-	bd := [1]sati.Border{{width = sati.insets(1), color = focus}}
+	bd := sati.Border{width = sati.insets(1), color = focus}
 	ink := p.ink
 	if is_sunken {
 		fill = focus
@@ -135,7 +138,7 @@ draw_menu_row :: proc(title: string, menu: Showcase_Menu, index: int, ctx: ^sati
 		fill = kde.kde_alpha(focus, 0.3)
 	}
 	if sati.configure_box({width = sati.grow(), height = sati.fixed(29), color = fill,
-	                       border = (is_selected || is_sunken) ? bd[:] : nil,
+	                       border = (is_selected || is_sunken) ? bd : {},
 	                       layout_direction = .LeftToRight, child_gap = 6, padding = {left = 8, right = 8},
 	                       corner_radius = sati.corners(4.5), alignment = {y = .Center}}, ctx) {
 		if menu == .Go {
@@ -148,7 +151,7 @@ draw_menu_row :: proc(title: string, menu: Showcase_Menu, index: int, ctx: ^sati
 				chk_bd := g.show_inspector ? focus : p.outline
 				if sati.box({width = sati.fixed(16), height = sati.fixed(16), color = chk_fill,
 				             corner_radius = sati.corners(4),
-				             border = {{width = sati.insets(1), color = chk_bd}}}, ctx = ctx) {
+				             border = {width = sati.insets(1), color = chk_bd}}, ctx = ctx) {
 					if g.show_inspector {
 						sati.draw_polyline({{4, 8}, {7, 11}, {12.5, 5.5}}, p.ink, 2.0, ctx = ctx)
 					}
@@ -176,7 +179,7 @@ draw_inspector :: proc(ctx: ^sati.Context) {
 	             layout_direction = .TopToBottom}, "inspector", ctx) {
 		if sati.box({width = sati.grow(), height = sati.fixed(30), color = p.window, padding = {left = 6, right = 2},
 		             layout_direction = .LeftToRight, alignment = {y = .Center},
-		             border = {{width = {bottom = 1}, color = p.outline}}}, "inspector-header", ctx) {
+		             border = {width = {bottom = 1}, color = p.outline}}, "inspector-header", ctx) {
 			label("Inspector", ctx)
 			if sati.box({width = sati.grow()}, ctx = ctx) {}
 			if kde.kde_button("", g.style, {width = sati.fixed(28), icon = g.icons[.Close], flat = true}, "inspector-close", ctx) {

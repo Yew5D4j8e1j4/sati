@@ -105,6 +105,20 @@ navigation_bar :: proc(
 					pill_el := sati.get_element_id(ctx = ctx)
 					draw_state_layer(pill_el, resp, icon_fg, false, ctx)
 					text(item.icon, .Title_Medium, icon_fg, ctx = ctx)
+					if len(item.badge) > 0 {
+						if sati.rich_box({
+							width  = sati.fit(),
+							height = sati.fit(),
+							floating = {
+								anchor           = .Parent,
+								target_alignment = {.End, .Start},
+								self_alignment   = {.Center, .Center},
+								offset           = {-10, 6},
+							},
+						}, "bdg_wrap", ctx) {
+							badge(item.badge == "•" ? "" : item.badge, "bdg", ctx)
+						}
+					}
 				}
 				lbl_fg := active ? s.on_surface : s.on_surface_variant
 				text(item.label, .Label_Medium, lbl_fg, ctx = ctx)
@@ -166,6 +180,20 @@ navigation_rail :: proc(
 					pill_el := sati.get_element_id(ctx = ctx)
 					draw_state_layer(pill_el, resp, icon_fg, false, ctx)
 					text(item.icon, .Title_Medium, icon_fg, ctx = ctx)
+					if len(item.badge) > 0 {
+						if sati.rich_box({
+							width  = sati.fit(),
+							height = sati.fit(),
+							floating = {
+								anchor           = .Parent,
+								target_alignment = {.End, .Start},
+								self_alignment   = {.Center, .Center},
+								offset           = {-10, 6},
+							},
+						}, "bdg_wrap", ctx) {
+							badge(item.badge == "•" ? "" : item.badge, "bdg", ctx)
+						}
+					}
 				}
 				if len(item.label) > 0 {
 					lbl_fg := active ? s.on_surface : s.on_surface_variant

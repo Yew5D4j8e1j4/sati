@@ -110,9 +110,9 @@ build_ui :: proc(ctx: ^sati.Context) {
 
 		if sati.box({width = sati.grow(), height = sati.grow()}, "body_row", ctx) {
 			_ = m3x.navigation_rail({
-				{label = "Expressive", icon = "✦"},
+				{label = "Expressive", icon = "✦", badge = "New"},
 				{label = "Widgets", icon = "◈"},
-				{label = "Inputs", icon = "✎"},
+				{label = "Inputs", icon = "✎", badge = "•"},
 				{label = "Colors", icon = "◐"},
 			}, &app.nav_idx, "rail", ctx)
 
@@ -307,6 +307,8 @@ build_ui :: proc(ctx: ^sati.Context) {
 								variant         = .Outlined,
 								label           = "Email Address",
 								supporting_text = "Outlined M3 text field",
+								surface_color   = s.surface,
+								max_bytes       = 64,
 							}, "tf_outlined", ctx)
 						}
 						if sati.box({child_gap = 24, alignment = {.Start, .Center}}, "sel_row", ctx) {

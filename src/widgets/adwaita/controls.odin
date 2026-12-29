@@ -24,6 +24,7 @@ switch_toggle :: proc(
 	disabled: bool = false,
 	id: sati.ID = "adw_switch",
 	ctx: ^sati.Context = nil,
+	pointer_only: bool = false,
 ) -> bool {
 	if checked == nil {return false}
 	p := palette(ctx)
@@ -31,10 +32,12 @@ switch_toggle :: proc(
 
 	prev_el := sati.get_element_id(id, ctx)
 	visual_on := checked^
+	was_focused := false
 	if prev_el.id != 0 {
 		if sp, _ := sati.element_state(Switch_Anim, prev_el, ctx); sp != nil && sp.dragging {
 			visual_on = sp.drag_frac >= 0.5
 		}
+		was_focused = sati.get_focus(ctx) == prev_el && !disabled && !pointer_only
 	}
 
 	track_bg := visual_on ? p.accent_bg : p.button_hover_bg
@@ -42,31 +45,36 @@ switch_toggle :: proc(
 		track_bg = with_alpha(track_bg, 0.45)
 	}
 
+	focus_border := was_focused ? sati.Border{width = sati.insets(2), color = with_alpha(p.accent_bg, 0.55)} : sati.Border{}
 	if sati.box({
 		width         = sati.fixed(48),
 		height        = sati.fixed(26),
 		color         = track_bg,
 		corner_radius = sati.corners(RADIUS_PILL),
+		border        = focus_border,
 	}, id, ctx) {
 		el := sati.get_element_id(ctx = ctx)
-		resp := sati.interact(el, {disabled = disabled, captures_touch_drag = true, touch_drag_axis = .Horizontal}, ctx)
+		resp := sati.interact(el, {disabled = disabled, pointer_only = pointer_only, captures_touch_drag = true, touch_drag_axis = .Horizontal}, ctx)
 		if !disabled && (resp.hovered || resp.held || resp.captured) {sati.set_cursor(.Pointer, ctx)}
 		bounds, has_bounds := sati.previous_bounds(el, ctx)
 
 		sp, _ := sati.element_state(Switch_Anim, el, ctx)
 		if sp != nil && !disabled {
-			if (resp.captured || resp.dragging) && has_bounds && abs(resp.pointer_position.x - resp.press_origin.x) > 4 {
-				sp.dragging = true
-				sp.drag_frac = clamp((resp.pointer_position.x - (bounds.x + 13)) / 22.0, 0, 1)
-				sp.pos = {value = sp.drag_frac}
-				sati.request_frame(ctx)
-			} else if resp.released && sp.dragging {
+			if resp.released && sp.dragging {
+				if has_bounds {
+					sp.drag_frac = clamp((resp.pointer_position.x - (bounds.x + 13)) / 22.0, 0, 1)
+				}
 				next_on := sp.drag_frac >= 0.5
 				sp.dragging = false
 				if checked^ != next_on {
 					checked^ = next_on
 					changed = true
 				}
+				sati.request_frame(ctx)
+			} else if (resp.captured || resp.dragging) && has_bounds && abs(resp.pointer_position.x - resp.press_origin.x) > 4 {
+				sp.dragging = true
+				sp.drag_frac = clamp((resp.pointer_position.x - (bounds.x + 13)) / 22.0, 0, 1)
+				sp.pos = {value = sp.drag_frac}
 				sati.request_frame(ctx)
 			} else if resp.activated && !sp.dragging {
 				checked^ = !checked^
@@ -135,7 +143,7 @@ check_button :: proc(
 			height        = sati.fixed(20),
 			color         = bg,
 			corner_radius = sati.corners(5),
-			border        = checked^ ? {} : sati.Border{width = sati.insets(1.5), color = border_col},
+			border        = resp.focused && !disabled ? sati.Border{width = sati.insets(2), color = with_alpha(p.accent_bg, 0.6)} : (checked^ ? {} : sati.Border{width = sati.insets(1.5), color = border_col}),
 		}, "box", ctx) {
 			if checked^ {
 				sati.draw_checkmark(p.accent_fg, 2.0, ctx)
@@ -233,7 +241,10 @@ scale :: proc(
 			fill_col := disabled ? with_alpha(p.accent_bg, 0.45) : p.accent_bg
 			sati.draw_rect({pad_x, cy - 2, frac * tw, 4}, fill_col, sati.corners(2), layer = .Background, ctx = ctx)
 		}
-		// Thumb with subtle border + shadow.
+		// Thumb with subtle border + shadow + keyboard focus ring.
+		if resp.focused && !disabled {
+			sati.draw_ring({tx, cy}, 12, with_alpha(p.accent_bg, 0.55), 2, layer = .Foreground, ctx = ctx)
+		}
 		sati.draw_circle({tx, cy + 1}, 10, {0, 0, 0, 0.22}, layer = .Foreground, ctx = ctx)
 		sati.draw_circle({tx, cy}, 10, {1, 1, 1, 1}, layer = .Foreground, ctx = ctx)
 		sati.draw_ring({tx, cy}, 9.5, {0, 0, 0, 0.14}, 1, layer = .Foreground, ctx = ctx)
@@ -342,6 +353,11 @@ alert_dialog :: proc(
 	ctx: ^sati.Context = nil,
 ) -> bool {
 	if open == nil || !open^ {return false}
+	if sati.shortcut_pressed(.Escape, {}, ctx) {
+		open^ = false
+		sati.request_frame(ctx)
+		return false
+	}
 	p := palette(ctx)
 
 	if !sati.open_rich_box({
@@ -362,7 +378,7 @@ alert_dialog :: proc(
 
 	scrim_el := sati.get_element_id(ctx = ctx)
 	scrim_resp := sati.interact(scrim_el, {pointer_only = true}, ctx)
-	if scrim_resp.activated || sati.key_pressed(.Escape, ctx = ctx) {
+	if scrim_resp.activated || sati.shortcut_pressed(.Escape, {}, ctx) {
 		open^ = false
 		sati.request_frame(ctx)
 		sati.close_box(ctx)

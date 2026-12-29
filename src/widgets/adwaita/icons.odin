@@ -158,7 +158,6 @@ draw_icon :: proc(
 ) {
 	if len(icon) == 0 {return}
 	if strings.has_suffix(icon, "-symbolic") {
-		// Rasterize at 2x for crisp HiDPI rendering.
 		h := load_symbolic_icon(icon, i32(size * 2), color, ctx)
 		if h != sati.INVALID_IMAGE_HANDLE {
 			_ = sati.rich_box({
@@ -168,6 +167,11 @@ draw_icon :: proc(
 			}, id, ctx)
 			return
 		}
+		// Never dump raw "-symbolic" icon name strings into layout; draw a clean subtle ring fallback.
+		if sati.box({width = sati.fixed(size), height = sati.fixed(size)}, id, ctx) {
+			sati.draw_ring({size * 0.5, size * 0.5}, max(size * 0.32, 3), color, 1.5, layer = .Foreground, ctx = ctx)
+		}
+		return
 	}
 	text(icon, size >= 24 ? .Title_1 : .Body, color, ctx = ctx)
 }

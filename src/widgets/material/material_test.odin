@@ -112,3 +112,57 @@ material_widgets_headless_render_and_interact :: proc(t: ^testing.T) {
 	w, h, ok := sati.end_frame_to_pixels(&pixels, &ctx)
 	testing.expect(t, ok && w == 640 && h == 480 && len(pixels) == 640 * 480 * 4)
 }
+
+@(test)
+material_behavior_contrast_switch_drag_sheets_and_range_slider :: proc(t: ^testing.T) {
+	// Verify Contrast_Level widens primary contrast properly.
+	seed := hex_rgb(M3_BASELINE_SEED)
+	std_l := scheme_from_seed(seed, false, .Tonal_Spot, .Standard)
+	high_l := scheme_from_seed(seed, false, .Tonal_Spot, .High)
+	testing.expect(t, hct_from_rgba(high_l.primary).tone < hct_from_rgba(std_l.primary).tone - 10.0)
+
+	ctx: sati.Context
+	if !testing.expect_value(t, sati.init_headless(640, 480, ctx = &ctx), sati.Error.None) {return}
+	defer {
+		clear_theme(&ctx)
+		sati.deinit(&ctx)
+	}
+	set_theme(theme_from_seed(seed, .Light, .Tonal_Spot, density = .Compact), &ctx)
+
+	sw := false
+	bs_open := true
+	ss_open := false
+	lo: f32 = 0.2
+	hi: f32 = 0.8
+
+	run_frame :: proc(sw, bs_open, ss_open: ^bool, lo, hi: ^f32, ctx: ^sati.Context) -> bool {
+		if !sati.begin_frame(ctx) {return false}
+		if sati.box({layout_direction = .TopToBottom, width = sati.grow(), height = sati.grow(), padding = sati.insets(12), child_gap = 10}, "root", ctx) {
+			_ = switch_toggle(sw, {label = "Enable"}, "sw", ctx)
+			_ = range_slider(lo, hi, 0, 1, sati.fixed(220), id = "rs", ctx = ctx)
+			if bottom_sheet(bs_open, "Sheet", "bs", ctx) {text("Body", .Body_Medium, ctx = ctx)}
+			if side_sheet(ss_open, "Side", "ss", ctx) {text("Side", .Body_Medium, ctx = ctx)}
+		}
+		return sati.end_frame(ctx)
+	}
+
+	if !testing.expect(t, run_frame(&sw, &bs_open, &ss_open, &lo, &hi, &ctx)) {return}
+	// Escape dismisses bottom_sheet.
+	sati.headless_push_input({kind = .Key_Down, key = .Escape}, &ctx)
+	if !testing.expect(t, run_frame(&sw, &bs_open, &ss_open, &lo, &hi, &ctx)) {return}
+	testing.expect(t, !bs_open)
+
+	// Drag switch thumb past midpoint -> flips sw to true.
+	sw_id := sati.get_element_id(sati.child_id("root", "sw", ctx = &ctx), &ctx)
+	sw_b, has_b := sati.previous_bounds(sw_id, &ctx)
+	if !testing.expect(t, has_b) {return}
+	p0 := [2]f32{sw_b.x + 14, sw_b.y + sw_b.height * 0.5}
+	p1 := [2]f32{sw_b.x + 42, sw_b.y + sw_b.height * 0.5}
+	sati.headless_push_input({kind = .Pointer_Down, position = p0, click_count = 1}, &ctx)
+	if !testing.expect(t, run_frame(&sw, &bs_open, &ss_open, &lo, &hi, &ctx)) {return}
+	sati.headless_push_input({kind = .Pointer_Move, position = p1}, &ctx)
+	if !testing.expect(t, run_frame(&sw, &bs_open, &ss_open, &lo, &hi, &ctx)) {return}
+	sati.headless_push_input({kind = .Pointer_Up, position = p1, click_count = 1}, &ctx)
+	if !testing.expect(t, run_frame(&sw, &bs_open, &ss_open, &lo, &hi, &ctx)) {return}
+	testing.expect(t, sw, "dragging M3 switch thumb past midpoint should toggle it on")
+}

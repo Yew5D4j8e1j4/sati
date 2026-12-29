@@ -60,11 +60,23 @@ Color_Scheme :: struct {
 	shadow:             sati.RGBA,
 }
 
+// M3 Contrast Levels (Standard 0.0, Medium 0.5, High 1.0).
+Contrast_Level :: enum u8 {
+	Standard,
+	Medium,
+	High,
+}
+
 // Baseline Material 3 purple seed (#6750A4).
 M3_BASELINE_SEED :: u32(0x6750A4)
 
-// Generate a complete M3 Color_Scheme from a single seed color.
-scheme_from_seed :: proc(seed: sati.RGBA, dark: bool, variant: Scheme_Variant = .Tonal_Spot) -> Color_Scheme {
+// Generate a complete M3 Color_Scheme from a single seed color and contrast level.
+scheme_from_seed :: proc(
+	seed: sati.RGBA,
+	dark: bool,
+	variant: Scheme_Variant = .Tonal_Spot,
+	contrast: Contrast_Level = .Standard,
+) -> Color_Scheme {
 	src := hct_from_rgba(seed)
 
 	primary_pal, secondary_pal, tertiary_pal, neutral_pal, neutral_var_pal: Tonal_Palette
@@ -104,24 +116,28 @@ scheme_from_seed :: proc(seed: sati.RGBA, dark: bool, variant: Scheme_Variant = 
 	}
 
 	if dark {
+		p_tone: f64 = contrast == .High ? 90 : (contrast == .Medium ? 85 : 80)
+		on_p_tone: f64 = contrast == .High ? 0 : (contrast == .Medium ? 10 : 20)
+		out_tone: f64 = contrast == .High ? 80 : (contrast == .Medium ? 70 : 60)
+		out_var_tone: f64 = contrast == .High ? 60 : (contrast == .Medium ? 45 : 30)
 		return Color_Scheme{
 			is_dark                   = true,
-			primary                   = tonal_palette_tone(primary_pal, 80),
-			on_primary                = tonal_palette_tone(primary_pal, 20),
+			primary                   = tonal_palette_tone(primary_pal, p_tone),
+			on_primary                = tonal_palette_tone(primary_pal, on_p_tone),
 			primary_container         = tonal_palette_tone(primary_pal, 30),
-			on_primary_container      = tonal_palette_tone(primary_pal, 90),
-			secondary                 = tonal_palette_tone(secondary_pal, 80),
-			on_secondary              = tonal_palette_tone(secondary_pal, 20),
+			on_primary_container      = tonal_palette_tone(primary_pal, contrast == .High ? 100 : 90),
+			secondary                 = tonal_palette_tone(secondary_pal, p_tone),
+			on_secondary              = tonal_palette_tone(secondary_pal, on_p_tone),
 			secondary_container       = tonal_palette_tone(secondary_pal, 30),
-			on_secondary_container    = tonal_palette_tone(secondary_pal, 90),
-			tertiary                  = tonal_palette_tone(tertiary_pal, 80),
-			on_tertiary               = tonal_palette_tone(tertiary_pal, 20),
+			on_secondary_container    = tonal_palette_tone(secondary_pal, contrast == .High ? 100 : 90),
+			tertiary                  = tonal_palette_tone(tertiary_pal, p_tone),
+			on_tertiary               = tonal_palette_tone(tertiary_pal, on_p_tone),
 			tertiary_container        = tonal_palette_tone(tertiary_pal, 30),
-			on_tertiary_container     = tonal_palette_tone(tertiary_pal, 90),
-			error                     = tonal_palette_tone(error_pal, 80),
-			on_error                  = tonal_palette_tone(error_pal, 20),
+			on_tertiary_container     = tonal_palette_tone(tertiary_pal, contrast == .High ? 100 : 90),
+			error                     = tonal_palette_tone(error_pal, p_tone),
+			on_error                  = tonal_palette_tone(error_pal, on_p_tone),
 			error_container           = tonal_palette_tone(error_pal, 30),
-			on_error_container        = tonal_palette_tone(error_pal, 90),
+			on_error_container        = tonal_palette_tone(error_pal, contrast == .High ? 100 : 90),
 			surface_dim               = tonal_palette_tone(neutral_pal, 6),
 			surface                   = tonal_palette_tone(neutral_pal, 6),
 			surface_bright            = tonal_palette_tone(neutral_pal, 24),
@@ -130,10 +146,10 @@ scheme_from_seed :: proc(seed: sati.RGBA, dark: bool, variant: Scheme_Variant = 
 			surface_container         = tonal_palette_tone(neutral_pal, 12),
 			surface_container_high    = tonal_palette_tone(neutral_pal, 17),
 			surface_container_highest = tonal_palette_tone(neutral_pal, 22),
-			on_surface                = tonal_palette_tone(neutral_pal, 90),
-			on_surface_variant        = tonal_palette_tone(neutral_var_pal, 80),
-			outline                   = tonal_palette_tone(neutral_var_pal, 60),
-			outline_variant           = tonal_palette_tone(neutral_var_pal, 30),
+			on_surface                = tonal_palette_tone(neutral_pal, contrast == .High ? 100 : 90),
+			on_surface_variant        = tonal_palette_tone(neutral_var_pal, contrast == .High ? 90 : 80),
+			outline                   = tonal_palette_tone(neutral_var_pal, out_tone),
+			outline_variant           = tonal_palette_tone(neutral_var_pal, out_var_tone),
 			inverse_surface           = tonal_palette_tone(neutral_pal, 90),
 			inverse_on_surface        = tonal_palette_tone(neutral_pal, 20),
 			inverse_primary           = tonal_palette_tone(primary_pal, 40),
@@ -142,24 +158,27 @@ scheme_from_seed :: proc(seed: sati.RGBA, dark: bool, variant: Scheme_Variant = 
 		}
 	}
 
+	lp_tone: f64 = contrast == .High ? 25 : (contrast == .Medium ? 32 : 40)
+	lout_tone: f64 = contrast == .High ? 30 : (contrast == .Medium ? 40 : 50)
+	lout_var_tone: f64 = contrast == .High ? 50 : (contrast == .Medium ? 65 : 80)
 	return Color_Scheme{
 		is_dark                   = false,
-		primary                   = tonal_palette_tone(primary_pal, 40),
+		primary                   = tonal_palette_tone(primary_pal, lp_tone),
 		on_primary                = tonal_palette_tone(primary_pal, 100),
 		primary_container         = tonal_palette_tone(primary_pal, 90),
-		on_primary_container      = tonal_palette_tone(primary_pal, 10),
-		secondary                 = tonal_palette_tone(secondary_pal, 40),
+		on_primary_container      = tonal_palette_tone(primary_pal, contrast == .High ? 0 : 10),
+		secondary                 = tonal_palette_tone(secondary_pal, lp_tone),
 		on_secondary              = tonal_palette_tone(secondary_pal, 100),
 		secondary_container       = tonal_palette_tone(secondary_pal, 90),
-		on_secondary_container    = tonal_palette_tone(secondary_pal, 10),
-		tertiary                  = tonal_palette_tone(tertiary_pal, 40),
+		on_secondary_container    = tonal_palette_tone(secondary_pal, contrast == .High ? 0 : 10),
+		tertiary                  = tonal_palette_tone(tertiary_pal, lp_tone),
 		on_tertiary               = tonal_palette_tone(tertiary_pal, 100),
 		tertiary_container        = tonal_palette_tone(tertiary_pal, 90),
-		on_tertiary_container     = tonal_palette_tone(tertiary_pal, 10),
-		error                     = tonal_palette_tone(error_pal, 40),
+		on_tertiary_container     = tonal_palette_tone(tertiary_pal, contrast == .High ? 0 : 10),
+		error                     = tonal_palette_tone(error_pal, lp_tone),
 		on_error                  = tonal_palette_tone(error_pal, 100),
 		error_container           = tonal_palette_tone(error_pal, 90),
-		on_error_container        = tonal_palette_tone(error_pal, 10),
+		on_error_container        = tonal_palette_tone(error_pal, contrast == .High ? 0 : 10),
 		surface_dim               = tonal_palette_tone(neutral_pal, 87),
 		surface                   = tonal_palette_tone(neutral_pal, 98),
 		surface_bright            = tonal_palette_tone(neutral_pal, 98),
@@ -168,10 +187,10 @@ scheme_from_seed :: proc(seed: sati.RGBA, dark: bool, variant: Scheme_Variant = 
 		surface_container         = tonal_palette_tone(neutral_pal, 94),
 		surface_container_high    = tonal_palette_tone(neutral_pal, 92),
 		surface_container_highest = tonal_palette_tone(neutral_pal, 90),
-		on_surface                = tonal_palette_tone(neutral_pal, 10),
-		on_surface_variant        = tonal_palette_tone(neutral_var_pal, 30),
-		outline                   = tonal_palette_tone(neutral_var_pal, 50),
-		outline_variant           = tonal_palette_tone(neutral_var_pal, 80),
+		on_surface                = tonal_palette_tone(neutral_pal, contrast == .High ? 0 : 10),
+		on_surface_variant        = tonal_palette_tone(neutral_var_pal, contrast == .High ? 15 : 30),
+		outline                   = tonal_palette_tone(neutral_var_pal, lout_tone),
+		outline_variant           = tonal_palette_tone(neutral_var_pal, lout_var_tone),
 		inverse_surface           = tonal_palette_tone(neutral_pal, 20),
 		inverse_on_surface        = tonal_palette_tone(neutral_pal, 95),
 		inverse_primary           = tonal_palette_tone(primary_pal, 80),

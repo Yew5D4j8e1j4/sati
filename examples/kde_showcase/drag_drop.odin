@@ -81,7 +81,7 @@ draw_drag_and_drop :: proc(ctx: ^sati.Context) {
 		sati.close_box(ctx)
 	}
 	if active, _, _ := sati.is_dragging(LIST_DRAG, ctx); active {
-		if sati.drag_preview({hotspot = {10, 12}}, "list-drag-preview", ctx) {
+		if sati.drag_preview({}, "list-drag-preview", ctx) {
 			drag_demo_tile(DRAG_ITEM_NAMES[drag_demo.preview_item], "preview", ctx, interactive = false)
 		}
 	} else if drag_demo.preview_item >= 0 {
@@ -126,12 +126,12 @@ draw_drag_list :: proc(title: string, column: int, ctx: ^sati.Context) -> int {
 	p := g.style.palette
 	id := sati.id("drag-list", u64(column))
 	config := sati.Box_Config{width = sati.grow(), height = sati.fixed(146), padding = sati.insets(6), child_gap = 4,
-		layout_direction = .TopToBottom, color = p.view, border = {{width = sati.insets(1), color = p.outline}}}
+		layout_direction = .TopToBottom, color = p.view, border = {width = sati.insets(1), color = p.outline}}
 	if !sati.open_box(config, id, ctx) {return -1}
 	defer sati.close_box(ctx)
 	drop := sati.drop_target(LIST_DRAG, {}, ctx)
 	if drop.hovered {
-		config.border[0].color = kde.kde_hover_color(p)
+		config.border.color = kde.kde_hover_color(p)
 		sati.configure_box(config, ctx)
 	}
 	label(title, ctx)
@@ -156,7 +156,7 @@ draw_drag_list :: proc(title: string, column: int, ctx: ^sati.Context) -> int {
 drag_demo_tile :: proc(value: string, id: sati.ID, ctx: ^sati.Context, interactive := true) -> sati.Element_ID {
 	p := g.style.palette
 	if !sati.open_box({width = sati.fit(min = 160), height = sati.fixed(32), padding = {left = 8, right = 8},
-		alignment = {y = .Center}, color = p.window, border = {{width = sati.insets(1), color = p.outline}}}, id, ctx) {return {}}
+		alignment = {y = .Center}, color = p.window, border = {width = sati.insets(1), color = p.outline}}, id, ctx) {return {}}
 	defer sati.close_box(ctx)
 	element := sati.get_element_id({}, ctx)
 	if interactive {_ = sati.interact(element, {pointer_only = true}, ctx)}

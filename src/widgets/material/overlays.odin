@@ -35,6 +35,11 @@ dialog :: proc(
 	ctx: ^sati.Context = nil,
 ) -> bool {
 	if open == nil || !open^ {return false}
+	if sati.shortcut_pressed(.Escape, {}, ctx) {
+		open^ = false
+		sati.request_frame(ctx)
+		return false
+	}
 	s := scheme(ctx)
 
 	if !sati.open_rich_box({
@@ -55,7 +60,7 @@ dialog :: proc(
 
 	scrim_el := sati.get_element_id(ctx = ctx)
 	scrim_resp := sati.interact(scrim_el, {pointer_only = true}, ctx)
-	if (config.dismiss_on_scrim && scrim_resp.activated) || sati.key_pressed(.Escape, ctx = ctx) {
+	if (config.dismiss_on_scrim && scrim_resp.activated) || sati.shortcut_pressed(.Escape, {}, ctx) {
 		open^ = false
 		sati.request_frame(ctx)
 		sati.close_box(ctx)

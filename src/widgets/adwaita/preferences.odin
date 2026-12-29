@@ -200,7 +200,7 @@ switch_row :: proc(
 				text(subtitle, .Subtitle, disabled ? p.disabled_fg : p.dim_fg, wrap_mode = .Words, ctx = ctx)
 			}
 		}
-		if switch_toggle(checked, disabled, "sw", ctx) {
+		if switch_toggle(checked, disabled, "sw", ctx, pointer_only = true) {
 			changed = true
 		}
 	}
@@ -369,11 +369,31 @@ combo_row :: proc(
 			sati.draw_chevron(st != nil && st.open ? .Up : .Down, p.dim_fg, 1.6, ctx)
 		}
 
-		if st != nil && st.open && sati.key_pressed(.Escape, ctx = ctx) {
+		if st != nil && st.open && sati.shortcut_pressed(.Escape, {}, ctx) {
 			st.open = false
 			sati.request_frame(ctx)
 		}
 		if st != nil && st.open {
+			// Invisible viewport backdrop for click-outside dismissal.
+			if sati.rich_box({
+				width           = sati.grow(),
+				height          = sati.grow(),
+				consume_pointer = true,
+				floating = {
+					anchor           = .Viewport,
+					target_alignment = {.Start, .Start},
+					self_alignment   = {.Start, .Start},
+					z_index          = 79,
+				},
+			}, "pop_bg", ctx) {
+				bel := sati.get_element_id(ctx = ctx)
+				bresp := sati.interact(bel, {pointer_only = true}, ctx)
+				if bresp.pressed || bresp.activated {
+					st.open = false
+					sati.request_frame(ctx)
+				}
+			}
+
 			borders := [1]sati.Border{{width = sati.insets(1), color = p.border}}
 			shadows := [1]sati.Shadow{{color = {0, 0, 0, p.is_dark ? 0.45 : 0.16}, offset = {0, 4}, blur = 12}}
 			if sati.rich_box({
@@ -437,6 +457,7 @@ combo_row :: proc(
 }
 
 // AdwExpanderRow: collapsible row header; returns true while expanded so caller renders nested rows.
+// Wraps header + body in a row-scoped container so multiple expander_rows in one group never collide.
 @(private)
 close_expander_if :: proc(
 	title: string,
@@ -446,7 +467,10 @@ close_expander_if :: proc(
 	ctx: ^sati.Context = nil,
 	opened: bool = false,
 ) {
-	if opened {sati.close_box(ctx)}
+	if opened {
+		sati.close_box(ctx) // body
+		sati.close_box(ctx) // outer row wrapper
+	}
 }
 
 @(deferred_in_out = close_expander_if)
@@ -460,8 +484,17 @@ expander_row :: proc(
 	if expanded == nil {return false}
 	p := palette(ctx)
 	row_id := id != nil ? id : sati.ID(title)
-	prev_el := sati.get_element_id(row_id, ctx)
-	prev_r := prev_el.id != 0 ? sati.interact(prev_el, {}, ctx) : sati.Response{}
+
+	if !sati.open_box({
+		layout_direction = .TopToBottom,
+		width            = sati.grow(),
+		height           = sati.fit(),
+	}, row_id, ctx) {
+		return false
+	}
+
+	prev_hdr := sati.get_element_id("hdr", ctx)
+	prev_r := prev_hdr.id != 0 ? sati.interact(prev_hdr, {}, ctx) : sati.Response{}
 	bg := prev_r.held ? sati.Color(with_alpha(p.window_fg, 0.08)) : (prev_r.hovered ? sati.Color(with_alpha(p.window_fg, 0.04)) : nil)
 
 	min_h: f32 = len(subtitle) > 0 ? 58 : 50
@@ -472,7 +505,7 @@ expander_row :: proc(
 		child_gap = 12,
 		alignment = {.Start, .Center},
 		color     = bg,
-	}, row_id, ctx) {
+	}, "hdr", ctx) {
 		el := sati.get_element_id(ctx = ctx)
 		resp := sati.interact(el, {}, ctx)
 		if resp.hovered || resp.held {sati.set_cursor(.Pointer, ctx)}
@@ -489,13 +522,20 @@ expander_row :: proc(
 		}
 	}
 
-	if !expanded^ {return false}
-	row_separator(sati.id("__exp_sep"), ctx)
-	return sati.open_box({
+	if !expanded^ {
+		sati.close_box(ctx)
+		return false
+	}
+	row_separator("sep", ctx)
+	if !sati.open_box({
 		layout_direction = .TopToBottom,
 		width            = sati.grow(),
 		height           = sati.fit(),
 		padding          = {left = 16},
 		color            = with_alpha(p.window_fg, p.is_dark ? 0.03 : 0.02),
-	}, sati.id("__exp_body"), ctx)
+	}, "body", ctx) {
+		sati.close_box(ctx)
+		return false
+	}
+	return true
 }

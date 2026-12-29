@@ -69,8 +69,9 @@ color_wells :: proc(dialog: ^Color_Dialog, rows: int, custom: bool, ctx: ^sati.C
 					rgb = {255,255,255}
 					if saved, ok := dialog.custom[index].([3]int); ok {rgb = saved}
 				}
-				_, response, opened := sati.open_control(sati.id("well", u64(col)), ctx = ctx)
+				opened := sati.open_box({}, sati.id("well", u64(col)), ctx)
 				if !opened {continue}
+				response := sati.interact({}, {}, ctx)
 				if sati.configure_box({width = sati.fixed(28), height = sati.fixed(24), padding = sati.insets(3)}, ctx) {
 					fill := kde.kde_srgb(u32(rgb[0]<<16 | rgb[1]<<8 | rgb[2]))
 					if sati.box({width = sati.grow(), height = sati.grow(), color = fill}, ctx = ctx) {}
@@ -97,7 +98,7 @@ color_channel :: proc(dialog: ^Color_Dialog, channel: int, name: string, ctx: ^s
 	cfg.integer = true
 	cfg.min_value, cfg.max_value = f64(0), channel == 0 ? f64(359) : f64(255)
 	cfg.color, cfg.corner_radius = style_for(ctx).palette.view, sati.corners(4)
-	cfg.border = {{width = sati.insets(1), color = style_for(ctx).palette.outline}}
+	cfg.border = {width = sati.insets(1), color = style_for(ctx).palette.outline}
 	readings := channel < 3 ? &dialog.color.hsv : &dialog.color.rgb
 	value := f64(readings[channel%3])
 	if sati.number_input(&value, &dialog.fields[channel], cfg, "value", ctx).changed {
@@ -138,7 +139,7 @@ draw_color_dialog :: proc(ctx: ^sati.Context) {
 			if kde.kde_color_plane(&dialog.color, icon_for(.Color_Plane, ctx), style_for(ctx), ctx) {color_sync_hex(dialog)}
 			if sati.box({width = sati.grow(), layout_direction = .LeftToRight, child_gap = 5}, "components", ctx) {
 				if sati.box({width = sati.fixed(59), height = sati.fixed(151), color = kde.kde_color_rgba(dialog.color),
-				             border = {{width = sati.insets(1), color = style_for(ctx).palette.outline}}}, "preview", ctx) {}
+				             border = {width = sati.insets(1), color = style_for(ctx).palette.outline}}, "preview", ctx) {}
 				if sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 6}, "fields", ctx) {
 					hsv_names := [3]string{"Hue:", "Sat:", "Val:"}
 					rgb_names := [3]string{"Red:", "Green:", "Blue:"}

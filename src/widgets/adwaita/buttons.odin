@@ -265,7 +265,7 @@ split_button :: proc(
 		}
 
 		// Subtle 1px divider between halves.
-		_ = sati.box({width = sati.fixed(1), height = sati.fixed(20), color = with_alpha(l_fg, 0.18)}, "sep", ctx)
+		if sati.box({width = sati.fixed(1), height = sati.fixed(20), color = with_alpha(l_fg, 0.18)}, "sep", ctx) {}
 
 		trail_prev := sati.get_element_id("trail", ctx)
 		trail_r := trail_prev.id != 0 ? sati.interact(trail_prev, {disabled = disabled}, ctx) : sati.Response{}
@@ -291,12 +291,30 @@ split_button :: proc(
 			}
 		}
 
-		if is_open && sati.key_pressed(.Escape, ctx = ctx) && st != nil {
+		if is_open && sati.shortcut_pressed(.Escape, {}, ctx) && st != nil {
 			st.open = false
 			is_open = false
 			sati.request_frame(ctx)
 		}
 		if is_open && len(menu_items) > 0 {
+			if sati.rich_box({
+				width           = sati.grow(),
+				height          = sati.grow(),
+				consume_pointer = true,
+				floating = {
+					anchor           = .Viewport,
+					target_alignment = {.Start, .Start},
+					self_alignment   = {.Start, .Start},
+					z_index          = 79,
+				},
+			}, "pop_bg", ctx) {
+				bel := sati.get_element_id(ctx = ctx)
+				bresp := sati.interact(bel, {pointer_only = true}, ctx)
+				if bresp.pressed || bresp.activated {
+					if st != nil {st.open = false}
+					sati.request_frame(ctx)
+				}
+			}
 			borders := [1]sati.Border{{width = sati.insets(1), color = p.border}}
 			shadows := [1]sati.Shadow{{color = {0, 0, 0, p.is_dark ? 0.45 : 0.16}, offset = {0, 4}, blur = 12}}
 			if sati.rich_box({

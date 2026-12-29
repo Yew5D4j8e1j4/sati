@@ -2296,6 +2296,7 @@ Drag_State :: struct {
 	kind:             u32,
 	payload:          [dynamic]u8,
 	origin:           [2]f32,
+	grab_offset:      [2]f32,
 	position:         [2]f32,
 	dropped:          bool,
 	drop_position:    [2]f32,
@@ -2338,6 +2339,7 @@ dnd_clear :: proc(dnd: ^Drag_State) {
 	dnd.kind = 0
 	clear(&dnd.payload)
 	dnd.origin = {}
+	dnd.grab_offset = {}
 	dnd.position = {}
 	dnd.dropped = false
 	dnd.drop_position = {}
@@ -2367,11 +2369,16 @@ dnd_prepare_frame :: proc(state: ^State) {
 		}
 	}
 
+	prev_pos := dnd.position
 	dnd.position = state.interaction.input.pointer.position
+	if dnd.position != prev_pos {
+		state.redraw_frames = max(state.redraw_frames, 1)
+	}
 	if !state.interaction.input.pointer.down {
 		dnd.dropped = true
 		dnd.drop_position = dnd.position
 		dnd.drop_consumed = false
+		state.redraw_frames = max(state.redraw_frames, 1)
 	}
 }
 
@@ -2389,7 +2396,10 @@ drag_source :: proc(kind: u32, payload: []u8, id: ID = {}, ctx: ^Context = nil) 
 	dnd := &state.dnd
 	if dnd.active && dnd.source == element {
 		if !dnd.dropped {
-			dnd.position = resp.pointer_position
+			if dnd.position != resp.pointer_position {
+				dnd.position = resp.pointer_position
+				request_frame(ctx)
+			}
 			set_cursor(.Grabbing, ctx)
 			return {dragging = true}
 		}
@@ -2409,6 +2419,14 @@ drag_source :: proc(kind: u32, payload: []u8, id: ID = {}, ctx: ^Context = nil) 
 			dnd.source = element
 			dnd.kind = kind
 			dnd.origin = resp.press_origin
+			if b, has_b := previous_bounds(element, ctx); has_b {
+				dnd.grab_offset = {
+					clamp(resp.press_origin.x - b.x, 0, b.width),
+					clamp(resp.press_origin.y - b.y, 0, b.height),
+				}
+			} else {
+				dnd.grab_offset = {}
+			}
 			dnd.position = resp.pointer_position
 			dnd.dropped = false
 			dnd.drop_position = {}
@@ -2480,16 +2498,18 @@ open_drag_preview :: proc(config: Drag_Preview_Config = {}, id: ID = {}, ctx: ^C
 	state := get_context_state(ctx)
 	if state == nil || !state.dnd.active || state.dnd.dropped {return {}}
 	z := config.z_index != 0 ? config.z_index : i16(2000)
+	hotspot := config.hotspot != {} ? config.hotspot : state.dnd.grab_offset
 	scope := open_layer_box({
 		box = {
 			floating = {
 				anchor       = .Viewport,
-				offset       = state.dnd.position - config.hotspot,
+				offset       = state.dnd.position - hotspot,
 				z_index      = z,
 				inherit_clip = false,
 			},
+			opacity = config.opacity.? or_else f32(0.85),
 		},
-		live       = false,
+		live       = !state.headless,
 		invalidate = !state.dnd.preview_captured,
 		opacity    = config.opacity.? or_else f32(0.85),
 	}, id != nil ? id : ID("sati-drag-preview"), ctx)

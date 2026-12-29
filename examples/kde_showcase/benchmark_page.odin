@@ -264,7 +264,7 @@ draw_benchmarks :: proc(ctx: ^sati.Context) {
 		color            = p.group,
 		padding          = sati.insets(10),
 		child_gap        = 8,
-		border           = {{width = sati.insets(1), color = p.outline}},
+		border           = {width = sati.insets(1), color = p.outline},
 		corner_radius    = sati.corners(3),
 		layout_direction = .TopToBottom,
 	}, "bench-pane", ctx) {return}
@@ -298,7 +298,7 @@ draw_bench_table_10k :: proc(ctx: ^sati.Context) {
 		width            = sati.grow(),
 		height           = sati.fixed(26),
 		color            = p.button,
-		border           = {{width = sati.insets(1), color = p.outline}},
+		border           = {width = sati.insets(1), color = p.outline},
 		padding          = {left = 8, right = 8},
 		layout_direction = .LeftToRight,
 		alignment        = {y = .Center},
@@ -317,7 +317,7 @@ draw_bench_table_10k :: proc(ctx: ^sati.Context) {
 		width             = sati.grow(),
 		height            = sati.grow(),
 		color             = p.view,
-		border            = bench.outline_bd[:],
+		border            = bench.outline_bd[0],
 		layout_direction  = .TopToBottom,
 		clip              = {vertical = true, horizontal = true},
 		scroll            = {vertical = true},
@@ -351,8 +351,9 @@ draw_bench_table_10k :: proc(ctx: ^sati.Context) {
 			selected := bench.table_selected == row
 			bg := selected ? active_accent : ((row % 2) == 1 ? p.group : p.view)
 			fg := selected ? hi_ink : p.ink
-			_, resp, opened := sati.open_control(sati.ID(fmt.tprintf("bt-r-%d", row)), ctx = ctx)
+			opened := sati.open_box({}, sati.ID(fmt.tprintf("bt-r-%d", row)), ctx)
 			if !opened {continue}
+			resp := sati.interact({}, {}, ctx)
 			if resp.pressed || resp.activated {bench.table_selected = row}
 			if sati.configure_box({
 				width            = sati.grow(),
@@ -423,7 +424,7 @@ draw_bench_waveforms :: proc(ctx: ^sati.Context) {
 			width            = sati.grow(),
 			height           = sati.grow(),
 			color            = {0.06, 0.08, 0.10, 1.0},
-			border           = {{width = sati.insets(1), color = p.outline}},
+			border           = {width = sati.insets(1), color = p.outline},
 			corner_radius    = sati.corners(3),
 			padding          = sati.insets(8),
 			layout_direction = .LeftToRight,
@@ -477,7 +478,7 @@ draw_bench_heavy_controls :: proc(ctx: ^sati.Context) {
 		width             = sati.fixed(bench.heavy_split_w),
 		height            = sati.grow(),
 		color             = p.view,
-		border            = bench.outline_bd[:],
+		border            = bench.outline_bd[0],
 		padding           = sati.insets(8),
 		child_gap         = 6,
 		layout_direction  = .TopToBottom,
@@ -499,7 +500,7 @@ draw_bench_heavy_controls :: proc(ctx: ^sati.Context) {
 		width             = sati.grow(),
 		height            = sati.grow(),
 		color             = p.view,
-		border            = bench.outline_bd[:],
+		border            = bench.outline_bd[0],
 		padding           = sati.insets(8),
 		child_gap         = 6,
 		layout_direction  = .TopToBottom,
@@ -643,7 +644,7 @@ draw_bench_telemetry :: proc(ctx: ^sati.Context) {
 		width             = sati.grow(),
 		height            = sati.grow(),
 		color             = p.view,
-		border            = bench.outline_bd[:],
+		border            = bench.outline_bd[0],
 		layout_direction  = .TopToBottom,
 		clip              = {vertical = true, horizontal = true},
 		scroll            = {vertical = true},

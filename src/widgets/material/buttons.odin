@@ -31,6 +31,8 @@ button :: proc(
 ) -> bool {
 	s := scheme(ctx)
 	btn_id := id != nil ? id : sati.ID(label)
+	prev_el := sati.get_element_id(btn_id, ctx)
+	prev_r := prev_el.id != 0 ? sati.interact(prev_el, {disabled = config.disabled}, ctx) : sati.Response{}
 
 	bg: sati.RGBA
 	fg: sati.RGBA
@@ -53,16 +55,18 @@ button :: proc(
 		case .Filled:
 			bg = s.primary
 			fg = s.on_primary
+			if prev_r.hovered && !prev_r.held {elev = .Level_1}
 		case .Tonal:
 			bg = s.secondary_container
 			fg = s.on_secondary_container
+			if prev_r.hovered && !prev_r.held {elev = .Level_1}
 		case .Elevated:
 			bg = s.surface_container_low
 			fg = s.primary
-			elev = .Level_1
+			elev = (prev_r.hovered && !prev_r.held) ? .Level_2 : .Level_1
 		case .Outlined:
 			fg = s.primary
-			border_col = s.outline
+			border_col = prev_r.focused ? s.primary : s.outline
 			has_border = true
 		case .Text:
 			fg = s.primary
@@ -241,7 +245,12 @@ fab :: proc(
 		bg, fg = s.tertiary_container, s.on_tertiary_container
 	}
 
+	prev_fab := sati.get_element_id(fab_id, ctx)
+	prev_fr := prev_fab.id != 0 ? sati.interact(prev_fab, {disabled = config.disabled}, ctx) : sati.Response{}
 	elev: Elevation_Level = config.lowered ? .Level_1 : .Level_3
+	if !config.disabled && prev_fr.hovered && !prev_fr.held {
+		elev = config.lowered ? .Level_2 : .Level_4
+	}
 	shadows, shadow_count := elevation_shadows(elev, s.shadow)
 
 	extended := len(config.label) > 0

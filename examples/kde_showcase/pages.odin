@@ -22,7 +22,7 @@ surface :: proc(width, height: sati.Axis_Sizing, ctx: ^sati.Context, group := fa
 	p := style_for(ctx).palette
 	return sati.open_box({width = width, height = height, color = group ? p.group : p.view,
 	                      padding = sati.insets(1),
-	                      layout_direction = .TopToBottom, border = {{width = sati.insets(1), color = p.outline}},
+	                      layout_direction = .TopToBottom, border = {width = sati.insets(1), color = p.outline},
 	                      corner_radius = sati.corners(group ? 4 : 0), clip = {vertical = true}}, ctx = ctx)
 }
 
@@ -79,18 +79,19 @@ draw_controls :: proc(ctx: ^sati.Context) {
 				cfg.width = sati.fixed(130)
 				cfg.padding = sati.insets(4)
 				cfg.corner_radius = sati.corners(5)
-				cfg.border = {{width = sati.insets(1), color = p.outline}}
+				cfg.border = {width = sati.insets(1), color = p.outline}
 				panel := sati.open_popover(&g.options_open, "options", cfg, "options-menu", ctx)
 				if panel.opened {
-					_, r, op := sati.open_control("reset", {pointer_only = true}, ctx)
+					op := sati.open_box({}, "reset", ctx)
 					if op {
+						r := sati.interact({}, {pointer_only = true}, ctx)
 						focus := kde.kde_focus_color(p)
 						row_bg: sati.Color = r.held ? sati.Color(focus) : (r.hovered ? sati.Color(kde.kde_alpha(focus, 0.3)) : nil)
-						row_bd := [1]sati.Border{{width = sati.insets(1), color = focus}}
+						row_bd := sati.Border{width = sati.insets(1), color = focus}
 						if sati.configure_box({
 							width = sati.grow(), height = sati.fixed(29), alignment = {y = .Center},
 							padding = {left = 8, right = 8}, corner_radius = sati.corners(4.5),
-							color = row_bg, border = (r.hovered || r.held) ? row_bd[:] : nil,
+							color = row_bg, border = (r.hovered || r.held) ? row_bd : {},
 						}, ctx) {
 							kde.kde_text("Reset count", g.style, ctx, r.held ? kde.kde_highlighted_text_color(p) : p.ink)
 						}
@@ -280,7 +281,8 @@ FILE_TYPES := [3]string{"Markdown","PNG image","C++ source"}
 
 item_row :: proc(name: string, selected: bool, id: sati.ID, ctx: ^sati.Context,
                  indent: f32 = 4, icon: Maybe(Icon) = nil, height: f32 = 24) -> bool {
-	_, resp, opened := sati.open_control(id, ctx = ctx)
+	opened := sati.open_box({}, id, ctx)
+	resp := opened ? sati.interact({}, {}, ctx) : sati.Response{}
 	if !opened {return false}
 	defer sati.close_box(ctx)
 	p := g.style.palette
@@ -299,7 +301,7 @@ item_row :: proc(name: string, selected: bool, id: sati.ID, ctx: ^sati.Context,
 	if sati.configure_box({width = sati.grow(), height = sati.fixed(height), layout_direction = .LeftToRight,
 	                       alignment = {y = .Center}, padding = {left = indent, right = 4}, child_gap = 5,
 	                       corner_radius = sati.corners(5), color = fill,
-	                       border = show_bd ? bd[:] : nil}, ctx) {
+	                       border = show_bd ? bd[0] : {}}, ctx) {
 		if tag, ok := icon.(Icon); ok {kde.kde_icon(g.icons[tag], 16, ctx)}
 		kde.kde_text(name, g.style, ctx, ink)
 	}
@@ -308,7 +310,8 @@ item_row :: proc(name: string, selected: bool, id: sati.ID, ctx: ^sati.Context,
 
 table_header :: proc(title: string, column: int, ctx: ^sati.Context) -> bool {
 	p := g.style.palette
-	_, resp, opened := sati.open_control(sati.ID(title), ctx = ctx)
+	opened := sati.open_box({}, sati.ID(title), ctx)
+	resp := opened ? sati.interact({}, {}, ctx) : sati.Response{}
 	if !opened {return false}
 	defer sati.close_box(ctx)
 	if resp.activated {
@@ -326,7 +329,7 @@ table_header :: proc(title: string, column: int, ctx: ^sati.Context) -> bool {
 	sorted := g.sort_column == column
 	if sati.configure_box({width = sati.grow(), height = sati.fixed(30), color = fill,
 	                       padding = {left = 6, right = sorted ? 20 : 6},
-	                       border = {{width = {bottom = 1, right = column == 0 ? 1 : 0}, color = rim}},
+	                       border = {width = {bottom = 1, right = column == 0 ? 1 : 0}, color = rim},
 	                       alignment = {x = .Center, y = .Center}}, ctx) {
 		label(title, ctx)
 		if sorted {
@@ -342,7 +345,8 @@ table_header :: proc(title: string, column: int, ctx: ^sati.Context) -> bool {
 
 file_table_row :: proc(index, row: int, ctx: ^sati.Context) {
 	p := g.style.palette
-	_, resp, opened := sati.open_control(sati.ID(FILE_NAMES[index]), ctx = ctx)
+	opened := sati.open_box({}, sati.ID(FILE_NAMES[index]), ctx)
+	resp := opened ? sati.interact({}, {}, ctx) : sati.Response{}
 	if !opened {return}
 	defer sati.close_box(ctx)
 	if resp.pressed {g.file = index}
@@ -360,10 +364,10 @@ file_table_row :: proc(index, row: int, ctx: ^sati.Context) {
 	ink := selected ? kde.kde_highlighted_text_color(p, accent) : p.ink
 	if sati.configure_box({width = sati.grow(), height = sati.fixed(30), layout_direction = .LeftToRight,
 	                       padding = {bottom = 1},
-	                       color = fill, border = {{width = {bottom = 1}, color = grid}}}, ctx) {
+	                       color = fill, border = {width = {bottom = 1}, color = grid}}, ctx) {
 		if sati.box({width = sati.grow(), height = sati.grow(), layout_direction = .LeftToRight,
 		             padding = {left = 5}, child_gap = 6, alignment = {y = .Center},
-		             border = {{width = {right = 1}, color = grid}}}, ctx = ctx) {
+		             border = {width = {right = 1}, color = grid}}, ctx = ctx) {
 			kde.kde_icon(g.icons[.File], 16, ctx)
 			kde.kde_text(FILE_NAMES[index], g.style, ctx, ink)
 		}
@@ -397,8 +401,9 @@ tree_branch :: proc(name: string, selected: bool, expanded: ^bool, indent: f32, 
 			sati.draw_rect({cx, 13, 11, 1}, branch_col, ctx = ctx)
 		}
 	}
-	_, arrow, opened := sati.open_control("expand-folder", {pointer_only = true, activate_on = .Press}, ctx)
+	opened := sati.open_box({}, "expand-folder", ctx)
 	if opened {
+		arrow := sati.interact({}, {pointer_only = true, activate_on = .Press}, ctx)
 		if arrow.pressed {expanded^ = !expanded^}
 		arr_col := arrow.hovered ? kde.kde_hover_color(p) : p.ink
 		if sati.configure_box({width = sati.fixed(20), height = sati.fixed(20), alignment = {.Center, .Center}}, ctx) {
@@ -417,10 +422,10 @@ draw_views :: proc(ctx: ^sati.Context) {
 	p := g.style.palette
 	if sati.open_box({width = sati.fixed(g.views_width), height = sati.grow(), color = p.view,
 	                  layout_direction = .TopToBottom, padding = sati.insets(1),
-	                  border = {{width = sati.insets(1), color = p.outline}}}, "views-tree", ctx) {
+	                  border = {width = sati.insets(1), color = p.outline}}, "views-tree", ctx) {
 		hdr_bg := p.button.a > 0 ? p.button : p.window
 		if sati.box({width = sati.grow(), height = sati.fixed(30), padding = {left = 6},
-		             color = hdr_bg, border = {{width = {bottom = 1}, color = kde.kde_alpha(p.ink, 0.2)}},
+		             color = hdr_bg, border = {width = {bottom = 1}, color = kde.kde_alpha(p.ink, 0.2)},
 		             alignment = {y = .Center}}, ctx = ctx) {label("Folders", ctx)}
 		if tree_branch("Workspace", g.folder == -1, &g.root_expanded, 0, ctx) {g.folder = -1; g.file = -1; g.tree_file = -1}
 		if g.root_expanded {
@@ -625,7 +630,7 @@ draw_layouts :: proc(ctx: ^sati.Context) {
 	// Breeze PE_FrameTabWidget content pane around active tab page.
 	if !sati.open_box({width = sati.grow(), height = sati.grow(), color = p.group, padding = sati.insets(3),
 	                   corner_radius = {bottom_left = 5, bottom_right = 5, top_right = 5},
-	                   border = {{width = sati.insets(1), color = p.outline}}}, "tab-pane", ctx) {return}
+	                   border = {width = sati.insets(1), color = p.outline}}, "tab-pane", ctx) {return}
 	defer sati.close_box(ctx)
 	switch g.selected_tab {
 	case 1:
@@ -658,7 +663,7 @@ layout_sections :: proc(ctx: ^sati.Context) {
 	titles := [3]string{"Getting started", "Keyboard shortcuts", "Exporting"}
 	p := g.style.palette
 	if !sati.open_box({width = sati.fixed(g.split_width), height = sati.grow(), color = p.view,
-	                   padding = sati.insets(1), border = {{width = sati.insets(1), color = p.outline}}}, "sections-frame", ctx) {return}
+	                   padding = sati.insets(1), border = {width = sati.insets(1), color = p.outline}}, "sections-frame", ctx) {return}
 	defer sati.close_box(ctx)
 	cfg := sati.DEFAULT_VIRTUAL_LIST
 	cfg.width, cfg.height = sati.grow(), sati.grow()
@@ -666,7 +671,7 @@ layout_sections :: proc(ctx: ^sati.Context) {
 	cfg.color, cfg.color_row_even, cfg.color_row_odd = p.view, p.view, p.view
 	cfg.color_row_selected, cfg.color_row_hovered = p.selection, p.window
 	cfg.corner_radius = sati.corners(0)
-	cfg.border = nil
+	cfg.border = {}
 	cfg.row_padding, cfg.has_row_padding = {left = 5}, true
 	scope: sati.Virtual_List_Scope
 	result := sati.virtual_list(&scope, len(titles), &g.section, cfg, "sections", ctx)
@@ -706,7 +711,7 @@ scroll_checks: [24]kde.KDE_Check_State
 scroll_layout :: proc(ctx: ^sati.Context) {
 	p := g.style.palette
 	if !sati.open_box({width = sati.grow(), height = sati.grow(), color = p.view, padding = sati.insets(1),
-	                   border = {{width = sati.insets(1), color = p.outline}}}, "scroll-frame", ctx) {return}
+	                   border = {width = sati.insets(1), color = p.outline}}, "scroll-frame", ctx) {return}
 	defer sati.close_box(ctx)
 	cfg := sati.DEFAULT_SCROLL_PANE
 	cfg.padding = sati.insets(8)
@@ -821,7 +826,7 @@ draw_editable_list :: proc(ctx: ^sati.Context) {
 	p := g.style.palette
 	if sati.box({width = sati.grow(), height = sati.grow(), color = p.view, padding = sati.insets(2),
 	             layout_direction = .TopToBottom, child_gap = 1, clip = {vertical = true}, scroll = {vertical = true},
-	             border = {{width = sati.insets(1), color = p.outline}}}, "items-scroll", ctx) {
+	             border = {width = sati.insets(1), color = p.outline}}, "items-scroll", ctx) {
 		for value, i in g.items {
 			if item_row(value, g.item_selection == i, sati.ID(sati.id("entry", u64(i))), ctx, 8, height = 24) {
 				g.item_selection = i

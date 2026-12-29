@@ -461,8 +461,8 @@ draw_font_dialog :: proc(ctx: ^sati.Context) {
 			style.font_size = u16((dialog.points*4+1)/3)
 			spans: [2]sati.Rich_Span
 			count := 0
-			if dialog.underline == .On {spans[count] = {0, len(dialog.sample), .Underline}; count += 1}
-			if dialog.strike == .On {spans[count] = {0, len(dialog.sample), .Strike}; count += 1}
+			if dialog.underline == .On {spans[count] = {start = 0, end = len(dialog.sample), mark = .Underline}; count += 1}
+			if dialog.strike == .On {spans[count] = {start = 0, end = len(dialog.sample), mark = .Strike}; count += 1}
 			sati.rich_text_assign(&dialog.marks, spans[:count])
 			if sati.box({width = sati.grow(), padding = {top = 6, left = 8, right = 8}}, ctx = ctx) {
 				sample := kde.kde_field(&dialog.sample, style, {height = sati.fixed(102), text_alignment = .Center,

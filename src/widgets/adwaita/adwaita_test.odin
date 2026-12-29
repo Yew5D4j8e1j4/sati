@@ -85,3 +85,64 @@ adwaita_palettes_and_headless_render :: proc(t: ^testing.T) {
 	w, h, ok := sati.end_frame_to_pixels(&pixels, &ctx)
 	testing.expect(t, ok && w == 800 && h == 600 && len(pixels) == 800 * 600 * 4)
 }
+
+@(test)
+adwaita_behavior_two_expanders_switch_drag_and_popover_dismiss :: proc(t: ^testing.T) {
+	ctx: sati.Context
+	if !testing.expect_value(t, sati.init_headless(640, 480, ctx = &ctx), sati.Error.None) {return}
+	defer {
+		clear_theme(&ctx)
+		sati.deinit(&ctx)
+	}
+	set_theme(make_theme(.Light, .Blue), &ctx)
+
+	exp1, exp2 := true, true
+	sw := false
+	combo_idx := 0
+	sheet_open := true
+
+	run_frame :: proc(exp1, exp2, sw, sheet_open: ^bool, combo_idx: ^int, ctx: ^sati.Context) -> bool {
+		if !sati.begin_frame(ctx) {return false}
+		if sati.box({layout_direction = .TopToBottom, width = sati.grow(), height = sati.grow(), padding = sati.insets(12), child_gap = 8}, "root", ctx) {
+			if preferences_group("Group", "", "pg", ctx) {
+				if expander_row("First", exp1, id = "ex1", ctx = ctx) {
+					_ = action_row("Child 1", id = "c1", ctx = ctx)
+				}
+				row_separator("s1", ctx)
+				if expander_row("Second", exp2, id = "ex2", ctx = ctx) {
+					_ = action_row("Child 2", id = "c2", ctx = ctx)
+				}
+				row_separator("s2", ctx)
+				_ = combo_row("Mode", {"Alpha", "Beta"}, combo_idx, id = "cr", ctx = ctx)
+			}
+			_ = switch_toggle(sw, id = "sw", ctx = ctx)
+			if bottom_sheet(sheet_open, "Sheet", "bs", ctx) {
+				text("Body", .Body, ctx = ctx)
+			}
+		}
+		return sati.end_frame(ctx)
+	}
+
+	// Both expanders open simultaneously must NOT collide!
+	if !testing.expect(t, run_frame(&exp1, &exp2, &sw, &sheet_open, &combo_idx, &ctx)) {return}
+	testing.expect(t, exp1 && exp2)
+
+	// Escape dismisses open bottom_sheet.
+	sati.headless_push_input({kind = .Key_Down, key = .Escape}, &ctx)
+	if !testing.expect(t, run_frame(&exp1, &exp2, &sw, &sheet_open, &combo_idx, &ctx)) {return}
+	testing.expect(t, !sheet_open)
+
+	// Drag switch thumb from left to right past midpoint -> toggles sw from false to true.
+	sw_id := sati.get_element_id(sati.child_id("root", "sw", ctx = &ctx), &ctx)
+	sw_b, has_b := sati.previous_bounds(sw_id, &ctx)
+	if !testing.expect(t, has_b) {return}
+	start_p := [2]f32{sw_b.x + 12, sw_b.y + sw_b.height * 0.5}
+	end_p := [2]f32{sw_b.x + 40, sw_b.y + sw_b.height * 0.5}
+	sati.headless_push_input({kind = .Pointer_Down, position = start_p, click_count = 1}, &ctx)
+	if !testing.expect(t, run_frame(&exp1, &exp2, &sw, &sheet_open, &combo_idx, &ctx)) {return}
+	sati.headless_push_input({kind = .Pointer_Move, position = end_p}, &ctx)
+	if !testing.expect(t, run_frame(&exp1, &exp2, &sw, &sheet_open, &combo_idx, &ctx)) {return}
+	sati.headless_push_input({kind = .Pointer_Up, position = end_p, click_count = 1}, &ctx)
+	if !testing.expect(t, run_frame(&exp1, &exp2, &sw, &sheet_open, &combo_idx, &ctx)) {return}
+	testing.expect(t, sw, "dragging switch thumb past midpoint should toggle it on")
+}

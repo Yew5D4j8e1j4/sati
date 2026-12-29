@@ -76,10 +76,11 @@ theme_from_seed :: proc(
 	font_regular: sati.Font = sati.DEFAULT_FONT,
 	font_medium: sati.Font = sati.DEFAULT_FONT,
 	density: Density = .Standard,
+	contrast: Contrast_Level = .Standard,
 ) -> Theme {
 	return Theme{
-		light        = scheme_from_seed(seed, false, variant),
-		dark         = scheme_from_seed(seed, true, variant),
+		light        = scheme_from_seed(seed, false, variant, contrast),
+		dark         = scheme_from_seed(seed, true, variant, contrast),
 		mode         = mode,
 		density      = density,
 		font_regular = font_regular,

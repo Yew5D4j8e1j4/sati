@@ -102,7 +102,8 @@ draw_page_search :: proc(ctx: ^sati.Context) {
 		kde.kde_icon(g.icons[.Search], 16, ctx)
 	}
 	if len(g.search) > 0 {
-		_, clear_response, opened := sati.open_control("search-clear", {pointer_only = true, keep_focus = true}, ctx)
+		opened := sati.open_box({}, "search-clear", ctx)
+		clear_response := opened ? sati.interact({}, {pointer_only = true, keep_focus = true}, ctx) : sati.Response{}
 		if opened {
 			if sati.configure_rich_box({width = sati.fixed(24), height = sati.fixed(32),
 				alignment = {x = .Center, y = .Center},

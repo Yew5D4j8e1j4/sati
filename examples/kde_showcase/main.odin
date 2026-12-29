@@ -174,8 +174,8 @@ initialize :: proc(assets, font_path, bold_path: string, ctx: ^sati.Context) -> 
 	append(&g.plain, "Release notes\n\n- Publish the updated guide\n- Review the keyboard shortcuts\n")
 	append(&g.rich, "Release notes\nThe updated guide includes keyboard shortcuts.\nBrowse by category\nSearch by action")
 	guide := strings.index(string(g.rich[:]), "updated guide")
-	if !sati.rich_text_assign(&g.rich_doc, {{0, len("Release notes"), .Bold},
-	                                        {guide, guide+len("updated guide"), .Bold}}) {return false}
+	if !sati.rich_text_assign(&g.rich_doc, {{start = 0, end = len("Release notes"), mark = .Bold},
+	                                        {start = guide, end = guide+len("updated guide"), mark = .Bold}}) {return false}
 	if !sati.rich_text_assign_blocks(&g.rich_doc, {
 		{.Heading, 16, 12}, {.Paragraph, 12, 12}, {.Bullet, 12, 0}, {.Bullet, 0, 12},
 	}) {return false}
@@ -412,7 +412,7 @@ draw :: proc(ctx: ^sati.Context) {
 		_ = sati.set_external_drop_enabled(g.page == .Drag_And_Drop, ctx)
 		if sati.box({width = sati.grow(), height = sati.grow(), layout_direction = .TopToBottom}, "main", ctx) {
 			if sati.box({width = sati.grow(), height = sati.fixed(45), color = header, alignment = {y = .Center},
-			             padding = {left = 5}, border = {{width = {bottom = 1}, color = p.outline}}}, "heading", ctx) {
+			             padding = {left = 5}, border = {width = {bottom = 1}, color = p.outline}}, "heading", ctx) {
 				if g.menu == .None {sati.window_drag_region(ctx)}
 				label(PAGE_HEADERS[g.page], ctx, 18)
 			}
@@ -438,12 +438,12 @@ draw :: proc(ctx: ^sati.Context) {
 draw_navigation :: proc(header: sati.RGBA, ctx: ^sati.Context) {
 	p := g.style.palette
 	if sati.box({width = sati.fixed(120), height = sati.grow(), color = p.view,
-	             layout_direction = .TopToBottom, border = {{width = {right = 1}, color = p.outline}}},
+	             layout_direction = .TopToBottom, border = {width = {right = 1}, color = p.outline}},
 	            "navigation", ctx) {
 		// Breeze KPageView::Search header: shares Active/Inactive header bg, bottom separator, and right vertical rule.
 		if sati.box({width = sati.grow(), height = sati.fixed(45), color = header,
 		             padding = {top = 6, bottom = 6, left = 4, right = 4}, alignment = {y = .Center},
-		             border = {{width = {bottom = 1}, color = p.outline}}},
+		             border = {width = {bottom = 1}, color = p.outline}},
 		            "search-slot", ctx) {
 			draw_page_search(ctx)
 		}
@@ -482,12 +482,13 @@ draw_navigation :: proc(header: sati.RGBA, ctx: ^sati.Context) {
 				page := visible_pages[idx]
 				name := PAGE_NAMES[page]
 				nav_id := sati.ID(fmt.tprintf("page-%d", page))
-				_, resp, opened := sati.open_control(nav_id, ctx = ctx)
+				opened := sati.open_box({}, nav_id, ctx)
 				if !opened {continue}
+				resp := sati.interact({}, {}, ctx)
 				if resp.pressed || resp.activated {g.page = page}
 				selected := g.page == page
 				fill: sati.Color
-				bd := [1]sati.Border{{width = sati.insets(1), color = kde.kde_alpha(focus, 0.8)}}
+				bd := sati.Border{width = sati.insets(1), color = kde.kde_alpha(focus, 0.8)}
 				show_bd := false
 				if selected {
 					fill = resp.hovered ? kde.kde_lighten_srgb(active_accent, 1.1) : active_accent
@@ -498,7 +499,7 @@ draw_navigation :: proc(header: sati.RGBA, ctx: ^sati.Context) {
 				if sati.configure_box({width = sati.grow(), height = sati.fixed(59), child_gap = 2,
 				                       layout_direction = .TopToBottom, alignment = {x = .Center, y = .Center},
 				                       color = fill, corner_radius = sati.corners(5),
-				                       border = show_bd ? bd[:] : nil}, ctx) {
+				                       border = show_bd ? bd : {}}, ctx) {
 					kde.kde_icon(g.icons[PAGE_ICONS[page]], 32, ctx)
 					// KPageListView explicitly uses bold font (kpageview_p.cpp:91-93).
 					kde.kde_text(name, g.style, ctx, selected ? hi_ink : p.ink, bold = true)

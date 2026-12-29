@@ -1,5 +1,6 @@
 package material
 
+import "core:fmt"
 import "core:math"
 import sati "../.."
 
@@ -24,6 +25,7 @@ Text_Field_Config :: struct {
 	error_text:      string,
 	leading_icon:    string,
 	trailing_icon:   string,
+	surface_color:   sati.Color, // Background behind Outlined floating label notch (defaults to scheme().surface).
 	width:           sati.Axis_Sizing,
 	password:        bool,
 	read_only:       bool,
@@ -76,7 +78,6 @@ text_field :: proc(
 
 		if config.variant == .Filled {
 			bg := config.disabled ? with_alpha(s.on_surface, 0.04) : s.surface_container_highest
-			bot_border := [1]sati.Border{{width = {bottom = indicator_w}, color = indicator_col}}
 			if sati.rich_box({
 				width         = sati.grow(),
 				height        = h,
@@ -85,8 +86,15 @@ text_field :: proc(
 				alignment     = {.Start, .Center},
 				color         = bg,
 				corner_radius = {top_left = 4, top_right = 4},
-				border        = bot_border[:],
 			}, "field", ctx) {
+				fld_el := sati.get_element_id(ctx = ctx)
+				fld_resp := sati.interact(fld_el, {disabled = config.disabled, pointer_only = true}, ctx)
+				if fld_resp.pressed && !config.disabled {
+					sati.set_focus(sati.get_element_id("input", ctx), true, ctx)
+				}
+				if b, ok := sati.previous_bounds(fld_el, ctx); ok && b.width > 0 {
+					sati.draw_rect({0, b.height - indicator_w, b.width, indicator_w}, indicator_col, layer = .Foreground, ctx = ctx)
+				}
 				if len(config.leading_icon) > 0 {
 					text(config.leading_icon, .Title_Medium, s.on_surface_variant, ctx = ctx)
 				}
@@ -129,6 +137,7 @@ text_field :: proc(
 			}
 		} else {
 			borders := [1]sati.Border{{width = sati.insets(indicator_w), color = outline_col}}
+			notch_bg := config.surface_color != nil ? config.surface_color : sati.Color(s.surface)
 			if sati.rich_box({
 				width         = sati.grow(),
 				height        = h,
@@ -138,12 +147,17 @@ text_field :: proc(
 				corner_radius = shape_corners(.Extra_Small),
 				border        = borders[:],
 			}, "field", ctx) {
+				fld_el := sati.get_element_id(ctx = ctx)
+				fld_resp := sati.interact(fld_el, {disabled = config.disabled, pointer_only = true}, ctx)
+				if fld_resp.pressed && !config.disabled {
+					sati.set_focus(sati.get_element_id("input", ctx), true, ctx)
+				}
 				if len(config.label) > 0 && label_t > 0.05 {
 					if sati.rich_box({
 						width   = sati.fit(),
 						height  = sati.fit(),
 						padding = {left = 4, right = 4},
-						color   = s.surface,
+						color   = notch_bg,
 						floating = {
 							anchor           = .Parent,
 							target_alignment = {.Start, .Start},
@@ -186,9 +200,16 @@ text_field :: proc(
 		}
 
 		helper := has_error ? config.error_text : config.supporting_text
-		if len(helper) > 0 {
-			if sati.box({padding = {left = 16, right = 16}}, "helper", ctx) {
-				text(helper, .Body_Small, has_error ? s.error : s.on_surface_variant, ctx = ctx)
+		if len(helper) > 0 || config.max_bytes > 0 {
+			if sati.box({width = sati.grow(), padding = {left = 16, right = 16}, child_gap = 8}, "helper", ctx) {
+				if sati.box({width = sati.grow()}, "htxt", ctx) {
+					if len(helper) > 0 {
+						text(helper, .Body_Small, has_error ? s.error : s.on_surface_variant, ctx = ctx)
+					}
+				}
+				if config.max_bytes > 0 {
+					text(fmt.tprintf("%d/%d", len(buffer^), config.max_bytes), .Body_Small, has_error ? s.error : s.on_surface_variant, ctx = ctx)
+				}
 			}
 		}
 
@@ -326,18 +347,21 @@ switch_toggle :: proc(
 		bounds, has_bounds := sati.previous_bounds(el, ctx)
 		sp, _ := sati.element_state(Switch_Spring, el, ctx)
 		if sp != nil && !config.disabled {
-			if (resp.captured || resp.dragging) && has_bounds && abs(resp.pointer_position.x - resp.press_origin.x) > 4 {
-				sp.dragging = true
-				sp.drag_frac = clamp((resp.pointer_position.x - (bounds.x + 16)) / 20.0, 0, 1)
-				sp.pos = {value = sp.drag_frac}
-				sati.request_frame(ctx)
-			} else if resp.released && sp.dragging {
+			if resp.released && sp.dragging {
+				if has_bounds {
+					sp.drag_frac = clamp((resp.pointer_position.x - (bounds.x + 16)) / 20.0, 0, 1)
+				}
 				next_on := sp.drag_frac >= 0.5
 				sp.dragging = false
 				if checked^ != next_on {
 					checked^ = next_on
 					changed = true
 				}
+				sati.request_frame(ctx)
+			} else if (resp.captured || resp.dragging) && has_bounds && abs(resp.pointer_position.x - resp.press_origin.x) > 4 {
+				sp.dragging = true
+				sp.drag_frac = clamp((resp.pointer_position.x - (bounds.x + 16)) / 20.0, 0, 1)
+				sp.pos = {value = sp.drag_frac}
 				sati.request_frame(ctx)
 			} else if resp.activated && !sp.dragging {
 				checked^ = !checked^
@@ -544,25 +568,47 @@ slider :: proc(
 		track_w := has_bounds ? max(bounds.width - pad_x * 2, 1) : 196
 		cy: f32 = 20
 		thumb_x := pad_x + frac * track_w
-		sati.draw_rect({pad_x, cy - 2, track_w, 4}, inactive_col, sati.corners(2), layer = .Background, ctx = ctx)
-		if frac > 0 {
-			sati.draw_rect({pad_x, cy - 2, frac * track_w, 4}, active_col, sati.corners(2), layer = .Background, ctx = ctx)
+		// M3 2024+ Slider: 12dp track with 6dp gap around 4x32dp vertical pill handle + floating value pill while dragging.
+		gap_half: f32 = 6
+		active_end := thumb_x - gap_half
+		if active_end > pad_x {
+			sati.draw_rect({pad_x, cy - 6, active_end - pad_x, 12}, active_col, {top_left = 6, bottom_left = 6, top_right = 2, bottom_right = 2}, layer = .Background, ctx = ctx)
+		}
+		inactive_start := thumb_x + gap_half
+		track_end := pad_x + track_w
+		if inactive_start < track_end {
+			sati.draw_rect({inactive_start, cy - 6, track_end - inactive_start, 12}, inactive_col, {top_left = 2, bottom_left = 2, top_right = 6, bottom_right = 6}, layer = .Background, ctx = ctx)
 		}
 		if config.steps > 0 && config.steps <= 20 {
 			for i in 0 ..= config.steps {
 				tf := f32(i) / f32(config.steps)
-				tx := pad_x + tf * track_w
-				tick_col := tf <= frac ? with_alpha(s.on_primary, 0.38) : with_alpha(s.on_surface_variant, 0.38)
-				sati.draw_circle({tx, cy}, 1.5, tick_col, layer = .Foreground, ctx = ctx)
+				tx := pad_x + 6 + tf * max(track_w - 12, 0)
+				if abs(tx - thumb_x) < gap_half + 2 {continue}
+				tick_col := tf <= frac ? with_alpha(s.on_primary, 0.55) : with_alpha(s.on_surface_variant, 0.55)
+				sati.draw_circle({tx, cy}, 2, tick_col, layer = .Foreground, ctx = ctx)
 			}
 		}
-		if !config.disabled && (resp.hovered || resp.captured || resp.dragging || resp.focused) {
-			halo := state_layer_color(s.primary, resp, false)
-			if halo != nil {
-				sati.draw_circle({thumb_x, cy}, 20, halo, layer = .Foreground, ctx = ctx)
+		handle_w: f32 = (!config.disabled && (resp.captured || resp.dragging)) ? 2.5 : 4
+		sati.draw_rect({thumb_x - handle_w * 0.5, cy - 16, handle_w, 32}, thumb_col, sati.corners(2), layer = .Foreground, ctx = ctx)
+		if !config.disabled && (resp.captured || resp.dragging) {
+			if sati.rich_box({
+				width         = sati.fit(min = 34),
+				height        = sati.fixed(26),
+				padding       = {left = 8, right = 8},
+				alignment     = {.Center, .Center},
+				color         = s.inverse_surface,
+				corner_radius = shape_corners(.Full),
+				floating = {
+					anchor           = .Parent,
+					target_alignment = {.Start, .Start},
+					self_alignment   = {.Center, .End},
+					offset           = {thumb_x, -6},
+					z_index          = 70,
+				},
+			}, "val_pill", ctx) {
+				text(fmt.tprintf("%.0f%%", frac * 100), .Label_Medium, s.inverse_on_surface, ctx = ctx)
 			}
 		}
-		sati.draw_circle({thumb_x, cy}, 10, thumb_col, layer = .Foreground, ctx = ctx)
 	}
 	return changed
 }

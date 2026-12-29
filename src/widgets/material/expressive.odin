@@ -179,7 +179,12 @@ Group_Item_Spring :: struct {
 	init:   bool,
 }
 
-// M3 Expressive Standard Button Group: pressing a button springs its width wider while squeezing neighbors.
+@(private)
+Button_Group_State :: struct {
+	pressed_idx: int,
+}
+
+// M3 Expressive Standard Button Group: pressing a button springs its width wider while compressing immediate neighbors.
 button_group :: proc(
 	labels: []string,
 	selected: ^int,
@@ -191,6 +196,11 @@ button_group :: proc(
 	s := scheme(ctx)
 
 	if sati.box({width = sati.fit(), height = sati.fixed(40), child_gap = 8, alignment = {.Start, .Center}}, id, ctx) {
+		grp_el := sati.get_element_id(ctx = ctx)
+		gs, _ := sati.element_state(Button_Group_State, grp_el, ctx)
+		prev_pressed := gs != nil ? gs.pressed_idx : -1
+		cur_pressed := -1
+
 		for lbl, i in labels {
 			is_sel := selected^ == i
 			item_id := sati.id("bg_item", u64(i))
@@ -200,7 +210,7 @@ button_group :: proc(
 			cur_r: f32 = is_sel ? 12 : 20
 			if prev_el.id != 0 {
 				if sp, _ := sati.element_state(Group_Item_Spring, prev_el, ctx); sp != nil && sp.init {
-					extra_pad = clamp(sp.expand.value, -4, 14)
+					extra_pad = clamp(sp.expand.value, -6, 14)
 					cur_r = clamp(sp.radius.value, 6, 20)
 				}
 			}
@@ -221,12 +231,21 @@ button_group :: proc(
 				el := sati.get_element_id(ctx = ctx)
 				resp := sati.interact(el, {disabled = disabled}, ctx)
 				if !disabled && (resp.hovered || resp.held) {sati.set_cursor(.Pointer, ctx)}
+				if !disabled && (resp.held || resp.pressed) {cur_pressed = i}
 				if resp.activated && !disabled && selected^ != i {
 					selected^ = i
 					changed = true
 					sati.request_frame(ctx)
 				}
-				target_exp: f32 = (!disabled && (resp.held || resp.pressed)) ? 10 : 0
+				// Pressed button expands (+10px), immediate neighbors compress (-5px) so total width stays steady.
+				target_exp: f32 = 0
+				if !disabled {
+					if resp.held || resp.pressed {
+						target_exp = 10
+					} else if prev_pressed >= 0 && abs(i - prev_pressed) == 1 {
+						target_exp = -5
+					}
+				}
 				target_r: f32 = (!disabled && (resp.held || resp.pressed)) ? 8 : (is_sel ? 12 : 20)
 				if sp, _ := sati.element_state(Group_Item_Spring, el, ctx); sp != nil {
 					if !sp.init || sati.get_platform_metrics(ctx).reduced_motion {
@@ -243,6 +262,10 @@ button_group :: proc(
 				draw_state_layer(el, resp, fg, disabled, ctx)
 				text(lbl, .Label_Large, fg, ctx = ctx)
 			}
+		}
+		if gs != nil && gs.pressed_idx != cur_pressed {
+			gs.pressed_idx = cur_pressed
+			sati.request_frame(ctx)
 		}
 	}
 	return changed
@@ -411,13 +434,31 @@ split_button :: proc(
 			}
 		}
 
-		if is_open && sati.key_pressed(.Escape, ctx = ctx) && st != nil {
+		if is_open && sati.shortcut_pressed(.Escape, {}, ctx) && st != nil {
 			st.open = false
 			is_open = false
 			sati.request_frame(ctx)
 		}
-		// Anchored M3 Expressive Menu.
+		// Anchored M3 Expressive Menu + invisible click-outside dismissal backdrop.
 		if is_open && len(menu_items) > 0 {
+			if sati.rich_box({
+				width           = sati.grow(),
+				height          = sati.grow(),
+				consume_pointer = true,
+				floating = {
+					anchor           = .Viewport,
+					target_alignment = {.Start, .Start},
+					self_alignment   = {.Start, .Start},
+					z_index          = 79,
+				},
+			}, "menu_bg", ctx) {
+				bel := sati.get_element_id(ctx = ctx)
+				bresp := sati.interact(bel, {pointer_only = true}, ctx)
+				if bresp.pressed || bresp.activated {
+					if st != nil {st.open = false}
+					sati.request_frame(ctx)
+				}
+			}
 			shadows, shadow_count := elevation_shadows(.Level_2, s.shadow)
 			if sati.rich_box({
 				layout_direction = .TopToBottom,
@@ -520,11 +561,29 @@ fab_menu :: proc(
 			}
 		}
 
-		if open^ && sati.key_pressed(.Escape, ctx = ctx) {
+		if open^ && sati.shortcut_pressed(.Escape, {}, ctx) {
 			open^ = false
 			sati.request_frame(ctx)
 		}
 		if open^ && len(items) > 0 {
+			if sati.rich_box({
+				width           = sati.grow(),
+				height          = sati.grow(),
+				consume_pointer = true,
+				floating = {
+					anchor           = .Viewport,
+					target_alignment = {.Start, .Start},
+					self_alignment   = {.Start, .Start},
+					z_index          = 84,
+				},
+			}, "fm_bg", ctx) {
+				bel := sati.get_element_id(ctx = ctx)
+				bresp := sati.interact(bel, {pointer_only = true}, ctx)
+				if bresp.pressed || bresp.activated {
+					open^ = false
+					sati.request_frame(ctx)
+				}
+			}
 			if sati.rich_box({
 				layout_direction = .TopToBottom,
 				width            = sati.fit(),
@@ -706,8 +765,8 @@ wavy_circular_progress :: proc(
 	}
 }
 
-// M3 Expressive Shape-Morphing Loading Indicator using Sati's native SDF smooth-union shapes.
-// Continuously rotates and morphs between soft-burst clover, rounded diamond, pill, and flower.
+// M3 Expressive Shape-Morphing Loading Indicator (iGPU-first SDF smooth-union morphing).
+// Smoothly morphs between 4-lobe clover, soft-burst 6-petal flower, rounded diamond, and pill.
 loading_indicator :: proc(
 	size: f32 = 48,
 	contained: bool = true,
@@ -729,18 +788,55 @@ loading_indicator :: proc(
 		if !reduced {sati.request_frame(ctx)}
 
 		c := [2]f32{size * 0.5, size * 0.5}
-		rot := t * 2.2
-		// Smoothly oscillate morph factor in [0, 1] for organic clover <-> flower <-> diamond breathing.
-		morph := 0.5 + 0.5 * math.sin(t * 2.6)
-		orbit_r := size * (0.10 + 0.08 * morph)
-		lobe_r := size * (0.18 - 0.03 * morph)
-		core_r := size * (0.14 + 0.05 * (1 - morph))
-
-		sati.draw_circle(c, core_r, fg, layer = .Foreground, ctx = ctx)
-		for i in 0 ..< 4 {
-			ang := rot + f32(i) * (math.PI * 0.5)
-			p := [2]f32{c.x + math.cos(ang) * orbit_r, c.y + math.sin(ang) * orbit_r}
-			sati.draw_circle(p, lobe_r, fg, layer = .Foreground, ctx = ctx)
+		rot := t * 2.0
+		// Cycle across 3 organic M3E shapes (clover <-> 6-petal burst <-> rounded diamond).
+		phase := math.mod(t * 0.65, 3.0)
+		if sati.shape_group({fill = fg}, ctx = ctx) {
+			if phase < 1.0 {
+				// Clover (4 smooth-unioned lobes) -> Diamond
+				u := phase
+				orbit_r := size * (0.14 * (1 - u) + 0.04 * u)
+				lobe_r := size * (0.18 * (1 - u) + 0.14 * u)
+				smooth := size * (0.14 + 0.06 * u)
+				for i in 0 ..< 4 {
+					ang := rot + f32(i) * (math.PI * 0.5)
+					p := [2]f32{c.x + math.cos(ang) * orbit_r, c.y + math.sin(ang) * orbit_r}
+					sati.draw_circle(p, lobe_r, fg, ctx = ctx, op = .Union, smooth_radius = smooth)
+				}
+				if u > 0.15 {
+					sati.draw_diamond(c, {size * 0.26 * u, size * 0.26 * u}, fg, size * 0.07, ctx = ctx, op = .Union, smooth_radius = smooth)
+				}
+			} else if phase < 2.0 {
+				// Diamond -> 6-petal Soft Burst
+				u := phase - 1.0
+				orbit_r := size * (0.04 + 0.14 * u)
+				lobe_r := size * (0.14 - 0.02 * u)
+				smooth := size * (0.12 - 0.04 * u)
+				if u < 0.85 {
+					sati.draw_diamond(c, {size * 0.26 * (1 - u), size * 0.26 * (1 - u)}, fg, size * 0.07, ctx = ctx, op = .Union, smooth_radius = smooth)
+				}
+				for i in 0 ..< 6 {
+					ang := rot + f32(i) * (math.TAU / 6.0)
+					p := [2]f32{c.x + math.cos(ang) * orbit_r, c.y + math.sin(ang) * orbit_r}
+					sati.draw_circle(p, lobe_r, fg, ctx = ctx, op = .Union, smooth_radius = smooth)
+				}
+			} else {
+				// 6-petal Soft Burst -> 4-lobe Clover
+				u := phase - 2.0
+				smooth := size * (0.08 + 0.06 * u)
+				for i in 0 ..< 4 {
+					ang := rot + f32(i) * (math.PI * 0.5)
+					p := [2]f32{c.x + math.cos(ang) * size * 0.14, c.y + math.sin(ang) * size * 0.14}
+					sati.draw_circle(p, size * (0.12 + 0.06 * u), fg, ctx = ctx, op = .Union, smooth_radius = smooth)
+				}
+				if u < 0.85 {
+					for i in 0 ..< 2 {
+						ang := rot + math.PI * 0.25 + f32(i) * math.PI
+						p := [2]f32{c.x + math.cos(ang) * size * 0.16 * (1 - u), c.y + math.sin(ang) * size * 0.16 * (1 - u)}
+						sati.draw_circle(p, size * 0.11 * (1 - u), fg, ctx = ctx, op = .Union, smooth_radius = smooth)
+					}
+				}
+			}
 		}
 	}
 }
