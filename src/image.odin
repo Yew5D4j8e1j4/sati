@@ -33,6 +33,8 @@ Image_Resource :: struct {
 	needs_recovery: bool,
 	status:         Image_Status,
 	premultiplied:  bool,
+	revision:       u32,
+	vk_image_view:  u64, // non-zero = app-owned external vk.ImageView (never destroyed by Sati)
 	cpu_pixels:     []u8,
 	cpu_pitch:      int,
 }
@@ -199,8 +201,52 @@ load_image_rgba :: proc(pixels: []u8, width, height: i32, premultiplied := false
 		})
 	}
 	entry.premultiplied = true
+	entry.revision = 1
 	request_frame(state.ctx)
 	return handle
+}
+
+// Updates an existing RGBA image handle in-place (for streaming pixel canvases, video, live shaders).
+// Reuses the backing CPU buffer and Vulkan image when dimensions match, avoiding per-frame allocations.
+update_image_rgba :: proc(handle: Image_Handle, pixels: []u8, width, height: i32, premultiplied := false, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil || width <= 0 || height <= 0 {return false}
+	entry := image_entry(&state.images, handle)
+	if entry == nil || !entry.external {return false}
+	expected_bytes := int(width) * int(height) * IMAGE_BYTES_PER_PIXEL
+	if len(pixels) < expected_bytes {return false}
+
+	img_pixels := render.Image_Pixels{
+		pixels          = raw_data(pixels),
+		width           = int(width),
+		height          = int(height),
+		row_pitch_bytes = int(width) * IMAGE_BYTES_PER_PIXEL,
+		premultiplied   = true,
+	}
+	if !image_store_cpu(&state.images, entry, img_pixels) {return false}
+	if !premultiplied {
+		image_premultiply_rgba(Decoded_Image{
+			pixels = raw_data(entry.cpu_pixels),
+			width  = int(width),
+			height = int(height),
+		})
+	}
+	entry.vk_image_view = 0
+	entry.premultiplied = true
+	entry.revision += 1
+	request_frame(state.ctx)
+	return true
+}
+
+// Marks an image handle as modified (e.g. after rendering into an external vk.ImageView in-place)
+// so both tile caches and the compositor redraw it on the next frame.
+mark_image_dirty :: proc(handle: Image_Handle, ctx: ^Context = nil) {
+	state := get_context_state(ctx)
+	if state == nil {return}
+	entry := image_entry(&state.images, handle)
+	if entry == nil {return}
+	entry.revision += 1
+	request_frame(state.ctx)
 }
 
 load_images :: proc(paths: []string, mipmaps := true, ctx: ^Context = nil) -> []Image_Handle {
@@ -234,14 +280,19 @@ image_release :: proc(images: ^Images, entry: ^Image_Resource, handle: Image_Han
 @(private)
 image_store_cpu :: proc(images: ^Images, entry: ^Image_Resource, pixels: render.Image_Pixels) -> bool {
 	if pixels.pixels == nil || pixels.width <= 0 || pixels.height <= 0 {return false}
-	if entry.cpu_pixels != nil {
-		delete(entry.cpu_pixels, images.allocator)
-		entry.cpu_pixels = nil
-	}
 	row_bytes := pixels.width * IMAGE_BYTES_PER_PIXEL
-	buf, err := make([]u8, row_bytes * pixels.height, images.allocator)
-	if err != nil {return false}
-	for y in 0..<pixels.height {
+	total_bytes := row_bytes * pixels.height
+	buf := entry.cpu_pixels
+	if len(buf) != total_bytes {
+		if buf != nil {
+			delete(buf, images.allocator)
+			entry.cpu_pixels = nil
+		}
+		new_buf, err := make([]u8, total_bytes, images.allocator)
+		if err != nil {return false}
+		buf = new_buf
+	}
+	for y in 0 ..< pixels.height {
 		copy(buf[y * row_bytes : (y + 1) * row_bytes], pixels.pixels[y * pixels.row_pitch_bytes : y * pixels.row_pitch_bytes + row_bytes])
 	}
 	entry.cpu_pixels = buf
@@ -258,13 +309,24 @@ image_resolve_cpu :: proc(data: rawptr, handle: render.Image_Handle) -> (render.
 	images := cast(^Images)data
 	if images == nil {return {}, false}
 	entry := image_entry(images, handle)
-	if entry == nil || entry.status != .Ready || len(entry.cpu_pixels) == 0 {return {}, false}
+	if entry == nil || entry.status != .Ready {return {}, false}
+	if entry.vk_image_view != 0 {
+		return {
+			width         = int(entry.width),
+			height        = int(entry.height),
+			premultiplied = entry.premultiplied,
+			revision      = entry.revision,
+			vk_image_view = entry.vk_image_view,
+		}, true
+	}
+	if len(entry.cpu_pixels) == 0 {return {}, false}
 	return {
 		pixels          = raw_data(entry.cpu_pixels),
 		width           = int(entry.width),
 		height          = int(entry.height),
 		row_pitch_bytes = entry.cpu_pitch,
 		premultiplied   = entry.premultiplied,
+		revision        = entry.revision,
 	}, true
 }
 

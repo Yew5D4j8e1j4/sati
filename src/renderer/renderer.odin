@@ -77,6 +77,8 @@ Image_Pixels :: struct {
 	width, height:   int,
 	row_pitch_bytes: int,
 	premultiplied:   bool,
+	revision:        u32,
+	vk_image_view:   u64, // non-zero = external app-owned vk.ImageView (zero-copy GPU canvas)
 }
 
 Image_Resolver :: struct {
@@ -141,8 +143,9 @@ Paint_Text :: struct {
 }
 
 Paint_Image :: struct {
-	handle: Image_Handle,
-	uv:     [4]f32,
+	handle:   Image_Handle,
+	uv:       [4]f32,
+	revision: u32,
 }
 
 Paint_Border :: struct {

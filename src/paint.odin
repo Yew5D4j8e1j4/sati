@@ -368,7 +368,7 @@ emit_box_image :: proc(build: ^Paint_Build, images: ^Images, element: ^Element, 
 	if ex.image_fit == .Cover {
 		uv = cover_image_uv(ex, f32(entry.width), f32(entry.height), box)
 	}
-	return paint_append(build, render_command(box, element.radii, render.Paint_Image{handle = ex.image, uv = uv}))
+	return paint_append(build, render_command(box, element.radii, render.Paint_Image{handle = ex.image, uv = uv, revision = entry.revision}))
 }
 
 @(private)

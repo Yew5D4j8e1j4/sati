@@ -8281,3 +8281,57 @@ test_transform_3d_perspective :: proc(t: ^testing.T) {
 	right_h := span_at(pixels[:], 240, 200, 160)
 	testing.expect(t, left_h > 100 && right_h > 60 && left_h > right_h + 15, "Perspective rotate_y must foreshorten the far edge compared to the near edge")
 }
+
+@(test)
+test_streaming_canvas_image_update_and_destroy :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(120, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	// Headless has no Vulkan context.
+	_, vk_ok := get_vulkan_context(&ctx)
+	testing.expect(t, !vk_ok)
+
+	// Create a 32x32 red streaming canvas image.
+	buf := make([]u8, 32 * 32 * 4)
+	defer delete(buf)
+	for i := 0; i < len(buf); i += 4 {
+		buf[i + 0] = 255
+		buf[i + 1] = 0
+		buf[i + 2] = 0
+		buf[i + 3] = 255
+	}
+	img := load_image_rgba(buf, 32, 32, premultiplied = true, ctx = &ctx)
+	if !testing.expect(t, img != INVALID_IMAGE_HANDLE) {return}
+
+	pixels: [dynamic]u8
+	defer delete(pixels)
+
+	// Frame 1: red
+	_ = begin_frame(&ctx)
+	if rich_box({width = grow(), height = grow(), image = img}, "canvas", &ctx) {}
+	w, h, ok := end_frame_to_pixels(&pixels, &ctx)
+	if !testing.expect(t, ok && w == 120 && h == 120) {return}
+	c := (60 * 120 + 60) * 4
+	testing.expect(t, pixels[c] > 200 && pixels[c + 2] < 20, "Frame 1 canvas should be red")
+
+	// Update in-place to blue (same size -> zero reallocation, revision bump invalidates tile cache).
+	for i := 0; i < len(buf); i += 4 {
+		buf[i + 0] = 0
+		buf[i + 1] = 0
+		buf[i + 2] = 255
+		buf[i + 3] = 255
+	}
+	testing.expect(t, update_image_rgba(img, buf, 32, 32, premultiplied = true, ctx = &ctx))
+
+	// Frame 2: blue
+	_ = begin_frame(&ctx)
+	if rich_box({width = grow(), height = grow(), image = img}, "canvas", &ctx) {}
+	w, h, ok = end_frame_to_pixels(&pixels, &ctx)
+	if !testing.expect(t, ok && w == 120 && h == 120) {return}
+	testing.expect(t, pixels[c] < 20 && pixels[c + 2] > 200, "Frame 2 updated canvas should be blue (tile cache invalidated)")
+
+	destroy_image(img, &ctx)
+	iw, ih := get_image_size(img, &ctx)
+	testing.expect(t, iw == 0 && ih == 0, "Destroyed image handle should return 0x0")
+}

@@ -50,11 +50,12 @@ VK_Atlas_Upload :: struct {
 
 @(private)
 VK_Image_Entry :: struct {
-	image:     VK_Image,
-	src_ptr:   rawptr,
-	width:     int,
-	height:    int,
-	revision:  u32,
+	image:        VK_Image,
+	src_ptr:      rawptr,
+	src_revision: u32,
+	width:        int,
+	height:       int,
+	revision:     u32,
 }
 
 @(private)
@@ -820,25 +821,50 @@ vk_append_image :: proc(
 	pixel_bounds := device_pixel_rect(command.bounds, scale)
 	if gpu_rect_culled(pixel_bounds, clip) {return true}
 	pix, ok := images.resolve(images.data, data.handle)
-	if !ok || pix.pixels == nil || pix.width <= 0 || pix.height <= 0 {return true}
+	if !ok || pix.width <= 0 || pix.height <= 0 {return true}
 
-	entry, exists := &p.images[data.handle]
-	if !exists || entry.src_ptr != rawptr(pix.pixels) || entry.width != pix.width || entry.height != pix.height {
-		if exists && !vk_retire_shared(p, &entry.image) {return false}
-		img, iok := vk_create_image(&p.shared.dev, u32(pix.width), u32(pix.height), .R8G8B8A8_UNORM, {.SAMPLED, .TRANSFER_DST})
-		if !iok {return false}
-		if !vk_queue_image_upload(p, data.handle, pix) {
-			vk_destroy_image(&p.shared.dev, &img)
-			return false
+	view: vk.ImageView
+	img_rev: u32
+	if pix.vk_image_view != 0 {
+		// Zero-copy external Vulkan image view owned by the application.
+		view = vk.ImageView(pix.vk_image_view)
+		img_rev = pix.revision != 0 ? pix.revision : data.revision
+	} else {
+		if pix.pixels == nil {return true}
+		entry, exists := &p.images[data.handle]
+		if !exists || entry.width != pix.width || entry.height != pix.height {
+			if exists && !vk_retire_shared(p, &entry.image) {return false}
+			img, iok := vk_create_image(&p.shared.dev, u32(pix.width), u32(pix.height), .R8G8B8A8_UNORM, {.SAMPLED, .TRANSFER_DST})
+			if !iok {return false}
+			if !vk_queue_image_upload(p, data.handle, pix) {
+				vk_destroy_image(&p.shared.dev, &img)
+				return false
+			}
+			p.image_revision += 1
+			p.images[data.handle] = {
+				image        = img,
+				src_ptr      = rawptr(pix.pixels),
+				src_revision = pix.revision,
+				width        = pix.width,
+				height       = pix.height,
+				revision     = p.image_revision,
+			}
+			entry = &p.images[data.handle]
+		} else if entry.src_ptr != rawptr(pix.pixels) || entry.src_revision != pix.revision {
+			// In-place streaming texture update: reuse existing VK_Image with zero reallocation.
+			if !vk_queue_image_upload(p, data.handle, pix) {return false}
+			p.image_revision += 1
+			entry.src_ptr = rawptr(pix.pixels)
+			entry.src_revision = pix.revision
+			entry.revision = p.image_revision
 		}
-		p.image_revision += 1
-		p.images[data.handle] = {image = img, src_ptr = rawptr(pix.pixels), width = pix.width, height = pix.height, revision = p.image_revision}
-		entry = &p.images[data.handle]
+		view = entry.image.view
+		img_rev = entry.revision
 	}
 
 	bbox, visible := clip_pixel_bbox(pixel_bounds, clip)
 	if !visible {return true}
-	slot, bound := gpu_chunk_sampler_slot(p, entry.image.view, p.shared.sampler)
+	slot, bound := gpu_chunk_sampler_slot(p, view, p.shared.sampler)
 	if !bound {return false}
 	radii := quad_radii(command.radii, scale)
 	flags: u32 = 0
@@ -852,7 +878,7 @@ vk_append_image :: proc(
 	uv := data.uv
 	if uv == {} {uv = {0, 0, 1, 1}}
 	meta_y := (command.clip_index & 0xFFFF) | ((command.overlay_index & 0xFFFF) << 16)
-	dep := gpu_command_dep_hash(p, command.clip_index, command.overlay_index, 0, aux_off, flags != 0 ? 1 : 0, entry.revision)
+	dep := gpu_command_dep_hash(p, command.clip_index, command.overlay_index, 0, aux_off, flags != 0 ? 1 : 0, img_rev)
 	return gpu_append_command(p, GPU_Command{
 		bbox = bbox,
 		meta = {gpu_cmd_meta(CMD_IMAGE, flags, slot, 0), meta_y, aux_off, dep},
@@ -1259,7 +1285,9 @@ vk_record_collected_frame :: proc(
 		}
 		for iup in p.image_uploads {
 			if entry, found := &p.images[iup.handle]; found {
-				vk_cmd_transition_image(cmd, entry.image.handle, entry.image.layout, .TRANSFER_DST_OPTIMAL, {}, {.TRANSFER_WRITE}, {.TOP_OF_PIPE}, {.TRANSFER})
+				src_access := entry.image.layout == .SHADER_READ_ONLY_OPTIMAL ? vk.AccessFlags{.SHADER_READ} : vk.AccessFlags{}
+				src_stage := entry.image.layout == .SHADER_READ_ONLY_OPTIMAL ? vk.PipelineStageFlags{.COMPUTE_SHADER} : vk.PipelineStageFlags{.TOP_OF_PIPE}
+				vk_cmd_transition_image(cmd, entry.image.handle, entry.image.layout, .TRANSFER_DST_OPTIMAL, src_access, {.TRANSFER_WRITE}, src_stage, {.TRANSFER})
 				reg := vk.BufferImageCopy{
 					bufferOffset     = vk.DeviceSize(iup.data_off),
 					imageSubresource = {aspectMask = {.COLOR}, layerCount = 1},

@@ -2901,10 +2901,11 @@ CPU_Cached_Glyph :: struct {
 
 @(private)
 CPU_Cached_Image :: struct {
-	src_ptr: rawptr,
-	width:   int,
-	height:  int,
-	pixels:  [dynamic]u32,
+	src_ptr:  rawptr,
+	revision: u32,
+	width:    int,
+	height:   int,
+	pixels:   [dynamic]u32,
 }
 
 // Reusable state for rendering Paint_Frame display lists onto any Target.
@@ -4505,7 +4506,7 @@ draw_image_cmd :: proc(
 			entry = &r.image_cache[d.handle]
 			entry.pixels.allocator = r.allocator
 		}
-		if entry.src_ptr != rawptr(img.pixels) || entry.width != img.width || entry.height != img.height {
+		if entry.src_ptr != rawptr(img.pixels) || entry.revision != img.revision || entry.width != img.width || entry.height != img.height {
 			if resize(&entry.pixels, img.width * img.height) != nil {return}
 			for y in 0..<img.height {
 				row := img.pixels[y * img.row_pitch_bytes:]
@@ -4523,6 +4524,7 @@ draw_image_cmd :: proc(
 				}
 			}
 			entry.src_ptr = img.pixels
+			entry.revision = img.revision
 			entry.width = img.width
 			entry.height = img.height
 		}
