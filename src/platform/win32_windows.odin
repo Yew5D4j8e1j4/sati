@@ -470,24 +470,23 @@ win32_create_window :: proc(data: rawptr, desc: Window_Desc) -> (Window_Handle, 
 			win32.LONG(math.round(f32(desc.popup_anchor[1]) * pscale)),
 		}
 		win32.ClientToScreen(w.parent_hwnd, &pt)
-		pw_px := win32.LONG(math.round(f32(req_w) * pscale))
-		ph_px := win32.LONG(math.round(f32(req_h) * pscale))
-		// Clamp popup position to monitor work area so it never spawns off-screen.
+		aw_px := i32(max(math.round(f32(max(desc.popup_anchor[2], i32(1))) * pscale), 1.0))
+		ah_px := i32(max(math.round(f32(max(desc.popup_anchor[3], i32(1))) * pscale), 1.0))
+		pw_px := i32(math.round(f32(req_w) * pscale))
+		ph_px := i32(math.round(f32(req_h) * pscale))
+		work := [4]i32{min(i32) / 4, min(i32) / 4, max(i32) / 4, max(i32) / 4}
 		mon := win32.MonitorFromWindow(w.parent_hwnd, .MONITOR_DEFAULTTONEAREST)
 		if mon != nil {
 			mi := win32.MONITORINFO{cbSize = size_of(win32.MONITORINFO)}
 			if win32.GetMonitorInfoW(mon, &mi) {
-				wa := mi.rcWork
-				if pt.x + pw_px > wa.right {pt.x = max(wa.left, wa.right - pw_px)}
-				if pt.y + ph_px > wa.bottom {pt.y = max(wa.top, wa.bottom - ph_px)}
-				if pt.x < wa.left {pt.x = wa.left}
-				if pt.y < wa.top {pt.y = wa.top}
+				work = {i32(mi.rcWork.left), i32(mi.rcWork.top), i32(mi.rcWork.right), i32(mi.rcWork.bottom)}
 			}
 		}
-		x = win32.c_int(pt.x)
-		y = win32.c_int(pt.y)
-		adj.right = pw_px
-		adj.bottom = ph_px
+		placed := popup_place_in_work_area({i32(pt.x), i32(pt.y), aw_px, ah_px}, {pw_px, ph_px}, desc.popup_placement, work)
+		x = win32.c_int(placed[0])
+		y = win32.c_int(placed[1])
+		adj.right = win32.LONG(pw_px)
+		adj.bottom = win32.LONG(ph_px)
 	} else {
 		win32.AdjustWindowRectExForDpi(&adj, style, false, ex_style, 96)
 	}

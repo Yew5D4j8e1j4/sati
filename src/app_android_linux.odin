@@ -16,9 +16,10 @@ init_native_android :: proc(
 	options: Window_Options,
 	owner: ^State,
 	popup: bool,
-	offset: [2]i32,
+	popup_anchor: [4]i32,
+	popup_placement: plat.Popup_Placement,
 ) -> Error {
-	_ = owner; _ = popup; _ = offset
+	_ = owner; _ = popup; _ = popup_anchor; _ = popup_placement
 	if width < 0 || height < 0 {return .Invalid_Options}
 
 	backend: plat.Backend

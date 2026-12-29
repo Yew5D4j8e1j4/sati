@@ -28,19 +28,92 @@ Window_Flag :: enum u8 {
 
 Window_Flags :: bit_set[Window_Flag; u16]
 
+Popup_Placement :: enum u8 {
+	Below_Start, // Below anchor rect, left-aligned (default for dropdowns/menus)
+	Below_End,   // Below anchor rect, right-aligned
+	Above_Start, // Above anchor rect, left-aligned
+	Above_End,   // Above anchor rect, right-aligned
+	Right_Start, // Right of anchor rect, top-aligned (submenus)
+	Left_Start,  // Left of anchor rect, top-aligned (submenus)
+}
+
 Window_Desc :: struct {
-	title:        string,
-	app_id:       string,
-	width:        i32,
-	height:       i32,
-	min_w:        i32,
-	min_h:        i32,
-	max_w:        i32,
-	max_h:        i32,
-	role:         Window_Role,
-	flags:        Window_Flags,
-	parent:       Window_Handle,
-	popup_anchor: [4]i32, // x, y, w, h in parent logical coordinates
+	title:           string,
+	app_id:          string,
+	width:           i32,
+	height:          i32,
+	min_w:           i32,
+	min_h:           i32,
+	max_w:           i32,
+	max_h:           i32,
+	role:            Window_Role,
+	flags:           Window_Flags,
+	parent:          Window_Handle,
+	popup_anchor:    [4]i32, // x, y, w, h in parent logical coordinates
+	popup_placement: Popup_Placement,
+}
+
+// Official xdg_positioner anchor & gravity enum values (xdg-shell.xml):
+// 1=top, 2=bottom, 3=left, 4=right, 5=top_left, 6=bottom_left, 7=top_right, 8=bottom_right.
+popup_wayland_anchor_gravity :: proc(placement: Popup_Placement) -> (anchor, gravity: u32) {
+	switch placement {
+	case .Below_Start: return 6, 8 // bottom_left anchor, bottom_right gravity
+	case .Below_End:   return 8, 6 // bottom_right anchor, bottom_left gravity
+	case .Above_Start: return 5, 7 // top_left anchor, top_right gravity
+	case .Above_End:   return 7, 5 // top_right anchor, top_left gravity
+	case .Right_Start: return 7, 8 // top_right anchor, bottom_right gravity
+	case .Left_Start:  return 5, 6 // top_left anchor, bottom_left gravity
+	}
+	return 6, 8
+}
+
+// Computes screen-space popup top-left coordinates given an anchor rect {x, y, w, h},
+// popup size {w, h}, preferred placement, and monitor work area {left, top, right, bottom}.
+// Flips along the primary axis when constrained, then slides inside the work area.
+popup_place_in_work_area :: proc(
+	anchor: [4]i32,
+	size: [2]i32,
+	placement: Popup_Placement,
+	work: [4]i32,
+) -> [2]i32 {
+	ax, ay := anchor[0], anchor[1]
+	aw := max(anchor[2], i32(1))
+	ah := max(anchor[3], i32(1))
+	pw, ph := size[0], size[1]
+
+	px, py: i32
+	switch placement {
+	case .Below_Start:
+		px = ax
+		py = ay + ah
+		if py + ph > work[3] && ay - ph >= work[1] {py = ay - ph}
+	case .Below_End:
+		px = ax + aw - pw
+		py = ay + ah
+		if py + ph > work[3] && ay - ph >= work[1] {py = ay - ph}
+	case .Above_Start:
+		px = ax
+		py = ay - ph
+		if py < work[1] && ay + ah + ph <= work[3] {py = ay + ah}
+	case .Above_End:
+		px = ax + aw - pw
+		py = ay - ph
+		if py < work[1] && ay + ah + ph <= work[3] {py = ay + ah}
+	case .Right_Start:
+		px = ax + aw
+		py = ay
+		if px + pw > work[2] && ax - pw >= work[0] {px = ax - pw}
+	case .Left_Start:
+		px = ax - pw
+		py = ay
+		if px < work[0] && ax + aw + pw <= work[2] {px = ax + aw}
+	}
+
+	if px + pw > work[2] {px = max(work[0], work[2] - pw)}
+	if py + ph > work[3] {py = max(work[1], work[3] - ph)}
+	if px < work[0] {px = work[0]}
+	if py < work[1] {py = work[1]}
+	return {px, py}
 }
 
 Window_Geometry :: struct {

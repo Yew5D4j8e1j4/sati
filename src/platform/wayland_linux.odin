@@ -3511,8 +3511,9 @@ wb_create_window :: proc(data: rawptr, requested: Window_Desc) -> (Window_Handle
 			aw := desc.popup_anchor[2] > 0 ? desc.popup_anchor[2] : 1
 			ah := desc.popup_anchor[3] > 0 ? desc.popup_anchor[3] : 1
 			send(pos, Positioner_Request.Set_Anchor_Rect, {i = desc.popup_anchor[0]}, {i = desc.popup_anchor[1]}, {i = aw}, {i = ah})
-			send(pos, Positioner_Request.Set_Anchor, {u = 7})   // bottom_left
-			send(pos, Positioner_Request.Set_Gravity, {u = 8})  // bottom_right
+			anchor_val, gravity_val := popup_wayland_anchor_gravity(desc.popup_placement)
+			send(pos, Positioner_Request.Set_Anchor, {u = anchor_val})
+			send(pos, Positioner_Request.Set_Gravity, {u = gravity_val})
 			send(pos, Positioner_Request.Set_Constraint_Adjustment, {u = 1 | 2 | 4 | 8})
 			w.popup = create_proxy(w.xdg_surface, Xdg_Surface_Request.Get_Popup, &xdg_popup_interface, {}, {o = parent_win.xdg_surface}, {o = pos})
 			destroy_proxy(pos, Positioner_Request.Destroy)

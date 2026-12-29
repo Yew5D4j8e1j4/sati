@@ -410,3 +410,26 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		testing.expect_value(t, t4.phase, Touch_Phase.Cancel)
 	}
 }
+
+@(test)
+test_popup_placement_and_wayland_anchor_gravity :: proc(t: ^testing.T) {
+	// Verify official xdg-shell.xml enum mappings (5=top_left, 6=bottom_left, 7=top_right, 8=bottom_right).
+	a, g := popup_wayland_anchor_gravity(.Below_Start)
+	testing.expect(t, a == 6 && g == 8, "Below_Start must use bottom_left(6) anchor + bottom_right(8) gravity")
+	a, g = popup_wayland_anchor_gravity(.Above_End)
+	testing.expect(t, a == 7 && g == 5, "Above_End must use top_right(7) anchor + top_left(5) gravity")
+	a, g = popup_wayland_anchor_gravity(.Right_Start)
+	testing.expect(t, a == 7 && g == 8, "Right_Start must use top_right(7) anchor + bottom_right(8) gravity")
+
+	// Verify flip + slide inside work area {0, 0, 1920, 1080}.
+	work := [4]i32{0, 0, 1920, 1080}
+	// Normal Below_Start fits below anchor.
+	p1 := popup_place_in_work_area({100, 200, 80, 32}, {200, 150}, .Below_Start, work)
+	testing.expect(t, p1 == {100, 232}, "Below_Start should place popup directly below anchor")
+	// Near bottom edge -> flips above anchor!
+	p2 := popup_place_in_work_area({100, 980, 80, 32}, {200, 150}, .Below_Start, work)
+	testing.expect(t, p2 == {100, 830}, "Below_Start near bottom edge should flip above anchor")
+	// Right_Start near right edge -> flips to left of anchor!
+	p3 := popup_place_in_work_area({1800, 300, 80, 32}, {200, 150}, .Right_Start, work)
+	testing.expect(t, p3 == {1600, 300}, "Right_Start near right edge should flip to left of anchor")
+}

@@ -492,7 +492,8 @@ init_context :: proc(title: cstring,
 	options: Window_Options,
 	build_ui: proc(ctx: ^Context) = nil,
 	ctx: ^Context,
-	popup_offset: [2]i32 = {},
+	popup_anchor: [4]i32 = {},
+	popup_placement: plat.Popup_Placement = .Below_Start,
 	native_popup_parent: ^State = nil) -> Error {
 	target := ctx != nil ? ctx : &default_ui_context
 	if target.internal != nil {
@@ -612,15 +613,15 @@ init_context :: proc(title: cstring,
 		state.metrics = state.headless_platform.metrics
 	} else {
 		when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
-			if error := init_native_wayland(state, title, width, height, options, owner, native_popup_parent != nil, popup_offset); error != .None {
+			if error := init_native_wayland(state, title, width, height, options, owner, native_popup_parent != nil, popup_anchor, popup_placement); error != .None {
 				return error
 			}
 		} else when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET == .Android {
-			if error := init_native_android(state, title, width, height, options, owner, native_popup_parent != nil, popup_offset); error != .None {
+			if error := init_native_android(state, title, width, height, options, owner, native_popup_parent != nil, popup_anchor, popup_placement); error != .None {
 				return error
 			}
 		} else when ODIN_OS == .Windows {
-			if error := init_native_win32(state, title, width, height, options, owner, native_popup_parent != nil, popup_offset); error != .None {
+			if error := init_native_win32(state, title, width, height, options, owner, native_popup_parent != nil, popup_anchor, popup_placement); error != .None {
 				return error
 			}
 		} else {

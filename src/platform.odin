@@ -2,6 +2,7 @@ package sati
 
 import "core:c"
 import "core:encoding/endian"
+import "core:math"
 import "core:mem"
 import "core:strings"
 import "core:sync"
@@ -2368,14 +2369,38 @@ handle_platform_event :: proc(ev: plat.Event, ctx: ^Context = nil) {
 	}
 }
 
-// Linux services
+Popup_Placement :: plat.Popup_Placement
 
-when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+// Desktop native OS popup windows (Wayland xdg_popup + xdg_positioner, Win32 WS_POPUP).
+when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .Windows {
 	open_popup_window :: proc(
 		parent: ^Context,
 		offset: [2]i32,
 		size: [2]i32,
 		build_ui: proc(ctx: ^Context),
+		tooltip := false,
+		ctx: ^Context = nil,
+	) -> Error {
+		return open_anchored_popup_window(
+			parent,
+			Bounds{f32(offset.x), f32(offset.y - 1), 1, 1},
+			size,
+			build_ui,
+			.Below_Start,
+			tooltip,
+			ctx,
+		)
+	}
+
+	// Opens a real OS-level popup surface (xdg_popup on Wayland, WS_POPUP on Windows)
+	// anchored to a parent widget's Bounds with automatic flip/slide positioning so menus,
+	// dropdowns, and tooltips can extend cleanly outside the parent window's bounds.
+	open_anchored_popup_window :: proc(
+		parent: ^Context,
+		anchor: Bounds,
+		size: [2]i32,
+		build_ui: proc(ctx: ^Context),
+		placement: Popup_Placement = .Below_Start,
 		tooltip := false,
 		ctx: ^Context = nil,
 	) -> Error {
@@ -2389,6 +2414,12 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		} else {
 			opts.window_flags += {.POPUP_MENU}
 		}
+		anchor_rect := [4]i32{
+			i32(math.round(anchor.x)),
+			i32(math.round(anchor.y)),
+			max(i32(math.round(anchor.width)), i32(1)),
+			max(i32(math.round(anchor.height)), i32(1)),
+		}
 		return init_context(
 			nil,
 			size.x,
@@ -2398,7 +2429,8 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 			opts,
 			build_ui,
 			ctx,
-			popup_offset = offset,
+			popup_anchor = anchor_rect,
+			popup_placement = placement,
 			native_popup_parent = parent_state.native_window != plat.INVALID_WINDOW ? parent_state : nil,
 		)
 	}

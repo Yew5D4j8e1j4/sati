@@ -15,7 +15,8 @@ when ODIN_PLATFORM_SUBTARGET != .Android {
 		options: Window_Options,
 		owner: ^State,
 		popup: bool,
-		offset: [2]i32,
+		popup_anchor: [4]i32,
+		popup_placement: plat.Popup_Placement,
 	) -> Error {
 		if width < 0 || height < 0 {return .Invalid_Options}
 		backend: plat.Backend
@@ -40,7 +41,8 @@ when ODIN_PLATFORM_SUBTARGET != .Android {
 		if owner != nil {desc.parent = owner.native_window; desc.role = .Dialog}
 		if popup {
 			desc.role = .TOOLTIP in options.window_flags ? .Tooltip : .Popup
-			desc.popup_anchor = {offset.x, offset.y - 1, 1, 1}
+			desc.popup_anchor = {popup_anchor[0], popup_anchor[1], max(popup_anchor[2], i32(1)), max(popup_anchor[3], i32(1))}
+			desc.popup_placement = popup_placement
 		}
 		handle, ok := backend.create_window(backend.data, desc)
 		if !ok {
