@@ -23,6 +23,7 @@ App_State :: struct {
 	view_tab:     int,
 	show_banner:  bool,
 	show_toast:   bool,
+	toast_buf:    [128]u8,
 	toast_msg:    string,
 	alert_open:   bool,
 	sheet_open:   bool,
@@ -141,6 +142,7 @@ build_ui :: proc(ctx: ^sati.Context) {
 				height           = sati.grow(),
 				padding          = {left = 24, right = 24, top = 24, bottom = 36},
 				scroll           = {vertical = true},
+				clip             = {vertical = true},
 			}, "scroll_body", ctx) {
 				if adw.clamp_box(620, "clamp", ctx) {
 					if app.page_idx == 0 {
@@ -165,7 +167,7 @@ build_ui :: proc(ctx: ^sati.Context) {
 							}
 							adw.row_separator("sep_a2", ctx)
 							if adw.spin_row("Interface Scale (%)", &app.spin_zoom, 50, 200, 25, "Adjust UI scaling step", id = "sp_zoom", ctx = ctx) {
-								app.toast_msg = fmt.tprintf("Scale set to %d%%", app.spin_zoom)
+								app.toast_msg = fmt.bprintf(app.toast_buf[:], "Scale set to %d%%", app.spin_zoom)
 								app.show_toast = true
 							}
 						}

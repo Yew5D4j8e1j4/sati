@@ -2076,14 +2076,10 @@ text_input_impl :: proc(
 					if !sel_empty {
 						selected_slice := real_text[sel_lo:sel_hi]
 						snippet := text_drag_snippet(selected_slice, scratch)
-						icon_border := [1]Border{{width = insets(1), color = palette.color_menu_border}}
 						if drag_icon_box("__text_drag_icon", {
-							padding       = {left = 8, right = 8, top = 4, bottom = 4},
-							color         = palette.color_menu,
-							corner_radius = RADIUS_MD,
-							border        = icon_border[:],
+							padding = {left = 4, right = 4, top = 2, bottom = 2},
 						}, ctx) {
-							text(snippet, {font = cfg.font, font_size = font_size, color = palette.color_text_bright}, ctx)
+							text(snippet, {font = cfg.font, font_size = font_size, color = cfg.text_color}, ctx)
 						}
 						offers := [2]External_Drag_Offer{
 							{mime_type = "text/plain;charset=utf-8", payload = transmute([]u8)selected_slice},

@@ -1,5 +1,6 @@
 package material
 
+import "core:math"
 import sati "../.."
 
 // Additional Material Design 3 & Adaptive Components:
@@ -389,17 +390,27 @@ range_slider :: proc(
 		f_hi = clamp((high^ - min_val) / (hi_bound - min_val), f_lo, 1)
 		track_w := has_bounds ? max(bounds.width - pad_x * 2, 1) : 236
 		cy: f32 = 20
-		x_lo := pad_x + f_lo * track_w
-		x_hi := pad_x + f_hi * track_w
+		x_lo := math.round(pad_x + f_lo * track_w)
+		x_hi := math.round(pad_x + f_hi * track_w)
+		gap_half: f32 = 6
+		track_end := pad_x + track_w
 
 		active_col := disabled ? with_alpha(s.on_surface, DISABLED_TEXT_ALPHA) : s.primary
 		inactive_col := disabled ? with_alpha(s.on_surface, DISABLED_CONT_ALPHA) : s.surface_container_highest
-		sati.draw_rect({pad_x, cy - 2, track_w, 4}, inactive_col, sati.corners(2), layer = .Background, ctx = ctx)
-		if x_hi > x_lo {
-			sati.draw_rect({x_lo, cy - 2, x_hi - x_lo, 4}, active_col, sati.corners(2), layer = .Background, ctx = ctx)
+		if x_lo - gap_half > pad_x {
+			sati.draw_rect({pad_x, cy - 6, (x_lo - gap_half) - pad_x, 12}, inactive_col, {top_left = 6, bottom_left = 6, top_right = 2, bottom_right = 2}, layer = .Background, ctx = ctx)
 		}
-		sati.draw_circle({x_lo, cy}, 10, active_col, layer = .Foreground, ctx = ctx)
-		sati.draw_circle({x_hi, cy}, 10, active_col, layer = .Foreground, ctx = ctx)
+		if x_hi - gap_half > x_lo + gap_half {
+			sati.draw_rect({x_lo + gap_half, cy - 6, (x_hi - gap_half) - (x_lo + gap_half), 12}, active_col, sati.corners(2), layer = .Background, ctx = ctx)
+		}
+		if x_hi + gap_half < track_end {
+			sati.draw_rect({x_hi + gap_half, cy - 6, track_end - (x_hi + gap_half), 12}, inactive_col, {top_left = 2, bottom_left = 2, top_right = 6, bottom_right = 6}, layer = .Background, ctx = ctx)
+		}
+		drag_active := !disabled && (resp.held || resp.captured || resp.dragging)
+		lo_w: f32 = (drag_active && st != nil && st.active_thumb == 1) ? 2 : 4
+		hi_w: f32 = (drag_active && st != nil && st.active_thumb == 2) ? 2 : 4
+		sati.draw_rect({x_lo - lo_w * 0.5, cy - 16, lo_w, 32}, active_col, sati.corners(lo_w * 0.5), layer = .Foreground, ctx = ctx)
+		sati.draw_rect({x_hi - hi_w * 0.5, cy - 16, hi_w, 32}, active_col, sati.corners(hi_w * 0.5), layer = .Foreground, ctx = ctx)
 	}
 	return changed
 }

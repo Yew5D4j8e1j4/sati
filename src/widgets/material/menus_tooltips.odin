@@ -104,6 +104,8 @@ menu :: proc(
 			row_bg: sati.Color
 			if item.selected {
 				row_bg = s.secondary_container
+			} else if !item.disabled && (r.held || r.captured) {
+				row_bg = with_alpha(s.on_surface, STATE_PRESS_ALPHA)
 			} else if !item.disabled && (r.hovered || is_kbd) {
 				row_bg = with_alpha(s.on_surface, STATE_HOVER_ALPHA)
 			}
@@ -181,7 +183,7 @@ exposed_dropdown_menu :: proc(
 
 		trig_prev := sati.get_element_id("trig", ctx)
 		trig_r := trig_prev.id != 0 ? sati.interact(trig_prev, {disabled = disabled}, ctx) : sati.Response{}
-		accent_col := is_open ? s.primary : (trig_r.hovered ? s.on_surface : s.outline)
+		accent_col := is_open ? s.primary : ((trig_r.hovered || trig_r.held || trig_r.captured) ? s.on_surface : s.outline)
 		border_w: f32 = is_open ? 2 : 1
 		bg := outlined ? nil : sati.Color(s.surface_container_highest)
 		borders := [1]sati.Border{{width = sati.insets(border_w), color = accent_col}}

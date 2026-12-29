@@ -27,7 +27,7 @@ state_layer_color :: proc(content_color: sati.RGBA, resp: sati.Response, disable
 	alpha: f32 = 0
 	if resp.dragging {
 		alpha = STATE_DRAG_ALPHA
-	} else if resp.held || resp.pressed {
+	} else if resp.held || resp.pressed || resp.captured {
 		alpha = STATE_PRESS_ALPHA
 	} else if resp.focused {
 		alpha = STATE_FOCUS_ALPHA

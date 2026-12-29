@@ -551,7 +551,7 @@ slider :: proc(
 			frac := clamp((value^ - lo) / (hi - lo), 0, 1)
 			track_h := has_bounds ? max(bounds.height - pad_y * 2, 1) : 156
 			cx: f32 = 20
-			thumb_y := pad_y + (1 - frac) * track_h
+			thumb_y := math.round(pad_y + (1 - frac) * track_h)
 			gap_half: f32 = 6
 			if thumb_y - gap_half > pad_y {
 				sati.draw_rect({cx - 6, pad_y, 12, (thumb_y - gap_half) - pad_y}, inactive_col, {top_left = 6, top_right = 6, bottom_left = 2, bottom_right = 2}, layer = .Background, ctx = ctx)
@@ -560,8 +560,10 @@ slider :: proc(
 			if thumb_y + gap_half < bot_end {
 				sati.draw_rect({cx - 6, thumb_y + gap_half, 12, bot_end - (thumb_y + gap_half)}, active_col, {top_left = 2, top_right = 2, bottom_left = 6, bottom_right = 6}, layer = .Background, ctx = ctx)
 			}
-			handle_h: f32 = (!config.disabled && (resp.captured || resp.dragging)) ? 2.5 : 4
-			sati.draw_rect({cx - 16, thumb_y - handle_h * 0.5, 32, handle_h}, thumb_col, sati.corners(2), layer = .Foreground, ctx = ctx)
+			v_pressed := !config.disabled && (resp.held || resp.captured || resp.dragging)
+			handle_h: f32 = v_pressed ? 2 : 4
+			handle_r: f32 = v_pressed ? 1 : 2
+			sati.draw_rect({cx - 16, thumb_y - handle_h * 0.5, 32, handle_h}, thumb_col, sati.corners(handle_r), layer = .Foreground, ctx = ctx)
 		}
 		return changed
 	}
@@ -609,7 +611,7 @@ slider :: proc(
 		frac := clamp((value^ - lo) / (hi - lo), 0, 1)
 		track_w := has_bounds ? max(bounds.width - pad_x * 2, 1) : 196
 		cy: f32 = 20
-		thumb_x := pad_x + frac * track_w
+		thumb_x := math.round(pad_x + frac * track_w)
 		// M3 2024+ Slider: 12dp track with 6dp gap around 4x32dp vertical pill handle + floating value pill while dragging.
 		gap_half: f32 = 6
 		track_end := pad_x + track_w
@@ -641,9 +643,11 @@ slider :: proc(
 				sati.draw_circle({tx, cy}, 2, tick_col, layer = .Foreground, ctx = ctx)
 			}
 		}
-		handle_w: f32 = (!config.disabled && (resp.captured || resp.dragging)) ? 2.5 : 4
-		sati.draw_rect({thumb_x - handle_w * 0.5, cy - 16, handle_w, 32}, thumb_col, sati.corners(2), layer = .Foreground, ctx = ctx)
-		if !config.disabled && (resp.captured || resp.dragging) {
+		is_pressed := !config.disabled && (resp.held || resp.captured || resp.dragging)
+		handle_w: f32 = is_pressed ? 2 : 4
+		handle_r: f32 = is_pressed ? 1 : 2
+		sati.draw_rect({thumb_x - handle_w * 0.5, cy - 16, handle_w, 32}, thumb_col, sati.corners(handle_r), layer = .Foreground, ctx = ctx)
+		if is_pressed {
 			if sati.rich_box({
 				width         = sati.fit(min = 34),
 				height        = sati.fixed(26),

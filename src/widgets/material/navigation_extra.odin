@@ -87,6 +87,8 @@ navigation_drawer :: proc(
 				bg: sati.Color
 				if active {
 					bg = s.secondary_container
+				} else if r.held || r.captured {
+					bg = with_alpha(s.on_surface, STATE_PRESS_ALPHA)
 				} else if r.hovered {
 					bg = with_alpha(s.on_surface, STATE_HOVER_ALPHA)
 				}

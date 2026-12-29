@@ -63,6 +63,7 @@ App_State :: struct {
 	exp_conn_idx:   int,
 	fab_menu_open:  bool,
 	toolbar_float:  bool,
+	status_buf:     [128]u8,
 	status_msg:     string,
 	font_reg:       sati.Font,
 	font_med:       sati.Font,
@@ -150,6 +151,7 @@ build_ui :: proc(ctx: ^sati.Context) {
 				padding          = sati.insets(24),
 				child_gap        = 20,
 				scroll           = {vertical = true},
+				clip             = {vertical = true},
 			}, "content", ctx) {
 				if m3x.card({variant = .Outlined, width = sati.grow(), child_gap = 12}, "theme_card", ctx) {
 					if sati.rich_box({width = sati.grow(), child_gap = 10, cross_gap = 8, flex_wrap = true, alignment = {.Start, .Center}}, "theme_top", ctx) {
@@ -286,7 +288,7 @@ build_ui :: proc(ctx: ^sati.Context) {
 							{title = "Accent", subtitle = "Primary surface", color = s.primary, fg = s.on_primary},
 						}, 148, "exp_car", ctx)
 						if car_idx >= 0 {
-							app.status_msg = fmt.tprintf("Focused carousel item %d", car_idx + 1)
+							app.status_msg = fmt.bprintf(app.status_buf[:], "Focused carousel item %d", car_idx + 1)
 							app.show_snackbar = true
 						}
 					}

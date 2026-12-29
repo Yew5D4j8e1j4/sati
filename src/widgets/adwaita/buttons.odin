@@ -193,6 +193,8 @@ toggle_group :: proc(
 			bg: sati.Color
 			if active {
 				bg = p.card_bg
+			} else if !disabled && (prev_resp.held || prev_resp.captured) {
+				bg = with_alpha(p.window_fg, 0.12)
 			} else if !disabled && prev_resp.hovered {
 				bg = with_alpha(p.window_fg, 0.06)
 			}
