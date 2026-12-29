@@ -119,18 +119,18 @@ glslc -O src/renderer/shaders/backdrop_blur.comp -o src/renderer/shaders/backdro
     id: "boxes-and-ids",
     title: "Boxes, Scoping, Sizing & IDs",
     summary: "All 3 ways to declare containers/controls, all 4 sizing modes, all 5 ID forms, and exact rules for floating, clipping, and scrolling.",
-    keywords: "box open_box close_box open_control configure_box deferred_in_out id element_key fixed fit grow percent floating scroll",
+    keywords: "box rich_box open_box close_box configure_box deferred_in_out id element_key fixed fit grow percent floating scroll transform_2d",
     render(R) {
       return `
-        <h2>3 Ways to Declare a Box (All Cases)</h2>
-        <p>Sati gives you three explicit container APIs because immediate-mode UI has three genuinely different control-flow needs. Picking the wrong one causes either leaked box stacks or 1-frame drag lag.</p>
+        <h2>Ways to Declare a Box (All Cases)</h2>
+        <p>Sati gives you lean <code>box</code>, full-featured <code>rich_box</code> (with <code>floating</code>, <code>opacity</code>, <code>blur</code>, <code>transform: Transform_2D</code>, <code>flex_wrap</code>, <code>grid_columns</code>), and manual <code>open_box</code> + <code>configure_box</code>. Never write <code>_ = sati.box(...)</code> without <code>{}</code> — deferred closing runs at the end of the enclosing block!</p>
 
         <table class="doc-table">
           <thead><tr><th>API</th><th>Closing Mechanism</th><th>Input Timing</th><th>When to Use</th></tr></thead>
           <tbody>
-            <tr><td><code>sati.box(cfg, id)</code></td><td>Automatic <code>@(deferred_in_out)</code> at end of <code>if</code> block</td><td>Configures geometry <em>before</em> body runs</td><td>Default for 95% of static/styled layout boxes, rows, cards, and toolbars.</td></tr>
+            <tr><td><code>sati.box(cfg, id)</code> / <code>sati.rich_box(cfg, id)</code></td><td>Automatic <code>@(deferred_in_out)</code> at end of <code>if</code> block</td><td>Configures geometry <em>before</em> body runs</td><td>Default for 95% of layout boxes, cards, toolbars, and transformed/floating layers.</td></tr>
             <tr><td><code>sati.open_box(cfg, id)</code> + <code>sati.close_box()</code></td><td>Manual LIFO (pair with <code>defer sati.close_box()</code>)</td><td>Configures geometry <em>before</em> body runs</td><td>Early-return helpers, custom begin/end wrapper procs, or avoiding deep nesting.</td></tr>
-            <tr><td><code>sati.open_control(id, icfg)</code> + <code>sati.configure_box(cfg)</code> + <code>sati.close_box()</code></td><td>Manual LIFO (<code>if opened { defer close_box() }</code>)</td><td><strong>Reads input BEFORE configuring box</strong></td><td><strong>Required for 0-frame drag latency</strong> (sliders, splitters, movable tabs, draggable overlays).</td></tr>
+            <tr><td><code>sati.open_box({}, id)</code> + <code>sati.interact({}, icfg)</code> + <code>sati.configure_box(cfg)</code></td><td>Manual LIFO (<code>if opened { defer close_box() }</code>)</td><td><strong>Reads input BEFORE configuring box</strong></td><td><strong>Required for 0-frame drag latency</strong> (sliders, splitters, movable tabs, draggable overlays).</td></tr>
           </tbody>
         </table>
 
@@ -164,13 +164,14 @@ glslc -O src/renderer/shaders/backdrop_blur.comp -o src/renderer/shaders/backdro
 }`
           },
           {
-            label: "Case 3: open_control + configure_box (0-Frame Drag)",
+            label: "Case 3: open_box + interact + configure_box (0-Frame Drag)",
             note: "Reads THIS frame's pointer BEFORE calling <code>configure_box</code>, so <code>floating.offset</code> or <code>width</code> reflects the live cursor on the <strong>exact same frame</strong>.",
-            code: `if elem, resp, opened := sati.open_control("draggable_card", {
-\tpointer_only        = true,
-\tcaptures_touch_drag = true,
-}); opened {
+            code: `if sati.open_box({}, "draggable_card") {
 \tdefer sati.close_box()
+\tresp := sati.interact({}, {
+\t\tpointer_only        = true,
+\t\tcaptures_touch_drag = true,
+\t})
 
 \tif resp.pressed && resp.captured {
 \t\tcard.grab = {card.x - resp.press_origin.x, card.y - resp.press_origin.y}
@@ -644,7 +645,7 @@ if idx, clicked := sati.context_menu("my_card", items[:]); clicked {
           },
           {
             label: "KDE / Breeze Widget Kit",
-            note: "Sati ships a full Breeze/Qt-parity widget kit in <code>src/widgets_kde.odin</code> (<code>kde_button</code>, <code>kde_tabs</code>, <code>kde_combo_box</code>, <code>kde_editable_combo</code>, <code>kde_spin_box</code>, <code>kde_date_edit</code>, <code>kde_slider</code>, <code>kde_dial</code>, <code>kde_menu_bar</code>, <code>kde_splitter</code>, <code>kde_rating</code>, <code>kde_busy_indicator</code>, etc.).",
+            note: "Sati ships three standalone design-system kits under <code>src/widgets/</code>: KDE Breeze / Qt 6.12 (<code>src/widgets/kde/</code>), Material Design 3 + M3 Expressive (<code>src/widgets/material/</code>), and GNOME Libadwaita HIG 1.6/1.7 (<code>src/widgets/adwaita/</code>).",
             code: `style := sati.kde_style_light(ui_font, bold_font) // or kde_style_dark(...)
 if sati.kde_button("Apply", style, id = "apply") { apply_changes() }
 sati.kde_slider(&volume, 0, 100, style, id = "vol")

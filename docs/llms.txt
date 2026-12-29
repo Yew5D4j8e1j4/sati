@@ -1,5 +1,5 @@
 # Sati — Ground-Truth Reference for Coding Agents (llms.txt)
-# Human interactive docs: docs/index.html (Guide + 14 Verbose Chapters + 2,887-symbol API Reference)
+# Human interactive docs: docs/index.html (Guide + Verbose Chapters + API Reference)
 
 ## 1. Non-Negotiable Architecture Facts (Do NOT Hallucinate)
 - Sati is ZERO-SDL. Never mention SDL3, SDL_GPU, or SDL3_ttf.
@@ -9,33 +9,46 @@
   - Android: Single UI-thread Choreographer loop via SatiActivity (src/android_bridge/java/org/sati/*.java) + JNI (src/platform/android_linux.odin, src/app_android_linux.odin). Static cross-compiled libharfbuzz.a + libfreetype.a.
 - Renderers:
   - Default GPU: DEFAULT_WINDOW.gpu = .Integrated (prefers iGPU -> dGPU -> CPU fallback).
-  - Vulkan Compute (src/renderer/vk_*.odin + src/renderer/shaders/*.comp): bin_coarse (128px) -> bin_fine (16px + tile_hash_buf) -> indirect paint_tiles + 2-pass separable Gaussian backdrop_blur.comp.
+  - Vulkan Compute (src/renderer/vk_*.odin + src/renderer/shaders/*.comp): bin_coarse (128px) -> bin_fine (16px + tile_hash_buf) -> indirect paint_tiles (including subpixel rounded-rect SDFs matching Qt, 2D affine `CMD_FLAG_TRANSFORMED` layer blits, and 2-pass separable Gaussian backdrop_blur.comp).
   - Desktop Presentation: NO VkSwapchainKHR! Wayland uses a 5-slot DMA-BUF ring (zwp_linux_dmabuf_v1) + explicit sync timelines (wp_linux_drm_syncobj_v1) + 256px headroom; Windows uses DirectComposition + VK_KHR_external_memory_win32. Android uses VK_KHR_android_surface preferring MAILBOX.
-  - CPU Fallback (src/renderer/cpu.odin): Dirty-tile spatial hashing + Qt-style front-buffer copy-back over Wayland SHM / Win32 DIB.
+  - CPU Fallback (src/renderer/cpu.odin): Dirty-tile spatial hashing + Qt-style front-buffer copy-back over Wayland SHM / Win32 DIB, with 1:1 `blit_layer_transformed` parity for `Transform_2D`.
 
 ## 2. Critical API Invariants & Common Mistakes
-- COLOR SPACE: sati.RGBA is plain sRGB [4]f32 in [0, 1], blended in premultiplied sRGB (ARGB32_Premultiplied) identically to Qt QPainter, CSS, GTK, Dear ImGui, and egui. Use sati.RGBA{r, g, b, a}, sati.rgba8(r, g, b, a), or sati.color_hex(0xRRGGBB, a). (color_from_srgb is kept as a zero-cost clamp identity for backwards compatibility.)
-- THREE BOX APIS:
-  1. sati.box(cfg, id) — @(deferred_in_out = box_end). Auto-closes at end of `if` scope. Never call close_box() manually after sati.box().
-  2. sati.open_box(cfg, id) + defer sati.close_box() — manual LIFO for early returns / helper builders.
-  3. sati.open_control(id, icfg) -> mutate drag coords -> sati.configure_box(cfg) -> sati.close_box() — REQUIRED for 0-frame drag latency (calling sati.box() first renders 1 frame behind cursor!).
-- ID SEMANTICS: Passing {} on declaration (box/button/open_control) creates an auto sibling slot; passing {} on query (interact/get_response/get_element_id/previous_bounds/get_scroll_info) targets the CURRENTLY OPEN box. In loops, ALWAYS pass sati.id("name", u64(i)).
-- FRAME PACING: Use opts.fps = .LowLatency + opts.allowed_frames_in_flight = 3 for responsive desktop drags with 0% idle CPU. Use sati.request_frame() for next frame and sati.schedule_frame_in(secs) for timed wakes (wakes Wayland poll, Win32, and Android Choreographer via state.frame_wake_at_ns).
-- SCROLLING: Default wheel step is 36.0 px/notch; call sati.set_scroll_step(108.0) for browser-like 3x scroll speed.
-- TOUCH DRAGS: Draggable controls inside scroll areas MUST set Interaction_Config{captures_touch_drag = true, touch_drag_axis = .Horizontal/.Vertical/.Any}. Auxiliary inline buttons (combo arrow, password eye, spin arrows) MUST set {pointer_only = true, keep_focus = true} and avoid set_focus(..., true) when .Touch_Screen in get_platform_capabilities() so they don't pop up Android's soft keyboard.
+- COLOR SPACE: sati.RGBA is plain sRGB [4]f32 in [0, 1], blended in premultiplied sRGB (ARGB32_Premultiplied) identically to Qt QPainter, CSS, GTK, Dear ImGui, and egui. Use sati.RGBA{r, g, b, a}, sati.rgba8(r, g, b, a), or sati.color_hex(0xRRGGBB, a).
+- BOX APIS (NEVER write `_ = sati.box(...)` without `{}` — `sati.box` is `@(deferred_in_out)` and stays open until the end of the enclosing block!):
+  1. `if sati.box(cfg, id, ctx) { ... }` — lean fast-path box (singular `border: Border`, singular `shadow: Shadow`, `clip`, `scroll`). Auto-closes at end of `if` scope.
+  2. `if sati.rich_box(cfg, id, ctx) { ... }` — full-featured box (slice `border`/`shadow`, `flex_wrap`, `grid_columns`/`grid_tracks`, `opacity`, `blur`, `backdrop_blur`, `transform: Transform_2D`, `image`, `floating`, `consume_pointer`).
+  3. `if sati.open_box({}, id, ctx) { defer sati.close_box(ctx); resp := sati.interact({}, icfg, ctx); /* mutate drag coords */ _ = sati.configure_box(cfg, ctx); ... }` — REQUIRED for 0-frame drag latency (calling `sati.box()` first renders 1 frame behind cursor!). `open_control` was removed.
+- 2D VISUAL TRANSFORMS: `Rich_Box_Config.transform = sati.Transform_2D{translate, scale, rotate, origin}` (`origin: Maybe([2]f32)` defaults to center `{0.5, 0.5}`). Isolates the subtree into a layer pass and applies GPU/CPU inverse 2D affine transform + edge AA without reflowing siblings.
+- ANIMATIONS (src/animation.odin):
+  - `animate_bool`, `animate_f32`, `animate_vec2`, `animate_color`
+  - `step_spring`, `animate_spring_f32`
+  - `Easing` (`.Linear`, `.Ease_In`, `.Ease_Out`, `.Ease_In_Out`, `.Standard`, `.Emphasized_Decelerate`, `.Emphasized_Accelerate`, `.Back_Out`, `.Bounce_Out`), `Cubic_Bezier`, `eval_cubic_bezier`, `eval_easing`
+  - `animate_eased(id, target, duration_ms, easing, ctx)`
+  - `Keyframe{time, value, easing}` + `Keyframe_Mode` (`.Once`, `.Loop`, `.Ping_Pong`) + `animate_keyframes(id, keyframes, duration_sec, mode, active, ctx)`
+- ID SEMANTICS: Passing {} on declaration (box/rich_box/button/open_box) creates an auto sibling slot; passing {} on query (interact/get_response/get_element_id/previous_bounds/get_scroll_info) targets the CURRENTLY OPEN box. In loops, ALWAYS pass sati.id("name", u64(i)).
+- FRAME PACING: Use opts.fps = .LowLatency + opts.allowed_frames_in_flight = 3 for responsive desktop drags with 0% idle CPU. Use sati.request_frame() for next frame and sati.schedule_frame_in(secs) for timed wakes.
+- SCROLLING: Always pair `scroll = {vertical = true}` with `clip = {vertical = true}` so scrolled children don't bleed into headers. Default wheel step is 36.0 px/notch; call sati.set_scroll_step(108.0) for browser-like 3x scroll speed.
+- TOUCH DRAGS: Draggable controls inside scroll areas MUST set Interaction_Config{captures_touch_drag = true, touch_drag_axis = .Horizontal/.Vertical/.Any}. Auxiliary inline buttons (combo arrow, password eye, spin arrows) MUST set {pointer_only = true, keep_focus = true} and avoid set_focus(..., true) when .Touch_Screen in get_platform_capabilities().
 - BUILT-IN CONTEXT MENU THEME/FONT: text_input embeds a right-click context_menu that reads Sati's global theme and default font. Custom-styled apps MUST call sati.set_theme(...) and sati.set_default_font(ui_font) so right-click menus match.
 - ANDROID 120HZ: Opt-in only via sati.set_preferred_refresh_rate(120.0).
 
-## 3. Source File Map (54 Odin files + 6 GLSL Shaders + 4 Java Classes)
+## 3. Source File Map
 - Core: src/app.odin, src/ui.odin, src/layout/layout.odin, src/input.odin, src/paint.odin, src/style.odin, src/animation.odin, src/locale.odin
 - Text & Media: src/font.odin, src/font_cpu_linux.odin, src/font_*_windows.odin, src/text_edit.odin, src/rich_blocks.odin, src/image.odin, src/svg.odin, src/svg_doc.odin
-- Widgets: src/widgets.odin (built-in), src/widgets_kde.odin (separate KDE Breeze / Qt 6.12 kit)
+- Standalone Design System Kits (src/widgets/):
+  - src/widgets/kde/ — KDE Breeze / Qt 6.12 parity kit + 22 unit tests
+  - src/widgets/material/ — Material Design 3 + Material 3 Expressive (HCT dynamic color, contrast levels, springs, wavy progress, SDF loading indicator, pickers, drawer, menus, tooltips, carousel, sheets, sliders) + 4 unit tests
+  - src/widgets/adwaita/ — GNOME Libadwaita HIG 1.6/1.7 (symbolic SVG icon loader, preferences groups/rows, split button, view switcher, toggle group, bottom sheet with drag handle, status page, banners, toasts) + 2 unit tests
 - Platforms: src/platform.odin, src/platform/platform.odin, src/platform/wayland_*.odin, src/portal_*.odin, src/platform/win32_*.odin, src/platform/dcomp_presenter_windows.odin, src/platform/dnd_windows.odin, src/platform/android_*.odin, src/accessibility.odin, src/android_bridge/java/org/sati/*.java
 - Renderers: src/renderer_backend.odin, src/renderer/renderer.odin, src/renderer/cpu.odin, src/renderer/vk_*.odin, src/renderer/shaders/{bin_coarse,bin_fine,paint_tiles,backdrop_blur}.comp
 
 ## 4. Verification Commands
-- odin test src/layout -linker:lld
-- odin test src/platform -linker:lld
-- odin test src/renderer -linker:lld
-- odin test src -linker:lld
-- odin run examples/kde_showcase -linker:lld
+- odin check src -no-entry-point -vet -strict-style -vet-tabs -disallow-do -warnings-as-errors
+- odin test src -o:speed
+- odin test src/widgets/kde -o:minimal
+- odin test src/widgets/adwaita -o:minimal
+- odin test src/widgets/material -o:minimal
+- odin build examples/kde_showcase -out:examples/kde_showcase/kde-showcase_igpu -o:speed
+- odin build examples/material_showcase -out:examples/material_showcase/material_showcase -o:speed
+- odin build examples/adwaita_showcase -out:examples/adwaita_showcase/adwaita_showcase -o:speed

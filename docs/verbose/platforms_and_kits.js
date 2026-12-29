@@ -137,30 +137,35 @@
     num: 14,
     id: "widgets-and-kde",
     group: "Platforms & Kits",
-    shortTitle: "Widgets, Motion & KDE Kit",
-    title: "Built-in Widgets, Animations, Locale & KDE Breeze Kit",
-    files: ["src/widgets.odin", "src/widgets_kde.odin", "src/animation.odin", "src/locale.odin"],
-    summary: "How Sati's core widgets, virtualized collections, spring/easing animations, locale formatting, and the Qt 6.12 / KDE Breeze widget kit are engineered.",
-    keywords: "widgets virtual_list table tree popover modal animation spring animate_bool locale widgets_kde breeze qt parity",
+    shortTitle: "Widgets, Motion & Design Kits",
+    title: "Built-in Widgets, Motion, 2D Transforms & Standalone Design Kits",
+    files: ["src/widgets.odin", "src/animation.odin", "src/locale.odin", "src/widgets/kde/", "src/widgets/material/", "src/widgets/adwaita/"],
+    summary: "How Sati's core widgets, virtualized collections, easing/keyframe/spring animations, 2D visual transforms, locale formatting, and standalone KDE Breeze, Material 3 Expressive, and Libadwaita widget kits are engineered.",
+    keywords: "widgets virtual_list table tree popover modal animation spring easing keyframe cubic_bezier transform_2d rotate scale translate locale kde material adwaita breeze qt parity",
     render(R) {
       return `
         <h2>Built-in Core Widgets (<code>src/widgets.odin</code>)</h2>
-        <p>Sati's built-in widget library (~6,444 lines) provides a complete set of theme-aware, keyboard-accessible, touch-friendly controls built purely on Sati's own primitives (<code>open_control</code>, <code>configure_box</code>, <code>element_state</code>, <code>focus_scope</code>, and SDF paint commands):</p>
+        <p>Sati's built-in widget library provides theme-aware, keyboard-accessible, touch-friendly controls built purely on Sati's own primitives (<code>open_box</code>, <code>interact</code>, <code>configure_box</code>, <code>element_state</code>, <code>focus_scope</code>, and SDF paint commands):</p>
         <ul>
           <li><strong>Controls:</strong> <code>button</code>, <code>icon_button</code>, <code>checkbox</code>, <code>toggle</code>, <code>slider</code>, <code>range_slider</code>, <code>radio_group</code>, <code>segmented_control</code>, <code>tabs</code>, <code>disclosure</code>, <code>splitter</code>, <code>progress</code>, <code>progress_circle</code>, <code>spinner</code>, <code>badge</code>, <code>chip</code>, <code>color_picker</code>.</li>
-          <li><strong>Inputs:</strong> <code>text_input</code>, <code>selectable_text</code>, <code>search_input</code>, <code>number_input</code>, <code>dropdown</code>, <code>picker</code>.</li>
+          <li><strong>Inputs:</strong> <code>text_input</code> (with transparent selected-text external drag-and-drop), <code>selectable_text</code>, <code>search_input</code>, <code>number_input</code>, <code>dropdown</code>, <code>picker</code>.</li>
           <li><strong>Virtualized Collections (O(visible) cost):</strong> <code>scroll_pane</code>, <code>virtual_list</code>, <code>table</code> (sortable columns + touch-slopped column resize handles), and <code>tree</code> (expandable hierarchies).</li>
           <li><strong>Overlays:</strong> <code>popover</code>, <code>modal</code>, <code>dialog</code>, <code>context_menu</code> (right-click + non-text touch long-press), <code>tooltip</code>, <code>toast_stack</code>, <code>banner</code>.</li>
         </ul>
 
-        <h2>Motion &amp; Animation (<code>src/animation.odin</code>)</h2>
-        <p>Provides <code>animate_f32</code>, <code>animate_bool</code>, <code>animate_color</code>, and critically damped physics springs (<code>spring_step</code>). Every active animation automatically calls <code>request_frame(ctx)</code> until within epsilon of its target, then stops requesting frames so <code>.OnDemand</code> / <code>.LowLatency</code> drop right back to 0% CPU. Respects OS <code>reduced_motion</code> preferences by snapping transitions immediately.</p>
+        <h2>Motion, Keyframes &amp; 2D Visual Transforms (<code>src/animation.odin</code>, <code>Transform_2D</code>)</h2>
+        <p>Provides <code>animate_f32</code>, <code>animate_bool</code>, <code>animate_vec2</code>, <code>animate_color</code>, analytical physics springs (<code>step_spring</code> / <code>animate_spring_f32</code>), CSS/Material cubic-bezier easing curves (<code>Easing</code>, <code>Cubic_Bezier</code>, <code>eval_cubic_bezier</code>, <code>eval_easing</code>, <code>animate_eased</code>), and multi-stop keyframe timelines (<code>Keyframe</code>, <code>Keyframe_Mode</code>: <code>.Once</code> / <code>.Loop</code> / <code>.Ping_Pong</code>, <code>animate_keyframes</code>). Every active animation calls <code>request_frame(ctx)</code> until settled, then drops back to 0% idle CPU, and respects OS <code>reduced_motion</code>.</p>
+        <p><code>Rich_Box_Config.transform = sati.Transform_2D{translate, scale, rotate, origin}</code> applies visual-only 2D affine transforms (without reflowing siblings) by isolating the element subtree into a <code>Paint_Layer</code> and applying an inverse 2&times;2 matrix + analytic edge AA in both Vulkan (<code>paint_tiles.comp</code> <code>CMD_FLAG_TRANSFORMED</code>) and CPU (<code>blit_layer_transformed</code>).</p>
 
         <h2>Locale Engine (<code>src/locale.odin</code>)</h2>
-        <p>Formats dates, times, weekday/month names, and decimal separators per locale (used by <code>kde_date_edit</code>, <code>kde_time_edit</code>, and <code>kde_double_spin_box</code>).</p>
+        <p>Formats dates, times, weekday/month names, and decimal separators per locale.</p>
 
-        <h2>KDE / Breeze Widget Kit (<code>src/widgets_kde.odin</code>)</h2>
-        <p>A separate 5,588-line Breeze visual &amp; behavioral widget kit modeled directly on Qt 6.12 + KDE Frameworks 6 (Breeze style): <code>kde_button</code>, <code>kde_tool_button</code>, <code>kde_checkbox</code> (including tri-state), <code>kde_radio</code>, <code>kde_tabs</code> (movable drag-reorder with spring neighbor slide animations + close buttons + Ctrl+Tab), <code>kde_slider</code>, <code>kde_dial</code>, <code>kde_spin_box</code> / <code>kde_double_spin_box</code> (hold-to-repeat acceleration + adaptive decimal step), <code>kde_combo_box</code> &amp; <code>kde_editable_combo</code> (inline &amp; popup <code>QCompleter</code>), <code>kde_date_edit</code> / <code>kde_time_edit</code> / <code>kde_date_combo</code>, <code>kde_password_field</code>, <code>kde_rating</code>, <code>kde_color_button</code> / <code>kde_color_plane</code>, <code>kde_menu_bar</code>, <code>kde_splitter</code>, <code>kde_toolbox_header</code>, and <code>kde_busy_indicator</code>. Touch hygiene (expanded hit targets on <code>.Touch_Screen</code>, no unwanted IME popups on arrow/reveal clicks, Android Back dismissal, and horizontal/vertical drag-axis locks) is built in across every control.</p>
+        <h2>Standalone Design System Kits (<code>src/widgets/</code>)</h2>
+        <ul>
+          <li><strong>KDE Breeze / Qt 6.12 (<code>src/widgets/kde/</code>):</strong> <code>kde_button</code>, <code>kde_tool_button</code>, <code>kde_check</code> (tri-state), <code>kde_radio</code>, <code>kde_tabs</code>, <code>kde_slider</code>, <code>kde_dial</code>, <code>kde_spin_box</code>, <code>kde_combo_box</code>, <code>kde_date_edit</code>, <code>kde_password_field</code>, <code>kde_rating</code>, <code>kde_color_plane</code>, <code>kde_menu_bar</code>, <code>kde_splitter</code>, <code>kde_busy_indicator</code> (22 unit tests).</li>
+          <li><strong>Material Design 3 &amp; M3 Expressive (<code>src/widgets/material/</code>):</strong> HCT dynamic color engine + <code>Contrast_Level</code> (Standard/Medium/High), morphing expressive buttons &amp; button groups, split button, FAB (Small/Regular/Medium/Large/Extended) &amp; FAB menu, wavy progress &amp; GPU SDF <code>loading_indicator</code>, floating &amp; docked toolbars, M3 2024+ sliders (continuous/discrete/centered/vertical/range), standalone &amp; exposed dropdown menus, plain &amp; rich tooltips, calendar date/range picker, draggable analog clock time picker, modal &amp; standard navigation drawer, bottom app bar, search bar &amp; search view, multi-browse carousel, pull-to-refresh, modal &amp; standard bottom/side sheets with interactive drag handles, dialogs &amp; full-screen dialogs.</li>
+          <li><strong>GNOME Libadwaita HIG 1.6/1.7 (<code>src/widgets/adwaita/</code>):</strong> System accent palettes, symbolic SVG icon loader (<code>icons.odin</code>), header bars, view switchers, toggle groups, split buttons, boxed preferences groups/rows (<code>action_row</code>, <code>switch_row</code>, <code>combo_row</code>, <code>spin_row</code>, <code>entry_row</code>, <code>password_entry_row</code>, <code>expander_row</code>, <code>button_row</code>), avatars, search entry, banners, toasts, status pages, alert dialogs, and bottom sheets with interactive drag handles.</li>
+        </ul>
       `;
     }
   });
