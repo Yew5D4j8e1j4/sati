@@ -13,6 +13,8 @@ import layout_engine "layout"
 
 RGBA :: render.RGBA
 Transform_2D :: render.Transform_2D
+Blend_Mode :: render.Blend_Mode
+Color_Filter :: render.Color_Filter
 Color :: union {
 	RGBA,
 	Gradient,
@@ -191,6 +193,9 @@ Rich_Box_Config :: struct {
 	blur:            f32,
 	backdrop_blur:   f32,
 	transform:       Transform_2D,
+	blend_mode:      Blend_Mode,
+	color_filter:    Color_Filter,
+	mask_gradient:   Maybe(Gradient),
 
 	image:           Image_Handle,
 	image_fit:       Image_Fit,
@@ -559,7 +564,8 @@ configure_open_rich_box :: proc(state: ^State, config: Rich_Box_Config) -> bool 
 	bblur_v := is_finite_f32(config.backdrop_blur) && config.backdrop_blur > 0 ? config.backdrop_blur : 0
 	has_opacity := config.opacity != nil
 	has_xf := render.transform_is_active(config.transform)
-	if config.overlay_color != nil || has_opacity || blur_v > 0 || bblur_v > 0 || has_xf || config.image != INVALID_IMAGE_HANDLE {
+	has_fx := config.blend_mode != .Normal || render.color_filter_is_active(config.color_filter) || config.mask_gradient != nil
+	if config.overlay_color != nil || has_opacity || blur_v > 0 || bblur_v > 0 || has_xf || has_fx || config.image != INVALID_IMAGE_HANDLE {
 		ex, ok := element_extras_or_add(&frame.building, element)
 		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
 		ex.overlay_color = config.overlay_color
@@ -569,6 +575,9 @@ configure_open_rich_box :: proc(state: ^State, config: Rich_Box_Config) -> bool 
 		ex.blur = blur_v
 		ex.backdrop_blur = bblur_v
 		ex.transform = config.transform
+		ex.blend_mode = config.blend_mode
+		ex.color_filter = config.color_filter
+		ex.mask_gradient = config.mask_gradient
 		ex.image = config.image
 		ex.image_fit = config.image_fit
 		ex.image_focus = config.image_focus
@@ -1200,6 +1209,9 @@ Element_Extras :: struct {
 	blur:              f32,
 	backdrop_blur:     f32,
 	transform:         Transform_2D,
+	blend_mode:        Blend_Mode,
+	color_filter:      Color_Filter,
+	mask_gradient:     Maybe(Gradient),
 	shadows:           []Shadow,
 	shapes:            [dynamic]Element_Shape,
 	shape_group_open:  bool,

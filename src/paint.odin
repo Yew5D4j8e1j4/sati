@@ -923,9 +923,13 @@ emit_order_range :: proc(
 			subtree_end > order_index
 		element_blur := ex != nil ? ex.blur : 0
 		element_xf := ex != nil ? ex.transform : {}
+		element_blend := ex != nil ? ex.blend_mode : .Normal
+		element_cf := ex != nil ? ex.color_filter : {}
+		has_mask_grad := ex != nil && ex.mask_gradient != nil
 		has_xf := render.transform_is_active(element_xf)
-		if (element_blur > 0.0 || has_xf) && !is_layer_pass && u64(len(out.layer_passes)) < u64(max(u32)) {
-			// Isolated offscreen layer for Gaussian blur and/or 2D visual transform (Vulkan & CPU 1:1).
+		has_fx := element_blend != .Normal || render.color_filter_is_active(element_cf) || has_mask_grad
+		if (element_blur > 0.0 || has_xf || has_fx) && !is_layer_pass && u64(len(out.layer_passes)) < u64(max(u32)) {
+			// Isolated offscreen layer for blur, 2D transform, blend mode, color filter, or gradient alpha mask.
 			pad := element_blur > 0.0 ? math.ceil(element_blur * 3.0) : f32(0)
 			ub := Bounds{bounds.x - pad, bounds.y - pad, bounds.width + pad * 2.0, bounds.height + pad * 2.0}
 			if ub.width > 0 && ub.height > 0 {
@@ -957,6 +961,11 @@ emit_order_range :: proc(
 
 				cmd_count := u32(len(out.layer_commands)) - cmd_start
 				if cmd_count > 0 {
+					mask_grad_idx: u32 = 0
+					if mg, has_mg := ex.mask_gradient.?; has_mg {
+						pc := paint_color(build, mg, ub)
+						mask_grad_idx = pc.gradient
+					}
 					if _, err := append(&out.layer_passes, render.Paint_Layer_Pass{
 						key           = layer_key,
 						origin        = {ub.x, ub.y},
@@ -969,10 +978,13 @@ emit_order_range :: proc(
 					}); err != nil {return false}
 					if !render.clip_rect_empty(build.clip) {
 						if !paint_append(build, render_command(ub, {}, render.Paint_Layer_Draw{
-							key       = layer_key,
-							opacity   = element_opacity,
-							opaque    = false,
-							transform = element_xf,
+							key           = layer_key,
+							opacity       = element_opacity,
+							opaque        = false,
+							transform     = element_xf,
+							blend_mode    = element_blend,
+							color_filter  = element_cf,
+							mask_gradient = mask_grad_idx,
 						})) {return false}
 					}
 				}

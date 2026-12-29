@@ -3390,8 +3390,9 @@ dispatch_draw_cmd :: proc(
 			src_target := Target{layer.pixels[:], layer.width, layer.height, layer.width}
 			op := u8(clamp(int(math.round(f64(d.opacity) * 255.0)), 0, 255))
 			comp: Composition = d.opaque && op == 255 ? .Source : .Source_Over
-			if transform_needs_matrix(d.transform) {
-				blit_layer_transformed(active_target, src_target, dst, d.transform, scale, op, clip, mask)
+			has_fx := d.blend_mode != .Normal || color_filter_is_active(d.color_filter) || d.mask_gradient != 0
+			if transform_needs_matrix(d.transform) || has_fx {
+				blit_layer_transformed(active_target, src_target, frame, cmd, dst, d, ox, oy, scale, op, clip, mask)
 			} else {
 				dst.x += f64(d.transform.translate.x) * scale
 				dst.y += f64(d.transform.translate.y) * scale
@@ -3409,22 +3410,119 @@ dispatch_draw_cmd :: proc(
 }
 
 @(private)
+blend_premul_argb :: proc(dst_px, src_px: u32, mode: Blend_Mode) -> u32 {
+	if mode == .Normal {
+		weight := 255 - (src_px >> 24)
+		return weight == 0 ? src_px : src_px + multiply(dst_px, weight)
+	}
+	sa := f32(src_px >> 24) / 255.0
+	sr := f32((src_px >> 16) & 0xFF) / 255.0
+	sg := f32((src_px >> 8) & 0xFF) / 255.0
+	sb := f32(src_px & 0xFF) / 255.0
+
+	da := f32(dst_px >> 24) / 255.0
+	dr := f32((dst_px >> 16) & 0xFF) / 255.0
+	dg := f32((dst_px >> 8) & 0xFF) / 255.0
+	db := f32(dst_px & 0xFF) / 255.0
+
+	out_r, out_g, out_b, out_a: f32
+	switch mode {
+	case .Normal:
+		inv := 1 - sa
+		out_r, out_g, out_b, out_a = sr + dr * inv, sg + dg * inv, sb + db * inv, sa + da * inv
+	case .Destination_In:
+		out_r, out_g, out_b, out_a = dr * sa, dg * sa, db * sa, da * sa
+	case .Destination_Out:
+		inv := 1 - sa
+		out_r, out_g, out_b, out_a = dr * inv, dg * inv, db * inv, da * inv
+	case .Multiply, .Screen, .Overlay, .Darken, .Lighten, .Difference:
+		cs_r := sa > 1e-5 ? sr / sa : 0
+		cs_g := sa > 1e-5 ? sg / sa : 0
+		cs_b := sa > 1e-5 ? sb / sa : 0
+		cd_r := da > 1e-5 ? dr / da : 0
+		cd_g := da > 1e-5 ? dg / da : 0
+		cd_b := da > 1e-5 ? db / da : 0
+		br, bg, bb: f32
+		#partial switch mode {
+		case .Multiply:
+			br, bg, bb = cs_r * cd_r, cs_g * cd_g, cs_b * cd_b
+		case .Screen:
+			br = cs_r + cd_r - cs_r * cd_r
+			bg = cs_g + cd_g - cs_g * cd_g
+			bb = cs_b + cd_b - cs_b * cd_b
+		case .Overlay:
+			br = cd_r <= 0.5 ? 2 * cd_r * cs_r : 1 - 2 * (1 - cd_r) * (1 - cs_r)
+			bg = cd_g <= 0.5 ? 2 * cd_g * cs_g : 1 - 2 * (1 - cd_g) * (1 - cs_g)
+			bb = cd_b <= 0.5 ? 2 * cd_b * cs_b : 1 - 2 * (1 - cd_b) * (1 - cs_b)
+		case .Darken:
+			br, bg, bb = min(cs_r, cd_r), min(cs_g, cd_g), min(cs_b, cd_b)
+		case .Lighten:
+			br, bg, bb = max(cs_r, cd_r), max(cs_g, cd_g), max(cs_b, cd_b)
+		case .Difference:
+			br, bg, bb = abs(cd_r - cs_r), abs(cd_g - cs_g), abs(cd_b - cs_b)
+		}
+		sada := sa * da
+		inv_da := 1 - da
+		inv_sa := 1 - sa
+		out_r = br * sada + sr * inv_da + dr * inv_sa
+		out_g = bg * sada + sg * inv_da + dg * inv_sa
+		out_b = bb * sada + sb * inv_da + db * inv_sa
+		out_a = sa + da - sada
+	}
+	ia := u32(clamp(int(math.round(out_a * 255.0)), 0, 255))
+	ir := u32(clamp(int(math.round(out_r * 255.0)), 0, 255))
+	ig := u32(clamp(int(math.round(out_g * 255.0)), 0, 255))
+	ib := u32(clamp(int(math.round(out_b * 255.0)), 0, 255))
+	return (ia << 24) | (ir << 16) | (ig << 8) | ib
+}
+
+@(private)
+apply_color_filter_argb :: proc(px: u32, cm: [3][4]f32) -> u32 {
+	a_u := px >> 24
+	if a_u == 0 {return 0}
+	af := f32(a_u) / 255.0
+	r := (f32((px >> 16) & 0xFF) / 255.0) / af
+	g := (f32((px >> 8) & 0xFF) / 255.0) / af
+	b := (f32(px & 0xFF) / 255.0) / af
+	nr := clamp(cm[0][0] * r + cm[0][1] * g + cm[0][2] * b + cm[0][3], 0, 1) * af
+	ng := clamp(cm[1][0] * r + cm[1][1] * g + cm[1][2] * b + cm[1][3], 0, 1) * af
+	nb := clamp(cm[2][0] * r + cm[2][1] * g + cm[2][2] * b + cm[2][3], 0, 1) * af
+	ir := u32(clamp(int(math.round(nr * 255.0)), 0, 255))
+	ig := u32(clamp(int(math.round(ng * 255.0)), 0, 255))
+	ib := u32(clamp(int(math.round(nb * 255.0)), 0, 255))
+	return (a_u << 24) | (ir << 16) | (ig << 8) | ib
+}
+
+@(private)
 blit_layer_transformed :: proc(
 	target, image: Target,
+	frame: ^Paint_Frame,
+	cmd: Render_Command,
 	dst_rect: Rect,
-	xf: Transform_2D,
-	scale: f64,
+	d: Paint_Layer_Draw,
+	ox, oy, scale: f64,
 	opacity: u8,
 	clip: Clip,
 	path_clip: ^Clip_Mask = nil,
 ) {
 	if !valid_target(target) || !valid_target(image) || opacity == 0 {return}
 	if dst_rect.width <= 0 || dst_rect.height <= 0 || image.width <= 0 || image.height <= 0 {return}
+	xf := d.transform
 	sc := transform_resolved_scale(xf)
 	if abs(sc.x) < 1e-4 || abs(sc.y) < 1e-4 {return}
 
 	cl := clip_target(target, clip)
 	if empty_clip(cl) {return}
+
+	has_cf := color_filter_is_active(d.color_filter)
+	cm: [3][4]f32
+	if has_cf {cm = color_filter_matrix(d.color_filter)}
+
+	mask_grad: Raster_Gradient
+	has_mask := false
+	if d.mask_gradient != 0 {
+		has_mask = resolve_paint_gradient(frame, Paint_Color{gradient = d.mask_gradient}, cmd.overlay_index, ox, oy, scale, &mask_grad)
+	}
 
 	orig := transform_resolved_origin(xf)
 	psx := dst_rect.x + dst_rect.width * f64(orig.x)
@@ -3496,6 +3594,13 @@ blit_layer_transformed :: proc(
 				edge_cov := clamp(0.5 - edge_d, 0.0, 1.0)
 				if edge_cov <= 0 {continue}
 
+				if has_mask {
+					mpos := mask_grad.lin_l != 0 ? (mask_grad.lin_dx * lx + mask_grad.lin_dy * ly + mask_grad.lin_off) : 0
+					mp := gradient_pixel_float(&mask_grad, mpos)
+					edge_cov *= f64(mp >> 24) / 255.0
+					if edge_cov <= 0 {continue}
+				}
+
 				x1 := int(math.floor(u))
 				y1 := int(math.floor(v))
 				distx := u32(clamp(int(math.round((u - f64(x1)) * 255.0)), 0, 255))
@@ -3507,12 +3612,14 @@ blit_layer_transformed :: proc(
 				s1 := image.pixels[cy1 * image.stride:]
 				s2 := image.pixels[cy2 * image.stride:]
 				color := interpolate_4_pixels(s1[cx1], s1[cx2], s2[cx1], s2[cx2], distx, disty)
+				if has_cf {
+					color = apply_color_filter_argb(color, cm)
+				}
 
 				cov := u32(math.round(edge_cov * f64(op_u32) * f64(span_cov) / 255.0))
-				if cov == 0 {continue}
+				if cov == 0 && d.blend_mode != .Destination_In {continue}
 				premul := cov == 255 ? color : multiply(color, cov)
-				weight := 255 - (premul >> 24)
-				dst_row[col] = weight == 0 ? premul : premul + multiply(dst_row[col], weight)
+				dst_row[col] = blend_premul_argb(dst_row[col], premul, d.blend_mode)
 			}
 		}
 	}

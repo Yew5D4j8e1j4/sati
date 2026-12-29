@@ -8127,3 +8127,54 @@ test_transform_2d_render :: proc(t: ^testing.T) {
 	idx_out := (100 * 200 + 70) * 4
 	testing.expect(t, pixels[idx_out] < 20, "unrotated area (70, 100) should be black after 90 deg rotation")
 }
+
+@(test)
+test_blend_modes_color_filters_and_mask :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(300, 100, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	pixels: [dynamic]u8
+	defer delete(pixels)
+
+	_ = begin_frame(&ctx)
+	if box({width = grow(), height = grow(), color = RGBA{0.5, 1.0, 0.0, 1.0}}, "root", &ctx) {
+		// 1. Multiply (0..100): red (1, 0, 0) * (0.5, 1.0, 0) -> (0.5, 0, 0)
+		if rich_box({
+			width      = fixed(100),
+			height     = grow(),
+			color      = RGBA{1, 0, 0, 1},
+			blend_mode = .Multiply,
+		}, "mul", &ctx) {}
+		// 2. Color_Filter invert (100..200): pure blue (0, 0, 1) inverted -> yellow (1, 1, 0)
+		if rich_box({
+			width        = fixed(100),
+			height       = grow(),
+			color        = RGBA{0, 0, 1, 1},
+			color_filter = {invert = 1},
+		}, "inv", &ctx) {}
+		// 3. Mask gradient (200..300): white faded from alpha=1 at left to alpha=0 at right
+		mg := linear_gradient(90, Gradient_Stop{color = {1, 1, 1, 1}, offset = 0}, Gradient_Stop{color = {1, 1, 1, 0}, offset = 1})
+		if rich_box({
+			width         = fixed(100),
+			height        = grow(),
+			color         = RGBA{1, 1, 1, 1},
+			mask_gradient = mg,
+		}, "msk", &ctx) {}
+	}
+	w, h, ok := end_frame_to_pixels(&pixels, &ctx)
+	if !testing.expect(t, ok && w == 300 && h == 100) {return}
+
+	// Check Multiply pixel at (50, 50): R ~ 128, G ~ 0, B ~ 0
+	p_mul := (50 * 300 + 50) * 4
+	testing.expect(t, pixels[p_mul] > 110 && pixels[p_mul] < 145 && pixels[p_mul + 1] < 10, "Multiply should yield (0.5, 0, 0)")
+
+	// Check Invert pixel at (150, 50): R ~ 255, G ~ 255, B ~ 0
+	p_inv := (50 * 300 + 150) * 4
+	testing.expect(t, pixels[p_inv] > 240 && pixels[p_inv + 1] > 240 && pixels[p_inv + 2] < 15, "Invert on blue should yield yellow")
+
+	// Check Mask gradient: left (205, 50) nearly white (B > 200), right (295, 50) reveals green-yellow backdrop (B < 40)
+	p_ml := (50 * 300 + 205) * 4
+	p_mr := (50 * 300 + 295) * 4
+	testing.expect(t, pixels[p_ml + 2] > 200 && pixels[p_mr + 2] < 40, "Mask gradient should fade white to transparent across 200..300")
+}

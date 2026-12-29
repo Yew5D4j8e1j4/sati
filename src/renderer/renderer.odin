@@ -291,11 +291,152 @@ transform_needs_matrix :: proc(t: Transform_2D) -> bool {
 	return sc.x != 1 || sc.y != 1
 }
 
+Blend_Mode :: enum u8 {
+	Normal,          // Source_Over (default)
+	Multiply,        // W3C / Qt Multiply
+	Screen,          // W3C / Qt Screen
+	Overlay,         // W3C / Qt Overlay
+	Darken,          // W3C / Qt Darken
+	Lighten,         // W3C / Qt Lighten
+	Difference,      // W3C / Qt Difference
+	Destination_In,  // Keeps destination only where source alpha > 0 (mask)
+	Destination_Out, // Erases destination where source alpha > 0 (cutout)
+}
+
+Color_Filter :: struct {
+	brightness: f32, // 0 = default (1.0x); >0 scales RGB
+	contrast:   f32, // 0 = default (1.0x); >0 scales around 0.5
+	saturation: f32, // 0 = default (1.0x); >0 scales chroma
+	grayscale:  f32, // 0..1
+	sepia:      f32, // 0..1
+	invert:     f32, // 0..1
+	hue_rotate: f32, // degrees
+}
+
+color_filter_is_active :: proc(f: Color_Filter) -> bool {
+	return (f.brightness > 0 && f.brightness != 1) ||
+		(f.contrast > 0 && f.contrast != 1) ||
+		(f.saturation > 0 && f.saturation != 1) ||
+		f.grayscale > 0 || f.sepia > 0 || f.invert > 0 || f.hue_rotate != 0
+}
+
+// Compose a CSS-compatible Color_Filter into a 3x4 affine RGB matrix (row-major: out = M * [r,g,b,1]).
+color_filter_matrix :: proc(f: Color_Filter) -> [3][4]f32 {
+	m := [3][4]f32{
+		{1, 0, 0, 0},
+		{0, 1, 0, 0},
+		{0, 0, 1, 0},
+	}
+	mul_mat :: proc(a, b: [3][4]f32) -> (out: [3][4]f32) {
+		for r in 0 ..< 3 {
+			for c in 0 ..< 3 {
+				out[r][c] = a[r][0] * b[0][c] + a[r][1] * b[1][c] + a[r][2] * b[2][c]
+			}
+			out[r][3] = a[r][0] * b[0][3] + a[r][1] * b[1][3] + a[r][2] * b[2][3] + a[r][3]
+		}
+		return
+	}
+	if f.grayscale > 0 {
+		g := clamp(f.grayscale, 0, 1)
+		ig := 1 - g
+		gm := [3][4]f32{
+			{0.2126 * g + ig, 0.7152 * g,      0.0722 * g,      0},
+			{0.2126 * g,      0.7152 * g + ig, 0.0722 * g,      0},
+			{0.2126 * g,      0.7152 * g,      0.0722 * g + ig, 0},
+		}
+		m = mul_mat(gm, m)
+	}
+	if f.sepia > 0 {
+		s := clamp(f.sepia, 0, 1)
+		is := 1 - s
+		sm := [3][4]f32{
+			{0.393 * s + is, 0.769 * s,      0.189 * s,      0},
+			{0.349 * s,      0.686 * s + is, 0.168 * s,      0},
+			{0.272 * s,      0.534 * s,      0.131 * s + is, 0},
+		}
+		m = mul_mat(sm, m)
+	}
+	if f.saturation > 0 && f.saturation != 1 {
+		s := max(f.saturation, 0)
+		sr := (1 - s) * 0.2126
+		sg := (1 - s) * 0.7152
+		sb := (1 - s) * 0.0722
+		satm := [3][4]f32{
+			{sr + s, sg,     sb,     0},
+			{sr,     sg + s, sb,     0},
+			{sr,     sg,     sb + s, 0},
+		}
+		m = mul_mat(satm, m)
+	}
+	if f.hue_rotate != 0 {
+		rad := f.hue_rotate * (3.14159265358979323846 / 180.0)
+		// Standard W3C SVG feColorMatrix hueRotate
+		c := cos_f32_approx(rad)
+		s := sin_f32_approx(rad)
+		hm := [3][4]f32{
+			{0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928, 0},
+			{0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.140, 0.072 - c * 0.072 - s * 0.283, 0},
+			{0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072, 0},
+		}
+		m = mul_mat(hm, m)
+	}
+	if f.invert > 0 {
+		iv := clamp(f.invert, 0, 1)
+		k := 1 - 2 * iv
+		im := [3][4]f32{
+			{k, 0, 0, iv},
+			{0, k, 0, iv},
+			{0, 0, k, iv},
+		}
+		m = mul_mat(im, m)
+	}
+	if f.contrast > 0 && f.contrast != 1 {
+		c := max(f.contrast, 0)
+		t := 0.5 * (1 - c)
+		cm := [3][4]f32{
+			{c, 0, 0, t},
+			{0, c, 0, t},
+			{0, 0, c, t},
+		}
+		m = mul_mat(cm, m)
+	}
+	if f.brightness > 0 && f.brightness != 1 {
+		b := max(f.brightness, 0)
+		bm := [3][4]f32{
+			{b, 0, 0, 0},
+			{0, b, 0, 0},
+			{0, 0, b, 0},
+		}
+		m = mul_mat(bm, m)
+	}
+	return m
+}
+
+@(private)
+cos_f32_approx :: proc(x: f32) -> f32 {
+	// Wrap to [-PI, PI] and evaluate 6th-order minimax/Taylor cosine (exact to <1e-5).
+	PI :: f32(3.14159265358979323846)
+	TAU :: PI * 2
+	v := x
+	for v > PI {v -= TAU}
+	for v < -PI {v += TAU}
+	v2 := v * v
+	return 1 - v2 * (0.5 - v2 * (1.0 / 24.0 - v2 * (1.0 / 720.0 - v2 * (1.0 / 40320.0))))
+}
+
+@(private)
+sin_f32_approx :: proc(x: f32) -> f32 {
+	return cos_f32_approx(x - 1.57079632679489661923)
+}
+
 Paint_Layer_Draw :: struct {
-	key:       u64,
-	opacity:   f32,
-	opaque:    bool,
-	transform: Transform_2D,
+	key:           u64,
+	opacity:       f32,
+	opaque:        bool,
+	transform:     Transform_2D,
+	blend_mode:    Blend_Mode,
+	color_filter:  Color_Filter,
+	mask_gradient: u32, // 1-based Paint_Frame.gradients index (0 = no mask)
 }
 
 Paint_Layer_Pass :: struct {

@@ -892,6 +892,8 @@ vk_append_layer :: proc(
 
 	xf := data.transform
 	needs_mat := transform_needs_matrix(xf)
+	has_cf := color_filter_is_active(data.color_filter)
+	has_mask := data.mask_gradient != 0
 	tx := xf.translate.x * scale
 	ty := xf.translate.y * scale
 
@@ -899,11 +901,23 @@ vk_append_layer :: proc(
 	radii := quad_radii(command.radii, scale)
 	alpha := clamp(data.opacity, 0, 1)
 
+	// Non-normal blend modes run in an isolated chunk so paint_tiles.comp reads the finished backdrop.
+	split_blend := data.blend_mode != .Normal
+	if split_blend {
+		if len(p.chunks) > 0 && p.chunks[len(p.chunks) - 1].cmd_count > 0 {
+			if !gpu_begin_chunk(p) {return false}
+		} else if len(p.chunks) == 0 {
+			if !gpu_begin_chunk(p) {return false}
+		}
+		p.chunks[len(p.chunks) - 1].blend_mode = data.blend_mode
+	}
+
 	flags: u32 = 0
 	aux_off: u32 = 0
 	aux_cnt: u32 = 0
 	bbox: [4]f32
 	visible: bool
+	need_aux := needs_mat || has_cf || has_mask || has_rounded_corners(radii) || alpha < 1.0
 
 	if needs_mat {
 		sc := transform_resolved_scale(xf)
@@ -916,7 +930,6 @@ vk_append_layer :: proc(
 
 		c := math.cos_f32(xf.rotate)
 		s := math.sin_f32(xf.rotate)
-		// Forward: p_dst = p_d + R(angle) * S(sx, sy) * (p_src - p_s)
 		corners := [4][2]f32{
 			{pixel_bounds.x, pixel_bounds.y},
 			{pixel_bounds.x + pixel_bounds.w, pixel_bounds.y},
@@ -942,7 +955,6 @@ vk_append_layer :: proc(
 		bbox, visible = clip_pixel_bbox(padded, clip)
 		if !visible {return true}
 
-		// Inverse: p_src = p_s + S(1/sx, 1/sy) * R(-angle) * (p_dst - p_d)
 		inv_sx := 1 / sc.x
 		inv_sy := 1 / sc.y
 		inv_m00 := c * inv_sx
@@ -953,7 +965,7 @@ vk_append_layer :: proc(
 		aux_ok: bool
 		aux_off, aux_ok = gpu_push_aux(p,
 			radii,
-			{alpha, 0, 0, 0},
+			{alpha, transmute(f32)data.mask_gradient, 0, 0},
 			{pdx, pdy, inv_m00, inv_m01},
 			{inv_m10, inv_m11, psx, psy},
 		)
@@ -968,25 +980,40 @@ vk_append_layer :: proc(
 		padded := VK_FRect{pixel_bounds.x - aa_pad, pixel_bounds.y - aa_pad, pixel_bounds.w + 2 * aa_pad, pixel_bounds.h + 2 * aa_pad}
 		bbox, visible = clip_pixel_bbox(padded, clip)
 		if !visible {return true}
-		if has_rounded_corners(radii) || alpha < 1.0 {
+		if need_aux {
 			aux_ok: bool
-			aux_off, aux_ok = gpu_push_aux(p, radii, {alpha, 0, 0, 0})
+			aux_off, aux_ok = gpu_push_aux(p, radii, {alpha, transmute(f32)data.mask_gradient, 0, 0})
 			if !aux_ok {return false}
 			flags |= CMD_FLAG_HAS_AUX
 			aux_cnt = 2
 		}
 	}
 
+	if has_mask {
+		flags |= CMD_FLAG_MASK_GRADIENT
+	}
+	if has_cf {
+		cm := color_filter_matrix(data.color_filter)
+		if _, cf_ok := gpu_push_aux(p, cm[0], cm[1], cm[2]); !cf_ok {return false}
+		flags |= CMD_FLAG_COLOR_FILTER
+		aux_cnt += 3
+	}
+
 	slot, bound := gpu_chunk_sampler_slot(p, entry.image.view, p.shared.sampler)
 	if !bound {return false}
 	meta_y := (command.clip_index & 0xFFFF) | ((command.overlay_index & 0xFFFF) << 16)
-	dep := gpu_command_dep_hash(p, command.clip_index, command.overlay_index, 0, aux_off, aux_cnt, entry.revision)
-	return gpu_append_command(p, GPU_Command{
+	dep := gpu_command_dep_hash(p, command.clip_index, command.overlay_index, data.mask_gradient, aux_off, aux_cnt, entry.revision)
+	if !gpu_append_command(p, GPU_Command{
 		bbox = bbox,
 		meta = {gpu_cmd_meta(CMD_LAYER, flags, slot, 0), meta_y, aux_off, dep},
 		p0   = {pixel_bounds.x, pixel_bounds.y, pixel_bounds.w, pixel_bounds.h},
 		p1   = {0, 0, 1, 1},
-	})
+	}) {return false}
+
+	if split_blend {
+		if !gpu_begin_chunk(p) {return false}
+	}
+	return true
 }
 
 // -----------------------------------------------------------------------------
@@ -1254,10 +1281,11 @@ vk_record_collected_frame :: proc(
 			if ubo_slot^ >= 92 {break}
 			words_per_coarse := max((chunk.cmd_count + 31) / 32, 1)
 
+			load_flag: u32 = ci > 0 ? (1 + u32(chunk.blend_mode)) : 0
 			params := GPU_Bin_Params{
 				dims          = {pw, ph, fine_x, fine_y},
 				counts        = {coarse_x, coarse_y, chunk.cmd_count, words_per_coarse},
-				flags         = {force_uncached ? 1 : 0, p.frame_seq, ci > 0 ? 1 : 0, cache_ok ? 1 : 0},
+				flags         = {force_uncached ? 1 : 0, p.frame_seq, load_flag, cache_ok ? 1 : 0},
 				clear_color   = clear_color,
 				origin        = {origin_px.x, origin_px.y, transmute(f32)chunk.cmd_start, 0},
 				table_offsets = p.table_offsets,

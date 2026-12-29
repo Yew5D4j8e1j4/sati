@@ -87,6 +87,10 @@ CMD_FLAG_FULL_CIRCLE    :: u32(1) << 3
 CMD_FLAG_IN_SHAPE_GROUP :: u32(1) << 4
 @(private)
 CMD_FLAG_TRANSFORMED    :: u32(1) << 5
+@(private)
+CMD_FLAG_COLOR_FILTER   :: u32(1) << 6
+@(private)
+CMD_FLAG_MASK_GRADIENT  :: u32(1) << 7
 
 @(private)
 GPU_Command :: struct {
@@ -131,6 +135,7 @@ GPU_Painter_Chunk :: struct {
 	samplers:      [SAMPLER_SLOT_CAPACITY]vk.Sampler,
 	texture_count: u32,
 	backdrop_blur: GPU_Backdrop_Blur_Op,
+	blend_mode:    Blend_Mode,
 }
 
 @(private)

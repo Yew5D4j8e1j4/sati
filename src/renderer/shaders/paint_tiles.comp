@@ -32,6 +32,8 @@ const uint CMD_FLAG_ROUND_CAP      = 1u << 3u;
 const uint CMD_FLAG_FULL_CIRCLE    = 1u << 3u;
 const uint CMD_FLAG_IN_SHAPE_GROUP = 1u << 4u;
 const uint CMD_FLAG_TRANSFORMED    = 1u << 5u;
+const uint CMD_FLAG_COLOR_FILTER   = 1u << 6u;
+const uint CMD_FLAG_MASK_GRADIENT  = 1u << 7u;
 
 const uint CSG_UNION            = 0u;
 const uint CSG_SUBTRACT         = 1u;
@@ -683,6 +685,25 @@ vec4 eval_command(GPU_Command cmd, vec2 p) {
                 bool curved = r > 0.5 && ctp.x > 0.0 && ctp.y > 0.0;
                 cov = sdf_coverage(d, curved, vec3(0.5));
             }
+            if ((cflags & CMD_FLAG_MASK_GRADIENT) != 0u) {
+                uint mg_idx = floatBitsToUint(aux[off + 1u].y);
+                if (mg_idx != 0u) {
+                    cov *= gradient_paint(mg_idx, lp).a;
+                }
+            }
+            if ((cflags & CMD_FLAG_COLOR_FILTER) != 0u && texel.a > 1e-5) {
+                uint cf_off = off + (is_xf ? 4u : 2u);
+                vec3 rgb = texel.rgb / texel.a;
+                vec4 m0 = aux[cf_off];
+                vec4 m1 = aux[cf_off + 1u];
+                vec4 m2 = aux[cf_off + 2u];
+                vec3 out_rgb = clamp(vec3(
+                    dot(m0.xyz, rgb) + m0.w,
+                    dot(m1.xyz, rgb) + m1.w,
+                    dot(m2.xyz, rgb) + m2.w
+                ), 0.0, 1.0);
+                texel.rgb = out_rgb * texel.a;
+            }
         }
         vec4 img = texel * (cov * opacity * clip_mask);
         return apply_overlays(img, overlay_index, p);
@@ -1082,8 +1103,44 @@ void main() {
     }
 
     if (params.flags.z != 0u) {
-        vec4 prev_srgb = imageLoad(output_image, px);
-        acc = acc + (1.0 - acc.a) * prev_srgb;
+        vec4 dst = imageLoad(output_image, px);
+        uint mode = params.flags.z - 1u;
+        if (mode == 0u) {
+            // Normal (Source_Over)
+            acc = acc + (1.0 - acc.a) * dst;
+        } else if (mode == 7u) {
+            // Destination_In
+            acc = dst * acc.a;
+        } else if (mode == 8u) {
+            // Destination_Out
+            acc = dst * (1.0 - acc.a);
+        } else {
+            // W3C / Qt separable premultiplied blend modes:
+            // out_rgb = B(cs, cd) * sa * da + src.rgb * (1 - da) + dst.rgb * (1 - sa)
+            // out_a   = sa + da - sa * da
+            float sa = acc.a;
+            float da = dst.a;
+            vec3 cs = sa > 1e-5 ? acc.rgb / sa : vec3(0.0);
+            vec3 cd = da > 1e-5 ? dst.rgb / da : vec3(0.0);
+            vec3 blended = cs;
+            if (mode == 1u) {
+                blended = cs * cd; // Multiply
+            } else if (mode == 2u) {
+                blended = cs + cd - cs * cd; // Screen
+            } else if (mode == 3u) {
+                // Overlay
+                blended = mix(1.0 - 2.0 * (1.0 - cd) * (1.0 - cs), 2.0 * cd * cs, step(cd, vec3(0.5)));
+            } else if (mode == 4u) {
+                blended = min(cs, cd); // Darken
+            } else if (mode == 5u) {
+                blended = max(cs, cd); // Lighten
+            } else if (mode == 6u) {
+                blended = abs(cd - cs); // Difference
+            }
+            vec3 out_rgb = blended * (sa * da) + acc.rgb * (1.0 - da) + dst.rgb * (1.0 - sa);
+            float out_a = sa + da - sa * da;
+            acc = vec4(out_rgb, out_a);
+        }
     } else {
         vec4 clr = premul_rgba(params.clear_color);
         acc = acc + (1.0 - acc.a) * clr;
