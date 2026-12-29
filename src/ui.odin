@@ -196,6 +196,8 @@ Rich_Box_Config :: struct {
 	blend_mode:      Blend_Mode,
 	color_filter:    Color_Filter,
 	mask_gradient:   Maybe(Gradient),
+	clip_path:       []Path_Verb,
+	clip_path_rule:  Path_Fill_Rule,
 
 	image:           Image_Handle,
 	image_fit:       Image_Fit,
@@ -564,7 +566,7 @@ configure_open_rich_box :: proc(state: ^State, config: Rich_Box_Config) -> bool 
 	bblur_v := is_finite_f32(config.backdrop_blur) && config.backdrop_blur > 0 ? config.backdrop_blur : 0
 	has_opacity := config.opacity != nil
 	has_xf := render.transform_is_active(config.transform)
-	has_fx := config.blend_mode != .Normal || render.color_filter_is_active(config.color_filter) || config.mask_gradient != nil
+	has_fx := config.blend_mode != .Normal || render.color_filter_is_active(config.color_filter) || config.mask_gradient != nil || len(config.clip_path) > 0
 	if config.overlay_color != nil || has_opacity || blur_v > 0 || bblur_v > 0 || has_xf || has_fx || config.image != INVALID_IMAGE_HANDLE {
 		ex, ok := element_extras_or_add(&frame.building, element)
 		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
@@ -578,6 +580,12 @@ configure_open_rich_box :: proc(state: ^State, config: Rich_Box_Config) -> bool 
 		ex.blend_mode = config.blend_mode
 		ex.color_filter = config.color_filter
 		ex.mask_gradient = config.mask_gradient
+		if len(config.clip_path) > 0 {
+			cp, cp_err := slice_clone_path_verbs(state, config.clip_path)
+			if cp_err != nil {layout_submit_failed(state, "could not copy clip_path"); return false}
+			ex.clip_path = cp
+			ex.clip_path_rule = config.clip_path_rule
+		}
 		ex.image = config.image
 		ex.image_fit = config.image_fit
 		ex.image_focus = config.image_focus
@@ -868,6 +876,16 @@ Shape_Custom :: struct {
 }
 
 @(private)
+Shape_Path :: struct {
+	verbs:     []Path_Verb,
+	color:     Color,
+	fill_rule: Path_Fill_Rule,
+	is_stroke: bool,
+	stroke:    Path_Stroke,
+	space:     Shape_Space,
+}
+
+@(private)
 Shape :: union {
 	Shape_Rect,
 	Shape_Line,
@@ -877,6 +895,7 @@ Shape :: union {
 	Shape_Circle,
 	Shape_Ring,
 	Shape_Diamond,
+	Shape_Path,
 	Shape_Group_Begin,
 	Shape_Group_End,
 	Shape_Custom,
@@ -1212,6 +1231,8 @@ Element_Extras :: struct {
 	blend_mode:        Blend_Mode,
 	color_filter:      Color_Filter,
 	mask_gradient:     Maybe(Gradient),
+	clip_path:         []Path_Verb,
+	clip_path_rule:    Path_Fill_Rule,
 	shadows:           []Shadow,
 	shapes:            [dynamic]Element_Shape,
 	shape_group_open:  bool,

@@ -548,6 +548,21 @@ gpu_collect_commands :: proc(
 		if !gpu_begin_chunk(renderer) {return false}
 		cmds := frame.layer_commands[pass.command_start : pass.command_start + pass.command_count]
 		if !gpu_collect_command_list(renderer, frame, cmds, layer_clip, scale, rasterizer, images) {return false}
+		if pass.clip_path_count > 0 {
+			if !gpu_begin_chunk(renderer) {return false}
+			renderer.chunks[len(renderer.chunks) - 1].blend_mode = .Destination_In
+			mask_data := Paint_Path{
+				start     = pass.clip_path_start,
+				count     = pass.clip_path_count,
+				color     = {solid = {1, 1, 1, 1}},
+				fill_rule = pass.clip_path_rule,
+			}
+			mask_cmd := Render_Command{
+				bounds = {pass.origin.x, pass.origin.y, pass.size.x, pass.size.y},
+				data   = mask_data,
+			}
+			if !vk_append_path(renderer, frame, &mask_cmd, mask_data, layer_clip, scale) {return false}
+		}
 		if pass.blur > 0.1 && len(renderer.chunks) > chunk_start {
 			last_chunk := &renderer.chunks[len(renderer.chunks) - 1]
 			last_chunk.backdrop_blur = GPU_Backdrop_Blur_Op{
@@ -1075,6 +1090,9 @@ gpu_collect_primitive :: proc(
 			p0   = {c.x, c.y, hs.x, hs.y},
 			p1   = {cr, sw, pack_half2(data.color.solid.r, data.color.solid.g), pack_half2(data.color.solid.b, data.color.solid.a)},
 		})
+
+	case Paint_Path:
+		return vk_append_path(renderer, frame, command, data, clip, scale)
 
 	case Paint_Backdrop_Blur:
 		if !is_finite_f32(data.radius) || !(data.radius > 0.1) {return true}

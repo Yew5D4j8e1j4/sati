@@ -573,6 +573,32 @@ emit_box_shape :: proc(build: ^Paint_Build, box: Bounds, shape: Shape) -> bool {
 			smooth_radius = item.smooth_radius,
 		}))
 
+	case Shape_Path:
+		if len(item.verbs) == 0 {return true}
+		color := paint_color(build, item.color, box)
+		if build.failed {return false}
+		if !render.paint_color_visible(color) {return true}
+		start := u32(len(build.frame.path_verbs))
+		for v in item.verbs {
+			rv := v
+			if v.kind != .Close {
+				rv.p0 = resolve_shape_point(box, v.p0, item.space)
+				if v.kind == .Cubic_To {
+					rv.p1 = resolve_shape_point(box, v.p1, item.space)
+					rv.p2 = resolve_shape_point(box, v.p2, item.space)
+				}
+			}
+			if _, err := append(&build.frame.path_verbs, rv); err != nil {return false}
+		}
+		return paint_append(build, render_command(box, {}, render.Paint_Path{
+			start     = start,
+			count     = u32(len(build.frame.path_verbs)) - start,
+			color     = color,
+			fill_rule = item.fill_rule,
+			is_stroke = item.is_stroke,
+			stroke    = item.stroke,
+		}))
+
 	case Shape_Line:
 		if !is_finite_f32(item.thickness) || !(item.thickness > 0) ||
 		   !is_finite_vec2(item.a) || !is_finite_vec2(item.b) {return true}
@@ -926,10 +952,11 @@ emit_order_range :: proc(
 		element_blend := ex != nil ? ex.blend_mode : .Normal
 		element_cf := ex != nil ? ex.color_filter : {}
 		has_mask_grad := ex != nil && ex.mask_gradient != nil
+		has_clip_path := ex != nil && len(ex.clip_path) > 0
 		has_xf := render.transform_is_active(element_xf)
-		has_fx := element_blend != .Normal || render.color_filter_is_active(element_cf) || has_mask_grad
+		has_fx := element_blend != .Normal || render.color_filter_is_active(element_cf) || has_mask_grad || has_clip_path
 		if (element_blur > 0.0 || has_xf || has_fx) && !is_layer_pass && u64(len(out.layer_passes)) < u64(max(u32)) {
-			// Isolated offscreen layer for blur, 2D transform, blend mode, color filter, or gradient alpha mask.
+			// Isolated offscreen layer for blur, 2D transform, blend mode, color filter, gradient mask, or clip_path.
 			pad := element_blur > 0.0 ? math.ceil(element_blur * 3.0) : f32(0)
 			ub := Bounds{bounds.x - pad, bounds.y - pad, bounds.width + pad * 2.0, bounds.height + pad * 2.0}
 			if ub.width > 0 && ub.height > 0 {
@@ -966,15 +993,37 @@ emit_order_range :: proc(
 						pc := paint_color(build, mg, ub)
 						mask_grad_idx = pc.gradient
 					}
+					cp_start: u32 = 0
+					cp_count: u32 = 0
+					cp_rule: render.Path_Fill_Rule = .Non_Zero
+					if has_clip_path {
+						cp_start = u32(len(out.path_verbs))
+						for v in ex.clip_path {
+							rv := v
+							if v.kind != .Close {
+								rv.p0 = resolve_shape_point(bounds, v.p0, .Local)
+								if v.kind == .Cubic_To {
+									rv.p1 = resolve_shape_point(bounds, v.p1, .Local)
+									rv.p2 = resolve_shape_point(bounds, v.p2, .Local)
+								}
+							}
+							if _, err := append(&out.path_verbs, rv); err != nil {return false}
+						}
+						cp_count = u32(len(out.path_verbs)) - cp_start
+						cp_rule = ex.clip_path_rule
+					}
 					if _, err := append(&out.layer_passes, render.Paint_Layer_Pass{
-						key           = layer_key,
-						origin        = {ub.x, ub.y},
-						size          = {ub.width, ub.height},
-						clear_color   = {0, 0, 0, 0},
-						opaque        = false,
-						blur          = element_blur,
-						command_start = cmd_start,
-						command_count = cmd_count,
+						key             = layer_key,
+						origin          = {ub.x, ub.y},
+						size            = {ub.width, ub.height},
+						clear_color     = {0, 0, 0, 0},
+						opaque          = false,
+						blur            = element_blur,
+						clip_path_start = cp_start,
+						clip_path_count = cp_count,
+						clip_path_rule  = cp_rule,
+						command_start   = cmd_start,
+						command_count   = cmd_count,
 					}); err != nil {return false}
 					if !render.clip_rect_empty(build.clip) {
 						if !paint_append(build, render_command(ub, {}, render.Paint_Layer_Draw{
@@ -1058,6 +1107,7 @@ build_paint_frame :: proc(
 	clear(&out.overlay_nodes)
 	clear(&out.clip_nodes)
 	clear(&out.polyline_points)
+	clear(&out.path_verbs)
 	out.opaque_backdrop = false
 	clear(&scratch.overlay_stack)
 	defer clear(&scratch.overlay_stack)
@@ -1195,6 +1245,7 @@ build_element_paint_frame :: proc(
 	clear(&out.overlay_nodes)
 	clear(&out.clip_nodes)
 	clear(&out.polyline_points)
+	clear(&out.path_verbs)
 	out.opaque_backdrop = false
 	clear(&scratch.overlay_stack)
 	defer clear(&scratch.overlay_stack)

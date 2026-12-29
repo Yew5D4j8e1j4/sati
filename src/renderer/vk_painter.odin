@@ -879,6 +879,74 @@ vk_ensure_layer_image :: proc(p: ^VK_Painter, key: u64, w_px, h_px: u32) -> (vk.
 }
 
 @(private)
+vk_append_path :: proc(
+	p: ^VK_Painter,
+	frame: ^Paint_Frame,
+	command: ^Render_Command,
+	data: Paint_Path,
+	clip: Clip_Rect,
+	scale: f32,
+) -> bool {
+	start := int(data.start)
+	end := min(len(frame.path_verbs), start + int(data.count))
+	if start >= end {return true}
+	if !paint_color_visible(data.color) {return true}
+
+	// Content-hash the path (verbs, stroke, fill_rule, color, scale) for GPU texture reuse.
+	h := u64(0x9e3779b97f4a7c15)
+	h = hash_u64(h, u64(transmute(u32)scale))
+	h = hash_val(h, data.fill_rule)
+	h = hash_val(h, data.is_stroke)
+	h = hash_val(h, data.stroke)
+	h = hash_val(h, data.color)
+	for v in frame.path_verbs[start:end] {
+		h = hash_val(h, v)
+	}
+	handle := Image_Handle(0x8000_0000 | (u32(h ~ (h >> 32)) & 0x7FFF_FFFF))
+
+	rgba, dst_rect, ok := rasterize_path_rgba8(frame, command^, data, f64(scale), context.temp_allocator)
+	if !ok {return true}
+	if gpu_rect_culled(dst_rect, clip) {return true}
+	bbox, visible := clip_pixel_bbox(dst_rect, clip)
+	if !visible {return true}
+
+	entry, cached := &p.images[handle]
+	w_u := u32(dst_rect.w)
+	h_u := u32(dst_rect.h)
+	if !cached || entry.image.width != w_u || entry.image.height != h_u {
+		if cached && entry.image.handle != 0 {
+			vk_destroy_image(&p.shared.dev, &entry.image)
+		}
+		img, img_ok := vk_create_image(&p.shared.dev, w_u, h_u, .R8G8B8A8_UNORM, {.TRANSFER_DST, .SAMPLED})
+		if !img_ok {return false}
+		p.image_revision += 1
+		p.images[handle] = VK_Image_Entry{
+			image    = img,
+			revision = p.image_revision,
+		}
+		entry = &p.images[handle]
+		if !vk_queue_image_upload(p, handle, Image_Pixels{
+			pixels          = raw_data(rgba),
+			width           = int(w_u),
+			height          = int(h_u),
+			row_pitch_bytes = int(w_u) * 4,
+			premultiplied   = true,
+		}) {return false}
+	}
+
+	slot, bound := gpu_chunk_sampler_slot(p, entry.image.view, p.shared.sampler)
+	if !bound {return false}
+	meta_y := (command.clip_index & 0xFFFF) | ((command.overlay_index & 0xFFFF) << 16)
+	dep := gpu_command_dep_hash(p, command.clip_index, command.overlay_index, 0, 0, 0, entry.revision)
+	return gpu_append_command(p, GPU_Command{
+		bbox = bbox,
+		meta = {gpu_cmd_meta(CMD_IMAGE, 0, slot, 0), meta_y, 0, dep},
+		p0   = {dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h},
+		p1   = {0, 0, 1, 1},
+	})
+}
+
+@(private)
 vk_append_layer :: proc(
 	p: ^VK_Painter,
 	command: ^Render_Command,

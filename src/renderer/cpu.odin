@@ -3063,6 +3063,9 @@ cpu_render_frame_rects :: proc(
 			layer_target := Target{layer.pixels[:], w, h, w}
 			layer_clip := [1]Clip{target_clip(layer_target)}
 			execute_commands(r, layer_target, frame, frame.layer_commands[start:end], pass.origin, scale, glyphs, images, layer_clip[:])
+			if pass.clip_path_count > 0 {
+				apply_layer_clip_path_cpu(r, layer, frame, pass, scale)
+			}
 			if pass.blur > 0.1 {
 				sigma := pass.blur * f32(scale)
 				tmp: [dynamic]u32
@@ -3299,7 +3302,7 @@ execute_commands :: proc(
 		case Paint_Shape_Group_Begin, Paint_Shape_Group_End:
 			continue
 		case Paint_Rect, Paint_Border, Paint_Line, Paint_Polyline, Paint_Circle,
-		     Paint_Ring, Paint_Triangle, Paint_Diamond, Paint_Arc, Paint_Shadow,
+		     Paint_Ring, Paint_Triangle, Paint_Diamond, Paint_Path, Paint_Arc, Paint_Shadow,
 		     Paint_Text, Paint_Image, Paint_Layer_Draw, Paint_Backdrop_Blur:
 			if skip_barrier_depth > 0 {continue}
 		}
@@ -3376,6 +3379,8 @@ dispatch_draw_cmd :: proc(
 		draw_triangle_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
 	case Paint_Diamond:
 		draw_diamond_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
+	case Paint_Path:
+		draw_path_cmd(r, active_target, frame, cmd, d, ox, oy, scale, clip, mask)
 	case Paint_Arc:
 		draw_arc_cmd(r, active_target, frame, cmd.overlay_index, d, ox, oy, scale, clip, mask)
 	case Paint_Shadow:
@@ -3812,6 +3817,33 @@ resolve_paint_gradient :: proc(frame: ^Paint_Frame, color: Paint_Color, overlay_
 		}
 	}
 	return init_linear_gradient(out, origin, end, stops[:n], .Pad, .Source_Over)
+}
+
+@(private)
+draw_path_cmd :: proc(
+	r: ^CPU_Renderer, target: Target, frame: ^Paint_Frame,
+	cmd: Render_Command, d: Paint_Path, ox, oy, scale: f64,
+	clip: Clip, mask: ^Clip_Mask,
+) {
+	start := int(d.start)
+	end := min(len(frame.path_verbs), start + int(d.count))
+	if start >= end {return}
+	elems, _ := path_verbs_to_elements(frame.path_verbs[start:end], ox, oy, scale, context.temp_allocator)
+	if len(elems) == 0 {return}
+
+	grad: Raster_Gradient
+	is_grad := resolve_paint_gradient(frame, d.color, cmd.overlay_index, ox, oy, scale, &grad)
+	brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, cmd.overlay_index, d.color.solid)), .Source_Over}
+
+	if d.is_stroke {
+		dash_buf: [2]f64
+		st := path_stroke_to_cpu(d.stroke, scale, &dash_buf)
+		_ = stroke_path(target, &r.scratch, elems, st, brush, clip, true, mask)
+	} else if is_grad {
+		_ = fill_path_gradient(target, &r.scratch, elems, &grad, path_fill_rule_to_cpu(d.fill_rule), clip, true, mask)
+	} else {
+		_ = fill_path(target, &r.scratch, elems, brush, path_fill_rule_to_cpu(d.fill_rule), clip, true, mask)
+	}
 }
 
 @(private)
@@ -4669,6 +4701,15 @@ hash_command :: proc(frame: ^Paint_Frame, cmd: Render_Command) -> u64 {
 		h = hash_u64(h, 8)
 		h = hash_val(h, d)
 		h = hash_paint_color(h, frame, d.color)
+	case Paint_Path:
+		h = hash_u64(h, 18)
+		h = hash_val(h, d)
+		h = hash_paint_color(h, frame, d.color)
+		start := int(d.start)
+		end := min(len(frame.path_verbs), start + int(d.count))
+		for v in frame.path_verbs[start:end] {
+			h = hash_val(h, v)
+		}
 	case Paint_Arc:
 		h = hash_u64(h, 9)
 		h = hash_val(h, d)
@@ -4789,6 +4830,13 @@ command_pixel_bounds :: proc(frame: ^Paint_Frame, cmd: Render_Command, ox, oy, s
 		hx := f64(d.half_size.x) * scale + f64(d.stroke_width) * scale + 2.0
 		hy := f64(d.half_size.y) * scale + f64(d.stroke_width) * scale + 2.0
 		x0, y0, x1, y1 = cx - hx, cy - hy, cx + hx, cy + hy
+	case Paint_Path:
+		start := int(d.start)
+		end := min(len(frame.path_verbs), start + int(d.count))
+		if start >= end {return {}}
+		_, bb := path_verbs_to_elements(frame.path_verbs[start:end], ox, oy, scale, context.temp_allocator)
+		pad := d.is_stroke ? f64(d.stroke.width) * scale * 0.5 + 2.0 : 2.0
+		x0, y0, x1, y1 = bb.x - pad, bb.y - pad, bb.x + bb.width + pad, bb.y + bb.height + pad
 	case Paint_Backdrop_Blur:
 		r := to_raster_rect(cmd.bounds, ox, oy, scale)
 		pad := f64(max(0.0, d.radius)) * scale * 3.0 + 2.0

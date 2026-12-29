@@ -429,6 +429,54 @@ sin_f32_approx :: proc(x: f32) -> f32 {
 	return cos_f32_approx(x - 1.57079632679489661923)
 }
 
+Path_Verb_Kind :: enum u8 {
+	Move_To,
+	Line_To,
+	Cubic_To,
+	Close,
+}
+
+Path_Verb :: struct {
+	kind:       Path_Verb_Kind,
+	p0, p1, p2: [2]f32, // Move_To/Line_To use p0; Cubic_To uses p0(cp1), p1(cp2), p2(end)
+}
+
+Path_Fill_Rule :: enum u8 {
+	Non_Zero,
+	Even_Odd,
+}
+
+Path_Line_Cap :: enum u8 {
+	Flat,
+	Square,
+	Round,
+}
+
+Path_Line_Join :: enum u8 {
+	Miter,
+	Bevel,
+	Round,
+}
+
+Path_Stroke :: struct {
+	width:       f32,
+	cap:         Path_Line_Cap,
+	join:        Path_Line_Join,
+	miter_limit: f32, // 0 defaults to 4.0 (SVG/Qt standard)
+	dash_len:    f32, // > 0 enables dashed stroke
+	gap_len:     f32, // defaults to dash_len when <= 0
+	dash_offset: f32,
+}
+
+Paint_Path :: struct {
+	start:     u32,
+	count:     u32,
+	color:     Paint_Color,
+	fill_rule: Path_Fill_Rule,
+	is_stroke: bool,
+	stroke:    Path_Stroke,
+}
+
 Paint_Layer_Draw :: struct {
 	key:           u64,
 	opacity:       f32,
@@ -440,14 +488,17 @@ Paint_Layer_Draw :: struct {
 }
 
 Paint_Layer_Pass :: struct {
-	key:           u64,
-	origin:        [2]f32,
-	size:          [2]f32,
-	clear_color:   RGBA,
-	opaque:        bool,
-	blur:          f32,
-	command_start: u32,
-	command_count: u32,
+	key:             u64,
+	origin:          [2]f32,
+	size:            [2]f32,
+	clear_color:     RGBA,
+	opaque:          bool,
+	blur:            f32,
+	clip_path_start: u32,
+	clip_path_count: u32,
+	clip_path_rule:  Path_Fill_Rule,
+	command_start:   u32,
+	command_count:   u32,
 }
 
 Paint_Data :: union {
@@ -463,6 +514,7 @@ Paint_Data :: union {
 	Paint_Circle,
 	Paint_Ring,
 	Paint_Diamond,
+	Paint_Path,
 	Paint_Shape_Group_Begin,
 	Paint_Shape_Group_End,
 	Paint_Alpha_Barrier_Begin,
@@ -500,6 +552,7 @@ Paint_Frame :: struct {
 	overlay_nodes:   [dynamic]Paint_Overlay_Node,
 	clip_nodes:      [dynamic]Paint_Clip_Node,
 	polyline_points: [dynamic][2]f32,
+	path_verbs:      [dynamic]Path_Verb,
 	viewport:        [2]f32,
 	origin:          [2]f32,
 	pixel_density:   f32,

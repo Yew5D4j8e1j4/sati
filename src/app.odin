@@ -575,6 +575,7 @@ init_context :: proc(title: cstring,
 	state.paint_frame.overlay_nodes.allocator   = allocator
 	state.paint_frame.clip_nodes.allocator      = allocator
 	state.paint_frame.polyline_points.allocator = allocator
+	state.paint_frame.path_verbs.allocator = allocator
 	state.paint_scratch.clip_rects.allocator    = allocator
 	state.paint_scratch.clip_nodes.allocator    = allocator
 	state.paint_scratch.overlay_stack.allocator = allocator
@@ -849,6 +850,7 @@ deinit :: proc(ctx: ^Context = nil) {
 	delete(state.paint_frame.overlay_nodes)
 	delete(state.paint_frame.clip_nodes)
 	delete(state.paint_frame.polyline_points)
+	delete(state.paint_frame.path_verbs)
 	delete(state.paint_scratch.clip_rects)
 	delete(state.paint_scratch.clip_nodes)
 	delete(state.paint_scratch.overlay_stack)
@@ -1676,6 +1678,7 @@ capture_element_pixels_from_frame :: proc(
 		delete(sub_frame.overlay_nodes)
 		delete(sub_frame.clip_nodes)
 		delete(sub_frame.polyline_points)
+		delete(sub_frame.path_verbs)
 		delete(sub_scratch.clip_rects)
 		delete(sub_scratch.clip_nodes)
 		delete(sub_scratch.overlay_stack)

@@ -3693,6 +3693,7 @@ paint_culls_offscreen_elements_shapes_text_and_empty_clip_subtrees :: proc(test:
 		case render.Paint_Image:
 		case render.Paint_Layer_Draw:
 		case render.Paint_Circle:
+		case render.Paint_Path:
 		case render.Paint_Ring:
 		case render.Paint_Diamond:
 		case render.Paint_Shape_Group_Begin:
@@ -7367,6 +7368,7 @@ shape_group_and_new_primitives_emit_commands_with_expanded_bounds :: proc(t: ^te
 	for cmd in state.paint_frame.commands {
 		#partial switch d in cmd.data {
 		case render.Paint_Circle:            circles += 1
+		case render.Paint_Path:
 		case render.Paint_Ring:              rings += 1
 		case render.Paint_Diamond:           diamonds += 1
 		case render.Paint_Shape_Group_Begin:
@@ -8177,4 +8179,50 @@ test_blend_modes_color_filters_and_mask :: proc(t: ^testing.T) {
 	p_ml := (50 * 300 + 205) * 4
 	p_mr := (50 * 300 + 295) * 4
 	testing.expect(t, pixels[p_ml + 2] > 200 && pixels[p_mr + 2] < 40, "Mask gradient should fade white to transparent across 200..300")
+}
+
+@(test)
+test_path_2d_and_clip_path :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(240, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	pixels: [dynamic]u8
+	defer delete(pixels)
+
+	_ = begin_frame(&ctx)
+	if box({width = grow(), height = grow(), color = RGBA{0, 0, 0, 1}}, "root", &ctx) {
+		// 1. Even-Odd donut (0..120): outer circle r=48, inner hole r=20 -> center (60,60) must be black, ring (60,26) must be red!
+		if box({width = fixed(120), height = grow()}, "p1", &ctx) {
+			donut := path_init()
+			path_add_circle(&donut, {60, 60}, 48)
+			path_add_circle(&donut, {60, 60}, 20)
+			draw_path_fill(donut.verbs[:], RGBA{1, 0, 0, 1}, .Even_Odd, ctx = &ctx)
+		}
+		// 2. Star clip_path on a solid green box (120..240): center (180,60) green, corner (125,5) clipped to black!
+		star := path_init()
+		path_add_star(&star, {60, 60}, 50, 22, 5)
+		if rich_box({
+			width     = fixed(120),
+			height    = grow(),
+			color     = RGBA{0, 1, 0, 1},
+			clip_path = star.verbs[:],
+		}, "p2", &ctx) {}
+	}
+	w, h, ok := end_frame_to_pixels(&pixels, &ctx)
+	if !testing.expect(t, ok && w == 240 && h == 120) {return}
+
+	// Donut center (60, 60) -> Even_Odd hole (black)
+	c_idx := (60 * 240 + 60) * 4
+	testing.expect(t, pixels[c_idx] < 20, "Even_Odd donut center should be empty hole")
+	// Donut ring (60, 26) -> red
+	r_idx := (26 * 240 + 60) * 4
+	testing.expect(t, pixels[r_idx] > 200 && pixels[r_idx + 1] < 20, "Even_Odd donut ring should be red")
+
+	// Star clip_path center (180, 60) -> green
+	sc_idx := (60 * 240 + 180) * 4
+	testing.expect(t, pixels[sc_idx + 1] > 200, "star clip_path center should be green")
+	// Star clip_path corner (125, 5) -> clipped out (black)
+	so_idx := (5 * 240 + 125) * 4
+	testing.expect(t, pixels[so_idx + 1] < 20, "star clip_path outer corner should be clipped")
 }
