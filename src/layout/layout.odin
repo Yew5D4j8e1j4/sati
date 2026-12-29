@@ -3,7 +3,7 @@ package layout
 import "core:math"
 
 Axis :: enum u8 {X, Y}
-Axis_Alignment :: enum u8 {Start, Center, End, Space_Between}
+Axis_Alignment :: enum u8 {Start, Center, End, Space_Between, Baseline}
 Alignment :: struct {x, y: Axis_Alignment}
 Sizing_Mode :: enum u8 {Fit, Grow, Fixed, Percent}
 
@@ -19,6 +19,7 @@ Bounds :: struct {
 
 Intrinsic :: struct {
 	size, minimum: [Axis]f32,
+	baseline:      f32, // distance from element top to first typographic baseline (0 = synthesize from first child or bottom edge)
 	reflow_height: bool,
 }
 
@@ -224,25 +225,34 @@ measure_node :: proc(elements: []$Element, index: int, axis: Axis) {
 				}
 			} else {
 				cgap := effective_cross_gap(node)
+				use_baseline := node.alignment.y == .Baseline
 				row_h: f32 = 0
 				row_min: f32 = 0
+				row_asc: f32 = 0
+				row_desc: f32 = 0
 				rows := 0
 				natural, minimum = 0, 0
 				ci := 0
 				for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
 					c := ci % cols
 					if c == 0 && ci > 0 {
-						natural += row_h
+						natural += use_baseline ? max(row_h, row_asc + row_desc) : row_h
 						minimum += row_min
 						rows += 1
-						row_h, row_min = 0, 0
+						row_h, row_min, row_asc, row_desc = 0, 0, 0, 0
 					}
-					row_h = max(row_h, elements[child].geometry.size[.Y])
+					ch := elements[child].geometry.size[.Y]
+					row_h = max(row_h, ch)
 					row_min = max(row_min, elements[child].geometry.minimum[.Y])
+					if use_baseline {
+						b := element_baseline(elements, child)
+						row_asc = max(row_asc, b)
+						row_desc = max(row_desc, max(ch - b, 0))
+					}
 					ci += 1
 				}
 				if ci > 0 {
-					natural += row_h
+					natural += use_baseline ? max(row_h, row_asc + row_desc) : row_h
 					minimum += row_min
 					rows += 1
 				}
@@ -263,29 +273,39 @@ measure_node :: proc(elements: []$Element, index: int, axis: Axis) {
 			} else {
 				avail_x := max(result.size[.X] - node.start[.X] - node.end[.X], 0)
 				cgap := effective_cross_gap(node)
+				use_baseline := node.alignment.y == .Baseline
 				line_x: f32 = 0
 				line_h: f32 = 0
 				line_min: f32 = 0
+				line_asc: f32 = 0
+				line_desc: f32 = 0
 				lines := 0
 				natural, minimum = 0, 0
 				for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
 					cw := elements[child].geometry.size[.X]
 					ch := elements[child].geometry.size[.Y]
 					cm := elements[child].geometry.minimum[.Y]
+					cb := use_baseline ? element_baseline(elements, child) : f32(0)
 					if line_x > 0 && avail_x > 0 && line_x + node.gap + cw > avail_x + 0.01 {
-						natural += line_h
+						natural += use_baseline ? max(line_h, line_asc + line_desc) : line_h
 						minimum += line_min
 						lines += 1
 						line_x, line_h, line_min = cw, ch, cm
+						line_asc = cb
+						line_desc = use_baseline ? max(ch - cb, 0) : 0
 					} else {
 						if line_x > 0 {line_x += node.gap}
 						line_x += cw
 						line_h = max(line_h, ch)
 						line_min = max(line_min, cm)
+						if use_baseline {
+							line_asc = max(line_asc, cb)
+							line_desc = max(line_desc, max(ch - cb, 0))
+						}
 					}
 				}
 				if line_h > 0 || line_x > 0 {
-					natural += line_h
+					natural += use_baseline ? max(line_h, line_asc + line_desc) : line_h
 					minimum += line_min
 					lines += 1
 				}
@@ -298,6 +318,9 @@ measure_node :: proc(elements: []$Element, index: int, axis: Axis) {
 		} else {
 			gaps := node.direction == axis ? f32(max(result.flow_child_count - 1, 0)) * node.gap : 0
 			natural, minimum = gaps, gaps
+			use_baseline := node.direction == .X && axis == .Y && node.alignment.y == .Baseline
+			max_asc: f32 = 0
+			max_desc: f32 = 0
 			for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
 				size, floor := elements[child].geometry.size[axis], elements[child].geometry.minimum[axis]
 				if node.direction == axis {
@@ -306,7 +329,15 @@ measure_node :: proc(elements: []$Element, index: int, axis: Axis) {
 				} else {
 					natural = max(natural, size)
 					minimum = max(minimum, floor)
+					if use_baseline {
+						cb := element_baseline(elements, child)
+						max_asc = max(max_asc, cb)
+						max_desc = max(max_desc, max(size - cb, 0))
+					}
 				}
+			}
+			if use_baseline {
+				natural = max(natural, max_asc + max_desc)
 			}
 		}
 	}
@@ -519,9 +550,9 @@ distribution_room :: proc(sizing: Axis_Sizing, item: ^Layout_Result, axis: Axis,
 @(private)
 aligned_offset_axis :: proc(align: Axis_Alignment, space: f32) -> f32 {
 	switch align {
-	case .Start, .Space_Between: return 0
-	case .Center:                return space / 2
-	case .End:                   return space
+	case .Start, .Space_Between, .Baseline: return 0
+	case .Center:                           return space / 2
+	case .End:                              return space
 	}
 	unreachable()
 }
@@ -533,8 +564,26 @@ mirror_alignment :: proc(align: Axis_Alignment) -> Axis_Alignment {
 	case .End:           return .Start
 	case .Center:        return .Center
 	case .Space_Between: return .Space_Between
+	case .Baseline:      return .Baseline
 	}
 	unreachable()
+}
+
+// Computes an element's first typographic baseline offset from its top edge.
+// Follows CSS Flexbox first-baseline synthesis: explicit intrinsic baseline -> first flow child -> bottom edge.
+element_baseline :: proc(elements: []$Element, index: int) -> f32 {
+	if index <= 0 || index >= len(elements) {return 0}
+	el := &elements[index]
+	if el.rules.intrinsic.baseline > 0 {
+		return el.rules.intrinsic.baseline
+	}
+	if el.geometry.flow_child_count > 0 {
+		first := flow_element(elements, el.first_child)
+		if first != 0 {
+			return el.rules.start[.Y] + element_baseline(elements, first)
+		}
+	}
+	return el.geometry.size[.Y]
 }
 
 @(private)
@@ -593,21 +642,35 @@ position_nodes :: proc(elements: []$Element) {
 			cy := start[.Y]
 			max_x: f32 = 0
 			row_start := first_child
+			use_baseline := node.alignment.y == .Baseline
 			for row_start != 0 {
 				row_h: f32 = 0
+				row_base: f32 = 0
+				row_desc: f32 = 0
 				cur := row_start
 				for _ in 0 ..< cols {
 					if cur == 0 {break}
-					row_h = max(row_h, elements[cur].geometry.size[.Y])
+					ch := elements[cur].geometry.size[.Y]
+					row_h = max(row_h, ch)
+					if use_baseline {
+						b := element_baseline(elements, cur)
+						row_base = max(row_base, b)
+						row_desc = max(row_desc, max(ch - b, 0))
+					}
 					cur = flow_element(elements, elements[cur].next_sibling)
 				}
+				if use_baseline {row_h = max(row_h, row_base + row_desc)}
 				next_row := cur
 				cur = row_start
 				for c in 0 ..< cols {
 					if cur == 0 {break}
 					item := &elements[cur].geometry
 					item.origin[.X] = col_x[c] + aligned_offset(node.alignment, .X, max(col_w[c] - item.size[.X], 0))
-					item.origin[.Y] = cy + aligned_offset(node.alignment, .Y, max(row_h - item.size[.Y], 0))
+					if use_baseline {
+						item.origin[.Y] = cy + (row_base - element_baseline(elements, cur))
+					} else {
+						item.origin[.Y] = cy + aligned_offset(node.alignment, .Y, max(row_h - item.size[.Y], 0))
+					}
 					max_x = max(max_x, (item.origin[.X] + item.size[.X]) - start[.X])
 					cur = flow_element(elements, elements[cur].next_sibling)
 				}
@@ -622,12 +685,15 @@ position_nodes :: proc(elements: []$Element) {
 		if node.wrap && node.direction == .X {
 			avail_x := max(inner[.X], 0)
 			cgap := effective_cross_gap(node)
+			use_baseline := node.alignment.y == .Baseline
 			cy := start[.Y]
 			max_line_w: f32 = 0
 			line_start := first_child
 			for line_start != 0 {
 				line_w: f32 = 0
 				line_h: f32 = 0
+				line_base: f32 = 0
+				line_desc: f32 = 0
 				line_count := 0
 				cur := line_start
 				for cur != 0 {
@@ -637,10 +703,17 @@ position_nodes :: proc(elements: []$Element) {
 					}
 					if line_count > 0 {line_w += node.gap}
 					line_w += cw
-					line_h = max(line_h, elements[cur].geometry.size[.Y])
+					ch := elements[cur].geometry.size[.Y]
+					line_h = max(line_h, ch)
+					if use_baseline {
+						b := element_baseline(elements, cur)
+						line_base = max(line_base, b)
+						line_desc = max(line_desc, max(ch - b, 0))
+					}
 					line_count += 1
 					cur = flow_element(elements, elements[cur].next_sibling)
 				}
+				if use_baseline {line_h = max(line_h, line_base + line_desc)}
 				next_line := cur
 				extra_gap: f32 = 0
 				if node.alignment.x == .Space_Between && line_count > 1 {
@@ -651,7 +724,11 @@ position_nodes :: proc(elements: []$Element) {
 				for _ in 0 ..< line_count {
 					item := &elements[cur].geometry
 					item.origin[.X] = cx
-					item.origin[.Y] = cy + aligned_offset(node.alignment, .Y, max(line_h - item.size[.Y], 0))
+					if use_baseline {
+						item.origin[.Y] = cy + (line_base - element_baseline(elements, cur))
+					} else {
+						item.origin[.Y] = cy + aligned_offset(node.alignment, .Y, max(line_h - item.size[.Y], 0))
+					}
 					cx += item.size[.X] + node.gap + extra_gap
 					cur = flow_element(elements, elements[cur].next_sibling)
 				}
@@ -665,12 +742,21 @@ position_nodes :: proc(elements: []$Element) {
 
 		main := node.direction
 		cross: Axis = main == .X ? .Y : .X
+		use_baseline := main == .X && node.alignment.y == .Baseline
 		content: [Axis]f32
 		content[main] = f32(result.flow_child_count - 1) * node.gap
+		row_base: f32 = 0
+		row_desc: f32 = 0
 		for child := first_child; child != 0; child = flow_element(elements, elements[child].next_sibling) {
 			content[main] += elements[child].geometry.size[main]
 			content[cross] = max(content[cross], elements[child].geometry.size[cross])
+			if use_baseline {
+				b := element_baseline(elements, child)
+				row_base = max(row_base, b)
+				row_desc = max(row_desc, max(elements[child].geometry.size[.Y] - b, 0))
+			}
 		}
+		if use_baseline {content[.Y] = max(content[.Y], row_base + row_desc)}
 		result.content_size = content
 		main_align := main == .X ? node.alignment.x : node.alignment.y
 		extra_gap: f32
@@ -681,7 +767,11 @@ position_nodes :: proc(elements: []$Element) {
 		for child := first_child; child != 0; child = flow_element(elements, elements[child].next_sibling) {
 			item := &elements[child].geometry
 			item.origin[main] = cursor
-			item.origin[cross] = start[cross] + aligned_offset(node.alignment, cross, inner[cross] - item.size[cross])
+			if use_baseline {
+				item.origin[.Y] = start[.Y] + (row_base - element_baseline(elements, child))
+			} else {
+				item.origin[cross] = start[cross] + aligned_offset(node.alignment, cross, inner[cross] - item.size[cross])
+			}
 			cursor += item.size[main] + node.gap + extra_gap
 		}
 	}

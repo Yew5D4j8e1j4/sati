@@ -1360,8 +1360,12 @@ frame_text_intrinsic :: proc(text: ^Frame_Text) -> (intrinsic: layout_engine.Int
 		line, rest, more := next_text_line(remaining, text.config.wrap_mode)
 		run, shaped := frame_shape(text, line, false)
 		if !shaped {return {}, false}
+		line_h := text_line_height(text, run)
+		if intrinsic.baseline <= 0 {
+			intrinsic.baseline = (line_h - run.height) * 0.5 + run.ascent
+		}
 		intrinsic.size[.X] = max(intrinsic.size[.X], run.width)
-		intrinsic.size[.Y] = max(intrinsic.size[.Y], text_line_height(text, run))
+		intrinsic.size[.Y] = max(intrinsic.size[.Y], line_h)
 		if text.config.wrap_mode == .Words {
 			entry, handle := resolve_font(&state.fonts, text.config.font)
 			density := state.layout.pixel_density

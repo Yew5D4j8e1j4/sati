@@ -8335,3 +8335,49 @@ test_streaming_canvas_image_update_and_destroy :: proc(t: ^testing.T) {
 	iw, ih := get_image_size(img, &ctx)
 	testing.expect(t, iw == 0 && ih == 0, "Destroyed image handle should return 0x0")
 }
+
+@(test)
+test_baseline_alignment_mixed_font_sizes :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(480, 140, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	_ = begin_frame(&ctx)
+	if box({
+		width     = grow(),
+		height    = fit(),
+		padding   = insets(16),
+		child_gap = 12,
+		alignment = {.Start, .Baseline},
+	}, "row", &ctx) {
+		if box({width = fit(), height = fit()}, "big_wrap", &ctx) {
+			text("98", {font_size = 48}, &ctx)
+		}
+		if box({width = fit(), height = fit()}, "small_wrap", &ctx) {
+			text("WPM", {font_size = 14}, &ctx)
+		}
+		if box({width = fit(), height = fit(), padding = {left = 8, right = 8, top = 6, bottom = 6}}, "pill", &ctx) {
+			text("NEW", {font_size = 12}, &ctx)
+		}
+	}
+	if !testing.expect(t, end_frame(&ctx)) {return}
+
+	state := get_context_state(&ctx)
+	elems := state.layout.completed.elements[:]
+	big_idx, small_idx, pill_idx := -1, -1, -1
+	for i in 1 ..< len(elems) {
+		if elems[i].text != nil {
+			switch elems[i].text.value {
+			case "98":  big_idx = i
+			case "WPM": small_idx = i
+			case "NEW": pill_idx = i
+			}
+		}
+	}
+	if !testing.expect(t, big_idx > 0 && small_idx > 0 && pill_idx > 0) {return}
+	b_big := elems[big_idx].geometry.bounds.y + elems[big_idx].rules.intrinsic.baseline
+	b_small := elems[small_idx].geometry.bounds.y + elems[small_idx].rules.intrinsic.baseline
+	b_pill := elems[pill_idx].geometry.bounds.y + elems[pill_idx].rules.intrinsic.baseline
+	testing.expect(t, abs(b_big - b_small) < 0.5, "48px and 14px text must share exact typographic baseline")
+	testing.expect(t, abs(b_big - b_pill) < 0.5, "Padded pill text must align its baseline with 48px text via recursive first-baseline synthesis")
+}
