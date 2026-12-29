@@ -1,6 +1,5 @@
 package material
 
-import "core:math"
 import sati "../.."
 
 // Additional Material Design 3 & Adaptive Components:
@@ -390,8 +389,8 @@ range_slider :: proc(
 		f_hi = clamp((high^ - min_val) / (hi_bound - min_val), f_lo, 1)
 		track_w := has_bounds ? max(bounds.width - pad_x * 2, 1) : 236
 		cy: f32 = 20
-		x_lo := math.round(pad_x + f_lo * track_w)
-		x_hi := math.round(pad_x + f_hi * track_w)
+		x_lo := pad_x + f_lo * track_w
+		x_hi := pad_x + f_hi * track_w
 		gap_half: f32 = 6
 		track_end := pad_x + track_w
 

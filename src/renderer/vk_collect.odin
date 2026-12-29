@@ -579,7 +579,7 @@ gpu_collect_group_member :: proc(
 	#partial switch data in command.data {
 	case Paint_Rect:
 		if !is_finite_bounds(command.bounds) {return true, false}
-		rect := device_pixel_rect(command.bounds, scale)
+		rect := subpixel_pixel_rect(command.bounds, scale)
 		if !is_finite_frect(rect) || !(rect.w > 0 && rect.h > 0) {return true, false}
 		r := quad_radii(command.radii, scale)
 		max_r := min(rect.w, rect.h) * 0.5
@@ -724,8 +724,11 @@ gpu_collect_primitive :: proc(
 	switch data in command.data {
 	case Paint_Rect:
 		if !is_finite_bounds(command.bounds) || !paint_color_visible(data.fill) {return true}
-		rect := element_bounds
 		r := quad_radii(command.radii, scale)
+		// Match Qt (QPainter::drawRoundedRect vs non-AA fillRect) and Sati's CPU renderer:
+		// sharp axis-aligned rects snap corners to integer pixels to prevent seams between adjacent boxes,
+		// while rounded rects preserve exact subpixel floats so moving pills/handles never jitter ±1px in width.
+		rect := has_rounded_corners(r) ? subpixel_pixel_rect(command.bounds, scale) : element_bounds
 		if data.inset > 0 && is_finite_f32(data.inset) {
 			inset_px := data.inset * scale
 			if rect.w > 2 * inset_px && rect.h > 2 * inset_px {
@@ -1166,6 +1169,16 @@ device_pixel_rect :: proc(bounding_box: Bounds, scale: f32) -> VK_FRect {
 	right := math.round((bounding_box.x + bounding_box.width) * scale)
 	bottom := math.round((bounding_box.y + bounding_box.height) * scale)
 	return {x = left, y = top, w = right - left, h = bottom - top}
+}
+
+@(private)
+subpixel_pixel_rect :: proc(bounding_box: Bounds, scale: f32) -> VK_FRect {
+	return {
+		x = bounding_box.x * scale,
+		y = bounding_box.y * scale,
+		w = bounding_box.width * scale,
+		h = bounding_box.height * scale,
+	}
 }
 
 @(private)

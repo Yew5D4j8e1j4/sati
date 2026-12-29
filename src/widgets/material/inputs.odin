@@ -551,7 +551,7 @@ slider :: proc(
 			frac := clamp((value^ - lo) / (hi - lo), 0, 1)
 			track_h := has_bounds ? max(bounds.height - pad_y * 2, 1) : 156
 			cx: f32 = 20
-			thumb_y := math.round(pad_y + (1 - frac) * track_h)
+			thumb_y := pad_y + (1 - frac) * track_h
 			gap_half: f32 = 6
 			if thumb_y - gap_half > pad_y {
 				sati.draw_rect({cx - 6, pad_y, 12, (thumb_y - gap_half) - pad_y}, inactive_col, {top_left = 6, top_right = 6, bottom_left = 2, bottom_right = 2}, layer = .Background, ctx = ctx)
@@ -611,7 +611,7 @@ slider :: proc(
 		frac := clamp((value^ - lo) / (hi - lo), 0, 1)
 		track_w := has_bounds ? max(bounds.width - pad_x * 2, 1) : 196
 		cy: f32 = 20
-		thumb_x := math.round(pad_x + frac * track_w)
+		thumb_x := pad_x + frac * track_w
 		// M3 2024+ Slider: 12dp track with 6dp gap around 4x32dp vertical pill handle + floating value pill while dragging.
 		gap_half: f32 = 6
 		track_end := pad_x + track_w
