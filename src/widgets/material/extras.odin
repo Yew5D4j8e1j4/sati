@@ -101,12 +101,12 @@ bottom_sheet :: proc(
 	}
 
 	// M3 32x4dp drag handle.
-	_ = sati.box({
+	if sati.box({
 		width         = sati.fixed(32),
 		height        = sati.fixed(4),
 		color         = with_alpha(s.on_surface_variant, 0.40),
 		corner_radius = sati.corners(2),
-	}, "handle", ctx)
+	}, "handle", ctx) {}
 
 	if len(title) > 0 {
 		text(title, .Title_Large, s.on_surface, ctx = ctx)

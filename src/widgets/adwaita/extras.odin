@@ -309,12 +309,12 @@ bottom_sheet :: proc(
 	}
 
 	// Libadwaita drag handle pill.
-	_ = sati.box({
+	if sati.box({
 		width         = sati.fixed(36),
 		height        = sati.fixed(4),
 		color         = with_alpha(p.window_fg, 0.25),
 		corner_radius = sati.corners(2),
-	}, "handle", ctx)
+	}, "handle", ctx) {}
 
 	if len(title) > 0 {
 		text(title, .Title_3, p.dialog_fg, ctx = ctx)
