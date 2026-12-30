@@ -314,7 +314,7 @@ Response :: struct {
 	pointer_position:                                     [2]f32,
 }
 
-DEFAULT_SCROLL_STEP :: 36.0
+DEFAULT_SCROLL_STEP :: 96.0
 
 set_scroll_step :: proc(step: f32, ctx: ^Context = nil) {
 	state := get_context_state(ctx)
@@ -1575,6 +1575,9 @@ drag_position :: proc(
 	if state == nil || pos == nil || !state.is_frame_open {return {}}
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
+	if idx := get_target_index(&state.interaction, element); idx >= 0 {
+		state.interaction.targets[idx].captures_touch_drag = true
+	}
 	resp := get_response(id, ctx)
 	drag, _ := element_state(Drag_Position_State, element, ctx)
 	if drag == nil {return resp}
@@ -2818,11 +2821,11 @@ open_drag_preview :: proc(config: Drag_Preview_Config = {}, id: ID = {}, ctx: ^C
 				z_index      = z,
 				inherit_clip = false,
 			},
-			opacity = config.opacity.? or_else f32(0.85),
+			opacity = config.opacity.? or_else f32(1.0),
 		},
 		live       = !state.headless,
 		invalidate = !state.dnd.preview_captured,
-		opacity    = config.opacity.? or_else f32(0.85),
+		opacity    = config.opacity.? or_else f32(1.0),
 	}, id != nil ? id : ID("sati-drag-preview"), ctx)
 	if scope.opened || !state.dnd.preview_captured {
 		state.dnd.preview_captured = true

@@ -215,10 +215,9 @@ if sati.rich_box({
           },
           {
             label: "Case 5: Fast In-Window drag_source + drag_preview",
-            note: "For list/item drag-and-drop, pass <code>{opacity = 1.0}</code> to <code>drag_preview</code> to skip the offscreen alpha-blend pass on every move, render the source item as a muted ghost placeholder, and let Sati's <code>captured_move_followup</code> keep the pipeline at 0 queued frames.",
+            note: "<code>drag_preview</code> defaults to <code>opacity = 1.0</code> (fast direct render with no offscreen alpha-blend pass; pass <code>{opacity = 0.85}</code> to opt into translucency) and automatically settles <code>captured_move_followup</code> for 0 queued frames.",
             code: `if active, _, _ := sati.is_dragging(MY_DRAG, ctx); active {
-\t// opacity = 1.0 avoids an offscreen layer pass per move; Sati settles move frames automatically.
-\tif sati.drag_preview({opacity = 1.0}, "my-drag-preview", ctx) {
+\tif sati.drag_preview({}, "my-drag-preview", ctx) {
 \t\tdraw_item_tile(dragged_item, interactive = false, ctx = ctx)
 \t}
 }`

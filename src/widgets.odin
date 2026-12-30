@@ -2372,7 +2372,7 @@ splitter :: proc(
 			request_frame(ctx)
 		}
 	}
-	if config.skip_drag_followup && resizes_sibling && !config.disabled && config.resize_mode == .Live &&
+	if resizes_sibling && !config.disabled && config.resize_mode == .Live &&
 	   response.captured && response.dragging && state.captured_move_followup == .Pending {
 		state.captured_move_followup = .Settled
 	}

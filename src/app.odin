@@ -452,8 +452,8 @@ Window_Options :: struct {
 DEFAULT_WINDOW :: Window_Options{
 	window_flags             = {.RESIZABLE, .HIGH_PIXEL_DENSITY, .TRANSPARENT},
 	gpu                      = .Integrated,
-	fps                      = .Adaptive,
-	allowed_frames_in_flight = 1,
+	fps                      = .LowLatency,
+	allowed_frames_in_flight = 3,
 }
 
 Headless_Options :: struct {

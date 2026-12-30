@@ -99,7 +99,7 @@ Overscroll_Mode :: enum u8 {
 Scroll_Config :: struct {
 	horizontal, vertical: bool,
 	child_offset:         [2]f32,
-	handoff:              bool,
+	scroll_handoff:       bool,
 	elastic:              bool, // Rubber-band at a touch scroll boundary (shorthand for overscroll = .Elastic).
 	overscroll:           Overscroll_Mode,
 	nested:               Nested_Scroll_Connection,
@@ -469,7 +469,7 @@ configure_open_box_base :: proc(state: ^State, config: Box_Style, border: []Bord
 	if config.clip.horizontal || config.shrink.horizontal {node.shrink += {.X}}
 	if config.clip.vertical || config.shrink.vertical {node.shrink += {.Y}}
 	element.radii = config.corner_radius
-	if scroll.handoff {element.flags += {.Scroll_Handoff}}
+	if scroll.scroll_handoff {element.flags += {.Scroll_Handoff}}
 	if scroll.elastic || scroll.overscroll == .Elastic || scroll.overscroll == .Stretch {
 		element.flags += {.Scroll_Elastic}
 	}

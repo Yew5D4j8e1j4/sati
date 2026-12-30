@@ -667,7 +667,7 @@ nested_scroll_only_passes_remainder_when_enabled :: proc(test: ^testing.T) {
 			{
 				box({
 					width = fixed(100), height = fixed(40),
-					scroll = {vertical = true, handoff = pass_to_parent},
+					scroll = {vertical = true, scroll_handoff = pass_to_parent},
 				}, "inner", &ctx)
 				{box({width = fixed(100), height = fixed(60)}, ctx = &ctx)}
 			}
@@ -4282,7 +4282,7 @@ nested_scroll_allocates_delta_in_pre_child_and_post_order :: proc(t: ^testing.T)
 			scroll = {vertical = true, nested = {offer, &trace}},
 		}, "outer", &ctx)
 		{
-			box({width = fixed(100), height = fixed(40), scroll = {vertical = true, handoff = true}}, "inner", &ctx)
+			box({width = fixed(100), height = fixed(40), scroll = {vertical = true, scroll_handoff = true}}, "inner", &ctx)
 			{box({width = fixed(100), height = fixed(60)}, ctx = &ctx)}
 		}
 		{box({width = fixed(120), height = fixed(160)}, ctx = &ctx)}
@@ -4321,7 +4321,7 @@ nested_fling_offers_velocity_before_motion_and_at_edge :: proc(t: ^testing.T) {
 		box({width = fixed(100), height = fixed(100),
 			scroll = {vertical = true, nested = {offer, &trace}}}, "outer", &ctx)
 		{
-			box({width = fixed(90), height = fixed(90), scroll = {vertical = true, handoff = true}}, "inner", &ctx)
+			box({width = fixed(90), height = fixed(90), scroll = {vertical = true, scroll_handoff = true}}, "inner", &ctx)
 			{box({width = fixed(90), height = fixed(150)}, ctx = &ctx)}
 		}
 	}
@@ -6922,8 +6922,8 @@ color_picker_sv_hue_alpha_drag_and_grab_cursor :: proc(test: ^testing.T) {
 @(test)
 window_options_default_to_adaptive_low_latency_and_late_sampling :: proc(t: ^testing.T) {
 	def := DEFAULT_WINDOW
-	testing.expect_value(t, def.fps, Frame_Rate(Frame_Mode.Adaptive))
-	testing.expect_value(t, def.allowed_frames_in_flight, u32(1))
+	testing.expect_value(t, def.fps, Frame_Rate(Frame_Mode.LowLatency))
+	testing.expect_value(t, def.allowed_frames_in_flight, u32(3))
 
 	ctx: Context
 	if !testing.expect(t, init_headless(200, 120, ctx = &ctx) == .None) {return}
