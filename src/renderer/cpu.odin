@@ -3910,17 +3910,11 @@ build_per_corner_rounded_rect :: proc(r: ^CPU_Renderer, rect: Rect, radii: Corne
 resolve_paint_gradient :: proc(frame: ^Paint_Frame, color: Paint_Color, overlay_index: u32, ox, oy, scale: f64, out: ^Raster_Gradient, r: ^CPU_Renderer = nil) -> bool {
 	if color.gradient == 0 || int(color.gradient) > len(frame.gradients) {return false}
 	pg := frame.gradients[color.gradient - 1]
-	if pg.value.kind != .Linear || pg.value.count == 0 {return false}
+	if (pg.value.kind != .Linear && pg.value.kind != .Radial) || pg.value.count == 0 {return false}
 
 	rect := to_raster_rect(pg.bounds, ox, oy, scale)
 	cx := rect.x + rect.width * 0.5
 	cy := rect.y + rect.height * 0.5
-	rad := f64(pg.value.angle_degrees) * math.PI / 180.0
-	dx := math.sin(rad)
-	dy := -math.cos(rad)
-	half_len := (abs(dx) * rect.width + abs(dy) * rect.height) * 0.5
-	origin := Point{cx - dx * half_len, cy - dy * half_len}
-	end := Point{cx + dx * half_len, cy + dy * half_len}
 
 	stops: [GRADIENT_STOP_MAX]Gradient_Stop
 	n := min(int(pg.value.count), GRADIENT_STOP_MAX)
@@ -3940,23 +3934,42 @@ resolve_paint_gradient :: proc(frame: ^Paint_Frame, color: Paint_Color, overlay_
 		gkey.stops_pos[i] = u16(clamp(math.round(f64(s.offset) * 65535.0), 0.0, 65535.0))
 	}
 
-	// Set linear geometry directly.
-	out.kind = .Linear
 	out.spread = .Pad
 	out.composition = .Source_Over
-	gx := end.x - origin.x
-	gy := end.y - origin.y
-	l := gx * gx + gy * gy
-	out.lin_l = l
-	if l != 0 {
-		inv := 1.0 / l
-		out.lin_dx = gx * inv
-		out.lin_dy = gy * inv
-		out.lin_off = -(origin.x * gx + origin.y * gy) * inv
+	if pg.value.kind == .Radial {
+		radius := max(max(rect.width, rect.height) * 0.5, 1.0)
+		out.kind = .Radial
+		out.center = {cx, cy}
+		out.focal = {cx, cy}
+		out.center_radius = radius
+		out.focal_radius = 0
+		out.rad_dx = 0
+		out.rad_dy = 0
+		out.rad_dr = radius
+		out.rad_a = radius * radius
+		out.rad_extended = false
 	} else {
-		out.lin_dx = 0
-		out.lin_dy = 0
-		out.lin_off = 0
+		rad := f64(pg.value.angle_degrees) * math.PI / 180.0
+		dx := math.sin(rad)
+		dy := -math.cos(rad)
+		half_len := (abs(dx) * rect.width + abs(dy) * rect.height) * 0.5
+		origin := Point{cx - dx * half_len, cy - dy * half_len}
+		end := Point{cx + dx * half_len, cy + dy * half_len}
+		out.kind = .Linear
+		gx := end.x - origin.x
+		gy := end.y - origin.y
+		l := gx * gx + gy * gy
+		out.lin_l = l
+		if l != 0 {
+			inv := 1.0 / l
+			out.lin_dx = gx * inv
+			out.lin_dy = gy * inv
+			out.lin_off = -(origin.x * gx + origin.y * gy) * inv
+		} else {
+			out.lin_dx = 0
+			out.lin_dy = 0
+			out.lin_off = 0
+		}
 	}
 
 	// Qt QSpanData::gradient.colorTable parity: reuse cached 1024-entry LUT on repeated gradients.

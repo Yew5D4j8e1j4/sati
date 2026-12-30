@@ -15,6 +15,7 @@ Corner_Radius :: struct {top_left, top_right, bottom_right, bottom_left: f32}
 Gradient_Kind :: enum {
 	None,
 	Linear,
+	Radial,
 }
 
 GRADIENT_STOP_MAX :: 4

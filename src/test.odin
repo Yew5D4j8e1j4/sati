@@ -8774,3 +8774,54 @@ test_input_compression_wheel_touch_pinch_and_barriers :: proc(t: ^testing.T) {
 	testing.expect_value(t, inter.input.events[0].pinch_scale, f32(3.0))
 	testing.expect_value(t, inter.input.events[0].position, [2]f32{105, 102})
 }
+
+
+@(test)
+test_radial_gradient_and_resize_coalescing :: proc(t: ^testing.T) {
+	// 1. Verify radial_gradient renders inner color at center and outer color at edge on CPU.
+	ctx: Context
+	W, H :: 120, 120
+	if !testing.expect(t, init_headless(W, H, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	pix: [dynamic]u8
+	defer delete(pix)
+	_ = begin_frame(&ctx)
+	if box({
+		width  = grow(),
+		height = grow(),
+		color  = radial_gradient(RGBA{1, 0, 0, 1}, RGBA{0, 0, 1, 1}),
+	}, "rad", &ctx) {}
+	bw, bh, ok := end_frame_to_pixels(&pix, &ctx)
+	if !testing.expect(t, ok && bw == W && bh == H) {return}
+
+	// Center pixel (60, 60) should be pure red (R > 240, B < 15).
+	c_idx := (60 * W + 60) * 4
+	testing.expectf(t, pix[c_idx + 0] > 240 && pix[c_idx + 2] < 15,
+		"radial center pixel expected red, got (%d,%d,%d)", pix[c_idx], pix[c_idx + 1], pix[c_idx + 2])
+	// Corner pixel (2, 2) should be pure blue (B > 240, R < 15).
+	e_idx := (2 * W + 2) * 4
+	testing.expectf(t, pix[e_idx + 2] > 240 && pix[e_idx + 0] < 15,
+		"radial edge pixel expected blue, got (%d,%d,%d)", pix[e_idx], pix[e_idx + 1], pix[e_idx + 2])
+	// Half-radius pixel (60, 30) should be blended (~128 red, ~128 blue).
+	m_idx := (30 * W + 60) * 4
+	testing.expectf(t, pix[m_idx + 0] > 90 && pix[m_idx + 0] < 170 && pix[m_idx + 2] > 90 && pix[m_idx + 2] < 170,
+		"radial midpoint pixel expected blend, got (%d,%d,%d)", pix[m_idx], pix[m_idx + 1], pix[m_idx + 2])
+
+	// 2. Verify Event_Queue coalesces consecutive Window_Resize bursts per window.
+	q: plat.Event_Queue
+	plat.queue_init(&q, 16)
+	defer plat.queue_destroy(&q)
+	plat.queue_push(&q, {window = 1, payload = plat.Event_Window_Resize{geometry = {logical_w = 800, logical_h = 600}}})
+	plat.queue_push(&q, {window = 1, payload = plat.Event_Window_Resize{geometry = {logical_w = 900, logical_h = 650}}})
+	plat.queue_push(&q, {window = 1, payload = plat.Event_Window_Resize{geometry = {logical_w = 1024, logical_h = 768}}})
+	plat.queue_push(&q, {window = 2, payload = plat.Event_Window_Resize{geometry = {logical_w = 400, logical_h = 300}}})
+	drained: [dynamic]plat.Event
+	defer delete(drained)
+	n := plat.queue_drain(&q, &drained)
+	testing.expect_value(t, n, 2)
+	r1, ok1 := drained[0].payload.(plat.Event_Window_Resize)
+	r2, ok2 := drained[1].payload.(plat.Event_Window_Resize)
+	testing.expect(t, ok1 && r1.geometry.logical_w == 1024 && r1.geometry.logical_h == 768)
+	testing.expect(t, ok2 && r2.geometry.logical_w == 400 && r2.geometry.logical_h == 300)
+}

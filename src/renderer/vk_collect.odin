@@ -1228,15 +1228,23 @@ gpu_gradient :: proc(paint: Paint_Gradient, scale: f32) -> GPU_Gradient {
 	gradient := paint.value
 	bounds := is_finite_bounds(paint.bounds) ? device_pixel_rect(paint.bounds, scale) : VK_FRect{}
 	if !is_finite_frect(bounds) {bounds = {}}
-	angle_deg := is_finite_f32(gradient.angle_degrees) ? gradient.angle_degrees : 0
-	angle := angle_deg * math.RAD_PER_DEG
-	direction := [2]f32{math.cos_f32(angle), math.sin_f32(angle)}
-	extent := max(abs(direction.x) * bounds.w + abs(direction.y) * bounds.h, 1)
-	axis := direction / extent
-	result := GPU_Gradient{axis = {
-		axis.x, axis.y, 0.5 - (bounds.x + bounds.w * 0.5) * axis.x -
-		(bounds.y + bounds.h * 0.5) * axis.y, f32(gradient.count),
-	}}
+	result: GPU_Gradient
+	if gradient.kind == .Radial {
+		cx := bounds.x + bounds.w * 0.5
+		cy := bounds.y + bounds.h * 0.5
+		radius := max(max(bounds.w, bounds.h) * 0.5, f32(1))
+		result.axis = {cx, cy, 1.0 / radius, -f32(gradient.count)}
+	} else {
+		angle_deg := is_finite_f32(gradient.angle_degrees) ? gradient.angle_degrees : 0
+		angle := angle_deg * math.RAD_PER_DEG
+		direction := [2]f32{math.cos_f32(angle), math.sin_f32(angle)}
+		extent := max(abs(direction.x) * bounds.w + abs(direction.y) * bounds.h, 1)
+		axis := direction / extent
+		result.axis = {
+			axis.x, axis.y, 0.5 - (bounds.x + bounds.w * 0.5) * axis.x -
+			(bounds.y + bounds.h * 0.5) * axis.y, f32(gradient.count),
+		}
+	}
 	for i in 0 ..< GRADIENT_STOP_MAX {
 		stop := gradient.stops[min(i, int(gradient.count) - 1)]
 		result.colors[i] = color_premultiply(stop.color)

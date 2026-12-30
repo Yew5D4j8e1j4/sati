@@ -52,7 +52,7 @@ validate_color :: proc(color: Color) -> bool {
 		return validate_rgba(value)
 	case Gradient:
 		if value.kind == .None {return true}
-		if value.kind != .Linear ||
+		if (value.kind != .Linear && value.kind != .Radial) ||
 		   value.count < 2 ||
 		   value.count > GRADIENT_STOP_MAX ||
 		   math.is_nan(value.angle_degrees) ||
@@ -657,6 +657,32 @@ linear_gradient :: proc {
 	gradient_linear_solids,
 	gradient_linear_colors,
 	gradient_linear_stops,
+}
+
+radial_gradient :: proc {
+	gradient_radial_solids,
+	gradient_radial_colors,
+	gradient_radial_stops,
+}
+
+@(private)
+gradient_radial_solids :: proc(inner, outer: RGBA) -> Gradient {
+	return gradient_radial_colors(inner, outer)
+}
+
+@(private)
+gradient_radial_colors :: proc(inner, outer: Color) -> Gradient {
+	return gradient_radial_stops(
+		{color = inner, offset = 0},
+		{color = outer, offset = 1},
+	)
+}
+
+@(private)
+gradient_radial_stops :: proc(stops: ..Gradient_Stop) -> Gradient {
+	g := gradient_linear_stops(0, ..stops)
+	g.kind = .Radial
+	return g
 }
 
 @(private)

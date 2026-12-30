@@ -172,8 +172,10 @@ vec4 gradient_color(uint index, vec2 pos) {
     uint gb = params.table_offsets.x + index * 6u;
     vec4 offsets = aux[gb + 4u];
     vec4 axis = aux[gb + 5u];
-    float t = clamp(dot(pos, axis.xy) + axis.z, 0.0, 1.0);
-    int count = clamp(int(axis.w), 0, GRADIENT_STOP_MAX);
+    float t = axis.w < 0.0
+        ? clamp(length(pos - axis.xy) * axis.z, 0.0, 1.0)
+        : clamp(dot(pos, axis.xy) + axis.z, 0.0, 1.0);
+    int count = clamp(int(abs(axis.w)), 0, GRADIENT_STOP_MAX);
     if (count <= 0) return vec4(0.0);
 
     if (t < offsets.x) return aux[gb + 0u];

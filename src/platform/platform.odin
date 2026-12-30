@@ -564,6 +564,16 @@ queue_destroy :: proc(q: ^Event_Queue) {
 queue_push :: proc(q: ^Event_Queue, ev: Event) {
 	if q == nil {return}
 	sync.mutex_lock(&q.mutex)
+	// Coalesce consecutive Window_Resize bursts for the same window so rapid compositor
+	// resizes deliver the latest geometry instead of queuing stale intermediate sizes.
+	if _, is_resize := ev.payload.(Event_Window_Resize); is_resize && len(q.events) > 0 {
+		last := &q.events[len(q.events) - 1]
+		if _, last_is_resize := last.payload.(Event_Window_Resize); last_is_resize && last.window == ev.window {
+			last^ = ev
+			sync.mutex_unlock(&q.mutex)
+			return
+		}
+	}
 	append(&q.events, ev)
 	sync.mutex_unlock(&q.mutex)
 }

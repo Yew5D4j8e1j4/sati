@@ -1415,14 +1415,18 @@ WL_Window :: struct {
 
 @(private)
 WL_Pointer_Frame :: struct {
-	has_motion:     bool,
-	x, y:           f32,
-	time_ms:        u32,
-	has_axis:       bool,
-	axis_x, axis_y: f32,
-	v120_x, v120_y: i32,
-	axis_stop:      bool,
-	motion_time_ms: u32,
+	has_motion:      bool,
+	x, y:            f32,
+	time_ms:         u32,
+	has_axis:        bool,
+	axis_x, axis_y:  f32,
+	v120_x, v120_y:  i32,
+	axis_stop:       bool,
+	axis_source:     u32,
+	has_axis_source: bool,
+	rel_dir_x:       u32,
+	rel_dir_y:       u32,
+	motion_time_ms:  u32,
 }
 
 @(private)
@@ -1441,11 +1445,13 @@ WB_DOUBLE_CLICK_DISTANCE :: 5
 
 @(private)
 WL_Touch_Point :: struct {
-	active: bool,
-	id:     i32,
-	window: Window_Handle,
-	x, y:   f32,
-	serial: u32,
+	active:         bool,
+	id:             i32,
+	window:         Window_Handle,
+	x, y:           f32,
+	serial:         u32,
+	motion_dirty:   bool,
+	motion_time_ms: u32,
 }
 
 @(private)
@@ -1979,17 +1985,31 @@ wb_touch_down :: proc "c" (data: rawptr, _: Proxy, serial, time_ms: u32, surface
 }
 
 @(private)
+wb_flush_touch_motions :: proc(wb: ^Wayland_Backend) {
+	for &tp in wb.touch_points {
+		if !tp.active || !tp.motion_dirty {continue}
+		tp.motion_dirty = false
+		wb_emit(wb, Event{
+			window       = tp.window,
+			timestamp_ns = tp.motion_time_ms != 0 ? u64(tp.motion_time_ms) * 1_000_000 : u64(time.tick_now()._nsec),
+			payload      = Event_Touch{id = u64(tp.id), phase = .Move, x = tp.x, y = tp.y},
+		})
+	}
+}
+
+@(private)
 wb_touch_up :: proc "c" (data: rawptr, _: Proxy, serial, time_ms: u32, id: i32) {
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
 	wb.last_input_serial = serial
+	wb_flush_touch_motions(wb)
 	for &tp in wb.touch_points {
 		if !tp.active || tp.id != id {continue}
 		win, x, y := tp.window, tp.x, tp.y
 		tp = {}
 		wb_emit(wb, Event{
 			window       = win,
-			timestamp_ns = u64(time.tick_now()._nsec),
+			timestamp_ns = time_ms != 0 ? u64(time_ms) * 1_000_000 : u64(time.tick_now()._nsec),
 			payload      = Event_Touch{id = u64(id), phase = .Up, x = x, y = y},
 		})
 		return
@@ -1998,28 +2018,29 @@ wb_touch_up :: proc "c" (data: rawptr, _: Proxy, serial, time_ms: u32, id: i32) 
 
 @(private)
 wb_touch_motion :: proc "c" (data: rawptr, _: Proxy, time_ms: u32, id, sx, sy: i32) {
-	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
 	x, y := wl_fixed_to_f32(sx), wl_fixed_to_f32(sy)
 	for &tp in wb.touch_points {
 		if !tp.active || tp.id != id {continue}
 		tp.x, tp.y = x, y
-		wb_emit(wb, Event{
-			window       = tp.window,
-			timestamp_ns = u64(time.tick_now()._nsec),
-			payload      = Event_Touch{id = u64(id), phase = .Move, x = x, y = y},
-		})
+		tp.motion_dirty = true
+		tp.motion_time_ms = time_ms
 		return
 	}
 }
 
 @(private)
-wb_touch_frame :: proc "c" (_: rawptr, _: Proxy) {}
+wb_touch_frame :: proc "c" (data: rawptr, _: Proxy) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	wb_flush_touch_motions(wb)
+}
 
 @(private)
 wb_touch_cancel :: proc "c" (data: rawptr, _: Proxy) {
 	context = runtime.default_context()
 	wb := cast(^Wayland_Backend)data
+	wb_flush_touch_motions(wb)
 	for &tp in wb.touch_points {
 		if !tp.active {continue}
 		win, id, x, y := tp.window, tp.id, tp.x, tp.y
@@ -2222,7 +2243,11 @@ wb_flush_pointer_motion :: proc(wb: ^Wayland_Backend) {
 }
 
 @(private)
-wb_pointer_axis_source :: proc "c" (_: rawptr, _: Proxy, _: u32) {}
+wb_pointer_axis_source :: proc "c" (data: rawptr, _: Proxy, source: u32) {
+	wb := cast(^Wayland_Backend)data
+	wb.pointer_frame.axis_source = source
+	wb.pointer_frame.has_axis_source = true
+}
 @(private)
 wb_pointer_axis_stop :: proc "c" (data: rawptr, _: Proxy, _: u32, _: u32) {
 	(cast(^Wayland_Backend)data).pointer_frame.axis_stop = true
@@ -2238,7 +2263,10 @@ wb_pointer_axis_value120 :: proc "c" (data: rawptr, _: Proxy, axis: u32, v120: i
 	if axis == 0 {wb.pointer_frame.v120_y += v120} else {wb.pointer_frame.v120_x += v120}
 }
 @(private)
-wb_pointer_axis_rel_dir :: proc "c" (_: rawptr, _: Proxy, _: u32, _: u32) {}
+wb_pointer_axis_rel_dir :: proc "c" (data: rawptr, _: Proxy, axis: u32, direction: u32) {
+	wb := cast(^Wayland_Backend)data
+	if axis == 0 {wb.pointer_frame.rel_dir_y = direction} else {wb.pointer_frame.rel_dir_x = direction}
+}
 
 @(private)
 wb_pointer_listener := struct {
