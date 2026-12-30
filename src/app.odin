@@ -1621,7 +1621,7 @@ prepare_frame :: proc(state: ^State) -> bool {
 	state.frame_wake_at_ns = 0
 	state.frame_retry_at_ns = 0
 	state.captured_move_followup = .None
-	if len(state.interaction.input.external_drops) != 0 || state.dnd.active {
+	if len(state.interaction.input.external_drops) != 0 || state.dnd.dropped {
 		state.redraw_frames = max(state.redraw_frames, 1)
 	} else if ev_count != 0 {
 		if ev_count == pm_count && state.interaction.pointer_gesture.captured_target_id.id != 0 &&

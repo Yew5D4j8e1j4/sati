@@ -883,6 +883,9 @@ slider :: proc(
 	changed := false
 
 	if !config.disabled && has_bounds && (response.pressed || response.dragging) {
+		if response.captured && response.dragging && state.captured_move_followup == .Pending {
+			state.captured_move_followup = .Settled
+		}
 		axis := config.orientation == .Vertical ? 1 : 0
 		track_start := axis == 0 ? bounds.x : bounds.y
 		track_len := axis == 0 ? bounds.width : bounds.height
@@ -5679,6 +5682,9 @@ range_slider :: proc(
 
 	drag, _ := element_state(Range_Slider_Drag, element, ctx = ctx)
 	if !config.disabled && has_bounds && (response.pressed || response.dragging) {
+		if response.captured && response.dragging && state.captured_move_followup == .Pending {
+			state.captured_move_followup = .Settled
+		}
 		travel := max(bounds.width - thumb_w * 2, 1)
 		t := clamp((response.pointer_position.x - bounds.x - thumb_w) / travel, 0, 1)
 		target_val := slider_snap(value_min + t * value_range, value_min, value_max, value_step)

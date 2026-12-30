@@ -676,11 +676,11 @@ build_all_sections :: proc(p: Palette, cols: u8, ctx: ^sati.Context) {
 							app.dragging_puck = true
 							app.drag_grab = resp.pointer_position - {arena_b.x + app.drag_pos.x, arena_b.y + app.drag_pos.y}
 						}
-						if resp.held && app.dragging_puck {
+						if resp.dragging && app.dragging_puck {
 							app.drag_pos.x = clamp(resp.pointer_position.x - arena_b.x - app.drag_grab.x, 4, max(arena_b.width - 88, 4))
 							app.drag_pos.y = clamp(resp.pointer_position.y - arena_b.y - app.drag_grab.y, 4, max(arena_b.height - 40, 4))
 						}
-						if !resp.held {app.dragging_puck = false}
+						if !resp.dragging {app.dragging_puck = false}
 						_ = sati.configure_rich_box({
 							width = sati.fixed(84), height = sati.fixed(36), alignment = {.Center, .Center},
 							color = resp.held ? sati.color_hex(0x7EE787) : p.accent, corner_radius = sati.corners(18),

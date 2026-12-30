@@ -80,9 +80,9 @@ draw_drag_and_drop :: proc(ctx: ^sati.Context) {
 		}
 		sati.close_box(ctx)
 	}
-	if active, _, _ := sati.is_dragging(LIST_DRAG, ctx); active {
-		if sati.drag_preview({}, "list-drag-preview", ctx) {
-			drag_demo_tile(DRAG_ITEM_NAMES[drag_demo.preview_item], "preview", ctx, interactive = false)
+	if active, _, _ := sati.is_dragging(LIST_DRAG, ctx); active && drag_demo.preview_item >= 0 && drag_demo.preview_item < len(DRAG_ITEM_NAMES) {
+		if sati.drag_preview({opacity = 1.0}, "list-drag-preview", ctx) {
+			drag_demo_tile(DRAG_ITEM_NAMES[drag_demo.preview_item], "preview", ctx, interactive = false, dragging = true)
 		}
 	} else if drag_demo.preview_item >= 0 {
 		drag_demo.preview_item = -1
@@ -137,7 +137,8 @@ draw_drag_list :: proc(title: string, column: int, ctx: ^sati.Context) -> int {
 	label(title, ctx)
 	for item, i in DRAG_ITEM_NAMES {
 		if drag_demo.column[i] != column {continue}
-		source := drag_demo_tile(item, sati.id("drag-item", u64(i)), ctx)
+		is_ghost := drag_demo.preview_item == i
+		source := drag_demo_tile(item, sati.id("drag-item", u64(i)), ctx, ghost = is_ghost)
 		if source.id == 0 {continue}
 		payload := [1]u8{u8(i)}
 		if sati.drag_source(LIST_DRAG, payload[:], source, ctx).dragging {
@@ -151,13 +152,16 @@ draw_drag_list :: proc(title: string, column: int, ctx: ^sati.Context) -> int {
 	return -1
 }
 
-drag_demo_tile :: proc(value: string, id: sati.ID, ctx: ^sati.Context, interactive := true) -> sati.Element_ID {
+drag_demo_tile :: proc(value: string, id: sati.ID, ctx: ^sati.Context, interactive := true, dragging := false, ghost := false) -> sati.Element_ID {
 	p := g.style.palette
+	bg := ghost ? p.view : p.window
+	border_col := dragging ? kde.kde_hover_color(p) : (ghost ? sati.RGBA{p.outline[0], p.outline[1], p.outline[2], 0.45} : p.outline)
 	if !sati.open_box({width = sati.fit(min = 160), height = sati.fixed(32), padding = {left = 8, right = 8},
-		alignment = {y = .Center}, color = p.window, border = {width = sati.insets(1), color = p.outline}}, id, ctx) {return {}}
+		alignment = {y = .Center}, color = bg, border = {width = sati.insets(1), color = border_col}}, id, ctx) {return {}}
 	defer sati.close_box(ctx)
 	element := sati.get_element_id({}, ctx)
 	if interactive {_ = sati.interact(element, {pointer_only = true}, ctx)}
-	label(value, ctx)
+	text_col := ghost ? sati.RGBA{p.ink[0], p.ink[1], p.ink[2], 0.4} : p.ink
+	sati.text(value, {font = g.style.font, font_size = g.style.font_size, color = text_col}, ctx = ctx)
 	return element
 }

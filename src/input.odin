@@ -2633,11 +2633,7 @@ dnd_prepare_frame :: proc(state: ^State) {
 		}
 	}
 
-	prev_pos := dnd.position
 	dnd.position = state.interaction.input.pointer.position
-	if dnd.position != prev_pos {
-		state.redraw_frames = max(state.redraw_frames, 1)
-	}
 	if !state.interaction.input.pointer.down {
 		dnd.dropped = true
 		dnd.drop_position = dnd.position
@@ -2662,7 +2658,6 @@ drag_source :: proc(kind: u32, payload: []u8, id: ID = {}, ctx: ^Context = nil) 
 		if !dnd.dropped {
 			if dnd.position != resp.pointer_position {
 				dnd.position = resp.pointer_position
-				request_frame(ctx)
 			}
 			return {dragging = true}
 		}
@@ -2777,6 +2772,9 @@ open_drag_preview :: proc(config: Drag_Preview_Config = {}, id: ID = {}, ctx: ^C
 	}, id != nil ? id : ID("sati-drag-preview"), ctx)
 	if scope.opened || !state.dnd.preview_captured {
 		state.dnd.preview_captured = true
+	}
+	if scope.opened && state.captured_move_followup == .Pending {
+		state.captured_move_followup = .Settled
 	}
 	return scope
 }
