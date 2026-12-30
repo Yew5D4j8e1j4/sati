@@ -524,6 +524,16 @@ configure_open_box :: proc(state: ^State, config: Box_Config) -> bool {
 			layout_submit_failed(state, "could not store box shadow")
 			return false
 		}
+	} else {
+		element := &state.layout.building.elements[state.layout.open]
+		if .Has_Solid_Color not_in element.flags &&
+		   element.border_count == 0 &&
+		   element.clip_axes == {} &&
+		   element.extras_index == 0 &&
+		   element.layer_index == 0 &&
+		   element.text == nil {
+			element.flags += {.Non_Visual}
+		}
 	}
 	return true
 }
@@ -1307,6 +1317,7 @@ Element_Flag :: enum u8 {
 	Scroll_Handoff,
 	Scroll_Elastic,
 	Scroll_Stretch,
+	Non_Visual,
 }
 
 @(private)
@@ -1440,6 +1451,7 @@ frame_set_element_borders :: proc(frame: ^Element_Frame, elem: ^Element, borders
 		return true
 	}
 	if n > int(max(u16)) {return false}
+	elem.flags -= {.Non_Visual}
 	// Fast 1-slot deduplication when consecutive elements share identical borders.
 	if n == int(frame.last_border_count) {
 		base := int(frame.last_border_start)
@@ -1488,6 +1500,7 @@ frame_set_element_shadows :: proc(frame: ^Element_Frame, elem: ^Element, shadows
 		return true
 	}
 	if n > int(max(u16)) {return false}
+	elem.flags -= {.Non_Visual}
 	// Fast 1-slot deduplication when consecutive elements share identical shadows.
 	if n == int(frame.last_shadow_count) {
 		base := int(frame.last_shadow_start)
@@ -1535,6 +1548,7 @@ element_extras :: #force_inline proc(frame: ^Element_Frame, elem: ^Element) -> ^
 
 @(private)
 element_extras_or_add :: proc(frame: ^Element_Frame, elem: ^Element) -> (^Element_Extras, bool) {
+	elem.flags -= {.Non_Visual}
 	if elem.extras_index != 0 {
 		return &frame.extras[elem.extras_index - 1], true
 	}

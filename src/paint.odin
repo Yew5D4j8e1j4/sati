@@ -923,6 +923,10 @@ emit_order_range :: proc(
 		}
 		index := layout.order[order_index]
 		element := &layout.elements[index]
+		if .Non_Visual in element.flags {
+			order_index += 1
+			continue
+		}
 		if !is_layer_pass && element.rules.sticky_top != nil {
 			sb := element.geometry.bounds.y + element.geometry.bounds.height
 			for si in 0 ..< build.scroll_count {
