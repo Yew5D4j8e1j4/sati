@@ -458,10 +458,10 @@ configure_open_box_base :: proc(state: ^State, config: Box_Style, border: []Bord
 	}
 	node.child_offset = {.X = offset.x, .Y = offset.y}
 	if len(border) != 0 {
-		allocator := scratch_allocator(state.layout.building.scratch)
-		borders, error := slice.clone(border, allocator)
-		if error != nil {layout_submit_failed(state, "could not copy box borders"); return false}
-		element.borders = borders
+		if !frame_set_element_borders(&frame.building, element, border) {
+			layout_submit_failed(state, "could not store box borders")
+			return false
+		}
 	}
 	switch c in config.color {
 	case RGBA:
@@ -487,13 +487,11 @@ configure_open_box :: proc(state: ^State, config: Box_Config) -> bool {
 	if config.shadow != {} {
 		frame := &state.layout
 		element := &frame.building.elements[frame.open]
-		allocator := scratch_allocator(frame.building.scratch)
-		shadows, err := make([]Shadow, 1, allocator)
-		if err != nil {layout_submit_failed(state, "could not copy box shadow"); return false}
-		shadows[0] = config.shadow
-		ex, ok := element_extras_or_add(&frame.building, element)
-		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
-		ex.shadows = shadows
+		shadow_arr := [1]Shadow{config.shadow}
+		if !frame_set_element_shadows(&frame.building, element, shadow_arr[:]) {
+			layout_submit_failed(state, "could not store box shadow")
+			return false
+		}
 	}
 	return true
 }
@@ -557,11 +555,10 @@ configure_open_rich_box :: proc(state: ^State, config: Rich_Box_Config) -> bool 
 		}
 	}
 	if len(config.shadow) != 0 {
-		shadows, error := slice.clone(config.shadow, allocator)
-		if error != nil {layout_submit_failed(state, "could not copy box shadows"); return false}
-		ex, ok := element_extras_or_add(&frame.building, element)
-		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
-		ex.shadows = shadows
+		if !frame_set_element_shadows(&frame.building, element, config.shadow) {
+			layout_submit_failed(state, "could not store box shadows")
+			return false
+		}
 	}
 	blur_v := is_finite_f32(config.blur) && config.blur > 0 ? config.blur : 0
 	bblur_v := is_finite_f32(config.backdrop_blur) && config.backdrop_blur > 0 ? config.backdrop_blur : 0
@@ -1234,7 +1231,6 @@ Element_Extras :: struct {
 	mask_gradient:     Maybe(Gradient),
 	clip_path:         []Path_Verb,
 	clip_path_rule:    Path_Fill_Rule,
-	shadows:           []Shadow,
 	shapes:            [dynamic]Element_Shape,
 	shape_group_open:  bool,
 	shape_group_layer: Shape_Layer,
@@ -1248,10 +1244,31 @@ Element_Extras :: struct {
 }
 
 @(private)
+Packed_Color :: struct {
+	solid:    RGBA,
+	gradient: u32, // 1-based index into Element_Frame.gradients (0 = solid RGBA)
+}
+
+@(private)
+Packed_Border :: struct {
+	color: Packed_Color,
+	width: Insets,
+	inset: f32,
+}
+
+@(private)
+Packed_Shadow :: struct {
+	color:  Packed_Color,
+	offset: [2]f32,
+	blur:   f32,
+	spread: f32,
+	inset:  bool,
+}
+
+@(private)
 Element :: struct {
 	id:                u64,
 	using node:        layout_engine.Node,
-	borders:           []Border,
 	text:              ^Frame_Text,
 	last_child:        int,
 	target_index:      int,
@@ -1262,6 +1279,10 @@ Element :: struct {
 	radii:             Corner_Radius,
 	pointer_hit_slop:  [2]f32,
 	auto_slots:        [Auto_ID_Kind]u32,
+	border_start:      u32,
+	shadow_start:      u32,
+	border_count:      u16,
+	shadow_count:      u16,
 	clip_index:        u32,
 	parent_clip:       u32,
 	layer_index:       u32,
@@ -1269,6 +1290,145 @@ Element :: struct {
 	window_hit_region: Window_Hit_Region,
 	flags:             Element_Flags,
 	clip_axes:         Clip_Config,
+}
+
+@(private)
+element_borders :: #force_inline proc(frame: ^Element_Frame, elem: ^Element) -> []Packed_Border {
+	if frame == nil || elem == nil || elem.border_count == 0 {return nil}
+	start := int(elem.border_start)
+	end := start + int(elem.border_count)
+	if start < 0 || end > len(frame.borders) {return nil}
+	return frame.borders[start:end]
+}
+
+@(private)
+element_shadows :: #force_inline proc(frame: ^Element_Frame, elem: ^Element) -> []Packed_Shadow {
+	if frame == nil || elem == nil || elem.shadow_count == 0 {return nil}
+	start := int(elem.shadow_start)
+	end := start + int(elem.shadow_count)
+	if start < 0 || end > len(frame.shadows) {return nil}
+	return frame.shadows[start:end]
+}
+
+@(private)
+packed_color_resolve :: #force_inline proc(frame: ^Element_Frame, pc: Packed_Color) -> Color {
+	if pc.gradient != 0 && frame != nil && int(pc.gradient) <= len(frame.gradients) {
+		return frame.gradients[pc.gradient - 1]
+	}
+	if pc.solid == {} {return nil}
+	return pc.solid
+}
+
+@(private)
+frame_pack_color :: proc(frame: ^Element_Frame, color: Color) -> (Packed_Color, bool) {
+	switch c in color {
+	case RGBA:
+		return {solid = c}, true
+	case Gradient:
+		if len(frame.gradients) > 0 && frame.gradients[len(frame.gradients) - 1] == c {
+			return {gradient = u32(len(frame.gradients))}, true
+		}
+		if u64(len(frame.gradients)) >= u64(max(u32)) {return {}, false}
+		if _, err := append(&frame.gradients, c); err != nil {return {}, false}
+		return {gradient = u32(len(frame.gradients))}, true
+	}
+	return {}, true
+}
+
+@(private)
+frame_set_element_borders :: proc(frame: ^Element_Frame, elem: ^Element, borders: []Border) -> bool {
+	n := len(borders)
+	if n == 0 {
+		elem.border_start = 0
+		elem.border_count = 0
+		return true
+	}
+	if n > int(max(u16)) {return false}
+	// Fast 1-slot deduplication when consecutive elements share identical borders.
+	if n == int(frame.last_border_count) {
+		base := int(frame.last_border_start)
+		if base + n <= len(frame.borders) {
+			same := true
+			for i in 0 ..< n {
+				b := borders[i]
+				p := frame.borders[base + i]
+				if p.width != b.width || p.inset != b.inset {same = false; break}
+				switch c in b.color {
+				case RGBA:
+					if p.color.gradient != 0 || p.color.solid != c {same = false}
+				case Gradient:
+					if p.color.gradient == 0 || int(p.color.gradient) > len(frame.gradients) || frame.gradients[p.color.gradient - 1] != c {same = false}
+				case nil:
+					if p.color.gradient != 0 || p.color.solid != {} {same = false}
+				}
+				if !same {break}
+			}
+			if same {
+				elem.border_start = frame.last_border_start
+				elem.border_count = frame.last_border_count
+				return true
+			}
+		}
+	}
+	start := u32(len(frame.borders))
+	for b in borders {
+		pc, ok := frame_pack_color(frame, b.color)
+		if !ok {return false}
+		if _, err := append(&frame.borders, Packed_Border{color = pc, width = b.width, inset = b.inset}); err != nil {return false}
+	}
+	elem.border_start = start
+	elem.border_count = u16(n)
+	frame.last_border_start = start
+	frame.last_border_count = u16(n)
+	return true
+}
+
+@(private)
+frame_set_element_shadows :: proc(frame: ^Element_Frame, elem: ^Element, shadows: []Shadow) -> bool {
+	n := len(shadows)
+	if n == 0 {
+		elem.shadow_start = 0
+		elem.shadow_count = 0
+		return true
+	}
+	if n > int(max(u16)) {return false}
+	// Fast 1-slot deduplication when consecutive elements share identical shadows.
+	if n == int(frame.last_shadow_count) {
+		base := int(frame.last_shadow_start)
+		if base + n <= len(frame.shadows) {
+			same := true
+			for i in 0 ..< n {
+				s := shadows[i]
+				p := frame.shadows[base + i]
+				if p.offset != s.offset || p.blur != s.blur || p.spread != s.spread || p.inset != s.inset {same = false; break}
+				switch c in s.color {
+				case RGBA:
+					if p.color.gradient != 0 || p.color.solid != c {same = false}
+				case Gradient:
+					if p.color.gradient == 0 || int(p.color.gradient) > len(frame.gradients) || frame.gradients[p.color.gradient - 1] != c {same = false}
+				case nil:
+					if p.color.gradient != 0 || p.color.solid != {} {same = false}
+				}
+				if !same {break}
+			}
+			if same {
+				elem.shadow_start = frame.last_shadow_start
+				elem.shadow_count = frame.last_shadow_count
+				return true
+			}
+		}
+	}
+	start := u32(len(frame.shadows))
+	for s in shadows {
+		pc, ok := frame_pack_color(frame, s.color)
+		if !ok {return false}
+		if _, err := append(&frame.shadows, Packed_Shadow{color = pc, offset = s.offset, blur = s.blur, spread = s.spread, inset = s.inset}); err != nil {return false}
+	}
+	elem.shadow_start = start
+	elem.shadow_count = u16(n)
+	frame.last_shadow_start = start
+	frame.last_shadow_count = u16(n)
+	return true
 }
 
 @(private)
@@ -1415,6 +1575,13 @@ Element_Frame :: struct {
 	has_window_hit_regions: bool,
 	elements:               [dynamic]Element,
 	extras:                 [dynamic]Element_Extras,
+	borders:                [dynamic]Packed_Border,
+	shadows:                [dynamic]Packed_Shadow,
+	gradients:              [dynamic]Gradient,
+	last_border_start:      u32,
+	last_border_count:      u16,
+	last_shadow_start:      u32,
+	last_shadow_count:      u16,
 	indices:                map[u64]int,
 	order:                  [dynamic]int,
 	clips:                  [dynamic]Clip_Geometry,
@@ -1429,6 +1596,13 @@ begin_layout :: proc(state: ^State) -> bool {
 	layout.building.has_window_hit_regions = false
 	clear(&layout.building.elements)
 	clear(&layout.building.extras)
+	clear(&layout.building.borders)
+	clear(&layout.building.shadows)
+	clear(&layout.building.gradients)
+	layout.building.last_border_start = 0
+	layout.building.last_border_count = 0
+	layout.building.last_shadow_start = 0
+	layout.building.last_shadow_count = 0
 	clear(&layout.building.indices)
 	clear(&layout.building.layers)
 	layout.open = 0

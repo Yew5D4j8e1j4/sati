@@ -354,10 +354,11 @@ render_command :: proc(box: Bounds, radii: Corner_Radius, data: render.Paint_Dat
 }
 
 @(private)
-emit_box_shadows :: proc(build: ^Paint_Build, element: ^Element, ex: ^Element_Extras, box: Bounds, inset: bool) -> bool {
-	if ex == nil {return true}
-	for shadow_index := len(ex.shadows) - 1; shadow_index >= 0; shadow_index -= 1 {
-		shadow := ex.shadows[shadow_index]
+emit_box_shadows :: proc(build: ^Paint_Build, layout: ^Element_Frame, element: ^Element, box: Bounds, inset: bool) -> bool {
+	shadows := element_shadows(layout, element)
+	if len(shadows) == 0 {return true}
+	for shadow_index := len(shadows) - 1; shadow_index >= 0; shadow_index -= 1 {
+		shadow := shadows[shadow_index]
 		if shadow.inset != inset {continue}
 		if !is_finite_vec2(shadow.offset) || !is_finite_f32(shadow.blur) || !is_finite_f32(shadow.spread) {continue}
 		if inset {
@@ -375,7 +376,7 @@ emit_box_shadows :: proc(build: ^Paint_Build, element: ^Element, ex: ^Element_Ex
 		}
 		if !paint_append(build, render_command(box, element.radii,
 			render.Paint_Shadow{
-				color = paint_color(build, shadow.color, {
+				color = paint_color(build, packed_color_resolve(layout, shadow.color), {
 					box.x + shadow.offset.x + (shadow.inset ? shadow.spread : -shadow.spread),
 					box.y + shadow.offset.y + (shadow.inset ? shadow.spread : -shadow.spread),
 					max(box.width + (shadow.inset ? -2 : 2) * shadow.spread, 0),
@@ -412,7 +413,8 @@ emit_box_image :: proc(build: ^Paint_Build, images: ^Images, element: ^Element, 
 
 @(private)
 emit_box_commands :: proc(build: ^Paint_Build, layout: ^Element_Frame, images: ^Images, element: ^Element, ex: ^Element_Extras, box: Bounds) -> bool {
-	if !emit_box_shadows(build, element, ex, box, false) {return false}
+	if !emit_box_shadows(build, layout, element, box, false) {return false}
+	borders := element_borders(layout, element)
 	elem_col := element_color(layout, element)
 	if elem_col != nil && clip_intersects_bounds(build.clip, box) {
 		fill := paint_color(build, elem_col, box)
@@ -420,11 +422,11 @@ emit_box_commands :: proc(build: ^Paint_Build, layout: ^Element_Frame, images: ^
 		rounded := element.radii.top_left > 0 || element.radii.top_right > 0 ||
 		           element.radii.bottom_right > 0 || element.radii.bottom_left > 0
 		if rounded && box.width > 2 && box.height > 2 {
-			for ring in element.borders {
+			for ring in borders {
 				if ring.inset == 0 &&
 				   ring.width.left >= 1 && ring.width.top >= 1 &&
 				   ring.width.right >= 1 && ring.width.bottom >= 1 {
-					if solid, is_solid := ring.color.(RGBA); is_solid && solid.a >= 0.99 {
+					if ring.color.gradient == 0 && ring.color.solid.a >= 0.99 {
 						fill_inset = 0.5
 						break
 					}
@@ -437,8 +439,8 @@ emit_box_commands :: proc(build: ^Paint_Build, layout: ^Element_Frame, images: ^
 		}
 	}
 	if !emit_box_image(build, images, element, ex, box) {return false}
-	if !emit_box_shadows(build, element, ex, box, true) {return false}
-	for ring in element.borders {
+	if !emit_box_shadows(build, layout, element, box, true) {return false}
+	for ring in borders {
 		if !is_finite_f32(ring.inset) || !is_finite_f32(ring.width.left) ||
 		   !is_finite_f32(ring.width.top) || !is_finite_f32(ring.width.right) ||
 		   !is_finite_f32(ring.width.bottom) {continue}
@@ -454,7 +456,7 @@ emit_box_commands :: proc(build: ^Paint_Build, layout: ^Element_Frame, images: ^
 			render.Paint_Border{
 				inset = ring.inset,
 				width = ring.width,
-				color = paint_color(build, ring.color, box),
+				color = paint_color(build, packed_color_resolve(layout, ring.color), box),
 			})) {
 			return false
 		}

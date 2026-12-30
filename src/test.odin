@@ -167,8 +167,9 @@ focused_button_keeps_supplied_borders :: proc(test: ^testing.T) {
 	state := get_context_state(&ctx)
 	element := completed_element(&state.layout, get_element_id("action", &ctx).id)
 	if !testing.expect(test, element != nil, "button should be published") {return}
-	if !testing.expect_value(test, len(element.borders), 1) {return}
-	testing.expect_value(test, element.borders[0], style.border)
+	eb := element_borders(&state.layout.completed, element)
+	if !testing.expect_value(test, len(eb), 1) {return}
+	testing.expect_value(test, Border{width = eb[0].width, inset = eb[0].inset, color = packed_color_resolve(&state.layout.completed, eb[0].color)}, style.border)
 	testing.expect_value(test, state.interaction.focus.id.id, element.id)
 }
 
@@ -3055,9 +3056,10 @@ search_and_number_inputs_clear_parse_step_and_revert :: proc(test: ^testing.T) {
 	_ = number_input(&num_val, &num_state, ncfg, "num", &ctx)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	num_elem := completed_element(&state.layout, num_id.id)
-	testing.expect(test, num_elem != nil && len(num_elem.borders) == 1)
-	if num_elem != nil && len(num_elem.borders) >= 1 {
-		bcol, is_rgba := num_elem.borders[0].color.(RGBA)
+	num_borders := element_borders(&state.layout.completed, num_elem)
+	testing.expect(test, num_elem != nil && len(num_borders) == 1)
+	if num_elem != nil && len(num_borders) >= 1 {
+		bcol, is_rgba := packed_color_resolve(&state.layout.completed, num_borders[0].color).(RGBA)
 		testing.expect(test, is_rgba && bcol == get_palette(&ctx).color_border)
 	}
 }
@@ -6011,8 +6013,9 @@ tabs_focus_navigation_and_overflow :: proc(test: ^testing.T) {
 	}
 	active := get_element_id(child_id(strip, "tab", ctx = &ctx), &ctx)
 	element := completed_element(&state.layout, active.id)
-	if !testing.expect(test, element != nil && len(element.borders) == 1) {return}
-	testing.expect_value(test, element.borders[0].color, Color(get_palette(&ctx).color_focus_border))
+	eb := element_borders(&state.layout.completed, element)
+	if !testing.expect(test, element != nil && len(eb) == 1) {return}
+	testing.expect_value(test, packed_color_resolve(&state.layout.completed, eb[0].color), Color(get_palette(&ctx).color_focus_border))
 
 	input_push(&state.interaction, {kind = .Key_Down, key = .Tab})
 	_ = frame(test, &selected, labels[:], cfg, &ctx)
@@ -6262,7 +6265,7 @@ dropdown_menu_uses_single_uniform_background_without_inner_border :: proc(test: 
 	list_id := get_element_id(child_id(panel, "list", ctx = &ctx), &ctx)
 	list_elem := completed_element(&state.layout, list_id.id)
 	if !testing.expect(test, list_elem != nil) {return}
-	testing.expect_value(test, len(list_elem.borders), 0)
+	testing.expect_value(test, len(element_borders(&state.layout.completed, list_elem)), 0)
 
 	viewport := scroll_pane_viewport_id(child_id(list_id, "pane", ctx = &ctx), &ctx)
 	row1 := completed_element(&state.layout, get_element_id(child_id(viewport, "row", 1, &ctx), &ctx).id)
@@ -6316,7 +6319,7 @@ button_variants_and_icon_button_activate :: proc(test: ^testing.T) {
 	pal := get_palette(&ctx)
 	testing.expect(test, element_color(&state.layout.completed, prim_elem) != Color(pal.color_accent))
 	testing.expect_value(test, element_color(&state.layout.completed, prim_elem), Color(mix_color(pal.color_surface, pal.color_text_bright, 0.10)))
-	testing.expect_value(test, len(ghost_elem.borders), 0)
+	testing.expect_value(test, len(element_borders(&state.layout.completed, ghost_elem)), 0)
 	testing.expect_value(test, add_elem.radii, corners(DEFAULT_ICON_BUTTON.size * 0.5))
 
 	pb, p_ok := previous_bounds(child_id("row", "prim", ctx = &ctx), &ctx)
@@ -6550,10 +6553,10 @@ flat_defaults_and_widget_theme_inheritance :: proc(test: ^testing.T) {
 	if !testing.expect(test, btn_el != nil && tog_track != nil && tbs_el != nil && inp_el != nil && crd_el != nil) {return}
 
 	testing.expect_value(test, btn_el.radii, Corner_Radius{})
-	testing.expect_value(test, len(btn_el.borders), 1)
+	testing.expect_value(test, len(element_borders(&state.layout.completed, btn_el)), 1)
 	testing.expect_value(test, tog_track.radii, Corner_Radius{})
-	testing.expect_value(test, len(tog_track.borders), 0)
-	testing.expect(test, element_color(&state.layout.completed, tbs_el) == nil && len(tbs_el.borders) == 0)
+	testing.expect_value(test, len(element_borders(&state.layout.completed, tog_track)), 0)
+	testing.expect(test, element_color(&state.layout.completed, tbs_el) == nil && len(element_borders(&state.layout.completed, tbs_el)) == 0)
 	testing.expect_value(test, inp_el.radii, Corner_Radius{})
 	testing.expect_value(test, crd_el.radii, Corner_Radius{})
 
@@ -6616,9 +6619,10 @@ flat_defaults_and_widget_theme_inheritance :: proc(test: ^testing.T) {
 
 	testing.expect_value(test, cbtn_el.radii, corners(2))
 	testing.expect_value(test, element_color(&state.layout.completed, cbtn_el), Color(custom_bg))
-	if testing.expect(test, len(cbtn_el.borders) == 1) {
-		testing.expect_value(test, cbtn_el.borders[0].width, insets(3))
-		testing.expect_value(test, cbtn_el.borders[0].color, Color(custom_border_col))
+	cbtn_bds := element_borders(&state.layout.completed, cbtn_el)
+	if testing.expect(test, len(cbtn_bds) == 1) {
+		testing.expect_value(test, cbtn_bds[0].width, insets(3))
+		testing.expect_value(test, packed_color_resolve(&state.layout.completed, cbtn_bds[0].color), Color(custom_border_col))
 	}
 	cbtn_b, cbtn_ok := previous_bounds(child_id("scoped", "cbtn", ctx = &ctx), &ctx)
 	testing.expect(test, cbtn_ok && cbtn_b.width == 140 && cbtn_b.height == 40)
@@ -6626,9 +6630,9 @@ flat_defaults_and_widget_theme_inheritance :: proc(test: ^testing.T) {
 	testing.expect_value(test, element_color(&state.layout.completed, dbtn_el), Color(custom_danger))
 	// Card and Text_Input inherited global corner_radius=6 and border_enabled=false.
 	testing.expect_value(test, cinp_el.radii, corners(6))
-	testing.expect_value(test, len(cinp_el.borders), 0)
+	testing.expect_value(test, len(element_borders(&state.layout.completed, cinp_el)), 0)
 	testing.expect_value(test, ccrd_el.radii, corners(6))
-	testing.expect_value(test, len(ccrd_el.borders), 0)
+	testing.expect_value(test, len(element_borders(&state.layout.completed, ccrd_el)), 0)
 	testing.expect_value(test, ctog_track.radii, corners(6))
 }
 
@@ -6755,7 +6759,7 @@ rounded_popover_clip_neutral_buttons_scrollbar_and_context_menu_hover :: proc(te
 	vbar_el := completed_element(&state.layout, vbar_id.id)
 	if testing.expect(test, vbar_el != nil) {
 		testing.expect(test, element_color(&state.layout.completed, vbar_el) == nil)
-		testing.expect_value(test, len(vbar_el.borders), 0)
+		testing.expect_value(test, len(element_borders(&state.layout.completed, vbar_el)), 0)
 	}
 	pop_open = false
 

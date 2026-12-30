@@ -563,6 +563,9 @@ init_context :: proc(title: cstring,
 		frame.order.allocator = allocator
 		frame.elements.allocator = allocator
 		frame.extras.allocator = allocator
+		frame.borders.allocator = allocator
+		frame.shadows.allocator = allocator
+		frame.gradients.allocator = allocator
 		frame.layers.allocator = allocator
 		frame.indices = make(map[u64]int, allocator)
 	}
@@ -841,6 +844,9 @@ deinit :: proc(ctx: ^Context = nil) {
 		delete(frame.order)
 		delete(frame.elements)
 		delete(frame.extras)
+		delete(frame.borders)
+		delete(frame.shadows)
+		delete(frame.gradients)
 		delete(frame.layers)
 		delete(frame.indices)
 	}

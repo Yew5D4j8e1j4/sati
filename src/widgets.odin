@@ -2,7 +2,6 @@ package sati
 
 import "core:math"
 import "core:fmt"
-import "core:slice"
 import "core:strconv"
 import "core:strings"
 
@@ -219,9 +218,7 @@ resolve_font_size :: proc(size, fallback: u16) -> u16 {
 @(private)
 set_element_borders :: proc(state: ^State, elem_idx: int, borders: []Border) {
 	if state == nil || elem_idx < 0 || elem_idx >= len(state.layout.building.elements) {return}
-	if cloned, err := slice.clone(borders, scratch_allocator(state.layout.building.scratch)); err == nil {
-		state.layout.building.elements[elem_idx].borders = cloned
-	}
+	_ = frame_set_element_borders(&state.layout.building, &state.layout.building.elements[elem_idx], borders)
 }
 
 Control_Colors :: struct {
