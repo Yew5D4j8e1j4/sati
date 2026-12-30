@@ -728,8 +728,25 @@ get_platform_capabilities :: proc(ctx: ^Context = nil) -> Platform_Capabilities 
 
 trigger_haptic :: proc(kind: Haptic_Kind, ctx: ^Context = nil) -> bool {
 	state := get_context_state(ctx)
-	if state == nil || state.platform.trigger_haptic == nil {return false}
-	return state.platform.trigger_haptic(state.platform.data, kind)
+	if state == nil {return false}
+	if state.platform.trigger_haptic != nil {
+		return state.platform.trigger_haptic(state.platform.data, kind)
+	}
+	// Desktop gamepad rumble fallback when no native OS haptic actuator is present.
+	if state.gamepad_enabled {
+		low, high: f32
+		ms: u32
+		switch kind {
+		case .Tap:              low, high, ms = 0.0, 0.25, 20
+		case .Selection_Tick:   low, high, ms = 0.0, 0.18, 15
+		case .Text_Handle_Move: low, high, ms = 0.0, 0.15, 12
+		case .Long_Press:       low, high, ms = 0.35, 0.35, 40
+		case .Confirm:          low, high, ms = 0.20, 0.45, 35
+		case .Reject:           low, high, ms = 0.55, 0.25, 50
+		}
+		return set_gamepad_rumble(0, low, high, ms, ctx)
+	}
+	return false
 }
 
 open_url :: proc(url: string, ctx: ^Context = nil) -> bool {

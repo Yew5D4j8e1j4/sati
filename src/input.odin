@@ -223,6 +223,8 @@ Interaction_Config :: struct {
 	captures_wheel:           bool,
 	captures_tab:             bool,
 	captures_backtab:         bool,
+	intercept_drag:           bool, // Ancestor steals pointer capture from children once drag exceeds drag_slop.
+	drag_slop:                f32,  // Distance in logical px before intercept_drag fires (defaults to 8px when 0).
 }
 
 @(private)
@@ -271,6 +273,7 @@ Pointer_Gesture :: struct {
 Interaction_Result :: struct {
 	press_count, click_count:                          u8,
 	activated:                                         bool,
+	cancelled:                                         bool,
 	released:                                          bool,
 	release_velocity:                                  [2]f32,
 	long_pressed:                                      bool,
@@ -292,6 +295,7 @@ Interaction_Result :: struct {
 Response :: struct {
 	hovered, hovered_within:                              bool,
 	pressed, held, activated:                             bool,
+	cancelled:                                            bool,
 	focused, focused_within, captured:                    bool,
 	released:                                             bool,
 	release_velocity:                                     [2]f32,
@@ -638,6 +642,11 @@ route_input_events :: proc(state: ^State) -> bool {
 
 	composing: Element_ID
 	if state.text_edit.composition.active {composing = state.text_edit.owner}
+	// Reset per-frame multi-touch transform gesture deltas (preserving active state while >=2 fingers down).
+	state.touch.transform.pan = {}
+	state.touch.transform.zoom = 1
+	state.touch.transform.rotation = 0
+	state.touch.transform.active = touch_active_finger_count(&state.touch) >= 2
 	for event_index in 0 ..< len(interaction.input.events) {
 		event := &interaction.input.events[event_index]
 		switch event.kind {
@@ -706,6 +715,32 @@ route_input_events :: proc(state: ^State) -> bool {
 			interaction.input.pointer.position = event.position
 			if gesture.button_press_targets[.Middle].id != 0 {gesture.middle_position = event.position}
 			if gesture.captured_target_id.id != 0 && !gesture.cancelled {
+				// Phase 5B: Parent drag-slop pointer-pass disambiguation (Compose PointerEventPass.Initial parity).
+				if interaction.input.pointer.down {
+					if anc_id, anc := find_drag_intercept_ancestor(state, gesture.captured_target_id); anc != nil {
+						slop := anc.drag_slop > 0 ? anc.drag_slop : 8.0
+						dist := math.hypot(event.position.x - gesture.origin.x, event.position.y - gesture.origin.y)
+						if dist >= slop {
+							if child_res := get_or_add_result(interaction, gesture.captured_target_id); child_res != nil {
+								child_res.cancelled = true
+								child_res.capture_active = false
+							}
+							gesture.captured_target_id = anc_id
+							gesture.origin = event.position
+							gesture.anchor = {}
+							gesture.activate_on_release = false
+							gesture.release_on_pointer_exit = anc.release_on_pointer_exit
+							gesture.pointer_inside = true
+							if anc_res := get_or_add_result(interaction, anc_id); anc_res != nil {
+								anc_res.press_count = max(anc_res.press_count, 1)
+								anc_res.capture_active = true
+								anc_res.press_origin = event.position
+								anc_res.capture_position = event.position
+								anc_res.capture_anchor = {}
+							}
+						}
+					}
+				}
 				pointer_sample(gesture, event.position, event.timestamp_ns)
 				if result := get_or_add_result(interaction, gesture.captured_target_id); result != nil {
 					result.capture_active = true
@@ -1430,6 +1465,7 @@ get_resolved_response :: proc(
 		hovered_within     = hovered || hovered_within,
 		pressed            = result.press_count != 0,
 		activated          = result.activated,
+		cancelled          = result.cancelled,
 		released           = result.released,
 		release_velocity   = result.release_velocity,
 		held               = (captured && hovered && !interaction.pointer_gesture.cancelled) ||
@@ -1632,9 +1668,30 @@ Touch_Elastic :: struct {
 }
 
 @(private)
+TOUCH_MAX_FINGERS :: 8
+
+@(private)
+Touch_Finger_Slot :: struct {
+	id:       u64,
+	origin:   [2]f32,
+	pos:      [2]f32,
+	prev_pos: [2]f32,
+	active:   bool,
+}
+
+Transform_Gesture_Result :: struct {
+	active:   bool,
+	pan:      [2]f32,
+	zoom:     f32, // Multiplicative scale delta for this frame (1.0 = unchanged).
+	rotation: f32, // Clockwise rotation delta in radians for this frame (0.0 = unchanged).
+	centroid: [2]f32,
+}
+
 Touch_State :: struct {
 	phase:                Touch_Gesture_Phase,
 	active_finger:        u64,
+	fingers:              [TOUCH_MAX_FINGERS]Touch_Finger_Slot,
+	transform:            Transform_Gesture_Result,
 	origin:               [2]f32,
 	last_pos:             [2]f32,
 	down_ns:              u64,
@@ -1704,6 +1761,135 @@ touch_compute_velocity :: proc(touch: ^Touch_State, now_ns: u64) -> [2]f32 {
 }
 
 @(private)
+touch_active_finger_count :: proc(touch: ^Touch_State) -> int {
+	count := 0
+	for f in touch.fingers {
+		if f.active {count += 1}
+	}
+	return count
+}
+
+@(private)
+touch_upsert_finger :: proc(touch: ^Touch_State, finger_id: u64, pos: [2]f32, is_down: bool) {
+	free_idx := -1
+	for &f, i in touch.fingers {
+		if f.active && f.id == finger_id {
+			f.prev_pos = f.pos
+			f.pos = pos
+			return
+		}
+		if !f.active && free_idx < 0 {free_idx = i}
+	}
+	if is_down && free_idx >= 0 {
+		touch.fingers[free_idx] = {
+			id       = finger_id,
+			origin   = pos,
+			pos      = pos,
+			prev_pos = pos,
+			active   = true,
+		}
+	}
+}
+
+@(private)
+touch_remove_finger :: proc(touch: ^Touch_State, finger_id: u64) {
+	for &f in touch.fingers {
+		if f.active && (finger_id == 0 || f.id == finger_id) {
+			f = {}
+		}
+	}
+}
+
+@(private)
+touch_update_multitouch_transform :: proc(touch: ^Touch_State) {
+	idx0, idx1 := -1, -1
+	for f, i in touch.fingers {
+		if !f.active {continue}
+		if idx0 < 0 {
+			idx0 = i
+		} else if idx1 < 0 {
+			idx1 = i
+			break
+		}
+	}
+	if idx0 < 0 || idx1 < 0 {return}
+	f0 := &touch.fingers[idx0]
+	f1 := &touch.fingers[idx1]
+
+	prev_c := (f0.prev_pos + f1.prev_pos) * 0.5
+	cur_c := (f0.pos + f1.pos) * 0.5
+	pan_d := cur_c - prev_c
+
+	prev_v := f1.prev_pos - f0.prev_pos
+	cur_v := f1.pos - f0.pos
+	prev_dist := math.hypot(prev_v.x, prev_v.y)
+	cur_dist := math.hypot(cur_v.x, cur_v.y)
+	zoom_d := f32(1.0)
+	if prev_dist > 1.0 && cur_dist > 1.0 {
+		zoom_d = clamp(cur_dist / prev_dist, f32(0.1), f32(10.0))
+	}
+
+	rot_d := f32(0.0)
+	if prev_dist > 1.0 && cur_dist > 1.0 {
+		prev_ang := math.atan2(prev_v.y, prev_v.x)
+		cur_ang := math.atan2(cur_v.y, cur_v.x)
+		rot_d = cur_ang - prev_ang
+		for rot_d > math.PI {rot_d -= math.TAU}
+		for rot_d < -math.PI {rot_d += math.TAU}
+	}
+
+	touch.transform.active = true
+	touch.transform.centroid = cur_c
+	touch.transform.pan += pan_d
+	if touch.transform.zoom <= 0 {touch.transform.zoom = 1}
+	touch.transform.zoom *= zoom_d
+	touch.transform.rotation += rot_d
+
+	// Advance prev_pos after consuming delta so moving finger 0 then finger 1 accumulates cleanly.
+	f0.prev_pos = f0.pos
+	f1.prev_pos = f1.pos
+}
+
+@(private)
+find_drag_intercept_ancestor :: proc(state: ^State, child_id: Element_ID) -> (Element_ID, ^Interaction_Target) {
+	if state == nil || child_id.id == 0 {return {}, nil}
+	el_idx := state.layout.completed.indices[child_id.id]
+	if el_idx <= 0 || el_idx >= len(state.layout.completed.elements) {return {}, nil}
+	cur := state.layout.completed.elements[el_idx].parent
+	for cur > 0 && cur < len(state.layout.completed.elements) {
+		anc_id := Element_ID{state.layout.completed.elements[cur].id}
+		if ti := get_target_index(&state.interaction, anc_id); ti >= 0 {
+			target := &state.interaction.targets[ti]
+			if !target.disabled && target.intercept_drag && is_target_in_scope(&state.interaction, target) {
+				return anc_id, target
+			}
+		}
+		cur = state.layout.completed.elements[cur].parent
+	}
+	return {}, nil
+}
+
+// Jetpack Compose detectTransformGestures parity: returns per-frame multi-touch
+// 2-finger pan, zoom, and rotation deltas (plus laptop trackpad pinch zoom) when
+// active inside `id` (or globally when `id == {}`).
+transform_gesture :: proc(id: ID = {}, ctx: ^Context = nil) -> Transform_Gesture_Result {
+	state := get_context_state(ctx)
+	if state == nil {return {zoom = 1}}
+	tf := state.touch.transform
+	if !tf.active {return {zoom = 1}}
+	if id != {} {
+		b, ok := previous_bounds(id, ctx)
+		if !ok {return {zoom = 1}}
+		if tf.centroid.x < b.x || tf.centroid.x > b.x + b.width ||
+		   tf.centroid.y < b.y || tf.centroid.y > b.y + b.height {
+			return {zoom = 1}
+		}
+	}
+	if tf.zoom <= 0 {tf.zoom = 1}
+	return tf
+}
+
+@(private)
 touch_handle_down :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u64) {
 	if state == nil {return}
 	touch := &state.touch
@@ -1711,6 +1897,19 @@ touch_handle_down :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u6
 	interaction.input.pointer.last_kind = .Touch
 	interaction.input.pointer.position = pos
 	interaction.hovered_target_id = {}
+
+	touch_upsert_finger(touch, finger_id, pos, true)
+	if touch_active_finger_count(touch) >= 2 {
+		// Multi-touch transform gesture: cancel any single-finger pending tap/drag cleanly.
+		if touch.phase != .Idle {
+			interaction.touch_held_target_id = {}
+			interaction.hovered_target_id = {}
+			touch_reset(touch)
+		}
+		touch_update_multitouch_transform(touch)
+		state.redraw_frames = max(state.redraw_frames, 1)
+		return
+	}
 
 	if touch.phase != .Idle && touch.active_finger != finger_id {
 		return
@@ -1771,6 +1970,12 @@ touch_handle_down :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u6
 touch_handle_move :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u64) {
 	if state == nil {return}
 	touch := &state.touch
+	touch_upsert_finger(touch, finger_id, pos, false)
+	if touch_active_finger_count(touch) >= 2 {
+		touch_update_multitouch_transform(touch)
+		state.redraw_frames = max(state.redraw_frames, 1)
+		return
+	}
 	if touch.phase == .Idle || touch.active_finger != finger_id {return}
 	interaction := &state.interaction
 	interaction.input.pointer.last_kind = .Touch
@@ -1909,6 +2114,7 @@ touch_control_claims_drag :: proc(state: ^State, delta: [2]f32) -> bool {
 touch_handle_up :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u64) {
 	if state == nil {return}
 	touch := &state.touch
+	touch_remove_finger(touch, finger_id)
 	if touch.phase == .Idle || touch.active_finger != finger_id {return}
 	interaction := &state.interaction
 	interaction.input.pointer.last_kind = .Touch
@@ -2086,6 +2292,7 @@ touch_elastic_tick :: proc(state: ^State, dt: f32) {
 touch_handle_cancel :: proc(state: ^State, finger_id: u64) {
 	if state == nil {return}
 	touch := &state.touch
+	touch_remove_finger(touch, finger_id)
 	if touch.phase == .Idle || (finger_id != 0 && touch.active_finger != finger_id) {return}
 	interaction := &state.interaction
 	interaction.input.pointer.down = false
@@ -2106,6 +2313,10 @@ touch_handle_cancel :: proc(state: ^State, finger_id: u64) {
 @(private)
 touch_handle_pinch :: proc(state: ^State, pos: [2]f32, scale: f32) {
 	if state == nil || !(scale > 0) || !is_finite_f32(scale) {return}
+	state.touch.transform.active = true
+	state.touch.transform.centroid = pos
+	if state.touch.transform.zoom <= 0 {state.touch.transform.zoom = 1}
+	state.touch.transform.zoom *= scale
 	target_id, _ := get_target_at_pointer(state, pos)
 	if target_id.id == 0 {
 		target_id = state.interaction.focus.id

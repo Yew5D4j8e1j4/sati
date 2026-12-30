@@ -9423,3 +9423,78 @@ test_phase4_selection_scope_fontconfig_autosize_embeds_and_bidi :: proc(t: ^test
 			"RTL base paragraph must visually reorder LTR run to left and RTL run to right")
 	}
 }
+
+@(test)
+test_phase5_multitouch_transform_drag_slop_and_haptics :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(400, 400, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	// 5A. Multi-touch 2-finger pan + zoom + rotate gesture.
+	_ = begin_frame(&ctx)
+	if box({width = fixed(300), height = fixed(300)}, "canvas", &ctx) {}
+	_ = end_frame(&ctx)
+
+	// Place finger 1 at (100, 100) and finger 2 at (200, 100): dist=100, centroid=(150, 100), angle=0.
+	input_push(&state.interaction, {kind = .Touch_Down, pointer_id = 1, position = {100, 100}})
+	input_push(&state.interaction, {kind = .Touch_Down, pointer_id = 2, position = {200, 100}})
+	_ = begin_frame(&ctx)
+	if box({width = fixed(300), height = fixed(300)}, "canvas", &ctx) {}
+	_ = end_frame(&ctx)
+
+	// Move finger 1 -> (110, 50) and finger 2 -> (110, 250): dist=200 (2x zoom), centroid=(110, 150) (pan -40,+50), angle=+PI/2.
+	input_push(&state.interaction, {kind = .Touch_Move, pointer_id = 1, position = {110, 50}})
+	input_push(&state.interaction, {kind = .Touch_Move, pointer_id = 2, position = {110, 250}})
+	tg: Transform_Gesture_Result
+	_ = begin_frame(&ctx)
+	if box({width = fixed(300), height = fixed(300)}, "canvas", &ctx) {
+		tg = transform_gesture({}, &ctx)
+	}
+	_ = end_frame(&ctx)
+	testing.expect(t, tg.active, "2-finger transform_gesture must be active")
+	testing.expectf(t, abs(tg.zoom - 2.0) < 0.05, "expected 2x zoom, got %f", tg.zoom)
+	testing.expectf(t, abs(tg.rotation - math.PI * 0.5) < 0.05, "expected +PI/2 rotation, got %f", tg.rotation)
+	testing.expectf(t, abs(tg.pan.x - (-40.0)) < 1.0 && abs(tg.pan.y - 50.0) < 1.0,
+		"expected pan (-40, 50), got (%f, %f)", tg.pan.x, tg.pan.y)
+
+	input_push(&state.interaction, {kind = .Touch_Up, pointer_id = 1, position = {110, 50}})
+	input_push(&state.interaction, {kind = .Touch_Up, pointer_id = 2, position = {110, 250}})
+	_ = begin_frame(&ctx)
+	if box({width = fixed(300), height = fixed(300)}, "canvas", &ctx) {}
+	_ = end_frame(&ctx)
+
+	// 5B. Parent drag_slop / intercept_drag steals capture and cancels child click.
+	build_slop_scene :: proc(ctx: ^Context) -> (parent_r, child_r: Response) {
+		_ = begin_frame(ctx)
+		if box({width = fixed(200), height = fixed(100)}, "swipe_card", ctx) {
+			parent_r = interact({}, {intercept_drag = true, drag_slop = 12}, ctx)
+			if box({width = fixed(100), height = fixed(60)}, "inner_btn", ctx) {
+				child_r = interact({}, {}, ctx)
+			}
+		}
+		_ = end_frame(ctx)
+		return
+	}
+	_, _ = build_slop_scene(&ctx)
+
+	// Press inside inner_btn at (40, 30) -> child pressed.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {40, 30}})
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {40, 30}, click_count = 1})
+	_, child_r := build_slop_scene(&ctx)
+	testing.expect(t, child_r.pressed && child_r.captured, "child button must initially capture press")
+
+	// Drag 30px right (> 12px slop) -> parent intercepts and child is cancelled.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {70, 30}})
+	parent_r, child_r2 := build_slop_scene(&ctx)
+	testing.expect(t, parent_r.captured && child_r2.cancelled,
+		"parent intercept_drag must steal capture beyond drag_slop and cancel child")
+
+	// Release pointer -> child must NOT activate!
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {70, 30}, click_count = 1})
+	_, child_r3 := build_slop_scene(&ctx)
+	testing.expect(t, !child_r3.activated, "cancelled child button must not activate on release")
+
+	// 5C. Unified trigger_haptic dispatches cleanly.
+	testing.expect(t, trigger_haptic(.Tap, &ctx), "trigger_haptic(.Tap) must succeed on headless mock")
+}
