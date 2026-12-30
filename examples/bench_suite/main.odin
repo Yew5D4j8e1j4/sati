@@ -380,7 +380,7 @@ emit_bench_scene :: proc(kind: Bench_Kind, count: int, frame_idx: int, ctx: ^sat
 		}
 
 	case .Animations:
-		kfs := [3]sati.Keyframe{{0, 0.8, .Linear}, {0.5, 1.2, .Linear}, {1, 0.8, .Linear}}
+		kfs := [3]sati.Keyframe{{0, 0.8, sati.Easing.Linear}, {0.5, 1.2, sati.Easing.Linear}, {1, 0.8, sati.Easing.Linear}}
 		t_on := (frame_idx & 1) == 0
 		acc: f32 = 0
 		for i in 0 ..< count {

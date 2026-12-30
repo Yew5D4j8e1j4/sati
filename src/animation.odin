@@ -229,6 +229,27 @@ Cubic_Bezier :: struct {
 	x1, y1, x2, y2: f32,
 }
 
+Step_Jump :: enum u8 {
+	End,   // CSS jump-end / steps(n, end)
+	Start, // CSS jump-start / steps(n, start)
+	Both,  // CSS jump-both
+	None,  // CSS jump-none
+}
+
+Step_Curve :: struct {
+	steps: int,
+	jump:  Step_Jump,
+}
+
+Custom_Curve_Proc :: #type proc(t: f32) -> f32
+
+Curve :: union {
+	Easing,
+	Cubic_Bezier,
+	Step_Curve,
+	Custom_Curve_Proc,
+}
+
 @(private)
 bezier_sample :: proc(a1, a2, t: f32) -> f32 {
 	// ((1 - 3*a2 + 3*a1)*t + (3*a2 - 6*a1))*t + 3*a1) * t
@@ -314,6 +335,44 @@ eval_easing :: proc(easing: Easing, t: f32) -> f32 {
 	return ct
 }
 
+// Evaluate a CSS steps(n, jump) curve at normalized progress t in [0, 1].
+eval_step_curve :: proc(sc: Step_Curve, t: f32) -> f32 {
+	n := max(sc.steps, 1)
+	ct := clamp(t, 0, 1)
+	if ct <= 0 {return sc.jump == .Start || sc.jump == .Both ? 1.0 / f32(sc.jump == .Both ? n + 1 : n) : 0}
+	if ct >= 1 {return 1}
+	idx := int(math.floor(ct * f32(n)))
+	switch sc.jump {
+	case .End:
+		return clamp(f32(idx) / f32(n), 0, 1)
+	case .Start:
+		return clamp(f32(idx + 1) / f32(n), 0, 1)
+	case .Both:
+		return clamp(f32(idx + 1) / f32(n + 1), 0, 1)
+	case .None:
+		if n <= 1 {return ct >= 0.5 ? 1 : 0}
+		return clamp(f32(min(idx, n - 1)) / f32(n - 1), 0, 1)
+	}
+	return ct
+}
+
+// Evaluate any Curve (built-in Easing, custom Cubic_Bezier, Step_Curve, or Custom_Curve_Proc).
+eval_curve :: proc(curve: Curve, t: f32) -> f32 {
+	ct := clamp(t, 0, 1)
+	switch c in curve {
+	case Easing:
+		return eval_easing(c, ct)
+	case Cubic_Bezier:
+		return eval_cubic_bezier(c, ct)
+	case Step_Curve:
+		return eval_step_curve(c, ct)
+	case Custom_Curve_Proc:
+		if c != nil {return c(ct)}
+		return ct
+	}
+	return ct
+}
+
 @(private)
 Animated_Eased :: struct {
 	start_val:   f32,
@@ -322,19 +381,21 @@ Animated_Eased :: struct {
 	elapsed_ms:  f32,
 }
 
-// Animate a scalar toward target over duration_ms using the chosen Easing curve.
-// Retargeting smoothly starts from the current in-flight value.
+// Animate a scalar toward target over duration_ms using any Curve (Easing, Cubic_Bezier, Step_Curve, or Custom_Curve_Proc).
+// Optional delay_ms supports staggered entrances. Retargeting smoothly starts from the current in-flight value.
 animate_eased :: proc(
 	id: ID,
 	target: f32,
 	duration_ms: f32 = 220,
-	easing: Easing = .Standard,
+	easing: Curve = Easing.Standard,
 	ctx: ^Context = nil,
+	delay_ms: f32 = 0,
 ) -> f32 {
 	anim, created := animation_state(Animated_Eased, id, ctx)
 	if anim == nil {return target}
+	delay := max(delay_ms, 0)
 	if created || get_platform_metrics(ctx).reduced_motion || duration_ms <= 0 || !is_finite_f32(target) {
-		anim^ = {start_val = target, target_val = target, current_val = target, elapsed_ms = duration_ms}
+		anim^ = {start_val = target, target_val = target, current_val = target, elapsed_ms = delay + duration_ms}
 		return target
 	}
 	if anim.target_val != target {
@@ -342,24 +403,30 @@ animate_eased :: proc(
 		anim.target_val = target
 		anim.elapsed_ms = 0
 	}
-	if anim.elapsed_ms < duration_ms {
-		anim.elapsed_ms = min(anim.elapsed_ms + get_frame_dt(ctx) * 1000, duration_ms)
-		frac := anim.elapsed_ms / max(duration_ms, 0.001)
-		e := eval_easing(easing, frac)
-		anim.current_val = anim.start_val + (anim.target_val - anim.start_val) * e
-		if anim.elapsed_ms < duration_ms {
+	total_ms := delay + duration_ms
+	if anim.elapsed_ms < total_ms {
+		anim.elapsed_ms = min(anim.elapsed_ms + get_frame_dt(ctx) * 1000, total_ms)
+		if anim.elapsed_ms <= delay {
+			anim.current_val = anim.start_val
 			request_frame(ctx)
 		} else {
-			anim.current_val = anim.target_val
+			frac := (anim.elapsed_ms - delay) / max(duration_ms, 0.001)
+			e := eval_curve(easing, frac)
+			anim.current_val = anim.start_val + (anim.target_val - anim.start_val) * e
+			if anim.elapsed_ms < total_ms {
+				request_frame(ctx)
+			} else {
+				anim.current_val = anim.target_val
+			}
 		}
 	}
 	return anim.current_val
 }
 
 Keyframe :: struct {
-	time:   f32,    // normalized 0..1 along the timeline
+	time:   f32,   // normalized 0..1 along the timeline
 	value:  f32,
-	easing: Easing, // easing used for the segment starting at this keyframe
+	easing: Curve, // Easing, Cubic_Bezier, Step_Curve, or Custom_Curve_Proc (nil defaults to Linear)
 }
 
 Keyframe_Mode :: enum u8 {
@@ -383,6 +450,9 @@ animate_keyframes :: proc(
 	mode: Keyframe_Mode = .Once,
 	active: bool = true,
 	ctx: ^Context = nil,
+	delay_sec: f32 = 0,
+	speed: f32 = 1,
+	paused: bool = false,
 ) -> f32 {
 	if len(keyframes) == 0 {return 0}
 	if len(keyframes) == 1 {return keyframes[0].value}
@@ -400,21 +470,26 @@ animate_keyframes :: proc(
 	}
 	st.was_act = active
 
-	if active {
-		st.elapsed += get_frame_dt(ctx)
+	delay := max(delay_sec, 0)
+	spd := speed > 0 ? speed : 1
+	if active && !paused {
+		st.elapsed += get_frame_dt(ctx) * spd
 		switch mode {
 		case .Once:
-			if st.elapsed < duration_sec {
+			if st.elapsed < delay + duration_sec {
 				request_frame(ctx)
 			} else {
-				st.elapsed = duration_sec
+				st.elapsed = delay + duration_sec
 			}
 		case .Loop, .Ping_Pong:
 			request_frame(ctx)
 		}
 	}
 
-	raw_t := st.elapsed / max(duration_sec, 0.001)
+	if st.elapsed <= delay {
+		return keyframes[0].value
+	}
+	raw_t := (st.elapsed - delay) / max(duration_sec, 0.001)
 	norm_t: f32
 	switch mode {
 	case .Once:
@@ -436,11 +511,410 @@ animate_keyframes :: proc(
 		if norm_t >= a.time && norm_t <= b.time {
 			span := max(b.time - a.time, 1e-6)
 			seg_t := (norm_t - a.time) / span
-			e := eval_easing(a.easing, seg_t)
+			e := eval_curve(a.easing, seg_t)
 			return a.value + (b.value - a.value) * e
 		}
 	}
 	return last.value
+}
+
+// ============================================================================
+// Perceptual Oklab Color Interpolation, Curve/Spring Vec2 & Color, Velocity & Decay, Timeline
+// ============================================================================
+
+@(private = "file")
+srgb_to_lin :: proc(c: f32) -> f32 {
+	x := clamp(c, 0, 1)
+	return x <= 0.04045 ? x / 12.92 : math.pow((x + 0.055) / 1.055, 2.4)
+}
+
+@(private = "file")
+lin_to_srgb :: proc(c: f32) -> f32 {
+	x := clamp(c, 0, 1)
+	return x <= 0.0031308 ? x * 12.92 : 1.055 * math.pow(x, 1.0 / 2.4) - 0.055
+}
+
+@(private = "file")
+srgb_to_oklab :: proc(c: RGBA) -> [3]f32 {
+	r := srgb_to_lin(c[0])
+	g := srgb_to_lin(c[1])
+	b := srgb_to_lin(c[2])
+	l := math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+	m := math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+	s := math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+	return {
+		0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+		1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+		0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+	}
+}
+
+@(private = "file")
+oklab_to_srgb :: proc(lab: [3]f32, a: f32) -> RGBA {
+	l_ := lab[0] + 0.3963377774 * lab[1] + 0.2158037573 * lab[2]
+	m_ := lab[0] - 0.1055613458 * lab[1] - 0.0638541728 * lab[2]
+	s_ := lab[0] - 0.0894841775 * lab[1] - 1.2914855480 * lab[2]
+	l := l_ * l_ * l_
+	m := m_ * m_ * m_
+	s := s_ * s_ * s_
+	r := +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+	g := -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+	b := -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+	return {lin_to_srgb(r), lin_to_srgb(g), lin_to_srgb(b), clamp(a, 0, 1)}
+}
+
+// Perceptually uniform Oklab color interpolation (avoids muddy gray midpoints between hues).
+lerp_color_oklab :: proc(a, b: RGBA, t: f32) -> RGBA {
+	ct := clamp(t, 0, 1)
+	la := srgb_to_oklab(a)
+	lb := srgb_to_oklab(b)
+	lab := [3]f32{
+		la[0] + (lb[0] - la[0]) * ct,
+		la[1] + (lb[1] - la[1]) * ct,
+		la[2] + (lb[2] - la[2]) * ct,
+	}
+	return oklab_to_srgb(lab, a[3] + (b[3] - a[3]) * ct)
+}
+
+@(private)
+Animated_Eased_Vec2 :: struct {
+	start_val, target_val, current_val: [2]f32,
+	elapsed_ms:                         f32,
+}
+
+animate_eased_vec2 :: proc(
+	id: ID,
+	target: [2]f32,
+	duration_ms: f32 = 220,
+	easing: Curve = Easing.Standard,
+	ctx: ^Context = nil,
+	delay_ms: f32 = 0,
+) -> [2]f32 {
+	anim, created := animation_state(Animated_Eased_Vec2, id, ctx)
+	if anim == nil {return target}
+	delay := max(delay_ms, 0)
+	if created || get_platform_metrics(ctx).reduced_motion || duration_ms <= 0 {
+		anim^ = {start_val = target, target_val = target, current_val = target, elapsed_ms = delay + duration_ms}
+		return target
+	}
+	if anim.target_val != target {
+		anim.start_val = anim.current_val
+		anim.target_val = target
+		anim.elapsed_ms = 0
+	}
+	total_ms := delay + duration_ms
+	if anim.elapsed_ms < total_ms {
+		anim.elapsed_ms = min(anim.elapsed_ms + get_frame_dt(ctx) * 1000, total_ms)
+		if anim.elapsed_ms <= delay {
+			anim.current_val = anim.start_val
+			request_frame(ctx)
+		} else {
+			e := eval_curve(easing, (anim.elapsed_ms - delay) / max(duration_ms, 0.001))
+			anim.current_val = anim.start_val + (anim.target_val - anim.start_val) * e
+			if anim.elapsed_ms < total_ms {
+				request_frame(ctx)
+			} else {
+				anim.current_val = anim.target_val
+			}
+		}
+	}
+	return anim.current_val
+}
+
+@(private)
+Animated_Eased_Color :: struct {
+	start_val, target_val, current_val: RGBA,
+	elapsed_ms:                         f32,
+}
+
+animate_eased_color :: proc(
+	id: ID,
+	target: RGBA,
+	duration_ms: f32 = 220,
+	easing: Curve = Easing.Standard,
+	oklab := true,
+	ctx: ^Context = nil,
+	delay_ms: f32 = 0,
+) -> RGBA {
+	anim, created := animation_state(Animated_Eased_Color, id, ctx)
+	if anim == nil {return target}
+	delay := max(delay_ms, 0)
+	if created || get_platform_metrics(ctx).reduced_motion || duration_ms <= 0 {
+		anim^ = {start_val = target, target_val = target, current_val = target, elapsed_ms = delay + duration_ms}
+		return target
+	}
+	if anim.target_val != target {
+		anim.start_val = anim.current_val
+		anim.target_val = target
+		anim.elapsed_ms = 0
+	}
+	total_ms := delay + duration_ms
+	if anim.elapsed_ms < total_ms {
+		anim.elapsed_ms = min(anim.elapsed_ms + get_frame_dt(ctx) * 1000, total_ms)
+		if anim.elapsed_ms <= delay {
+			anim.current_val = anim.start_val
+			request_frame(ctx)
+		} else {
+			e := eval_curve(easing, (anim.elapsed_ms - delay) / max(duration_ms, 0.001))
+			if oklab {
+				anim.current_val = lerp_color_oklab(anim.start_val, anim.target_val, e)
+			} else {
+				anim.current_val = anim.start_val + (anim.target_val - anim.start_val) * e
+			}
+			if anim.elapsed_ms < total_ms {
+				request_frame(ctx)
+			} else {
+				anim.current_val = anim.target_val
+			}
+		}
+	}
+	return anim.current_val
+}
+
+@(private)
+Spring_Vec2 :: struct {
+	x, y: Spring_F32,
+}
+
+animate_spring_vec2 :: proc(id: ID, target: [2]f32, config := DEFAULT_SPRING, ctx: ^Context = nil) -> [2]f32 {
+	sp, created := animation_state(Spring_Vec2, id, ctx)
+	if sp == nil {return target}
+	if created || get_platform_metrics(ctx).reduced_motion {
+		sp.x = {value = target.x}
+		sp.y = {value = target.y}
+		return target
+	}
+	dt := get_frame_dt(ctx)
+	sx := step_spring(&sp.x, target.x, dt, config)
+	sy := step_spring(&sp.y, target.y, dt, config)
+	if !sx || !sy {request_frame(ctx)}
+	return {sp.x.value, sp.y.value}
+}
+
+@(private)
+Spring_Color :: struct {
+	c: [4]Spring_F32,
+}
+
+animate_spring_color :: proc(id: ID, target: RGBA, config := DEFAULT_SPRING, oklab := true, ctx: ^Context = nil) -> RGBA {
+	sp, created := animation_state(Spring_Color, id, ctx)
+	if sp == nil {return target}
+	t_vec: [4]f32
+	if oklab {
+		lab := srgb_to_oklab(target)
+		t_vec = {lab[0], lab[1], lab[2], target[3]}
+	} else {
+		t_vec = target
+	}
+	if created || get_platform_metrics(ctx).reduced_motion {
+		for i in 0 ..< 4 {sp.c[i] = {value = t_vec[i]}}
+		return target
+	}
+	dt := get_frame_dt(ctx)
+	settled := true
+	for i in 0 ..< 4 {
+		if !step_spring(&sp.c[i], t_vec[i], dt, config) {settled = false}
+	}
+	if !settled {request_frame(ctx)}
+	if oklab {
+		return oklab_to_srgb({sp.c[0].value, sp.c[1].value, sp.c[2].value}, sp.c[3].value)
+	}
+	return {clamp(sp.c[0].value, 0, 1), clamp(sp.c[1].value, 0, 1), clamp(sp.c[2].value, 0, 1), clamp(sp.c[3].value, 0, 1)}
+}
+
+// Spring animation with one-shot velocity injection (e.g. pass resp.release_velocity on drag release).
+animate_spring_f32_velocity :: proc(
+	id: ID,
+	target: f32,
+	inject_velocity: f32,
+	trigger: bool,
+	config := DEFAULT_SPRING,
+	ctx: ^Context = nil,
+) -> f32 {
+	sp, created := animation_state(Spring_F32, id, ctx)
+	if sp == nil {return target}
+	if created || get_platform_metrics(ctx).reduced_motion {
+		sp^ = {value = target}
+		return target
+	}
+	if trigger && is_finite_f32(inject_velocity) {
+		sp.velocity = inject_velocity
+	}
+	if !step_spring(sp, target, get_frame_dt(ctx), config) {
+		request_frame(ctx)
+	}
+	return sp.value
+}
+
+@(private)
+Decay_State :: struct {
+	value:    f32,
+	velocity: f32,
+	active:   bool,
+}
+
+// Exponential friction fling decay: v(t) = v0 * exp(-friction * t).
+// Trigger on drag release with (current_pos, resp.release_velocity.x, trigger = resp.released).
+animate_decay :: proc(
+	id: ID,
+	initial_pos: f32,
+	initial_velocity: f32,
+	trigger: bool,
+	friction: f32 = 4.5,
+	min_val: Maybe(f32) = nil,
+	max_val: Maybe(f32) = nil,
+	ctx: ^Context = nil,
+) -> (value: f32, active: bool) {
+	st, created := animation_state(Decay_State, id, ctx)
+	if st == nil {return initial_pos, false}
+	if created {
+		st^ = {value = initial_pos, velocity = 0, active = false}
+	}
+	if trigger {
+		st.value = initial_pos
+		if get_platform_metrics(ctx).reduced_motion || !is_finite_f32(initial_velocity) || abs(initial_velocity) < 1.0 {
+			st.velocity = 0
+			st.active = false
+		} else {
+			st.velocity = initial_velocity
+			st.active = true
+		}
+	}
+	if st.active {
+		dt := get_frame_dt(ctx)
+		k := max(friction, 0.1)
+		factor := math.exp(-k * dt)
+		// Exact integral of v0 * exp(-k*t) over [0, dt].
+		st.value += st.velocity * (1 - factor) / k
+		st.velocity *= factor
+		if lo, has_lo := min_val.?; has_lo && st.value <= lo {
+			st.value = lo
+			st.velocity = 0
+			st.active = false
+		}
+		if hi, has_hi := max_val.?; has_hi && st.value >= hi {
+			st.value = hi
+			st.velocity = 0
+			st.active = false
+		}
+		if abs(st.velocity) < 4.0 {
+			st.velocity = 0
+			st.active = false
+		} else {
+			request_frame(ctx)
+		}
+	}
+	return st.value, st.active
+}
+
+// --- Master Timeline / Choreography Controller ---
+
+Timeline_Config :: struct {
+	duration_sec: f32,
+	mode:         Keyframe_Mode,
+	speed:        f32, // default 1.0
+	delay_sec:    f32,
+}
+
+Timeline_State :: struct {
+	progress: f32, // normalized 0..1
+	elapsed:  f32,
+	playing:  bool,
+	reversed: bool,
+	finished: bool,
+}
+
+timeline_step :: proc(
+	id: ID,
+	config: Timeline_Config,
+	playing := true,
+	reversed := false,
+	scrub: Maybe(f32) = nil,
+	restart := false,
+	ctx: ^Context = nil,
+) -> Timeline_State {
+	st, created := animation_state(Timeline_State, id, ctx)
+	if st == nil {return {}}
+	dur := max(config.duration_sec, 0.001)
+	delay := max(config.delay_sec, 0)
+	spd := config.speed > 0 ? config.speed : 1
+
+	if created || restart {
+		st^ = {
+			progress = reversed ? 1 : 0,
+			elapsed  = reversed ? delay + dur : 0,
+			playing  = playing,
+			reversed = reversed,
+			finished = false,
+		}
+	}
+	st.playing = playing
+	st.reversed = reversed
+
+	if s, has_scrub := scrub.?; has_scrub {
+		st.progress = clamp(s, 0, 1)
+		st.elapsed = delay + st.progress * dur
+		st.finished = false
+		return st^
+	}
+
+	if get_platform_metrics(ctx).reduced_motion {
+		st.progress = reversed ? 0 : 1
+		st.finished = true
+		return st^
+	}
+
+	if playing {
+		dt := get_frame_dt(ctx) * spd
+		if reversed {
+			st.elapsed -= dt
+		} else {
+			st.elapsed += dt
+		}
+		switch config.mode {
+		case .Once:
+			if !reversed {
+				if st.elapsed >= delay + dur {
+					st.elapsed = delay + dur
+					st.progress = 1
+					st.finished = true
+				} else {
+					st.progress = st.elapsed <= delay ? 0 : clamp((st.elapsed - delay) / dur, 0, 1)
+					st.finished = false
+					request_frame(ctx)
+				}
+			} else {
+				if st.elapsed <= delay {
+					st.elapsed = delay
+					st.progress = 0
+					st.finished = true
+				} else {
+					st.progress = clamp((st.elapsed - delay) / dur, 0, 1)
+					st.finished = false
+					request_frame(ctx)
+				}
+			}
+		case .Loop:
+			raw := max(st.elapsed - delay, 0) / dur
+			st.progress = raw - math.floor(raw)
+			st.finished = false
+			request_frame(ctx)
+		case .Ping_Pong:
+			raw := max(st.elapsed - delay, 0) / dur
+			cyc := raw - math.floor(raw * 0.5) * 2
+			st.progress = cyc <= 1 ? cyc : 2 - cyc
+			st.finished = false
+			request_frame(ctx)
+		}
+	}
+	return st^
+}
+
+// Map a sub-range [start, end] of a master Timeline_State (0..1) through any Curve.
+timeline_segment :: proc(tl: Timeline_State, start, end: f32, curve: Curve = Easing.Standard) -> f32 {
+	if end <= start {return tl.progress >= start ? 1 : 0}
+	local_t := clamp((tl.progress - start) / (end - start), 0, 1)
+	return eval_curve(curve, local_t)
 }
 
 @(private)

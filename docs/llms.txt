@@ -32,11 +32,10 @@
 - MULTI-WINDOW & NATIVE OS POPUPS (src/platform.odin): `open_window(..., ctx = &win2)` + `next_window_frame()`, `open_anchored_popup_window(parent, anchor, size, build_ui, placement, tooltip, ctx)` with `Popup_Placement` (`.Below_Start`, `.Below_End`, `.Above_Start`, `.Above_End`, `.Right_Start`, `.Left_Start`) backed by `xdg_popup` + `xdg_positioner` on Wayland and `WS_POPUP` on Win32.
 - TYPOGRAPHIC BASELINE ALIGNMENT & DOCUMENT SELECTION: `alignment = {.Start, .Baseline}` aligns mixed font sizes and padded pills/badges (recursive CSS Flexbox first-baseline synthesis) across flex rows, `flex_wrap`, and 2D grids. Use `selection_scope(id, ctx)` around `selectable_text` blocks for cross-element document drag-selection.
 - ANIMATIONS (src/animation.odin):
-  - `animate_bool`, `animate_f32`, `animate_vec2`, `animate_color`
-  - `step_spring`, `animate_spring_f32`
-  - `Easing` (`.Linear`, `.Ease_In`, `.Ease_Out`, `.Ease_In_Out`, `.Standard`, `.Emphasized_Decelerate`, `.Emphasized_Accelerate`, `.Back_Out`, `.Bounce_Out`), `Cubic_Bezier`, `eval_cubic_bezier`, `eval_easing`
-  - `animate_eased(id, target, duration_ms, easing, ctx)`
-  - `Keyframe{time, value, easing}` + `Keyframe_Mode` (`.Once`, `.Loop`, `.Ping_Pong`) + `animate_keyframes(id, keyframes, duration_sec, mode, active, ctx)`
+  - `Curve :: union { Easing, Cubic_Bezier, Step_Curve, Custom_Curve_Proc }` + `eval_curve(curve, t)` + `eval_cubic_bezier` + `eval_step_curve` + `eval_easing`.
+  - Scalars/Vectors/Colors: `animate_bool`, `animate_f32`, `animate_vec2`, `animate_color`, `animate_eased` (accepts any `Curve` + `delay_ms`), `animate_eased_vec2`, `animate_eased_color` (perceptual **Oklab** by default), `lerp_color_oklab`.
+  - Springs & Physics: `step_spring`, `animate_spring_f32`, `animate_spring_vec2`, `animate_spring_color`, `animate_spring_f32_velocity` (velocity handoff), `animate_decay` (exponential friction fling with optional min/max clamp).
+  - Keyframes & Master Timeline: `Keyframe{time, value, easing, curve}` + `animate_keyframes(..., delay_sec, speed, paused)` + `timeline_step` (play/pause/reverse/scrub/restart/finished) + `timeline_segment(tl, start, end, curve)`.
 - ID SEMANTICS: Passing {} on declaration (box/rich_box/button/open_box) creates an auto sibling slot; passing {} on query (interact/get_response/get_element_id/previous_bounds/get_scroll_info) targets the CURRENTLY OPEN box. In loops, ALWAYS pass sati.id("name", u64(i)).
 - FRAME PACING & ZERO-LAG DRAGGING:
   - `DEFAULT_WINDOW` defaults to `fps = .LowLatency` + `allowed_frames_in_flight = 3` (0% idle CPU, instant drag response). Opt into `.Adaptive`/`.Uncapped` for continuous animation/games. Use `sati.request_frame()` for next frame and `sati.schedule_frame_in(secs)` for timed wakes.

@@ -8394,7 +8394,7 @@ test_standalone_string_id_animations_advance :: proc(t: ^testing.T) {
 	if !testing.expect(t, init_headless(320, 120, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
 
-	kfs := [3]Keyframe{{0, 0.8, .Linear}, {0.5, 1.2, .Linear}, {1, 0.8, .Linear}}
+	kfs := [3]Keyframe{{0, 0.8, Easing.Linear}, {0.5, 1.2, Easing.Linear}, {1, 0.8, Easing.Linear}}
 	sp_v, ez_v, kf_v: f32
 
 	// Frame 0: initialize at 0
@@ -9754,6 +9754,59 @@ drag_position_zero_lag_and_settle :: proc(t: ^testing.T) {
 	build(&pos, &ctx)
 	testing.expect_value(t, pos, [2]f32{200, 120})
 	testing.expect(t, end_frame(&ctx))
+}
+
+@(test)
+animation_custom_curves_oklab_decay_and_timeline :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(300, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	// 1. Custom curves: Cubic_Bezier, Step_Curve, Custom_Curve_Proc.
+	testing.expect(t, eval_curve(Cubic_Bezier{0, 0, 1, 1}, 0.5) > 0.49 && eval_curve(Cubic_Bezier{0, 0, 1, 1}, 0.5) < 0.51)
+	testing.expect_value(t, eval_curve(Step_Curve{steps = 4, jump = .End}, 0.30), f32(0.25))
+	testing.expect_value(t, eval_curve(Step_Curve{steps = 4, jump = .Start}, 0.30), f32(0.50))
+	quad := proc(x: f32) -> f32 {return x * x}
+	testing.expect_value(t, eval_curve(Custom_Curve_Proc(quad), 0.5), f32(0.25))
+
+	// 2. Oklab color interpolation preserves perceptual lightness (red -> blue midpoint stays vibrant).
+	mid := lerp_color_oklab({1, 0, 0, 1}, {0, 0, 1, 1}, 0.5)
+	testing.expect(t, mid[0] > 0.4 && mid[2] > 0.4 && mid[3] == 1.0)
+
+	// 3. animate_eased with delay_ms + custom curve, animate_decay, and Timeline.
+	_ = begin_frame(&ctx)
+	v0 := animate_eased("d_anim", 0, 100, Custom_Curve_Proc(quad), &ctx, delay_ms = 50)
+	_ = animate_eased_vec2("v2_anim", {0, 0}, 100, Cubic_Bezier{0.2, 0, 0, 1}, &ctx)
+	_ = animate_eased_color("c_anim", {1, 0, 0, 1}, 100, Easing.Standard, true, &ctx)
+	_ = animate_spring_vec2("sv2", {0, 0}, ctx = &ctx)
+	_ = animate_spring_color("sc", {1, 0, 0, 1}, ctx = &ctx)
+	_ = animate_spring_f32_velocity("sv", 0, 0, false, ctx = &ctx)
+	d0, d0_act := animate_decay("dec", 10, 500, true, 5.0, f32(0), f32(100), &ctx)
+	tl0 := timeline_step("tl", {duration_sec = 0.2, mode = .Once}, ctx = &ctx)
+	testing.expect(t, end_frame(&ctx))
+	testing.expect_value(t, v0, f32(0))
+	testing.expect(t, d0 >= 10 && d0_act)
+	testing.expect(t, tl0.progress == 0 && !tl0.finished)
+
+	// Retarget with 50ms delay: after 30ms still at 0; after +50ms (80ms total -> 30ms into 100ms) moving smoothly.
+	advance_time(0.03, &ctx)
+	_ = begin_frame(&ctx)
+	v1 := animate_eased("d_anim", 100, 100, Custom_Curve_Proc(quad), &ctx, delay_ms = 50)
+	d1, _ := animate_decay("dec", 10, 0, false, 5.0, f32(0), f32(100), &ctx)
+	tl1 := timeline_step("tl", {duration_sec = 0.2, mode = .Once}, ctx = &ctx)
+	testing.expect(t, end_frame(&ctx))
+	testing.expect_value(t, v1, f32(0))
+	testing.expect(t, d1 > d0, "decay must advance forward with positive velocity")
+	testing.expect(t, tl1.progress > 0.1 && tl1.progress < 0.2)
+
+	advance_time(0.05, &ctx)
+	_ = begin_frame(&ctx)
+	v2 := animate_eased("d_anim", 100, 100, Custom_Curve_Proc(quad), &ctx, delay_ms = 50)
+	tl_scrub := timeline_step("tl", {duration_sec = 0.2, mode = .Once}, scrub = f32(0.5), ctx = &ctx)
+	seg := timeline_segment(tl_scrub, 0.25, 0.75, Easing.Linear)
+	testing.expect(t, end_frame(&ctx))
+	testing.expect(t, v2 > 0 && v2 < 100)
+	testing.expect(t, abs(seg - 0.5) < 0.01)
 }
 
 @(private = "file")
