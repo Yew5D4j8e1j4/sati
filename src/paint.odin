@@ -3,11 +3,48 @@ package sati
 
 import render "renderer"
 import "core:math"
+import "core:mem"
+
+SCROLL_TRACK_MAX :: 4
+SCROLL_BAND_SIZE :: 64
+SCROLL_BAND_MAX  :: 64
+
+@(private)
+Scroll_Track_Entry :: struct {
+	id:          u64,
+	offset:      [2]f32,
+	blit_rect:   render.Clip_Rect,
+	band_base:   i32,
+	band_count:  u16,
+	band_hashes: [SCROLL_BAND_MAX]u64,
+	opaque_bg:   bool,
+	valid:       bool,
+}
+
+@(private)
+Scroll_Build_Record :: struct {
+	id:                 u64,
+	offset:             [2]f32,
+	clip_rect:          render.Clip_Rect,
+	self_cmd_start:     int,
+	children_cmd_start: int,
+	children_cmd_end:   int,
+	subtree_end:        int,
+	closed:             bool,
+}
 
 Paint_Scratch :: struct {
-	clip_rects:    [dynamic]render.Clip_Rect,
-	clip_nodes:    [dynamic]u32,
-	overlay_stack: [dynamic]Paint_Overlay_State,
+	clip_rects:           [dynamic]render.Clip_Rect,
+	clip_nodes:           [dynamic]u32,
+	overlay_stack:        [dynamic]Paint_Overlay_State,
+	prev_scrolls:         [SCROLL_TRACK_MAX]Scroll_Track_Entry,
+	prev_scroll_count:    int,
+	prev_viewport:        [2]f32,
+	prev_origin:          [2]f32,
+	prev_density:         f32,
+	prev_clear_color:     RGBA,
+	prev_opaque_backdrop: bool,
+	prev_scroll_valid:    bool,
 }
 
 @(private)
@@ -36,6 +73,8 @@ Paint_Build :: struct {
 	clip_index:      u32,
 	overlay:            Paint_Overlay_State,
 	shape_group:        Shape_Group_Build,
+	scrolls:            [SCROLL_TRACK_MAX]Scroll_Build_Record,
+	scroll_count:       int,
 	allow_capture_only: bool,
 	failed:             bool,
 }
@@ -844,6 +883,15 @@ emit_order_range :: proc(
 	scratch := build.scratch
 	out := build.frame
 	for order_index := start_idx; order_index < end_idx; {
+		if !is_layer_pass {
+			for si in 0 ..< build.scroll_count {
+				rec := &build.scrolls[si]
+				if !rec.closed && order_index >= rec.subtree_end {
+					rec.children_cmd_end = len(out.commands)
+					rec.closed = true
+				}
+			}
+		}
 		for len(scratch.overlay_stack) != 0 && order_index >= build.overlay.end {
 			build.overlay = pop(&scratch.overlay_stack)
 		}
@@ -1103,13 +1151,32 @@ emit_order_range :: proc(
 			order_index = subtree_end
 			continue
 		}
+		self_cmd_start := len(out.commands)
 		if !render.clip_rect_empty(build.clip) {
 			if !emit_element_visuals(build, layout, images, element, ex, bounds) {return false}
+		}
+		if !is_layer_pass && !skip_subtree && element.scroll.found && element.clip_index != 0 &&
+		   element.clip_index != element.parent_clip && int(element.clip_index) < len(scratch.clip_rects) &&
+		   scratch.clip_nodes[element.clip_index] == 0 {
+			paint_record_scroll_open(
+				build, element.id, element.scroll.offset,
+				scratch.clip_rects[element.clip_index],
+				self_cmd_start, len(out.commands), subtree_end,
+			)
 		}
 		if skip_subtree {
 			order_index = element.subtree_end
 		} else {
 			order_index += 1
+		}
+	}
+	if !is_layer_pass {
+		for si in 0 ..< build.scroll_count {
+			rec := &build.scrolls[si]
+			if !rec.closed && end_idx >= rec.subtree_end {
+				rec.children_cmd_end = len(out.commands)
+				rec.closed = true
+			}
 		}
 	}
 	return true
@@ -1132,6 +1199,7 @@ build_paint_frame :: proc(
 	clear(&out.polyline_points)
 	clear(&out.path_verbs)
 	out.opaque_backdrop = false
+	out.scroll_blit = {}
 	clear(&scratch.overlay_stack)
 	defer clear(&scratch.overlay_stack)
 	out.viewport = layout.viewport
@@ -1230,7 +1298,9 @@ build_paint_frame :: proc(
 		clip = viewport, overlay = {},
 	}
 	if !emit_order_range(&build, layout, images, start_order_index, len(layout.order)) {return false}
-	return !build.failed
+	if build.failed {return false}
+	finalize_scroll_blit(&build, out, scratch)
+	return true
 }
 
 // Build a tight Paint_Frame containing only a single element's subtree from a completed layout,
@@ -1270,6 +1340,7 @@ build_element_paint_frame :: proc(
 	clear(&out.polyline_points)
 	clear(&out.path_verbs)
 	out.opaque_backdrop = false
+	out.scroll_blit = {}
 	clear(&scratch.overlay_stack)
 	defer clear(&scratch.overlay_stack)
 
@@ -1301,4 +1372,562 @@ build_element_paint_frame :: proc(
 	if !emit_order_range(&build, layout, images, order_index, subtree_end) {return {}, false}
 	if build.failed {return {}, false}
 	return bounds, true
+}
+
+
+// -----------------------------------------------------------------------------
+// Scroll Blitting (QBackingStore::scroll / QWidget::scroll parity)
+// -----------------------------------------------------------------------------
+
+@(private)
+paint_record_scroll_open :: proc(
+	build: ^Paint_Build,
+	id: u64,
+	offset: [2]f32,
+	clip_rect: render.Clip_Rect,
+	self_cmd_start, children_cmd_start, subtree_end: int,
+) {
+	w := clip_rect.right - clip_rect.left
+	h := clip_rect.bottom - clip_rect.top
+	if w < 64 || h < 64 || id == 0 {return}
+	area := w * h
+	slot := -1
+	if build.scroll_count < SCROLL_TRACK_MAX {
+		slot = build.scroll_count
+		build.scroll_count += 1
+	} else {
+		min_area := area
+		for i in 0 ..< SCROLL_TRACK_MAX {
+			r := build.scrolls[i].clip_rect
+			a := (r.right - r.left) * (r.bottom - r.top)
+			if a < min_area {
+				min_area = a
+				slot = i
+			}
+		}
+	}
+	if slot < 0 {return}
+	build.scrolls[slot] = Scroll_Build_Record{
+		id                 = id,
+		offset             = offset,
+		clip_rect          = clip_rect,
+		self_cmd_start     = self_cmd_start,
+		children_cmd_start = children_cmd_start,
+		children_cmd_end   = children_cmd_start,
+		subtree_end        = subtree_end,
+		closed             = false,
+	}
+}
+
+@(private)
+SCROLL_FNV_OFFSET :: u64(14695981039346656037)
+@(private)
+SCROLL_FNV_PRIME :: u64(1099511628211)
+
+@(private)
+scroll_fnv_bytes :: proc(h: u64, data: []byte) -> u64 {
+	acc := h
+	for b in data {
+		acc = (acc ~ u64(b)) * SCROLL_FNV_PRIME
+	}
+	return acc
+}
+
+@(private)
+scroll_fnv_u64 :: proc(h, v: u64) -> u64 {
+	return (h ~ v) * SCROLL_FNV_PRIME
+}
+
+@(private)
+scroll_fnv_f32 :: proc(h: u64, v: f32) -> u64 {
+	// Normalize -0.0 to +0.0 for deterministic hashing.
+	n := v == 0 ? f32(0) : v
+	return scroll_fnv_u64(h, u64(transmute(u32)n))
+}
+
+@(private)
+scroll_fnv_val :: proc(h: u64, v: $T) -> u64 {
+	val := v
+	return scroll_fnv_bytes(h, mem.ptr_to_bytes(&val))
+}
+
+@(private)
+hash_scroll_color :: proc(h: u64, frame: ^render.Paint_Frame, c: render.Paint_Color, offset: [2]f32) -> u64 {
+	acc := h
+	if c.gradient != 0 && int(c.gradient) <= len(frame.gradients) {
+		g := frame.gradients[c.gradient - 1]
+		acc = scroll_fnv_u64(acc, 0x67726164)
+		acc = scroll_fnv_val(acc, g.value)
+		acc = scroll_fnv_f32(acc, g.bounds.x + offset.x)
+		acc = scroll_fnv_f32(acc, g.bounds.y + offset.y)
+		acc = scroll_fnv_f32(acc, g.bounds.width)
+		acc = scroll_fnv_f32(acc, g.bounds.height)
+	} else {
+		acc = scroll_fnv_u64(acc, 0x736f6c64)
+		acc = scroll_fnv_val(acc, c.solid)
+	}
+	return acc
+}
+
+@(private)
+hash_scroll_local_command :: proc(
+	frame: ^render.Paint_Frame,
+	cmd: render.Render_Command,
+	offset: [2]f32,
+	scroll_clip: render.Clip_Rect,
+) -> u64 {
+	h := SCROLL_FNV_OFFSET
+	h = scroll_fnv_f32(h, cmd.bounds.x + offset.x)
+	h = scroll_fnv_f32(h, cmd.bounds.y + offset.y)
+	h = scroll_fnv_f32(h, cmd.bounds.width)
+	h = scroll_fnv_f32(h, cmd.bounds.height)
+	h = scroll_fnv_val(h, cmd.radii)
+
+	if cmd.clip == scroll_clip {
+		h = scroll_fnv_u64(h, 1)
+	} else {
+		h = scroll_fnv_u64(h, 2)
+		h = scroll_fnv_f32(h, cmd.clip.left + offset.x)
+		h = scroll_fnv_f32(h, cmd.clip.top + offset.y)
+		h = scroll_fnv_f32(h, cmd.clip.right + offset.x)
+		h = scroll_fnv_f32(h, cmd.clip.bottom + offset.y)
+	}
+
+	ci := cmd.clip_index
+	for ci != 0 && int(ci) <= len(frame.clip_nodes) {
+		cn := frame.clip_nodes[ci - 1]
+		h = scroll_fnv_f32(h, cn.bounds.x + offset.x)
+		h = scroll_fnv_f32(h, cn.bounds.y + offset.y)
+		h = scroll_fnv_f32(h, cn.bounds.width)
+		h = scroll_fnv_f32(h, cn.bounds.height)
+		h = scroll_fnv_val(h, cn.radii)
+		ci = cn.parent
+	}
+
+	oi := cmd.overlay_index
+	for oi != 0 && int(oi) <= len(frame.overlay_nodes) {
+		on := frame.overlay_nodes[oi - 1]
+		h = scroll_fnv_val(h, on.tint)
+		if on.gradient != 0 && int(on.gradient) <= len(frame.gradients) {
+			h = hash_scroll_color(h, frame, render.Paint_Color{gradient = on.gradient}, offset)
+		}
+		oi = on.parent
+	}
+
+	switch d in cmd.data {
+	case render.Paint_Rect:
+		h = scroll_fnv_u64(h, 10)
+		h = hash_scroll_color(h, frame, d.fill, offset)
+		h = scroll_fnv_f32(h, d.inset)
+		h = scroll_fnv_val(h, d.op)
+		h = scroll_fnv_f32(h, d.smooth_radius)
+	case render.Paint_Text:
+		h = scroll_fnv_u64(h, 11)
+		h = hash_scroll_color(h, frame, d.color, offset)
+		h = scroll_fnv_u64(h, u64(len(d.glyphs)))
+		if len(d.glyphs) > 0 {
+			h = scroll_fnv_bytes(h, mem.slice_to_bytes(d.glyphs))
+		}
+	case render.Paint_Image:
+		h = scroll_fnv_u64(h, 12)
+		h = scroll_fnv_val(h, d)
+	case render.Paint_Shadow:
+		h = scroll_fnv_u64(h, 13)
+		h = hash_scroll_color(h, frame, d.color, offset)
+		h = scroll_fnv_val(h, d.offset)
+		h = scroll_fnv_f32(h, d.blur)
+		h = scroll_fnv_f32(h, d.spread)
+		h = scroll_fnv_val(h, d.inset)
+	case render.Paint_Border:
+		h = scroll_fnv_u64(h, 14)
+		h = hash_scroll_color(h, frame, d.color, offset)
+		h = scroll_fnv_f32(h, d.inset)
+		h = scroll_fnv_val(h, d.width)
+	case render.Paint_Line:
+		h = scroll_fnv_u64(h, 15)
+		h = hash_scroll_color(h, frame, d.color, offset)
+		h = scroll_fnv_f32(h, d.a.x + offset.x)
+		h = scroll_fnv_f32(h, d.a.y + offset.y)
+		h = scroll_fnv_f32(h, d.b.x + offset.x)
+		h = scroll_fnv_f32(h, d.b.y + offset.y)
+		h = scroll_fnv_f32(h, d.thickness)
+		h = scroll_fnv_val(h, d.round_cap)
+		h = scroll_fnv_val(h, d.op)
+		h = scroll_fnv_f32(h, d.smooth_radius)
+	case render.Paint_Polyline:
+		h = scroll_fnv_u64(h, 16)
+		h = hash_scroll_color(h, frame, d.color, offset)
+		h = scroll_fnv_f32(h, d.thickness)
+		start := int(d.start)
+		end := min(len(frame.polyline_points), start + int(d.count))
+		h = scroll_fnv_u64(h, u64(max(0, end - start)))
+		for i in start ..< end {
+			pt := frame.polyline_points[i]
+			h = scroll_fnv_f32(h, pt.x + offset.x)
+			h = scroll_fnv_f32(h, pt.y + offset.y)
+		}
+	case render.Paint_Triangle:
+		h = scroll_fnv_u64(h, 17)
+		h = hash_scroll_color(h, frame, d.color, offset)
+		h = scroll_fnv_f32(h, d.p0.x + offset.x)
+		h = scroll_fnv_f32(h, d.p0.y + offset.y)
+		h = scroll_fnv_f32(h, d.p1.x + offset.x)
+		h = scroll_fnv_f32(h, d.p1.y + offset.y)
+		h = scroll_fnv_f32(h, d.p2.x + offset.x)
+		h = scroll_fnv_f32(h, d.p2.y + offset.y)
+		h = scroll_fnv_f32(h, d.stroke_width)
+		h = scroll_fnv_f32(h, d.corner_radius)
+		h = scroll_fnv_val(h, d.op)
+		h = scroll_fnv_f32(h, d.smooth_radius)
+	case render.Paint_Arc:
+		h = scroll_fnv_u64(h, 18)
+		h = hash_scroll_color(h, frame, d.color, offset)
+		h = scroll_fnv_f32(h, d.center.x + offset.x)
+		h = scroll_fnv_f32(h, d.center.y + offset.y)
+		h = scroll_fnv_f32(h, d.radius)
+		h = scroll_fnv_f32(h, d.start_angle)
+		h = scroll_fnv_f32(h, d.sweep_angle)
+		h = scroll_fnv_f32(h, d.thickness)
+		h = scroll_fnv_val(h, d.op)
+		h = scroll_fnv_f32(h, d.smooth_radius)
+	case render.Paint_Circle:
+		h = scroll_fnv_u64(h, 19)
+		h = hash_scroll_color(h, frame, d.color, offset)
+		h = scroll_fnv_f32(h, d.center.x + offset.x)
+		h = scroll_fnv_f32(h, d.center.y + offset.y)
+		h = scroll_fnv_f32(h, d.radius)
+		h = scroll_fnv_f32(h, d.stroke_width)
+		h = scroll_fnv_val(h, d.op)
+		h = scroll_fnv_f32(h, d.smooth_radius)
+	case render.Paint_Ring:
+		h = scroll_fnv_u64(h, 20)
+		h = hash_scroll_color(h, frame, d.color, offset)
+		h = scroll_fnv_f32(h, d.center.x + offset.x)
+		h = scroll_fnv_f32(h, d.center.y + offset.y)
+		h = scroll_fnv_f32(h, d.radius)
+		h = scroll_fnv_f32(h, d.thickness)
+		h = scroll_fnv_val(h, d.op)
+		h = scroll_fnv_f32(h, d.smooth_radius)
+	case render.Paint_Diamond:
+		h = scroll_fnv_u64(h, 21)
+		h = hash_scroll_color(h, frame, d.color, offset)
+		h = scroll_fnv_f32(h, d.center.x + offset.x)
+		h = scroll_fnv_f32(h, d.center.y + offset.y)
+		h = scroll_fnv_val(h, d.half_size)
+		h = scroll_fnv_f32(h, d.corner_radius)
+		h = scroll_fnv_f32(h, d.stroke_width)
+		h = scroll_fnv_val(h, d.op)
+		h = scroll_fnv_f32(h, d.smooth_radius)
+	case render.Paint_Path:
+		h = scroll_fnv_u64(h, 22)
+		h = hash_scroll_color(h, frame, d.color, offset)
+		h = scroll_fnv_val(h, d.fill_rule)
+		h = scroll_fnv_val(h, d.is_stroke)
+		h = scroll_fnv_val(h, d.stroke)
+		start := int(d.start)
+		end := min(len(frame.path_verbs), start + int(d.count))
+		h = scroll_fnv_u64(h, u64(max(0, end - start)))
+		for i in start ..< end {
+			v := frame.path_verbs[i]
+			h = scroll_fnv_val(h, v.kind)
+			if v.kind != .Close {
+				h = scroll_fnv_f32(h, v.p0.x + offset.x)
+				h = scroll_fnv_f32(h, v.p0.y + offset.y)
+				if v.kind == .Cubic_To {
+					h = scroll_fnv_f32(h, v.p1.x + offset.x)
+					h = scroll_fnv_f32(h, v.p1.y + offset.y)
+					h = scroll_fnv_f32(h, v.p2.x + offset.x)
+					h = scroll_fnv_f32(h, v.p2.y + offset.y)
+				}
+			}
+		}
+	case render.Paint_Shape_Group_Begin:
+		h = scroll_fnv_u64(h, 23)
+		h = scroll_fnv_u64(h, u64(d.member_count))
+	case render.Paint_Shape_Group_End:
+		h = scroll_fnv_u64(h, 24)
+		h = scroll_fnv_u64(h, u64(d.member_count))
+		h = hash_scroll_color(h, frame, d.style.fill, offset)
+		h = hash_scroll_color(h, frame, d.style.outline_color, offset)
+		h = scroll_fnv_f32(h, d.style.outline_width)
+		h = scroll_fnv_f32(h, d.style.outline_offset)
+		h = scroll_fnv_val(h, d.style.outer_glow_color)
+		h = scroll_fnv_f32(h, d.style.outer_glow_radius)
+		h = scroll_fnv_val(h, d.style.inner_glow_color)
+		h = scroll_fnv_f32(h, d.style.inner_glow_radius)
+		h = scroll_fnv_val(h, d.style.shadow_color)
+		h = scroll_fnv_val(h, d.style.shadow_offset)
+		h = scroll_fnv_f32(h, d.style.shadow_blur)
+		h = scroll_fnv_f32(h, d.style.shadow_spread)
+	case render.Paint_Alpha_Barrier_Begin:
+		h = scroll_fnv_u64(h, 25)
+		h = scroll_fnv_f32(h, d.opacity)
+		h = scroll_fnv_f32(h, d.blur)
+	case render.Paint_Alpha_Barrier_End:
+		h = scroll_fnv_u64(h, 26)
+		h = scroll_fnv_f32(h, d.opacity)
+		h = scroll_fnv_f32(h, d.blur)
+	case render.Paint_Backdrop_Blur, render.Paint_Layer_Draw:
+		h = scroll_fnv_u64(h, 27)
+	}
+	return h
+}
+
+@(private)
+rect_covers_clip :: proc(b: Bounds, c: render.Clip_Rect) -> bool {
+	return b.x <= c.left && b.y <= c.top && b.x + b.width >= c.right && b.y + b.height >= c.bottom
+}
+
+@(private)
+finalize_scroll_blit :: proc(build: ^Paint_Build, out: ^render.Paint_Frame, scratch: ^Paint_Scratch) {
+	out.scroll_blit = {}
+	scale := out.pixel_density > 0 ? out.pixel_density : f32(1)
+	cur_scrolls: [SCROLL_TRACK_MAX]Scroll_Track_Entry
+	cur_count := 0
+
+	for si in 0 ..< build.scroll_count {
+		rec := build.scrolls[si]
+		if !rec.closed || rec.children_cmd_end <= rec.children_cmd_start {continue}
+		r := rec.clip_rect
+		// Inset by any borders emitted on the scroll container itself.
+		for ci in rec.self_cmd_start ..< rec.children_cmd_start {
+			if ci >= len(out.commands) {break}
+			c := out.commands[ci]
+			if bd, is_bd := c.data.(render.Paint_Border); is_bd {
+				r.left = max(r.left, c.bounds.x + bd.inset + bd.width.left)
+				r.top = max(r.top, c.bounds.y + bd.inset + bd.width.top)
+				r.right = min(r.right, c.bounds.x + c.bounds.width - bd.inset - bd.width.right)
+				r.bottom = min(r.bottom, c.bounds.y + c.bounds.height - bd.inset - bd.width.bottom)
+			}
+		}
+		// Snap blit rect inward to exact device-pixel boundaries.
+		r.left = math.ceil(r.left * scale) / scale
+		r.top = math.ceil(r.top * scale) / scale
+		r.right = math.floor(r.right * scale) / scale
+		r.bottom = math.floor(r.bottom * scale) / scale
+		if r.right - r.left < 64 || r.bottom - r.top < 64 {continue}
+
+		// Verify commands emitted AFTER the scroll subtree do not overlap the interior of r.
+		// Overlay scrollbars along the right or bottom edge are trimmed cleanly.
+		overlay_ok := true
+		for ci in rec.children_cmd_end ..< len(out.commands) {
+			c := out.commands[ci]
+			vb := cmd_visual_bounds(c)
+			// Intersect with command's own clip.
+			vx0 := max(vb.x, c.clip.left)
+			vy0 := max(vb.y, c.clip.top)
+			vx1 := min(vb.x + vb.width, c.clip.right)
+			vy1 := min(vb.y + vb.height, c.clip.bottom)
+			if vx1 <= vx0 || vy1 <= vy0 {continue}
+			if vx0 < r.right && vx1 > r.left && vy0 < r.bottom && vy1 > r.top {
+				mid_x := r.left + (r.right - r.left) * 0.5
+				mid_y := r.top + (r.bottom - r.top) * 0.5
+				if vx0 > mid_x && vx0 < r.right {
+					r.right = math.floor(vx0 * scale) / scale
+				} else if vy0 > mid_y && vy0 < r.bottom {
+					r.bottom = math.floor(vy0 * scale) / scale
+				} else {
+					overlay_ok = false
+					break
+				}
+			}
+		}
+		if !overlay_ok || r.right - r.left < 64 || r.bottom - r.top < 64 {continue}
+
+		// Verify uniform opaque background behind r so shifting pixels never drags a fixed background pattern.
+		bg_hash := SCROLL_FNV_OFFSET
+		bg_hash = scroll_fnv_f32(bg_hash, scale)
+		bg_hash = scroll_fnv_val(bg_hash, out.origin)
+		opaque_bg := false
+		for ci in rec.self_cmd_start ..< rec.children_cmd_start {
+			if ci >= len(out.commands) {break}
+			c := out.commands[ci]
+			if pr, is_rect := c.data.(render.Paint_Rect); is_rect {
+				if pr.fill.gradient == 0 && pr.fill.solid.a >= 1.0 &&
+				   c.radii == {} && c.clip_index == 0 && c.overlay_index == 0 &&
+				   rect_covers_clip(c.bounds, r) {
+					opaque_bg = true
+					bg_hash = scroll_fnv_val(bg_hash, pr.fill.solid)
+				} else if clip_intersects_bounds(r, c.bounds) {
+					opaque_bg = false
+				}
+			} else if _, is_bd := c.data.(render.Paint_Border); !is_bd {
+				if clip_intersects_bounds(r, cmd_visual_bounds(c)) {
+					opaque_bg = false
+				}
+			}
+		}
+		if !opaque_bg && out.clear_color.a >= 1.0 {
+			// Check if everything before the scroll container intersecting r is just opaque solid fills covering r.
+			clean_behind := true
+			bg_hash = scroll_fnv_val(bg_hash, out.clear_color)
+			for ci in 0 ..< rec.self_cmd_start {
+				c := out.commands[ci]
+				vb := cmd_visual_bounds(c)
+				if !clip_intersects_bounds(r, vb) {continue}
+				if pr, is_rect := c.data.(render.Paint_Rect); is_rect &&
+				   pr.fill.gradient == 0 && pr.fill.solid.a >= 1.0 &&
+				   c.radii == {} && c.clip_index == 0 && c.overlay_index == 0 &&
+				   rect_covers_clip(c.bounds, r) {
+					bg_hash = scroll_fnv_val(bg_hash, pr.fill.solid)
+				} else {
+					clean_behind = false
+					break
+				}
+			}
+			opaque_bg = clean_behind
+		}
+		if !opaque_bg {continue}
+
+		// Verify no backdrop-dependent or offscreen-layer commands inside the scroll subtree.
+		inner_ok := true
+		for ci in rec.children_cmd_start ..< rec.children_cmd_end {
+			c := out.commands[ci]
+			#partial switch d in c.data {
+			case render.Paint_Backdrop_Blur, render.Paint_Layer_Draw:
+				inner_ok = false
+			case render.Paint_Alpha_Barrier_Begin:
+				if d.blur > 0 {inner_ok = false}
+			}
+			if !inner_ok {break}
+		}
+		if !inner_ok {continue}
+
+		// Compute 64px scroll-local Y-band hashes.
+		local_top := r.top + rec.offset.y
+		local_bottom := r.bottom + rec.offset.y
+		band_base := i32(math.floor(local_top / SCROLL_BAND_SIZE))
+		band_end := i32(math.ceil(local_bottom / SCROLL_BAND_SIZE))
+		band_count := int(band_end - band_base)
+		if band_count <= 0 || band_count > SCROLL_BAND_MAX {continue}
+
+		entry := Scroll_Track_Entry{
+			id         = rec.id,
+			offset     = rec.offset,
+			blit_rect  = r,
+			band_base  = band_base,
+			band_count = u16(band_count),
+			opaque_bg  = true,
+			valid      = true,
+		}
+		for bi in 0 ..< band_count {
+			entry.band_hashes[bi] = bg_hash
+		}
+		for ci in rec.children_cmd_start ..< rec.children_cmd_end {
+			c := out.commands[ci]
+			vb := cmd_visual_bounds(c)
+			if !clip_intersects_bounds(r, vb) {continue}
+			ch := hash_scroll_local_command(out, c, rec.offset, rec.clip_rect)
+			b0 := clamp(int(math.floor((vb.y + rec.offset.y) / SCROLL_BAND_SIZE)) - int(band_base), 0, band_count - 1)
+			b1 := clamp(int(math.floor((vb.y + vb.height + rec.offset.y) / SCROLL_BAND_SIZE)) - int(band_base), 0, band_count - 1)
+			for bi in b0 ..= b1 {
+				entry.band_hashes[bi] = scroll_fnv_u64(entry.band_hashes[bi], ch)
+			}
+		}
+		cur_scrolls[cur_count] = entry
+		cur_count += 1
+	}
+
+	// Match against previous frame's scroll containers to emit a single safe Paint_Scroll_Blit.
+	if scratch.prev_scroll_valid &&
+	   scratch.prev_viewport == out.viewport &&
+	   scratch.prev_origin == out.origin &&
+	   scratch.prev_density == out.pixel_density &&
+	   scratch.prev_clear_color == out.clear_color &&
+	   scratch.prev_opaque_backdrop == out.opaque_backdrop {
+		moved_count := 0
+		moved_cur := -1
+		moved_prev := -1
+		for ci in 0 ..< cur_count {
+			cur := &cur_scrolls[ci]
+			for pi in 0 ..< scratch.prev_scroll_count {
+				prev := &scratch.prev_scrolls[pi]
+				if prev.id == cur.id && prev.valid && cur.valid {
+					if prev.offset != cur.offset {
+						moved_count += 1
+						moved_cur = ci
+						moved_prev = pi
+					}
+					break
+				}
+			}
+		}
+		if moved_count == 1 {
+			cur := &cur_scrolls[moved_cur]
+			prev := &scratch.prev_scrolls[moved_prev]
+			if cur.blit_rect == prev.blit_rect {
+				r := cur.blit_rect
+				delta := prev.offset - cur.offset
+				dx_f := delta.x * scale
+				dy_f := delta.y * scale
+				dx_px := math.round(dx_f)
+				dy_px := math.round(dy_f)
+				rw_px := (r.right - r.left) * scale
+				rh_px := (r.bottom - r.top) * scale
+				if abs(dx_f - dx_px) < 1e-3 && abs(dy_f - dy_px) < 1e-3 &&
+				   (dx_px != 0 || dy_px != 0) &&
+				   abs(dx_px) < rw_px && abs(dy_px) < rh_px {
+					pres := render.Clip_Rect{
+						left   = max(r.left, r.left + delta.x),
+						top    = max(r.top, r.top + delta.y),
+						right  = min(r.right, r.right + delta.x),
+						bottom = min(r.bottom, r.bottom + delta.y),
+					}
+					if pres.right > pres.left && pres.bottom > pres.top {
+						// Find the largest contiguous run of scroll-local Y-bands overlapping `pres`
+						// whose content hashes are bit-identical between prev and cur.
+						b_start := i32(math.floor((pres.top + cur.offset.y) / SCROLL_BAND_SIZE))
+						b_end := i32(math.ceil((pres.bottom + cur.offset.y) / SCROLL_BAND_SIZE))
+						best_s, best_e := i32(0), i32(0)
+						run_s := b_start
+						in_run := false
+						for b := b_start; b < b_end; b += 1 {
+							pi := int(b - prev.band_base)
+							ci := int(b - cur.band_base)
+							match := pi >= 0 && pi < int(prev.band_count) &&
+							         ci >= 0 && ci < int(cur.band_count) &&
+							         prev.band_hashes[pi] == cur.band_hashes[ci]
+							if match {
+								if !in_run {
+									run_s = b
+									in_run = true
+								}
+								if (b + 1 - run_s) > (best_e - best_s) {
+									best_s = run_s
+									best_e = b + 1
+								}
+							} else {
+								in_run = false
+							}
+						}
+						if best_e > best_s {
+							clean_top := max(pres.top, f32(best_s * SCROLL_BAND_SIZE) - cur.offset.y)
+							clean_bottom := min(pres.bottom, f32(best_e * SCROLL_BAND_SIZE) - cur.offset.y)
+							clean_left := math.ceil(pres.left * scale) / scale
+							clean_right := math.floor(pres.right * scale) / scale
+							clean_top = math.ceil(clean_top * scale) / scale
+							clean_bottom = math.floor(clean_bottom * scale) / scale
+							if (clean_right - clean_left) * scale >= 64 && (clean_bottom - clean_top) * scale >= 64 {
+								out.scroll_blit = render.Paint_Scroll_Blit{
+									rect      = r,
+									preserved = {clean_left, clean_top, clean_right, clean_bottom},
+									delta     = delta,
+									active    = true,
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	scratch.prev_scrolls = cur_scrolls
+	scratch.prev_scroll_count = cur_count
+	scratch.prev_viewport = out.viewport
+	scratch.prev_origin = out.origin
+	scratch.prev_density = out.pixel_density
+	scratch.prev_clear_color = out.clear_color
+	scratch.prev_opaque_backdrop = out.opaque_backdrop
+	scratch.prev_scroll_valid = true
 }

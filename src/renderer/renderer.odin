@@ -666,6 +666,42 @@ Paint_Overlay_Node :: struct {
 	tint:     [4]f32,
 }
 
+Paint_Scroll_Blit :: struct {
+	rect:      Clip_Rect, // Full scroll blit viewport rect in logical units
+	preserved: Clip_Rect, // Verified-clean shifted destination sub-rect in logical units
+	delta:     [2]f32,    // Logical-unit pixel shift: prev_offset - cur_offset
+	active:    bool,
+}
+
+// Convert Paint_Scroll_Blit logical coordinates into exact clamped device-pixel
+// destination rect [l, t, r, b] and integer pixel shift (dx, dy) such that both
+// dst=[l,t,r,b] and src=[l-dx, t-dy, r-dx, b-dy] lie strictly inside [0, width] x [0, height].
+scroll_blit_pixel_bounds :: proc(frame: ^Paint_Frame, width, height: int) -> (dst: [4]int, dx, dy: int, ok: bool) {
+	if frame == nil || !frame.scroll_blit.active || width <= 0 || height <= 0 {return}
+	sb := frame.scroll_blit
+	scale := f64(frame.pixel_density > 0 ? frame.pixel_density : 1.0)
+	ox, oy := f64(frame.origin.x), f64(frame.origin.y)
+	dx_f := f64(sb.delta.x) * scale
+	dy_f := f64(sb.delta.y) * scale
+	dx = int(math.round(dx_f))
+	dy = int(math.round(dy_f))
+	if abs(dx_f - f64(dx)) > 1e-2 || abs(dy_f - f64(dy)) > 1e-2 {return}
+	if dx == 0 && dy == 0 {return}
+
+	l := int(math.ceil((f64(sb.preserved.left) - ox) * scale))
+	t := int(math.ceil((f64(sb.preserved.top) - oy) * scale))
+	r := int(math.floor((f64(sb.preserved.right) - ox) * scale))
+	b := int(math.floor((f64(sb.preserved.bottom) - oy) * scale))
+
+	// Clamp so both dst and src = dst - (dx, dy) are strictly in-bounds.
+	l = max(l, max(0, dx))
+	t = max(t, max(0, dy))
+	r = min(r, min(width, width + dx))
+	b = min(b, min(height, height + dy))
+	if r - l < 32 || b - t < 32 {return}
+	return {l, t, r, b}, dx, dy, true
+}
+
 Paint_Frame :: struct {
 	commands:        [dynamic]Render_Command,
 	layer_passes:    [dynamic]Paint_Layer_Pass,
@@ -680,6 +716,7 @@ Paint_Frame :: struct {
 	pixel_density:   f32,
 	clear_color:     RGBA,
 	opaque_backdrop: bool,
+	scroll_blit:     Paint_Scroll_Blit,
 }
 
 Render_Result :: enum {

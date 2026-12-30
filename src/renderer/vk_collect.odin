@@ -108,6 +108,7 @@ GPU_Bin_Params :: struct {
 	clear_color:   [4]f32,
 	origin:        [4]f32,
 	table_offsets: [4]u32,
+	skip_rect:     [4]u32,
 }
 
 @(private)

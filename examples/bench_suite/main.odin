@@ -17,6 +17,7 @@ Bench_Kind :: enum {
 	Flex_Wrap,
 	Grid_2D,
 	Scroll_Culled,
+	Scroll_Blit,
 	Layers_3D_FX,
 	Blur_Backdrop,
 	Path_2D_Clip,
@@ -54,6 +55,7 @@ BENCH_SPECS := [?]Bench_Spec{
 	{.Flex_Wrap,        "rich_box (flex_wrap)",         {50, 500, 2000, 5000}},
 	{.Grid_2D,          "rich_box (2D grid 6-col)",     {60, 600, 2400, 6000}},
 	{.Scroll_Culled,    "scroll + clip (culled rows)",  {100, 1000, 5000, 20000}},
+	{.Scroll_Blit,      "scroll blit (active 48px/f)",  {100, 500, 1500, 5000}},
 	{.Layers_3D_FX,     "layers (3D + color_filter)",   {4, 16, 48, 96}},
 	{.Blur_Backdrop,    "backdrop_blur (sigma=14)",     {1, 4, 12, 24}},
 	{.Path_2D_Clip,     "Path_2D + star clip_path",     {10, 50, 150, 300}},
@@ -294,6 +296,42 @@ emit_bench_scene :: proc(kind: Bench_Kind, count: int, frame_idx: int, ctx: ^sat
 			for i in 0 ..< count {
 				if sati.box({width = sati.grow(), height = sati.fixed(28), padding = {left = 10}, alignment = {.Start, .Center}, color = sati.RGBA{0.14 + pulse, 0.17, 0.22, 1}, corner_radius = sati.corners(6)}, sati.id("sr", u64(i)), ctx) {
 					sati.text("Scrolled row item", {font = runner.font, font_size = 12, color = {0.9, 0.92, 0.95, 1}}, ctx)
+				}
+			}
+		}
+
+	case .Scroll_Blit:
+		sati.set_scroll_offset({0, f32(frame_idx * 48)}, "sb_list", ctx)
+		if sati.box({
+			layout_direction = .TopToBottom,
+			width            = sati.grow(),
+			height           = sati.grow(),
+			padding          = {12, 12, 12, 12},
+			child_gap        = 8,
+			color            = sati.RGBA{0.09, 0.10, 0.13, 1},
+			scroll           = {vertical = true},
+			clip             = {vertical = true},
+		}, "sb_list", ctx) {
+			for i in 0 ..< count {
+				if sati.box({
+					layout_direction = .LeftToRight,
+					width            = sati.grow(),
+					height           = sati.fixed(48),
+					padding          = {left = 14, right = 14},
+					child_gap        = 12,
+					alignment        = {.Start, .Center},
+					color            = sati.RGBA{0.15 + f32(i % 4) * 0.02, 0.18, 0.24, 1},
+					corner_radius    = sati.corners(8),
+					border           = {width = sati.insets(1), color = sati.RGBA{0.28, 0.34, 0.45, 1}},
+					shadow           = {color = sati.RGBA{0, 0, 0, 0.35}, offset = {0, 2}, blur = 6},
+				}, sati.id("sb_r", u64(i)), ctx) {
+					if sati.box({
+						width         = sati.fixed(26),
+						height        = sati.fixed(26),
+						corner_radius = sati.corners(13),
+						color         = sati.RGBA{0.22 + f32(i % 5) * 0.12, 0.52, 0.88, 1},
+					}, sati.id("sb_d", u64(i)), ctx) {}
+					sati.text("Rich scrolled card row with border, shadow, badge and text", {font = runner.font, font_size = 13, color = {0.92, 0.94, 0.97, 1}}, ctx)
 				}
 			}
 		}

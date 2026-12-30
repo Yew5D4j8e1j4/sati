@@ -8414,3 +8414,147 @@ test_standalone_string_id_animations_advance :: proc(t: ^testing.T) {
 	testing.expect(t, ez_v > 0.05 && ez_v < 0.95, "Standalone string-ID easing must animate smoothly in flight")
 	testing.expect(t, kf_v > 0.82 && kf_v < 1.18, "Standalone string-ID keyframe loop must advance with time")
 }
+
+
+@(test)
+test_scroll_blit_pixel_exact_parity :: proc(t: ^testing.T) {
+	ctx: Context
+	W, H :: 400, 480
+	if !testing.expect(t, init_headless(W, H, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	font, ferr := load_test_font(&ctx)
+	if !testing.expect(t, ferr == .None && font != INVALID_FONT) {return}
+
+	build_scene :: proc(c: ^Context, f: Font, mutate_row: int) -> Element_ID {
+		scroller_id: Element_ID
+		if box({
+			layout_direction = .TopToBottom,
+			width            = grow(),
+			height           = grow(),
+			color            = RGBA{0.08, 0.09, 0.12, 1},
+		}, "root", c) {
+			// Fixed opaque header above the scroll viewport.
+			if box({
+				width     = grow(),
+				height    = fixed(48),
+				padding   = {left = 12, right = 12},
+				alignment = {.Start, .Center},
+				color     = RGBA{0.14, 0.16, 0.22, 1},
+			}, "hdr", c) {
+				text("Fixed Header Bar", {font = f, font_size = 16, color = RGBA{0.95, 0.96, 0.98, 1}}, c)
+			}
+			// Opaque scrollable viewport with rich cards (gradients, borders, shadows, text).
+			if box({
+				layout_direction = .TopToBottom,
+				width            = grow(),
+				height           = grow(),
+				padding          = {12, 12, 12, 12},
+				child_gap        = 10,
+				color            = RGBA{0.10, 0.11, 0.15, 1},
+				scroll           = {vertical = true},
+				clip             = {vertical = true},
+			}, "scroller", c) {
+				scroller_id = resolve_element_id(get_context_state(c), {})
+				for i in 0 ..< 40 {
+					bg := RGBA{0.16 + f32(i % 5) * 0.03, 0.19 + f32(i % 3) * 0.04, 0.26, 1}
+					if i == mutate_row {
+						bg = RGBA{0.85, 0.25, 0.22, 1}
+					}
+					if box({
+						layout_direction = .LeftToRight,
+						width            = grow(),
+						height           = fixed(52),
+						padding          = {left = 12, right = 12},
+						child_gap        = 10,
+						alignment        = {.Start, .Center},
+						color            = bg,
+						corner_radius    = corners(8),
+						border           = {width = insets(1), color = RGBA{0.35, 0.42, 0.55, 1}},
+						shadow           = {color = RGBA{0, 0, 0, 0.4}, offset = {0, 3}, blur = 6},
+					}, id("card", u64(i)), c) {
+						if box({
+							width         = fixed(28),
+							height        = fixed(28),
+							corner_radius = corners(14),
+							color         = RGBA{0.25 + f32(i % 4) * 0.15, 0.55, 0.9, 1},
+						}, id("dot", u64(i)), c) {}
+						text("Scrollable Card Row", {font = f, font_size = 14, color = RGBA{0.93, 0.95, 0.98, 1}}, c)
+					}
+				}
+			}
+		}
+		return scroller_id
+	}
+
+	// Render frame 0 at scroll offset y = 0.
+	buf0: [dynamic]u8
+	defer delete(buf0)
+	_ = begin_frame(&ctx)
+	scroller_id := build_scene(&ctx, font, -1)
+	_, _, ok0 := end_frame_to_pixels(&buf0, &ctx)
+	if !testing.expect(t, ok0 && scroller_id.id != 0, "frame 0 failed") {return}
+
+	// Helper: scroll to `scroll_y`, render with scroll blit enabled, then compare EVERY pixel
+	// against a fresh uncached full-frame render on an independent headless context.
+	verify_scroll_step :: proc(
+		t: ^testing.T,
+		ctx: ^Context,
+		font: Font,
+		scroller_id: Element_ID,
+		scroll_y: f32,
+		mutate_row: int,
+		expect_blit: bool,
+		label: string,
+	) {
+		got: [dynamic]u8
+		defer delete(got)
+		set_scroll_offset({0, scroll_y}, scroller_id, ctx)
+		_ = begin_frame(ctx)
+		_ = build_scene(ctx, font, mutate_row)
+		bw, bh, ok1 := end_frame_to_pixels(&got, ctx)
+		if !testing.expect(t, ok1 && bw == W && bh == H, label) {return}
+		testing.expect_value(t, get_scroll_info(scroller_id, ctx).offset.y, scroll_y)
+
+		state := get_context_state(ctx)
+		if expect_blit {
+			testing.expect(t, state.paint_frame.scroll_blit.active, label)
+		}
+
+		// Render ground-truth uncached full frame at the exact same scroll_y + mutate_row.
+		ref_ctx: Context
+		if !testing.expect(t, init_headless(W, H, ctx = &ref_ctx) == .None) {return}
+		defer deinit(&ref_ctx)
+		ref_font, rferr := load_test_font(&ref_ctx)
+		if !testing.expect(t, rferr == .None) {return}
+
+		_ = begin_frame(&ref_ctx)
+		ref_scroller := build_scene(&ref_ctx, ref_font, mutate_row)
+		_ = end_frame(&ref_ctx)
+		set_scroll_offset({0, scroll_y}, ref_scroller, &ref_ctx)
+		ref_px: [dynamic]u8
+		defer delete(ref_px)
+		_ = begin_frame(&ref_ctx)
+		_ = build_scene(&ref_ctx, ref_font, mutate_row)
+		rw, rh, ok2 := end_frame_to_pixels(&ref_px, &ref_ctx)
+		if !testing.expect(t, ok2 && rw == W && rh == H) {return}
+
+		diffs := 0
+		for i := 0; i < len(got); i += 4 {
+			if got[i] != ref_px[i] || got[i + 1] != ref_px[i + 1] ||
+			   got[i + 2] != ref_px[i + 2] || got[i + 3] != ref_px[i + 3] {
+				diffs += 1
+			}
+		}
+		testing.expectf(t, diffs == 0, "%s: expected 0 pixel diffs vs uncached full render, got %d", label, diffs)
+	}
+
+	// 1. Scroll DOWN by 72px (dy = -72) -> must activate scroll blit with 0 pixel diffs.
+	verify_scroll_step(t, &ctx, font, scroller_id, 72, -1, true, "scroll down +72px")
+	// 2. Scroll DOWN further by 108px (dy = -108) -> must activate scroll blit with 0 pixel diffs.
+	verify_scroll_step(t, &ctx, font, scroller_id, 180, -1, true, "scroll down +108px")
+	// 3. Scroll UP by 48px (dy = +48) -> overlap-safe reverse blit with 0 pixel diffs.
+	verify_scroll_step(t, &ctx, font, scroller_id, 132, -1, true, "scroll up -48px")
+	// 4. Scroll DOWN by 60px while mutating an interior visible card (hover-while-scrolling) -> 0 pixel diffs.
+	verify_scroll_step(t, &ctx, font, scroller_id, 192, 5, false, "scroll down +60px with interior card mutation")
+}

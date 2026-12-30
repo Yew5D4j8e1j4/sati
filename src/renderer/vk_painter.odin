@@ -1382,6 +1382,7 @@ vk_record_collected_frame :: proc(
 		chunks: []GPU_Painter_Chunk,
 		allow_cache: bool,
 		ubo_slot: ^int,
+		skip_rect: [4]u32 = {},
 	) -> bool {
 		fine_x, fine_y, coarse_x, coarse_y := gpu_tile_counts(pw, ph)
 		multi_chunk := len(chunks) > 1
@@ -1402,6 +1403,7 @@ vk_record_collected_frame :: proc(
 				clear_color   = clear_color,
 				origin        = {origin_px.x, origin_px.y, transmute(f32)chunk.cmd_start, 0},
 				table_offsets = p.table_offsets,
+				skip_rect     = skip_rect,
 			}
 			ubo_off := vk.DeviceSize(ubo_slot^) * 256
 			dyn_off := u32(ubo_off)
@@ -1543,7 +1545,7 @@ vk_record_collected_frame :: proc(
 						bw := vk_align_headroom(pw)
 						bh := vk_align_headroom(ph)
 						_ = vk_retire_shared(p, &p.blur_scratch)
-						if img, ok := vk_create_image(&p.shared.dev, bw, bh, .R8G8B8A8_UNORM, {.STORAGE}); ok {
+						if img, ok := vk_create_image(&p.shared.dev, bw, bh, .R8G8B8A8_UNORM, {.STORAGE, .TRANSFER_SRC, .TRANSFER_DST}); ok {
 							p.blur_scratch = img
 						}
 					}
@@ -1622,9 +1624,24 @@ vk_record_collected_frame :: proc(
 		return true
 	}
 
-	// Allocate p.blur_scratch upfront if any chunk needs backdrop/layer blur so it is never
-	// destroyed mid-command-buffer between a small layer pass and the full-size main pass.
-	need_blur := false
+	// Check if QBackingStore::scroll-style GPU pixel blitting is active for the main scene.
+	main_chunks_preview := p.main_chunk_start < len(p.chunks) ? p.chunks[p.main_chunk_start:] : nil
+	do_scroll_blit := false
+	sb_pres: [4]int
+	sb_dx, sb_dy: int
+	if frame.scroll_blit.active && p.cache_valid && !p.debug.force_uncached &&
+	   len(main_chunks_preview) == 1 && !main_chunks_preview[0].backdrop_blur.active {
+		if pres, dx, dy, sb_ok := scroll_blit_pixel_bounds(frame, int(w), int(h)); sb_ok {
+			do_scroll_blit = true
+			sb_pres = pres
+			sb_dx = dx
+			sb_dy = dy
+		}
+	}
+
+	// Allocate p.blur_scratch upfront if any chunk needs backdrop/layer blur or scroll blitting
+	// so it is never destroyed mid-command-buffer between passes.
+	need_blur := do_scroll_blit
 	blur_w, blur_h := w, h
 	for ch in p.chunks {
 		if ch.backdrop_blur.active {need_blur = true; break}
@@ -1638,7 +1655,7 @@ vk_record_collected_frame :: proc(
 			bw := vk_align_headroom(blur_w)
 			bh := vk_align_headroom(blur_h)
 			if !vk_retire_shared(p, &p.blur_scratch) {return false}
-			if img, ok := vk_create_image(&p.shared.dev, bw, bh, .R8G8B8A8_UNORM, {.STORAGE}); ok {
+			if img, ok := vk_create_image(&p.shared.dev, bw, bh, .R8G8B8A8_UNORM, {.STORAGE, .TRANSFER_SRC, .TRANSFER_DST}); ok {
 				p.blur_scratch = img
 			}
 		}
@@ -1669,7 +1686,51 @@ vk_record_collected_frame :: proc(
 	}
 	main_chunks := p.chunks[p.main_chunk_start:]
 	main_origin := [2]f32{math.round(frame.origin.x * scale), math.round(frame.origin.y * scale)}
-	if !dispatch_pass(p, res, cmd, p.output_image.view, w, h, frame.clear_color, main_origin, main_chunks, true, &ubo_slot) {
+	skip_rect: [4]u32
+	if do_scroll_blit && p.blur_scratch.handle != 0 {
+		copy_w := u32(sb_pres[2] - sb_pres[0])
+		copy_h := u32(sb_pres[3] - sb_pres[1])
+		src_x := i32(sb_pres[0] - sb_dx)
+		src_y := i32(sb_pres[1] - sb_dy)
+		dst_x := i32(sb_pres[0])
+		dst_y := i32(sb_pres[1])
+
+		// Overlap-safe 2-hop GPU copy: output_image[src] -> blur_scratch[0,0] -> output_image[dst].
+		vk_cmd_transition_image(cmd, p.output_image.handle, p.output_image.layout, .TRANSFER_SRC_OPTIMAL, {.SHADER_WRITE, .SHADER_READ}, {.TRANSFER_READ}, {.COMPUTE_SHADER}, {.TRANSFER})
+		p.output_image.layout = .TRANSFER_SRC_OPTIMAL
+		scratch_src_stage := p.blur_scratch.layout == .UNDEFINED ? vk.PipelineStageFlags{.TOP_OF_PIPE} : vk.PipelineStageFlags{.COMPUTE_SHADER, .TRANSFER}
+		scratch_src_acc := p.blur_scratch.layout == .UNDEFINED ? vk.AccessFlags{} : vk.AccessFlags{.SHADER_WRITE, .SHADER_READ, .TRANSFER_READ, .TRANSFER_WRITE}
+		vk_cmd_transition_image(cmd, p.blur_scratch.handle, p.blur_scratch.layout, .TRANSFER_DST_OPTIMAL, scratch_src_acc, {.TRANSFER_WRITE}, scratch_src_stage, {.TRANSFER})
+		p.blur_scratch.layout = .TRANSFER_DST_OPTIMAL
+
+		reg1 := vk.ImageCopy{
+			srcSubresource = {aspectMask = {.COLOR}, layerCount = 1},
+			srcOffset      = {src_x, src_y, 0},
+			dstSubresource = {aspectMask = {.COLOR}, layerCount = 1},
+			dstOffset      = {0, 0, 0},
+			extent         = {copy_w, copy_h, 1},
+		}
+		vk.CmdCopyImage(cmd, p.output_image.handle, .TRANSFER_SRC_OPTIMAL, p.blur_scratch.handle, .TRANSFER_DST_OPTIMAL, 1, &reg1)
+
+		vk_cmd_transition_image(cmd, p.blur_scratch.handle, .TRANSFER_DST_OPTIMAL, .TRANSFER_SRC_OPTIMAL, {.TRANSFER_WRITE}, {.TRANSFER_READ}, {.TRANSFER}, {.TRANSFER})
+		p.blur_scratch.layout = .TRANSFER_SRC_OPTIMAL
+		vk_cmd_transition_image(cmd, p.output_image.handle, .TRANSFER_SRC_OPTIMAL, .TRANSFER_DST_OPTIMAL, {.TRANSFER_READ}, {.TRANSFER_WRITE}, {.TRANSFER}, {.TRANSFER})
+		p.output_image.layout = .TRANSFER_DST_OPTIMAL
+
+		reg2 := vk.ImageCopy{
+			srcSubresource = {aspectMask = {.COLOR}, layerCount = 1},
+			srcOffset      = {0, 0, 0},
+			dstSubresource = {aspectMask = {.COLOR}, layerCount = 1},
+			dstOffset      = {dst_x, dst_y, 0},
+			extent         = {copy_w, copy_h, 1},
+		}
+		vk.CmdCopyImage(cmd, p.blur_scratch.handle, .TRANSFER_SRC_OPTIMAL, p.output_image.handle, .TRANSFER_DST_OPTIMAL, 1, &reg2)
+
+		vk_cmd_transition_image(cmd, p.output_image.handle, .TRANSFER_DST_OPTIMAL, .GENERAL, {.TRANSFER_WRITE}, {.SHADER_WRITE, .SHADER_READ}, {.TRANSFER}, {.COMPUTE_SHADER})
+		p.output_image.layout = .GENERAL
+		skip_rect = {u32(sb_pres[0]), u32(sb_pres[1]), u32(sb_pres[2]), u32(sb_pres[3])}
+	}
+	if !dispatch_pass(p, res, cmd, p.output_image.view, w, h, frame.clear_color, main_origin, main_chunks, true, &ubo_slot, skip_rect) {
 		return false
 	}
 

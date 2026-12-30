@@ -3117,6 +3117,29 @@ cpu_copy_rects :: proc(dst, src: Target, rects: []Clip) {
 	}
 }
 
+// Overlap-safe scroll pixel blit: copies src[y - dy][x - dx] -> dst[y][x] for all (x, y) in preserved.
+// Safe both for separate front->back targets and for in-place dst == src (e.g. offscreen buffer).
+cpu_scroll_blit_rect :: proc(dst, src: Target, preserved: Clip, dx, dy: int) {
+	if len(dst.pixels) == 0 || len(src.pixels) == 0 {return}
+	w := min(dst.width, src.width)
+	h := min(dst.height, src.height)
+	l := max(preserved.left, max(0, dx))
+	t := max(preserved.top, max(0, dy))
+	ri := min(preserved.right, min(w, w + dx))
+	b := min(preserved.bottom, min(h, h + dy))
+	if l >= ri || t >= b {return}
+	row_bytes := (ri - l) * size_of(u32)
+	if dy > 0 {
+		for y := b - 1; y >= t; y -= 1 {
+			mem.copy(&dst.pixels[y * dst.stride + l], &src.pixels[(y - dy) * src.stride + (l - dx)], row_bytes)
+		}
+	} else {
+		for y := t; y < b; y += 1 {
+			mem.copy(&dst.pixels[y * dst.stride + l], &src.pixels[(y - dy) * src.stride + (l - dx)], row_bytes)
+		}
+	}
+}
+
 // Geometric rectangle subtraction: out = union(a) \ union(b), clamped to [0, width) x [0, height).
 // Output rectangles are disjoint when input a rectangles are disjoint.
 cpu_subtract_rects :: proc(a, b: []Clip, width, height: int, out: ^[dynamic]Clip) {

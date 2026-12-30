@@ -16,6 +16,7 @@ CPU_Backend_Surface :: struct {
 	offscreen_h:           int,
 	slot_clips_scratch:    [dynamic]render.Clip,
 	repair_clips_scratch:  [dynamic]render.Clip,
+	scroll_clips_scratch:  [dynamic]render.Clip,
 	plat_damage_scratch:   [dynamic]plat.Damage_Rect,
 	last_dirty_hash_us:    f64,
 	last_acquire_us:       f64,
@@ -43,6 +44,7 @@ init_cpu_presenter_backend :: proc(
 	}
 	surface.slot_clips_scratch.allocator = allocator
 	surface.repair_clips_scratch.allocator = allocator
+	surface.scroll_clips_scratch.allocator = allocator
 	surface.plat_damage_scratch.allocator = allocator
 	return true
 }
@@ -81,6 +83,7 @@ cpu_backend_render :: proc(
 	h := int(paint_frame.viewport.y * scale + 0.5)
 	if w <= 0 || h <= 0 {return .Skipped_Transient}
 
+	prev_tiles_valid := surface.cpu.tiles_valid && surface.cpu.tile_w == w && surface.cpu.tile_h == h
 	t_hash := time.tick_now()
 	damage_clips, has_damage := render.cpu_compute_dirty_rects(&surface.cpu, paint_frame, w, h)
 	surface.last_dirty_hash_us = f64(time.tick_since(t_hash)) / 1000.0
@@ -121,16 +124,33 @@ cpu_backend_render :: proc(
 	target := render.Target{pixels = buf.pixels, width = buf.width, height = buf.height, stride = buf.stride}
 	glyphs := cpu_glyph_rasterizer(fonts)
 	paint_clips := full_paint ? full_rect[:] : damage_clips
+
+	// QBackingStore::scroll parity: shift preserved scroll pixels from front buffer and
+	// subtract the preserved rect from paint_clips so only newly exposed strips rasterize.
+	did_scroll_blit := false
+	t_rast := time.tick_now()
+	if !full_paint && prev_tiles_valid && len(front.pixels) > 0 && paint_frame.scroll_blit.active {
+		if pres, dx, dy, sb_ok := render.scroll_blit_pixel_bounds(paint_frame, w, h); sb_ok {
+			pres_clip := [1]render.Clip{{pres[0], pres[1], pres[2], pres[3]}}
+			front_target := render.Target{pixels = front.pixels, width = front.width, height = front.height, stride = front.stride}
+			render.cpu_scroll_blit_rect(target, front_target, pres_clip[0], dx, dy)
+			render.cpu_subtract_rects(paint_clips, pres_clip[:], w, h, &surface.scroll_clips_scratch)
+			paint_clips = surface.scroll_clips_scratch[:]
+			did_scroll_blit = true
+		}
+	}
+
 	clip_px: f64
 	for rc in paint_clips {
 		clip_px += f64(max(0, rc.right - rc.left) * max(0, rc.bottom - rc.top))
 	}
 	surface.last_paint_clip_pct = total_px > 0 ? (clip_px * 100.0 / total_px) : 0
 
-	t_rast := time.tick_now()
-	if !render.cpu_render_frame_rects(&surface.cpu, target, paint_frame, paint_clips, glyphs, surface.images) {
-		render.cpu_invalidate_tiles(&surface.cpu)
-		return .Failed
+	if len(paint_clips) > 0 {
+		if !render.cpu_render_frame_rects(&surface.cpu, target, paint_frame, paint_clips, glyphs, surface.images) {
+			render.cpu_invalidate_tiles(&surface.cpu)
+			return .Failed
+		}
 	}
 	// Qt QWaylandShmBackingStore::finalizeBackBuffer parity:
 	// copy unchanged stale pixels from the front buffer instead of re-rasterizing them.
@@ -139,7 +159,8 @@ cpu_backend_render :: proc(
 		for sd in slot_dirty_dmg {
 			append(&surface.slot_clips_scratch, render.Clip{sd.left, sd.top, sd.right, sd.bottom})
 		}
-		render.cpu_subtract_rects(surface.slot_clips_scratch[:], paint_clips, w, h, &surface.repair_clips_scratch)
+		covered_clips := did_scroll_blit ? damage_clips : paint_clips
+		render.cpu_subtract_rects(surface.slot_clips_scratch[:], covered_clips, w, h, &surface.repair_clips_scratch)
 		if len(surface.repair_clips_scratch) > 0 {
 			front_target := render.Target{pixels = front.pixels, width = front.width, height = front.height, stride = front.stride}
 			render.cpu_copy_rects(target, front_target, surface.repair_clips_scratch[:])
@@ -185,6 +206,7 @@ cpu_backend_shutdown :: proc(data: rawptr) {
 	delete(surface.offscreen_pixels)
 	delete(surface.slot_clips_scratch)
 	delete(surface.repair_clips_scratch)
+	delete(surface.scroll_clips_scratch)
 	delete(surface.plat_damage_scratch)
 	render.cpu_destroy(&surface.cpu)
 	surface^ = {}
@@ -214,6 +236,7 @@ cpu_backend_render_offscreen :: proc(
 	rows := (h + render.CPU_TILE_SIZE - 1) / render.CPU_TILE_SIZE
 	total_tiles := u32(cols * rows)
 
+	prev_tiles_valid := !force_uncached && !resized && surface.cpu.tiles_valid && surface.cpu.tile_w == w && surface.cpu.tile_h == h
 	t0 := time.tick_now()
 	damage_clips, has_damage := render.cpu_compute_dirty_rects(&surface.cpu, paint_frame, w, h)
 	hash_us = f64(time.tick_since(t0)) / 1000.0
@@ -229,6 +252,18 @@ cpu_backend_render_offscreen :: proc(
 	}
 	full_clip := [1]render.Clip{{0, 0, w, h}}
 	paint_clips := (force_uncached || resized) ? full_clip[:] : damage_clips
+
+	t1 := time.tick_now()
+	target := render.Target{pixels = surface.offscreen_pixels[:w * h], width = w, height = h, stride = w}
+	if prev_tiles_valid && paint_frame.scroll_blit.active {
+		if pres, dx, dy, sb_ok := render.scroll_blit_pixel_bounds(paint_frame, w, h); sb_ok {
+			pres_clip := [1]render.Clip{{pres[0], pres[1], pres[2], pres[3]}}
+			render.cpu_scroll_blit_rect(target, target, pres_clip[0], dx, dy)
+			render.cpu_subtract_rects(paint_clips, pres_clip[:], w, h, &surface.scroll_clips_scratch)
+			paint_clips = surface.scroll_clips_scratch[:]
+		}
+	}
+
 	painted: u32
 	for pc in paint_clips {
 		pcols := max(0, (pc.right - pc.left + render.CPU_TILE_SIZE - 1) / render.CPU_TILE_SIZE)
@@ -240,10 +275,8 @@ cpu_backend_render_offscreen :: proc(
 	stats.tiles_cached = total_tiles - painted
 	stats.cache_hit_ratio = total_tiles > 0 ? f32(stats.tiles_cached) / f32(total_tiles) : 0
 
-	t1 := time.tick_now()
-	target := render.Target{pixels = surface.offscreen_pixels[:w * h], width = w, height = h, stride = w}
 	glyphs := cpu_glyph_rasterizer(fonts)
-	ok = render.cpu_render_frame_rects(&surface.cpu, target, paint_frame, paint_clips, glyphs, surface.images)
+	ok = len(paint_clips) == 0 || render.cpu_render_frame_rects(&surface.cpu, target, paint_frame, paint_clips, glyphs, surface.images)
 	raster_us = f64(time.tick_since(t1)) / 1000.0
 	return stats, hash_us, raster_us, ok
 }

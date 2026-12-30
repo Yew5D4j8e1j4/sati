@@ -55,6 +55,7 @@ layout(std140, set = 2, binding = 0) uniform BinParams {
     vec4  clear_color;   // premultiplied linear
     vec4  origin;        // layer pass origin offset
     uvec4 table_offsets; // grad_off, overlay_off, clip_off, poly_off
+    uvec4 skip_rect;     // scroll-blit preserved pixel rect [l, t, r, b] (0 = inactive)
 } params;
 
 shared uint  s_sg_counts[16];
@@ -218,9 +219,20 @@ void main() {
             if (write_cache) {
                 tile_hashes[tile_id] = h;
             }
-            tile_paint_frame[tile_id] = params.flags.y;
-            uint slot = atomicAdd(indirect_args.x, 1u);
-            dirty_tiles[slot] = tile_id;
+            // Scroll-blit fast path: tiles strictly inside skip_rect were already
+            // copied from the previous frame's output_image, so update their hash
+            // for future frames without re-shading them.
+            bool skip_blitted = (params.skip_rect.z > params.skip_rect.x &&
+                                 params.skip_rect.w > params.skip_rect.y &&
+                                 tx * 16u >= params.skip_rect.x &&
+                                 ty * 16u >= params.skip_rect.y &&
+                                 tx * 16u + 16u <= params.skip_rect.z &&
+                                 ty * 16u + 16u <= params.skip_rect.w);
+            if (!skip_blitted) {
+                tile_paint_frame[tile_id] = params.flags.y;
+                uint slot = atomicAdd(indirect_args.x, 1u);
+                dirty_tiles[slot] = tile_id;
+            }
         }
     }
 }
