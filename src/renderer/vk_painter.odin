@@ -1129,7 +1129,7 @@ vk_append_layer :: proc(
 // Core Compute Execution (records into `cmd`, leaves output_image in GENERAL)
 // -----------------------------------------------------------------------------
 
-VK_DAMAGE_TILE :: 64
+VK_DAMAGE_TILE :: 32
 
 // Hash collected main-scene GPU_Commands into 64x64 tiles to detect unchanged frames
 // and produce exact partial damage_buffer rects for KWin + per-slot vkCmdBlitImage.
@@ -1756,7 +1756,7 @@ vk_build_slot_blits :: proc(p: ^VK_Painter, slot: ^VK_DMABUF_Slot, w, h: u32, fu
 			dstSubresource = {aspectMask = {.COLOR}, layerCount = 1},
 			dstOffsets     = {{0, 0, 0}, {i32(w), i32(h), 1}},
 		})
-	} else if len(p.damage_rects) + len(slot.stale_rects) > 4 {
+	} else if len(p.damage_rects) + len(slot.stale_rects) > 32 {
 		l, t, ri, b := i32(w), i32(h), i32(0), i32(0)
 		for r in p.damage_rects {
 			l = min(l, clamp(i32(r.left), 0, i32(w)))

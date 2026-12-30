@@ -74,6 +74,27 @@ FONT_RUN_CACHE_TTL_FRAMES :: 300
 @(private)
 FONT_RUN_CACHE_SOFT_CAP   :: 4096
 
+@(private)
+Paragraph_Key :: struct {
+	text:          string,
+	font:          Font,
+	pixel_size:    u16,
+	density:       u32,
+	spacing:       u32,
+	line_height:   u16,
+	wrap_mode:     Text_Wrap_Mode,
+	ellipsis:      bool,
+	right_to_left: bool,
+	width_q:       i32, // quantized to 1/4 px, or -1 when width-independent
+}
+
+@(private)
+Paragraph_Entry :: struct {
+	lines:      []Text_Run,
+	height:     f32,
+	last_frame: u64,
+}
+
 Font_Stats :: struct {
 	shape_calls:     u64,
 	measure_calls:   u64,
@@ -88,6 +109,7 @@ Font_Stats :: struct {
 Fonts :: struct {
 	frame: u64,
 	runs: map[Font_Run_Key]Font_Run_Entry,
+	paragraphs: map[Paragraph_Key]Paragraph_Entry,
 	runs_revision: u64,
 	fonts: [dynamic]Font_Entry,
 	builtin_font: Font,
@@ -211,6 +233,14 @@ font_run_free :: proc(run: Text_Run, allocator: mem.Allocator) {
 }
 
 @(private)
+paragraph_entry_free :: proc(entry: Paragraph_Entry, allocator: mem.Allocator) {
+	for run in entry.lines {
+		font_run_free(run, allocator)
+	}
+	delete(entry.lines, allocator)
+}
+
+@(private)
 font_runs_prune :: proc(fonts: ^Fonts, release_all := false) {
 	allocator := fonts.fonts.allocator
 	if release_all || fonts.runs_revision != fonts.revision {
@@ -220,6 +250,11 @@ font_runs_prune :: proc(fonts: ^Fonts, release_all := false) {
 			font_run_free(entry.run, allocator)
 		}
 		clear(&fonts.runs)
+		for pkey, pentry in fonts.paragraphs {
+			delete(pkey.text, allocator)
+			paragraph_entry_free(pentry, allocator)
+		}
+		clear(&fonts.paragraphs)
 		fonts.runs_revision = fonts.revision
 		return
 	}
@@ -230,6 +265,13 @@ font_runs_prune :: proc(fonts: ^Fonts, release_all := false) {
 		delete_key(&fonts.runs, key)
 		delete(key.text, allocator)
 		font_run_free(entry.run, allocator)
+	}
+	pttl: u64 = len(fonts.paragraphs) > FONT_RUN_CACHE_SOFT_CAP ? 1 : FONT_RUN_CACHE_TTL_FRAMES
+	for pkey, pentry in fonts.paragraphs {
+		if fonts.frame - pentry.last_frame <= pttl {continue}
+		delete_key(&fonts.paragraphs, pkey)
+		delete(pkey.text, allocator)
+		paragraph_entry_free(pentry, allocator)
 	}
 }
 
@@ -628,6 +670,7 @@ font_shutdown :: proc(state: ^Fonts) {
 	if state == nil {return}
 	font_runs_prune(state, release_all = true)
 	delete(state.runs)
+	delete(state.paragraphs)
 	cpu_font_cache_shutdown(state)
 	for &entry in state.fonts {
 		if entry.handle == DEFAULT_FONT {

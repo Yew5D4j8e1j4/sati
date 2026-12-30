@@ -2832,7 +2832,7 @@ text_input_impl :: proc(
 					pre_shaped = true,
 					offset     = text_offset,
 					line_origins = origins,
-					lines      = text_runs,
+					lines      = text_runs[:],
 					config     = {
 						font           = cfg.font,
 						font_size      = font_size,
@@ -3096,7 +3096,7 @@ reflow_text_input_canvases :: proc(state: ^State) {
 			}
 			if i < len(text_runs) {text_runs[i] = line.run}
 		}
-		elem.text.lines = text_runs
+		elem.text.lines = text_runs[:]
 		elem.text.line_origins = origins
 		canvas.width = max_w
 		canvas.height = total_h

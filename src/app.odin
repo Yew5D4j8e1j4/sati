@@ -596,6 +596,7 @@ init_context :: proc(title: cstring,
 
 	state.fonts.fonts.allocator = allocator
 	state.fonts.runs = make(map[Font_Run_Key]Font_Run_Entry, allocator)
+	state.fonts.paragraphs = make(map[Paragraph_Key]Paragraph_Entry, allocator)
 	when ODIN_OS == .Linux {
 		if headless {
 			state.fonts.text_backend = hb_ft_text_backend(&state.fonts)

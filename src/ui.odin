@@ -614,7 +614,6 @@ add_text :: proc(value: string, config: Text_Config, ctx: ^Context, ellipsis := 
 	owned, err := strings.clone(value, allocator)
 	if err != nil {layout_submit_failed(state, "could not copy text"); return 0}
 	text^ = {state = state, value = owned, config = config, ellipsis = ellipsis || config.ellipsis}
-	text.lines.allocator = allocator
 	if text.config.color == nil {
 		if pal := get_palette_ptr(state); pal != nil {
 			text.config.color = pal.color_text
@@ -1487,7 +1486,7 @@ Frame_Text :: struct {
 	state:         ^State,
 	value:         string,
 	config:        Text_Config,
-	lines:         [dynamic]Text_Run,
+	lines:         []Text_Run,
 	pre_shaped:    bool,
 	ellipsis:      bool,
 	has_wrapped:   bool,
@@ -1791,13 +1790,97 @@ wrap_text :: proc(text: ^Frame_Text, width: f32, out_lines: ^[dynamic]Text_Run =
 	return height, true
 }
 
+// Qt QTextLayout paragraph cache: caches wrapped & positioned lines per (text, font, size, wrap_mode, width)
+// so repeated or unchanged text blocks skip word-breaking, shaping, and per-frame scratch allocations.
+@(private)
+wrap_text_cached :: proc(text: ^Frame_Text, width: f32) -> (height: f32, ok: bool) {
+	state := text.state
+	fonts := &state.fonts
+	if fonts.runs_revision != fonts.revision {
+		font_runs_prune(fonts, release_all = true)
+	}
+	entry, handle := resolve_font(fonts, text.config.font)
+	if entry != nil {
+		density := state.layout.pixel_density
+		pixel_size := u16(max(math.round(f32(text.config.font_size) * density), 1))
+		needs_width := text.config.wrap_mode == .Words || text.ellipsis
+		width_q := needs_width ? i32(math.round(width * 4.0)) : i32(-1)
+		pkey := Paragraph_Key{
+			text          = text.value,
+			font          = handle,
+			pixel_size    = pixel_size,
+			density       = transmute(u32)density,
+			spacing       = transmute(u32)f32(text.config.letter_spacing),
+			line_height   = text.config.line_height,
+			wrap_mode     = text.config.wrap_mode,
+			ellipsis      = text.ellipsis,
+			right_to_left = text.config.right_to_left,
+			width_q       = width_q,
+		}
+		if cached := &fonts.paragraphs[pkey]; cached != nil {
+			cached.last_frame = fonts.frame
+			text.lines = cached.lines
+			return cached.height, true
+		}
+
+		// Cache miss: wrap into a temp buffer, then store persistent cloned runs in fonts.paragraphs.
+		tmp_lines: [dynamic]Text_Run
+		tmp_lines.allocator = context.temp_allocator
+		h, wok := wrap_text(text, width, &tmp_lines)
+		if !wok {return 0, false}
+
+		persistent := fonts.fonts.allocator
+		owned_text, terr := strings.clone(text.value, persistent)
+		if terr == nil {
+			owned_lines, lerr := make([]Text_Run, len(tmp_lines), persistent)
+			if lerr == nil {
+				cloned_ok := true
+				for run, i in tmp_lines {
+					cr, cok := font_run_clone(run, persistent)
+					if !cok {
+						for j in 0 ..< i {font_run_free(owned_lines[j], persistent)}
+						cloned_ok = false
+						break
+					}
+					owned_lines[i] = cr
+				}
+				if cloned_ok {
+					pkey.text = owned_text
+					_, slot, _, merr := map_entry(&fonts.paragraphs, pkey)
+					if merr == nil {
+						slot^ = {lines = owned_lines, height = h, last_frame = fonts.frame}
+						text.lines = slot.lines
+						return h, true
+					}
+					for run in owned_lines {font_run_free(run, persistent)}
+				}
+				delete(owned_lines, persistent)
+			}
+			delete(owned_text, persistent)
+		}
+		// Fallback to frame scratch if persistent cache insert failed.
+		scratch_alloc := scratch_allocator(state.layout.building.scratch)
+		if cloned, cerr := slice.clone(tmp_lines[:], scratch_alloc); cerr == nil {
+			text.lines = cloned
+		}
+		return h, true
+	}
+
+	tmp_lines: [dynamic]Text_Run
+	tmp_lines.allocator = scratch_allocator(state.layout.building.scratch)
+	h, wok := wrap_text(text, width, &tmp_lines)
+	if !wok {return 0, false}
+	text.lines = tmp_lines[:]
+	return h, true
+}
+
 @(private)
 frame_text_reflow :: proc(element: ^Element, width: f32) -> (height: f32, ok: bool) {
 	t := element.text
 	if t.finalized {
 		return wrap_text(t, width)
 	}
-	height, ok = wrap_text(t, width, &t.lines)
+	height, ok = wrap_text_cached(t, width)
 	if ok {
 		t.has_wrapped = true
 		t.wrapped_width = width
@@ -2201,7 +2284,7 @@ prepaint :: proc(state: ^State) -> bool {
 	for &element in elements {
 		if element.text == nil || element.text.pre_shaped {continue}
 		if !element.text.has_wrapped || element.text.wrapped_width != element.geometry.bounds.width {
-			if _, ok := wrap_text(element.text, element.geometry.bounds.width, &element.text.lines); !ok {return false}
+			if _, ok := wrap_text_cached(element.text, element.geometry.bounds.width); !ok {return false}
 			element.text.has_wrapped = true
 			element.text.wrapped_width = element.geometry.bounds.width
 		}
