@@ -222,6 +222,8 @@ SIMD4_255   :: #simd[4]u32{255, 255, 255, 255}
 SIMD8_LANES :: #simd[8]u32{0x00ff00ff, 0x00ff00ff, 0x00ff00ff, 0x00ff00ff, 0x00ff00ff, 0x00ff00ff, 0x00ff00ff, 0x00ff00ff}
 @(private)
 SIMD8_HALF  :: #simd[8]u32{0x00800080, 0x00800080, 0x00800080, 0x00800080, 0x00800080, 0x00800080, 0x00800080, 0x00800080}
+@(private)
+SIMD8_255   :: #simd[8]u32{255, 255, 255, 255, 255, 255, 255, 255}
 
 @(private)
 simd_multiply4 :: #force_inline proc(color, factor: #simd[4]u32) -> #simd[4]u32 {
@@ -279,7 +281,15 @@ simd_blit_source_over :: proc(dest, source: []u32) {
 	i := 0
 	src_ptr := raw_data(source)
 	dst_ptr := raw_data(dest)
-	for i + 4 <= n {
+	for i + 8 <= n {
+		s := intrinsics.unaligned_load((^#simd[8]u32)(src_ptr[i:]))
+		dp := (^#simd[8]u32)(dst_ptr[i:])
+		d := intrinsics.unaligned_load(dp)
+		w := SIMD8_255 - simd.shr(s, 24)
+		intrinsics.unaligned_store(dp, s + simd_multiply8(d, w))
+		i += 8
+	}
+	if i + 4 <= n {
 		s := intrinsics.unaligned_load((^#simd[4]u32)(src_ptr[i:]))
 		dp := (^#simd[4]u32)(dst_ptr[i:])
 		d := intrinsics.unaligned_load(dp)
@@ -291,6 +301,59 @@ simd_blit_source_over :: proc(dest, source: []u32) {
 		s := source[i]
 		w := 255 - (s >> 24)
 		dest[i] = s + multiply(dest[i], w)
+	}
+}
+
+// Qt QDrawHelper::qt_alphamapblit_argb32 parity:
+// 8-wide SIMD Source_Over composite of an A8 alpha mask (glyphs & cached drop shadows)
+// with fast all-zero 8-byte skip. Bit-for-bit identical to scalar blit_mask.
+@(private)
+simd_blit_mask_source_over :: proc(dest: []u32, alpha: []u8, brush_color: u32) {
+	n := len(alpha)
+	i := 0
+	dst_ptr := raw_data(dest)
+	a_ptr := raw_data(alpha)
+	if n >= 8 {
+		brush8: #simd[8]u32 = brush_color
+		for i + 8 <= n {
+			if intrinsics.unaligned_load((^u64)(a_ptr[i:])) == 0 {
+				i += 8
+				continue
+			}
+			a8 := #simd[8]u32{
+				u32(a_ptr[i + 0]), u32(a_ptr[i + 1]), u32(a_ptr[i + 2]), u32(a_ptr[i + 3]),
+				u32(a_ptr[i + 4]), u32(a_ptr[i + 5]), u32(a_ptr[i + 6]), u32(a_ptr[i + 7]),
+			}
+			c8 := simd_multiply8(brush8, a8)
+			w8 := SIMD8_255 - simd.shr(c8, 24)
+			dp := (^#simd[8]u32)(dst_ptr[i:])
+			d8 := intrinsics.unaligned_load(dp)
+			intrinsics.unaligned_store(dp, c8 + simd_multiply8(d8, w8))
+			i += 8
+		}
+	}
+	if i + 4 <= n {
+		if intrinsics.unaligned_load((^u32)(a_ptr[i:])) == 0 {
+			i += 4
+		} else {
+			brush4: #simd[4]u32 = brush_color
+			a4 := #simd[4]u32{
+				u32(a_ptr[i + 0]), u32(a_ptr[i + 1]), u32(a_ptr[i + 2]), u32(a_ptr[i + 3]),
+			}
+			c4 := simd_multiply4(brush4, a4)
+			w4 := SIMD4_255 - simd.shr(c4, 24)
+			dp := (^#simd[4]u32)(dst_ptr[i:])
+			d4 := intrinsics.unaligned_load(dp)
+			intrinsics.unaligned_store(dp, c4 + simd_multiply4(d4, w4))
+			i += 4
+		}
+	}
+	for ; i < n; i += 1 {
+		a := u32(a_ptr[i])
+		if a == 0 {continue}
+		c := a == 255 ? brush_color : multiply(brush_color, a)
+		w := 255 - (c >> 24)
+		dest[i] = w == 0 ? c : c + multiply(dest[i], w)
 	}
 }
 
@@ -927,13 +990,7 @@ blit_mask :: proc(target: Target, mask: A8_Mask, x, y: int, brush: Brush, clip: 
 			ri := min(region.right, span.right)
 			if l >= ri {continue}
 			if span.alpha == 255 && brush.composition == .Source_Over {
-				for col in l..<ri {
-					alpha := u32(src_row[col - x])
-					if alpha == 0 {continue}
-					color := alpha == 255 ? brush.color : multiply(brush.color, alpha)
-					weight := 255 - (color >> 24)
-					dst_row[col] = weight == 0 ? color : color + multiply(dst_row[col], weight)
-				}
+				simd_blit_mask_source_over(dst_row[l:ri], src_row[l - x : ri - x], brush.color)
 			} else {
 				for col in l..<ri {
 					alpha := coverage_product(u32(src_row[col - x]), span.alpha)
@@ -1448,7 +1505,13 @@ blend_gradient_span :: proc(target: Target, g: ^Raster_Gradient, y, left, right:
 		FIXPT_MAX :: f64(max(i32) >> 9)
 		if inc > -1e-5 && inc < 1e-5 {
 			c := abs(t) < FIXPT_MAX ? gradient_pixel_fixed(g, int(t * 256.0)) : gradient_pixel_float(g, t / f64(GRADIENT_TABLE_SIZE))
-			for &pixel in row {pixel = blend_gradient_pixel(pixel, c, coverage, g.composition)}
+			src := coverage == 255 ? c : multiply(c, coverage)
+			w := g.composition == .Source ? 255 - coverage : 255 - (src >> 24)
+			if w == 0 {
+				slice.fill(row, src)
+			} else if src != 0 || w != 255 {
+				simd_blend_solid(row, src, w)
+			}
 		} else if abs(t) < FIXPT_MAX && abs(inc) < FIXPT_MAX && abs(t + inc * f64(length)) < FIXPT_MAX {
 			t_fixed := int(t * 256.0)
 			inc_fixed := int(inc * 256.0)
@@ -2911,6 +2974,22 @@ CPU_Cached_Image :: struct {
 // Reusable state for rendering Paint_Frame display lists onto any Target.
 // Independent of SDL, Wayland, and windowing.
 CPU_SHADOW_CACHE_CAP :: 64
+CPU_GRADIENT_CACHE_CAP :: 16
+
+@(private)
+CPU_Gradient_Key :: struct {
+	stops_rgba: [GRADIENT_STOP_MAX]u32,
+	stops_pos:  [GRADIENT_STOP_MAX]u16,
+	count:      u8,
+}
+
+@(private)
+CPU_Gradient_Entry :: struct {
+	key:      CPU_Gradient_Key,
+	table:    [GRADIENT_TABLE_SIZE]u32,
+	last_use: u64,
+	valid:    bool,
+}
 
 @(private)
 CPU_Shadow_Key :: struct {
@@ -2943,6 +3022,8 @@ CPU_Renderer :: struct {
 	glyph_cache:      map[Glyph_Key]CPU_Cached_Glyph,
 	shadow_cache:     [CPU_SHADOW_CACHE_CAP]CPU_Shadow_Entry,
 	shadow_clock:     u64,
+	gradient_cache:   [CPU_GRADIENT_CACHE_CAP]CPU_Gradient_Entry,
+	gradient_clock:   u64,
 	image_scratch:    [dynamic]u32,
 	image_cache:      map[Image_Handle]CPU_Cached_Image,
 	path_scratch:     [dynamic]Path_Element,
@@ -3826,7 +3907,7 @@ build_per_corner_rounded_rect :: proc(r: ^CPU_Renderer, rect: Rect, radii: Corne
 }
 
 @(private)
-resolve_paint_gradient :: proc(frame: ^Paint_Frame, color: Paint_Color, overlay_index: u32, ox, oy, scale: f64, out: ^Raster_Gradient) -> bool {
+resolve_paint_gradient :: proc(frame: ^Paint_Frame, color: Paint_Color, overlay_index: u32, ox, oy, scale: f64, out: ^Raster_Gradient, r: ^CPU_Renderer = nil) -> bool {
 	if color.gradient == 0 || int(color.gradient) > len(frame.gradients) {return false}
 	pg := frame.gradients[color.gradient - 1]
 	if pg.value.kind != .Linear || pg.value.count == 0 {return false}
@@ -3843,18 +3924,70 @@ resolve_paint_gradient :: proc(frame: ^Paint_Frame, color: Paint_Color, overlay_
 
 	stops: [GRADIENT_STOP_MAX]Gradient_Stop
 	n := min(int(pg.value.count), GRADIENT_STOP_MAX)
+	gkey := CPU_Gradient_Key{count = u8(n)}
 	for i in 0..<n {
 		s := pg.value.stops[i]
 		sc := apply_overlay_rgba(frame, overlay_index, s.color)
+		sr := srgb_f32_to_u8(sc.r)
+		sg := srgb_f32_to_u8(sc.g)
+		sb := srgb_f32_to_u8(sc.b)
+		sa := srgb_f32_to_u8(sc.a)
 		stops[i] = {
 			position = f64(s.offset),
-			r = srgb_f32_to_u8(sc.r),
-			g = srgb_f32_to_u8(sc.g),
-			b = srgb_f32_to_u8(sc.b),
-			a = srgb_f32_to_u8(sc.a),
+			r = sr, g = sg, b = sb, a = sa,
 		}
+		gkey.stops_rgba[i] = (u32(sa) << 24) | (u32(sr) << 16) | (u32(sg) << 8) | u32(sb)
+		gkey.stops_pos[i] = u16(clamp(math.round(f64(s.offset) * 65535.0), 0.0, 65535.0))
 	}
-	return init_linear_gradient(out, origin, end, stops[:n], .Pad, .Source_Over)
+
+	// Set linear geometry directly.
+	out.kind = .Linear
+	out.spread = .Pad
+	out.composition = .Source_Over
+	gx := end.x - origin.x
+	gy := end.y - origin.y
+	l := gx * gx + gy * gy
+	out.lin_l = l
+	if l != 0 {
+		inv := 1.0 / l
+		out.lin_dx = gx * inv
+		out.lin_dy = gy * inv
+		out.lin_off = -(origin.x * gx + origin.y * gy) * inv
+	} else {
+		out.lin_dx = 0
+		out.lin_dy = 0
+		out.lin_off = 0
+	}
+
+	// Qt QSpanData::gradient.colorTable parity: reuse cached 1024-entry LUT on repeated gradients.
+	if r != nil {
+		r.gradient_clock += 1
+		victim := 0
+		oldest := max(u64)
+		for i in 0 ..< CPU_GRADIENT_CACHE_CAP {
+			e := &r.gradient_cache[i]
+			if e.valid && e.key == gkey {
+				e.last_use = r.gradient_clock
+				out.table = e.table
+				return true
+			}
+			if !e.valid {
+				victim = i
+				oldest = 0
+			} else if e.last_use < oldest {
+				oldest = e.last_use
+				victim = i
+			}
+		}
+		if !build_gradient_table(&out.table, stops[:n]) {return false}
+		e := &r.gradient_cache[victim]
+		e.key = gkey
+		e.table = out.table
+		e.last_use = r.gradient_clock
+		e.valid = true
+		return true
+	}
+	return build_gradient_table(&out.table, stops[:n])
 }
 
 @(private)
@@ -3870,7 +4003,7 @@ draw_path_cmd :: proc(
 	if len(elems) == 0 {return}
 
 	grad: Raster_Gradient
-	is_grad := resolve_paint_gradient(frame, d.color, cmd.overlay_index, ox, oy, scale, &grad)
+	is_grad := resolve_paint_gradient(frame, d.color, cmd.overlay_index, ox, oy, scale, &grad, r)
 	brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, cmd.overlay_index, d.color.solid)), .Source_Over}
 
 	if d.is_stroke {
@@ -3901,7 +4034,7 @@ draw_rect_cmd :: proc(
 	if rect.width <= 0 || rect.height <= 0 {return}
 
 	grad: Raster_Gradient
-	is_grad := resolve_paint_gradient(frame, d.fill, cmd.overlay_index, ox, oy, scale, &grad)
+	is_grad := resolve_paint_gradient(frame, d.fill, cmd.overlay_index, ox, oy, scale, &grad, r)
 	brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, cmd.overlay_index, d.fill.solid)), .Source_Over}
 
 	if has_radius(cmd.radii) {
@@ -4447,9 +4580,9 @@ cpu_shadow_blend_span :: proc(target: Target, y, x0, x1: int, color: u32, clip: 
 	if path_clip == nil {
 		weight := 255 - (color >> 24)
 		if weight == 0 {
-			for col in l ..< ri {dst_row[col] = color}
+			slice.fill(dst_row[l:ri], color)
 		} else {
-			for col in l ..< ri {dst_row[col] = color + multiply(dst_row[col], weight)}
+			simd_blend_solid(dst_row[l:ri], color, weight)
 		}
 		return
 	}
@@ -4517,15 +4650,10 @@ cpu_blit_shadow_9slice :: proc(
 		lr := min(min(mid_l, clip.right), target.width)
 		if ll < lr && yt < yb {
 			if path_clip == nil {
+				alpha_slice := mid_row[ll - sx0 : lr - sx0]
 				for y in yt ..< yb {
 					dst_row := target.pixels[y * target.stride:]
-					for col in ll ..< lr {
-						cov := u32(mid_row[col - sx0])
-						if cov == 0 {continue}
-						c := cov == 255 ? brush.color : multiply(brush.color, cov)
-						w := 255 - (c >> 24)
-						dst_row[col] = w == 0 ? c : c + multiply(dst_row[col], w)
-					}
+					simd_blit_mask_source_over(dst_row[ll:lr], alpha_slice, brush.color)
 				}
 			} else {
 				edge_mask := A8_Mask{pixels = mid_row[:s], width = s, height = 1, stride = s}
@@ -4539,15 +4667,10 @@ cpu_blit_shadow_9slice :: proc(
 		rr := min(min(sx1, clip.right), target.width)
 		if rl < rr && yt < yb {
 			if path_clip == nil {
+				alpha_slice := mid_row[s + 1 + (rl - mid_r) : s + 1 + (rr - mid_r)]
 				for y in yt ..< yb {
 					dst_row := target.pixels[y * target.stride:]
-					for col in rl ..< rr {
-						cov := u32(mid_row[s + 1 + (col - mid_r)])
-						if cov == 0 {continue}
-						c := cov == 255 ? brush.color : multiply(brush.color, cov)
-						w := 255 - (c >> 24)
-						dst_row[col] = w == 0 ? c : c + multiply(dst_row[col], w)
-					}
+					simd_blit_mask_source_over(dst_row[rl:rr], alpha_slice, brush.color)
 				}
 			} else {
 				edge_mask := A8_Mask{pixels = mid_row[s + 1 : s + 1 + s], width = s, height = 1, stride = s}

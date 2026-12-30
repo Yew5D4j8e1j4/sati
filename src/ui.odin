@@ -1552,9 +1552,12 @@ frame_text_intrinsic :: proc(text: ^Frame_Text) -> (intrinsic: layout_engine.Int
 					}
 					words = tail
 				}
-				if cached != nil {
-					cached.max_word_width = max_w
-					cached.has_max_word = true
+				// Re-lookup after frame_shape loop because shaping words may insert into and rehash state.fonts.runs.
+				if entry != nil {
+					if updated := &state.fonts.runs[key]; updated != nil {
+						updated.max_word_width = max_w
+						updated.has_max_word = true
+					}
 				}
 				intrinsic.minimum[.X] = max(intrinsic.minimum[.X], max_w)
 			}
