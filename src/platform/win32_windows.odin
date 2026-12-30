@@ -167,6 +167,7 @@ win32_backend :: proc(b: ^Win32_Backend) -> Backend {
 		set_window_state     = win32_set_window_state,
 		set_window_hit_test  = win32_set_window_hit_test,
 		capture_pointer      = win32_capture_pointer,
+		set_pointer_lock     = win32_set_pointer_lock,
 		start_system_move    = win32_start_system_move,
 		start_system_resize  = win32_start_system_resize,
 		apply_output         = win32_apply_output,
@@ -718,6 +719,29 @@ win32_capture_pointer :: proc(data: rawptr, enabled: bool) -> bool {
 		win32.ReleaseCapture()
 		b.captured_hwnd = nil
 	}
+	return true
+}
+
+@(private)
+win32_set_pointer_lock :: proc(data: rawptr, handle: Window_Handle, locked: bool) -> bool {
+	b := cast(^Win32_Backend)data
+	if b == nil {return false}
+	if !locked {
+		_ = win32.ClipCursor(nil)
+		win32.ShowCursor(true)
+		return true
+	}
+	w := win32_find_window(b, handle)
+	if w == nil || w.hwnd == nil {return false}
+	rc: win32.RECT
+	if !win32.GetClientRect(w.hwnd, &rc) {return false}
+	tl := win32.POINT{rc.left, rc.top}
+	br := win32.POINT{rc.right, rc.bottom}
+	_ = win32.ClientToScreen(w.hwnd, &tl)
+	_ = win32.ClientToScreen(w.hwnd, &br)
+	screen_rc := win32.RECT{tl.x, tl.y, br.x, br.y}
+	if !win32.ClipCursor(&screen_rc) {return false}
+	win32.ShowCursor(false)
 	return true
 }
 
