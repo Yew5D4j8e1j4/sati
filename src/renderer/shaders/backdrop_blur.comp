@@ -1,10 +1,11 @@
 #version 450
 
-// 2-pass separable Gaussian backdrop blur compute shader for Sati's Vulkan renderer.
-// Pass 0 (pass_dir == 0): Horizontal blur from output_image -> blur_scratch over the
-//   vertically-padded region so Pass 1 has valid horizontal samples.
-// Pass 1 (pass_dir == 1): Vertical blur from blur_scratch -> output_image masked by
-//   an anti-aliased rounded-rectangle SDF.
+// Optimized 2-pass separable Gaussian blur compute shader for Sati's Vulkan renderer.
+// - Small/medium radii (rad <= 16): Cooperative on-chip shared-memory (LDS) tile preload
+//   so each 16x16 workgroup loads the 16 + 2*rad apron once (~3 imageLoads/thread instead of 33).
+// - Large radii (rad > 16): Smooth strided Gaussian (step = ceil(rad / 12)) capped at <= 25 taps/pass
+//   instead of 129 taps/pass, eliminating the >100-tap iGPU bandwidth bottleneck while remaining
+//   visually identical for low-frequency large-sigma Gaussian blurs.
 
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
@@ -20,26 +21,34 @@ layout(set = 0, binding = 2, std140) uniform BlurParams {
 } params;
 
 float sd_rounded_box(vec2 p, vec2 b, vec4 r) {
-    // r = (tl, tr, br, bl)
     vec2 rr = (p.x > 0.0) ? vec2(r.y, r.z) : vec2(r.x, r.w);
     float rad = (p.y > 0.0) ? rr.y : rr.x;
     vec2 q = abs(p) - b + vec2(rad);
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - rad;
 }
 
-shared float s_weights[129];
+// Max 25 taps (k in [-12..+12]) when strided, or 33 taps (k in [-16..+16]) in LDS fast path.
+shared float s_weights[33];
+// Shared tile cache for LDS fast path: 16 rows x (16 + 32) = 768 vec4s (~12 KB, fits easily in 32/64KB LDS).
+shared vec4 s_tile[16][48];
 
 void main() {
     float sigma = max(params.cfg.x, 0.25);
     int rad = clamp(int(params.cfg.y + 0.5), 1, 64);
-    int klen = rad * 2 + 1;
-    uint lid = gl_LocalInvocationID.y * 16u + gl_LocalInvocationID.x;
+    bool vertical = params.cfg.z > 0.5;
+    uint lx = gl_LocalInvocationID.x;
+    uint ly = gl_LocalInvocationID.y;
+    uint lid = ly * 16u + lx;
 
-    // Precompute Gaussian kernel once per 16x16 workgroup (zero exp() in pixel loop).
+    // Choose stride: 1 for rad <= 16 (LDS fast path), else step so half_taps <= 12 (max 25 taps).
+    int stride = (rad <= 16) ? 1 : ((rad + 11) / 12);
+    int half_taps = (rad <= 16) ? rad : (rad / stride);
+    int klen = half_taps * 2 + 1;
+
+    // Precompute normalized Gaussian kernel once per workgroup.
     if (int(lid) < klen) {
-        int k = int(lid) - rad;
-        float inv_2s2 = -0.5 / (sigma * sigma);
-        s_weights[lid] = exp(float(k * k) * inv_2s2);
+        float dist = float((int(lid) - half_taps) * stride);
+        s_weights[lid] = exp(-0.5 * (dist * dist) / (sigma * sigma));
     }
     barrier();
     if (lid == 0u) {
@@ -52,43 +61,100 @@ void main() {
             s_weights[i] *= inv_w;
         }
     }
-    barrier();
 
-    ivec2 px = params.region.xy + ivec2(gl_GlobalInvocationID.xy);
-    if (px.x >= params.region.z || px.y >= params.region.w) {
-        return;
-    }
+    ivec2 wg_base = params.region.xy + ivec2(gl_WorkGroupID.xy) * 16;
+    ivec2 px = wg_base + ivec2(lx, ly);
 
-    bool vertical = params.cfg.z > 0.5;
-
-    float cov = 1.0;
-    if (vertical) {
-        vec2 center = params.shape.xy + params.shape.zw * 0.5;
-        vec2 half_size = params.shape.zw * 0.5;
-        vec2 local = vec2(px) + vec2(0.5) - center;
-        float d = sd_rounded_box(local, half_size, params.radii);
-        cov = clamp(0.5 - d, 0.0, 1.0);
-        if (cov <= 0.001) {
+    // ── Fast Path A: Cooperative LDS shared-memory tile preload (rad <= 16, stride == 1) ──
+    if (stride == 1) {
+        if (!vertical) {
+            int cmin = params.clamp_rect.x;
+            int cmax = params.clamp_rect.z;
+            int py = clamp(px.y, params.clamp_rect.y, params.clamp_rect.w);
+            int span = 16 + 2 * rad;
+            for (int tx = int(lx); tx < span; tx += 16) {
+                int sx = clamp(wg_base.x - rad + tx, cmin, cmax);
+                s_tile[ly][tx] = imageLoad(src_img, ivec2(sx, py));
+            }
+            barrier();
+            if (px.x >= params.region.z || px.y >= params.region.w) {
+                return;
+            }
+            vec4 acc = vec4(0.0);
+            int base = int(lx);
+            for (int i = 0; i < klen; ++i) {
+                acc += s_tile[ly][base + i] * s_weights[i];
+            }
+            imageStore(dst_img, px, clamp(acc, 0.0, 1.0));
+            return;
+        } else {
+            int cmin = params.clamp_rect.y;
+            int cmax = params.clamp_rect.w;
+            int sx = clamp(px.x, params.clamp_rect.x, params.clamp_rect.z);
+            int span = 16 + 2 * rad;
+            for (int ty = int(ly); ty < span; ty += 16) {
+                int sy = clamp(wg_base.y - rad + ty, cmin, cmax);
+                s_tile[lx][ty] = imageLoad(src_img, ivec2(sx, sy));
+            }
+            barrier();
+            if (px.x >= params.region.z || px.y >= params.region.w) {
+                return;
+            }
+            vec2 center = params.shape.xy + params.shape.zw * 0.5;
+            vec2 half_size = params.shape.zw * 0.5;
+            vec2 local = vec2(px) + vec2(0.5) - center;
+            float d = sd_rounded_box(local, half_size, params.radii);
+            float cov = clamp(0.5 - d, 0.0, 1.0);
+            if (cov <= 0.001) {
+                return;
+            }
+            vec4 acc = vec4(0.0);
+            int base = int(ly);
+            for (int i = 0; i < klen; ++i) {
+                acc += s_tile[lx][base + i] * s_weights[i];
+            }
+            vec4 blurred = clamp(acc, 0.0, 1.0);
+            if (cov < 0.999) {
+                vec4 orig = imageLoad(dst_img, px);
+                blurred = mix(orig, blurred, cov);
+            }
+            imageStore(dst_img, px, blurred);
             return;
         }
     }
 
-    vec4 acc = vec4(0.0);
+    // ── Fast Path B: Large-sigma strided Gaussian (rad > 16, max 25 taps/pass) ──
+    barrier();
+    if (px.x >= params.region.z || px.y >= params.region.w) {
+        return;
+    }
 
     if (!vertical) {
         int cmin = params.clamp_rect.x;
         int cmax = params.clamp_rect.z;
-        for (int k = -rad; k <= rad; ++k) {
-            int sx = clamp(px.x + k, cmin, cmax);
-            acc += imageLoad(src_img, ivec2(sx, px.y)) * s_weights[k + rad];
+        vec4 acc = vec4(0.0);
+        for (int i = 0; i < klen; ++i) {
+            int off = (i - half_taps) * stride;
+            int sx = clamp(px.x + off, cmin, cmax);
+            acc += imageLoad(src_img, ivec2(sx, px.y)) * s_weights[i];
         }
         imageStore(dst_img, px, clamp(acc, 0.0, 1.0));
     } else {
+        vec2 center = params.shape.xy + params.shape.zw * 0.5;
+        vec2 half_size = params.shape.zw * 0.5;
+        vec2 local = vec2(px) + vec2(0.5) - center;
+        float d = sd_rounded_box(local, half_size, params.radii);
+        float cov = clamp(0.5 - d, 0.0, 1.0);
+        if (cov <= 0.001) {
+            return;
+        }
         int cmin = params.clamp_rect.y;
         int cmax = params.clamp_rect.w;
-        for (int k = -rad; k <= rad; ++k) {
-            int sy = clamp(px.y + k, cmin, cmax);
-            acc += imageLoad(src_img, ivec2(px.x, sy)) * s_weights[k + rad];
+        vec4 acc = vec4(0.0);
+        for (int i = 0; i < klen; ++i) {
+            int off = (i - half_taps) * stride;
+            int sy = clamp(px.y + off, cmin, cmax);
+            acc += imageLoad(src_img, ivec2(px.x, sy)) * s_weights[i];
         }
         vec4 blurred = clamp(acc, 0.0, 1.0);
         if (cov < 0.999) {

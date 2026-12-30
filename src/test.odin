@@ -8381,3 +8381,36 @@ test_baseline_alignment_mixed_font_sizes :: proc(t: ^testing.T) {
 	testing.expect(t, abs(b_big - b_small) < 0.5, "48px and 14px text must share exact typographic baseline")
 	testing.expect(t, abs(b_big - b_pill) < 0.5, "Padded pill text must align its baseline with 48px text via recursive first-baseline synthesis")
 }
+
+@(test)
+test_standalone_string_id_animations_advance :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(320, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	kfs := [3]Keyframe{{0, 0.8, .Linear}, {0.5, 1.2, .Linear}, {1, 0.8, .Linear}}
+	sp_v, ez_v, kf_v: f32
+
+	// Frame 0: initialize at 0
+	_ = begin_frame(&ctx)
+	if box({width = grow(), height = grow()}, "root", &ctx) {
+		sp_v = animate_spring_f32("my_spring", 0, {duration = 0.4, bounce = 0.2}, &ctx)
+		ez_v = animate_eased("my_ease", 0, 400, .Standard, &ctx)
+		kf_v = animate_keyframes("my_kf", kfs[:], 1.0, .Loop, true, &ctx)
+	}
+	_ = end_frame(&ctx)
+	testing.expect(t, sp_v == 0 && ez_v == 0)
+
+	// Advance 100ms with target=1 -> must be strictly in-flight (not snapped to 1, not stuck at 0)!
+	advance_time(0.1, &ctx)
+	_ = begin_frame(&ctx)
+	if box({width = grow(), height = grow()}, "root", &ctx) {
+		sp_v = animate_spring_f32("my_spring", 1, {duration = 0.4, bounce = 0.2}, &ctx)
+		ez_v = animate_eased("my_ease", 1, 400, .Standard, &ctx)
+		kf_v = animate_keyframes("my_kf", kfs[:], 1.0, .Loop, true, &ctx)
+	}
+	_ = end_frame(&ctx)
+	testing.expect(t, sp_v > 0.05 && sp_v < 0.95, "Standalone string-ID spring must animate smoothly in flight")
+	testing.expect(t, ez_v > 0.05 && ez_v < 0.95, "Standalone string-ID easing must animate smoothly in flight")
+	testing.expect(t, kf_v > 0.82 && kf_v < 1.18, "Standalone string-ID keyframe loop must advance with time")
+}

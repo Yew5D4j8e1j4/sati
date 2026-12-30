@@ -1823,7 +1823,16 @@ element_state :: proc(
 	state := get_context_state(ctx)
 	if state == nil {return nil, false}
 	element := resolve_element_id(state, id)
-	if element.id == 0 {return nil, false}
+	return element_state_by_id(T, element, state)
+}
+
+@(private)
+element_state_by_id :: proc(
+	$T: typeid,
+	element: Element_ID,
+	state: ^State,
+) -> (value: ^T, created: bool) {
+	if state == nil || element.id == 0 {return nil, false}
 	key := Element_State_Key{id = element, type = T}
 	store := &state.element_states
 	_, slot, inserted, err := map_entry(&store.curr.entries, key)

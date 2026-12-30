@@ -50,11 +50,41 @@ Animated_Duration :: struct {
 	value: f32,
 }
 
+@(private)
+animation_state :: proc($T: typeid, id: ID, ctx: ^Context) -> (value: ^T, created: bool) {
+	if val, cr := element_state(T, id, ctx = ctx); val != nil {
+		return val, cr
+	}
+	// Allow standalone named animation IDs (e.g. animate_spring_f32("my_spring", ...))
+	// even when no UI box with that exact name was declared in the current scope.
+	state := get_context_state(ctx)
+	if state == nil {return nil, false}
+	parent_id: u64 = 0
+	if state.is_frame_open && state.layout.open < len(state.layout.building.elements) {
+		parent_id = state.layout.building.elements[state.layout.open].id
+	}
+	synth: Element_ID
+	switch k in id {
+	case string:
+		if len(k) == 0 {return nil, false}
+		synth = {scoped_hash(parent_id, .Named, Element_Key{name = k})}
+	case Element_Key:
+		if len(k.name) == 0 && k.index == 0 {return nil, false}
+		synth = {scoped_hash(parent_id, .Named, k)}
+	case Scoped_Element_Key:
+		synth = {scoped_hash(k.parent.id, .Named, k.key)}
+	case Element_ID:
+		synth = k
+	}
+	if synth.id == 0 {return nil, false}
+	return element_state_by_id(T, synth, state)
+}
+
 // Linearly animate a boolean (0 -> 1 or 1 -> 0) over an exact duration in milliseconds.
 // Respects reduced_motion and schedules frames automatically while transitioning.
 animate_bool :: proc(id: ID, active: bool, duration_ms: f32 = 100, ctx: ^Context = nil) -> f32 {
 	target := f32(active ? 1 : 0)
-	anim, created := element_state(Animated_Duration, id, ctx = ctx)
+	anim, created := animation_state(Animated_Duration, id, ctx)
 	if anim == nil {return target}
 	if created || get_platform_metrics(ctx).reduced_motion || duration_ms <= 0 || math.is_nan(duration_ms) {
 		anim.value = target
@@ -138,7 +168,7 @@ step_spring :: proc(spring: ^Spring_F32, target: f32, dt: f32, config := DEFAULT
 }
 
 animate_spring_f32 :: proc(id: ID, target: f32, config := DEFAULT_SPRING, ctx: ^Context = nil) -> f32 {
-	spring, created := element_state(Spring_F32, id, ctx = ctx)
+	spring, created := animation_state(Spring_F32, id, ctx)
 	if spring == nil {return target}
 	if !is_finite_f32(target) {return spring.value}
 	if created || get_platform_metrics(ctx).reduced_motion {
@@ -150,7 +180,7 @@ animate_spring_f32 :: proc(id: ID, target: f32, config := DEFAULT_SPRING, ctx: ^
 }
 
 animate_f32 :: proc(id: ID, target: f32, half_life_ms: f32 = 50, ctx: ^Context = nil) -> f32 {
-	anim, created := element_state(Animated_F32, id, ctx = ctx)
+	anim, created := animation_state(Animated_F32, id, ctx)
 	if anim == nil {return target}
 	if created || get_platform_metrics(ctx).reduced_motion || half_life_ms <= 0 || math.is_nan(half_life_ms) {
 		anim.current = target
@@ -301,7 +331,7 @@ animate_eased :: proc(
 	easing: Easing = .Standard,
 	ctx: ^Context = nil,
 ) -> f32 {
-	anim, created := element_state(Animated_Eased, id, ctx = ctx)
+	anim, created := animation_state(Animated_Eased, id, ctx)
 	if anim == nil {return target}
 	if created || get_platform_metrics(ctx).reduced_motion || duration_ms <= 0 || !is_finite_f32(target) {
 		anim^ = {start_val = target, target_val = target, current_val = target, elapsed_ms = duration_ms}
@@ -356,7 +386,7 @@ animate_keyframes :: proc(
 ) -> f32 {
 	if len(keyframes) == 0 {return 0}
 	if len(keyframes) == 1 {return keyframes[0].value}
-	st, created := element_state(Keyframe_State, id, ctx = ctx)
+	st, created := animation_state(Keyframe_State, id, ctx)
 	if st == nil {return keyframes[0].value}
 	if created {
 		st.elapsed = 0
@@ -419,7 +449,7 @@ Animated_Vec2 :: struct {
 }
 
 animate_vec2 :: proc(id: ID, target: [2]f32, half_life_ms: f32 = 50, ctx: ^Context = nil) -> [2]f32 {
-	anim, created := element_state(Animated_Vec2, id, ctx = ctx)
+	anim, created := animation_state(Animated_Vec2, id, ctx)
 	if anim == nil {return target}
 	if created || get_platform_metrics(ctx).reduced_motion || half_life_ms <= 0 {
 		anim.current = target
@@ -451,7 +481,7 @@ Animated_Color :: struct {
 }
 
 animate_color :: proc(id: ID, target: RGBA, half_life_ms: f32 = 50, ctx: ^Context = nil) -> RGBA {
-	anim, created := element_state(Animated_Color, id, ctx = ctx)
+	anim, created := animation_state(Animated_Color, id, ctx)
 	if anim == nil {return target}
 	if created || get_platform_metrics(ctx).reduced_motion || half_life_ms <= 0 {
 		anim.current = target
