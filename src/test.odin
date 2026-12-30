@@ -2136,7 +2136,7 @@ text_edit_undo_redo_coalescing_and_external_revision :: proc(test: ^testing.T) {
 @(test)
 text_edit_pointer_drag_word_triple_click_and_horizontal_scroll :: proc(test: ^testing.T) {
 	ctx: Context
-	if !testing.expect(test, init_headless(260, 100, ctx = &ctx) == .None) {return}
+	if !testing.expect(test, init_headless(260, 100, {skip_default_font = true}, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
 	state := get_context_state(&ctx)
 
@@ -2253,7 +2253,7 @@ text_edit_grow_stays_constrained_and_ignores_unrelated_modifiers :: proc(test: ^
 @(test)
 text_edit_multiline_newline_preferred_x_and_vertical_scroll :: proc(test: ^testing.T) {
 	ctx: Context
-	if !testing.expect(test, init_headless(260, 140, ctx = &ctx) == .None) {return}
+	if !testing.expect(test, init_headless(260, 140, {skip_default_font = true}, ctx = &ctx) == .None) {return}
 	defer deinit(&ctx)
 	state := get_context_state(&ctx)
 
@@ -9649,3 +9649,62 @@ test_compose_parity_audit_fixes :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, found_vl_hdr, "virtual_list sticky_header_for_row must render and expose sticky section heading")
 }
+
+@(test)
+test_rebuilt_headless_cpu_vulkan_font_pixels_and_input :: proc(t: ^testing.T) {
+	// 1. CPU headless: builtin font loaded automatically, end_frame renders pixels & populates paint stats.
+	ctx: Context
+	if !testing.expect(t, init_headless(200, 120, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	clicked := false
+	g_clicked = &clicked
+	defer g_clicked = nil
+	ui_proc :: proc(c: ^Context) {
+		if box({width = grow(), height = grow(), color = RGBA{0.1, 0.2, 0.8, 1.0}, padding = insets(10), layout_direction = .TopToBottom, child_gap = 6}, "root", c) {
+			text("Hello Headless", {font_size = 18, color = RGBA{1, 1, 1, 1}}, c)
+			if button("Go", DEFAULT_BUTTON, "go_btn", c) {
+				if g_clicked != nil {g_clicked^ = true}
+			}
+		}
+	}
+
+	testing.expect(t, headless_step(ui_proc, 0.016, &ctx))
+	// Real text must have non-zero width & height without manual init_builtin_font!
+	state := get_context_state(&ctx)
+	txt_non_zero := false
+	for &el in state.layout.completed.elements {
+		if el.text != nil && el.text.value == "Hello Headless" {
+			txt_non_zero = el.geometry.bounds.width > 30 && el.geometry.bounds.height > 10
+		}
+	}
+	testing.expect(t, txt_non_zero, "Headless mode must load builtin font and shape real text automatically")
+
+	// Paint pipeline must have run automatically on end_frame().
+	testing.expect(t, state.last_paint_counts.commands > 0, "Headless end_frame must run build_paint_frame automatically")
+
+	// Instant pixel readback from persistent framebuffer.
+	px, pok := headless_pixel_at(2, 2, &ctx)
+	testing.expect(t, pok && px[2] > 180 && px[0] < 40, "Headless framebuffer must contain rendered blue background")
+
+	// Ergonomic headless_click triggers button activation.
+	btn_b, bok := previous_bounds(child_id("root", "go_btn", ctx = &ctx), &ctx)
+	if testing.expect(t, bok && btn_b.width > 0 && btn_b.height > 0) {
+		testing.expect(t, headless_click({btn_b.x + btn_b.width * 0.5, btn_b.y + btn_b.height * 0.5}, ui_proc, &ctx))
+		testing.expect(t, clicked, "headless_click must activate button")
+	}
+
+	// 2. Vulkan offscreen headless (falls back to CPU cleanly if no GPU present).
+	vk_ctx: Context
+	if testing.expect(t, init_headless(64, 64, {gpu = .Integrated}, ctx = &vk_ctx) == .None) {
+		defer deinit(&vk_ctx)
+		_ = begin_frame(&vk_ctx)
+		if box({width = grow(), height = grow(), color = RGBA{0.0, 0.9, 0.2, 1.0}}, "vk_bg", &vk_ctx) {}
+		testing.expect(t, end_frame(&vk_ctx))
+		vpx, vpok := headless_pixel_at(32, 32, &vk_ctx)
+		testing.expect(t, vpok && vpx[1] > 200 && vpx[0] < 20, "Vulkan/offscreen headless must render green pixels")
+	}
+}
+
+@(private = "file")
+g_clicked: ^bool

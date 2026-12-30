@@ -334,6 +334,7 @@ State :: struct {
 	text_input_platform: Platform_Text_Input,
 	platform:             Platform_Services,
 	headless_platform:    Headless_Platform_State,
+	headless_surface:     Headless_Surface,
 	wayland_dnd:          rawptr,
 	portal_theme_watcher: rawptr,
 	portal_dialog_owner:  rawptr,
@@ -428,9 +429,13 @@ DEFAULT_WINDOW :: Window_Options{
 }
 
 Headless_Options :: struct {
-	allocator: mem.Allocator,
-	scratch_bytes: u32,
-	fps: Frame_Rate,
+	allocator:         mem.Allocator,
+	scratch_bytes:     u32,
+	fps:               Frame_Rate,
+	gpu:               GPU_Preference, // Default .CPU; pass .Integrated/.Discrete for offscreen Vulkan headless.
+	pixel_density:     f32,            // Default 1.0.
+	transparent:       bool,           // Transparent clear backdrop.
+	skip_default_font: bool,           // False by default: loads builtin font identically to windowed mode.
 }
 
 Error :: enum {
@@ -471,7 +476,27 @@ open_window :: proc(build_ui: proc(ctx: ^Context),
 }
 
 init_headless :: proc(width: f32 = 320, height: f32 = 200, options: Headless_Options = {}, ctx: ^Context = nil) -> Error {
-	return init_context(nil, 0, 0, true, {width, height}, {allocator = options.allocator, scratch_bytes = options.scratch_bytes, fps = options.fps}, ctx = ctx)
+	wopts := Window_Options{
+		allocator     = options.allocator,
+		scratch_bytes = options.scratch_bytes,
+		fps           = options.fps,
+		gpu           = options.gpu == .Default ? .CPU : options.gpu,
+	}
+	if options.transparent {
+		wopts.window_flags += {.TRANSPARENT}
+	}
+	err := init_context(nil, 0, 0, true, {width, height}, wopts, ctx = ctx)
+	if err != .None {return err}
+	state := get_context_state(ctx)
+	if state != nil {
+		if options.pixel_density > 0 && !math.is_inf(options.pixel_density) && !math.is_nan(options.pixel_density) {
+			state.layout.pixel_density = options.pixel_density
+		}
+		if !options.skip_default_font {
+			_ = init_builtin_font(state)
+		}
+	}
+	return .None
 }
 
 set_headless_viewport :: proc(size: [2]f32, ctx: ^Context = nil) -> bool {
@@ -634,6 +659,21 @@ init_context :: proc(title: cstring,
 	if headless {
 		state.platform = headless_platform_init(&state.headless_platform, state.allocator)
 		state.metrics = state.headless_platform.metrics
+		headless_surface_init(&state.headless_surface, state.allocator)
+		state.native_transparent = .TRANSPARENT in options.window_flags
+		vk_ready := false
+		when ODIN_OS == .Linux || ODIN_OS == .Windows {
+			if options.gpu != .CPU {
+				vk_ready = headless_init_vk_backend(state, options.gpu)
+			}
+		}
+		if !vk_ready {
+			if !init_cpu_presenter_backend(&state.cpu_surface, headless_surface_presenter(&state.headless_surface), &state.images, state.allocator) {
+				return .Renderer_Init
+			}
+			state.using_cpu_backend = true
+			state.render_backend = cpu_render_backend(&state.cpu_surface)
+		}
 	} else {
 		when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 			if error := init_native_wayland(state, title, width, height, options, owner, native_popup_parent != nil, popup_anchor, popup_placement); error != .None {
@@ -675,13 +715,13 @@ init_context :: proc(title: cstring,
 	if error := init_layout(state, layout_size); error != .None {
 		return error
 	}
+	// Keep decoded images in uniform sRGB RGBA8 for both windowed and headless modes
+	// so CPU SHM, headless offscreen, and Vulkan DMA-BUF share identical color behavior.
+	state.images.loader.skip_linear_premultiply = true
 	if !headless {
 		if error := init_builtin_font(state); error != .None {
 			return error
 		}
-		// Keep decoded images in uniform sRGB RGBA8 so CPU SHM and Vulkan DMA-BUF share one cache
-		// cleanly even across live CPU <-> iGPU <-> dGPU hot-swaps (vk_painter decodes sRGB -> linear on upload).
-		state.images.loader.skip_linear_premultiply = true
 		state.transparent_window = .TRANSPARENT in options.window_flags
 		vk_started := false
 		when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
@@ -1928,7 +1968,6 @@ present_frame :: proc(state: ^State, candidate: ^Element_Frame) -> bool {
 		state.present_skip_transient = true
 		return false
 	}
-	if state.headless {return true}
 	transparent := state.native_transparent
 	if state.render_backend.ensure_ready == nil || state.render_backend.render == nil {return false}
 	ready, recovered := state.render_backend.ensure_ready(state.render_backend.data)
@@ -2355,6 +2394,11 @@ on_window_thread :: proc(state: ^State) -> bool {
 
 @(private)
 window_layout_metrics :: proc(state: ^State) -> ([2]f32, f32, bool) {
+	if state.headless {
+		vp := state.layout.viewport
+		d := state.layout.pixel_density > 0 ? state.layout.pixel_density : f32(1)
+		return vp, d, vp.x > 0 && vp.y > 0
+	}
 	if state.native_window == plat.INVALID_WINDOW {return {}, 1, false}
 	geometry := state.platform_backend.window_geometry(state.platform_backend.data, state.native_window)
 	return {f32(geometry.logical_w), f32(geometry.logical_h)}, geometry.scale, geometry.logical_w > 0 && geometry.logical_h > 0

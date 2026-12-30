@@ -44,7 +44,7 @@
 - ANDROID 120HZ: Opt-in only via sati.set_preferred_refresh_rate(120.0).
 
 ## 3. Source File Map
-- Core: src/app.odin, src/ui.odin, src/layout/layout.odin, src/input.odin, src/paint.odin, src/style.odin, src/animation.odin, src/locals.odin, src/containers.odin, src/shader.odin, src/path.odin, src/path_bool.odin, src/semantics.odin, src/locale.odin, src/fuzz_test.odin
+- Core: src/app.odin, src/headless.odin, src/ui.odin, src/layout/layout.odin, src/input.odin, src/paint.odin, src/style.odin, src/animation.odin, src/locals.odin, src/containers.odin, src/shader.odin, src/path.odin, src/path_bool.odin, src/semantics.odin, src/locale.odin, src/fuzz_test.odin
 - Text & Media: src/font.odin, src/font_cpu_linux.odin, src/font_*_windows.odin, src/bidi.odin, src/selection_scope.odin, src/text_edit.odin, src/rich_blocks.odin, src/image.odin, src/svg.odin, src/svg_doc.odin
 - Accessibility Bridges: src/semantics.odin, src/accessibility.odin (Android), src/accessibility_linux.odin (lazy AT-SPI2), src/accessibility_windows.odin (lazy UIA)
 - Standalone Design System Kits (src/widgets/):
