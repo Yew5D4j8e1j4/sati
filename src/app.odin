@@ -308,6 +308,8 @@ State :: struct {
 	focus_before_build:  Focus,
 	scroll_step:         f32,
 	element_states:      Element_State_Store,
+	locals:              Local_Store,
+	shared_elements:     map[u64]Shared_Element_Record,
 	text_edit:           Text_Edit_State,
 	text_bridge:         Text_Bridge_State,
 	selection_scope:     Selection_Scope_Frame,
@@ -556,6 +558,8 @@ init_context :: proc(title: cstring,
 	state.interaction.input.window_focused = headless
 	state.interaction.results = make(map[Element_ID]Interaction_Result, allocator)
 	element_state_store_init(&state.element_states, allocator)
+	local_store_init(&state.locals, allocator)
+	state.shared_elements = make(map[u64]Shared_Element_Record, 16, allocator)
 	text_edit_state_init(&state.text_edit, allocator)
 	text_bridge_init(&state.text_bridge, allocator)
 	dnd_state_init(&state.dnd, allocator)
@@ -885,6 +889,8 @@ deinit :: proc(ctx: ^Context = nil) {
 	delete(state.selection_scope.items)
 	text_edit_state_destroy(&state.text_edit)
 	element_state_store_destroy(&state.element_states)
+	local_store_destroy(&state.locals)
+	delete(state.shared_elements)
 	plat.gamepad_manager_destroy(&state.gamepad_mgr)
 	menu_manager_destroy(&state.menus, state)
 	dialog_manager_destroy(&state.dialogs)

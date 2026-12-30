@@ -8975,3 +8975,105 @@ test_cpu_shape_group_gradient_and_rounded_scroll_blit :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, diffs, 0)
 }
+
+
+@(test)
+test_phase1_scoped_locals_transitions_and_stretch_overscroll :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(400, 300, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	// 1A. Scoped Locals (provide_local / use_local / nested shadowing + auto-pop).
+	My_Density :: struct {gap: f32, tag: int}
+	testing.expect_value(t, use_local(My_Density, {gap = 4, tag = 0}, &ctx), My_Density{gap = 4, tag = 0})
+	outer := My_Density{gap = 12, tag = 1}
+	if provide_local(&outer, &ctx) {
+		testing.expect_value(t, use_local(My_Density, {}, &ctx), My_Density{gap = 12, tag = 1})
+		inner := My_Density{gap = 24, tag = 2}
+		if provide_local(&inner, &ctx) {
+			testing.expect_value(t, use_local(My_Density, {}, &ctx), My_Density{gap = 24, tag = 2})
+			ptr := use_local_ptr(My_Density, &ctx)
+			testing.expect(t, ptr == &inner)
+		}
+		// Automatically restored after inner scope exits!
+		testing.expect_value(t, use_local(My_Density, {}, &ctx), My_Density{gap = 12, tag = 1})
+	}
+	testing.expect_value(t, use_local(My_Density, {gap = 4, tag = 0}, &ctx), My_Density{gap = 4, tag = 0})
+
+	// 1B. animated_visibility exit keep-alive + animate_content_size.
+	_ = begin_frame(&ctx)
+	show0, p0 := animated_visibility("drawer", true, ctx = &ctx)
+	w0, h0, anim0 := animate_content_size("panel", {100, 50}, ctx = &ctx)
+	_ = end_frame(&ctx)
+	testing.expect(t, show0 && p0 == 1.0 && !anim0 && w0.value == 100 && h0.value == 50)
+
+	// Flip visible -> false and advance 40ms: must keep should_render == true while progress animates down!
+	advance_time(0.04, &ctx)
+	_ = begin_frame(&ctx)
+	show1, p1 := animated_visibility("drawer", false, ctx = &ctx)
+	w1, h1, anim1 := animate_content_size("panel", {260, 120}, ctx = &ctx)
+	_ = end_frame(&ctx)
+	testing.expect(t, show1 && p1 > 0.05 && p1 < 0.99, "animated_visibility must stay alive during exit animation")
+	testing.expect(t, anim1 && w1.value > 100 && w1.value < 260 && h1.value > 50 && h1.value < 120, "animate_content_size must spring toward new dimensions")
+
+	// 1B. shared_element_transform hero transition between two distinct elements sharing "hero_card".
+	_ = begin_frame(&ctx)
+	if box({width = grow(), height = grow()}, "root", &ctx) {
+		_ = shared_element_transform("hero_card", "screen_a_card", ctx = &ctx)
+		if box({width = fixed(80), height = fixed(60)}, "screen_a_card", &ctx) {}
+	}
+	_ = end_frame(&ctx)
+	// Record bounds of screen_a_card on frame 1 (previous_bounds now populated).
+	_ = begin_frame(&ctx)
+	if box({width = grow(), height = grow()}, "root", &ctx) {
+		_ = shared_element_transform("hero_card", "screen_a_card", ctx = &ctx)
+		if box({width = fixed(80), height = fixed(60)}, "screen_a_card", &ctx) {}
+	}
+	_ = end_frame(&ctx)
+
+	// Switch to screen_b where "hero_card" is at a new offset (100, 80) and larger size (160x120).
+	advance_time(0.016, &ctx)
+	_ = begin_frame(&ctx)
+	if box({width = grow(), height = grow(), padding = {left = 100, top = 80}}, "root", &ctx) {
+		_ = shared_element_transform("hero_card", "screen_b_card", ctx = &ctx)
+		if box({width = fixed(160), height = fixed(120)}, "screen_b_card", &ctx) {}
+	}
+	_ = end_frame(&ctx)
+	advance_time(0.016, &ctx)
+	xf: Transform_2D
+	_ = begin_frame(&ctx)
+	if box({width = grow(), height = grow(), padding = {left = 100, top = 80}}, "root", &ctx) {
+		xf = shared_element_transform("hero_card", "screen_b_card", ctx = &ctx)
+		if box({width = fixed(160), height = fixed(120)}, "screen_b_card", &ctx) {}
+	}
+	_ = end_frame(&ctx)
+	testing.expect(t, xf.translate.x < -50 && xf.translate.y < -30, "shared_element_transform must morph from screen_a to screen_b")
+	testing.expect(t, xf.scale.x > 0.4 && xf.scale.x < 0.9, "shared_element_transform must scale from old size to new size")
+
+	// 1C. GPU Stretch Overscroll applies non-uniform Transform_2D scale anchored at overscrolled edge.
+	state := get_context_state(&ctx)
+	_ = begin_frame(&ctx)
+	sc_id: Element_ID
+	if box({width = grow(), height = grow(), scroll = {vertical = true, overscroll = .Stretch}, clip = {vertical = true}}, "st_sc", &ctx) {
+		sc_id = resolve_element_id(state, {})
+		if box({width = grow(), height = fixed(800)}, "tall", &ctx) {}
+	}
+	_ = end_frame(&ctx)
+
+	state.touch.elastic.owner = sc_id
+	state.touch.elastic.motion.y.value = -30 // overscrolled past top edge
+	_ = begin_frame(&ctx)
+	if box({width = grow(), height = grow(), scroll = {vertical = true, overscroll = .Stretch}, clip = {vertical = true}}, "st_sc", &ctx) {
+		if box({width = grow(), height = fixed(800)}, "tall", &ctx) {}
+	}
+	_ = end_frame(&ctx)
+	sc_el := completed_element(&state.layout, sc_id.id)
+	ex := element_extras(&state.layout.completed, sc_el)
+	orig: [2]f32
+	has_orig := false
+	if ex != nil {
+		orig, has_orig = ex.transform.origin.?
+	}
+	testing.expect(t, ex != nil && ex.transform.scale.y > 1.05 && has_orig && orig.y == 0.0,
+		"Stretch overscroll must apply vertical stretch transform anchored at top edge")
+}

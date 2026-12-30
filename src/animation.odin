@@ -511,3 +511,180 @@ animate_color :: proc(id: ID, target: RGBA, half_life_ms: f32 = 50, ctx: ^Contex
 	}
 	return anim.current
 }
+
+
+// -----------------------------------------------------------------------------
+// IMGUI Animated Transitions (AnimatedVisibility, animateContentSize, SharedElement)
+// -----------------------------------------------------------------------------
+
+@(private)
+Animated_Visibility_State :: struct {
+	spring:      Spring_F32,
+	initialized: bool,
+}
+
+// Jetpack Compose AnimatedVisibility parity for IMGUI:
+// Drives a spring 0 -> 1 when `visible` is true and 1 -> 0 when `visible` turns false,
+// keeping `should_render == true` while the exit animation is still in flight (progress > 0.002).
+animated_visibility :: proc(
+	id: ID,
+	visible: bool,
+	config: Spring_Config = DEFAULT_SPRING,
+	ctx: ^Context = nil,
+) -> (should_render: bool, progress: f32) {
+	state := get_context_state(ctx)
+	if state == nil {return visible, visible ? 1 : 0}
+	s, created := animation_state(Animated_Visibility_State, id, ctx)
+	if s == nil {return visible, visible ? 1 : 0}
+	target: f32 = visible ? 1 : 0
+	if created || !s.initialized {
+		s.spring = {value = target, velocity = 0}
+		s.initialized = true
+		return visible, target
+	}
+	if state.metrics.reduced_motion {
+		s.spring = {value = target, velocity = 0}
+		return visible, target
+	}
+	dt := clamp(state.frame_dt, f32(0), f32(0.05))
+	settled := step_spring(&s.spring, target, dt, config)
+	if !settled {
+		request_frame(ctx)
+	}
+	p := clamp(s.spring.value, f32(0), f32(1))
+	return visible || p > 0.002, p
+}
+
+@(private)
+Content_Size_Anim_State :: struct {
+	spring_w:    Spring_F32,
+	spring_h:    Spring_F32,
+	target_w:    f32,
+	target_h:    f32,
+	initialized: bool,
+}
+
+// Jetpack Compose Modifier.animateContentSize() parity for IMGUI:
+// Smoothly springs a container's dimensions from its previous completed size whenever its
+// target size changes. Pass the target dimensions (or 0 to auto-track previous_bounds).
+animate_content_size :: proc(
+	id: ID,
+	target_size: [2]f32,
+	config: Spring_Config = DEFAULT_SPRING,
+	ctx: ^Context = nil,
+) -> (w: Axis_Sizing, h: Axis_Sizing, animating: bool) {
+	state := get_context_state(ctx)
+	if state == nil {return fixed(target_size.x), fixed(target_size.y), false}
+	s, created := animation_state(Content_Size_Anim_State, id, ctx)
+	if s == nil {return fixed(target_size.x), fixed(target_size.y), false}
+	tw := max(target_size.x, 0)
+	th := max(target_size.y, 0)
+	if created || !s.initialized {
+		s.spring_w = {value = tw}
+		s.spring_h = {value = th}
+		s.target_w = tw
+		s.target_h = th
+		s.initialized = true
+		return fixed(tw), fixed(th), false
+	}
+	if state.metrics.reduced_motion {
+		s.spring_w = {value = tw}
+		s.spring_h = {value = th}
+		return fixed(tw), fixed(th), false
+	}
+	dt := clamp(state.frame_dt, f32(0), f32(0.05))
+	sw := step_spring(&s.spring_w, tw, dt, config)
+	sh := step_spring(&s.spring_h, th, dt, config)
+	s.target_w = tw
+	s.target_h = th
+	if !sw || !sh {
+		request_frame(ctx)
+		animating = true
+	}
+	return fixed(max(s.spring_w.value, 0)), fixed(max(s.spring_h.value, 0)), animating
+}
+
+@(private)
+Shared_Element_Record :: struct {
+	bounds:     Bounds,
+	owner_id:   u64,
+	last_frame: u64,
+}
+
+@(private)
+Shared_Element_Anim :: struct {
+	dx, dy:     Spring_F32,
+	sx, sy:     Spring_F32,
+	last_owner: u64,
+	active:     bool,
+}
+
+// Jetpack Compose SharedTransitionLayout / sharedElement hero transition parity for IMGUI:
+// Call with a stable `shared_key` (e.g. "album_art_42") on the element's `id`.
+// When the same `shared_key` appears on a new element or moves to a new screen/tab,
+// returns a live spring Transform_2D (translate + scale) morphing from the previous rect
+// to the new rect.
+shared_element_transform :: proc(
+	shared_key: string,
+	id: ID,
+	config: Spring_Config = DEFAULT_SPRING,
+	ctx: ^Context = nil,
+) -> Transform_2D {
+	state := get_context_state(ctx)
+	if state == nil || len(shared_key) == 0 {return {}}
+	elem := resolve_element_id(state, id)
+	if elem.id == 0 {return {}}
+	key_hash := hash_string_64(shared_key)
+
+	cur_bounds, has_cur := previous_bounds(elem, ctx)
+	rec, has_rec := &state.shared_elements[key_hash]
+	anim, _ := animation_state(Shared_Element_Anim, elem, ctx)
+
+	if has_cur && cur_bounds.width > 0 && cur_bounds.height > 0 {
+		if has_rec && rec.owner_id != elem.id && rec.bounds.width > 0 && rec.bounds.height > 0 && anim != nil && anim.last_owner != elem.id {
+			// Hero handoff from previous screen/element to this new element!
+			old_cx := rec.bounds.x + rec.bounds.width * 0.5
+			old_cy := rec.bounds.y + rec.bounds.height * 0.5
+			new_cx := cur_bounds.x + cur_bounds.width * 0.5
+			new_cy := cur_bounds.y + cur_bounds.height * 0.5
+			anim.dx = {value = old_cx - new_cx}
+			anim.dy = {value = old_cy - new_cy}
+			anim.sx = {value = clamp(rec.bounds.width / cur_bounds.width, 0.1, 10.0)}
+			anim.sy = {value = clamp(rec.bounds.height / cur_bounds.height, 0.1, 10.0)}
+			anim.last_owner = elem.id
+			anim.active = !state.metrics.reduced_motion
+			if anim.active {request_frame(ctx)}
+		}
+		state.shared_elements[key_hash] = Shared_Element_Record{
+			bounds     = cur_bounds,
+			owner_id   = elem.id,
+			last_frame = state.frame_sequence,
+		}
+	}
+
+	if anim == nil || !anim.active {return {}}
+	dt := clamp(state.frame_dt, f32(0), f32(0.05))
+	s1 := step_spring(&anim.dx, 0, dt, config)
+	s2 := step_spring(&anim.dy, 0, dt, config)
+	s3 := step_spring(&anim.sx, 1, dt, config)
+	s4 := step_spring(&anim.sy, 1, dt, config)
+	if s1 && s2 && s3 && s4 {
+		anim.active = false
+		return {}
+	}
+	request_frame(ctx)
+	return Transform_2D{
+		translate = {anim.dx.value, anim.dy.value},
+		scale     = {anim.sx.value, anim.sy.value},
+		origin    = {0.5, 0.5},
+	}
+}
+
+@(private = "file")
+hash_string_64 :: proc(s: string) -> u64 {
+	h := u64(14695981039346656037)
+	for b in transmute([]u8)s {
+		h = (h ~ u64(b)) * 1099511628211
+	}
+	return h
+}

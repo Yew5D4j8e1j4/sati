@@ -90,11 +90,18 @@ Clip_Config :: struct {
 	horizontal, vertical: bool,
 }
 
+Overscroll_Mode :: enum u8 {
+	None,
+	Elastic, // Rubber-band translation at touch scroll boundary
+	Stretch, // Android 12+ / Compose GPU stretch-scale overscroll at scroll boundary
+}
+
 Scroll_Config :: struct {
 	horizontal, vertical: bool,
 	child_offset:         [2]f32,
 	handoff:              bool,
-	elastic:              bool, // Rubber-band at a touch scroll boundary.
+	elastic:              bool, // Rubber-band at a touch scroll boundary (shorthand for overscroll = .Elastic).
+	overscroll:           Overscroll_Mode,
 	nested:               Nested_Scroll_Connection,
 }
 
@@ -443,7 +450,12 @@ configure_open_box_base :: proc(state: ^State, config: Box_Style, border: []Bord
 	if config.clip.vertical || config.shrink.vertical {node.shrink += {.Y}}
 	element.radii = config.corner_radius
 	if scroll.handoff {element.flags += {.Scroll_Handoff}}
-	if scroll.elastic {element.flags += {.Scroll_Elastic}}
+	if scroll.elastic || scroll.overscroll == .Elastic || scroll.overscroll == .Stretch {
+		element.flags += {.Scroll_Elastic}
+	}
+	if scroll.overscroll == .Stretch {
+		element.flags += {.Scroll_Stretch}
+	}
 	if scroll.nested.consume != nil {
 		ex, ok := element_extras_or_add(&frame.building, element)
 		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
@@ -1238,6 +1250,7 @@ Element_Flag :: enum u8 {
 	Capture_Only,
 	Scroll_Handoff,
 	Scroll_Elastic,
+	Scroll_Stretch,
 }
 
 @(private)
@@ -2339,16 +2352,36 @@ prepaint :: proc(state: ^State) -> bool {
 		}
 	}
 	// Keep the canonical scroll offset clamped for scrollbars, virtual lists
-	// and programmatic scrolling. Only the presented geometry rubber-bands.
+	// and programmatic scrolling. Only the presented geometry rubber-bands or stretches.
 	elastic := &state.touch.elastic
 	elastic_index := frame.building.indices[elastic.owner.id]
 	if elastic_index != 0 && .Scroll_Elastic in elements[elastic_index].flags {
-		offset := &elements[elastic_index].rules.child_offset
-		canonical := offset^
-		offset[.X] -= elastic.motion.x.value
-		offset[.Y] -= elastic.motion.y.value
-		layout_engine.position_nodes(elements)
-		offset^ = canonical
+		if .Scroll_Stretch in elements[elastic_index].flags {
+			// Compose / Android 12+ GPU StretchOverscrollEffect: non-uniform scale anchored at overscrolled edge.
+			dx := elastic.motion.x.value
+			dy := elastic.motion.y.value
+			vp_w := max(elements[elastic_index].geometry.bounds.width, f32(1))
+			vp_h := max(elements[elastic_index].geometry.bounds.height, f32(1))
+			sx := min(abs(dx) / vp_w, f32(0.12))
+			sy := min(abs(dy) / vp_h, f32(0.12))
+			if sx > 1e-4 || sy > 1e-4 {
+				if ex, ok := element_extras_or_add(&frame.building, &elements[elastic_index]); ok {
+					ox: f32 = dx < 0 ? 0.0 : (dx > 0 ? 1.0 : 0.5)
+					oy: f32 = dy < 0 ? 0.0 : (dy > 0 ? 1.0 : 0.5)
+					sc := render.transform_resolved_scale(ex.transform)
+					ex.transform.scale = {sc.x * (1.0 + sx), sc.y * (1.0 + sy)}
+					ex.transform.origin = {ox, oy}
+				}
+			}
+			if scroll_changed {layout_engine.position_nodes(elements)}
+		} else {
+			offset := &elements[elastic_index].rules.child_offset
+			canonical := offset^
+			offset[.X] -= elastic.motion.x.value
+			offset[.Y] -= elastic.motion.y.value
+			layout_engine.position_nodes(elements)
+			offset^ = canonical
+		}
 	} else if scroll_changed {
 		layout_engine.position_nodes(elements)
 	}
