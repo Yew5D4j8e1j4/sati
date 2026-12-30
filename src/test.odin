@@ -8736,3 +8736,41 @@ test_partial_layout_reuse_exact_parity :: proc(t: ^testing.T) {
 	_ = end_frame(&ctx)
 	check_against_fresh(t, &ctx, font, 31, 5, 96, "level2 row append")
 }
+
+
+@(test)
+test_input_compression_wheel_touch_pinch_and_barriers :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(400, 300, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	inter := &state.interaction
+
+	// 1. Consecutive Wheel events sum their deltas; a Key_Down acts as a barrier.
+	input_push(inter, {kind = .Wheel, position = {100, 100}, wheel_delta = {0, -1.5}})
+	input_push(inter, {kind = .Wheel, position = {100, 100}, wheel_delta = {0, -2.5}})
+	input_push(inter, {kind = .Key_Down, key = .A})
+	input_push(inter, {kind = .Wheel, position = {100, 100}, wheel_delta = {0, -1.0}})
+	testing.expect_value(t, len(inter.input.events), 3)
+	testing.expect_value(t, inter.input.events[0].wheel_delta, [2]f32{0, -4.0})
+	testing.expect_value(t, inter.input.events[1].kind, Input_Event_Kind.Key_Down)
+	testing.expect_value(t, inter.input.events[2].wheel_delta, [2]f32{0, -1.0})
+
+	// 2. Consecutive Touch_Move events coalesce per finger ID without merging across different fingers.
+	clear(&inter.input.events)
+	input_push(inter, {kind = .Touch_Move, pointer_id = 1, position = {10, 20}})
+	input_push(inter, {kind = .Touch_Move, pointer_id = 1, position = {30, 40}})
+	input_push(inter, {kind = .Touch_Move, pointer_id = 2, position = {50, 60}})
+	input_push(inter, {kind = .Touch_Move, pointer_id = 2, position = {70, 80}})
+	testing.expect_value(t, len(inter.input.events), 2)
+	testing.expect_value(t, inter.input.events[0].position, [2]f32{30, 40})
+	testing.expect_value(t, inter.input.events[1].position, [2]f32{70, 80})
+
+	// 3. Consecutive Pinch events multiply their scale factors.
+	clear(&inter.input.events)
+	input_push(inter, {kind = .Pinch, position = {100, 100}, pinch_scale = 1.5})
+	input_push(inter, {kind = .Pinch, position = {105, 102}, pinch_scale = 2.0})
+	testing.expect_value(t, len(inter.input.events), 1)
+	testing.expect_value(t, inter.input.events[0].pinch_scale, f32(3.0))
+	testing.expect_value(t, inter.input.events[0].position, [2]f32{105, 102})
+}
