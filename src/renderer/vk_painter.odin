@@ -79,6 +79,8 @@ VK_Layer_Pass_Plan :: struct {
 @(private)
 VK_Frame_Resources :: struct {
 	desc_pool:        vk.DescriptorPool,
+	desc_pool_chunks: u32,
+	params_ubo_cap:   u32,
 	persistent_pool:  vk.DescriptorPool,
 	bc_sets:          [3]vk.DescriptorSet,
 	bf_sets:          [3]vk.DescriptorSet,
@@ -359,20 +361,7 @@ vk_painter_init :: proc(
 
 	init_frame_res :: proc(shared: ^VK_Shared_Context, res: ^VK_Frame_Resources) -> bool {
 		dev := &shared.dev
-		pool_sizes := [5]vk.DescriptorPoolSize{
-			{type = .STORAGE_BUFFER, descriptorCount = 2048},
-			{type = .UNIFORM_BUFFER, descriptorCount = 256},
-			{type = .UNIFORM_BUFFER_DYNAMIC, descriptorCount = 512},
-			{type = .STORAGE_IMAGE, descriptorCount = 256},
-			{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = 2048},
-		}
-		dp_ci := vk.DescriptorPoolCreateInfo{
-			sType         = .DESCRIPTOR_POOL_CREATE_INFO,
-			maxSets       = 1024,
-			poolSizeCount = u32(len(pool_sizes)),
-			pPoolSizes    = raw_data(pool_sizes[:]),
-		}
-		if vk.CreateDescriptorPool(dev.device, &dp_ci, nil, &res.desc_pool) != .SUCCESS {return false}
+		if !vk_ensure_frame_desc_and_ubo(dev, res, 64) {return false}
 
 		pp_sizes := [4]vk.DescriptorPoolSize{
 			{type = .STORAGE_BUFFER, descriptorCount = 20},
@@ -404,10 +393,6 @@ vk_painter_init :: proc(
 		res.bc_sets = {alloc_out[0], alloc_out[1], alloc_out[2]}
 		res.bf_sets = {alloc_out[3], alloc_out[4], alloc_out[5]}
 		res.pt_sets = {alloc_out[6], alloc_out[7], alloc_out[8]}
-
-		ok_p: bool
-	// Increase UBO slot capacity to 256 (matching expanded descriptor pool for complex multi-layer frames).
-		if res.params_buf, ok_p = vk_create_buffer(dev, 256 * 256, {.UNIFORM_BUFFER}, {.HOST_VISIBLE, .HOST_COHERENT}, true); !ok_p {return false}
 		return true
 	}
 
@@ -541,6 +526,44 @@ vk_painter_destroy :: proc(p: ^VK_Painter) {
 	delete(p.blit_scratch)
 	for &slot in p.slots {delete(slot.stale_rects)}
 	p^ = {}
+}
+
+@(private)
+vk_ensure_frame_desc_and_ubo :: proc(dev: ^VK_Device, res: ^VK_Frame_Resources, needed_chunks: u32) -> bool {
+	if res.desc_pool == 0 || needed_chunks > res.desc_pool_chunks {
+		cap := max(u32(64), res.desc_pool_chunks * 2)
+		for cap < needed_chunks {cap *= 2}
+		pool_sizes := [5]vk.DescriptorPoolSize{
+			{type = .STORAGE_BUFFER, descriptorCount = cap * 16},
+			{type = .UNIFORM_BUFFER, descriptorCount = cap * 2},
+			{type = .UNIFORM_BUFFER_DYNAMIC, descriptorCount = cap * 4},
+			{type = .STORAGE_IMAGE, descriptorCount = cap * 4},
+			{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = cap * 16},
+		}
+		dp_ci := vk.DescriptorPoolCreateInfo{
+			sType         = .DESCRIPTOR_POOL_CREATE_INFO,
+			maxSets       = cap * 12,
+			poolSizeCount = u32(len(pool_sizes)),
+			pPoolSizes    = raw_data(pool_sizes[:]),
+		}
+		new_pool: vk.DescriptorPool
+		if vk.CreateDescriptorPool(dev.device, &dp_ci, nil, &new_pool) != .SUCCESS {return false}
+		if res.desc_pool != 0 {vk.DestroyDescriptorPool(dev.device, res.desc_pool, nil)}
+		res.desc_pool = new_pool
+		res.desc_pool_chunks = cap
+	}
+	needed_ubos := max(needed_chunks * 3, u32(256))
+	if res.params_buf.handle == 0 || needed_ubos > res.params_ubo_cap {
+		ucap := max(u32(256), res.params_ubo_cap * 2)
+		for ucap < needed_ubos {ucap *= 2}
+		new_buf, ok := vk_create_buffer(dev, vk.DeviceSize(ucap) * 256, {.UNIFORM_BUFFER}, {.HOST_VISIBLE, .HOST_COHERENT}, true)
+		if !ok {return false}
+		vk_destroy_buffer(dev, &res.params_buf)
+		res.params_buf = new_buf
+		res.params_ubo_cap = ucap
+		res.persistent_ready = false
+	}
+	return true
 }
 
 @(private)
@@ -1324,6 +1347,8 @@ vk_record_collected_frame :: proc(
 		has_extra_passes = true
 	}
 	if has_extra_passes {
+		needed_chunks := u32(len(p.chunks)) + 4
+		if !vk_ensure_frame_desc_and_ubo(&p.shared.dev, res, needed_chunks) {return false}
 		_ = vk.ResetDescriptorPool(p.shared.dev.device, res.desc_pool, {})
 	}
 	p.frame_seq += 1
@@ -1366,7 +1391,7 @@ vk_record_collected_frame :: proc(
 		use_persistent := allow_cache && len(chunks) == 1 && !chunks[0].backdrop_blur.active
 
 		for chunk, ci in chunks {
-			if ubo_slot^ >= 250 {break}
+			if u32(ubo_slot^) >= res.params_ubo_cap {break}
 			words_per_coarse := max((chunk.cmd_count + 31) / 32, 1)
 
 			load_flag: u32 = ci > 0 ? (1 + u32(chunk.blend_mode)) : 0
@@ -1507,7 +1532,7 @@ vk_record_collected_frame :: proc(
 			mem_barrier(cmd, {.SHADER_WRITE}, {.SHADER_READ, .TRANSFER_READ}, {.COMPUTE_SHADER}, {.COMPUTE_SHADER, .TRANSFER})
 
 			// Optional GPU 2-pass separable Gaussian backdrop blur at chunk boundary.
-			if chunk.backdrop_blur.active && p.shared.blur_pipe != 0 && ubo_slot^ + 2 <= 256 {
+			if chunk.backdrop_blur.active && p.shared.blur_pipe != 0 && u32(ubo_slot^) + 2 <= res.params_ubo_cap {
 				bb := chunk.backdrop_blur
 				x0 := clamp(bb.region[0] - i32(math.round(origin_px.x)), 0, i32(pw))
 				y0 := clamp(bb.region[1] - i32(math.round(origin_px.y)), 0, i32(ph))
