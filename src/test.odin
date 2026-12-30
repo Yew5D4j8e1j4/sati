@@ -9707,5 +9707,54 @@ test_rebuilt_headless_cpu_vulkan_font_pixels_and_input :: proc(t: ^testing.T) {
 	}
 }
 
+@(test)
+drag_position_zero_lag_and_settle :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(300, 200, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	pos := [2]f32{20, 20}
+	build := proc(p: ^[2]f32, c: ^Context) {
+		if box({width = grow(), height = grow()}, "root", c) {
+			_ = drag_position(p, "puck", [2]f32{0, 0}, [2]f32{200, 120}, c)
+			if rich_box({
+				width    = fixed(60),
+				height   = fixed(30),
+				floating = {anchor = .Parent, offset = p^},
+			}, "puck", c) {
+				_ = interact({}, {pointer_only = true, captures_touch_drag = true}, c)
+			}
+		}
+	}
+
+	// Frame 0: initial layout.
+	_ = begin_frame(&ctx)
+	build(&pos, &ctx)
+	testing.expect(t, end_frame(&ctx))
+
+	// Frame 1: press on puck center (50, 35).
+	headless_pointer_move({50, 35}, &ctx)
+	headless_pointer_down({50, 35}, ctx = &ctx)
+	_ = begin_frame(&ctx)
+	build(&pos, &ctx)
+	testing.expect(t, end_frame(&ctx))
+
+	// Frame 2: pointer-move-only drag to (110, 75) -> delta (+60, +40) => pos = (80, 60) on the SAME frame.
+	headless_pointer_move({110, 75}, &ctx)
+	_ = begin_frame(&ctx)
+	build(&pos, &ctx)
+	state := get_context_state(&ctx)
+	testing.expect_value(t, pos, [2]f32{80, 60})
+	testing.expect(t, state.captured_move_followup == .Settled, "drag_position must settle captured_move_followup")
+	testing.expect(t, end_frame(&ctx))
+
+	// Frame 3: clamp test beyond max_pos (500, 500) -> clamped to (200, 120).
+	headless_pointer_move({500, 500}, &ctx)
+	_ = begin_frame(&ctx)
+	build(&pos, &ctx)
+	testing.expect_value(t, pos, [2]f32{200, 120})
+	testing.expect(t, end_frame(&ctx))
+}
+
 @(private = "file")
 g_clicked: ^bool

@@ -164,8 +164,29 @@ glslc -O src/renderer/shaders/backdrop_blur.comp -o src/renderer/shaders/backdro
 }`
           },
           {
-            label: "Case 3: open_box + interact + configure_box (0-Frame Drag)",
-            note: "Reads THIS frame's pointer BEFORE calling <code>configure_box</code>, so <code>floating.offset</code> or <code>width</code> reflects the live cursor on the <strong>exact same frame</strong>. Always check <code>resp.dragging</code> / <code>resp.captured</code> (never <code>resp.held</code>, which requires hover), use <code>opts.fps = .LowLatency</code>, and do <strong>not</strong> call <code>request_frame()</code> on pointer moves (extra frames fill the compositor ring and add subtle rubber-band lag).",
+            label: "Case 3: drag_position / get_response Before box (Recommended 0-Frame Drag)",
+            note: "Because <code>resolve_element_id</code> resolves <code>\"card\"</code> against last frame's tree, you can read input <strong>before</strong> opening a normal lexical <code>rich_box</code> — no <code>open_box</code>, <code>defer close_box</code>, or <code>configure_box</code> needed! Both <code>drag_position(&amp;pos, id)</code> and pre-open <code>get_response(id)</code> automatically settle <code>captured_move_followup</code> so move-only frames queue 0 extra buffers.",
+            code: `// Option A: 1-line drag_position helper (tracks grab offset + optional min/max clamp)
+resp := sati.drag_position(&card.pos, "card", [2]f32{0, 0}, [2]f32{600, 400})
+
+// Option B: manual get_response("card") before rich_box (full custom drag math)
+// resp := sati.get_response("card")
+// if resp.pressed && resp.captured { card.grab = card.pos - resp.press_origin }
+// if resp.dragging                 { card.pos = resp.pointer_position + card.grab }
+
+if sati.rich_box({
+\twidth    = sati.fixed(320),
+\theight   = sati.fixed(180),
+\tfloating = {anchor = .Parent, offset = card.pos},
+}, "card") {
+\t// pointer_only: skips Tab focus; captures_touch_drag: claims finger drag over parent scroll
+\tsati.interact({}, {pointer_only = true, captures_touch_drag = true})
+\tsati.text("Glued to cursor!")
+}`
+          },
+          {
+            label: "Case 4: open_box + interact + configure_box (Manual 0-Frame Drag)",
+            note: "Alternative manual pattern when you want everything inside one block or need to configure a box after reading <code>interact({})</code>. Always check <code>resp.dragging</code> / <code>resp.captured</code> (never <code>resp.held</code>, which requires hover), use <code>opts.fps = .LowLatency</code>, and do <strong>not</strong> call <code>request_frame()</code> on pointer moves.",
             code: `if sati.open_box({}, "draggable_card") {
 \tdefer sati.close_box()
 \tresp := sati.interact({}, {
@@ -193,7 +214,7 @@ glslc -O src/renderer/shaders/backdrop_blur.comp -o src/renderer/shaders/backdro
 }`
           },
           {
-            label: "Case 4: Fast In-Window drag_source + drag_preview",
+            label: "Case 5: Fast In-Window drag_source + drag_preview",
             note: "For list/item drag-and-drop, pass <code>{opacity = 1.0}</code> to <code>drag_preview</code> to skip the offscreen alpha-blend pass on every move, render the source item as a muted ghost placeholder, and let Sati's <code>captured_move_followup</code> keep the pipeline at 0 queued frames.",
             code: `if active, _, _ := sati.is_dragging(MY_DRAG, ctx); active {
 \t// opacity = 1.0 avoids an offscreen layer pass per move; Sati settles move frames automatically.

@@ -665,27 +665,17 @@ build_all_sections :: proc(p: Palette, cols: u8, ctx: ^sati.Context) {
 			}
 
 			// 37. Zero-Lag In-Window Dragging
-			if feature_card("Zero-Lag Dragging", "open_box + resp.held", p, "c_drag", ctx) {
+			if feature_card("Zero-Lag Dragging", "drag_position + rich_box", p, "c_drag", ctx) {
 				defer end_feature_card(ctx)
 				if sati.box({width = sati.grow(), height = sati.fixed(126), color = p.surface_hi, corner_radius = sati.corners(10), clip = {horizontal = true, vertical = true}}, "drag_arena", ctx) {
 					arena_b, _ := sati.previous_bounds({}, ctx)
-					if sati.open_box({}, "puck", ctx) {
-						defer sati.close_box(ctx)
-						resp := sati.interact({}, {captures_touch_drag = true, touch_drag_axis = .Any}, ctx)
-						if resp.pressed {
-							app.dragging_puck = true
-							app.drag_grab = resp.pointer_position - {arena_b.x + app.drag_pos.x, arena_b.y + app.drag_pos.y}
-						}
-						if resp.dragging && app.dragging_puck {
-							app.drag_pos.x = clamp(resp.pointer_position.x - arena_b.x - app.drag_grab.x, 4, max(arena_b.width - 88, 4))
-							app.drag_pos.y = clamp(resp.pointer_position.y - arena_b.y - app.drag_grab.y, 4, max(arena_b.height - 40, 4))
-						}
-						if !resp.dragging {app.dragging_puck = false}
-						_ = sati.configure_rich_box({
-							width = sati.fixed(84), height = sati.fixed(36), alignment = {.Center, .Center},
-							color = resp.held ? sati.color_hex(0x7EE787) : p.accent, corner_radius = sati.corners(18),
-							floating = {anchor = .Parent, offset = app.drag_pos, inherit_clip = true},
-						}, ctx)
+					resp := sati.drag_position(&app.drag_pos, "puck", [2]f32{4, 4}, [2]f32{max(arena_b.width - 88, 4), max(arena_b.height - 40, 4)}, ctx)
+					if sati.rich_box({
+						width = sati.fixed(84), height = sati.fixed(36), alignment = {.Center, .Center},
+						color = resp.dragging ? sati.color_hex(0x7EE787) : p.accent, corner_radius = sati.corners(18),
+						floating = {anchor = .Parent, offset = app.drag_pos, inherit_clip = true},
+					}, "puck", ctx) {
+						_ = sati.interact({}, {pointer_only = true, captures_touch_drag = true, touch_drag_axis = .Any}, ctx)
 						sati.text("Drag me", {font = app.font_bold, font_size = 12, color = p.on_accent}, ctx)
 					}
 				}

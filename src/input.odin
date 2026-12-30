@@ -1534,6 +1534,7 @@ get_capture_anchor :: proc(id: ID = {}, ctx: ^Context = nil) -> [2]f32 {
 get_response :: proc(id: ID = {}, ctx: ^Context = nil) -> Response {
 	state := get_context_state(ctx)
 	if state == nil || !state.is_frame_open {return {}}
+	pre_open := frame_lookup(&state.layout.building, state.layout.open, id) == 0
 	element := resolve_element_id(state, id)
 	if element.id == 0 {return {}}
 	index := get_target_index(&state.interaction, {element.id})
@@ -1545,7 +1546,60 @@ get_response :: proc(id: ID = {}, ctx: ^Context = nil) -> Response {
 	interaction := &state.interaction
 	hw := ancestor_chain_contains(interaction.hovered_ancestors[:interaction.hovered_ancestor_count], elem_id.id)
 	fw := interaction.focus.visible && ancestor_chain_contains(interaction.focused_ancestors[:interaction.focused_ancestor_count], elem_id.id)
-	return get_resolved_response(interaction, elem_id, hw, fw)
+	resp := get_resolved_response(interaction, elem_id, hw, fw)
+	// When read BEFORE the element is opened this frame, the caller can apply the new drag
+	// coordinates before configuring the box, so no redundant follow-up frame is needed.
+	if pre_open && resp.captured && resp.dragging && state.captured_move_followup == .Pending {
+		state.captured_move_followup = .Settled
+	}
+	return resp
+}
+
+@(private = "file")
+Drag_Position_State :: struct {
+	grab_offset: [2]f32,
+	active:      bool,
+}
+
+// Zero-lag drag helper: call BEFORE box()/rich_box() with the same ID.
+// Tracks grab offset internally, updates pos^ on the exact same frame, optionally clamps
+// to [min_pos, max_pos], and settles captured_move_followup for 0 queued frames.
+drag_position :: proc(
+	pos: ^[2]f32,
+	id: ID,
+	min_pos: Maybe([2]f32) = nil,
+	max_pos: Maybe([2]f32) = nil,
+	ctx: ^Context = nil,
+) -> Response {
+	state := get_context_state(ctx)
+	if state == nil || pos == nil || !state.is_frame_open {return {}}
+	element := resolve_element_id(state, id)
+	if element.id == 0 {return {}}
+	resp := get_response(id, ctx)
+	drag, _ := element_state(Drag_Position_State, element, ctx)
+	if drag == nil {return resp}
+	if resp.pressed && resp.captured {
+		drag.grab_offset = pos^ - resp.press_origin
+		drag.active = true
+	}
+	if resp.dragging && drag.active {
+		next := resp.pointer_position + drag.grab_offset
+		if lo, has_lo := min_pos.?; has_lo {
+			next.x = max(next.x, lo.x)
+			next.y = max(next.y, lo.y)
+		}
+		if hi, has_hi := max_pos.?; has_hi {
+			next.x = min(next.x, hi.x)
+			next.y = min(next.y, hi.y)
+		}
+		pos^ = next
+		if state.captured_move_followup == .Pending {
+			state.captured_move_followup = .Settled
+		}
+	} else if !resp.dragging {
+		drag.active = false
+	}
+	return resp
 }
 
 set_focus :: proc(id: ID, visible := true, ctx: ^Context = nil) {
