@@ -60,10 +60,11 @@ VK_Image_Entry :: struct {
 
 @(private)
 VK_Layer_Entry :: struct {
-	image:    VK_Image,
-	width:    u32,
-	height:   u32,
-	revision: u32,
+	image:         VK_Image,
+	width:         u32,
+	height:        u32,
+	revision:      u32,
+	last_used_seq: u32,
 }
 
 @(private)
@@ -930,15 +931,28 @@ vk_ensure_layer_image :: proc(p: ^VK_Painter, key: u64, w_px, h_px: u32) -> (vk.
 	if entry, ok := &p.layer_cache[key]; ok {
 		if entry.width == w_px && entry.height == h_px && entry.image.view != 0 {
 			entry.revision += 1
+			entry.last_used_seq = p.frame_seq
 			return entry.image.view, true
 		}
 		if !vk_retire_shared(p, &entry.image) {return 0, false}
+	}
+	// Evict stale offscreen layer images if dynamic keys grow layer_cache beyond cap.
+	VK_LAYER_CACHE_MAX :: 64
+	if len(p.layer_cache) >= VK_LAYER_CACHE_MAX {
+		stale := make([dynamic]u64, 0, 16, context.temp_allocator)
+		for k, &le in p.layer_cache {
+			if p.frame_seq > le.last_used_seq + 120 {
+				_ = vk_retire_shared(p, &le.image)
+				append(&stale, k)
+			}
+		}
+		for k in stale {delete_key(&p.layer_cache, k)}
 	}
 	img, ok := vk_create_image(&p.shared.dev, w_px, h_px, .R8G8B8A8_UNORM, {.STORAGE, .SAMPLED})
 	if !ok {return 0, false}
 	prev_rev := u32(0)
 	if old, ok2 := p.layer_cache[key]; ok2 {prev_rev = old.revision}
-	p.layer_cache[key] = {image = img, width = w_px, height = h_px, revision = prev_rev + 1}
+	p.layer_cache[key] = {image = img, width = w_px, height = h_px, revision = prev_rev + 1, last_used_seq = p.frame_seq}
 	return img.view, true
 }
 

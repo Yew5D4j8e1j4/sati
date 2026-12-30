@@ -1708,6 +1708,7 @@ begin_layout :: proc(state: ^State) -> bool {
 	clear(&layout.building.indices)
 	clear(&layout.building.layers)
 	layout.open = 0
+	layout.open_depth = 0
 	root := Element{}
 	if _, error := append(&layout.building.elements, root); error != nil {
 		layout_submit_failed(state, "could not allocate the viewport element")
@@ -1717,10 +1718,19 @@ begin_layout :: proc(state: ^State) -> bool {
 }
 
 @(private)
+MAX_ELEMENT_DEPTH :: 256
+
+@(private)
 open_element :: proc(state: ^State, identifier: ID, kind: Auto_ID_Kind = .Box) -> Element_ID {
+	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}}
+	if state.layout.open_depth >= MAX_ELEMENT_DEPTH {
+		layout_submit_failed(state, "element nesting depth exceeded limit")
+		return {}
+	}
 	index := add_element(state, identifier, kind)
 	if index == 0 {return {}}
 	state.layout.open = index
+	state.layout.open_depth += 1
 	return {state.layout.building.elements[index].id}
 }
 
@@ -1733,6 +1743,7 @@ close_element :: proc(state: ^State) {
 		return
 	}
 	frame.open = frame.building.elements[frame.open].parent
+	if frame.open_depth > 0 {frame.open_depth -= 1}
 }
 
 @(private)
@@ -2323,6 +2334,7 @@ Layout :: struct {
 	roots:          [dynamic]Frame_Root,
 	reuse_match:    [dynamic]int,
 	open:           int,
+	open_depth:     int,
 }
 
 Scroll_Info :: struct {
@@ -2696,12 +2708,13 @@ frame_order :: proc(layout: ^Element_Frame, roots: []Frame_Root) {
 		roots[j + 1] = key
 	}
 	for tree in roots {
-		emit_subtree_order(layout, tree.index)
+		emit_subtree_order(layout, tree.index, 0)
 	}
 }
 
 @(private = "file")
-emit_subtree_order :: proc(layout: ^Element_Frame, index: int) {
+emit_subtree_order :: proc(layout: ^Element_Frame, index: int, depth: int) {
+	if depth > MAX_ELEMENT_DEPTH + 4 {return}
 	elements := layout.elements[:]
 	if index != 0 {append(&layout.order, index)}
 	has_sticky := false
@@ -2710,12 +2723,12 @@ emit_subtree_order :: proc(layout: ^Element_Frame, index: int) {
 			has_sticky = true
 			continue
 		}
-		emit_subtree_order(layout, child)
+		emit_subtree_order(layout, child, depth + 1)
 	}
 	if has_sticky {
 		for child := layout_engine.flow_element(elements, elements[index].first_child); child != 0; child = layout_engine.flow_element(elements, elements[child].next_sibling) {
 			if elements[child].rules.sticky_top == nil {continue}
-			emit_subtree_order(layout, child)
+			emit_subtree_order(layout, child, depth + 1)
 		}
 	}
 	elements[index].subtree_end = len(layout.order)

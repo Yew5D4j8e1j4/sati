@@ -671,6 +671,20 @@ shared_element_transform :: proc(
 			anim.active = !state.metrics.reduced_motion
 			if anim.active {request_frame(ctx)}
 		}
+		// Prune stale shared_elements so dynamic keys cannot grow state.shared_elements unboundedly.
+		SHARED_ELEMENTS_MAX :: 256
+		if len(state.shared_elements) >= SHARED_ELEMENTS_MAX && !(key_hash in state.shared_elements) {
+			stale := make([dynamic]u64, 0, 32, context.temp_allocator)
+			for k, v in state.shared_elements {
+				if state.frame_sequence > v.last_frame + 600 {
+					append(&stale, k)
+				}
+			}
+			for k in stale {delete_key(&state.shared_elements, k)}
+			if len(state.shared_elements) >= SHARED_ELEMENTS_MAX {
+				clear(&state.shared_elements)
+			}
+		}
 		state.shared_elements[key_hash] = Shared_Element_Record{
 			bounds     = cur_bounds,
 			owner_id   = elem.id,

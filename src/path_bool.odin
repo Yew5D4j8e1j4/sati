@@ -34,7 +34,8 @@ path_combine :: proc(
 	allocator := context.temp_allocator,
 ) -> Path_2D {
 	result := path_init(allocator)
-	tol := f64(max(tolerance, f32(0.02)))
+	tol_f32 := (math.is_nan(tolerance) || math.is_inf(tolerance)) ? f32(0.25) : tolerance
+	tol := f64(max(tol_f32, f32(0.05)))
 
 	edges_a := flatten_verbs_to_edges(a, tol)
 	defer delete(edges_a)
@@ -72,15 +73,24 @@ path_combine :: proc(
 	return result
 }
 
+PATH_BOOL_MAX_EDGES :: 2048
+
+@(private = "file")
+p2d_finite :: #force_inline proc(p: P2_D) -> bool {
+	return !math.is_nan(p.x) && !math.is_inf(p.x) && !math.is_nan(p.y) && !math.is_inf(p.y)
+}
+
 @(private = "file")
 flatten_verbs_to_edges :: proc(verbs: []Path_Verb, tol: f64) -> [dynamic]Poly_Edge {
-	edges := make([dynamic]Poly_Edge, 0, len(verbs) * 2)
+	edges := make([dynamic]Poly_Edge, 0, min(len(verbs) * 2, PATH_BOOL_MAX_EDGES))
 	cur := P2_D{}
 	sub_start := P2_D{}
 	has_sub := false
 	sub_count := 0
 
 	push_edge :: proc(edges: ^[dynamic]Poly_Edge, p0, p1: P2_D) {
+		if len(edges) >= PATH_BOOL_MAX_EDGES {return}
+		if !p2d_finite(p0) || !p2d_finite(p1) {return}
 		dx := p1.x - p0.x
 		dy := p1.y - p0.y
 		if dx * dx + dy * dy > 1e-10 {
@@ -137,6 +147,8 @@ flatten_verbs_to_edges :: proc(verbs: []Path_Verb, tol: f64) -> [dynamic]Poly_Ed
 
 @(private = "file")
 flatten_cubic_edges :: proc(edges: ^[dynamic]Poly_Edge, p0, c1, c2, p3: P2_D, tol: f64, depth: int) {
+	if len(edges) >= PATH_BOOL_MAX_EDGES {return}
+	if !p2d_finite(p0) || !p2d_finite(c1) || !p2d_finite(c2) || !p2d_finite(p3) {return}
 	dx := p3.x - p0.x
 	dy := p3.y - p0.y
 	d2 := abs((c1.x - p3.x) * dy - (c1.y - p3.y) * dx)

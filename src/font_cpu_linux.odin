@@ -162,6 +162,10 @@ fc_fallback_find :: proc(fonts: ^Fonts, entry_handle: Font, r: rune) -> Font {
 	if cached, exists := fc.rune_map[r]; exists {
 		return cached
 	}
+	FC_RUNE_MAP_MAX :: 4096
+	if len(fc.rune_map) >= FC_RUNE_MAP_MAX {
+		clear(&fc.rune_map)
+	}
 	// Mark 0 first so unmapped codepoints are never re-queried.
 	fc.rune_map[r] = 0
 
@@ -221,6 +225,14 @@ cpu_font_cache_get :: proc(fonts: ^Fonts, entry: ^Font_Entry, pixel_size: u16) -
 	if alloc.procedure == nil {alloc = context.allocator}
 	if cap(fonts.cpu_ft_cache.faces) == 0 {
 		fonts.cpu_ft_cache.faces = make(map[CPU_Font_Key]CPU_Font_Face, 16, alloc)
+	}
+	CPU_FONT_FACES_MAX :: 128
+	if len(fonts.cpu_ft_cache.faces) >= CPU_FONT_FACES_MAX {
+		for _, old_face in fonts.cpu_ft_cache.faces {
+			if old_face.hb != nil {hb_font_destroy(old_face.hb)}
+			render.ft_close(old_face.ft)
+		}
+		clear(&fonts.cpu_ft_cache.faces)
 	}
 	ft_font: ^render.FT_Font
 	ok: bool

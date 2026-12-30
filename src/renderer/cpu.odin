@@ -2968,9 +2968,10 @@ stroke_cosmetic_path :: proc(target: Target, path: []Path_Element, pen: Cosmetic
 
 // Offscreen layer buffer cached by Paint_Layer_Pass.key.
 Layer_Buffer :: struct {
-	pixels: [dynamic]u32,
-	width:  int,
-	height: int,
+	pixels:     [dynamic]u32,
+	width:      int,
+	height:     int,
+	last_frame: u64,
 }
 
 @(private)
@@ -3046,6 +3047,7 @@ CPU_Renderer :: struct {
 	image_cache:      map[Image_Handle]CPU_Cached_Image,
 	path_scratch:     [dynamic]Path_Element,
 	layers:           map[u64]Layer_Buffer,
+	layer_frame_seq:  u64,
 	barrier_stack:    [dynamic]Barrier_State,
 	barrier_pool:     [dynamic][dynamic]u32,
 	tile_hashes:      [dynamic]u64,
@@ -3169,6 +3171,7 @@ cpu_render_frame_rects :: proc(
 	if !any_non_empty {return true}
 
 	// 1. Render any offscreen layer passes first.
+	r.layer_frame_seq += 1
 	for pass in frame.layer_passes {
 		w := max(1, int(math.ceil(f64(pass.size.x) * scale)))
 		h := max(1, int(math.ceil(f64(pass.size.y) * scale)))
@@ -3181,6 +3184,7 @@ cpu_render_frame_rects :: proc(
 		if resize(&layer.pixels, w * h) != nil {return false}
 		layer.width = w
 		layer.height = h
+		layer.last_frame = r.layer_frame_seq
 		clear_px := rgba_to_argb(pass.clear_color, pass.opaque)
 		slice.fill(layer.pixels[:], clear_px)
 
@@ -3205,6 +3209,18 @@ cpu_render_frame_rects :: proc(
 				append(&r.barrier_pool, tmp)
 			}
 		}
+	}
+	// Prune unused offscreen layer buffers so dynamic layer keys cannot grow RAM unboundedly.
+	CPU_LAYER_CACHE_MAX :: 64
+	if len(r.layers) > CPU_LAYER_CACHE_MAX {
+		stale := make([dynamic]u64, 0, 16, context.temp_allocator)
+		for k, &lb in r.layers {
+			if r.layer_frame_seq > lb.last_frame + 120 {
+				delete(lb.pixels)
+				append(&stale, k)
+			}
+		}
+		for k in stale {delete_key(&r.layers, k)}
 	}
 
 	// 2. Clear only the damaged rectangles on the main target and execute intersecting commands.

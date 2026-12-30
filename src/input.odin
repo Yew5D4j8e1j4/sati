@@ -458,39 +458,45 @@ input_cancel_batch :: proc(input: ^Input) {
 input_push :: proc(interaction: ^Interaction, event: Input_Event) {
 	input := &interaction.input
 	if input.cancel_pending {return}
+	ev := event
+	if !is_finite_f32(ev.position.x) || !is_finite_f32(ev.position.y) {ev.position = {}}
+	if !is_finite_f32(ev.wheel_delta.x) || !is_finite_f32(ev.wheel_delta.y) {ev.wheel_delta = {}}
+	if ev.kind == .Pinch && (!is_finite_f32(ev.pinch_scale) || !(ev.pinch_scale > 0)) {return}
 	if len(input.events) != 0 {
 		last := &input.events[len(input.events) - 1]
-		#partial switch event.kind {
+		#partial switch ev.kind {
 		case .Pointer_Move:
-			if last.kind == .Pointer_Move && last.pointer_kind == event.pointer_kind {
-				last^ = event
+			if last.kind == .Pointer_Move && last.pointer_kind == ev.pointer_kind {
+				last^ = ev
 				return
 			}
 		case .Wheel:
 			// Qt QApplication::compressEvent parity: sum consecutive wheel deltas
 			// when position and modifiers match (stops across clicks/keys/moves).
-			if last.kind == .Wheel && last.modifiers == event.modifiers && last.position == event.position {
-				last.wheel_delta += event.wheel_delta
-				last.timestamp_ns = event.timestamp_ns
+			if last.kind == .Wheel && last.modifiers == ev.modifiers && last.position == ev.position {
+				last.wheel_delta += ev.wheel_delta
+				last.timestamp_ns = ev.timestamp_ns
 				return
 			}
 		case .Touch_Move:
 			// Coalesce consecutive move events for the same finger ID.
-			if last.kind == .Touch_Move && last.pointer_id == event.pointer_id {
-				last^ = event
+			if last.kind == .Touch_Move && last.pointer_id == ev.pointer_id {
+				last^ = ev
 				return
 			}
 		case .Pinch:
 			// Combine consecutive pinch scale factors at the same anchor.
-			if last.kind == .Pinch && last.modifiers == event.modifiers {
-				last.pinch_scale *= event.pinch_scale
-				last.position = event.position
-				last.timestamp_ns = event.timestamp_ns
+			if last.kind == .Pinch && last.modifiers == ev.modifiers {
+				last.pinch_scale *= ev.pinch_scale
+				last.position = ev.position
+				last.timestamp_ns = ev.timestamp_ns
 				return
 			}
 		}
 	}
-	if _, err := append(&input.events, event); err != nil {
+	INPUT_MAX_EVENTS_PER_FRAME :: 4096
+	if len(input.events) >= INPUT_MAX_EVENTS_PER_FRAME {return}
+	if _, err := append(&input.events, ev); err != nil {
 		input_cancel_batch(input)
 	}
 }

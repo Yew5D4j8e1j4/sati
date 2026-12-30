@@ -239,6 +239,8 @@ semantics :: proc(config: Semantics_Config, id: ID = {}, ctx: ^Context = nil) {
 			return
 		}
 	}
+	SEMANTICS_MAX_NODES :: 16384
+	if len(store.building) >= SEMANTICS_MAX_NODES {return}
 	_ = append(&store.building, node)
 }
 
@@ -360,7 +362,13 @@ semantics_queue_action :: proc(action: Semantics_Action, ctx: ^Context = nil) ->
 		if err != nil {return false}
 		act.text = cloned
 	}
+	SEMANTICS_MAX_PENDING_ACTIONS :: 256
 	sync.mutex_lock(&store.mutex)
+	if len(store.pending_actions) >= SEMANTICS_MAX_PENDING_ACTIONS {
+		sync.mutex_unlock(&store.mutex)
+		if len(act.text) > 0 {delete(act.text, store.allocator)}
+		return false
+	}
 	_, err := append(&store.pending_actions, act)
 	sync.mutex_unlock(&store.mutex)
 	if err != nil {
