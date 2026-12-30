@@ -2686,3 +2686,99 @@ headless_push_text :: proc(str: string, ctx: ^Context = nil) {
 	if state == nil || !state.headless {return}
 	input_push_text(&state.interaction, str)
 }
+
+
+// -----------------------------------------------------------------------------
+// Gamepad, Relative Pointer / Lock, and Pen Stylus Public API
+// -----------------------------------------------------------------------------
+
+GAMEPAD_MAX     :: plat.GAMEPAD_MAX
+Gamepad_Button  :: plat.Gamepad_Button
+Gamepad_Buttons :: plat.Gamepad_Buttons
+Gamepad_Axis    :: plat.Gamepad_Axis
+Gamepad_State   :: plat.Gamepad_State
+
+gamepad_name :: proc(gp: ^Gamepad_State) -> string {
+	return plat.gamepad_name(gp)
+}
+
+@(private)
+poll_state_gamepads :: proc(state: ^State) {
+	if state == nil {return}
+	_, changed := plat.gamepad_manager_poll(&state.gamepad_mgr, &state.gamepads)
+	if !changed {return}
+	if state.gamepad_ui_nav {
+		for &gp in state.gamepads {
+			if !gp.connected {continue}
+			if .DPad_Up    in gp.pressed {input_push(&state.interaction, {kind = .Key_Down, key = .Up})}
+			if .DPad_Down  in gp.pressed {input_push(&state.interaction, {kind = .Key_Down, key = .Down})}
+			if .DPad_Left  in gp.pressed {input_push(&state.interaction, {kind = .Key_Down, key = .Left})}
+			if .DPad_Right in gp.pressed {input_push(&state.interaction, {kind = .Key_Down, key = .Right})}
+			if .A          in gp.pressed {input_push(&state.interaction, {kind = .Key_Down, key = .Enter})}
+			if .B          in gp.pressed {input_push(&state.interaction, {kind = .Key_Down, key = .Escape})}
+		}
+	}
+	request_frame(state.ctx)
+}
+
+get_gamepads :: proc(ctx: ^Context = nil) -> []Gamepad_State {
+	state := get_context_state(ctx)
+	if state == nil {return nil}
+	return state.gamepads[:]
+}
+
+get_gamepad :: proc(index: int, ctx: ^Context = nil) -> (Gamepad_State, bool) {
+	state := get_context_state(ctx)
+	if state == nil || index < 0 || index >= GAMEPAD_MAX {return {}, false}
+	gp := state.gamepads[index]
+	return gp, gp.connected
+}
+
+set_gamepad_ui_navigation :: proc(enabled: bool, ctx: ^Context = nil) {
+	if state := get_context_state(ctx); state != nil {
+		state.gamepad_ui_nav = enabled
+	}
+}
+
+set_pointer_lock :: proc(locked: bool, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil {return false}
+	if state.headless {
+		state.pointer_locked = locked
+		if !locked {state.pointer_delta = {}}
+		return true
+	}
+	if state.platform_backend.set_pointer_lock == nil {return false}
+	ok := state.platform_backend.set_pointer_lock(state.platform_backend.data, window_handle(state), locked)
+	if ok {
+		state.pointer_locked = locked
+		if !locked {state.pointer_delta = {}}
+	}
+	return ok
+}
+
+is_pointer_locked :: proc(ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	return state != nil && state.pointer_locked
+}
+
+// Returns accumulated relative pointer motion since the previous call (and clears it).
+get_pointer_delta :: proc(ctx: ^Context = nil) -> [2]f32 {
+	state := get_context_state(ctx)
+	if state == nil {return {}}
+	d := state.pointer_delta
+	state.pointer_delta = {}
+	return d
+}
+
+// Returns normalized pen/stylus pressure (0..1; 0 for standard mouse).
+get_pointer_pressure :: proc(ctx: ^Context = nil) -> f32 {
+	state := get_context_state(ctx)
+	return state != nil ? state.pointer_pressure : 0
+}
+
+// Returns pen/stylus tilt in degrees (x, y; {0, 0} for standard mouse).
+get_pointer_tilt :: proc(ctx: ^Context = nil) -> [2]f32 {
+	state := get_context_state(ctx)
+	return state != nil ? state.pointer_tilt : {}
+}

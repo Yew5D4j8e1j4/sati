@@ -471,11 +471,59 @@ Event_Window_State     :: struct {states: Window_State_Flags}
 Event_Metrics_Changed  :: struct {}
 Event_Screen_Keyboard  :: struct {visible: bool}
 
-Event_Pointer_Enter  :: struct {x, y: f32, kind: Pointer_Kind}
-Event_Pointer_Leave  :: struct {kind: Pointer_Kind}
-Event_Pointer_Move   :: struct {x, y: f32, kind: Pointer_Kind, left_down: bool}
-Event_Pointer_Button :: struct {x, y: f32, button: Mouse_Button, mods: Modifiers, pressed: bool, clicks: u8, kind: Pointer_Kind}
-Event_Pointer_Wheel  :: struct {x, y, dx, dy, pixel_dx, pixel_dy: f32, mods: Modifiers, phase: Scroll_Phase}
+GAMEPAD_MAX :: 4
+
+Gamepad_Button :: enum u8 {
+	A,
+	B,
+	X,
+	Y,
+	Left_Bumper,
+	Right_Bumper,
+	Back,
+	Start,
+	Guide,
+	Left_Thumb,
+	Right_Thumb,
+	DPad_Up,
+	DPad_Down,
+	DPad_Left,
+	DPad_Right,
+}
+
+Gamepad_Buttons :: bit_set[Gamepad_Button; u32]
+
+Gamepad_Axis :: enum u8 {
+	Left_X,        // -1.0 (left) .. +1.0 (right)
+	Left_Y,        // -1.0 (up)   .. +1.0 (down)
+	Right_X,       // -1.0 (left) .. +1.0 (right)
+	Right_Y,       // -1.0 (up)   .. +1.0 (down)
+	Left_Trigger,  //  0.0        .. +1.0
+	Right_Trigger, //  0.0        .. +1.0
+}
+
+Gamepad_State :: struct {
+	id:        u32,
+	connected: bool,
+	name_buf:  [128]u8,
+	name_len:  u8,
+	buttons:   Gamepad_Buttons,
+	pressed:   Gamepad_Buttons,
+	released:  Gamepad_Buttons,
+	axes:      [Gamepad_Axis]f32,
+}
+
+gamepad_name :: proc(gp: ^Gamepad_State) -> string {
+	if gp == nil || gp.name_len == 0 {return ""}
+	return string(gp.name_buf[:min(int(gp.name_len), len(gp.name_buf))])
+}
+
+Event_Pointer_Enter    :: struct {x, y: f32, kind: Pointer_Kind}
+Event_Pointer_Leave    :: struct {kind: Pointer_Kind}
+Event_Pointer_Move     :: struct {x, y: f32, kind: Pointer_Kind, left_down: bool, pressure: f32, tilt_x, tilt_y: f32}
+Event_Pointer_Relative :: struct {dx, dy, dx_unaccel, dy_unaccel: f32}
+Event_Pointer_Button   :: struct {x, y: f32, button: Mouse_Button, mods: Modifiers, pressed: bool, clicks: u8, kind: Pointer_Kind}
+Event_Pointer_Wheel    :: struct {x, y, dx, dy, pixel_dx, pixel_dy: f32, mods: Modifiers, phase: Scroll_Phase}
 
 Event_Touch           :: struct {id: u64, x, y: f32, normalized: bool, phase: Touch_Phase}
 Event_Pinch           :: struct {scale: f32}
@@ -520,6 +568,7 @@ Event_Payload :: union {
 	Event_Pointer_Enter,
 	Event_Pointer_Leave,
 	Event_Pointer_Move,
+	Event_Pointer_Relative,
 	Event_Pointer_Button,
 	Event_Pointer_Wheel,
 	Event_Touch,
@@ -787,6 +836,7 @@ Backend :: struct {
 	set_window_hit_test: proc(data: rawptr, handle: Window_Handle, user: rawptr, hit_test: Window_Hit_Test),
 	set_window_state:    proc(data: rawptr, handle: Window_Handle, action: Window_State_Action) -> bool,
 	capture_pointer:     proc(data: rawptr, enabled: bool) -> bool,
+	set_pointer_lock:    proc(data: rawptr, handle: Window_Handle, locked: bool) -> bool,
 	start_system_move:   proc(data: rawptr, handle: Window_Handle) -> bool,
 	start_system_resize: proc(data: rawptr, handle: Window_Handle, edge: Resize_Edge) -> bool,
 

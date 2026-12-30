@@ -313,6 +313,13 @@ State :: struct {
 	selection_scope:     Selection_Scope_Frame,
 	dnd:                 Drag_State,
 	touch:               Touch_State,
+	gamepad_mgr:         plat.Gamepad_Manager,
+	gamepads:            [plat.GAMEPAD_MAX]plat.Gamepad_State,
+	gamepad_ui_nav:      bool,
+	pointer_locked:      bool,
+	pointer_delta:       [2]f32,
+	pointer_pressure:    f32,
+	pointer_tilt:        [2]f32,
 	dialogs:             Dialog_Manager,
 	menus:               Menu_Manager,
 	platform_output:     Platform_Output,
@@ -877,6 +884,7 @@ deinit :: proc(ctx: ^Context = nil) {
 	delete(state.selection_scope.items)
 	text_edit_state_destroy(&state.text_edit)
 	element_state_store_destroy(&state.element_states)
+	plat.gamepad_manager_destroy(&state.gamepad_mgr)
 	menu_manager_destroy(&state.menus, state)
 	dialog_manager_destroy(&state.dialogs)
 	if state.platform.shutdown != nil {
@@ -939,6 +947,9 @@ drain_state_platform_events :: proc(state: ^State) {
 		for ev in batch {
 			handle_platform_event(ev, state.ctx)
 		}
+	}
+	if !state.headless {
+		poll_state_gamepads(state)
 	}
 }
 

@@ -1158,6 +1158,138 @@ text_input_v3_events := [?]Message{
 @(private)
 zwp_text_input_v3_interface := Interface{"zwp_text_input_v3", 1, len(text_input_v3_requests), raw_data(text_input_v3_requests[:]), len(text_input_v3_events), raw_data(text_input_v3_events[:])}
 
+// Relative Pointer (zwp_relative_pointer_unstable_v1)
+@(private)
+Rel_Ptr_Mgr_Request :: enum u32 {Destroy = 0, Get_Relative_Pointer = 1}
+@(private)
+Rel_Ptr_Request :: enum u32 {Destroy = 0}
+@(private)
+rel_ptr_mgr_types := [?]^Interface{&zwp_relative_pointer_v1_interface, &wl_pointer_interface}
+@(private)
+rel_ptr_mgr_requests := [?]Message{
+	{"destroy", "", nil},
+	{"get_relative_pointer", "no", raw_data(rel_ptr_mgr_types[:])},
+}
+@(private)
+zwp_relative_pointer_manager_v1_interface := Interface{"zwp_relative_pointer_manager_v1", 1, len(rel_ptr_mgr_requests), raw_data(rel_ptr_mgr_requests[:]), 0, nil}
+@(private)
+rel_ptr_requests := [?]Message{{"destroy", "", nil}}
+@(private)
+rel_ptr_events := [?]Message{{"relative_motion", "uuffff", nil}}
+@(private)
+zwp_relative_pointer_v1_interface := Interface{"zwp_relative_pointer_v1", 1, len(rel_ptr_requests), raw_data(rel_ptr_requests[:]), len(rel_ptr_events), raw_data(rel_ptr_events[:])}
+
+// Pointer Constraints (zwp_pointer_constraints_unstable_v1)
+@(private)
+Ptr_Constraints_Request :: enum u32 {Destroy = 0, Lock_Pointer = 1, Confine_Pointer = 2}
+@(private)
+Locked_Ptr_Request :: enum u32 {Destroy = 0, Set_Cursor_Position_Hint = 1, Set_Region = 2}
+@(private)
+lock_ptr_types := [?]^Interface{&zwp_locked_pointer_v1_interface, &wl_surface_interface, &wl_pointer_interface, nil, nil}
+@(private)
+ptr_constraints_requests := [?]Message{
+	{"destroy", "", nil},
+	{"lock_pointer", "noo?ou", raw_data(lock_ptr_types[:])},
+	{"confine_pointer", "noo?ou", raw_data(lock_ptr_types[:])},
+}
+@(private)
+zwp_pointer_constraints_v1_interface := Interface{"zwp_pointer_constraints_v1", 1, len(ptr_constraints_requests), raw_data(ptr_constraints_requests[:]), 0, nil}
+@(private)
+locked_ptr_requests := [?]Message{
+	{"destroy", "", nil},
+	{"set_cursor_position_hint", "ff", nil},
+	{"set_region", "?o", nil},
+}
+@(private)
+locked_ptr_events := [?]Message{
+	{"locked", "", nil},
+	{"unlocked", "", nil},
+}
+@(private)
+zwp_locked_pointer_v1_interface := Interface{"zwp_locked_pointer_v1", 1, len(locked_ptr_requests), raw_data(locked_ptr_requests[:]), len(locked_ptr_events), raw_data(locked_ptr_events[:])}
+
+// Tablet / Pen Stylus (zwp_tablet_v2)
+@(private)
+Tablet_Mgr_Request :: enum u32 {Get_Tablet_Seat = 0, Destroy = 1}
+@(private)
+Tablet_Seat_Request :: enum u32 {Destroy = 0}
+@(private)
+Tablet_Tool_Request :: enum u32 {Set_Cursor = 0, Destroy = 1}
+@(private)
+tablet_mgr_types := [?]^Interface{&zwp_tablet_seat_v2_interface, &wl_seat_interface}
+@(private)
+tablet_mgr_requests := [?]Message{
+	{"get_tablet_seat", "no", raw_data(tablet_mgr_types[:])},
+	{"destroy", "", nil},
+}
+@(private)
+zwp_tablet_manager_v2_interface := Interface{"zwp_tablet_manager_v2", 1, len(tablet_mgr_requests), raw_data(tablet_mgr_requests[:]), 0, nil}
+@(private)
+tablet_added_types := [?]^Interface{&zwp_tablet_v2_interface}
+@(private)
+tool_added_types := [?]^Interface{&zwp_tablet_tool_v2_interface}
+@(private)
+pad_added_types := [?]^Interface{&zwp_tablet_pad_v2_interface}
+@(private)
+tablet_seat_requests := [?]Message{{"destroy", "", nil}}
+@(private)
+tablet_seat_events := [?]Message{
+	{"tablet_added", "n", raw_data(tablet_added_types[:])},
+	{"tool_added", "n", raw_data(tool_added_types[:])},
+	{"pad_added", "n", raw_data(pad_added_types[:])},
+}
+@(private)
+zwp_tablet_seat_v2_interface := Interface{"zwp_tablet_seat_v2", 1, len(tablet_seat_requests), raw_data(tablet_seat_requests[:]), len(tablet_seat_events), raw_data(tablet_seat_events[:])}
+@(private)
+tablet_v2_requests := [?]Message{{"destroy", "", nil}}
+@(private)
+tablet_v2_events := [?]Message{
+	{"name", "s", nil},
+	{"id", "uu", nil},
+	{"path", "s", nil},
+	{"done", "", nil},
+	{"removed", "", nil},
+}
+@(private)
+zwp_tablet_v2_interface := Interface{"zwp_tablet_v2", 1, len(tablet_v2_requests), raw_data(tablet_v2_requests[:]), len(tablet_v2_events), raw_data(tablet_v2_events[:])}
+@(private)
+tablet_tool_prox_types := [?]^Interface{nil, &zwp_tablet_v2_interface, &wl_surface_interface}
+@(private)
+tablet_tool_cursor_types := [?]^Interface{nil, &wl_surface_interface, nil, nil}
+@(private)
+tablet_tool_requests := [?]Message{
+	{"set_cursor", "u?oii", raw_data(tablet_tool_cursor_types[:])},
+	{"destroy", "", nil},
+}
+@(private)
+tablet_tool_events := [?]Message{
+	{"type", "u", nil},
+	{"hardware_serial", "uu", nil},
+	{"hardware_id_wacom", "uu", nil},
+	{"capability", "u", nil},
+	{"done", "", nil},
+	{"removed", "", nil},
+	{"proximity_in", "uoo", raw_data(tablet_tool_prox_types[:])},
+	{"proximity_out", "", nil},
+	{"down", "u", nil},
+	{"up", "", nil},
+	{"motion", "ff", nil},
+	{"pressure", "u", nil},
+	{"distance", "u", nil},
+	{"tilt", "ff", nil},
+	{"rotation", "f", nil},
+	{"slider", "i", nil},
+	{"wheel", "fi", nil},
+	{"button", "uuu", nil},
+	{"frame", "u", nil},
+}
+@(private)
+zwp_tablet_tool_v2_interface := Interface{"zwp_tablet_tool_v2", 1, len(tablet_tool_requests), raw_data(tablet_tool_requests[:]), len(tablet_tool_events), raw_data(tablet_tool_events[:])}
+@(private)
+tablet_pad_requests := [?]Message{{"destroy", "", nil}}
+@(private)
+zwp_tablet_pad_v2_interface := Interface{"zwp_tablet_pad_v2", 1, len(tablet_pad_requests), raw_data(tablet_pad_requests[:]), 0, nil}
+
 @(private)
 psel_create_source_types := [?]^Interface{&zwp_primary_selection_source_v1_interface}
 @(private)
@@ -1484,6 +1616,9 @@ Wayland_Backend :: struct {
 	text_input_manager: Proxy,
 	data_device_manager: Proxy,
 	primary_selection_manager: Proxy,
+	rel_ptr_manager: Proxy,
+	ptr_constraints: Proxy,
+	tablet_manager: Proxy,
 	xdg_output_manager: Proxy,
 	xdg_output_manager_version: u32,
 	screens: [dynamic]^WL_Screen,
@@ -1496,6 +1631,22 @@ Wayland_Backend :: struct {
 	text_input:     Proxy,
 	data_device:    Proxy,
 	primary_device: Proxy,
+	rel_pointer:    Proxy,
+	locked_pointer: Proxy,
+	pointer_locked: bool,
+	locked_window:  Window_Handle,
+	tablet_seat:    Proxy,
+	tablet_tools:   [dynamic]Proxy,
+	pen_window:     Window_Handle,
+	pen_x, pen_y:   f32,
+	pen_pressure:   f32,
+	pen_tilt_x:     f32,
+	pen_tilt_y:     f32,
+	pen_down:       bool,
+	pen_dirty:      bool,
+	pen_down_edge:  bool,
+	pen_up_edge:    bool,
+	pen_prox_out:   bool,
 
 	touch_points: [16]WL_Touch_Point,
 
@@ -1635,6 +1786,7 @@ wayland_backend :: proc(wb: ^Wayland_Backend) -> Backend {
 		set_modal           = wb_set_modal,
 		set_window_state    = wb_set_window_state,
 		set_window_hit_test = wb_set_window_hit_test,
+		set_pointer_lock    = wb_set_pointer_lock,
 		start_system_move   = wb_start_system_move,
 		start_system_resize = wb_start_system_resize,
 		apply_output        = wb_apply_output,
@@ -1694,6 +1846,14 @@ wayland_backend_destroy :: proc(wb: ^Wayland_Backend) {
 	if wb.xkb_ctx != nil {xkb_context_unref(wb.xkb_ctx)}
 
 	release_storage(&wb.cursor_buf)
+	destroy_proxy(wb.locked_pointer, Locked_Ptr_Request.Destroy)
+	destroy_proxy(wb.rel_pointer, Rel_Ptr_Request.Destroy)
+	for tt in wb.tablet_tools {destroy_proxy(tt, Tablet_Tool_Request.Destroy)}
+	delete(wb.tablet_tools)
+	destroy_proxy(wb.tablet_seat, Tablet_Seat_Request.Destroy)
+	destroy_proxy(wb.tablet_manager, Tablet_Mgr_Request.Destroy)
+	destroy_proxy(wb.ptr_constraints, Ptr_Constraints_Request.Destroy)
+	destroy_proxy(wb.rel_ptr_manager, Rel_Ptr_Mgr_Request.Destroy)
 	destroy_proxy(wb.cursor_surface, Surface_Request.Destroy)
 	destroy_proxy(wb.cursor_shape, Cursor_Shape_Device_Request.Destroy)
 	destroy_proxy(wb.text_input, Text_Input_V3_Request.Destroy)
@@ -1822,6 +1982,12 @@ wb_registry_global :: proc "c" (data: rawptr, registry: Proxy, name: u32, iface:
 		wb.data_device_manager = bind(registry, name, &wl_data_device_manager_interface, min(version, 3))
 	case "zwp_primary_selection_device_manager_v1":
 		wb.primary_selection_manager = bind(registry, name, &zwp_primary_selection_device_manager_v1_interface, 1)
+	case "zwp_relative_pointer_manager_v1":
+		wb.rel_ptr_manager = bind(registry, name, &zwp_relative_pointer_manager_v1_interface, 1)
+	case "zwp_pointer_constraints_v1":
+		wb.ptr_constraints = bind(registry, name, &zwp_pointer_constraints_v1_interface, 1)
+	case "zwp_tablet_manager_v2":
+		wb.tablet_manager = bind(registry, name, &zwp_tablet_manager_v2_interface, 1)
 	case "wl_output":
 		_ = wl_screen_create(wb, name, version)
 	case "zxdg_output_manager_v1":
@@ -1856,6 +2022,10 @@ wb_registry_global :: proc "c" (data: rawptr, registry: Proxy, name: u32, iface:
 		}
 		if wb.cursor_shape == nil && wb.pointer != nil && wb.cursor_shape_manager != nil {
 			wb.cursor_shape = create_proxy(wb.cursor_shape_manager, Cursor_Shape_Manager_Request.Get_Pointer, &wp_cursor_shape_device_v1_interface, {}, {o = wb.pointer})
+		}
+		if wb.tablet_seat == nil && wb.tablet_manager != nil {
+			wb.tablet_seat = create_proxy(wb.tablet_manager, Tablet_Mgr_Request.Get_Tablet_Seat, &zwp_tablet_seat_v2_interface, {}, {o = wb.seat})
+			if wb.tablet_seat != nil {_ = wl_proxy_add_listener(wb.tablet_seat, &wb_tablet_seat_listener, wb)}
 		}
 	}
 }
@@ -4404,3 +4574,336 @@ wb_dmabuf_present :: proc(data: rawptr, id: DMABUF_Buffer, active_w, active_h: i
 }
 
 } // when ODIN_PLATFORM_SUBTARGET != .Android
+
+
+// -----------------------------------------------------------------------------
+// Relative Pointer + Pointer Lock (zwp_relative_pointer_v1 + zwp_pointer_constraints_v1)
+// -----------------------------------------------------------------------------
+
+@(private)
+wb_rel_pointer_motion :: proc "c" (data: rawptr, _: Proxy, utime_hi, utime_lo: u32, dx, dy, dx_unaccel, dy_unaccel: i32) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return}
+	win := wb.locked_window != INVALID_WINDOW ? wb.locked_window : wb.pointer_focus
+	if win == INVALID_WINDOW {return}
+	ts_us := (u64(utime_hi) << 32) | u64(utime_lo)
+	wb_emit(wb, Event{
+		window       = win,
+		timestamp_ns = ts_us * 1000,
+		payload      = Event_Pointer_Relative{
+			dx         = wl_fixed_to_f32(dx),
+			dy         = wl_fixed_to_f32(dy),
+			dx_unaccel = wl_fixed_to_f32(dx_unaccel),
+			dy_unaccel = wl_fixed_to_f32(dy_unaccel),
+		},
+	})
+}
+
+@(private)
+wb_rel_pointer_listener := struct {
+	relative_motion: proc "c" (rawptr, Proxy, u32, u32, i32, i32, i32, i32),
+}{wb_rel_pointer_motion}
+
+@(private)
+wb_locked_ptr_locked :: proc "c" (data: rawptr, _: Proxy) {
+	wb := cast(^Wayland_Backend)data
+	if wb != nil {wb.pointer_locked = true}
+}
+
+@(private)
+wb_locked_ptr_unlocked :: proc "c" (data: rawptr, _: Proxy) {
+	wb := cast(^Wayland_Backend)data
+	if wb != nil {wb.pointer_locked = false}
+}
+
+@(private)
+wb_locked_pointer_listener := struct {
+	locked:   proc "c" (rawptr, Proxy),
+	unlocked: proc "c" (rawptr, Proxy),
+}{wb_locked_ptr_locked, wb_locked_ptr_unlocked}
+
+@(private)
+wb_set_pointer_lock :: proc(data: rawptr, handle: Window_Handle, locked: bool) -> bool {
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return false}
+	if !locked {
+		if wb.locked_pointer != nil {
+			destroy_proxy(wb.locked_pointer, Locked_Ptr_Request.Destroy)
+			wb.locked_pointer = nil
+		}
+		if wb.rel_pointer != nil {
+			destroy_proxy(wb.rel_pointer, Rel_Ptr_Request.Destroy)
+			wb.rel_pointer = nil
+		}
+		wb.pointer_locked = false
+		wb.locked_window = INVALID_WINDOW
+		if wb.display != nil {_ = wl_display_flush(wb.display)}
+		return true
+	}
+	if wb.ptr_constraints == nil || wb.pointer == nil {return false}
+	w := wb_find_window(wb, handle)
+	if w == nil || w.surface == nil {return false}
+	if wb.locked_pointer != nil {
+		destroy_proxy(wb.locked_pointer, Locked_Ptr_Request.Destroy)
+		wb.locked_pointer = nil
+	}
+	// lifetime = 2 (persistent)
+	wb.locked_pointer = create_proxy(
+		wb.ptr_constraints, Ptr_Constraints_Request.Lock_Pointer, &zwp_locked_pointer_v1_interface,
+		{}, {o = w.surface}, {o = wb.pointer}, {o = nil}, {u = 2},
+	)
+	if wb.locked_pointer == nil {return false}
+	_ = wl_proxy_add_listener(wb.locked_pointer, &wb_locked_pointer_listener, wb)
+	if wb.rel_ptr_manager != nil && wb.rel_pointer == nil {
+		wb.rel_pointer = create_proxy(
+			wb.rel_ptr_manager, Rel_Ptr_Mgr_Request.Get_Relative_Pointer, &zwp_relative_pointer_v1_interface,
+			{}, {o = wb.pointer},
+		)
+		if wb.rel_pointer != nil {
+			_ = wl_proxy_add_listener(wb.rel_pointer, &wb_rel_pointer_listener, wb)
+		}
+	}
+	wb.locked_window = handle
+	wb.pointer_locked = true
+	if wb.display != nil {_ = wl_display_flush(wb.display)}
+	return true
+}
+
+// -----------------------------------------------------------------------------
+// Tablet / Pen Stylus (zwp_tablet_v2)
+// -----------------------------------------------------------------------------
+
+@(private)
+wb_tablet_tool_noop_u :: proc "c" (_: rawptr, _: Proxy, _: u32) {}
+@(private)
+wb_tablet_tool_noop_uu :: proc "c" (_: rawptr, _: Proxy, _: u32, _: u32) {}
+@(private)
+wb_tablet_tool_noop_f :: proc "c" (_: rawptr, _: Proxy, _: i32) {}
+@(private)
+wb_tablet_tool_noop_fi :: proc "c" (_: rawptr, _: Proxy, _: i32, _: i32) {}
+@(private)
+wb_tablet_tool_noop :: proc "c" (_: rawptr, _: Proxy) {}
+
+@(private)
+wb_tablet_tool_removed :: proc "c" (data: rawptr, tool: Proxy) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return}
+	for tt, i in wb.tablet_tools {
+		if tt == tool {
+			ordered_remove(&wb.tablet_tools, i)
+			break
+		}
+	}
+	destroy_proxy(tool, Tablet_Tool_Request.Destroy)
+}
+
+@(private)
+wb_tablet_tool_proximity_in :: proc "c" (data: rawptr, _: Proxy, serial: u32, _: Proxy, surface: Proxy) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return}
+	wb.last_input_serial = serial
+	if w := wb_find_window_by_surface(wb, surface); w != nil {
+		wb.pen_window = w.handle
+		wb_emit(wb, Event{window = w.handle, payload = Event_Pointer_Enter{x = wb.pen_x, y = wb.pen_y, kind = .Pen}})
+	}
+}
+
+@(private)
+wb_tablet_tool_proximity_out :: proc "c" (data: rawptr, _: Proxy) {
+	wb := cast(^Wayland_Backend)data
+	if wb != nil {wb.pen_prox_out = true}
+}
+
+@(private)
+wb_tablet_tool_down :: proc "c" (data: rawptr, _: Proxy, serial: u32) {
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return}
+	wb.last_input_serial = serial
+	wb.pen_down = true
+	wb.pen_down_edge = true
+}
+
+@(private)
+wb_tablet_tool_up :: proc "c" (data: rawptr, _: Proxy) {
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return}
+	wb.pen_down = false
+	wb.pen_up_edge = true
+}
+
+@(private)
+wb_tablet_tool_motion :: proc "c" (data: rawptr, _: Proxy, sx, sy: i32) {
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return}
+	wb.pen_x = wl_fixed_to_f32(sx)
+	wb.pen_y = wl_fixed_to_f32(sy)
+	wb.pen_dirty = true
+}
+
+@(private)
+wb_tablet_tool_pressure :: proc "c" (data: rawptr, _: Proxy, pressure: u32) {
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return}
+	wb.pen_pressure = clamp(f32(pressure) / 65535.0, 0, 1)
+	wb.pen_dirty = true
+}
+
+@(private)
+wb_tablet_tool_tilt :: proc "c" (data: rawptr, _: Proxy, tx, ty: i32) {
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return}
+	wb.pen_tilt_x = wl_fixed_to_f32(tx)
+	wb.pen_tilt_y = wl_fixed_to_f32(ty)
+	wb.pen_dirty = true
+}
+
+@(private)
+wb_tablet_tool_button :: proc "c" (data: rawptr, _: Proxy, serial, button, state: u32) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	if wb == nil || wb.pen_window == INVALID_WINDOW {return}
+	wb.last_input_serial = serial
+	// BTN_STYLUS (0x14b) -> Right, BTN_STYLUS2 (0x14c) -> Middle
+	btn: Mouse_Button = button == 0x14c ? .Middle : .Right
+	wb_emit(wb, Event{
+		window  = wb.pen_window,
+		payload = Event_Pointer_Button{
+			x = wb.pen_x, y = wb.pen_y,
+			button = btn, mods = wb.modifiers,
+			pressed = state != 0, clicks = 1, kind = .Pen,
+		},
+	})
+}
+
+@(private)
+wb_tablet_tool_frame :: proc "c" (data: rawptr, _: Proxy, time_ms: u32) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	if wb == nil {return}
+	win := wb.pen_window
+	ts := u64(time_ms) * 1_000_000
+	if win != INVALID_WINDOW {
+		if wb.pen_dirty {
+			wb.pen_dirty = false
+			wb_emit(wb, Event{
+				window       = win,
+				timestamp_ns = ts,
+				payload      = Event_Pointer_Move{
+					x = wb.pen_x, y = wb.pen_y, kind = .Pen,
+					left_down = wb.pen_down,
+					pressure  = wb.pen_pressure,
+					tilt_x    = wb.pen_tilt_x,
+					tilt_y    = wb.pen_tilt_y,
+				},
+			})
+		}
+		if wb.pen_down_edge {
+			wb.pen_down_edge = false
+			wb_emit(wb, Event{
+				window       = win,
+				timestamp_ns = ts,
+				payload      = Event_Pointer_Button{
+					x = wb.pen_x, y = wb.pen_y, button = .Left,
+					mods = wb.modifiers, pressed = true, clicks = 1, kind = .Pen,
+				},
+			})
+		}
+		if wb.pen_up_edge {
+			wb.pen_up_edge = false
+			wb_emit(wb, Event{
+				window       = win,
+				timestamp_ns = ts,
+				payload      = Event_Pointer_Button{
+					x = wb.pen_x, y = wb.pen_y, button = .Left,
+					mods = wb.modifiers, pressed = false, clicks = 1, kind = .Pen,
+				},
+			})
+		}
+		if wb.pen_prox_out {
+			wb.pen_prox_out = false
+			wb.pen_window = INVALID_WINDOW
+			wb.pen_pressure = 0
+			wb.pen_down = false
+			wb_emit(wb, Event{window = win, timestamp_ns = ts, payload = Event_Pointer_Leave{kind = .Pen}})
+		}
+	} else {
+		wb.pen_dirty = false
+		wb.pen_down_edge = false
+		wb.pen_up_edge = false
+		wb.pen_prox_out = false
+	}
+}
+
+@(private)
+wb_tablet_tool_listener := struct {
+	type:              proc "c" (rawptr, Proxy, u32),
+	hardware_serial:   proc "c" (rawptr, Proxy, u32, u32),
+	hardware_id_wacom: proc "c" (rawptr, Proxy, u32, u32),
+	capability:        proc "c" (rawptr, Proxy, u32),
+	done:              proc "c" (rawptr, Proxy),
+	removed:           proc "c" (rawptr, Proxy),
+	proximity_in:      proc "c" (rawptr, Proxy, u32, Proxy, Proxy),
+	proximity_out:     proc "c" (rawptr, Proxy),
+	down:              proc "c" (rawptr, Proxy, u32),
+	up:                proc "c" (rawptr, Proxy),
+	motion:            proc "c" (rawptr, Proxy, i32, i32),
+	pressure:          proc "c" (rawptr, Proxy, u32),
+	distance:          proc "c" (rawptr, Proxy, u32),
+	tilt:              proc "c" (rawptr, Proxy, i32, i32),
+	rotation:          proc "c" (rawptr, Proxy, i32),
+	slider:            proc "c" (rawptr, Proxy, i32),
+	wheel:             proc "c" (rawptr, Proxy, i32, i32),
+	button:            proc "c" (rawptr, Proxy, u32, u32, u32),
+	frame:             proc "c" (rawptr, Proxy, u32),
+}{
+	wb_tablet_tool_noop_u,
+	wb_tablet_tool_noop_uu,
+	wb_tablet_tool_noop_uu,
+	wb_tablet_tool_noop_u,
+	wb_tablet_tool_noop,
+	wb_tablet_tool_removed,
+	wb_tablet_tool_proximity_in,
+	wb_tablet_tool_proximity_out,
+	wb_tablet_tool_down,
+	wb_tablet_tool_up,
+	wb_tablet_tool_motion,
+	wb_tablet_tool_pressure,
+	wb_tablet_tool_noop_u,
+	wb_tablet_tool_tilt,
+	wb_tablet_tool_noop_f,
+	wb_tablet_tool_noop_f,
+	wb_tablet_tool_noop_fi,
+	wb_tablet_tool_button,
+	wb_tablet_tool_frame,
+}
+
+@(private)
+wb_tablet_seat_tablet_added :: proc "c" (_: rawptr, _: Proxy, tablet: Proxy) {
+	context = runtime.default_context()
+	if tablet != nil {destroy_proxy(tablet, u32(0))}
+}
+
+@(private)
+wb_tablet_seat_tool_added :: proc "c" (data: rawptr, _: Proxy, tool: Proxy) {
+	context = runtime.default_context()
+	wb := cast(^Wayland_Backend)data
+	if wb == nil || tool == nil {return}
+	_ = wl_proxy_add_listener(tool, &wb_tablet_tool_listener, wb)
+	append(&wb.tablet_tools, tool)
+}
+
+@(private)
+wb_tablet_seat_pad_added :: proc "c" (_: rawptr, _: Proxy, pad: Proxy) {
+	context = runtime.default_context()
+	if pad != nil {destroy_proxy(pad, u32(0))}
+}
+
+@(private)
+wb_tablet_seat_listener := struct {
+	tablet_added: proc "c" (rawptr, Proxy, Proxy),
+	tool_added:   proc "c" (rawptr, Proxy, Proxy),
+	pad_added:    proc "c" (rawptr, Proxy, Proxy),
+}{wb_tablet_seat_tablet_added, wb_tablet_seat_tool_added, wb_tablet_seat_pad_added}

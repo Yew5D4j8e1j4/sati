@@ -2194,7 +2194,7 @@ handle_platform_event :: proc(ev: plat.Event, ctx: ^Context = nil) {
 	// Modal child blocks user input to parent windows.
 	#partial switch _ in ev.payload {
 	case plat.Event_Key, plat.Event_Navigation_Back, plat.Event_Text_Commit, plat.Event_Text_Preedit,
-	     plat.Event_Pointer_Move, plat.Event_Pointer_Button, plat.Event_Pointer_Wheel,
+	     plat.Event_Pointer_Move, plat.Event_Pointer_Relative, plat.Event_Pointer_Button, plat.Event_Pointer_Wheel,
 	     plat.Event_Touch, plat.Event_Pinch,
 	     plat.Event_Drop_Begin, plat.Event_Drop_Motion, plat.Event_Drop_File, plat.Event_Drop_Text,
 	     plat.Event_Drop_Complete, plat.Event_Drop_Leave:
@@ -2257,11 +2257,18 @@ handle_platform_event :: proc(ev: plat.Event, ctx: ^Context = nil) {
 			release_stuck_pointer(state)
 		}
 		state.interaction.input.pointer.position = {p.x, p.y}
+		state.pointer_pressure = p.pressure
+		state.pointer_tilt = {p.tilt_x, p.tilt_y}
 		input_push(&state.interaction, {
 			kind         = .Pointer_Move,
 			position     = {p.x, p.y},
+			pointer_kind = p.kind,
 			timestamp_ns = ev.timestamp_ns,
 		})
+
+	case plat.Event_Pointer_Relative:
+		state.pointer_delta += {p.dx, p.dy}
+		request_frame(ctx)
 
 	case plat.Event_Pointer_Button:
 		state.hit_test_engaged = false
@@ -2279,6 +2286,7 @@ handle_platform_event :: proc(ev: plat.Event, ctx: ^Context = nil) {
 			kind         = kind,
 			position     = {p.x, p.y},
 			button       = p.button,
+			pointer_kind = p.kind,
 			modifiers    = p.mods,
 			click_count  = p.clicks,
 			timestamp_ns = ev.timestamp_ns,

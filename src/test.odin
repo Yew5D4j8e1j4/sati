@@ -8825,3 +8825,45 @@ test_radial_gradient_and_resize_coalescing :: proc(t: ^testing.T) {
 	testing.expect(t, ok1 && r1.geometry.logical_w == 1024 && r1.geometry.logical_h == 768)
 	testing.expect(t, ok2 && r2.geometry.logical_w == 400 && r2.geometry.logical_h == 300)
 }
+
+
+@(test)
+test_gamepad_evdev_pointer_lock_and_pen_stylus :: proc(t: ^testing.T) {
+	// 1. Live Gamepad_Manager init/poll/destroy (zero leaks, detects plugged-in evdev controllers on Linux).
+	mgr: plat.Gamepad_Manager
+	plat.gamepad_manager_init(&mgr)
+	defer plat.gamepad_manager_destroy(&mgr)
+	gps: [GAMEPAD_MAX]Gamepad_State
+	count, _ := plat.gamepad_manager_poll(&mgr, &gps)
+	for i in 0 ..< GAMEPAD_MAX {
+		if gps[i].connected {
+			testing.expect(t, gps[i].id != 0)
+			testing.expect(t, len(gamepad_name(&gps[i])) > 0)
+		}
+	}
+	testing.expect(t, count >= 0 && count <= GAMEPAD_MAX)
+
+	// 2. Relative pointer lock + delta accumulation + Pen pressure/tilt API.
+	ctx: Context
+	if !testing.expect(t, init_headless(400, 300, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	testing.expect(t, !is_pointer_locked(&ctx))
+	testing.expect(t, set_pointer_lock(true, &ctx))
+	testing.expect(t, is_pointer_locked(&ctx))
+
+	handle_platform_event({payload = plat.Event_Pointer_Relative{dx = 12.5, dy = -4.0}}, &ctx)
+	handle_platform_event({payload = plat.Event_Pointer_Relative{dx = 3.5, dy = 1.5}}, &ctx)
+	testing.expect_value(t, get_pointer_delta(&ctx), [2]f32{16.0, -2.5})
+	testing.expect_value(t, get_pointer_delta(&ctx), [2]f32{0, 0})
+
+	handle_platform_event({payload = plat.Event_Pointer_Move{
+		x = 120, y = 80, kind = .Pen, left_down = true,
+		pressure = 0.75, tilt_x = 15.0, tilt_y = -22.5,
+	}}, &ctx)
+	testing.expect_value(t, get_pointer_pressure(&ctx), f32(0.75))
+	testing.expect_value(t, get_pointer_tilt(&ctx), [2]f32{15.0, -22.5})
+
+	testing.expect(t, set_pointer_lock(false, &ctx))
+	testing.expect(t, !is_pointer_locked(&ctx))
+}
