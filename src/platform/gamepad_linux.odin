@@ -16,6 +16,45 @@ EV_SYN :: u16(0x00)
 EV_KEY :: u16(0x01)
 @(private = "file")
 EV_ABS :: u16(0x03)
+@(private = "file")
+EV_FF  :: u16(0x15)
+
+@(private = "file")
+FF_RUMBLE :: u16(0x50)
+
+@(private = "file")
+Linux_FF_Trigger :: struct {
+	button:   u16,
+	interval: u16,
+}
+
+@(private = "file")
+Linux_FF_Replay :: struct {
+	length: u16,
+	delay:  u16,
+}
+
+@(private = "file")
+Linux_FF_Rumble_Effect :: struct {
+	strong_magnitude: u16,
+	weak_magnitude:   u16,
+}
+
+@(private = "file")
+Linux_FF_Effect :: struct {
+	type:      u16,
+	id:        i16,
+	direction: u16,
+	trigger:   Linux_FF_Trigger,
+	replay:    Linux_FF_Replay,
+	u:         struct #raw_union {
+		rumble: Linux_FF_Rumble_Effect,
+		_pad:   [32]u8,
+	},
+}
+
+@(private = "file")
+EVIOCSFF :: c.ulong((u32(1) << 30) | (size_of(Linux_FF_Effect) << 16) | (u32('E') << 8) | 0x80)
 
 @(private = "file")
 BTN_SOUTH  :: u16(0x130)
@@ -115,6 +154,8 @@ evdev_bit_is_set :: #force_inline proc(bits: []u8, bit: u16) -> bool {
 Linux_Gamepad_Slot :: struct {
 	fd:        posix.FD,
 	event_num: i32,
+	can_write: bool,
+	ff_id:     i16,
 	abs_info:  [ABS_CNT]Linux_Input_Absinfo,
 	has_abs:   [ABS_CNT]bool,
 	prev_btns: Gamepad_Buttons,
@@ -199,7 +240,12 @@ gamepad_try_open :: proc(m: ^Gamepad_Manager, event_num: i32) {
 
 	path_buf: [64]u8
 	path_str := fmt.bprintf(path_buf[:len(path_buf) - 1], "/dev/input/event%d\x00", event_num)
-	fd := posix.open(cstring(raw_data(path_str)), {.NONBLOCK, .CLOEXEC})
+	can_write := true
+	fd := posix.open(cstring(raw_data(path_str)), {.RDWR, .NONBLOCK, .CLOEXEC})
+	if fd < 0 {
+		can_write = false
+		fd = posix.open(cstring(raw_data(path_str)), {.NONBLOCK, .CLOEXEC})
+	}
 	if fd < 0 {return}
 
 	ev_bits: [4]u8
@@ -223,7 +269,7 @@ gamepad_try_open :: proc(m: ^Gamepad_Manager, event_num: i32) {
 	}
 
 	s := &m.slots[slot_idx]
-	s^ = {fd = fd, event_num = event_num}
+	s^ = {fd = fd, event_num = event_num, can_write = can_write, ff_id = -1}
 	s.state.id = m.next_id
 	m.next_id += 1
 	s.state.connected = true
@@ -364,4 +410,29 @@ gamepad_manager_poll :: proc(m: ^Gamepad_Manager, out: ^[GAMEPAD_MAX]Gamepad_Sta
 		}
 	}
 	return connected_count, any_changed
+}
+
+
+gamepad_manager_set_rumble :: proc(m: ^Gamepad_Manager, index: int, low_freq, high_freq: f32, duration_ms: u32) -> bool {
+	if m == nil || index < 0 || index >= GAMEPAD_MAX {return false}
+	s := &m.slots[index]
+	if s.fd < 0 || !s.can_write {return false}
+
+	strong := u16(clamp(low_freq, 0, 1) * 65535.0)
+	weak := u16(clamp(high_freq, 0, 1) * 65535.0)
+	eff := Linux_FF_Effect{
+		type   = FF_RUMBLE,
+		id     = s.ff_id,
+		replay = {length = u16(min(duration_ms, 65535)), delay = 0},
+	}
+	eff.u.rumble = {strong_magnitude = strong, weak_magnitude = weak}
+	if evdev_ioctl(s.fd, EVIOCSFF, &eff) < 0 {return false}
+	s.ff_id = eff.id
+
+	play := Linux_Input_Event{
+		type  = EV_FF,
+		code  = u16(s.ff_id),
+		value = (strong > 0 || weak > 0) && duration_ms > 0 ? 1 : 0,
+	}
+	return posix.write(s.fd, cast([^]u8)&play, size_of(play)) == size_of(play)
 }

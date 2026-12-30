@@ -2752,6 +2752,13 @@ set_gamepad_ui_navigation :: proc(enabled: bool, ctx: ^Context = nil) {
 	}
 }
 
+set_gamepad_rumble :: proc(index: int, low_freq, high_freq: f32, duration_ms: u32 = 250, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil || state.headless {return false}
+	ensure_gamepad_enabled(state)
+	return plat.gamepad_manager_set_rumble(&state.gamepad_mgr, index, low_freq, high_freq, duration_ms)
+}
+
 set_pointer_lock :: proc(locked: bool, ctx: ^Context = nil) -> bool {
 	state := get_context_state(ctx)
 	if state == nil {return false}

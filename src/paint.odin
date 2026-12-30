@@ -26,6 +26,8 @@ Scroll_Build_Record :: struct {
 	id:                 u64,
 	offset:             [2]f32,
 	clip_rect:          render.Clip_Rect,
+	raw_clip_rect:      render.Clip_Rect,
+	clip_node:          u32,
 	self_cmd_start:     int,
 	children_cmd_start: int,
 	children_cmd_end:   int,
@@ -1158,11 +1160,23 @@ emit_order_range :: proc(
 			if !emit_element_visuals(build, layout, images, element, ex, bounds) {return false}
 		}
 		if !is_layer_pass && !skip_subtree && element.scroll.found && element.clip_index != 0 &&
-		   element.clip_index != element.parent_clip && int(element.clip_index) < len(scratch.clip_rects) &&
-		   scratch.clip_nodes[element.clip_index] == 0 {
+		   element.clip_index != element.parent_clip && int(element.clip_index) < len(scratch.clip_rects) {
+			raw_scroll_rect := scratch.clip_rects[element.clip_index]
+			scroll_rect := raw_scroll_rect
+			// For rounded-clip scroll containers, inset top/bottom past corner radii
+			// so the full-width rectangular middle still scroll-blits cleanly!
+			cn_idx := scratch.clip_nodes[element.clip_index]
+			for cn_idx != 0 && int(cn_idx) <= len(out.clip_nodes) {
+				cn := out.clip_nodes[cn_idx - 1]
+				top_r := max(cn.radii.top_left, cn.radii.top_right)
+				bot_r := max(cn.radii.bottom_left, cn.radii.bottom_right)
+				if top_r > 0 {scroll_rect.top = max(scroll_rect.top, cn.bounds.y + math.ceil(top_r))}
+				if bot_r > 0 {scroll_rect.bottom = min(scroll_rect.bottom, cn.bounds.y + cn.bounds.height - math.ceil(bot_r))}
+				cn_idx = cn.parent
+			}
 			paint_record_scroll_open(
 				build, element.id, element.scroll.offset,
-				scratch.clip_rects[element.clip_index],
+				scroll_rect, raw_scroll_rect, scratch.clip_nodes[element.clip_index],
 				self_cmd_start, len(out.commands), subtree_end,
 			)
 		}
@@ -1387,6 +1401,8 @@ paint_record_scroll_open :: proc(
 	id: u64,
 	offset: [2]f32,
 	clip_rect: render.Clip_Rect,
+	raw_clip_rect: render.Clip_Rect,
+	clip_node: u32,
 	self_cmd_start, children_cmd_start, subtree_end: int,
 ) {
 	w := clip_rect.right - clip_rect.left
@@ -1413,6 +1429,8 @@ paint_record_scroll_open :: proc(
 		id                 = id,
 		offset             = offset,
 		clip_rect          = clip_rect,
+		raw_clip_rect      = raw_clip_rect,
+		clip_node          = clip_node,
 		self_cmd_start     = self_cmd_start,
 		children_cmd_start = children_cmd_start,
 		children_cmd_end   = children_cmd_start,
@@ -1477,6 +1495,7 @@ hash_scroll_local_command :: proc(
 	cmd: render.Render_Command,
 	offset: [2]f32,
 	scroll_clip: render.Clip_Rect,
+	scroll_clip_node: u32,
 ) -> u64 {
 	h := SCROLL_FNV_OFFSET
 	h = scroll_fnv_f32(h, cmd.bounds.x + offset.x)
@@ -1496,7 +1515,7 @@ hash_scroll_local_command :: proc(
 	}
 
 	ci := cmd.clip_index
-	for ci != 0 && int(ci) <= len(frame.clip_nodes) {
+	for ci != 0 && ci != scroll_clip_node && int(ci) <= len(frame.clip_nodes) {
 		cn := frame.clip_nodes[ci - 1]
 		h = scroll_fnv_f32(h, cn.bounds.x + offset.x)
 		h = scroll_fnv_f32(h, cn.bounds.y + offset.y)
@@ -1745,8 +1764,11 @@ finalize_scroll_blit :: proc(build: ^Paint_Build, out: ^render.Paint_Frame, scra
 			if ci >= len(out.commands) {break}
 			c := out.commands[ci]
 			if pr, is_rect := c.data.(render.Paint_Rect); is_rect {
+				top_r := max(c.radii.top_left, c.radii.top_right)
+				bot_r := max(c.radii.bottom_left, c.radii.bottom_right)
+				radii_outside_r := (r.top >= c.bounds.y + top_r) && (r.bottom <= c.bounds.y + c.bounds.height - bot_r)
 				if pr.fill.gradient == 0 && pr.fill.solid.a >= 1.0 &&
-				   c.radii == {} && c.clip_index == 0 && c.overlay_index == 0 &&
+				   radii_outside_r && c.clip_index == 0 && c.overlay_index == 0 &&
 				   rect_covers_clip(c.bounds, r) {
 					opaque_bg = true
 					bg_hash = scroll_fnv_val(bg_hash, pr.fill.solid)
@@ -1819,7 +1841,7 @@ finalize_scroll_blit :: proc(build: ^Paint_Build, out: ^render.Paint_Frame, scra
 			c := out.commands[ci]
 			vb := cmd_visual_bounds(c)
 			if !clip_intersects_bounds(r, vb) {continue}
-			ch := hash_scroll_local_command(out, c, rec.offset, rec.clip_rect)
+			ch := hash_scroll_local_command(out, c, rec.offset, rec.raw_clip_rect, rec.clip_node)
 			b0 := clamp(int(math.floor((vb.y + rec.offset.y) / SCROLL_BAND_SIZE)) - int(band_base), 0, band_count - 1)
 			b1 := clamp(int(math.floor((vb.y + vb.height + rec.offset.y) / SCROLL_BAND_SIZE)) - int(band_base), 0, band_count - 1)
 			for bi in b0 ..= b1 {

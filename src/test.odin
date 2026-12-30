@@ -8867,3 +8867,111 @@ test_gamepad_evdev_pointer_lock_and_pen_stylus :: proc(t: ^testing.T) {
 	testing.expect(t, set_pointer_lock(false, &ctx))
 	testing.expect(t, !is_pointer_locked(&ctx))
 }
+
+
+@(test)
+test_cpu_shape_group_gradient_and_rounded_scroll_blit :: proc(t: ^testing.T) {
+	// 1. CPU Gradient Border + Gradient Circle + CSG Shape Group (Subtract cutout).
+	ctx: Context
+	W, H :: 200, 160
+	if !testing.expect(t, init_headless(W, H, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	pix: [dynamic]u8
+	defer delete(pix)
+	grad := linear_gradient(RGBA{1, 0, 0, 1}, RGBA{0, 0, 1, 1}, 90)
+	_ = begin_frame(&ctx)
+	if box({
+		width  = grow(),
+		height = grow(),
+		color  = RGBA{0, 0, 0, 1},
+		border = {width = insets(8), color = grad},
+	}, "root", &ctx) {
+		if open_shape_group({fill = RGBA{0, 1, 0, 1}}, ctx = &ctx) {
+			draw_circle({100, 80}, 40, RGBA{1, 1, 1, 1}, ctx = &ctx)
+			draw_circle({100, 80}, 16, RGBA{1, 1, 1, 1}, op = .Subtract, ctx = &ctx)
+			close_shape_group(&ctx)
+		}
+	}
+	bw, bh, ok := end_frame_to_pixels(&pix, &ctx)
+	if !testing.expect(t, ok && bw == W && bh == H) {return}
+
+	// Left border (2, 80) should be red; right border (197, 80) should be blue.
+	lb := (80 * W + 2) * 4
+	rb := (80 * W + 197) * 4
+	testing.expect(t, pix[lb + 0] > 200 && pix[lb + 2] < 40, "left gradient border must be red")
+	testing.expect(t, pix[rb + 2] > 200 && pix[rb + 0] < 40, "right gradient border must be blue")
+	// Shape group ring at (128, 80) should be green; subtracted center (100, 80) must be black background!
+	ring_p := (80 * W + 128) * 4
+	hole_p := (80 * W + 100) * 4
+	testing.expect(t, pix[ring_p + 1] > 220, "CSG shape group outer ring must be green on CPU")
+	testing.expect(t, pix[hole_p + 1] < 20, "CSG shape group subtracted hole must expose black background on CPU")
+
+	// 2. Rounded-clip scroll container must still activate scroll blit with 0 pixel diffs.
+	sctx: Context
+	SW, SH :: 240, 260
+	if !testing.expect(t, init_headless(SW, SH, ctx = &sctx) == .None) {return}
+	defer deinit(&sctx)
+	build_rounded_scroll :: proc(c: ^Context) -> Element_ID {
+		sid: Element_ID
+		if box({width = grow(), height = grow(), padding = insets(10), color = RGBA{0.05, 0.06, 0.08, 1}}, "r", c) {
+			if box({
+				layout_direction = .TopToBottom,
+				width            = grow(),
+				height           = grow(),
+				padding          = insets(8),
+				child_gap        = 8,
+				color            = RGBA{0.12, 0.14, 0.18, 1},
+				corner_radius    = corners(14),
+				scroll           = {vertical = true},
+				clip             = {horizontal = true, vertical = true},
+			}, "rsc", c) {
+				sid = resolve_element_id(get_context_state(c), {})
+				for i in 0 ..< 20 {
+					if box({
+						width = grow(), height = fixed(36),
+						color = RGBA{0.2 + f32(i % 4) * 0.05, 0.3, 0.5, 1},
+						corner_radius = corners(6),
+					}, id("rc", u64(i)), c) {}
+				}
+			}
+		}
+		return sid
+	}
+	b0: [dynamic]u8
+	defer delete(b0)
+	_ = begin_frame(&sctx)
+	sid := build_rounded_scroll(&sctx)
+	_, _, ok0 := end_frame_to_pixels(&b0, &sctx)
+	if !testing.expect(t, ok0) {return}
+
+	set_scroll_offset({0, 48}, sid, &sctx)
+	b1: [dynamic]u8
+	defer delete(b1)
+	_ = begin_frame(&sctx)
+	_ = build_rounded_scroll(&sctx)
+	_, _, ok1 := end_frame_to_pixels(&b1, &sctx)
+	if !testing.expect(t, ok1) {return}
+	testing.expect(t, get_context_state(&sctx).paint_frame.scroll_blit.active, "rounded-clip scroll container must activate scroll_blit")
+
+	ref_ctx: Context
+	if !testing.expect(t, init_headless(SW, SH, ctx = &ref_ctx) == .None) {return}
+	defer deinit(&ref_ctx)
+	_ = begin_frame(&ref_ctx)
+	rsid := build_rounded_scroll(&ref_ctx)
+	_ = end_frame(&ref_ctx)
+	set_scroll_offset({0, 48}, rsid, &ref_ctx)
+	ref_b: [dynamic]u8
+	defer delete(ref_b)
+	_ = begin_frame(&ref_ctx)
+	_ = build_rounded_scroll(&ref_ctx)
+	_, _, ok2 := end_frame_to_pixels(&ref_b, &ref_ctx)
+	if !testing.expect(t, ok2) {return}
+	diffs := 0
+	for i := 0; i < len(b1); i += 4 {
+		if b1[i] != ref_b[i] || b1[i + 1] != ref_b[i + 1] || b1[i + 2] != ref_b[i + 2] || b1[i + 3] != ref_b[i + 3] {
+			diffs += 1
+		}
+	}
+	testing.expect_value(t, diffs, 0)
+}

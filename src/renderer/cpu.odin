@@ -1994,7 +1994,8 @@ Stroke_Builder :: struct {
 // Stroke a path in device coordinates by building one winding outline per
 // subpath. Cosmetic pens are distinct from this geometric stroker.
 stroke_path :: proc(target: Target, scratch: ^Scratch, path: []Path_Element, style: Stroke,
-                    brush: Brush, clip: Clip, antialias := true, mask: ^Clip_Mask = nil) -> bool {
+                    brush: Brush, clip: Clip, antialias := true, mask: ^Clip_Mask = nil,
+                    gradient: ^Raster_Gradient = nil) -> bool {
 	if scratch == nil || !(style.width > 0 && style.width <= 32767) ||
 	   !(style.miter_limit >= 0 && style.miter_limit <= 32767) {return false}
 	clear(&scratch.stroke_outline)
@@ -2027,6 +2028,9 @@ stroke_path :: proc(target: Target, scratch: ^Scratch, path: []Path_Element, sty
 		}
 	}
 	if !finish_stroke(&builder, scratch) {return false}
+	if gradient != nil {
+		return fill_path_gradient(target, scratch, scratch.stroke_outline[:], gradient, .Winding, clip, antialias, mask)
+	}
 	return fill_path(target, scratch, scratch.stroke_outline[:], brush, .Winding, clip, antialias, mask)
 }
 
@@ -3331,7 +3335,8 @@ execute_commands :: proc(
 	multi_clip := len(damage_clips) > 1
 	skip_barrier_depth := 0
 
-	for cmd in commands {
+	for cmd_idx := 0; cmd_idx < len(commands); cmd_idx += 1 {
+		cmd := commands[cmd_idx]
 		switch d in cmd.data {
 		case Paint_Alpha_Barrier_Begin:
 			if skip_barrier_depth > 0 {
@@ -3431,7 +3436,45 @@ execute_commands :: proc(
 				}
 			}
 			continue
-		case Paint_Shape_Group_Begin, Paint_Shape_Group_End:
+		case Paint_Shape_Group_Begin:
+			if skip_barrier_depth > 0 {continue}
+			// Find matching Paint_Shape_Group_End and evaluate CSG SDF group with full Vulkan parity.
+			end_idx := -1
+			for j := cmd_idx + 1; j < len(commands); j += 1 {
+				if _, is_end := commands[j].data.(Paint_Shape_Group_End); is_end {
+					end_idx = j
+					break
+				}
+			}
+			if end_idx > cmd_idx {
+				end_cmd := commands[end_idx]
+				end_data := end_cmd.data.(Paint_Shape_Group_End)
+				raw_clip := resolve_clip_rect(end_cmd.clip, ox, oy, scale, active_target)
+				active_union := len(r.barrier_stack) == 0 ? union_clip : target_clip(active_target)
+				uclip := Clip{
+					max(raw_clip.left, active_union.left),
+					max(raw_clip.top, active_union.top),
+					min(raw_clip.right, active_union.right),
+					min(raw_clip.bottom, active_union.bottom),
+				}
+				if uclip.left < uclip.right && uclip.top < uclip.bottom {
+					mask := resolve_clip_mask(r, frame, end_cmd.clip_index, ox, oy, scale, active_target)
+					members := commands[cmd_idx + 1 : end_idx]
+					if !multi_clip || len(r.barrier_stack) != 0 {
+						draw_shape_group_cmd(r, active_target, frame, end_cmd, end_data, members, ox, oy, scale, uclip, mask)
+					} else {
+						for dc in damage_clips {
+							sc := Clip{max(uclip.left, dc.left), max(uclip.top, dc.top), min(uclip.right, dc.right), min(uclip.bottom, dc.bottom)}
+							if sc.left < sc.right && sc.top < sc.bottom {
+								draw_shape_group_cmd(r, active_target, frame, end_cmd, end_data, members, ox, oy, scale, sc, mask)
+							}
+						}
+					}
+				}
+				cmd_idx = end_idx
+			}
+			continue
+		case Paint_Shape_Group_End:
 			continue
 		case Paint_Rect, Paint_Border, Paint_Line, Paint_Polyline, Paint_Circle,
 		     Paint_Ring, Paint_Triangle, Paint_Diamond, Paint_Path, Paint_Arc, Paint_Shadow,
@@ -4089,15 +4132,27 @@ draw_border_cmd :: proc(
 	if bl <= 0 && bt <= 0 && br <= 0 && bb <= 0 {return}
 
 	brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, cmd.overlay_index, d.color.solid)), .Source_Over}
+	grad: Raster_Gradient
+	is_grad := resolve_paint_gradient(frame, d.color, cmd.overlay_index, ox, oy, scale, &grad, r)
 
 	// Uniform rounded or sharp border: stroke along the center of the border band.
 	if !has_radius(cmd.radii) {
-		if bt > 0 {_ = fill_rect(target, {rect.x, rect.y, rect.width, bt}, brush, clip, false, mask)}
-		if bb > 0 {_ = fill_rect(target, {rect.x, rect.y + rect.height - bb, rect.width, bb}, brush, clip, false, mask)}
-		mid_h := rect.height - bt - bb
-		if mid_h > 0 {
-			if bl > 0 {_ = fill_rect(target, {rect.x, rect.y + bt, bl, mid_h}, brush, clip, false, mask)}
-			if br > 0 {_ = fill_rect(target, {rect.x + rect.width - br, rect.y + bt, br, mid_h}, brush, clip, false, mask)}
+		if is_grad {
+			if bt > 0 {_ = fill_rect_gradient(target, {rect.x, rect.y, rect.width, bt}, &grad, clip, false, mask)}
+			if bb > 0 {_ = fill_rect_gradient(target, {rect.x, rect.y + rect.height - bb, rect.width, bb}, &grad, clip, false, mask)}
+			mid_h := rect.height - bt - bb
+			if mid_h > 0 {
+				if bl > 0 {_ = fill_rect_gradient(target, {rect.x, rect.y + bt, bl, mid_h}, &grad, clip, false, mask)}
+				if br > 0 {_ = fill_rect_gradient(target, {rect.x + rect.width - br, rect.y + bt, br, mid_h}, &grad, clip, false, mask)}
+			}
+		} else {
+			if bt > 0 {_ = fill_rect(target, {rect.x, rect.y, rect.width, bt}, brush, clip, false, mask)}
+			if bb > 0 {_ = fill_rect(target, {rect.x, rect.y + rect.height - bb, rect.width, bb}, brush, clip, false, mask)}
+			mid_h := rect.height - bt - bb
+			if mid_h > 0 {
+				if bl > 0 {_ = fill_rect(target, {rect.x, rect.y + bt, bl, mid_h}, brush, clip, false, mask)}
+				if br > 0 {_ = fill_rect(target, {rect.x + rect.width - br, rect.y + bt, br, mid_h}, brush, clip, false, mask)}
+			}
 		}
 		return
 	}
@@ -4121,7 +4176,11 @@ draw_border_cmd :: proc(
 		copy(combined[n:n + m], inner[:m])
 		n += m
 	}
-	_ = fill_path(target, &r.scratch, combined[:n], brush, .Odd_Even, clip, true, mask)
+	if is_grad {
+		_ = fill_path_gradient(target, &r.scratch, combined[:n], &grad, .Odd_Even, clip, true, mask)
+	} else {
+		_ = fill_path(target, &r.scratch, combined[:n], brush, .Odd_Even, clip, true, mask)
+	}
 }
 
 @(private)
@@ -4134,13 +4193,15 @@ draw_line_cmd :: proc(
 	w := f64(d.thickness) * scale
 	if w <= 0 {return}
 	brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, overlay_index, d.color.solid)), .Source_Over}
-	if w <= 1.0 && !d.round_cap {
+	grad: Raster_Gradient
+	is_grad := resolve_paint_gradient(frame, d.color, overlay_index, ox, oy, scale, &grad, r)
+	if !is_grad && w <= 1.0 && !d.round_cap {
 		_ = stroke_cosmetic_line(target, p1, p2, {width = w, cap = .Flat}, brush, clip, true, mask)
 		return
 	}
 	path := [?]Path_Element{Move_To{p1}, Line_To{p2}}
 	style := Stroke{width = w, cap = d.round_cap ? .Round : .Flat, join = .Miter, miter_limit = 2.0}
-	_ = stroke_path(target, &r.scratch, path[:], style, brush, clip, true, mask)
+	_ = stroke_path(target, &r.scratch, path[:], style, brush, clip, true, mask, is_grad ? &grad : nil)
 }
 
 @(private)
@@ -4165,8 +4226,10 @@ draw_polyline_cmd :: proc(
 		}
 	}
 	brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, overlay_index, d.color.solid)), .Source_Over}
+	grad: Raster_Gradient
+	is_grad := resolve_paint_gradient(frame, d.color, overlay_index, ox, oy, scale, &grad, r)
 	style := Stroke{width = w, cap = .Round, join = .Round, miter_limit = 2.0}
-	_ = stroke_path(target, &r.scratch, r.path_scratch[:], style, brush, clip, true, mask)
+	_ = stroke_path(target, &r.scratch, r.path_scratch[:], style, brush, clip, true, mask, is_grad ? &grad : nil)
 }
 
 @(private)
@@ -4181,9 +4244,13 @@ draw_circle_cmd :: proc(
 	buf: [6]Path_Element
 	path := ellipse_path({cx - rad, cy - rad, rad * 2, rad * 2}, &buf)
 	brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, overlay_index, d.color.solid)), .Source_Over}
+	grad: Raster_Gradient
+	is_grad := resolve_paint_gradient(frame, d.color, overlay_index, ox, oy, scale, &grad, r)
 	if d.stroke_width > 0 {
 		style := Stroke{width = f64(d.stroke_width) * scale, cap = .Flat, join = .Miter, miter_limit = 2.0}
-		_ = stroke_path(target, &r.scratch, path, style, brush, clip, true, mask)
+		_ = stroke_path(target, &r.scratch, path, style, brush, clip, true, mask, is_grad ? &grad : nil)
+	} else if is_grad {
+		_ = fill_path_gradient(target, &r.scratch, path, &grad, .Odd_Even, clip, true, mask)
 	} else {
 		_ = fill_path(target, &r.scratch, path, brush, .Odd_Even, clip, true, mask)
 	}
@@ -4202,8 +4269,10 @@ draw_ring_cmd :: proc(
 	buf: [6]Path_Element
 	path := ellipse_path({cx - rad, cy - rad, rad * 2, rad * 2}, &buf)
 	brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, overlay_index, d.color.solid)), .Source_Over}
+	grad: Raster_Gradient
+	is_grad := resolve_paint_gradient(frame, d.color, overlay_index, ox, oy, scale, &grad, r)
 	style := Stroke{width = w, cap = .Flat, join = .Miter, miter_limit = 2.0}
-	_ = stroke_path(target, &r.scratch, path, style, brush, clip, true, mask)
+	_ = stroke_path(target, &r.scratch, path, style, brush, clip, true, mask, is_grad ? &grad : nil)
 }
 
 @(private)
@@ -4216,9 +4285,13 @@ draw_triangle_cmd :: proc(
 	p2 := Point{(f64(d.p2.x) - ox) * scale, (f64(d.p2.y) - oy) * scale}
 	path := [?]Path_Element{Move_To{p0}, Line_To{p1}, Line_To{p2}, Close_Path{}}
 	brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, overlay_index, d.color.solid)), .Source_Over}
+	grad: Raster_Gradient
+	is_grad := resolve_paint_gradient(frame, d.color, overlay_index, ox, oy, scale, &grad, r)
 	if d.stroke_width > 0 {
 		style := Stroke{width = f64(d.stroke_width) * scale, cap = .Round, join = .Round, miter_limit = 2.0}
-		_ = stroke_path(target, &r.scratch, path[:], style, brush, clip, true, mask)
+		_ = stroke_path(target, &r.scratch, path[:], style, brush, clip, true, mask, is_grad ? &grad : nil)
+	} else if is_grad {
+		_ = fill_path_gradient(target, &r.scratch, path[:], &grad, .Odd_Even, clip, true, mask)
 	} else {
 		_ = fill_path(target, &r.scratch, path[:], brush, .Odd_Even, clip, true, mask)
 	}
@@ -4242,9 +4315,13 @@ draw_diamond_cmd :: proc(
 		Close_Path{},
 	}
 	brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, overlay_index, d.color.solid)), .Source_Over}
+	grad: Raster_Gradient
+	is_grad := resolve_paint_gradient(frame, d.color, overlay_index, ox, oy, scale, &grad, r)
 	if d.stroke_width > 0 {
 		style := Stroke{width = f64(d.stroke_width) * scale, cap = .Round, join = .Round, miter_limit = 2.0}
-		_ = stroke_path(target, &r.scratch, path[:], style, brush, clip, true, mask)
+		_ = stroke_path(target, &r.scratch, path[:], style, brush, clip, true, mask, is_grad ? &grad : nil)
+	} else if is_grad {
+		_ = fill_path_gradient(target, &r.scratch, path[:], &grad, .Odd_Even, clip, true, mask)
 	} else {
 		_ = fill_path(target, &r.scratch, path[:], brush, .Odd_Even, clip, true, mask)
 	}
@@ -4279,8 +4356,10 @@ draw_arc_cmd :: proc(
 		append(&r.path_scratch, Cubic_To{p1, p2, p3})
 	}
 	brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, overlay_index, d.color.solid)), .Source_Over}
+	grad: Raster_Gradient
+	is_grad := resolve_paint_gradient(frame, d.color, overlay_index, ox, oy, scale, &grad, r)
 	style := Stroke{width = w, cap = .Round, join = .Round, miter_limit = 2.0}
-	_ = stroke_path(target, &r.scratch, r.path_scratch[:], style, brush, clip, true, mask)
+	_ = stroke_path(target, &r.scratch, r.path_scratch[:], style, brush, clip, true, mask, is_grad ? &grad : nil)
 }
 
 @(private = "file")
@@ -4867,6 +4946,8 @@ draw_text_cmd :: proc(
 ) {
 	if glyphs.rasterize == nil || len(d.glyphs) == 0 {return}
 	default_color := d.color.solid
+	text_grad: Raster_Gradient
+	has_text_grad := resolve_paint_gradient(frame, d.color, cmd.overlay_index, ox, oy, scale, &text_grad, r)
 	for g in d.glyphs {
 		cg, cached := r.glyph_cache[g.key]
 		if !cached {
@@ -4922,8 +5003,12 @@ draw_text_cmd :: proc(
 			}
 		} else {
 			a8 := A8_Mask{bm_pixels, cg.width, cg.height, cg.width}
-			brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, cmd.overlay_index, ink)), .Source_Over}
-			_ = blit_mask(target, a8, gx, gy, brush, clip, mask)
+			if has_text_grad && g.ink == nil {
+				blit_mask_gradient(target, a8, gx, gy, &text_grad, clip, mask)
+			} else {
+				brush := Brush{rgba_to_argb(apply_overlay_rgba(frame, cmd.overlay_index, ink)), .Source_Over}
+				_ = blit_mask(target, a8, gx, gy, brush, clip, mask)
+			}
 		}
 	}
 }
@@ -5729,5 +5814,284 @@ when ODIN_OS == .Linux {
 		if x > max(int) - max(value.left, 0) || x < min(int) - min(value.left, 0) ||
 		   baseline > max(int) + min(value.top, 0) || baseline < min(int) + max(value.top, 0) {return false}
 		return blit_mask(target, value.mask, x + value.left, baseline - value.top, brush, clip, path_clip)
+	}
+}
+
+
+// -----------------------------------------------------------------------------
+// Gradient Alpha-Mask Blit (for gradient Paint_Text on CPU)
+// -----------------------------------------------------------------------------
+
+@(private = "file")
+cpu_sample_gradient_at :: proc(g: ^Raster_Gradient, px, py: f64) -> u32 {
+	if g.kind == .Radial {
+		dx := px - g.focal.x
+		dy := py - g.focal.y
+		r := g.center_radius > 0 ? g.center_radius : 1.0
+		return gradient_pixel_float(g, math.hypot(dx, dy) / r)
+	}
+	if g.lin_l == 0 {return g.table[0]}
+	t := g.lin_dx * px + g.lin_dy * py + g.lin_off
+	return gradient_pixel_float(g, t)
+}
+
+@(private)
+blit_mask_gradient :: proc(target: Target, mask: A8_Mask, x, y: int, g: ^Raster_Gradient, clip: Clip, path_clip: ^Clip_Mask = nil) {
+	if !valid_target(target) || !valid_rows(len(mask.pixels), mask.width, mask.height, mask.stride) {return}
+	region := blit_clip(target, clip, x, y, mask.width, mask.height)
+	for row in region.top ..< region.bottom {
+		whole_row := [1]Span{{row, region.left, region.right, 255}}
+		spans := path_clip == nil ? whole_row[:] : clip_row(path_clip, row)
+		dst_row := target.pixels[row * target.stride:]
+		src_row := mask.pixels[(row - y) * mask.stride:]
+		py := f64(row) + 0.5
+		for span in spans {
+			l := max(region.left, span.left)
+			ri := min(region.right, span.right)
+			if l >= ri {continue}
+			for col in l ..< ri {
+				alpha := coverage_product(u32(src_row[col - x]), span.alpha)
+				if alpha == 0 {continue}
+				gc := cpu_sample_gradient_at(g, f64(col) + 0.5, py)
+				c := alpha == 255 ? gc : multiply(gc, alpha)
+				w := 255 - (c >> 24)
+				dst_row[col] = w == 0 ? c : c + multiply(dst_row[col], w)
+			}
+		}
+	}
+}
+
+// -----------------------------------------------------------------------------
+// CPU CSG Shape Group Evaluator (Vulkan paint_tiles.comp::eval_shape_group parity)
+// -----------------------------------------------------------------------------
+
+@(private = "file")
+cpu_csg_combine :: proc(d1, d2: f32, op: Shape_Combine_Op, k: f32) -> f32 {
+	switch op {
+	case .Union:
+		return min(d1, d2)
+	case .Subtract:
+		return max(d1, -d2)
+	case .Intersect:
+		return max(d1, d2)
+	case .Smooth_Union:
+		if k <= 1e-4 {return min(d1, d2)}
+		h := clamp(0.5 + 0.5 * (d2 - d1) / k, f32(0), f32(1))
+		return d2 + (d1 - d2) * h - k * h * (1.0 - h)
+	case .Smooth_Subtract:
+		if k <= 1e-4 {return max(d1, -d2)}
+		h := clamp(0.5 - 0.5 * (d1 + d2) / k, f32(0), f32(1))
+		return d1 + (-d2 - d1) * h + k * h * (1.0 - h)
+	case .Smooth_Intersect:
+		if k <= 1e-4 {return max(d1, d2)}
+		h := clamp(0.5 - 0.5 * (d2 - d1) / k, f32(0), f32(1))
+		return d2 + (d1 - d2) * h + k * h * (1.0 - h)
+	}
+	return min(d1, d2)
+}
+
+@(private = "file")
+cpu_sd_segment :: proc(p, a, b: [2]f32) -> f32 {
+	pa := p - a
+	ba := b - a
+	denom := ba.x * ba.x + ba.y * ba.y
+	h := denom > 1e-6 ? clamp((pa.x * ba.x + pa.y * ba.y) / denom, f32(0), f32(1)) : f32(0)
+	diff := pa - ba * h
+	return math.hypot_f32(diff.x, diff.y)
+}
+
+@(private = "file")
+cpu_eval_shape_group_sdf :: proc(members: []Render_Command, p: [2]f32, ox, oy, scale: f64) -> f32 {
+	sf := f32(scale)
+	d := f32(1e6)
+	has_any := false
+	for mc in members {
+		sd := f32(1e6)
+		op := Shape_Combine_Op.Union
+		smooth_k := f32(0)
+		#partial switch m in mc.data {
+		case Paint_Rect:
+			op = m.op
+			smooth_k = m.smooth_radius * sf
+			r := to_raster_rect(mc.bounds, ox, oy, scale)
+			ins := f64(m.inset) * scale
+			hw := max(f32(r.width * 0.5 - ins), f32(0))
+			hh := max(f32(r.height * 0.5 - ins), f32(0))
+			cx := f32(r.x + r.width * 0.5)
+			cy := f32(r.y + r.height * 0.5)
+			lp := [2]f32{p.x - cx, p.y - cy}
+			radii := [4]f32{mc.radii.top_left * sf, mc.radii.top_right * sf, mc.radii.bottom_right * sf, mc.radii.bottom_left * sf}
+			rad := min(cpu_pick_radius(lp, radii), min(hw, hh))
+			sd = cpu_rounded_box_distance(lp, rad, {hw, hh})
+		case Paint_Circle:
+			op = m.op
+			smooth_k = m.smooth_radius * sf
+			cx := f32((f64(m.center.x) - ox) * scale)
+			cy := f32((f64(m.center.y) - oy) * scale)
+			rad := m.radius * sf
+			sd = math.hypot_f32(p.x - cx, p.y - cy) - rad
+			if m.stroke_width > 0 {sd = abs(sd) - m.stroke_width * sf * 0.5}
+		case Paint_Ring:
+			op = m.op
+			smooth_k = m.smooth_radius * sf
+			cx := f32((f64(m.center.x) - ox) * scale)
+			cy := f32((f64(m.center.y) - oy) * scale)
+			sd = abs(math.hypot_f32(p.x - cx, p.y - cy) - m.radius * sf) - m.thickness * sf * 0.5
+		case Paint_Diamond:
+			op = m.op
+			smooth_k = m.smooth_radius * sf
+			cx := f32((f64(m.center.x) - ox) * scale)
+			cy := f32((f64(m.center.y) - oy) * scale)
+			hx := max(m.half_size.x * sf, f32(1e-3))
+			hy := max(m.half_size.y * sf, f32(1e-3))
+			q := [2]f32{abs(p.x - cx), abs(p.y - cy)}
+			e := [2]f32{-hx, hy}
+			w := q - [2]f32{hx, 0}
+			t := clamp((w.x * e.x + w.y * e.y) / (e.x * e.x + e.y * e.y), f32(0), f32(1))
+			dist_v := w - e * t
+			sign_v := (q.x / hx + q.y / hy - 1.0) >= 0 ? f32(1) : f32(-1)
+			sd = sign_v * math.hypot_f32(dist_v.x, dist_v.y) - m.corner_radius * sf
+			if m.stroke_width > 0 {sd = abs(sd) - m.stroke_width * sf * 0.5}
+		case Paint_Line:
+			op = m.op
+			smooth_k = m.smooth_radius * sf
+			a := [2]f32{f32((f64(m.a.x) - ox) * scale), f32((f64(m.a.y) - oy) * scale)}
+			b := [2]f32{f32((f64(m.b.x) - ox) * scale), f32((f64(m.b.y) - oy) * scale)}
+			sd = cpu_sd_segment(p, a, b) - m.thickness * sf * 0.5
+		case Paint_Triangle:
+			op = m.op
+			smooth_k = m.smooth_radius * sf
+			a := [2]f32{f32((f64(m.p0.x) - ox) * scale), f32((f64(m.p0.y) - oy) * scale)}
+			b := [2]f32{f32((f64(m.p1.x) - ox) * scale), f32((f64(m.p1.y) - oy) * scale)}
+			c := [2]f32{f32((f64(m.p2.x) - ox) * scale), f32((f64(m.p2.y) - oy) * scale)}
+			d0 := cpu_sd_segment(p, a, b)
+			d1 := cpu_sd_segment(p, b, c)
+			d2 := cpu_sd_segment(p, c, a)
+			e0 := b - a; e1 := c - b; e2 := a - c
+			s0 := e0.x * (p.y - a.y) - e0.y * (p.x - a.x)
+			s1 := e1.x * (p.y - b.y) - e1.y * (p.x - b.x)
+			s2 := e2.x * (p.y - c.y) - e2.y * (p.x - c.x)
+			inside := (s0 >= 0 && s1 >= 0 && s2 >= 0) || (s0 <= 0 && s1 <= 0 && s2 <= 0)
+			sd = (inside ? -1.0 : 1.0) * min(d0, min(d1, d2)) - m.corner_radius * sf
+			if m.stroke_width > 0 {sd = abs(sd) - m.stroke_width * sf * 0.5}
+		case Paint_Arc:
+			op = m.op
+			smooth_k = m.smooth_radius * sf
+			cx := f32((f64(m.center.x) - ox) * scale)
+			cy := f32((f64(m.center.y) - oy) * scale)
+			sd = abs(math.hypot_f32(p.x - cx, p.y - cy) - m.radius * sf) - m.thickness * sf * 0.5
+		case:
+			continue
+		}
+		if !has_any {
+			d = sd
+			has_any = true
+		} else {
+			d = cpu_csg_combine(d, sd, op, smooth_k)
+		}
+	}
+	return d
+}
+
+@(private = "file")
+cpu_premul_argb_over :: #force_inline proc(dst, src: u32) -> u32 {
+	a := src >> 24
+	if a == 0 {return dst}
+	if a == 255 {return src}
+	return src + multiply(dst, 255 - a)
+}
+
+@(private)
+draw_shape_group_cmd :: proc(
+	r: ^CPU_Renderer, target: Target, frame: ^Paint_Frame,
+	end_cmd: Render_Command, end_data: Paint_Shape_Group_End,
+	members: []Render_Command, ox, oy, scale: f64,
+	clip: Clip, mask: ^Clip_Mask,
+) {
+	if len(members) == 0 {return}
+	sf := f32(scale)
+	st := end_data.style
+
+	// Compute tight clipped pixel bounds.
+	b := to_raster_rect(end_cmd.bounds, ox, oy, scale)
+	pad := f64(max(st.outline_width * 0.5 + abs(st.outline_offset), max(st.outer_glow_radius, st.shadow_blur * 1.5 + abs(st.shadow_spread))) * sf + 2.0)
+	x0 := max(clip.left, int(math.floor(b.x + min(f64(st.shadow_offset.x) * scale, 0) - pad)))
+	y0 := max(clip.top, int(math.floor(b.y + min(f64(st.shadow_offset.y) * scale, 0) - pad)))
+	x1 := min(clip.right, int(math.ceil(b.x + b.width + max(f64(st.shadow_offset.x) * scale, 0) + pad)))
+	y1 := min(clip.bottom, int(math.ceil(b.y + b.height + max(f64(st.shadow_offset.y) * scale, 0) + pad)))
+	x0 = max(x0, 0); y0 = max(y0, 0)
+	x1 = min(x1, target.width); y1 = min(y1, target.height)
+	if x0 >= x1 || y0 >= y1 {return}
+
+	fill_grad, out_grad: Raster_Gradient
+	has_fill_grad := resolve_paint_gradient(frame, st.fill, end_cmd.overlay_index, ox, oy, scale, &fill_grad, r)
+	has_out_grad := resolve_paint_gradient(frame, st.outline_color, end_cmd.overlay_index, ox, oy, scale, &out_grad, r)
+	fill_argb := rgba_to_argb(apply_overlay_rgba(frame, end_cmd.overlay_index, st.fill.solid))
+	out_argb := rgba_to_argb(apply_overlay_rgba(frame, end_cmd.overlay_index, st.outline_color.solid))
+	og_argb := rgba_to_argb(apply_overlay_rgba(frame, end_cmd.overlay_index, st.outer_glow_color))
+	ig_argb := rgba_to_argb(apply_overlay_rgba(frame, end_cmd.overlay_index, st.inner_glow_color))
+	sh_argb := rgba_to_argb(apply_overlay_rgba(frame, end_cmd.overlay_index, st.shadow_color))
+
+	sh_off := [2]f32{st.shadow_offset.x * sf, st.shadow_offset.y * sf}
+	sh_sigma := max(st.shadow_blur * sf * 0.5, f32(0))
+	sh_spread := st.shadow_spread * sf
+	og_rad := st.outer_glow_radius * sf
+	ig_rad := st.inner_glow_radius * sf
+	out_w := st.outline_width * sf
+	out_off := st.outline_offset * sf
+
+	for row in y0 ..< y1 {
+		whole_row := [1]Span{{row, x0, x1, 255}}
+		spans := mask == nil ? whole_row[:] : clip_row(mask, row)
+		dst_row := target.pixels[row * target.stride:]
+		fy := f32(row) + 0.5
+		for span in spans {
+			l := max(x0, span.left)
+			ri := min(x1, span.right)
+			if l >= ri {continue}
+			for col in l ..< ri {
+				fx := f32(col) + 0.5
+				p := [2]f32{fx, fy}
+				d := cpu_eval_shape_group_sdf(members, p, ox, oy, scale)
+				res := u32(0)
+
+				if (sh_argb >> 24) != 0 {
+					d_sh := cpu_eval_shape_group_sdf(members, p - sh_off, ox, oy, scale) - sh_spread
+					sh_a := sh_sigma > 0 ? clamp(0.5 * (1.0 - math.erf_f32(d_sh / (sh_sigma * 1.41421356))), f32(0), f32(1)) : clamp(0.5 - d_sh, f32(0), f32(1))
+					if sh_a > 0 {res = cpu_premul_argb_over(res, multiply(sh_argb, u32(math.round(sh_a * 255.0))))}
+				}
+				if (og_argb >> 24) != 0 && og_rad > 0 {
+					t := clamp(1.0 - max(d, f32(0)) / og_rad, f32(0), f32(1))
+					ga := t * t * (1.0 - clamp(0.5 - d, f32(0), f32(1)))
+					if ga > 0 {res = cpu_premul_argb_over(res, multiply(og_argb, u32(math.round(ga * 255.0))))}
+				}
+				fill_cov := clamp(0.5 - d, f32(0), f32(1))
+				if fill_cov > 0 {
+					fc := has_fill_grad ? cpu_sample_gradient_at(&fill_grad, f64(fx), f64(fy)) : fill_argb
+					if (fc >> 24) != 0 {
+						res = cpu_premul_argb_over(res, multiply(fc, u32(math.round(fill_cov * 255.0))))
+					}
+					if (ig_argb >> 24) != 0 && ig_rad > 0 {
+						t := clamp(1.0 - max(-d, f32(0)) / ig_rad, f32(0), f32(1))
+						iga := t * t * fill_cov
+						if iga > 0 {res = cpu_premul_argb_over(res, multiply(ig_argb, u32(math.round(iga * 255.0))))}
+					}
+				}
+				if out_w > 0 {
+					d_out := abs(d + out_off) - out_w * 0.5
+					ocov := clamp(0.5 - d_out, f32(0), f32(1))
+					if ocov > 0 {
+						oc := has_out_grad ? cpu_sample_gradient_at(&out_grad, f64(fx), f64(fy)) : out_argb
+						if (oc >> 24) != 0 {
+							res = cpu_premul_argb_over(res, multiply(oc, u32(math.round(ocov * 255.0))))
+						}
+					}
+				}
+				if res != 0 {
+					if span.alpha != 255 {res = multiply(res, span.alpha)}
+					dst_row[col] = cpu_premul_argb_over(dst_row[col], res)
+				}
+			}
+		}
 	}
 }
