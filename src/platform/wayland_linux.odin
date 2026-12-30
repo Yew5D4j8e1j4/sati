@@ -4573,8 +4573,6 @@ wb_dmabuf_present :: proc(data: rawptr, id: DMABUF_Buffer, active_w, active_h: i
 	return .Presented
 }
 
-} // when ODIN_PLATFORM_SUBTARGET != .Android
-
 
 // -----------------------------------------------------------------------------
 // Relative Pointer + Pointer Lock (zwp_relative_pointer_v1 + zwp_pointer_constraints_v1)
@@ -4907,3 +4905,5 @@ wb_tablet_seat_listener := struct {
 	tool_added:   proc "c" (rawptr, Proxy, Proxy),
 	pad_added:    proc "c" (rawptr, Proxy, Proxy),
 }{wb_tablet_seat_tablet_added, wb_tablet_seat_tool_added, wb_tablet_seat_pad_added}
+
+} // when ODIN_PLATFORM_SUBTARGET != .Android

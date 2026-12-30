@@ -1,5 +1,6 @@
 package sati
 
+import "base:runtime"
 import "core:c"
 import "core:encoding/endian"
 import "core:math"
@@ -8,6 +9,8 @@ import "core:strings"
 import "core:sync"
 import "core:unicode/utf8"
 import plat "platform"
+
+_ :: runtime.default_context
 
 Platform_Capability :: plat.Capability
 Platform_Capabilities :: plat.Capabilities

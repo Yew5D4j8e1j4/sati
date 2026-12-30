@@ -60,7 +60,7 @@ when ODIN_PLATFORM_SUBTARGET == .Android {
 			g_android_accessibility.published_targets = make(map[u64]u8, state.allocator)
 			g_android_accessibility.next_field_virtual_id = 0x40000000
 		}
-		{
+		if true {
 			sync.mutex_guard(&g_android_accessibility.mutex)
 			for &field in g_android_accessibility.fields {field = {}}
 			clear(&g_android_accessibility.fields)
@@ -325,7 +325,7 @@ when ODIN_PLATFORM_SUBTARGET == .Android {
 
 	@(private)
 	android_accessibility_visible_bounds :: proc(frame: ^Element_Frame, element: ^Element) -> (Bounds, bool) {
-		bounds := frame_element_bounds(element)
+		bounds := frame_element_bounds(frame, element)
 		right := bounds.x + bounds.width
 		bottom := bounds.y + bounds.height
 		bounds.x = max(bounds.x, 0)
