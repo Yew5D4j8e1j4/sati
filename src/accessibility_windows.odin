@@ -1,7 +1,6 @@
 #+build windows
 package sati
 
-import "base:runtime"
 import "core:dynlib"
 import "core:sync"
 import win32 "core:sys/windows"
@@ -74,10 +73,17 @@ g_uia_vtable := UIA_Provider_VTable{
 }
 
 @(private = "file")
+UIA_E_POINTER     :: transmute(win32.HRESULT)u32(win32.E_POINTER)
+@(private = "file")
+UIA_E_INVALIDARG  :: transmute(win32.HRESULT)u32(win32.E_INVALIDARG)
+@(private = "file")
+UIA_E_NOINTERFACE :: transmute(win32.HRESULT)u32(win32.E_NOINTERFACE)
+
+@(private = "file")
 uia_query_interface :: proc "system" (self: ^UIA_Root_Provider, riid: ^win32.GUID, ppv: ^rawptr) -> win32.HRESULT {
-	if ppv == nil {return win32.E_POINTER}
+	if ppv == nil {return UIA_E_POINTER}
 	ppv^ = nil
-	if riid == nil {return win32.E_INVALIDARG}
+	if riid == nil {return UIA_E_INVALIDARG}
 	// IUnknown {00000000-0000-0000-C000-000000000046} or IRawElementProviderSimple {D6DD68D1-86FD-4332-8666-9ABEDEA2D24C}
 	if (riid.Data1 == 0x00000000 && riid.Data2 == 0x0000 && riid.Data3 == 0x0000) ||
 	   (riid.Data1 == 0xD6DD68D1 && riid.Data2 == 0x86FD && riid.Data3 == 0x4332) {
@@ -85,7 +91,7 @@ uia_query_interface :: proc "system" (self: ^UIA_Root_Provider, riid: ^win32.GUI
 		_ = uia_add_ref(self)
 		return win32.S_OK
 	}
-	return win32.E_NOINTERFACE
+	return UIA_E_NOINTERFACE
 }
 
 @(private = "file")
@@ -103,7 +109,7 @@ uia_release :: proc "system" (self: ^UIA_Root_Provider) -> u32 {
 
 @(private = "file")
 uia_get_provider_options :: proc "system" (_: ^UIA_Root_Provider, pRetVal: ^i32) -> win32.HRESULT {
-	if pRetVal == nil {return win32.E_POINTER}
+	if pRetVal == nil {return UIA_E_POINTER}
 	// ProviderOptions_ServerSideProvider (0x2) | ProviderOptions_UseComThreading (0x20)
 	pRetVal^ = 0x2 | 0x20
 	return win32.S_OK
@@ -111,14 +117,14 @@ uia_get_provider_options :: proc "system" (_: ^UIA_Root_Provider, pRetVal: ^i32)
 
 @(private = "file")
 uia_get_pattern_provider :: proc "system" (_: ^UIA_Root_Provider, _: i32, pRetVal: ^rawptr) -> win32.HRESULT {
-	if pRetVal == nil {return win32.E_POINTER}
+	if pRetVal == nil {return UIA_E_POINTER}
 	pRetVal^ = nil
 	return win32.S_OK
 }
 
 @(private = "file")
 uia_get_property_value :: proc "system" (self: ^UIA_Root_Provider, propertyId: i32, pRetVal: rawptr) -> win32.HRESULT {
-	if pRetVal == nil {return win32.E_POINTER}
+	if pRetVal == nil {return UIA_E_POINTER}
 	// Zero-init VARIANT (VT_EMPTY = 0).
 	v_bytes := ([^]u8)(pRetVal)
 	for i in 0 ..< 24 {v_bytes[i] = 0}
@@ -139,7 +145,7 @@ uia_get_property_value :: proc "system" (self: ^UIA_Root_Provider, propertyId: i
 
 @(private = "file")
 uia_get_host_provider :: proc "system" (self: ^UIA_Root_Provider, pRetVal: ^rawptr) -> win32.HRESULT {
-	if pRetVal == nil {return win32.E_POINTER}
+	if pRetVal == nil {return UIA_E_POINTER}
 	pRetVal^ = nil
 	if self == nil || self.state == nil {return win32.S_OK}
 	b := &self.state.a11y_bridge

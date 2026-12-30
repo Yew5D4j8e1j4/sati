@@ -1805,9 +1805,6 @@ win32_wnd_proc :: proc "system" (hwnd: win32.HWND, msg: win32.UINT, wparam: win3
 			if w.high_surrogate != 0 {
 				pair := [2]u16{w.high_surrogate, code}
 				w.high_surrogate = 0
-				runes: [2]rune
-				n := utf16.decode_to_utf8(nil, pair[:])
-				_ = n
 				// Decode surrogate pair directly.
 				r = rune(0x10000 + ((u32(pair[0]) - 0xD800) << 10) + (u32(pair[1]) - 0xDC00))
 			} else {
