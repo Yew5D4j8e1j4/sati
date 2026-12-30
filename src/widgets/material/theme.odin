@@ -7,8 +7,10 @@ import sati "../.."
 // and context menus match the active M3 scheme automatically.
 
 // M3 Density Scale (official spec: 0 = touch/mobile, -1 = comfortable, -2 = compact desktop).
+// .Auto selects .Standard (0dp) on Android / touch screens and .Compact (-8dp) on desktop.
 Density :: enum u8 {
-	Standard,    // 0dp delta (Android / touch default)
+	Auto,        // Platform-aware default: .Standard on Android/touch, .Compact on desktop
+	Standard,    // 0dp delta (Android / touch)
 	Comfortable, // -4dp delta
 	Compact,     // -8dp delta (1080p desktop)
 }
@@ -75,7 +77,7 @@ theme_from_seed :: proc(
 	variant: Scheme_Variant = .Tonal_Spot,
 	font_regular: sati.Font = sati.DEFAULT_FONT,
 	font_medium: sati.Font = sati.DEFAULT_FONT,
-	density: Density = .Standard,
+	density: Density = .Auto,
 	contrast: Contrast_Level = .Standard,
 ) -> Theme {
 	return Theme{
@@ -91,6 +93,15 @@ theme_from_seed :: proc(
 // Return height reduction in dp for the active M3 Density scale (0, -4, or -8).
 density_delta :: proc(ctx: ^sati.Context = nil) -> f32 {
 	switch get_theme(ctx).density {
+	case .Auto:
+		when ODIN_PLATFORM_SUBTARGET == .Android {
+			return 0
+		} else {
+			if .Touch_Screen in sati.get_platform_capabilities(ctx) {
+				return 0
+			}
+			return -8
+		}
 	case .Standard:    return 0
 	case .Comfortable: return -4
 	case .Compact:     return -8
