@@ -315,6 +315,7 @@ State :: struct {
 	touch:               Touch_State,
 	gamepad_mgr:         plat.Gamepad_Manager,
 	gamepads:            [plat.GAMEPAD_MAX]plat.Gamepad_State,
+	gamepad_enabled:     bool,
 	gamepad_ui_nav:      bool,
 	pointer_locked:      bool,
 	pointer_delta:       [2]f32,
@@ -948,7 +949,7 @@ drain_state_platform_events :: proc(state: ^State) {
 			handle_platform_event(ev, state.ctx)
 		}
 	}
-	if !state.headless {
+	if !state.headless && state.gamepad_enabled {
 		poll_state_gamepads(state)
 	}
 }

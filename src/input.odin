@@ -2721,15 +2721,26 @@ poll_state_gamepads :: proc(state: ^State) {
 	request_frame(state.ctx)
 }
 
-get_gamepads :: proc(ctx: ^Context = nil) -> []Gamepad_State {
+@(private)
+ensure_gamepad_enabled :: proc(state: ^State) {
+	if state == nil || state.gamepad_enabled {return}
+	state.gamepad_enabled = true
+	if !state.headless {
+		poll_state_gamepads(state)
+	}
+}
+
+get_gamepad_all :: proc(ctx: ^Context = nil) -> []Gamepad_State {
 	state := get_context_state(ctx)
 	if state == nil {return nil}
+	ensure_gamepad_enabled(state)
 	return state.gamepads[:]
 }
 
 get_gamepad :: proc(index: int, ctx: ^Context = nil) -> (Gamepad_State, bool) {
 	state := get_context_state(ctx)
 	if state == nil || index < 0 || index >= GAMEPAD_MAX {return {}, false}
+	ensure_gamepad_enabled(state)
 	gp := state.gamepads[index]
 	return gp, gp.connected
 }
@@ -2737,6 +2748,7 @@ get_gamepad :: proc(index: int, ctx: ^Context = nil) -> (Gamepad_State, bool) {
 set_gamepad_ui_navigation :: proc(enabled: bool, ctx: ^Context = nil) {
 	if state := get_context_state(ctx); state != nil {
 		state.gamepad_ui_nav = enabled
+		if enabled {ensure_gamepad_enabled(state)}
 	}
 }
 
