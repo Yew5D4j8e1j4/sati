@@ -5,7 +5,7 @@ import "core:math"
 Axis :: enum u8 {X, Y}
 Axis_Alignment :: enum u8 {Start, Center, End, Space_Between, Baseline}
 Alignment :: struct {x, y: Axis_Alignment}
-Sizing_Mode :: enum u8 {Fit, Grow, Fixed, Percent}
+Sizing_Mode :: enum u8 {Fit, Grow, Fixed, Percent, Intrinsic_Min, Intrinsic_Max}
 
 Axis_Sizing :: struct {
 	min, max: f32,
@@ -62,6 +62,7 @@ Layout_Rules :: struct {
 	grid_columns: u8,
 	overflow:     bit_set[Axis],
 	shrink:       bit_set[Axis],
+	sticky_top:   Maybe(f32),
 }
 
 Layout_Result :: struct {
@@ -88,6 +89,7 @@ layout_rules_same :: proc(a, b: ^Layout_Rules) -> (same_rules: bool, same_offset
 	   a.grid_columns != b.grid_columns ||
 	   a.overflow != b.overflow ||
 	   a.shrink != b.shrink ||
+	   a.sticky_top != b.sticky_top ||
 	   len(a.grid_tracks) != len(b.grid_tracks) {
 		return false, false
 	}
@@ -186,7 +188,7 @@ constrained :: proc(value: f32, sizing: Axis_Sizing) -> f32 {
 	switch sizing.mode {
 	case .Fixed: return sizing.value
 	case .Percent: return 0
-	case .Fit, .Grow:
+	case .Fit, .Grow, .Intrinsic_Min, .Intrinsic_Max:
 		limit := sizing.max > 0 ? sizing.max : math.F32_MAX
 		return clamp(value, sizing.min, limit)
 	}
@@ -395,7 +397,11 @@ measure_node :: proc(elements: []$Element, index: int, axis: Axis) {
 		}
 	}
 	if axis in node.overflow || axis in node.shrink {minimum = 0}
-	result.size[axis] = constrained(natural + padding, node.sizing[axis])
+	if node.sizing[axis].mode == .Intrinsic_Min {
+		result.size[axis] = constrained(minimum + padding, node.sizing[axis])
+	} else {
+		result.size[axis] = constrained(natural + padding, node.sizing[axis])
+	}
 	result.minimum[axis] = constrained(minimum + padding, node.sizing[axis])
 }
 
@@ -412,7 +418,7 @@ size_axis :: proc(elements: []$Element, axis: Axis, viewport: f32, prev_elements
 			switch sizing.mode {
 			case .Grow: result.size[axis] = constrained(target_size, sizing)
 			case .Percent: result.size[axis] = target_size * sizing.value
-			case .Fit, .Fixed:
+			case .Fit, .Fixed, .Intrinsic_Min, .Intrinsic_Max:
 			}
 		}
 		if result.flow_child_count == 0 {continue}
@@ -445,7 +451,7 @@ size_axis :: proc(elements: []$Element, axis: Axis, viewport: f32, prev_elements
 					switch sizing.mode {
 					case .Grow:    item.size[.X] = max(item.minimum[.X], constrained(cw, sizing))
 					case .Percent: item.size[.X] = cw * sizing.value
-					case .Fit:     item.size[.X] = max(item.minimum[.X], min(item.size[.X], cw))
+					case .Fit, .Intrinsic_Min, .Intrinsic_Max: item.size[.X] = max(item.minimum[.X], min(item.size[.X], cw))
 					case .Fixed:
 					}
 					ci += 1
@@ -489,7 +495,7 @@ size_axis :: proc(elements: []$Element, axis: Axis, viewport: f32, prev_elements
 					switch sizing.mode {
 					case .Percent: item.size[.X] = avail_x * sizing.value
 					case .Grow:    item.size[.X] = max(item.minimum[.X], constrained(avail_x, sizing))
-					case .Fit:     item.size[.X] = max(item.minimum[.X], min(item.size[.X], avail_x))
+					case .Fit, .Intrinsic_Min, .Intrinsic_Max: item.size[.X] = max(item.minimum[.X], min(item.size[.X], avail_x))
 					case .Fixed:
 					}
 				}
@@ -524,7 +530,7 @@ size_axis :: proc(elements: []$Element, axis: Axis, viewport: f32, prev_elements
 				case .Grow:
 					item := &elements[child].geometry
 					item.size[axis] = max(item.minimum[axis], constrained(available, sizing))
-				case .Fit:
+				case .Fit, .Intrinsic_Min, .Intrinsic_Max:
 					item := &elements[child].geometry
 					item.size[axis] = max(item.minimum[axis], min(item.size[axis], available))
 				case .Percent, .Fixed:
@@ -690,6 +696,32 @@ position_nodes :: proc(elements: []$Element, prev_elements: []Element = nil, reu
 					pos = clamp(pos, 0, max(viewport[axis] - result.size[axis], 0))
 				}
 				result.origin[axis] = pos
+			}
+		}
+		// Sticky section header pinning + next-sibling push-out physics.
+		if sticky_offset, is_sticky := node.sticky_top.?; is_sticky && parent_idx > 0 {
+			anc := element.parent
+			for anc > 0 && (.Y not_in elements[anc].rules.overflow) {
+				anc = elements[anc].parent
+			}
+			if anc > 0 {
+				sc := &elements[anc]
+				pin_y := sc.geometry.origin[.Y] + sc.rules.start[.Y] + sticky_offset
+				pinned_y := max(result.origin[.Y], pin_y)
+				// Find next sticky sibling for push-out limit.
+				next_sticky := flow_element(elements, element.next_sibling)
+				for next_sticky != 0 && elements[next_sticky].rules.sticky_top == nil {
+					next_sticky = flow_element(elements, elements[next_sticky].next_sibling)
+				}
+				if next_sticky != 0 {
+					limit_y := elements[next_sticky].geometry.origin[.Y] - result.size[.Y]
+					pinned_y = min(pinned_y, limit_y)
+				} else if element.parent != anc {
+					p := &elements[element.parent]
+					parent_bottom := p.geometry.origin[.Y] + p.geometry.size[.Y] - p.rules.end[.Y]
+					pinned_y = min(pinned_y, parent_bottom - result.size[.Y])
+				}
+				result.origin[.Y] = pinned_y
 			}
 		}
 		result.bounds = {result.origin[.X], result.origin[.Y], result.size[.X], result.size[.Y]}

@@ -137,6 +137,14 @@ percent :: proc(fraction: f32) -> Axis_Sizing {
 	return Axis_Sizing{mode = .Percent, value = fraction}
 }
 
+intrinsic_min :: proc(min: f32 = 0, max: f32 = 0) -> Axis_Sizing {
+	return Axis_Sizing{mode = .Intrinsic_Min, min = min, max = max}
+}
+
+intrinsic_max :: proc(min: f32 = 0, max: f32 = 0) -> Axis_Sizing {
+	return Axis_Sizing{mode = .Intrinsic_Max, min = min, max = max}
+}
+
 Text_Wrap_Mode :: enum {Words, Newlines, None}
 Text_Alignment :: enum {Left, Center, Right}
 
@@ -215,6 +223,7 @@ Rich_Box_Config :: struct {
 	image_zoom:      f32,
 
 	floating:        Floating_Config,
+	sticky_top:      Maybe(f32), // Pin vertically at this offset from nearest scrollable ancestor's top edge.
 	consume_pointer: bool,
 	capture_only:    bool, // Laid out for offscreen capture (e.g. compositor drag icon) without painting into the main window.
 }
@@ -568,6 +577,7 @@ configure_open_rich_box :: proc(state: ^State, config: Rich_Box_Config) -> bool 
 			inherit_clip = floating.inherit_clip,
 		}
 	}
+	node.sticky_top = config.sticky_top
 	if len(config.shadow) != 0 {
 		if !frame_set_element_shadows(&frame.building, element, config.shadow) {
 			layout_submit_failed(state, "could not store box shadows")
@@ -2493,7 +2503,6 @@ prepaint_record_headless_layers :: proc(state: ^State) {
 
 @(private)
 frame_order :: proc(layout: ^Element_Frame, roots: []Frame_Root) {
-	elements := layout.elements[:]
 	// Insertion sort: roots is tiny (usually 1-8 floating layers) and this avoids instantiating slice.sort_by (~25KB+).
 	for i := 1; i < len(roots); i += 1 {
 		key := roots[i]
@@ -2505,28 +2514,90 @@ frame_order :: proc(layout: ^Element_Frame, roots: []Frame_Root) {
 		roots[j + 1] = key
 	}
 	for tree in roots {
-		root := tree.index
-		index := root
-		for {
-			if index != 0 {append(&layout.order, index)}
-			if child := layout_engine.flow_element(elements, elements[index].first_child); child != 0 {
-				index = child
-				continue
-			}
-			for index != root {
-				elements[index].subtree_end = len(layout.order)
-				if sibling := layout_engine.flow_element(elements, elements[index].next_sibling); sibling != 0 {
-					index = sibling
-					break
-				}
-				index = elements[index].parent
-			}
-			if index == root {
-				elements[root].subtree_end = len(layout.order)
-				break
-			}
+		emit_subtree_order(layout, tree.index)
+	}
+}
+
+@(private = "file")
+emit_subtree_order :: proc(layout: ^Element_Frame, index: int) {
+	elements := layout.elements[:]
+	if index != 0 {append(&layout.order, index)}
+	has_sticky := false
+	for child := layout_engine.flow_element(elements, elements[index].first_child); child != 0; child = layout_engine.flow_element(elements, elements[child].next_sibling) {
+		if elements[child].rules.sticky_top != nil {
+			has_sticky = true
+			continue
+		}
+		emit_subtree_order(layout, child)
+	}
+	if has_sticky {
+		for child := layout_engine.flow_element(elements, elements[index].first_child); child != 0; child = layout_engine.flow_element(elements, elements[child].next_sibling) {
+			if elements[child].rules.sticky_top == nil {continue}
+			emit_subtree_order(layout, child)
 		}
 	}
+	elements[index].subtree_end = len(layout.order)
+}
+
+// Jetpack Compose BoxWithConstraints parity: synchronously computes available
+// (max_w, max_h) by walking the currently open ancestor boxes on the stack.
+// Falls back to `previous_bounds` when an ancestor is unconstrained (.Fit/.Grow).
+available_constraints :: proc(id: ID = {}, ctx: ^Context = nil) -> (max_w, max_h: f32, known: bool) {
+	state := get_context_state(ctx)
+	if state == nil {return 0, 0, false}
+	if state.layout.open > 0 && state.layout.open < len(state.layout.building.elements) {
+		elems := state.layout.building.elements[:]
+		pad_x, pad_y: f32
+		w_known, h_known: bool
+		w_val, h_val: f32
+		cur := state.layout.open
+		for cur > 0 {
+			el := &elems[cur]
+			pad_x += el.rules.start[.X] + el.rules.end[.X]
+			pad_y += el.rules.start[.Y] + el.rules.end[.Y]
+			if !w_known {
+				if el.rules.sizing[.X].mode == .Fixed {
+					w_val = max(el.rules.sizing[.X].value - pad_x, 0)
+					w_known = true
+				} else if el.rules.sizing[.X].max > 0 {
+					w_val = max(el.rules.sizing[.X].max - pad_x, 0)
+					w_known = true
+				}
+			}
+			if !h_known {
+				if el.rules.sizing[.Y].mode == .Fixed {
+					h_val = max(el.rules.sizing[.Y].value - pad_y, 0)
+					h_known = true
+				} else if el.rules.sizing[.Y].max > 0 {
+					h_val = max(el.rules.sizing[.Y].max - pad_y, 0)
+					h_known = true
+				}
+			}
+			if w_known && h_known {break}
+			cur = el.parent
+		}
+		if !w_known {
+			w_val = max(state.layout.building.viewport.x - pad_x, 0)
+			w_known = state.layout.building.viewport.x > 0
+		}
+		if !h_known {
+			h_val = max(state.layout.building.viewport.y - pad_y, 0)
+			h_known = state.layout.building.viewport.y > 0
+		}
+		if id != {} {
+			if pb, ok := previous_bounds(id, ctx); ok && pb.width > 0 && pb.height > 0 {
+				return pb.width, pb.height, true
+			}
+		}
+		return w_val, h_val, w_known && h_known
+	}
+	if id != {} {
+		if pb, ok := previous_bounds(id, ctx); ok {
+			return pb.width, pb.height, true
+		}
+	}
+	vp := state.layout.completed.viewport
+	return vp.x, vp.y, vp.x > 0 && vp.y > 0
 }
 
 @(private)

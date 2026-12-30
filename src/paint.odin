@@ -1808,7 +1808,7 @@ finalize_scroll_blit :: proc(build: ^Paint_Build, out: ^render.Paint_Frame, scra
 		}
 		if !opaque_bg {continue}
 
-		// Verify no backdrop-dependent or offscreen-layer commands inside the scroll subtree.
+		// Verify no backdrop-dependent, offscreen-layer, or sticky-pinned commands break scroll blitting.
 		inner_ok := true
 		for ci in rec.children_cmd_start ..< rec.children_cmd_end {
 			c := out.commands[ci]

@@ -9188,3 +9188,151 @@ test_phase2_sweep_gradient_runtime_shader_and_path_bool :: proc(t: ^testing.T) {
 	defer path_destroy(&xr)
 	testing.expect(t, abs(path_signed_area(xr.verbs[:]) - 10000.0) < 1.0, "Xor area must be 10000")
 }
+
+@(test)
+test_phase3_sticky_headers_grid_pager_and_intrinsic_sizing :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(600, 400, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+
+	// 3A. Sticky section headers: pin at top, push-out when next sticky arrives, z-order above rows.
+	build_sticky_scene :: proc(ctx: ^Context) -> (sc_id, ha_id, hb_id, row0_id: Element_ID) {
+		state := get_context_state(ctx)
+		_ = begin_frame(ctx)
+		if box({width = fixed(300), height = fixed(200), layout_direction = .TopToBottom, scroll = {vertical = true}, clip = {vertical = true}}, "sc", ctx) {
+			sc_id = resolve_element_id(state, {})
+			if rich_box({width = grow(), height = fixed(30), sticky_top = f32(0)}, "hdr_a", ctx) {
+				ha_id = resolve_element_id(state, {})
+			}
+			for i in 0 ..< 5 {
+				if box({width = grow(), height = fixed(40)}, id("row", u64(i)), ctx) {
+					if i == 0 {row0_id = resolve_element_id(state, {})}
+				}
+			}
+			if rich_box({width = grow(), height = fixed(30), sticky_top = f32(0)}, "hdr_b", ctx) {
+				hb_id = resolve_element_id(state, {})
+			}
+			for i in 5 ..< 10 {
+				if box({width = grow(), height = fixed(40)}, id("row", u64(i)), ctx) {}
+			}
+		}
+		_ = end_frame(ctx)
+		return
+	}
+
+	sc_id, ha_id, hb_id, row0_id := build_sticky_scene(&ctx)
+	// Scroll to y = 100 -> Header A pinned at y = 0, Header B at y = 130.
+	set_scroll_offset({0, 100}, sc_id, &ctx)
+	_, ha_id, hb_id, row0_id = build_sticky_scene(&ctx)
+	ha_b, _ := previous_bounds(ha_id, &ctx)
+	hb_b, _ := previous_bounds(hb_id, &ctx)
+	testing.expectf(t, abs(ha_b.y - 0.0) < 0.5, "Header A must stay pinned at y=0, got %f", ha_b.y)
+	testing.expectf(t, abs(hb_b.y - 130.0) < 0.5, "Header B must be at y=130, got %f", hb_b.y)
+
+	// Verify sticky header appears AFTER non-sticky row0 in paint order.
+	ha_ord, row0_ord := -1, -1
+	for elem_idx, ord in state.layout.completed.order {
+		eid := state.layout.completed.elements[elem_idx].id
+		if eid == ha_id.id {ha_ord = ord}
+		if eid == row0_id.id {row0_ord = ord}
+	}
+	testing.expect(t, ha_ord > row0_ord && row0_ord >= 0, "Sticky header must paint after scrolled rows")
+
+	// Scroll to y = 215 -> Header B at y = 15 pushes Header A up to y = -15.
+	set_scroll_offset({0, 215}, sc_id, &ctx)
+	_, ha_id, hb_id, _ = build_sticky_scene(&ctx)
+	ha_b, _ = previous_bounds(ha_id, &ctx)
+	hb_b, _ = previous_bounds(hb_id, &ctx)
+	testing.expectf(t, abs(hb_b.y - 15.0) < 0.5, "Header B expected at y=15, got %f", hb_b.y)
+	testing.expectf(t, abs(ha_b.y - (-15.0)) < 0.5, "Header A must be pushed out to y=-15, got %f", ha_b.y)
+
+	// 3B. Virtualized 2D Grid with 100,000 items renders only visible window.
+	vg_cfg := DEFAULT_VIRTUAL_GRID
+	vg_cfg.columns = 4
+	vg_cfg.row_height = 50
+	vg_cfg.pane.box.height = fixed(200)
+	vg_res: Virtual_Grid_Result
+	_ = begin_frame(&ctx)
+	if box({width = fixed(400), height = fixed(300)}, "vg_root", &ctx) {
+		vg_scope: Virtual_Grid_Scope
+		vg_res = virtual_grid(&vg_scope, 100_000, vg_cfg, "grid100k", &ctx)
+		for i in vg_res.first_item ..< vg_res.last_item {
+			if box({width = grow(), height = fixed(50)}, id("cell", u64(i)), &ctx) {}
+		}
+	}
+	_ = end_frame(&ctx)
+	testing.expect_value(t, vg_res.columns, 4)
+	testing.expect(t, vg_res.last_item - vg_res.first_item > 0 && vg_res.last_item - vg_res.first_item <= 32,
+		"100k virtual_grid must only instantiate visible window items")
+
+	// 3B. Pager snap-fling & beyond-bounds windowing.
+	cur_page := 0
+	p_res: Pager_Result
+	for frame_i in 0 ..< 2 {
+		_ = frame_i
+		_ = begin_frame(&ctx)
+		if box({width = fixed(300), height = fixed(200)}, "p_root", &ctx) {
+			p_scope: Pager_Scope
+			p_res = pager(&p_scope, 5, &cur_page, DEFAULT_PAGER, "my_pager", &ctx)
+			for p in p_res.first_page ..< p_res.last_page {
+				if pager_page(&p_scope, p) {}
+			}
+		}
+		_ = end_frame(&ctx)
+	}
+	testing.expect_value(t, p_res.first_page, 0)
+	testing.expect_value(t, p_res.last_page, 2) // cur=0 + beyond=1 -> [0, 2)
+	// Drag left by 120px (> 25% of 300px) and release -> snaps to page 1.
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {200, 100}})
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {200, 100}, click_count = 1})
+	_ = begin_frame(&ctx)
+	if box({width = fixed(300), height = fixed(200)}, "p_root", &ctx) {
+		p_scope: Pager_Scope
+		p_res = pager(&p_scope, 5, &cur_page, DEFAULT_PAGER, "my_pager", &ctx)
+		for p in p_res.first_page ..< p_res.last_page {if pager_page(&p_scope, p) {}}
+	}
+	_ = end_frame(&ctx)
+	advance_time(0.016, &ctx)
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {80, 100}})
+	_ = begin_frame(&ctx)
+	if box({width = fixed(300), height = fixed(200)}, "p_root", &ctx) {
+		p_scope: Pager_Scope
+		p_res = pager(&p_scope, 5, &cur_page, DEFAULT_PAGER, "my_pager", &ctx)
+		for p in p_res.first_page ..< p_res.last_page {if pager_page(&p_scope, p) {}}
+	}
+	_ = end_frame(&ctx)
+	advance_time(0.016, &ctx)
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {80, 100}, click_count = 1})
+	_ = begin_frame(&ctx)
+	if box({width = fixed(300), height = fixed(200)}, "p_root", &ctx) {
+		p_scope: Pager_Scope
+		p_res = pager(&p_scope, 5, &cur_page, DEFAULT_PAGER, "my_pager", &ctx)
+		for p in p_res.first_page ..< p_res.last_page {if pager_page(&p_scope, p) {}}
+	}
+	_ = end_frame(&ctx)
+	testing.expect_value(t, cur_page, 1)
+
+	// 3C. Intrinsic cross-axis sizing (Intrinsic_Max column stretches .Grow divider to widest child) + available_constraints.
+	col_id, div_id: Element_ID
+	avail_w, avail_h: f32
+	avail_ok: bool
+	_ = begin_frame(&ctx)
+	if box({width = fixed(400), height = fixed(250), padding = insets(20)}, "c_root", &ctx) {
+		avail_w, avail_h, avail_ok = available_constraints({}, &ctx)
+		if box({width = intrinsic_max(), height = fit(), layout_direction = .TopToBottom}, "intr_col", &ctx) {
+			col_id = resolve_element_id(state, {})
+			if box({width = fixed(120), height = fixed(24)}, "wide_child", &ctx) {}
+			if box({width = grow(), height = fixed(2)}, "divider", &ctx) {
+				div_id = resolve_element_id(state, {})
+			}
+		}
+	}
+	_ = end_frame(&ctx)
+	testing.expect(t, avail_ok && abs(avail_w - 360.0) < 0.5 && abs(avail_h - 210.0) < 0.5,
+		"available_constraints must return exact inner box dimensions synchronously")
+	col_b, _ := previous_bounds(col_id, &ctx)
+	div_b, _ := previous_bounds(div_id, &ctx)
+	testing.expectf(t, abs(col_b.width - 120.0) < 0.5, "intrinsic_max column width expected 120, got %f", col_b.width)
+	testing.expectf(t, abs(div_b.width - 120.0) < 0.5, "grow divider inside intrinsic_max column expected 120, got %f", div_b.width)
+}
