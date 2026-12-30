@@ -310,6 +310,8 @@ State :: struct {
 	element_states:      Element_State_Store,
 	locals:              Local_Store,
 	shaders:             Shader_Store,
+	semantics:           Semantics_Store,
+	a11y_bridge:         Platform_A11y_Bridge,
 	shared_elements:     map[u64]Shared_Element_Record,
 	text_edit:           Text_Edit_State,
 	text_bridge:         Text_Bridge_State,
@@ -561,6 +563,7 @@ init_context :: proc(title: cstring,
 	element_state_store_init(&state.element_states, allocator)
 	local_store_init(&state.locals, allocator)
 	shader_store_init(&state.shaders, allocator)
+	semantics_store_init(&state.semantics, allocator)
 	state.shared_elements = make(map[u64]Shared_Element_Record, 16, allocator)
 	text_edit_state_init(&state.text_edit, allocator)
 	text_bridge_init(&state.text_bridge, allocator)
@@ -894,6 +897,12 @@ deinit :: proc(ctx: ^Context = nil) {
 	element_state_store_destroy(&state.element_states)
 	local_store_destroy(&state.locals)
 	shader_store_destroy(&state.shaders)
+	semantics_store_destroy(&state.semantics)
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+		linux_atspi_shutdown(&state.a11y_bridge)
+	} else when ODIN_OS == .Windows {
+		windows_uia_shutdown(&state.a11y_bridge)
+	}
 	delete(state.shared_elements)
 	plat.gamepad_manager_destroy(&state.gamepad_mgr)
 	menu_manager_destroy(&state.menus, state)
@@ -1568,6 +1577,7 @@ prepare_frame :: proc(state: ^State) -> bool {
 		android_accessibility_begin_frame(state)
 	}
 	if !route_input_events(state) {return false}
+	semantics_begin_frame(state)
 	dnd_prepare_frame(state)
 	focus := &state.interaction.focus
 	if focus.id != previous_focus && focus.visible {
@@ -1851,6 +1861,7 @@ end_frame_with_present :: proc(ctx: ^Context, present: proc(^State, ^Element_Fra
 	element_state_store_publish(&state.element_states)
 	text_undo_prune(state)
 	text_bridge_publish(state)
+	semantics_publish(state, &layout.completed)
 	when ODIN_PLATFORM_SUBTARGET == .Android {
 		android_accessibility_publish(state, &layout.completed)
 	}

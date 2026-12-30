@@ -9498,3 +9498,68 @@ test_phase5_multitouch_transform_drag_slop_and_haptics :: proc(t: ^testing.T) {
 	// 5C. Unified trigger_haptic dispatches cleanly.
 	testing.expect(t, trigger_haptic(.Tap, &ctx), "trigger_haptic(.Tap) must succeed on headless mock")
 }
+
+@(test)
+test_phase6_semantics_tree_hierarchy_widgets_and_actions :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(500, 400, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	_ = init_builtin_font(state)
+
+	checked := true
+	toggled := false
+	slider_val: f32 = 0.25
+	btn_clicked := false
+
+	run_sem_frame :: proc(ctx: ^Context, checked, toggled: ^bool, slider_val: ^f32) -> bool {
+		clicked := false
+		_ = begin_frame(ctx)
+		if box({width = fixed(400), height = fixed(300), layout_direction = .TopToBottom, child_gap = 8}, "panel", ctx) {
+			semantics({role = .Heading, label = "Settings", heading_level = 1}, {}, ctx)
+			if button("Save Changes", DEFAULT_BUTTON, "save_btn", ctx) {
+				clicked = true
+			}
+			_ = checkbox("Auto Save", checked, DEFAULT_CHECKBOX, "auto_cb", ctx)
+			_ = toggle("Dark Mode", toggled, DEFAULT_TOGGLE, "dark_tog", ctx)
+			_ = slider(slider_val, 0, 1, 0, DEFAULT_SLIDER, "vol_slider", ctx)
+		}
+		_ = end_frame(ctx)
+		return clicked
+	}
+
+	_ = run_sem_frame(&ctx, &checked, &toggled, &slider_val)
+	nodes := semantics_nodes(&ctx)
+	// Root window + Heading + Button + Checkbox + Switch + Slider = 6 nodes.
+	testing.expect_value(t, len(nodes), 6)
+	testing.expect_value(t, nodes[0].role, Semantics_Role.Window)
+
+	heading_idx, btn_idx, cb_idx, tog_idx, sl_idx := -1, -1, -1, -1, -1
+	for n, i in nodes {
+		#partial switch n.role {
+		case .Heading:  heading_idx = i
+		case .Button:   btn_idx = i
+		case .Checkbox: cb_idx = i
+		case .Switch:   tog_idx = i
+		case .Slider:   sl_idx = i
+		}
+	}
+	testing.expect(t, heading_idx > 0 && btn_idx > 0 && cb_idx > 0 && tog_idx > 0 && sl_idx > 0,
+		"All auto-wired widgets and custom heading must appear in semantics_nodes")
+	if heading_idx > 0 && btn_idx > 0 && cb_idx > 0 && sl_idx > 0 {
+		testing.expect_value(t, nodes[heading_idx].label, "Settings")
+		testing.expect_value(t, nodes[heading_idx].heading_level, u8(1))
+		testing.expect_value(t, nodes[btn_idx].label, "Save Changes")
+		testing.expect_value(t, nodes[btn_idx].parent_index, i32(heading_idx))
+		testing.expect(t, .Checked in nodes[cb_idx].state, "Checked checkbox must expose .Checked state")
+		testing.expect(t, nodes[btn_idx].bounds.width > 0 && nodes[btn_idx].bounds.height > 0,
+			"Semantics nodes must carry solved layout bounds")
+
+		// Inject Click action on Save button + Set_Value action on Slider.
+		testing.expect(t, semantics_queue_action({target = nodes[btn_idx].id, kind = .Click}, &ctx))
+		testing.expect(t, semantics_queue_action({target = nodes[sl_idx].id, kind = .Set_Value, numeric_value = 0.75}, &ctx))
+		btn_clicked = run_sem_frame(&ctx, &checked, &toggled, &slider_val)
+		testing.expect(t, btn_clicked, "Injected Semantics_Action.Click must activate button")
+		testing.expectf(t, abs(slider_val - 0.75) < 0.01, "Injected Semantics_Action.Set_Value must update slider to 0.75, got %f", slider_val)
+	}
+}

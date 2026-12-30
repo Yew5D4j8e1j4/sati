@@ -309,6 +309,9 @@ close_button :: proc(scope: Button_Scope, ctx: ^Context = nil) {
 button :: proc(label: string, config: Button_Config = DEFAULT_BUTTON, id: ID = {}, ctx: ^Context = nil) -> bool {
 	scope := button_content(config, id, ctx)
 	if !scope.opened {return false}
+	st: Semantics_State
+	if config.disabled {st += {.Disabled}}
+	semantics({role = .Button, label = label, state = st}, {}, ctx)
 	if label != "" {text(label, {color = scope.ink, font_size = scope.font_size}, ctx)}
 	return scope.response.activated
 }
@@ -465,6 +468,10 @@ checkbox :: proc(
 	palette := widget_palette(ctx)
 	box_size := config.box_size > 0 && config.box_size != DEFAULT_CHECKBOX.box_size ? config.box_size : (ws.thumb.has_width && ws.thumb.width > 0 ? ws.thumb.width : (ws.has_height && ws.height > 0 ? ws.height : (ws.has_width && ws.width > 0 ? ws.width : DEFAULT_CHECKBOX.box_size)))
 	checked := value != nil && value^
+	cb_st: Semantics_State
+	if config.disabled {cb_st += {.Disabled}}
+	if checked {cb_st += {.Checked}}
+	semantics({role = .Checkbox, label = label, state = cb_st}, element, ctx)
 	border_color := control_border_color(palette, config.colors, config.disabled, response)
 	checked_rim: Color = response.focused ? border_color : palette.color_accent_border
 	unchecked_bg: Color = ws.thumb.bg_color != nil ? ws.thumb.bg_color : (ws.bg_color != nil ? ws.bg_color : Color(palette.color_input))
@@ -636,6 +643,11 @@ toggle :: proc(
 	style.layout_direction = .LeftToRight
 	if style.padding == DEFAULT_TOGGLE.padding && ws.has_padding {style.padding = ws.padding}
 	if !configure_open_box(state, style) {return false}
+
+	tog_st: Semantics_State
+	if config.disabled {tog_st += {.Disabled}}
+	if value != nil && value^ {tog_st += {.Checked}}
+	semantics({role = .Switch, label = label, state = tog_st}, element, ctx)
 
 	palette := widget_palette(ctx)
 	track_w := config.track_width > 0 && config.track_width != DEFAULT_TOGGLE.track_width ? config.track_width : (ws.has_width && ws.width > 0 ? ws.width : DEFAULT_TOGGLE.track_width)
@@ -831,6 +843,18 @@ slider :: proc(
 	slider_interact.captures_touch_drag = true
 	slider_interact.touch_drag_axis = config.orientation == .Vertical ? .Vertical : .Horizontal
 	response := interact(element, slider_interact, ctx)
+	if sem_val, has_sem_val := semantics_action_value(element, ctx); has_sem_val && !config.disabled {
+		value^ = clamp(sem_val, value_min, value_max)
+	}
+	sl_st: Semantics_State
+	if config.disabled {sl_st += {.Disabled}}
+	semantics({
+		role          = .Slider,
+		state         = sl_st,
+		numeric_value = value^,
+		min_value     = value_min,
+		max_value     = value_max,
+	}, element, ctx)
 	palette := widget_palette(ctx)
 	ws := resolve_widget_style(.Slider, ctx)
 	thumb_width := config.thumb_width > 0 && config.thumb_width != DEFAULT_SLIDER.thumb_width ? config.thumb_width : (ws.thumb.has_width && ws.thumb.width > 0 ? ws.thumb.width : DEFAULT_SLIDER.thumb_width)

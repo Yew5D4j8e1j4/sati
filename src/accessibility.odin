@@ -9,6 +9,9 @@ import "core:sync"
 when ODIN_PLATFORM_SUBTARGET == .Android {
 
 	@(private)
+	Platform_A11y_Bridge :: struct {}
+
+	@(private)
 	Android_Accessibility_Field :: struct {
 		target: Element_ID,
 		value, hint: string,
@@ -259,6 +262,20 @@ when ODIN_PLATFORM_SUBTARGET == .Android {
 				field.bounds, "", field.label, field.hint, field.value, frame.pixel_density, allocator,
 			)
 			field_emitted += 1
+		}
+
+		// Unified Semantics_Tree nodes (buttons, checkboxes, switches, sliders, headings, etc.)
+		for &snode in state.semantics.completed {
+			if snode.id.id == 0 || snode.role == .Window || snode.role == .Text_Field {continue}
+			if snode.bounds.width <= 0 || snode.bounds.height <= 0 {continue}
+			sflags: u32 = 1 // visible
+			if .Disabled in snode.state {sflags |= 64}
+			if .Focused in snode.state {sflags |= 128}
+			android_accessibility_append_node(
+				&payload, &virtual_ids, snode.id.id, sflags, snode.id.id,
+				0, -1, -1, snode.bounds, snode.label, snode.label, snode.hint, snode.value,
+				frame.pixel_density, allocator,
+			)
 		}
 
 		{
