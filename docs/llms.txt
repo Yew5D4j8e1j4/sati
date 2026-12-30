@@ -54,6 +54,7 @@
 - odin test src/widgets/kde -o:minimal
 - odin test src/widgets/adwaita -o:minimal
 - odin test src/widgets/material -o:minimal
+- odin build examples/sati_showcase -out:examples/sati_showcase/sati_showcase -o:speed
 - odin build examples/kde_showcase -out:examples/kde_showcase/kde-showcase_igpu -o:speed
 - odin build examples/material_showcase -out:examples/material_showcase/material_showcase -o:speed
 - odin build examples/adwaita_showcase -out:examples/adwaita_showcase/adwaita_showcase -o:speed
