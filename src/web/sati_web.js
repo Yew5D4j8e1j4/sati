@@ -2,8 +2,12 @@
 // Bridges HTML5 Canvas2D (dirty-rect putImageData), OffscreenCanvas typography + FontFace,
 // Pointer/Mouse/Multi-Touch/Wheel/Pinch/Keyboard/IME, Gamepad API, Clipboard, Haptics, and ARIA.
 
+import { createSatiWebGPU } from "./sati_webgpu.js";
+import { createSatiDOMRenderer } from "./sati_dom.js";
+
 export function createSatiWebHost(canvas, options = {}) {
-	const ctx2d = canvas.getContext("2d", { alpha: !!options.transparent, desynchronized: true });
+	let ctx2d = null;
+	let canvas2d = null;
 	let wasm = null;
 	let memory = null;
 	let rafPending = false;
@@ -11,6 +15,31 @@ export function createSatiWebHost(canvas, options = {}) {
 	let imgW = 0;
 	let imgH = 0;
 	let lastClipboard = "";
+
+	function memBuf() {
+		const m = memory || options.getMemory?.();
+		return m ? m.buffer : null;
+	}
+
+	const wgpu = createSatiWebGPU(canvas, memBuf);
+	const dom = createSatiDOMRenderer(canvas, memBuf);
+
+	function ensureCtx2D() {
+		if (ctx2d) return ctx2d;
+		if (wgpu.isReady()) {
+			canvas2d = document.createElement("canvas");
+			Object.assign(canvas2d.style, {
+				position: "fixed", inset: "0", width: "100vw", height: "100vh",
+				display: "block", pointerEvents: "none",
+			});
+			document.body.appendChild(canvas2d);
+			ctx2d = canvas2d.getContext("2d", { alpha: !!options.transparent, desynchronized: true });
+		} else {
+			canvas2d = canvas;
+			ctx2d = canvas.getContext("2d", { alpha: !!options.transparent, desynchronized: true });
+		}
+		return ctx2d;
+	}
 
 	// Offscreen canvas for browser glyph measurement & rasterization.
 	const glyphCanvas = document.createElement("canvas");
@@ -45,11 +74,6 @@ export function createSatiWebHost(canvas, options = {}) {
 
 	const decoder = new TextDecoder("utf-8");
 	const encoder = new TextEncoder();
-
-	function memBuf() {
-		const m = memory || options.getMemory?.();
-		return m ? m.buffer : null;
-	}
 
 	function readStr(ptr, len) {
 		const buf = memBuf();
@@ -112,17 +136,20 @@ export function createSatiWebHost(canvas, options = {}) {
 				canvas.height = Math.max(1, Math.round(lh * dpr));
 			},
 			canvas_present_rgba(rgbaPtr, w, h, dx, dy, dw, dh) {
-				if (canvas.width !== w || canvas.height !== h) {
-					canvas.width = w;
-					canvas.height = h;
+				const c2d = ensureCtx2D();
+				if (!c2d) return;
+				if (canvas2d && canvas2d !== canvas) canvas2d.style.display = "block";
+				if (canvas2d.width !== w || canvas2d.height !== h) {
+					canvas2d.width = w;
+					canvas2d.height = h;
 				}
 				if (!imageData || imgW !== w || imgH !== h) {
-					imageData = ctx2d.createImageData(w, h);
+					imageData = c2d.createImageData(w, h);
 					imgW = w; imgH = h;
 				}
 				const src = new Uint8ClampedArray(memBuf(), rgbaPtr, w * h * 4);
 				imageData.data.set(src);
-				ctx2d.putImageData(imageData, 0, 0, dx, dy, dw, dh);
+				c2d.putImageData(imageData, 0, 0, dx, dy, dw, dh);
 			},
 			request_frame() { scheduleRAF(); },
 			schedule_frame_in(ms) { setTimeout(scheduleRAF, Math.max(0, ms)); },
@@ -263,6 +290,16 @@ export function createSatiWebHost(canvas, options = {}) {
 				const lbl = readStr(labelPtr, labelLen);
 				if (lbl) ariaLive.textContent = lbl;
 			},
+			...wgpu.imports,
+			...dom.imports,
+			wgpu_present_frame(cmdsPtr, cmdCount, auxPtr, auxCount, w, h, cr, cg, cb, ca) {
+				if (canvas2d && canvas2d !== canvas) canvas2d.style.display = "none";
+				return wgpu.imports.wgpu_present_frame(cmdsPtr, cmdCount, auxPtr, auxCount, w, h, cr, cg, cb, ca);
+			},
+			dom_set_active(enabled) {
+				if (canvas2d && canvas2d !== canvas) canvas2d.style.display = enabled ? "none" : "block";
+				dom.imports.dom_set_active(enabled);
+			},
 		},
 	};
 
@@ -360,5 +397,11 @@ export function createSatiWebHost(canvas, options = {}) {
 		ro.observe(canvas);
 	}
 
-	return { imports, attach, scheduleRAF };
+	return {
+		imports,
+		attach,
+		scheduleRAF,
+		initWebGPU: (powerPreference = "low-power") => wgpu.init(powerPreference),
+		isWebGPUReady: () => wgpu.isReady(),
+	};
 }

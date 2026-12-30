@@ -140,8 +140,10 @@ Paint_Rect :: struct {
 }
 
 Paint_Text :: struct {
-	glyphs: []Text_Glyph,
-	color:  Paint_Color,
+	glyphs:    []Text_Glyph,
+	color:     Paint_Color,
+	text:      string,
+	font_size: u16,
 }
 
 Paint_Image :: struct {

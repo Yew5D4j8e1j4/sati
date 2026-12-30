@@ -32,6 +32,9 @@
 		const memInterface = new odin.WasmMemoryInterface();
 		const satiHost = createSatiWebHost(canvas, { getMemory: () => memInterface.memory });
 
+		// Initialize WebGPU on iGPU ("low-power") by default; falls back automatically to Canvas2D if unavailable.
+		await satiHost.initWebGPU("low-power");
+
 		await odin.runWasm("sati_web.wasm", null, satiHost.imports, memInterface);
 		satiHost.attach(memInterface.exports);
 		satiHost.scheduleRAF();

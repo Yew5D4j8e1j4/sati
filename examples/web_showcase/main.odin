@@ -63,7 +63,12 @@ build_ui :: proc(ctx: ^sati.Context) {
 		}, "header", ctx) {
 			if sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 4}, "title_col", ctx) {
 				sati.text("Sati on WebAssembly", {font_size = 28, color = fg}, ctx = ctx)
-				sati.text("100% Odin immediate-mode UI rendered to HTML5 Canvas2D with dirty-rect blitting", {font_size = 14, color = muted}, ctx = ctx)
+				active_name := "Canvas2D (CPU)"
+				#partial switch sati.get_web_renderer(ctx) {
+				case .WebGPU: active_name = "WebGPU Compute (iGPU)"
+				case .DOM:    active_name = "HTML + CSS (DOM)"
+				}
+				sati.text(fmt.tprintf("Active Renderer: %s — switch live below", active_name), {font_size = 14, color = muted}, ctx = ctx)
 			}
 			if sati.toggle(g_app.dark_mode ? "Dark Mode" : "Light Mode", &g_app.dark_mode, id = "dark_toggle", ctx = ctx) {
 				sati.set_theme(sati.DEFAULT_THEME, g_app.dark_mode ? .Dark : .Light, ctx)
@@ -81,6 +86,19 @@ build_ui :: proc(ctx: ^sati.Context) {
 			border        = {width = sati.insets(1), color = border_col},
 		}, "controls_card", ctx) {
 			sati.text("Interactive Controls", {font_size = 18, color = fg}, ctx = ctx)
+
+			if sati.box({layout_direction = .LeftToRight, alignment = {.Start, .Center}, child_gap = 12}, "renderer_row", ctx) {
+				sati.text("Renderer:", {font_size = 14, color = muted}, ctx = ctx)
+				if sati.button("WebGPU (iGPU)", id = "btn_wgpu", ctx = ctx) {
+					_ = sati.set_web_renderer(.WebGPU, ctx)
+				}
+				if sati.button("Canvas2D (CPU)", id = "btn_canvas", ctx = ctx) {
+					_ = sati.set_web_renderer(.Canvas, ctx)
+				}
+				if sati.button("HTML/CSS (DOM)", id = "btn_dom", ctx = ctx) {
+					_ = sati.set_web_renderer(.DOM, ctx)
+				}
+			}
 
 			if sati.box({layout_direction = .LeftToRight, alignment = {.Start, .Center}, child_gap = 12}, "btn_row", ctx) {
 				if sati.button("Increment", id = "inc_btn", ctx = ctx) {

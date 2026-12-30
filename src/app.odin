@@ -13,9 +13,17 @@ import "core:time"
 when ODIN_OS == .JS {
 	@(private)
 	Platform_Web_Backend :: plat.Web_Backend
+	@(private)
+	Platform_WGPU_Surface :: render.WGPU_Backend_Surface
+	@(private)
+	Platform_DOM_Surface :: render.DOM_Backend_Surface
 } else {
 	@(private)
 	Platform_Web_Backend :: struct {}
+	@(private)
+	Platform_WGPU_Surface :: struct {}
+	@(private)
+	Platform_DOM_Surface :: struct {}
 }
 
 @(private)
@@ -321,6 +329,9 @@ State :: struct {
 	semantics:           Semantics_Store,
 	a11y_bridge:         Platform_A11y_Bridge,
 	web_backend:         Platform_Web_Backend,
+	wgpu_surface:        Platform_WGPU_Surface,
+	dom_surface:         Platform_DOM_Surface,
+	active_web_renderer: Web_Renderer_Mode,
 	shared_elements:     map[u64]Shared_Element_Record,
 	text_edit:           Text_Edit_State,
 	text_bridge:         Text_Bridge_State,
@@ -395,6 +406,13 @@ GPU_Preference :: enum {
 	CPU,
 }
 
+Web_Renderer_Mode :: enum {
+	Auto,   // Default: WebGPU compute (iGPU low-power when gpu == .Integrated) with Canvas2D fallback
+	WebGPU, // Prefer WebGPU compute (falls back to Canvas2D if browser lacks WebGPU)
+	Canvas, // Force HTML5 Canvas2D dirty-rect CPU rasterizer
+	DOM,    // HTML + CSS keyed DOM reconciler (native browser text & CSS styling)
+}
+
 Frame_Mode :: enum {Vsync, Adaptive, Uncapped, OnDemand, LowLatency}
 Frame_Rate :: union {f32, Frame_Mode}
 
@@ -420,6 +438,7 @@ Window_Options :: struct {
 	scratch_bytes:            u32,
 	fps:                      Frame_Rate,
 	gpu:                      GPU_Preference,
+	web_renderer:             Web_Renderer_Mode,
 	allowed_frames_in_flight: u32,
 	late_input_sampling:      Maybe(bool),
 	vulkan_driver:            cstring,
@@ -2285,6 +2304,22 @@ get_gpu_device_info :: proc(ctx: ^Context = nil) -> (driver_name: string, driver
 get_gpu_preference :: proc(ctx: ^Context = nil) -> GPU_Preference {
 	state := get_context_state(ctx)
 	return state != nil ? state.gpu_preference : .CPU
+}
+
+get_web_renderer :: proc(ctx: ^Context = nil) -> Web_Renderer_Mode {
+	state := get_context_state(ctx)
+	return state != nil ? state.active_web_renderer : .Canvas
+}
+
+set_web_renderer :: proc(mode: Web_Renderer_Mode, ctx: ^Context = nil) -> bool {
+	state := get_context_state(ctx)
+	if state == nil {return false}
+	when ODIN_OS == .JS {
+		return web_switch_renderer(state, mode)
+	} else {
+		_ = mode
+		return false
+	}
 }
 
 get_fps :: proc(ctx: ^Context = nil) -> Frame_Rate {

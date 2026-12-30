@@ -884,11 +884,34 @@ emit_element_visuals :: proc(
 				}
 			}
 			if len(run.glyphs) != 0 && render.paint_color_visible(color) &&
-			   clip_intersects_bounds(build.clip, line_bounds) &&
-			   !paint_append(build, render_command(
+			   clip_intersects_bounds(build.clip, line_bounds) {
+				line_text := len(text.lines) == 1 ? text.value : ""
+				if len(text.lines) > 1 && len(text.value) > 0 {
+					lo := len(text.value)
+					hi := 0
+					for g in run.glyphs {
+						off := int(g.text_offset)
+						if off >= 0 && off < len(text.value) {
+							if off < lo {lo = off}
+							if off > hi {hi = off}
+						}
+					}
+					if lo <= hi && lo < len(text.value) {
+						end := hi + 1
+						for end < len(text.value) && (text.value[end] & 0xC0) == 0x80 {end += 1}
+						line_text = text.value[lo:end]
+					}
+				}
+				if !paint_append(build, render_command(
 					line_bounds, {},
-					render.Paint_Text{glyphs = run.glyphs, color = color},
+					render.Paint_Text{
+						glyphs    = run.glyphs,
+						color     = color,
+						text      = line_text,
+						font_size = text.config.font_size,
+					},
 				)) {return false}
+			}
 			y += height
 		}
 	}

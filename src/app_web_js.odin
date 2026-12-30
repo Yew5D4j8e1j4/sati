@@ -2,9 +2,102 @@
 package sati
 
 import plat "platform"
+import render "renderer"
 import "core:mem"
 
-// Web/WASM native initialization & requestAnimationFrame loop integration.
+// Web/WASM native initialization, WebGPU/Canvas2D/DOM renderer switching & RAF loop.
+
+@(private = "file")
+wgpu_render_backend :: proc(surface: ^render.WGPU_Backend_Surface) -> Render_Backend {
+	return {
+		data = surface,
+		render = proc(data: rawptr, paint_frame: ^render.Paint_Frame, fonts: ^Fonts, _, _: bool) -> Render_Result {
+			s := cast(^render.WGPU_Backend_Surface)data
+			return render.wgpu_surface_render(s, paint_frame, cpu_glyph_rasterizer(fonts))
+		},
+		set_present_mode = proc(_: rawptr, _: Frame_Mode, _: bool) -> bool {return true},
+		ensure_ready = proc(data: rawptr) -> (bool, bool) {
+			s := cast(^render.WGPU_Backend_Surface)data
+			return s != nil && s.initialized, false
+		},
+		shutdown = proc(data: rawptr) {
+			s := cast(^render.WGPU_Backend_Surface)data
+			render.wgpu_surface_destroy(s)
+		},
+	}
+}
+
+@(private = "file")
+dom_render_backend :: proc(surface: ^render.DOM_Backend_Surface) -> Render_Backend {
+	return {
+		data = surface,
+		render = proc(data: rawptr, paint_frame: ^render.Paint_Frame, _: ^Fonts, _, _: bool) -> Render_Result {
+			s := cast(^render.DOM_Backend_Surface)data
+			return render.dom_surface_render(s, paint_frame)
+		},
+		set_present_mode = proc(_: rawptr, _: Frame_Mode, _: bool) -> bool {return true},
+		ensure_ready = proc(data: rawptr) -> (bool, bool) {
+			s := cast(^render.DOM_Backend_Surface)data
+			return s != nil && s.initialized, false
+		},
+		shutdown = proc(data: rawptr) {
+			s := cast(^render.DOM_Backend_Surface)data
+			render.dom_surface_destroy(s)
+		},
+	}
+}
+
+@(private)
+web_switch_renderer :: proc(state: ^State, mode: Web_Renderer_Mode) -> bool {
+	if state == nil || state.headless {return false}
+	if state.render_backend.shutdown != nil {
+		state.render_backend.shutdown(state.render_backend.data)
+		state.render_backend = {}
+	}
+
+	want := mode
+	if want == .Auto {
+		want = state.gpu_preference == .CPU ? .Canvas : .WebGPU
+	}
+
+	if want == .DOM {
+		if render.dom_surface_init(&state.dom_surface) {
+			state.using_cpu_backend = false
+			state.active_web_renderer = .DOM
+			state.render_backend = dom_render_backend(&state.dom_surface)
+			state.redraw_frames = max(state.redraw_frames, 2)
+			plat.web_request_frame()
+			return true
+		}
+	}
+
+	if want == .WebGPU {
+		if render.wgpu_surface_init(&state.wgpu_surface, state.allocator) {
+			state.using_cpu_backend = false
+			state.active_web_renderer = .WebGPU
+			state.render_backend = wgpu_render_backend(&state.wgpu_surface)
+			state.redraw_frames = max(state.redraw_frames, 2)
+			plat.web_request_frame()
+			return true
+		}
+	}
+
+	// Automatic fallback to Canvas2D dirty-rect CPU surface.
+	if !init_cpu_presenter_backend(
+		&state.cpu_surface,
+		plat.web_surface_presenter(&state.web_backend),
+		&state.images,
+		state.allocator,
+	) {
+		return false
+	}
+	state.using_cpu_backend = true
+	state.active_web_renderer = .Canvas
+	state.render_backend = cpu_render_backend(&state.cpu_surface)
+	state.redraw_frames = max(state.redraw_frames, 2)
+	plat.web_request_frame()
+	return true
+}
 
 @(private)
 init_native_web :: proc(
@@ -20,20 +113,14 @@ init_native_web :: proc(
 	}
 	state.native_window = plat.WEB_MAIN_WINDOW
 	state.native_transparent = .TRANSPARENT in options.window_flags
+	state.gpu_preference = options.gpu
 	state.interaction.input.window_focused = state.web_backend.focused
 	state.fonts.text_backend = web_text_backend(&state.fonts)
 
-	if !init_cpu_presenter_backend(
-		&state.cpu_surface,
-		plat.web_surface_presenter(&state.web_backend),
-		&state.images,
-		state.allocator,
-	) {
+	if !web_switch_renderer(state, options.web_renderer) {
 		plat.web_backend_destroy(&state.web_backend)
 		return .Renderer_Init
 	}
-	state.using_cpu_backend = true
-	state.render_backend = cpu_render_backend(&state.cpu_surface)
 
 	state.metrics = {
 		system_theme  = state.web_backend.dark_mode ? .Dark : .Light,
