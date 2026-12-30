@@ -95,55 +95,56 @@ App :: struct {
 	font_mono:        sati.Font,
 	ready:            bool,
 
-	// 1. Primitives: box & rich_box
+	// 1. Primitives: box & rich_box (full non-preset properties)
 	box_w:            f32,
 	box_h:            f32,
-	box_rad:          f32,
-	box_bw:           f32,
-	box_color_idx:    int,
+	box_corners:      sati.Corner_Radius,
+	box_pad:          sati.Insets,
+	box_fill:         sati.RGBA,
+	box_border_w:     sati.Insets,
+	box_border_col:   sati.RGBA,
 	rbox_opacity:     f32,
 	rbox_blur:        f32,
 	rbox_rot:         f32,
-	rbox_borders:     int,
+	rbox_sx:          f32,
+	rbox_sy:          f32,
+	rbox_fill:        sati.RGBA,
 
 	// 2. Layout
 	flex_col:         bool,
 	flex_align:       int,
 	flex_gap:         f32,
+	flex_count:       f32,
 	wrap_count:       f32,
 	wrap_gap:         f32,
+	wrap_cgap:        f32,
 	grid_cols:        int,
 	grid_gap:         f32,
-	grid_fit_first:   bool,
-	baseline_mode:    int, // 0=Baseline, 1=Start, 2=Center, 3=End
+	grid_cgap:        f32,
+	grid_tracks:      [8]sati.Grid_Track,
+	baseline_mode:    int,
+	base_big_sz:      f32,
+	base_sm_sz:       f32,
 	float_visible:    bool,
-	float_side:       int, // 0=Bottom, 1=Top, 2=Right, 3=Left
+	float_side:       int,
 	float_off_x:      f32,
 	float_off_y:      f32,
 	scroll_clip:      bool,
+	scroll_rows:      f32,
 
-	// 3. Styling: Multi-Border, Shadows, Gradients
-	mb_count:         int,
-	mb_width:         f32,
-	mb_sides:         [4]bool, // L, T, R, B
-	sh_inset:         bool,
-	sh_count:         int,
-	sh_blur:          f32,
-	sh_spread:        f32,
-	sh_off_x:         f32,
-	sh_off_y:         f32,
+	// 3. Styling: Real Dynamic Lists (Add / Remove / Edit Every Field!)
+	borders:          [dynamic]sati.Border,
+	shadows:          [dynamic]sati.Shadow,
+	grad_stops:       [dynamic]sati.Gradient_Stop,
 	grad_angle:       f32,
-	grad_three:       bool,
-	grad_mid:         f32,
-	grad_preset:      int,
 
 	// 4. FX & Blur
 	fx_opacity:       f32,
 	fx_layer_blur:    f32,
 	fx_bblur:         f32,
-	fx_btint:         f32,
+	fx_btint_col:     sati.RGBA,
 	blend_idx:        int,
-	blend_alpha:      f32,
+	blend_fg:         sati.RGBA,
 	cf_bright:        f32,
 	cf_contrast:      f32,
 	cf_sat:           f32,
@@ -151,33 +152,48 @@ App :: struct {
 	cf_sepia:         f32,
 	cf_invert:        f32,
 	cf_hue:           f32,
-	mask_dir:         int, // 0=L->R, 1=T->B, 2=Diag
+	mask_angle:       f32,
+	mask_start:       f32,
 	mask_mid:         f32,
 
 	// 5. Vector & SDF
-	pf_shape:         int, // 0=Donut, 1=Ribbon, 2=Star, 3=Hex
+	pf_shape:         int,
 	pf_evenodd:       bool,
 	pf_gradient:      bool,
+	pf_solid_col:     sati.RGBA,
+	star_points:      f32,
+	star_outer:       f32,
+	star_inner:       f32,
+	poly_sides:       f32,
 	ps_width:         f32,
 	ps_dash:          f32,
 	ps_gap:           f32,
 	ps_offset:        f32,
-	ps_cap:           int, // 0=Flat, 1=Square, 2=Round
-	ps_join:          int, // 0=Miter, 1=Bevel, 2=Round
-	cp_shape:         int, // 0=Star, 1=Donut, 2=Hex, 3=Ribbon
+	ps_cap:           int,
+	ps_join:          int,
+	ps_color:         sati.RGBA,
+	cp_shape:         int,
 	sdf_radius:       f32,
 	sdf_thick:        f32,
+	sdf_start:        f32,
 	sdf_sweep:        f32,
-	csg_op:           int, // 0=Union, 1=Subtract, 2=Intersect, 3=Smooth_Union, 4=Smooth_Subtract
+	csg_op:           int,
 	csg_smooth:       f32,
+	csg_sep:          f32,
+	csg_outline:      f32,
 	csg_glow:         f32,
+	csg_fill:         sati.RGBA,
 
 	// 6. 2D & 3D Transforms
 	t2_tx:            f32,
-	t2_scale:         f32,
+	t2_ty:            f32,
+	t2_sx:            f32,
+	t2_sy:            f32,
 	t2_rot:           f32,
-	t2_skew:          f32,
-	t2_origin:        int, // 0=Center, 1=TopLeft, 2=BottomRight
+	t2_skew_x:        f32,
+	t2_skew_y:        f32,
+	t2_ox:            f32,
+	t2_oy:            f32,
 	t3_rx:            f32,
 	t3_ry:            f32,
 	t3_rz:            f32,
@@ -190,9 +206,16 @@ App :: struct {
 	ez_on:            bool,
 	ez_kind:          int,
 	ez_dur:           f32,
-	kf_mode:          int, // 0=Once, 1=Loop, 2=Ping_Pong
+	kf_mode:          int,
 	kf_dur:           f32,
+	kf_min:           f32,
+	kf_max:           f32,
 	kf_playing:       bool,
+
+	// Inspector selection
+	selected_card:    string,
+	popup_w:          f32,
+	popup_h:          f32,
 
 	// 8. Canvas & GPU
 	canvas_img:       sati.Image_Handle,
@@ -274,27 +297,44 @@ init_showcase_resources :: proc(ctx: ^sati.Context) {
 	app.dark = true
 
 	// Defaults
-	app.box_w = 150; app.box_h = 74; app.box_rad = 14; app.box_bw = 2
-	app.rbox_opacity = 0.92; app.rbox_blur = 0; app.rbox_rot = 0.08; app.rbox_borders = 2
-	app.flex_gap = 8; app.wrap_count = 10; app.wrap_gap = 6
-	app.grid_cols = 2; app.grid_gap = 8; app.grid_fit_first = true
-	app.scroll_clip = true
-	app.mb_count = 3; app.mb_width = 2; app.mb_sides = {true, true, true, true}
-	app.sh_count = 1; app.sh_blur = 18; app.sh_spread = 0; app.sh_off_x = 0; app.sh_off_y = 8
-	app.grad_angle = 135; app.grad_mid = 0.5
-	app.fx_opacity = 0.72; app.fx_layer_blur = 3; app.fx_bblur = 14; app.fx_btint = 0.22
-	app.blend_idx = 1; app.blend_alpha = 0.90
+	app.selected_card = "c_mb"
+	app.box_w = 150; app.box_h = 74; app.box_corners = sati.corners(14); app.box_pad = sati.insets(8)
+	app.box_fill = sati.color_hex(0x58A6FF); app.box_border_w = sati.insets(2); app.box_border_col = {1, 1, 1, 0.75}
+	app.rbox_opacity = 0.92; app.rbox_blur = 0; app.rbox_rot = 0.08; app.rbox_sx = 1; app.rbox_sy = 1; app.rbox_fill = sati.color_hex(0x6366F1)
+	app.flex_gap = 8; app.flex_count = 3; app.wrap_count = 10; app.wrap_gap = 6; app.wrap_cgap = 6
+	app.grid_cols = 2; app.grid_gap = 8; app.grid_cgap = 8; app.grid_tracks[0] = {mode = .Fit}
+	app.base_big_sz = 42; app.base_sm_sz = 15
+	app.scroll_clip = true; app.scroll_rows = 16
+
+	append(&app.borders,
+		sati.Border{width = sati.insets(2), color = sati.color_hex(0xFF6B6B), inset = 0},
+		sati.Border{width = sati.insets(2), color = sati.color_hex(0xFFD166), inset = 4},
+		sati.Border{width = sati.insets(2), color = sati.color_hex(0x06D6A0), inset = 8},
+	)
+	append(&app.shadows,
+		sati.Shadow{color = {0, 0, 0, 0.55}, offset = {0, 8}, blur = 18, spread = 0},
+	)
+	append(&app.grad_stops,
+		sati.Gradient_Stop{color = sati.color_hex(0xFF477E), offset = 0.0},
+		sati.Gradient_Stop{color = sati.color_hex(0x06D6A0), offset = 1.0},
+	)
+	app.grad_angle = 135
+
+	app.fx_opacity = 0.72; app.fx_layer_blur = 3; app.fx_bblur = 14; app.fx_btint_col = {1, 1, 1, 0.22}
+	app.blend_idx = 1; app.blend_fg = {0.98, 0.80, 0.22, 0.90}
 	app.cf_bright = 1.0; app.cf_contrast = 1.0; app.cf_sat = 1.0
-	app.mask_mid = 1.0
-	app.pf_evenodd = true; app.pf_gradient = true
-	app.ps_width = 7; app.ps_dash = 14; app.ps_gap = 9; app.ps_cap = 2; app.ps_join = 2
+	app.mask_angle = 90; app.mask_start = 0; app.mask_mid = 1.0
+	app.pf_evenodd = true; app.pf_gradient = true; app.pf_solid_col = sati.color_hex(0x58A6FF)
+	app.star_points = 5; app.star_outer = 48; app.star_inner = 21; app.poly_sides = 6
+	app.ps_width = 7; app.ps_dash = 14; app.ps_gap = 9; app.ps_cap = 2; app.ps_join = 2; app.ps_color = sati.color_hex(0xFFD166)
 	app.sdf_radius = 28; app.sdf_thick = 6; app.sdf_sweep = 4.2
-	app.csg_op = 3; app.csg_smooth = 18; app.csg_glow = 10
-	app.t2_scale = 1.0; app.t2_rot = 0.18; app.t2_skew = -0.22
+	app.csg_op = 3; app.csg_smooth = 18; app.csg_sep = 48; app.csg_outline = 2; app.csg_glow = 10; app.csg_fill = sati.color_hex(0x58A6FF)
+	app.t2_sx = 1.0; app.t2_sy = 1.0; app.t2_rot = 0.18; app.t2_skew_x = -0.22; app.t2_ox = 0.5; app.t2_oy = 0.5
 	app.t3_rx = 0.28; app.t3_ry = -0.45; app.t3_persp = 480
 	app.sp_dur = 0.45; app.sp_bounce = 0.25
 	app.ez_kind = 4; app.ez_dur = 450
-	app.kf_mode = 1; app.kf_dur = 1.6; app.kf_playing = true
+	app.kf_mode = 1; app.kf_dur = 1.6; app.kf_min = 0.78; app.kf_max = 1.22; app.kf_playing = true
+	app.popup_w = 268; app.popup_h = 142
 	app.canvas_speed = 2.0; app.canvas_playing = true
 	app.txt_size = 16; app.txt_wrap = true
 	app.rich_colored = true
@@ -375,6 +415,9 @@ cleanup_showcase :: proc() {
 	sati.path_destroy(&app.path_stroke)
 	sati.rich_text_destroy(&app.rich_doc)
 	delete(app.input_buf)
+	delete(app.borders)
+	delete(app.shadows)
+	delete(app.grad_stops)
 }
 
 update_canvas_pixels :: proc(t: f32) {
@@ -476,22 +519,27 @@ section_header :: proc(num: string, title: string, desc: string, p: Palette, id:
 	}
 }
 
-feature_card :: proc(title: string, api_tag: string, p: Palette, id: sati.ID, ctx: ^sati.Context) -> bool {
+feature_card :: proc(title: string, api_tag: string, p: Palette, id_str: string, ctx: ^sati.Context) -> bool {
+	selected := app.selected_card == id_str
 	if !sati.open_box({
 		layout_direction = .TopToBottom,
 		width            = sati.grow(),
-		height           = sati.fit(min = 270),
+		height           = sati.fit(min = 196),
 		padding          = sati.insets(14),
 		child_gap        = 10,
 		color            = p.surface,
 		corner_radius    = sati.corners(14),
-		border           = {width = sati.insets(1), color = p.border},
-	}, id, ctx) {return false}
+		border           = {width = sati.insets(selected ? 2 : 1), color = selected ? p.accent : p.border},
+	}, id_str, ctx) {return false}
 
+	// Clicking the card header selects this card in the right-hand Property Inspector!
 	if sati.box({width = sati.grow(), height = sati.fit(), alignment = {.Space_Between, .Center}, child_gap = 8}, "hdr", ctx) {
-		sati.text(title, {font = app.font_bold, font_size = 14, color = p.text}, ctx)
-		if sati.box({padding = {left = 8, right = 8, top = 2, bottom = 2}, color = p.pill_bg, corner_radius = sati.corners(6)}, "tag", ctx) {
-			sati.text(api_tag, {font = app.font_mono, font_size = 10, color = p.accent}, ctx)
+		resp := sati.interact({}, {}, ctx)
+		if resp.hovered {sati.set_cursor(.Pointer, ctx)}
+		if resp.activated {app.selected_card = id_str}
+		sati.text(title, {font = app.font_bold, font_size = 13, color = p.text}, ctx)
+		if sati.box({padding = {left = 8, right = 8, top = 2, bottom = 2}, color = selected ? p.accent : p.pill_bg, corner_radius = sati.corners(6)}, "tag", ctx) {
+			sati.text(selected ? "Edit ->" : api_tag, {font = app.font_mono, font_size = 10, color = selected ? p.on_accent : p.accent}, ctx)
 		}
 	}
 	return true
@@ -685,10 +733,11 @@ build_showcase :: proc(ctx: ^sati.Context) {
 				}
 
 				win_w := sati.get_viewport_size(ctx).x
-				cols := u8(win_w >= 1460 ? 3 : 2)
+				cols := u8(win_w >= 1560 ? 3 : 2)
 				build_all_sections(p, cols, ctx)
 			}
 			sati.scrollbar("grid_scroll", .Vertical, {thickness = 10, thumb_inset = 3, color_thumb = p.border, color_thumb_hovered = p.accent}, "main_sb", ctx)
+			build_inspector_sidebar(p, ctx)
 		}
 	}
 }
