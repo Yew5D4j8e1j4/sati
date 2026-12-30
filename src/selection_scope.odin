@@ -2,25 +2,30 @@ package sati
 
 import "core:strings"
 
-// Cross-element document text selection scope.
-// Wrap multiple selectable_text() calls in `if sati.selection_scope("doc") { ... }`
-// so dragging across elements selects all spanned text and Ctrl+C copies the joined selection.
+// Cross-element character-accurate document text selection scope (Jetpack Compose SelectionContainer parity).
+// Wrap any combination of `sati.text()` and `sati.selectable_text()` calls inside
+// `if sati.selection_scope("doc") { ... }` to enable drag-across-elements character-accurate
+// selection with live visual highlights, Ctrl+A (select all), and Ctrl+C (copy exact sliced text).
 
 @(private)
 Selection_Scope_Item :: struct {
-	id:     Element_ID,
-	text:   string,
-	bounds: Bounds,
+	id:           Element_ID,
+	building_idx: int,
+	text:         string,
+	bounds:       Bounds,
 }
 
 @(private)
 Selection_Scope_State :: struct {
 	active:       bool,
 	dragging:     bool,
+	select_all:   bool,
 	anchor_pos:   [2]f32,
 	focus_pos:    [2]f32,
 	selected_min: int,
 	selected_max: int,
+	start_byte:   int, // byte offset within items[selected_min].text
+	end_byte:     int, // byte offset within items[selected_max].text
 }
 
 @(private)
@@ -31,17 +36,79 @@ Selection_Scope_Frame :: struct {
 }
 
 @(private)
-selection_scope_register_item :: proc(state: ^State, id: ID, value: string) {
+selection_scope_register_item :: proc(state: ^State, id: ID, value: string, building_idx: int = 0) {
 	if state == nil || !state.selection_scope.open || len(value) == 0 {return}
 	elem_id := resolve_element_id(state, id)
+	if elem_id.id == 0 && building_idx > 0 && building_idx < len(state.layout.building.elements) {
+		elem_id = {state.layout.building.elements[building_idx].id}
+	}
 	if elem_id.id == 0 {return}
 	b, ok := previous_bounds(elem_id, state.ctx)
 	if !ok {b = {}}
 	append(&state.selection_scope.items, Selection_Scope_Item{
-		id     = elem_id,
-		text   = value,
-		bounds = b,
+		id           = elem_id,
+		building_idx = building_idx,
+		text         = value,
+		bounds       = b,
 	})
+}
+
+// Hit-test a pointer position against a completed text element's shaped glyph runs
+// to resolve the exact UTF-8 byte offset within `item.text`.
+@(private = "file")
+selection_scope_hit_byte :: proc(state: ^State, item: Selection_Scope_Item, pos: [2]f32) -> int {
+	if len(item.text) == 0 {return 0}
+	if pos.y < item.bounds.y {return 0}
+	if pos.y > item.bounds.y + item.bounds.height {return len(item.text)}
+	el := completed_element(&state.layout, item.id.id)
+	if el != nil && el.text != nil && len(el.text.lines) > 0 {
+		t := el.text
+		y := item.bounds.y + t.offset.y
+		for run, li in t.lines {
+			lh := text_line_height(t, run)
+			x0 := item.bounds.x + t.offset.x
+			switch t.config.alignment {
+			case .Left:
+			case .Center: x0 += (item.bounds.width - run.width) * 0.5
+			case .Right:  x0 += item.bounds.width - run.width
+			}
+			if len(t.line_origins) == len(t.lines) {
+				x0 += t.line_origins[li].x
+				y = item.bounds.y + t.offset.y + t.line_origins[li].y
+			}
+			if pos.y <= y + lh || li + 1 == len(t.lines) {
+				lx := pos.x - x0
+				if lx <= 0 {
+					if len(run.glyphs) > 0 {return clamp(int(run.glyphs[0].text_offset), 0, len(item.text))}
+					return 0
+				}
+				best_byte := len(item.text)
+				for g in run.glyphs {
+					mid := g.bounds.x + g.bounds.width * 0.5
+					if lx <= mid {
+						return clamp(int(g.text_offset), 0, len(item.text))
+					}
+					// Next byte after this glyph's start offset
+					off := clamp(int(g.text_offset), 0, len(item.text))
+					next_off := off + 1
+					for next_off < len(item.text) && (item.text[next_off] & 0xC0) == 0x80 {
+						next_off += 1
+					}
+					best_byte = next_off
+				}
+				return clamp(best_byte, 0, len(item.text))
+			}
+			y += lh
+		}
+	}
+	// Fallback proportional hit-test when glyph runs are unavailable.
+	if item.bounds.width <= 0 {return len(item.text)}
+	frac := clamp((pos.x - item.bounds.x) / item.bounds.width, f32(0), f32(1))
+	raw := int(frac * f32(len(item.text)))
+	for raw > 0 && raw < len(item.text) && (item.text[raw] & 0xC0) == 0x80 {
+		raw -= 1
+	}
+	return clamp(raw, 0, len(item.text))
 }
 
 @(deferred_in_out = selection_scope_end)
@@ -71,10 +138,10 @@ selection_scope_end :: proc(id: ID, ctx: ^Context, opened: bool) {
 	items := state.selection_scope.items[:]
 	if len(items) == 0 {return}
 
-	// Detect cross-element pointer drag spanning >= 2 items
 	inter := interact(id, {pointer_only = true}, ctx)
 	if inter.pressed && inter.captured {
 		sc.dragging = true
+		sc.select_all = false
 		sc.anchor_pos = inter.press_origin
 		sc.focus_pos = inter.pointer_position
 		sc.active = false
@@ -86,48 +153,99 @@ selection_scope_end :: proc(id: ID, ctx: ^Context, opened: bool) {
 		}
 	}
 
-	if sc.dragging || sc.active {
-		y0 := min(sc.anchor_pos.y, sc.focus_pos.y)
-		y1 := max(sc.anchor_pos.y, sc.focus_pos.y)
+	// Ctrl+A selects all items in the scope.
+	if (inter.hovered || inter.hovered_within || sc.active) && shortcut_pressed(.A, {.Ctrl}, ctx) {
+		sc.active = true
+		sc.select_all = true
+		sc.selected_min = 0
+		sc.selected_max = len(items) - 1
+		sc.start_byte = 0
+		sc.end_byte = len(items[len(items) - 1].text)
+	}
+
+	if (sc.dragging || sc.active) && !sc.select_all {
+		// Order endpoints visually (top-to-bottom, then left-to-right).
+		p0, p1 := sc.anchor_pos, sc.focus_pos
+		if p1.y < p0.y || (abs(p1.y - p0.y) < 1.0 && p1.x < p0.x) {
+			p0, p1 = p1, p0
+		}
 		first_i, last_i := -1, -1
 		for it, idx in items {
 			if it.bounds.height <= 0 {continue}
-			if it.bounds.y + it.bounds.height >= y0 && it.bounds.y <= y1 {
+			if it.bounds.y + it.bounds.height >= p0.y && it.bounds.y <= p1.y {
 				if first_i < 0 {first_i = idx}
 				last_i = idx
 			}
 		}
-		if first_i >= 0 && last_i > first_i {
-			sc.active = true
-			sc.selected_min = first_i
-			sc.selected_max = last_i
+		if first_i >= 0 && last_i >= first_i {
+			sb := selection_scope_hit_byte(state, items[first_i], p0)
+			eb := selection_scope_hit_byte(state, items[last_i], p1)
+			if first_i == last_i && eb < sb {
+				sb, eb = eb, sb
+			}
+			if last_i > first_i || eb > sb {
+				sc.active = true
+				sc.selected_min = first_i
+				sc.selected_max = last_i
+				sc.start_byte = sb
+				sc.end_byte = eb
+			} else if sc.dragging {
+				sc.active = false
+			}
 		} else if sc.dragging {
 			sc.active = false
 		}
 	}
 
-	// Ctrl+C copies all selected items joined by newline
-	if sc.active && shortcut_pressed(.C, {.Ctrl}, ctx) {
-		sb := strings.builder_make(context.temp_allocator)
-		for idx in sc.selected_min ..= min(sc.selected_max, len(items) - 1) {
-			if idx > sc.selected_min {strings.write_byte(&sb, '\n')}
-			strings.write_string(&sb, items[idx].text)
+	// Propagate live character selection ranges onto building Frame_Text elements for visual highlights.
+	if sc.active && sc.selected_min >= 0 && sc.selected_min < len(items) {
+		lo := clamp(sc.selected_min, 0, len(items) - 1)
+		hi := clamp(sc.selected_max, lo, len(items) - 1)
+		for idx in lo ..= hi {
+			it := items[idx]
+			if it.building_idx <= 0 || it.building_idx >= len(state.layout.building.elements) {continue}
+			ft := state.layout.building.elements[it.building_idx].text
+			if ft == nil {continue}
+			s_b := idx == lo ? clamp(sc.start_byte, 0, len(it.text)) : 0
+			e_b := idx == hi ? clamp(sc.end_byte, 0, len(it.text)) : len(it.text)
+			if e_b > s_b {
+				ft.sel_start = i32(s_b)
+				ft.sel_end = i32(e_b)
+			}
 		}
-		_ = set_clipboard_text(strings.to_string(sb), ctx)
 	}
+
+	// Ctrl+C copies exact partial-start + full-middle + partial-end text.
+	if sc.active && shortcut_pressed(.C, {.Ctrl}, ctx) {
+		if copied, ok := selection_scope_build_string(sc, items); ok {
+			_ = set_clipboard_text(copied, ctx)
+		}
+	}
+}
+
+@(private = "file")
+selection_scope_build_string :: proc(sc: ^Selection_Scope_State, items: []Selection_Scope_Item) -> (string, bool) {
+	if sc == nil || !sc.active || len(items) == 0 {return "", false}
+	lo := clamp(sc.selected_min, 0, len(items) - 1)
+	hi := clamp(sc.selected_max, lo, len(items) - 1)
+	sb := strings.builder_make(context.temp_allocator)
+	for idx in lo ..= hi {
+		if idx > lo {strings.write_byte(&sb, '\n')}
+		txt := items[idx].text
+		s_b := idx == lo ? clamp(sc.start_byte, 0, len(txt)) : 0
+		e_b := idx == hi ? clamp(sc.end_byte, 0, len(txt)) : len(txt)
+		if e_b > s_b {
+			strings.write_string(&sb, txt[s_b:e_b])
+		}
+	}
+	res := strings.to_string(sb)
+	return res, len(res) > 0
 }
 
 selection_scope_get_text :: proc(id: ID, ctx: ^Context = nil) -> (text: string, has_selection: bool) {
 	state := get_context_state(ctx)
 	if state == nil {return "", false}
-	sc, ok := element_state(Selection_Scope_State, id, ctx)
-	if !ok || sc == nil || !sc.active {return "", false}
-	items := state.selection_scope.items[:]
-	if len(items) == 0 || sc.selected_min < 0 || sc.selected_max >= len(items) {return "", false}
-	sb := strings.builder_make(context.temp_allocator)
-	for idx in sc.selected_min ..= sc.selected_max {
-		if idx > sc.selected_min {strings.write_byte(&sb, '\n')}
-		strings.write_string(&sb, items[idx].text)
-	}
-	return strings.to_string(sb), true
+	sc, _ := element_state(Selection_Scope_State, id, ctx)
+	if sc == nil || !sc.active {return "", false}
+	return selection_scope_build_string(sc, state.selection_scope.items[:])
 }

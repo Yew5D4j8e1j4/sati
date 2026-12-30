@@ -9336,3 +9336,90 @@ test_phase3_sticky_headers_grid_pager_and_intrinsic_sizing :: proc(t: ^testing.T
 	testing.expectf(t, abs(col_b.width - 120.0) < 0.5, "intrinsic_max column width expected 120, got %f", col_b.width)
 	testing.expectf(t, abs(div_b.width - 120.0) < 0.5, "grow divider inside intrinsic_max column expected 120, got %f", div_b.width)
 }
+
+@(test)
+test_phase4_selection_scope_fontconfig_autosize_embeds_and_bidi :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(500, 300, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	_ = init_builtin_font(state)
+
+	// 4A. Character-accurate selection_scope across plain sati.text() elements.
+	build_sel_doc :: proc(ctx: ^Context) -> (selected: string, has_sel: bool) {
+		_ = begin_frame(ctx)
+		if box({width = fixed(400), height = fixed(200), layout_direction = .TopToBottom, child_gap = 6}, "doc_root", ctx) {
+			if selection_scope({}, ctx) {
+				text("Hello World", {font_size = 18}, ctx)
+				text("Second Line", {font_size = 18}, ctx)
+				selected, has_sel = selection_scope_get_text({}, ctx)
+			}
+		}
+		_ = end_frame(ctx)
+		return
+	}
+	_, _ = build_sel_doc(&ctx)
+	// Drag from mid-line-1 (x=50, y=10) to mid-line-2 (x=55, y=34).
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {50, 10}})
+	input_push(&state.interaction, {kind = .Pointer_Down, position = {50, 10}, click_count = 1})
+	_, _ = build_sel_doc(&ctx)
+	input_push(&state.interaction, {kind = .Pointer_Move, position = {55, 34}})
+	_, _ = build_sel_doc(&ctx)
+	input_push(&state.interaction, {kind = .Pointer_Up, position = {55, 34}, click_count = 1})
+	sel_txt, has_sel := build_sel_doc(&ctx)
+	testing.expect(t, has_sel && len(sel_txt) > 0 && len(sel_txt) < len("Hello World\nSecond Line"),
+		"selection_scope must slice partial characters across plain sati.text() elements")
+
+	// 4B. On-demand Linux Fontconfig per-codepoint fallback (non-ASCII CJK + math symbols).
+	_ = begin_frame(&ctx)
+	if box({width = fixed(300), height = fixed(60)}, "fc_box", &ctx) {
+		text("こんにちは ∑ Ω", {font_size = 18}, &ctx)
+	}
+	_ = end_frame(&ctx)
+
+	// 4C. Auto-sizing text shrinks font_size down to fit bounded container.
+	_ = begin_frame(&ctx)
+	if box({width = fixed(80), height = fixed(24)}, "auto_box", &ctx) {
+		text("Very Long Heading Text", {font_size = 32, auto_size_min = 10, wrap_mode = .None}, &ctx)
+	}
+	_ = end_frame(&ctx)
+	auto_found := false
+	for &el in state.layout.completed.elements {
+		if el.text != nil && el.text.value == "Very Long Heading Text" {
+			auto_found = true
+			testing.expectf(t, el.text.config.font_size >= 10 && el.text.config.font_size < 32,
+				"auto_size_min must shrink font_size below 32, got %d", el.text.config.font_size)
+		}
+	}
+	testing.expect(t, auto_found, "auto-sized text element must exist")
+
+	// 4D. Inline widget embeds (\uFFFC) record solved embed_positions.
+	embeds := [1]Inline_Embed{{id = "badge", width = 24, height = 16}}
+	emb_text_id: Element_ID
+	_ = begin_frame(&ctx)
+	if box({width = fixed(300), height = fixed(60)}, "emb_box", &ctx) {
+		idx := add_text("Status: \uFFFC live", {font_size = 16, inline_embeds = embeds[:]}, &ctx)
+		if idx > 0 {emb_text_id = {state.layout.building.elements[idx].id}}
+	}
+	_ = end_frame(&ctx)
+	eb, eb_ok := inline_embed_bounds(emb_text_id, 0, &ctx)
+	testing.expect(t, eb_ok && eb.width == 24 && eb.height == 16, "inline_embed_bounds must return solved embed rect")
+
+	// 4E. UAX #9 BiDi mixed LTR/RTL visual run reordering.
+	testing.expect(t, !bidi_has_rtl("Plain ASCII 123"), "ASCII must take zero-alloc fast path")
+	testing.expect(t, bidi_has_rtl("Hello שלום World"), "Hebrew string must trigger BiDi")
+	ltr_runs := bidi_resolve_visual_runs("Hello שלום World", false, context.temp_allocator)
+	testing.expect_value(t, len(ltr_runs), 3)
+	if len(ltr_runs) == 3 {
+		testing.expect(t, !ltr_runs[0].rtl && ltr_runs[1].rtl && !ltr_runs[2].rtl,
+			"LTR paragraph must resolve LTR -> RTL -> LTR runs")
+	}
+	rtl_runs := bidi_resolve_visual_runs("שלום Hello", true, context.temp_allocator)
+	testing.expect(t, len(rtl_runs) >= 2, "RTL paragraph with LTR word must split into >=2 runs")
+	if len(rtl_runs) >= 2 {
+		// In RTL base paragraph, the LTR word "Hello" appears visually on the LEFT (index 0)
+		// and the RTL word "שלום" appears visually on the RIGHT (last index).
+		testing.expect(t, !rtl_runs[0].rtl && rtl_runs[len(rtl_runs) - 1].rtl,
+			"RTL base paragraph must visually reorder LTR run to left and RTL run to right")
+	}
+}

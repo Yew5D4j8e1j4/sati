@@ -2,6 +2,7 @@
 package sati
 
 import "core:c"
+import "core:dynlib"
 import "core:math"
 import "core:mem"
 import "core:strings"
@@ -72,9 +73,140 @@ CPU_Font_Face :: struct {
 }
 
 @(private)
+Fc_Fallback_Cache :: struct {
+	attempted:          bool,
+	ready:              bool,
+	lib:                dynlib.Library,
+	cfg:                rawptr,
+	rune_map:           map[rune]Font,
+	init_load:          proc "c" () -> rawptr,
+	config_destroy:     proc "c" (cfg: rawptr),
+	pattern_create:     proc "c" () -> rawptr,
+	pattern_destroy:    proc "c" (pat: rawptr),
+	charset_create:     proc "c" () -> rawptr,
+	charset_destroy:    proc "c" (cs: rawptr),
+	charset_add_char:   proc "c" (cs: rawptr, ucs4: u32) -> c.int,
+	pattern_add_cs:     proc "c" (pat: rawptr, obj: cstring, cs: rawptr) -> c.int,
+	config_substitute:  proc "c" (cfg: rawptr, pat: rawptr, kind: c.int) -> c.int,
+	default_substitute: proc "c" (pat: rawptr),
+	font_match:         proc "c" (cfg: rawptr, pat: rawptr, res: ^c.int) -> rawptr,
+	pattern_get_string: proc "c" (pat: rawptr, obj: cstring, n: c.int, s: ^cstring) -> c.int,
+}
+
+@(private)
 CPU_Font_Cache :: struct {
 	faces:  map[CPU_Font_Key]CPU_Font_Face,
 	hb_buf: rawptr,
+	fc:     Fc_Fallback_Cache,
+}
+
+@(private)
+fc_fallback_init :: proc(fc: ^Fc_Fallback_Cache, allocator: mem.Allocator) -> bool {
+	if fc.attempted {return fc.ready}
+	fc.attempted = true
+	lib, ok := dynlib.load_library("libfontconfig.so.1")
+	if !ok {return false}
+	fc.lib = lib
+	load_sym :: proc(lib: dynlib.Library, name: string, dst: ^$T) -> bool {
+		sym, found := dynlib.symbol_address(lib, name)
+		if !found || sym == nil {return false}
+		dst^ = cast(T)sym
+		return true
+	}
+	if !load_sym(lib, "FcInitLoadConfigAndFonts", &fc.init_load) ||
+	   !load_sym(lib, "FcConfigDestroy", &fc.config_destroy) ||
+	   !load_sym(lib, "FcPatternCreate", &fc.pattern_create) ||
+	   !load_sym(lib, "FcPatternDestroy", &fc.pattern_destroy) ||
+	   !load_sym(lib, "FcCharSetCreate", &fc.charset_create) ||
+	   !load_sym(lib, "FcCharSetDestroy", &fc.charset_destroy) ||
+	   !load_sym(lib, "FcCharSetAddChar", &fc.charset_add_char) ||
+	   !load_sym(lib, "FcPatternAddCharSet", &fc.pattern_add_cs) ||
+	   !load_sym(lib, "FcConfigSubstitute", &fc.config_substitute) ||
+	   !load_sym(lib, "FcDefaultSubstitute", &fc.default_substitute) ||
+	   !load_sym(lib, "FcFontMatch", &fc.font_match) ||
+	   !load_sym(lib, "FcPatternGetString", &fc.pattern_get_string) {
+		_ = dynlib.unload_library(lib)
+		fc.lib = nil
+		return false
+	}
+	fc.cfg = fc.init_load()
+	if fc.cfg == nil {
+		_ = dynlib.unload_library(lib)
+		fc.lib = nil
+		return false
+	}
+	fc.rune_map = make(map[rune]Font, 32, allocator)
+	fc.ready = true
+	return true
+}
+
+@(private)
+fc_fallback_shutdown :: proc(fc: ^Fc_Fallback_Cache) {
+	if fc == nil {return}
+	delete(fc.rune_map)
+	if fc.cfg != nil && fc.config_destroy != nil {
+		fc.config_destroy(fc.cfg)
+	}
+	if fc.lib != nil {
+		_ = dynlib.unload_library(fc.lib)
+	}
+	fc^ = {}
+}
+
+@(private)
+fc_fallback_find :: proc(fonts: ^Fonts, entry_handle: Font, r: rune) -> Font {
+	fc := &fonts.cpu_ft_cache.fc
+	alloc := fonts.fonts.allocator
+	if alloc.procedure == nil {alloc = context.allocator}
+	if !fc_fallback_init(fc, alloc) {return 0}
+	if cached, exists := fc.rune_map[r]; exists {
+		return cached
+	}
+	// Mark 0 first so unmapped codepoints are never re-queried.
+	fc.rune_map[r] = 0
+
+	pat := fc.pattern_create()
+	if pat == nil {return 0}
+	defer fc.pattern_destroy(pat)
+
+	cs := fc.charset_create()
+	if cs == nil {return 0}
+	defer fc.charset_destroy(cs)
+
+	_ = fc.charset_add_char(cs, u32(r))
+	_ = fc.pattern_add_cs(pat, "charset", cs)
+	_ = fc.config_substitute(fc.cfg, pat, 0) // FcMatchPattern = 0
+	fc.default_substitute(pat)
+
+	res: c.int
+	match := fc.font_match(fc.cfg, pat, &res)
+	if match == nil {return 0}
+	defer fc.pattern_destroy(match)
+
+	file_cstr: cstring
+	if fc.pattern_get_string(match, "file", 0, &file_cstr) != 0 || file_cstr == nil {
+		return 0
+	}
+	path := string(file_cstr)
+	if len(path) == 0 {return 0}
+
+	// Reuse existing loaded font if already present in fonts.fonts.
+	for &existing in fonts.fonts {
+		if existing.path != nil && string(existing.path) == path {
+			fc.rune_map[r] = existing.handle
+			return existing.handle
+		}
+	}
+
+	handle, add_err := font_add(fonts, file_cstr, 0, nil)
+	if add_err == .None && handle != 0 {
+		fc.rune_map[r] = handle
+		if owner := font_entry(fonts, entry_handle); owner != nil {
+			_ = append(&owner.fallbacks, handle)
+		}
+		return handle
+	}
+	return 0
 }
 
 @(private)
@@ -132,6 +264,7 @@ cpu_font_cache_shutdown :: proc(state: ^Fonts) {
 		hb_buffer_destroy(state.cpu_ft_cache.hb_buf)
 		state.cpu_ft_cache.hb_buf = nil
 	}
+	fc_fallback_shutdown(&state.cpu_ft_cache.fc)
 	state.cpu_ft_cache.faces = {}
 }
 
@@ -175,11 +308,12 @@ hb_ft_shape_run :: proc(
 	buf := fonts.cpu_ft_cache.hb_buf
 	if buf == nil {return {}, false}
 
-	// Segment into contiguous runs by font coverage (matching Qt QTextEngine::shapeTextWithHarfbuzzNG).
+	// Segment into contiguous runs by UAX #9 BiDi direction and font coverage.
 	HB_Seg :: struct {
 		start, end: int,
 		handle:     Font,
 		face:       CPU_Font_Face,
+		rtl:        bool,
 	}
 	segs: [dynamic]HB_Seg
 	segs.allocator = context.temp_allocator
@@ -190,39 +324,74 @@ hb_ft_shape_run :: proc(
 			break
 		}
 	}
-	if len(entry.fallbacks) == 0 || pure_ascii {
-		append(&segs, HB_Seg{0, len(value), entry.handle, face})
+	has_bidi := !pure_ascii && bidi_has_rtl(value)
+	if pure_ascii {
+		append(&segs, HB_Seg{0, len(value), entry.handle, face, right_to_left})
 	} else {
-		resolve_rune_face :: proc(fonts: ^Fonts, entry: ^Font_Entry, primary: CPU_Font_Face, pixel_size: u16, r: rune) -> (Font, CPU_Font_Face) {
+		resolve_rune_face :: proc(fonts: ^Fonts, entry_handle: Font, primary: CPU_Font_Face, pixel_size: u16, r: rune) -> (Font, CPU_Font_Face) {
 			if r <= 0x20 || render.ft_glyph_index(primary.ft, r) != 0 {
-				return entry.handle, primary
+				return entry_handle, primary
 			}
-			for fb_handle in entry.fallbacks {
-				fb_entry := font_entry(fonts, fb_handle)
-				if fb_entry == nil {continue}
-				if fb_face, fb_ok := cpu_font_cache_get(fonts, fb_entry, pixel_size); fb_ok && fb_face.ft != nil && fb_face.hb != nil {
-					if render.ft_glyph_index(fb_face.ft, r) != 0 {
-						return fb_handle, fb_face
+			if cur_entry := font_entry(fonts, entry_handle); cur_entry != nil {
+				for fb_handle in cur_entry.fallbacks {
+					fb_entry := font_entry(fonts, fb_handle)
+					if fb_entry == nil {continue}
+					if fb_face, fb_ok := cpu_font_cache_get(fonts, fb_entry, pixel_size); fb_ok && fb_face.ft != nil && fb_face.hb != nil {
+						if render.ft_glyph_index(fb_face.ft, r) != 0 {
+							return fb_handle, fb_face
+						}
 					}
 				}
 			}
-			return entry.handle, primary
+			// On-demand Linux Fontconfig per-codepoint fallback (lazy, cached per rune).
+			if fc_handle := fc_fallback_find(fonts, entry_handle, r); fc_handle != 0 {
+				if fc_entry := font_entry(fonts, fc_handle); fc_entry != nil {
+					if fc_face, fc_ok := cpu_font_cache_get(fonts, fc_entry, pixel_size); fc_ok && fc_face.ft != nil && fc_face.hb != nil {
+						if render.ft_glyph_index(fc_face.ft, r) != 0 {
+							return fc_handle, fc_face
+						}
+					}
+				}
+			}
+			return entry_handle, primary
 		}
-		cur_start := 0
-		cur_handle := entry.handle
-		cur_face := face
-		have_cur := false
-		for r, byte_idx in value {
-			h, f := resolve_rune_face(fonts, entry, face, pixel_size, r)
-			if !have_cur {
-				cur_start, cur_handle, cur_face, have_cur = byte_idx, h, f, true
-			} else if h != cur_handle {
-				append(&segs, HB_Seg{cur_start, byte_idx, cur_handle, cur_face})
-				cur_start, cur_handle, cur_face = byte_idx, h, f
+		split_run_by_font :: proc(
+			segs: ^[dynamic]HB_Seg,
+			fonts: ^Fonts,
+			entry_handle: Font,
+			primary: CPU_Font_Face,
+			pixel_size: u16,
+			value: string,
+			run_start, run_end: int,
+			run_rtl: bool,
+		) {
+			sub := value[run_start:run_end]
+			cur_start := run_start
+			cur_handle := entry_handle
+			cur_face := primary
+			have_cur := false
+			for r, rel_idx in sub {
+				byte_idx := run_start + rel_idx
+				h, f := resolve_rune_face(fonts, entry_handle, primary, pixel_size, r)
+				if !have_cur {
+					cur_start, cur_handle, cur_face, have_cur = byte_idx, h, f, true
+				} else if h != cur_handle {
+					append(segs, HB_Seg{cur_start, byte_idx, cur_handle, cur_face, run_rtl})
+					cur_start, cur_handle, cur_face = byte_idx, h, f
+				}
+			}
+			if have_cur && cur_start < run_end {
+				append(segs, HB_Seg{cur_start, run_end, cur_handle, cur_face, run_rtl})
 			}
 		}
-		if have_cur && cur_start < len(value) {
-			append(&segs, HB_Seg{cur_start, len(value), cur_handle, cur_face})
+		primary_handle := entry.handle
+		if has_bidi {
+			bidi_runs := bidi_resolve_visual_runs(value, right_to_left, context.temp_allocator)
+			for br in bidi_runs {
+				split_run_by_font(&segs, fonts, primary_handle, face, pixel_size, value, br.start, br.end, br.rtl)
+			}
+		} else {
+			split_run_by_font(&segs, fonts, primary_handle, face, pixel_size, value, 0, len(value), right_to_left)
 		}
 	}
 
@@ -244,7 +413,7 @@ hb_ft_shape_run :: proc(
 	for seg, seg_i in segs {
 		hb_buffer_clear_contents(buf)
 		hb_buffer_add_utf8(buf, raw_data(value), c.int(len(value)), c.uint(seg.start), c.int(seg.end - seg.start))
-		hb_buffer_set_direction(buf, right_to_left ? HB_DIRECTION_RTL : HB_DIRECTION_LTR)
+		hb_buffer_set_direction(buf, seg.rtl ? HB_DIRECTION_RTL : HB_DIRECTION_LTR)
 		hb_buffer_guess_segment_properties(buf)
 		hb_shape(seg.face.hb, buf, nil, 0)
 
@@ -314,9 +483,9 @@ hb_ft_shape_run :: proc(
 				cl_end := seg.end
 				if j < n {
 					next_cl := int(infos[j].cluster)
-					if !right_to_left && next_cl > cl_start {
+					if !seg.rtl && next_cl > cl_start {
 						cl_end = next_cl
-					} else if right_to_left && i > 0 {
+					} else if seg.rtl && i > 0 {
 						prev_cl := int(infos[i - 1].cluster)
 						if prev_cl > cl_start {cl_end = prev_cl}
 					}
@@ -328,7 +497,7 @@ hb_ft_shape_run :: proc(
 					visual_index = vis_idx,
 					left         = x_px / density,
 					right        = (x_px + cl_adv) / density,
-					rtl          = right_to_left,
+					rtl          = seg.rtl,
 				})
 				append(&editable.visual_order, vis_idx)
 				x_px += cl_adv
@@ -342,7 +511,7 @@ hb_ft_shape_run :: proc(
 		run.glyphs = editable != nil ? editable.glyphs[:] : glyphs_dyn[:]
 	}
 	if editable != nil && len(editable.clusters) > 0 {
-		if right_to_left && len(editable.clusters) > 1 {
+		if (right_to_left || has_bidi) && len(editable.clusters) > 1 {
 			for a in 0 ..< len(editable.clusters) {
 				for b := a + 1; b < len(editable.clusters); b += 1 {
 					if editable.clusters[b].first < editable.clusters[a].first {

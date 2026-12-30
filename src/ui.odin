@@ -148,10 +148,18 @@ intrinsic_max :: proc(min: f32 = 0, max: f32 = 0) -> Axis_Sizing {
 Text_Wrap_Mode :: enum {Words, Newlines, None}
 Text_Alignment :: enum {Left, Center, Right}
 
+Inline_Embed :: struct {
+	id:       ID,
+	width:    f32,
+	height:   f32,
+	baseline: f32,
+}
+
 Text_Config :: struct {
 	color:          Color,
 	font:           Font,
 	font_size:      u16,
+	auto_size_min:  u16, // When > 0 and < font_size, binary-searches font_size down to fit bounded container.
 	letter_spacing: u16,
 	line_height:    u16,
 	wrap_mode:      Text_Wrap_Mode,
@@ -159,6 +167,7 @@ Text_Config :: struct {
 	ellipsis:       bool,
 	unscaled_text:  bool, // Use logical units rather than the user's text size.
 	right_to_left:  bool,
+	inline_embeds:  []Inline_Embed, // Positions for '\uFFFC' object replacement characters in text.
 }
 
 Window_Hit_Region :: plat.Window_Hit_Region
@@ -655,6 +664,12 @@ add_text :: proc(value: string, config: Text_Config, ctx: ^Context, ellipsis := 
 	element := &state.layout.building.elements[index]
 	element.text = text
 	element.rules.intrinsic = intrinsic
+	if text.config.auto_size_min > 0 {
+		element.rules.shrink = {.X, .Y}
+	}
+	if state.selection_scope.open {
+		selection_scope_register_item(state, Element_ID{element.id}, owned, index)
+	}
 	return index
 }
 
@@ -1565,17 +1580,20 @@ Floating_Layer :: struct {
 
 @(private)
 Frame_Text :: struct {
-	state:         ^State,
-	value:         string,
-	config:        Text_Config,
-	lines:         []Text_Run,
-	pre_shaped:    bool,
-	ellipsis:      bool,
-	has_wrapped:   bool,
-	finalized:     bool,
-	wrapped_width: f32,
-	offset:        [2]f32,
-	line_origins:  [][2]f32,
+	state:           ^State,
+	value:           string,
+	config:          Text_Config,
+	lines:           []Text_Run,
+	pre_shaped:      bool,
+	ellipsis:        bool,
+	has_wrapped:     bool,
+	finalized:       bool,
+	wrapped_width:   f32,
+	offset:          [2]f32,
+	line_origins:    [][2]f32,
+	sel_start:       i32,
+	sel_end:         i32,
+	embed_positions: [][2]f32,
 }
 
 @(private)
@@ -2365,12 +2383,94 @@ prepaint :: proc(state: ^State) -> bool {
 	t_wrap := time.tick_now()
 	for &element in elements {
 		if element.text == nil || element.text.pre_shaped {continue}
-		if !element.text.has_wrapped || element.text.wrapped_width != element.geometry.bounds.width {
-			if _, ok := wrap_text_cached(element.text, element.geometry.bounds.width); !ok {return false}
-			element.text.has_wrapped = true
-			element.text.wrapped_width = element.geometry.bounds.width
+		t := element.text
+		bw := element.geometry.bounds.width
+		bh := element.geometry.bounds.height
+		// Phase 4C: Auto-sizing text (binary-search font_size in [auto_size_min .. font_size]).
+		if t.config.auto_size_min > 0 && t.config.auto_size_min < t.config.font_size {
+			fit_w := bw
+			fit_h := bh
+			if element.parent > 0 && element.parent < len(elements) {
+				par := &elements[element.parent]
+				pw := max(par.geometry.bounds.width - par.rules.start[.X] - par.rules.end[.X], 0)
+				ph := max(par.geometry.bounds.height - par.rules.start[.Y] - par.rules.end[.Y], 0)
+				if pw > 0 {fit_w = fit_w > 0 ? min(fit_w, pw) : pw}
+				if ph > 0 {fit_h = fit_h > 0 ? min(fit_h, ph) : ph}
+			}
+			if fit_w > 0 || fit_h > 0 {
+				orig_size := t.config.font_size
+				lo := int(t.config.auto_size_min)
+				hi := int(orig_size)
+				best := lo
+				for lo <= hi {
+					mid := lo + (hi - lo) / 2
+					t.config.font_size = u16(mid)
+					fits := true
+					if t.config.wrap_mode == .None {
+						m, mok := frame_shape(t, t.value, false)
+						fits = mok && (fit_w <= 0 || m.width <= fit_w + 0.5) && (fit_h <= 0 || m.height <= fit_h + 0.5)
+					} else {
+						h, hok := wrap_text_cached(t, fit_w)
+						fits = hok && (fit_h <= 0 || h <= fit_h + 0.5)
+					}
+					if fits {
+						best = mid
+						lo = mid + 1
+					} else {
+						hi = mid - 1
+					}
+				}
+				t.config.font_size = u16(best)
+				t.has_wrapped = false
+			}
 		}
-		element.text.finalized = true
+		if !t.has_wrapped || t.wrapped_width != bw {
+			if _, ok := wrap_text_cached(t, bw); !ok {return false}
+			t.has_wrapped = true
+			t.wrapped_width = bw
+		}
+		// Phase 4D: Compute exact inline embed positions for '\uFFFC' placeholders.
+		if len(t.config.inline_embeds) > 0 && len(t.lines) > 0 {
+			alloc := scratch_allocator(frame.building.scratch)
+			positions, perr := make([][2]f32, len(t.config.inline_embeds), alloc)
+			if perr == nil {
+				emb_i := 0
+				line_y := t.offset.y
+				for run, li in t.lines {
+					lh := text_line_height(t, run)
+					lx := t.offset.x
+					switch t.config.alignment {
+					case .Left:
+					case .Center: lx += (bw - run.width) * 0.5
+					case .Right:  lx += bw - run.width
+					}
+					if len(t.line_origins) == len(t.lines) {
+						lx += t.line_origins[li].x
+						line_y = t.offset.y + t.line_origins[li].y
+					}
+					for g in run.glyphs {
+						off := int(g.text_offset)
+						if off >= 0 && off + 2 < len(t.value) &&
+						   t.value[off] == 0xEF && t.value[off + 1] == 0xBF && t.value[off + 2] == 0xBC &&
+						   emb_i < len(positions) {
+							emb := t.config.inline_embeds[emb_i]
+							ey := line_y + max((lh - emb.height) * 0.5, 0)
+							positions[emb_i] = {lx + g.bounds.x, ey}
+							emb_i += 1
+						}
+					}
+					line_y += lh
+				}
+				// Fallback sequential placement for any remaining embeds if glyph was omitted by font.
+				for emb_i < len(positions) {
+					emb := t.config.inline_embeds[emb_i]
+					positions[emb_i] = {t.offset.x + f32(emb_i) * emb.width, t.offset.y}
+					emb_i += 1
+				}
+				t.embed_positions = positions
+			}
+		}
+		t.finalized = true
 	}
 	reflow_text_input_canvases(state)
 	state.frame_timings.text_wrap_us = f64(time.tick_since(t_wrap)) / 1000.0
@@ -2692,6 +2792,22 @@ previous_bounds :: proc(id: ID = {}, ctx: ^Context = nil) -> (Bounds, bool) {
 	data := completed_element(&state.layout, element.id)
 	if data == nil {return {}, false}
 	return frame_element_bounds(&state.layout.completed, data), true
+}
+
+// Query the solved viewport-space bounds of inline embed `embed_index` inside a text element
+// (paired with `\uFFFC` placeholders in `Text_Config.inline_embeds`).
+inline_embed_bounds :: proc(text_id: ID, embed_index: int, ctx: ^Context = nil) -> (Bounds, bool) {
+	state := get_context_state(ctx)
+	if state == nil || embed_index < 0 {return {}, false}
+	element := resolve_element_id(state, text_id)
+	data := completed_element(&state.layout, element.id)
+	if data == nil || data.text == nil {return {}, false}
+	t := data.text
+	if embed_index >= len(t.embed_positions) || embed_index >= len(t.config.inline_embeds) {return {}, false}
+	tb := frame_element_bounds(&state.layout.completed, data)
+	pos := t.embed_positions[embed_index]
+	emb := t.config.inline_embeds[embed_index]
+	return {tb.x + pos.x, tb.y + pos.y, emb.width, emb.height}, true
 }
 
 get_scroll_info :: proc(id: ID = {}, ctx: ^Context = nil) -> Scroll_Info {

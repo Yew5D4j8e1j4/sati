@@ -866,6 +866,22 @@ emit_element_visuals :: proc(
 				y = bounds.y + text.offset.y + text.line_origins[i].y
 			}
 			line_bounds := Bounds{x, y + (height - run.height) / 2, run.width, run.height}
+			// Phase 4A: Emit character-accurate selection_scope highlight behind selected glyphs.
+			if text.sel_end > text.sel_start && len(run.glyphs) > 0 && clip_intersects_bounds(build.clip, line_bounds) {
+				sel_l: f32 = 1e9
+				sel_r: f32 = -1e9
+				for g in run.glyphs {
+					if g.text_offset >= text.sel_start && g.text_offset < text.sel_end {
+						sel_l = min(sel_l, g.bounds.x)
+						sel_r = max(sel_r, g.bounds.x + max(g.bounds.width, 4))
+					}
+				}
+				if sel_r > sel_l {
+					hl_bounds := Bounds{x + sel_l, y, sel_r - sel_l, height}
+					hl_color := render.Paint_Color{solid = RGBA{0.20, 0.48, 0.96, 0.32}}
+					_ = paint_append(build, render_command(hl_bounds, {}, render.Paint_Rect{fill = hl_color}))
+				}
+			}
 			if len(run.glyphs) != 0 && render.paint_color_visible(color) &&
 			   clip_intersects_bounds(build.clip, line_bounds) &&
 			   !paint_append(build, render_command(
