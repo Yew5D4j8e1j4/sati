@@ -1760,11 +1760,11 @@ draggable_cursor_sets_grab_and_grabbing :: proc(test: ^testing.T) {
 	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Default)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
-	// Pressing/dragging requests Grab.
+	// Pressing/dragging keeps Default cursor (no open/closed grab hand).
 	input_push(&state.interaction, {kind = .Pointer_Down, position = {60, 12}, click_count = 1})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	_ = slider(&val, 0, 100, 0, cfg, "sld", &ctx)
-	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Grab)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Default)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 }
 
@@ -6822,7 +6822,7 @@ rounded_popover_clip_neutral_buttons_scrollbar_and_context_menu_hover :: proc(te
 		}
 		close_box(&ctx)
 	}
-	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Grab)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Default)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 
 	input_push(&state.interaction, {kind = .Pointer_Up, position = {vbar_b.x + 4, vbar_b.y + 8}, click_count = 1})
@@ -6897,7 +6897,7 @@ color_picker_sv_hue_alpha_drag_and_grab_cursor :: proc(test: ^testing.T) {
 	input_push(&state.interaction, {kind = .Pointer_Down, position = {sv_b.x + 2, sv_b.y + 2}, click_count = 1})
 	if !testing.expect(test, begin_frame(&ctx)) {return}
 	changed := color_picker(&val, cfg, "cp", &ctx)
-	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Grab)
+	testing.expect_value(test, get_cursor(&ctx), Cursor_Kind.Default)
 	if !testing.expect(test, end_frame(&ctx)) {return}
 	testing.expect(test, changed && val.g > 0.8 && val.b > 0.8)
 

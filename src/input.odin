@@ -2400,7 +2400,6 @@ drag_source :: proc(kind: u32, payload: []u8, id: ID = {}, ctx: ^Context = nil) 
 				dnd.position = resp.pointer_position
 				request_frame(ctx)
 			}
-			set_cursor(.Grabbing, ctx)
 			return {dragging = true}
 		}
 		return {dragging = false}
@@ -2431,7 +2430,6 @@ drag_source :: proc(kind: u32, payload: []u8, id: ID = {}, ctx: ^Context = nil) 
 			dnd.dropped = false
 			dnd.drop_position = {}
 			dnd.drop_consumed = false
-			set_cursor(.Grabbing, ctx)
 			request_frame(ctx)
 			return {dragging = true}
 		}

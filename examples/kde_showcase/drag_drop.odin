@@ -143,8 +143,6 @@ draw_drag_list :: proc(title: string, column: int, ctx: ^sati.Context) -> int {
 		if sati.drag_source(LIST_DRAG, payload[:], source, ctx).dragging {
 			if g.trace_input && drag_demo.preview_item != i {fmt.printf("list drag started=%q\n", item)}
 			drag_demo.preview_item = i
-		} else if sati.get_response(source, ctx).hovered {
-			sati.set_cursor(.Grab, ctx)
 		}
 	}
 	if drop.dropped && len(drop.payload) == 1 && int(drop.payload[0]) < len(DRAG_ITEM_NAMES) {

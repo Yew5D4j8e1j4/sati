@@ -322,9 +322,7 @@ apply_control_cursor :: proc(disabled: bool, response: Response, ctx: ^Context) 
 
 @(private)
 apply_draggable_cursor :: proc(disabled: bool, response: Response, ctx: ^Context) {
-	if !disabled && (response.captured || response.dragging) {
-		set_cursor(.Grab, ctx)
-	}
+	// Keep the default pointer cursor during drags (no open/closed grab hand cursor).
 }
 
 @(private)
