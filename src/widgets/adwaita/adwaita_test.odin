@@ -1,3 +1,4 @@
+#+build !js
 package adwaita
 
 import "core:testing"
@@ -145,4 +146,89 @@ adwaita_behavior_two_expanders_switch_drag_and_popover_dismiss :: proc(t: ^testi
 	sati.headless_push_input({kind = .Pointer_Up, position = end_p, click_count = 1}, &ctx)
 	if !testing.expect(t, run_frame(&exp1, &exp2, &sw, &sheet_open, &combo_idx, &ctx)) {return}
 	testing.expect(t, sw, "dragging switch thumb past midpoint should toggle it on")
+}
+
+@(test)
+adwaita_1_7_navigation_dialogs_and_interactive_widgets :: proc(t: ^testing.T) {
+	ctx: sati.Context
+	if !testing.expect_value(t, sati.init_headless(960, 720, ctx = &ctx), sati.Error.None) {return}
+	defer {
+		clear_theme(&ctx)
+		sati.deinit(&ctx)
+	}
+	set_theme(make_theme(.Dark, .Blue), &ctx)
+
+	nav_split: Navigation_Split_State
+	nav_stack: Navigation_Stack
+	nav_push(&nav_stack, "home", "Home")
+	nav_push(&nav_stack, "detail", "Details")
+
+	tabs := [3]Tab_Item{
+		{title = "Pinned", icon = "view-grid-symbolic", pinned = true},
+		{title = "Editor", closable = true},
+		{title = "Terminal", closable = true},
+	}
+	tab_sel := 1
+	inline_sel := 0
+	vsb_sel := 0
+	car_page := 0
+	dd_sel := 1
+	rev_open := true
+	menu_open := true
+	dlg_open := true
+	about_open := false
+	prefs_open := false
+	prefs_page := 0
+	sc_open := false
+	cal_date := Calendar_Date{year = 2026, month = 12, day = 30}
+	sc_buf: [dynamic]u8
+	defer delete(sc_buf)
+
+	for _ in 0 ..< 2 {
+		if !testing.expect(t, sati.begin_frame(&ctx)) {return}
+		if toolbar_view("tv", &ctx) {
+			_ = tab_bar(tabs[:], &tab_sel, true, "tb", &ctx)
+			_ = navigation_header(&nav_stack, "nh", &ctx)
+			if navigation_split_view(&nav_split, 640, "nsv", &ctx) {
+				if sati.box({width = sati.grow(), height = sati.grow(), layout_direction = .TopToBottom, padding = sati.insets(16), child_gap = 12}, "body", &ctx) {
+					_ = inline_view_switcher({"All", "Active", "Archived"}, &inline_sel, true, "ivs", &ctx)
+					if wrap_box(8, 8, "wb", &ctx) {
+						_ = linked_buttons({"Cut", "Copy", "Paste"}, "lnk", &ctx)
+						_ = drop_down({"GNOME", "KDE", "Material"}, &dd_sel, 160, "dd", &ctx)
+						_ = menu_button("Menu", &menu_open, {
+							{label = "Actions", is_header = true},
+							{label = "New Tab", shortcut = "Ctrl+T", icon = "tab-new-symbolic"},
+							{separator = true},
+							{label = "Delete", destructive = true},
+						}, false, "mb", &ctx)
+					}
+					_ = carousel(3, &car_page, 120, "car", &ctx, proc(pg: int, c: ^sati.Context) {
+						text(pg == 0 ? "Slide 1" : (pg == 1 ? "Slide 2" : "Slide 3"), .Title_3, ctx = c)
+					})
+					_ = carousel_indicator_dots(3, &car_page, "cd", &ctx)
+					_ = carousel_indicator_lines(3, &car_page, "cl", &ctx)
+					if revealer(rev_open, "rev", &ctx) {
+						text("Revealed content", .Body, ctx = &ctx)
+					}
+					_ = calendar(&cal_date, "cal", &ctx)
+					tooltip("mb", "Open actions menu", "tt", &ctx)
+				}
+			}
+			_ = view_switcher_bar({{label = "Home", icon = "view-grid-symbolic"}, {label = "Prefs", icon = "help-about-symbolic"}}, &vsb_sel, "vsb", &ctx)
+		}
+		if dialog(&dlg_open, {title = "Generic Dialog", show_close = true, dismiss_scrim = true}, "gdlg", &ctx) {
+			text("Adaptive Libadwaita dialog", .Body, ctx = &ctx)
+		}
+		about_dialog(&about_open, {app_name = "Sati", version = "1.0", developer_name = "Sati Team"}, "ab", &ctx)
+		if preferences_dialog(&prefs_open, {{title = "General", icon = "help-about-symbolic"}}, &prefs_page, "pd", &ctx) {
+			text("Prefs body", .Body, ctx = &ctx)
+		}
+		shortcuts_dialog(&sc_open, {{section = "General", keys = "Ctrl+K", description = "Quick search"}}, &sc_buf, "scd", &ctx)
+		if !testing.expect(t, sati.end_frame(&ctx)) {return}
+	}
+
+	// Verify vector symbolic icon fallback produces non-empty pixels in headless mode.
+	px, ok := sati.headless_pixel_at(480, 360, &ctx)
+	testing.expect(t, ok && px[3] > 0)
+	testing.expect(t, nav_pop(&nav_stack) && nav_current(&nav_stack).tag == "home")
 }

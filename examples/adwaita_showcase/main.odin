@@ -27,6 +27,19 @@ App_State :: struct {
 	toast_msg:    string,
 	alert_open:   bool,
 	sheet_open:   bool,
+	about_open:   bool,
+	prefs_open:   bool,
+	prefs_tab:    int,
+	short_open:   bool,
+	dlg_open:     bool,
+	menu_open:    bool,
+	tab_sel:      int,
+	inline_sel:   int,
+	car_page:     int,
+	dd_sel:       int,
+	rev_open:     bool,
+	cal_date:     adw.Calendar_Date,
+	short_search: [dynamic]u8,
 	sw_wifi:      bool,
 	sw_bt:        bool,
 	sw_night:     bool,
@@ -65,6 +78,9 @@ main :: proc() {
 		cb_auto     = true,
 		scale_vol   = 0.72,
 		level_val   = 4,
+		tab_sel     = 1,
+		rev_open    = true,
+		cal_date    = {year = 2026, month = 12, day = 30},
 	}
 	append(&app.name_buf, "Alex Rivera")
 	append(&app.host_buf, "workstation.local")
@@ -74,6 +90,7 @@ main :: proc() {
 		delete(app.host_buf)
 		delete(app.pass_buf)
 		delete(app.search_buf)
+		delete(app.short_search)
 	}
 
 	if sati.open_window(build_ui, "Sati Libadwaita Showcase", 1040, 740) != .None {
@@ -112,7 +129,8 @@ build_ui :: proc(ctx: ^sati.Context) {
 			}, "sb_list", ctx) {
 				if adw.sidebar_row("Preferences", "preferences-system-symbolic", app.page_idx == 0, id = "pg_prefs", ctx = ctx) {app.page_idx = 0}
 				if adw.sidebar_row("Buttons & Controls", "applications-system-symbolic", app.page_idx == 1, "New", id = "pg_ctrl", ctx = ctx) {app.page_idx = 1}
-				if adw.sidebar_row("Status Page", "starred-symbolic", app.page_idx == 2, id = "pg_stat", ctx = ctx) {app.page_idx = 2}
+				if adw.sidebar_row("1.7 & Overlays", "view-grid-symbolic", app.page_idx == 2, "1.7", id = "pg_17", ctx = ctx) {app.page_idx = 2}
+				if adw.sidebar_row("Status Page", "starred-symbolic", app.page_idx == 3, id = "pg_stat", ctx = ctx) {app.page_idx = 3}
 			}
 		}
 
@@ -123,11 +141,10 @@ build_ui :: proc(ctx: ^sati.Context) {
 			height           = sati.grow(),
 			color            = p.window_bg,
 		}, "main_pane", ctx) {
-			titles := [3]string{"Preferences", "Buttons & Controls", "Status Page"}
-			_, menu_clicked := adw.header_bar(titles[app.page_idx], {subtitle = "GNOME HIG 1.6+", menu_btn = true}, "main_hb", ctx)
+			titles := [4]string{"Preferences", "Buttons & Controls", "Libadwaita 1.7 & Overlays", "Status Page"}
+			_, menu_clicked := adw.header_bar(titles[app.page_idx], {subtitle = "GNOME HIG 1.7", menu_btn = true}, "main_hb", ctx)
 			if menu_clicked {
-				app.toast_msg = "Primary menu clicked"
-				app.show_toast = true
+				app.about_open = true
 			}
 
 			if app.show_banner {
@@ -246,6 +263,56 @@ build_ui :: proc(ctx: ^sati.Context) {
 								}
 							}
 						}
+					} else if app.page_idx == 2 {
+						// Libadwaita 1.7: TabBar, InlineViewSwitcher, Carousel, DropDown, Linked, PopoverMenu, Calendar, Revealer, Dialogs
+						tabs := [3]adw.Tab_Item{
+							{title = "Home", icon = "view-grid-symbolic", pinned = true},
+							{title = "Document.odin", closable = true},
+							{title = "Console", closable = true},
+						}
+						_ = adw.tab_bar(tabs[:], &app.tab_sel, true, "demo_tabs", ctx)
+
+						if sati.box({width = sati.grow(), child_gap = 10, alignment = {.Start, .Center}}, "row_17_a", ctx) {
+							_ = adw.inline_view_switcher({"All", "Recent", "Starred"}, &app.inline_sel, true, "demo_ivs", ctx)
+							_ = adw.drop_down({"Adwaita", "Breeze", "Material 3"}, &app.dd_sel, 150, "demo_dd", ctx)
+							_ = adw.menu_button("Actions", &app.menu_open, {
+								{label = "Workspace", is_header = true},
+								{label = "Preferences", shortcut = "Ctrl+,", icon = "preferences-system-symbolic"},
+								{label = "Keyboard Shortcuts", shortcut = "Ctrl+?"},
+								{separator = true},
+								{label = "About Adwaita", icon = "help-about-symbolic"},
+							}, false, "demo_mb", ctx)
+						}
+
+						if adw.wrap_box(8, 8, "dlg_launch", ctx) {
+							if adw.button("About Dialog", {style = .Default}, "open_ab", ctx) {app.about_open = true}
+							if adw.button("Preferences Dialog", {style = .Default}, "open_pd", ctx) {app.prefs_open = true}
+							if adw.button("Shortcuts Dialog", {style = .Default}, "open_sc", ctx) {app.short_open = true}
+							if adw.button("Generic Dialog", {style = .Suggested}, "open_gd", ctx) {app.dlg_open = true}
+							_ = adw.linked_buttons({"Cut", "Copy", "Paste"}, "demo_lnk", ctx)
+						}
+
+						_ = adw.carousel(3, &app.car_page, 110, "demo_car", ctx, proc(pg: int, c: ^sati.Context) {
+							titles := [3]string{"AdwCarousel — Swipe or Drag", "Adaptive Split Views & Tabs", "Cross-Platform Symbolic Icons"}
+							adw.text(titles[pg], .Title_3, ctx = c)
+							adw.text("Drag horizontally with mouse or touch, or click the indicators below.", .Subtitle, ctx = c)
+						})
+						_ = adw.carousel_indicator_dots(3, &app.car_page, "demo_dots", ctx)
+						_ = adw.carousel_indicator_lines(3, &app.car_page, "demo_lines", ctx)
+
+						if sati.box({width = sati.grow(), child_gap = 16, alignment = {.Start, .Start}}, "row_17_b", ctx) {
+							_ = adw.calendar(&app.cal_date, "demo_cal", ctx)
+							if sati.box({width = sati.grow(), layout_direction = .TopToBottom, child_gap = 10}, "rev_col", ctx) {
+								if adw.button(app.rev_open ? "Hide Revealer" : "Show Revealer", {style = .Default}, "tog_rev", ctx) {
+									app.rev_open = !app.rev_open
+								}
+								if adw.revealer(app.rev_open, "demo_rev", ctx) {
+									if adw.preferences_group("GtkRevealer", "", "rev_grp", ctx) {
+										_ = adw.action_row("Smooth Reveal", {subtitle = fmt.tprintf("Selected date: %d-%02d-%02d", app.cal_date.year, app.cal_date.month, app.cal_date.day)}, "rev_ar", ctx)
+									}
+								}
+							}
+						}
 					} else {
 						if adw.status_page(
 							"object-select-symbolic",
@@ -260,6 +327,42 @@ build_ui :: proc(ctx: ^sati.Context) {
 						}
 					}
 				}
+			}
+		}
+
+		adw.about_dialog(&app.about_open, {
+			app_name       = "Sati Libadwaita",
+			developer_name = "Sati GUI Framework",
+			version        = "1.7.0",
+			icon           = "help-about-symbolic",
+			website        = "https://github.com/Yew5D4j8e1j4/sati",
+			license        = "MIT",
+			copyright      = "© 2026 Sati Contributors",
+			comments       = "Zero-SDL GNOME Libadwaita 1.7 widget kit in pure Odin.",
+		}, "adw_about", ctx)
+
+		if adw.preferences_dialog(&app.prefs_open, {
+			{title = "General", icon = "preferences-system-symbolic"},
+			{title = "Appearance", icon = "display-brightness-symbolic"},
+		}, &app.prefs_tab, "adw_prefs_dlg", ctx) {
+			if adw.preferences_group("Dialog Preferences", "", "pd_grp", ctx) {
+				if adw.switch_row("Dark Style", &app.dark, "Toggle dark surfaces live", id = "pd_dark", ctx = ctx) {
+					apply_adw(ctx)
+				}
+			}
+		}
+
+		adw.shortcuts_dialog(&app.short_open, {
+			{section = "Navigation", keys = "Ctrl+T", description = "Open a new tab"},
+			{section = "Navigation", keys = "Ctrl+W", description = "Close current tab"},
+			{section = "Application", keys = "Ctrl+,", description = "Open preferences"},
+			{section = "Application", keys = "Escape", description = "Dismiss active dialog or sheet"},
+		}, &app.short_search, "adw_short_dlg", ctx)
+
+		if adw.dialog(&app.dlg_open, {title = "AdwDialog", show_close = true, dismiss_scrim = true}, "adw_gen_dlg", ctx) {
+			adw.text("General-purpose adaptive modal dialog with header bar, scrim, and Escape dismissal.", .Body, p.dim_fg, ctx = ctx)
+			if adw.button("Close", {style = .Pill, suggested = true}, "gd_ok", ctx) {
+				app.dlg_open = false
 			}
 		}
 
