@@ -16,6 +16,7 @@ Gradient_Kind :: enum {
 	None,
 	Linear,
 	Radial,
+	Sweep,
 }
 
 GRADIENT_STOP_MAX :: 4
@@ -262,6 +263,28 @@ Paint_Alpha_Barrier_End :: struct {
 
 Paint_Backdrop_Blur :: struct {
 	radius: f32,
+}
+
+Shader_Handle :: u32
+
+INVALID_SHADER_HANDLE :: Shader_Handle(0)
+
+Shader_CPU_Fallback :: #type proc(x, y, w, h: f32, uniforms: [16]f32) -> RGBA
+
+Shader_Desc :: struct {
+	spirv:        []u32,
+	revision:     u32,
+	cpu_fallback: Shader_CPU_Fallback,
+}
+
+Shader_Resolver :: struct {
+	data:    rawptr,
+	resolve: proc(data: rawptr, handle: Shader_Handle) -> (Shader_Desc, bool),
+}
+
+Paint_Shader :: struct {
+	handle:   Shader_Handle,
+	uniforms: [16]f32,
 }
 
 Transform_2D :: struct {
@@ -643,6 +666,7 @@ Paint_Data :: union {
 	Paint_Alpha_Barrier_Begin,
 	Paint_Alpha_Barrier_End,
 	Paint_Backdrop_Blur,
+	Paint_Shader,
 	Paint_Layer_Draw,
 }
 
@@ -718,6 +742,7 @@ Paint_Frame :: struct {
 	clear_color:     RGBA,
 	opaque_backdrop: bool,
 	scroll_blit:     Paint_Scroll_Blit,
+	shaders:         Shader_Resolver,
 }
 
 Render_Result :: enum {

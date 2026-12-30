@@ -129,14 +129,33 @@ GPU_Backdrop_Blur_Params :: struct {
 	cfg:        [4]f32,
 }
 
+@(private)
+GPU_Runtime_Shader_Op :: struct {
+	active:   bool,
+	handle:   Shader_Handle,
+	region:   [4]i32,
+	shape:    [4]f32,
+	radii:    [4]f32,
+	uniforms: [16]f32,
+}
+
+@(private)
+GPU_Runtime_Shader_Params :: struct {
+	region:   [4]i32,
+	shape:    [4]f32,
+	radii:    [4]f32,
+	uniforms: [16]f32,
+}
+
 GPU_Painter_Chunk :: struct {
-	cmd_start:     u32,
-	cmd_count:     u32,
-	textures:      [SAMPLER_SLOT_CAPACITY]vk.ImageView,
-	samplers:      [SAMPLER_SLOT_CAPACITY]vk.Sampler,
-	texture_count: u32,
-	backdrop_blur: GPU_Backdrop_Blur_Op,
-	blend_mode:    Blend_Mode,
+	cmd_start:      u32,
+	cmd_count:      u32,
+	textures:       [SAMPLER_SLOT_CAPACITY]vk.ImageView,
+	samplers:       [SAMPLER_SLOT_CAPACITY]vk.Sampler,
+	texture_count:  u32,
+	backdrop_blur:  GPU_Backdrop_Blur_Op,
+	runtime_shader: GPU_Runtime_Shader_Op,
+	blend_mode:     Blend_Mode,
 }
 
 @(private)
@@ -1115,6 +1134,31 @@ gpu_collect_primitive :: proc(
 		}
 		return gpu_begin_chunk(renderer)
 
+	case Paint_Shader:
+		if data.handle == INVALID_SHADER_HANDLE {return true}
+		bounds := VK_FRect{command.bounds.x * scale, command.bounds.y * scale, command.bounds.width * scale, command.bounds.height * scale}
+		if gpu_rect_culled(bounds, clip) {return true}
+		bbox, visible := clip_pixel_bbox(bounds, clip)
+		if !visible {return true}
+		if len(renderer.chunks) == 0 {
+			if !gpu_begin_chunk(renderer) {return false}
+		}
+		chunk := &renderer.chunks[len(renderer.chunks) - 1]
+		chunk.runtime_shader = GPU_Runtime_Shader_Op{
+			active   = true,
+			handle   = data.handle,
+			region   = {i32(bbox[0]), i32(bbox[1]), i32(bbox[2]), i32(bbox[3])},
+			shape    = {bounds.x, bounds.y, bounds.w, bounds.h},
+			radii    = {
+				sanitize_non_neg_scaled(command.radii.top_left, scale),
+				sanitize_non_neg_scaled(command.radii.top_right, scale),
+				sanitize_non_neg_scaled(command.radii.bottom_right, scale),
+				sanitize_non_neg_scaled(command.radii.bottom_left, scale),
+			},
+			uniforms = data.uniforms,
+		}
+		return gpu_begin_chunk(renderer)
+
 	case Paint_Alpha_Barrier_End:
 		if is_finite_f32(data.blur) && data.blur > 0.1 {
 			bounds := VK_FRect{command.bounds.x * scale, command.bounds.y * scale, command.bounds.width * scale, command.bounds.height * scale}
@@ -1229,7 +1273,13 @@ gpu_gradient :: proc(paint: Paint_Gradient, scale: f32) -> GPU_Gradient {
 	bounds := is_finite_bounds(paint.bounds) ? device_pixel_rect(paint.bounds, scale) : VK_FRect{}
 	if !is_finite_frect(bounds) {bounds = {}}
 	result: GPU_Gradient
-	if gradient.kind == .Radial {
+	if gradient.kind == .Sweep {
+		cx := bounds.x + bounds.w * 0.5
+		cy := bounds.y + bounds.h * 0.5
+		angle_deg := is_finite_f32(gradient.angle_degrees) ? gradient.angle_degrees : 0
+		start_rad := angle_deg * math.RAD_PER_DEG
+		result.axis = {cx, cy, start_rad, -(f32(gradient.count) + 16.0)}
+	} else if gradient.kind == .Radial {
 		cx := bounds.x + bounds.w * 0.5
 		cy := bounds.y + bounds.h * 0.5
 		radius := max(max(bounds.w, bounds.h) * 0.5, f32(1))

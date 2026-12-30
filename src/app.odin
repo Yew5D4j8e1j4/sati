@@ -309,6 +309,7 @@ State :: struct {
 	scroll_step:         f32,
 	element_states:      Element_State_Store,
 	locals:              Local_Store,
+	shaders:             Shader_Store,
 	shared_elements:     map[u64]Shared_Element_Record,
 	text_edit:           Text_Edit_State,
 	text_bridge:         Text_Bridge_State,
@@ -559,6 +560,7 @@ init_context :: proc(title: cstring,
 	state.interaction.results = make(map[Element_ID]Interaction_Result, allocator)
 	element_state_store_init(&state.element_states, allocator)
 	local_store_init(&state.locals, allocator)
+	shader_store_init(&state.shaders, allocator)
 	state.shared_elements = make(map[u64]Shared_Element_Record, 16, allocator)
 	text_edit_state_init(&state.text_edit, allocator)
 	text_bridge_init(&state.text_bridge, allocator)
@@ -593,6 +595,7 @@ init_context :: proc(title: cstring,
 	state.paint_frame.clip_nodes.allocator      = allocator
 	state.paint_frame.polyline_points.allocator = allocator
 	state.paint_frame.path_verbs.allocator = allocator
+	state.paint_frame.shaders = shader_resolver(&state.shaders)
 	state.paint_scratch.clip_rects.allocator    = allocator
 	state.paint_scratch.clip_nodes.allocator    = allocator
 	state.paint_scratch.overlay_stack.allocator = allocator
@@ -890,6 +893,7 @@ deinit :: proc(ctx: ^Context = nil) {
 	text_edit_state_destroy(&state.text_edit)
 	element_state_store_destroy(&state.element_states)
 	local_store_destroy(&state.locals)
+	shader_store_destroy(&state.shaders)
 	delete(state.shared_elements)
 	plat.gamepad_manager_destroy(&state.gamepad_mgr)
 	menu_manager_destroy(&state.menus, state)

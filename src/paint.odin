@@ -840,6 +840,11 @@ emit_element_visuals :: proc(
 				return false
 			}
 		}
+		if ex.shader != INVALID_SHADER_HANDLE && bounds.width > 0 && bounds.height > 0 {
+			if !paint_append(build, render_command(bounds, element.radii, render.Paint_Shader{handle = ex.shader, uniforms = ex.shader_uniforms})) {
+				return false
+			}
+		}
 		if ex.overlay_color != nil &&
 		   !paint_overlay_start(build, ex.overlay_color, bounds, element.subtree_end) {return false}
 	}
@@ -1688,7 +1693,7 @@ hash_scroll_local_command :: proc(
 		h = scroll_fnv_u64(h, 26)
 		h = scroll_fnv_f32(h, d.opacity)
 		h = scroll_fnv_f32(h, d.blur)
-	case render.Paint_Backdrop_Blur, render.Paint_Layer_Draw:
+	case render.Paint_Backdrop_Blur, render.Paint_Shader, render.Paint_Layer_Draw:
 		h = scroll_fnv_u64(h, 27)
 	}
 	return h
@@ -1808,7 +1813,7 @@ finalize_scroll_blit :: proc(build: ^Paint_Build, out: ^render.Paint_Frame, scra
 		for ci in rec.children_cmd_start ..< rec.children_cmd_end {
 			c := out.commands[ci]
 			#partial switch d in c.data {
-			case render.Paint_Backdrop_Blur, render.Paint_Layer_Draw:
+			case render.Paint_Backdrop_Blur, render.Paint_Shader, render.Paint_Layer_Draw:
 				inner_ok = false
 			case render.Paint_Alpha_Barrier_Begin:
 				if d.blur > 0 {inner_ok = false}

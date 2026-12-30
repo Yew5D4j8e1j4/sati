@@ -52,7 +52,7 @@ validate_color :: proc(color: Color) -> bool {
 		return validate_rgba(value)
 	case Gradient:
 		if value.kind == .None {return true}
-		if (value.kind != .Linear && value.kind != .Radial) ||
+		if (value.kind != .Linear && value.kind != .Radial && value.kind != .Sweep) ||
 		   value.count < 2 ||
 		   value.count > GRADIENT_STOP_MAX ||
 		   math.is_nan(value.angle_degrees) ||
@@ -206,6 +206,8 @@ Rich_Box_Config :: struct {
 	mask_gradient:   Maybe(Gradient),
 	clip_path:       []Path_Verb,
 	clip_path_rule:  Path_Fill_Rule,
+	shader:          Shader_Handle,
+	shader_uniforms: [16]f32,
 
 	image:           Image_Handle,
 	image_fit:       Image_Fit,
@@ -576,7 +578,7 @@ configure_open_rich_box :: proc(state: ^State, config: Rich_Box_Config) -> bool 
 	bblur_v := is_finite_f32(config.backdrop_blur) && config.backdrop_blur > 0 ? config.backdrop_blur : 0
 	has_opacity := config.opacity != nil
 	has_xf := render.transform_is_active(config.transform)
-	has_fx := config.blend_mode != .Normal || render.color_filter_is_active(config.color_filter) || config.mask_gradient != nil || len(config.clip_path) > 0
+	has_fx := config.blend_mode != .Normal || render.color_filter_is_active(config.color_filter) || config.mask_gradient != nil || len(config.clip_path) > 0 || config.shader != INVALID_SHADER_HANDLE
 	if config.overlay_color != nil || has_opacity || blur_v > 0 || bblur_v > 0 || has_xf || has_fx || config.image != INVALID_IMAGE_HANDLE {
 		ex, ok := element_extras_or_add(&frame.building, element)
 		if !ok {layout_submit_failed(state, "could not allocate element extras"); return false}
@@ -600,6 +602,8 @@ configure_open_rich_box :: proc(state: ^State, config: Rich_Box_Config) -> bool 
 		ex.image_fit = config.image_fit
 		ex.image_focus = config.image_focus
 		ex.image_zoom = config.image_zoom
+		ex.shader = config.shader
+		ex.shader_uniforms = config.shader_uniforms
 	}
 	return true
 }
@@ -675,6 +679,33 @@ radial_gradient :: proc {
 	gradient_radial_solids,
 	gradient_radial_colors,
 	gradient_radial_stops,
+}
+
+sweep_gradient :: proc {
+	gradient_sweep_solids,
+	gradient_sweep_colors,
+	gradient_sweep_stops,
+}
+
+@(private)
+gradient_sweep_solids :: proc(start, end: RGBA, angle_degrees: f32 = 0) -> Gradient {
+	return gradient_sweep_colors(start, end, angle_degrees)
+}
+
+@(private)
+gradient_sweep_colors :: proc(start, end: Color, angle_degrees: f32 = 0) -> Gradient {
+	return gradient_sweep_stops(
+		angle_degrees,
+		{color = start, offset = 0},
+		{color = end, offset = 1},
+	)
+}
+
+@(private)
+gradient_sweep_stops :: proc(angle_degrees: f32 = 0, stops: ..Gradient_Stop) -> Gradient {
+	g := gradient_linear_stops(angle_degrees, ..stops)
+	g.kind = .Sweep
+	return g
 }
 
 @(private)
@@ -1269,6 +1300,8 @@ Element_Extras :: struct {
 	mask_gradient:     Maybe(Gradient),
 	clip_path:         []Path_Verb,
 	clip_path_rule:    Path_Fill_Rule,
+	shader:            Shader_Handle,
+	shader_uniforms:   [16]f32,
 	shapes:            [dynamic]Element_Shape,
 	shape_group_open:  bool,
 	shape_group_layer: Shape_Layer,

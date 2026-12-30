@@ -25,6 +25,7 @@ VK_Shared_Context :: struct {
 	blur_set0:                 vk.DescriptorSetLayout,
 	blur_layout:               vk.PipelineLayout,
 	blur_pipe:                 vk.Pipeline,
+	shader_set0:               vk.DescriptorSetLayout,
 
 	sampler:    vk.Sampler,
 	dummy_img:  VK_Image,
@@ -121,6 +122,10 @@ vk_shared_init_pipelines :: proc(shared: ^VK_Shared_Context) -> bool {
 	blur_sets := [1]vk.DescriptorSetLayout{shared.blur_set0}
 	if shared.blur_layout, shared.blur_pipe, ok = vk_make_compute_pipeline(&shared.dev, shared.pipeline_cache, VK_BACKDROP_BLUR_SPIRV, blur_sets[:]); !ok {return false}
 
+	// custom runtime_shader: set0=[img0 (target rgba8), ubo1 (GPU_Runtime_Shader_Params)]
+	sh0_b := [2]vk.DescriptorSetLayoutBinding{img_at(0), ubo_at(1)}
+	if shared.shader_set0, ok = vk_make_set_layout(&shared.dev, sh0_b[:]); !ok {return false}
+
 	// Linear clamp sampler
 	samp_ci := vk.SamplerCreateInfo{
 		sType        = .SAMPLER_CREATE_INFO,
@@ -201,6 +206,7 @@ vk_shared_release :: proc(shared: ^VK_Shared_Context) {
 	if shared.blur_pipe != 0 {vk.DestroyPipeline(shared.dev.device, shared.blur_pipe, nil)}
 	if shared.blur_layout != 0 {vk.DestroyPipelineLayout(shared.dev.device, shared.blur_layout, nil)}
 	if shared.blur_set0 != 0 {vk.DestroyDescriptorSetLayout(shared.dev.device, shared.blur_set0, nil)}
+	if shared.shader_set0 != 0 {vk.DestroyDescriptorSetLayout(shared.dev.device, shared.shader_set0, nil)}
 	if shared.pipeline_cache != 0 {vk.DestroyPipelineCache(shared.dev.device, shared.pipeline_cache, nil)}
 	vk_device_destroy(&shared.dev)
 }

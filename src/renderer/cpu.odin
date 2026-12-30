@@ -1188,6 +1188,7 @@ Gradient_Spread :: enum {
 Raster_Gradient_Kind :: enum {
 	Linear,
 	Radial,
+	Sweep,
 }
 
 Gradient_Stop :: struct {
@@ -1207,6 +1208,7 @@ Raster_Gradient :: struct {
 	lin_dx, lin_dy, lin_l, lin_off: f64,
 	rad_dx, rad_dy, rad_dr, rad_sqrfr, rad_a: f64,
 	rad_extended: bool,
+	sweep_angle: f64,
 
 	// 1024-entry premultiplied 0xAARRGGBB color table.
 	table: [GRADIENT_TABLE_SIZE]u32,
@@ -1581,6 +1583,18 @@ blend_gradient_span :: proc(target: Target, g: ^Raster_Gradient, y, left, right:
 				delta_det += delta_delta_det
 				b += delta_b
 			}
+		}
+
+	case .Sweep:
+		py := f64(y) + 0.5 - g.center.y
+		inv_tau := 1.0 / math.TAU
+		for i in 0 ..< len(row) {
+			px := f64(left + i) + 0.5 - g.center.x
+			ang := math.atan2(py, px) - g.sweep_angle
+			t := ang * inv_tau
+			t -= math.floor(t)
+			c := gradient_pixel_float(g, t)
+			row[i] = blend_gradient_pixel(row[i], c, coverage, g.composition)
 		}
 	}
 }
@@ -3478,7 +3492,7 @@ execute_commands :: proc(
 			continue
 		case Paint_Rect, Paint_Border, Paint_Line, Paint_Polyline, Paint_Circle,
 		     Paint_Ring, Paint_Triangle, Paint_Diamond, Paint_Path, Paint_Arc, Paint_Shadow,
-		     Paint_Text, Paint_Image, Paint_Layer_Draw, Paint_Backdrop_Blur:
+		     Paint_Text, Paint_Image, Paint_Layer_Draw, Paint_Backdrop_Blur, Paint_Shader:
 			if skip_barrier_depth > 0 {continue}
 		}
 
@@ -3521,6 +3535,81 @@ execute_commands :: proc(
 		top := pop(&r.barrier_stack)
 		if _, err := append(&r.barrier_pool, top.pixels); err != nil {
 			delete(top.pixels)
+		}
+	}
+}
+
+@(private)
+draw_shader_cmd :: proc(
+	target: Target,
+	frame: ^Paint_Frame,
+	cmd: Render_Command,
+	d: Paint_Shader,
+	ox, oy, scale: f64,
+	clip: Clip,
+	mask: ^Clip_Mask,
+) {
+	if frame.shaders.resolve == nil || d.handle == INVALID_SHADER_HANDLE {return}
+	desc, ok := frame.shaders.resolve(frame.shaders.data, d.handle)
+	if !ok || desc.cpu_fallback == nil {return}
+	r := to_raster_rect(cmd.bounds, ox, oy, scale)
+	if r.width <= 0 || r.height <= 0 {return}
+	x0 := max(clip.left, int(math.floor(r.x)))
+	y0 := max(clip.top, int(math.floor(r.y)))
+	x1 := min(clip.right, int(math.ceil(r.x + r.width)))
+	y1 := min(clip.bottom, int(math.ceil(r.y + r.height)))
+	if x0 >= x1 || y0 >= y1 {return}
+
+	w_f := f32(r.width)
+	h_f := f32(r.height)
+	half_w := w_f * 0.5
+	half_h := h_f * 0.5
+	cx := f32(r.x) + half_w
+	cy := f32(r.y) + half_h
+	max_r := min(half_w, half_h)
+	r_tl := clamp(cmd.radii.top_left * f32(scale), 0, max_r)
+	r_tr := clamp(cmd.radii.top_right * f32(scale), 0, max_r)
+	r_br := clamp(cmd.radii.bottom_right * f32(scale), 0, max_r)
+	r_bl := clamp(cmd.radii.bottom_left * f32(scale), 0, max_r)
+	has_radii := r_tl > 0 || r_tr > 0 || r_br > 0 || r_bl > 0
+
+	for row in y0 ..< y1 {
+		whole_row := [1]Span{{row, x0, x1, 255}}
+		spans := mask == nil ? whole_row[:] : clip_row(mask, row)
+		dst_row := target.pixels[row * target.stride:]
+		py := f32(row) + 0.5
+		ly := py - f32(r.y)
+		for span in spans {
+			l := max(x0, span.left)
+			ri := min(x1, span.right)
+			if l >= ri || span.alpha == 0 {continue}
+			for col in l ..< ri {
+				px := f32(col) + 0.5
+				lx := px - f32(r.x)
+				cov := f32(span.alpha) / 255.0
+				if has_radii {
+					dx := px - cx
+					dy := py - cy
+					rad := dx < 0 ? (dy < 0 ? r_tl : r_bl) : (dy < 0 ? r_tr : r_br)
+					qx := abs(dx) - half_w + rad
+					qy := abs(dy) - half_h + rad
+					dist := math.hypot(max(qx, f32(0)), max(qy, f32(0))) + min(max(qx, qy), f32(0)) - rad
+					rcov := clamp(0.5 - dist, f32(0), f32(1))
+					cov *= rcov
+					if cov <= 0 {continue}
+				}
+				rgba := desc.cpu_fallback(lx, ly, w_f, h_f, d.uniforms)
+				rgba = apply_overlay_rgba(frame, cmd.overlay_index, rgba)
+				a := clamp(rgba.a * cov, f32(0), f32(1))
+				if a <= 0 {continue}
+				sr := u32(srgb_f32_to_u8(clamp(rgba.r, 0, 1) * a))
+				sg := u32(srgb_f32_to_u8(clamp(rgba.g, 0, 1) * a))
+				sb := u32(srgb_f32_to_u8(clamp(rgba.b, 0, 1) * a))
+				sa := u32(srgb_f32_to_u8(a))
+				src_px := (sa << 24) | (sr << 16) | (sg << 8) | sb
+				w := 255 - sa
+				dst_row[col] = w == 0 ? src_px : src_px + multiply(dst_row[col], w)
+			}
 		}
 	}
 }
@@ -3585,6 +3674,8 @@ dispatch_draw_cmd :: proc(
 		}
 	case Paint_Backdrop_Blur:
 		draw_backdrop_blur_cmd(r, active_target, cmd, d, ox, oy, scale, clip, mask)
+	case Paint_Shader:
+		draw_shader_cmd(active_target, frame, cmd, d, ox, oy, scale, clip, mask)
 	case Paint_Alpha_Barrier_Begin, Paint_Alpha_Barrier_End, Paint_Shape_Group_Begin, Paint_Shape_Group_End:
 	}
 }
@@ -3953,7 +4044,7 @@ build_per_corner_rounded_rect :: proc(r: ^CPU_Renderer, rect: Rect, radii: Corne
 resolve_paint_gradient :: proc(frame: ^Paint_Frame, color: Paint_Color, overlay_index: u32, ox, oy, scale: f64, out: ^Raster_Gradient, r: ^CPU_Renderer = nil) -> bool {
 	if color.gradient == 0 || int(color.gradient) > len(frame.gradients) {return false}
 	pg := frame.gradients[color.gradient - 1]
-	if (pg.value.kind != .Linear && pg.value.kind != .Radial) || pg.value.count == 0 {return false}
+	if (pg.value.kind != .Linear && pg.value.kind != .Radial && pg.value.kind != .Sweep) || pg.value.count == 0 {return false}
 
 	rect := to_raster_rect(pg.bounds, ox, oy, scale)
 	cx := rect.x + rect.width * 0.5
@@ -3979,7 +4070,11 @@ resolve_paint_gradient :: proc(frame: ^Paint_Frame, color: Paint_Color, overlay_
 
 	out.spread = .Pad
 	out.composition = .Source_Over
-	if pg.value.kind == .Radial {
+	if pg.value.kind == .Sweep {
+		out.kind = .Sweep
+		out.center = {cx, cy}
+		out.sweep_angle = f64(pg.value.angle_degrees) * math.PI / 180.0
+	} else if pg.value.kind == .Radial {
 		radius := max(max(rect.width, rect.height) * 0.5, 1.0)
 		out.kind = .Radial
 		out.center = {cx, cy}
@@ -5272,6 +5367,9 @@ hash_command :: proc(frame: ^Paint_Frame, cmd: Render_Command) -> u64 {
 	case Paint_Backdrop_Blur:
 		h = hash_u64(h, 18)
 		h = hash_val(h, d)
+	case Paint_Shader:
+		h = hash_u64(h, 19)
+		h = hash_val(h, d)
 	}
 	return h
 }
@@ -5287,7 +5385,7 @@ command_pixel_bounds :: proc(frame: ^Paint_Frame, cmd: Render_Command, ox, oy, s
 
 	x0, y0, x1, y1: f64
 	switch d in cmd.data {
-	case Paint_Rect, Paint_Border, Paint_Image, Paint_Text:
+	case Paint_Rect, Paint_Border, Paint_Image, Paint_Text, Paint_Shader:
 		r := to_raster_rect(cmd.bounds, ox, oy, scale)
 		pad := 1.0
 		if _, is_text := cmd.data.(Paint_Text); is_text {pad = 4.0}
@@ -5824,6 +5922,12 @@ when ODIN_OS == .Linux {
 
 @(private = "file")
 cpu_sample_gradient_at :: proc(g: ^Raster_Gradient, px, py: f64) -> u32 {
+	if g.kind == .Sweep {
+		ang := math.atan2(py - g.center.y, px - g.center.x) - g.sweep_angle
+		t := ang / math.TAU
+		t -= math.floor(t)
+		return gradient_pixel_float(g, t)
+	}
 	if g.kind == .Radial {
 		dx := px - g.focal.x
 		dy := py - g.focal.y

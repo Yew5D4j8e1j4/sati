@@ -67,6 +67,13 @@ VK_Layer_Entry :: struct {
 }
 
 @(private)
+VK_Custom_Shader :: struct {
+	layout:   vk.PipelineLayout,
+	pipe:     vk.Pipeline,
+	revision: u32,
+}
+
+@(private)
 VK_Layer_Pass_Plan :: struct {
 	key:         u64,
 	size_px:     [2]u32,
@@ -217,6 +224,7 @@ VK_Painter :: struct {
 	image_revision:    u32,
 	layer_cache:       map[u64]VK_Layer_Entry,
 	layer_plans:       [dynamic]VK_Layer_Pass_Plan,
+	custom_shaders:    map[Shader_Handle]VK_Custom_Shader,
 	main_chunk_start:  int,
 
 	// Stats & timing
@@ -325,6 +333,7 @@ vk_painter_init :: proc(
 	p.atlas_raster_buf.allocator = allocator
 	p.images = make(map[Image_Handle]VK_Image_Entry, allocator)
 	p.layer_cache = make(map[u64]VK_Layer_Entry, allocator)
+	p.custom_shaders = make(map[Shader_Handle]VK_Custom_Shader, allocator)
 	p.layer_plans.allocator = allocator
 	p.dmabuf_mods.allocator = allocator
 	p.dmg_curr.allocator = allocator
@@ -487,6 +496,10 @@ vk_painter_destroy :: proc(p: ^VK_Painter) {
 		for &pg in p.atlas_pages {vk_destroy_image(&p.shared.dev, &pg.image)}
 		for _, &ie in p.images {vk_destroy_image(&p.shared.dev, &ie.image)}
 		for _, &le in p.layer_cache {vk_destroy_image(&p.shared.dev, &le.image)}
+		for _, cs in p.custom_shaders {
+			if cs.pipe != 0 {vk.DestroyPipeline(p.shared.dev.device, cs.pipe, nil)}
+			if cs.layout != 0 {vk.DestroyPipelineLayout(p.shared.dev.device, cs.layout, nil)}
+		}
 		vk_destroy_image(&p.shared.dev, &p.output_image)
 		vk_destroy_image(&p.shared.dev, &p.blur_scratch)
 		vk_destroy_buffer(&p.shared.dev, &p.coarse_buf)
@@ -519,6 +532,7 @@ vk_painter_destroy :: proc(p: ^VK_Painter) {
 	delete(p.images)
 	delete(p.layer_cache)
 	delete(p.layer_plans)
+	delete(p.custom_shaders)
 	delete(p.dmabuf_mods)
 	delete(p.dmg_curr)
 	delete(p.dmg_prev)
@@ -1343,7 +1357,8 @@ vk_record_collected_frame :: proc(
 	}
 
 	has_extra_passes := len(p.layer_plans) > 0 || len(p.chunks) - p.main_chunk_start > 1
-	if !has_extra_passes && p.main_chunk_start < len(p.chunks) && p.chunks[p.main_chunk_start].backdrop_blur.active {
+	if !has_extra_passes && p.main_chunk_start < len(p.chunks) &&
+	   (p.chunks[p.main_chunk_start].backdrop_blur.active || p.chunks[p.main_chunk_start].runtime_shader.active) {
 		has_extra_passes = true
 	}
 	if has_extra_passes {
@@ -1382,6 +1397,7 @@ vk_record_collected_frame :: proc(
 		chunks: []GPU_Painter_Chunk,
 		allow_cache: bool,
 		ubo_slot: ^int,
+		shaders: Shader_Resolver,
 		skip_rect: [4]u32 = {},
 	) -> bool {
 		fine_x, fine_y, coarse_x, coarse_y := gpu_tile_counts(pw, ph)
@@ -1389,7 +1405,7 @@ vk_record_collected_frame :: proc(
 		force_uncached := !allow_cache || p.debug.force_uncached || multi_chunk
 		cache_ok := allow_cache && p.cache_valid && !multi_chunk
 
-		use_persistent := allow_cache && len(chunks) == 1 && !chunks[0].backdrop_blur.active
+		use_persistent := allow_cache && len(chunks) == 1 && !chunks[0].backdrop_blur.active && !chunks[0].runtime_shader.active
 
 		for chunk, ci in chunks {
 			if u32(ubo_slot^) >= res.params_ubo_cap {break}
@@ -1620,6 +1636,59 @@ vk_record_collected_frame :: proc(
 					}
 				}
 			}
+
+			// Optional custom box-level Runtime_Shader compute dispatch at chunk boundary.
+			if chunk.runtime_shader.active && p.shared.shader_set0 != 0 && u32(ubo_slot^) + 1 <= res.params_ubo_cap && shaders.resolve != nil {
+				rs := chunk.runtime_shader
+				if desc, ok := shaders.resolve(shaders.data, rs.handle); ok && len(desc.spirv) > 0 {
+					cs, found := p.custom_shaders[rs.handle]
+					if !found || cs.revision != desc.revision {
+						if found {
+							if cs.pipe != 0 {vk.DestroyPipeline(p.shared.dev.device, cs.pipe, nil)}
+							if cs.layout != 0 {vk.DestroyPipelineLayout(p.shared.dev.device, cs.layout, nil)}
+						}
+						spirv_bytes := slice.reinterpret([]u8, desc.spirv)
+						sh_sets := [1]vk.DescriptorSetLayout{p.shared.shader_set0}
+						if nl, np, cok := vk_make_compute_pipeline(&p.shared.dev, p.shared.pipeline_cache, spirv_bytes, sh_sets[:]); cok {
+							cs = VK_Custom_Shader{layout = nl, pipe = np, revision = desc.revision}
+							p.custom_shaders[rs.handle] = cs
+							found = true
+						} else {
+							found = false
+						}
+					}
+					if found && cs.pipe != 0 {
+						sx0 := clamp(rs.region[0] - i32(math.round(origin_px.x)), 0, i32(pw))
+						sy0 := clamp(rs.region[1] - i32(math.round(origin_px.y)), 0, i32(ph))
+						sx1 := clamp(rs.region[2] - i32(math.round(origin_px.x)), 0, i32(pw))
+						sy1 := clamp(rs.region[3] - i32(math.round(origin_px.y)), 0, i32(ph))
+						if sx1 > sx0 && sy1 > sy0 {
+							sh_params := GPU_Runtime_Shader_Params{
+								region   = {sx0, sy0, sx1, sy1},
+								shape    = {rs.shape[0] - origin_px.x, rs.shape[1] - origin_px.y, rs.shape[2], rs.shape[3]},
+								radii    = rs.radii,
+								uniforms = rs.uniforms,
+							}
+							sh_off := vk.DeviceSize(ubo_slot^) * 256
+							ubo_slot^ += 1
+							mem.copy(rawptr(uintptr(res.params_buf.mapped) + uintptr(sh_off)), &sh_params, size_of(sh_params))
+							if ss0, sok := alloc_set(&p.shared.dev, res.desc_pool, p.shared.shader_set0); sok {
+								dst_ii := vk.DescriptorImageInfo{imageView = target_view, imageLayout = .GENERAL}
+								sh_ubo := vk.DescriptorBufferInfo{buffer = res.params_buf.handle, offset = sh_off, range = size_of(GPU_Runtime_Shader_Params)}
+								w_sh := [2]vk.WriteDescriptorSet{
+									{sType = .WRITE_DESCRIPTOR_SET, dstSet = ss0, dstBinding = 0, descriptorCount = 1, descriptorType = .STORAGE_IMAGE, pImageInfo = &dst_ii},
+									{sType = .WRITE_DESCRIPTOR_SET, dstSet = ss0, dstBinding = 1, descriptorCount = 1, descriptorType = .UNIFORM_BUFFER, pBufferInfo = &sh_ubo},
+								}
+								vk.UpdateDescriptorSets(p.shared.dev.device, 2, raw_data(w_sh[:]), 0, nil)
+								vk.CmdBindPipeline(cmd, .COMPUTE, cs.pipe)
+								vk.CmdBindDescriptorSets(cmd, .COMPUTE, cs.layout, 0, 1, &ss0, 0, nil)
+								vk.CmdDispatch(cmd, u32((sx1 - sx0 + 15) / 16), u32((sy1 - sy0 + 15) / 16), 1)
+								mem_barrier(cmd, {.SHADER_WRITE}, {.SHADER_READ, .TRANSFER_READ}, {.COMPUTE_SHADER}, {.COMPUTE_SHADER, .TRANSFER})
+							}
+						}
+					}
+				}
+			}
 		}
 		return true
 	}
@@ -1630,7 +1699,7 @@ vk_record_collected_frame :: proc(
 	sb_pres: [4]int
 	sb_dx, sb_dy: int
 	if frame.scroll_blit.active && p.cache_valid && !p.debug.force_uncached &&
-	   len(main_chunks_preview) == 1 && !main_chunks_preview[0].backdrop_blur.active {
+	   len(main_chunks_preview) == 1 && !main_chunks_preview[0].backdrop_blur.active && !main_chunks_preview[0].runtime_shader.active {
 		if pres, dx, dy, sb_ok := scroll_blit_pixel_bounds(frame, int(w), int(h)); sb_ok {
 			do_scroll_blit = true
 			sb_pres = pres
@@ -1672,7 +1741,7 @@ vk_record_collected_frame :: proc(
 				entry.image.layout = .GENERAL
 			}
 			lchunks := p.chunks[plan.chunk_start : plan.chunk_start + plan.chunk_count]
-			if !dispatch_pass(p, res, cmd, entry.image.view, plan.size_px.x, plan.size_px.y, plan.clear_color, plan.origin_px, lchunks, false, &ubo_slot) {
+			if !dispatch_pass(p, res, cmd, entry.image.view, plan.size_px.x, plan.size_px.y, plan.clear_color, plan.origin_px, lchunks, false, &ubo_slot, frame.shaders) {
 				return false
 			}
 			vk_cmd_transition_image(cmd, entry.image.handle, .GENERAL, .SHADER_READ_ONLY_OPTIMAL, {.SHADER_WRITE}, {.SHADER_READ}, {.COMPUTE_SHADER}, {.COMPUTE_SHADER})
@@ -1730,7 +1799,7 @@ vk_record_collected_frame :: proc(
 		p.output_image.layout = .GENERAL
 		skip_rect = {u32(sb_pres[0]), u32(sb_pres[1]), u32(sb_pres[2]), u32(sb_pres[3])}
 	}
-	if !dispatch_pass(p, res, cmd, p.output_image.view, w, h, frame.clear_color, main_origin, main_chunks, true, &ubo_slot, skip_rect) {
+	if !dispatch_pass(p, res, cmd, p.output_image.view, w, h, frame.clear_color, main_origin, main_chunks, true, &ubo_slot, frame.shaders, skip_rect) {
 		return false
 	}
 

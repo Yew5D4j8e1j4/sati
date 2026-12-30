@@ -3698,6 +3698,7 @@ paint_culls_offscreen_elements_shapes_text_and_empty_clip_subtrees :: proc(test:
 		case render.Paint_Path:
 		case render.Paint_Ring:
 		case render.Paint_Diamond:
+		case render.Paint_Shader:
 		case render.Paint_Shape_Group_Begin:
 		case render.Paint_Shape_Group_End:
 		case render.Paint_Alpha_Barrier_Begin:
@@ -9076,4 +9077,114 @@ test_phase1_scoped_locals_transitions_and_stretch_overscroll :: proc(t: ^testing
 	}
 	testing.expect(t, ex != nil && ex.transform.scale.y > 1.05 && has_orig && orig.y == 0.0,
 		"Stretch overscroll must apply vertical stretch transform anchored at top edge")
+}
+
+@(test)
+test_phase2_sweep_gradient_runtime_shader_and_path_bool :: proc(t: ^testing.T) {
+	ctx: Context
+	W, H :: 64, 64
+	if !testing.expect(t, init_headless(W, H, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	pix: [dynamic]u8
+	defer delete(pix)
+
+	// 2A. Sweep / Conic Gradient renders angularly from red (0 deg) -> blue (360 deg).
+	_ = begin_frame(&ctx)
+	if box({
+		width  = grow(),
+		height = grow(),
+		color  = sweep_gradient(RGBA{1, 0, 0, 1}, RGBA{0, 0, 1, 1}, 0),
+	}, "sweep_box", &ctx) {}
+	bw, bh, ok := end_frame_to_pixels(&pix, &ctx)
+	if !testing.expect(t, ok && bw == W && bh == H) {return}
+	// Just below +X (angle slightly > 0 -> mostly red)
+	s_idx := (34 * W + 56) * 4
+	testing.expect(t, pix[s_idx + 0] > 200 && pix[s_idx + 2] < 50, "sweep gradient start angle must be red")
+	// Just above +X (angle slightly < 360 -> mostly blue)
+	e_idx := (30 * W + 56) * 4
+	testing.expect(t, pix[e_idx + 2] > 200 && pix[e_idx + 0] < 50, "sweep gradient end angle must be blue")
+	// Left (-X, angle ~180 -> midpoint purple)
+	m_idx := (32 * W + 8) * 4
+	testing.expect(t, pix[m_idx + 0] > 90 && pix[m_idx + 2] > 90, "sweep gradient midpoint must blend start & end")
+
+	// 2B. Box-level Runtime_Shader lifecycle & CPU fallback rendering.
+	solid_cb :: proc(x, y, w, h: f32, u: [16]f32) -> RGBA {
+		_ = x; _ = y; _ = w; _ = h
+		return {u[0], u[1], u[2], 1.0}
+	}
+	sh := create_compute_shader(nil, solid_cb, &ctx)
+	testing.expect(t, sh != INVALID_SHADER_HANDLE, "create_compute_shader must return valid handle")
+	defer destroy_shader(sh, &ctx)
+
+	_ = begin_frame(&ctx)
+	if rich_box({
+		width           = grow(),
+		height          = grow(),
+		shader          = sh,
+		shader_uniforms = {0 = 0.0, 1 = 1.0, 2 = 0.0, 3 = 1.0},
+	}, "shader_box", &ctx) {}
+	bw2, bh2, ok2 := end_frame_to_pixels(&pix, &ctx)
+	if testing.expect(t, ok2 && bw2 == W && bh2 == H) {
+		c_idx := (32 * W + 32) * 4
+		testing.expect(t, pix[c_idx + 1] > 240 && pix[c_idx + 0] < 10, "Runtime_Shader CPU fallback must render green pixels")
+	}
+
+	// 2C. Path_2D boolean operations (Union, Intersection, Difference, Xor).
+	path_signed_area :: proc(verbs: []Path_Verb) -> f64 {
+		area := f64(0)
+		start := [2]f64{}
+		cur := [2]f64{}
+		has := false
+		for v in verbs {
+			switch v.kind {
+			case .Move_To:
+				start = {f64(v.p0.x), f64(v.p0.y)}
+				cur = start
+				has = true
+			case .Line_To:
+				p := [2]f64{f64(v.p0.x), f64(v.p0.y)}
+				if has {
+					area += (cur.x * p.y - p.x * cur.y) * 0.5
+				}
+				cur = p
+			case .Cubic_To:
+				p := [2]f64{f64(v.p2.x), f64(v.p2.y)}
+				if has {
+					area += (cur.x * p.y - p.x * cur.y) * 0.5
+				}
+				cur = p
+			case .Close:
+				if has {
+					area += (cur.x * start.y - start.x * cur.y) * 0.5
+				}
+				has = false
+			}
+		}
+		return abs(area)
+	}
+
+	pa := path_init(context.allocator)
+	defer path_destroy(&pa)
+	path_add_rect(&pa, {0, 0, 100, 100})
+
+	pb := path_init(context.allocator)
+	defer path_destroy(&pb)
+	path_add_rect(&pb, {50, 0, 100, 100})
+
+	u := path_combine(pa.verbs[:], pb.verbs[:], .Union, 0.25, context.allocator)
+	defer path_destroy(&u)
+	testing.expect(t, abs(path_signed_area(u.verbs[:]) - 15000.0) < 1.0, "Union area of overlapping 100x100 rects must be 15000")
+
+	inter := path_combine(pa.verbs[:], pb.verbs[:], .Intersection, 0.25, context.allocator)
+	defer path_destroy(&inter)
+	testing.expect(t, abs(path_signed_area(inter.verbs[:]) - 5000.0) < 1.0, "Intersection area must be 5000")
+
+	diff := path_combine(pa.verbs[:], pb.verbs[:], .Difference, 0.25, context.allocator)
+	defer path_destroy(&diff)
+	testing.expect(t, abs(path_signed_area(diff.verbs[:]) - 5000.0) < 1.0, "Difference area must be 5000")
+
+	xr := path_combine(pa.verbs[:], pb.verbs[:], .Xor, 0.25, context.allocator)
+	defer path_destroy(&xr)
+	testing.expect(t, abs(path_signed_area(xr.verbs[:]) - 10000.0) < 1.0, "Xor area must be 10000")
 }
