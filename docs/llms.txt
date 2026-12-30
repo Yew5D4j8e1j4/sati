@@ -38,7 +38,13 @@
   - `animate_eased(id, target, duration_ms, easing, ctx)`
   - `Keyframe{time, value, easing}` + `Keyframe_Mode` (`.Once`, `.Loop`, `.Ping_Pong`) + `animate_keyframes(id, keyframes, duration_sec, mode, active, ctx)`
 - ID SEMANTICS: Passing {} on declaration (box/rich_box/button/open_box) creates an auto sibling slot; passing {} on query (interact/get_response/get_element_id/previous_bounds/get_scroll_info) targets the CURRENTLY OPEN box. In loops, ALWAYS pass sati.id("name", u64(i)).
-- FRAME PACING: Use opts.fps = .LowLatency + opts.allowed_frames_in_flight = 3 for responsive desktop drags with 0% idle CPU. Use sati.request_frame() for next frame and sati.schedule_frame_in(secs) for timed wakes.
+- FRAME PACING & ZERO-LAG DRAGGING:
+  - Use `opts.fps = .LowLatency` + `opts.allowed_frames_in_flight = 3` for responsive desktop drags with 0% idle CPU. Use `sati.request_frame()` for next frame and `sati.schedule_frame_in(secs)` for timed wakes.
+  - To get a glued-to-cursor, 0-queued-frame draggable UI item (matching slider/splitter latency):
+    1. Always use `open_box({}, id)` -> `interact({}, {captures_touch_drag = true})` -> mutate coords -> `configure_box(cfg)` (never `box()` before reading input, which renders 1 frame behind).
+    2. Gate drag updates on `resp.dragging` / `resp.captured`, NEVER `resp.held` (`held` requires `hovered == true` and drops if fast cursor motion outruns `previous_bounds`).
+    3. Do NOT call `request_frame()` on every pointer move during an active drag — `slider`, `range_slider`, `splitter`, and `open_drag_preview` settle `captured_move_followup = .Settled` so move-only frames sleep immediately with 0 queued buffers; forcing `request_frame()` on every move fills the DMA-BUF/in-flight ring with redundant frames and causes subtle rubber-band lag.
+    4. For `drag_source`/`drag_preview`, pass `{opacity = 1.0}` to avoid an offscreen alpha-blend pass per move, and draw the source item as a muted ghost placeholder while dragged.
 - SCROLLING: Always pair `scroll = {vertical = true}` with `clip = {vertical = true}` so scrolled children don't bleed into headers. Default wheel step is 36.0 px/notch; call sati.set_scroll_step(108.0) for browser-like 3x scroll speed.
 - TOUCH DRAGS: Draggable controls inside scroll areas MUST set Interaction_Config{captures_touch_drag = true, touch_drag_axis = .Horizontal/.Vertical/.Any}. Auxiliary inline buttons (combo arrow, password eye, spin arrows) MUST set {pointer_only = true, keep_focus = true} and avoid set_focus(..., true) when .Touch_Screen in get_platform_capabilities().
 - BUILT-IN CONTEXT MENU THEME/FONT: text_input embeds a right-click context_menu that reads Sati's global theme and default font. Custom-styled apps MUST call sati.set_theme(...) and sati.set_default_font(ui_font) so right-click menus match.

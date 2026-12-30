@@ -165,7 +165,7 @@ glslc -O src/renderer/shaders/backdrop_blur.comp -o src/renderer/shaders/backdro
           },
           {
             label: "Case 3: open_box + interact + configure_box (0-Frame Drag)",
-            note: "Reads THIS frame's pointer BEFORE calling <code>configure_box</code>, so <code>floating.offset</code> or <code>width</code> reflects the live cursor on the <strong>exact same frame</strong>.",
+            note: "Reads THIS frame's pointer BEFORE calling <code>configure_box</code>, so <code>floating.offset</code> or <code>width</code> reflects the live cursor on the <strong>exact same frame</strong>. Always check <code>resp.dragging</code> / <code>resp.captured</code> (never <code>resp.held</code>, which requires hover), use <code>opts.fps = .LowLatency</code>, and do <strong>not</strong> call <code>request_frame()</code> on pointer moves (extra frames fill the compositor ring and add subtle rubber-band lag).",
             code: `if sati.open_box({}, "draggable_card") {
 \tdefer sati.close_box()
 \tresp := sati.interact({}, {
@@ -176,18 +176,29 @@ glslc -O src/renderer/shaders/backdrop_blur.comp -o src/renderer/shaders/backdro
 \tif resp.pressed && resp.captured {
 \t\tcard.grab = {card.x - resp.press_origin.x, card.y - resp.press_origin.y}
 \t}
-\tif resp.captured {
+\tif resp.dragging {
 \t\tcard.x = resp.pointer_position.x + card.grab.x
 \t\tcard.y = resp.pointer_position.y + card.grab.y
 \t}
 
 \t// Configure box AFTER updating card.x/y -> zero frame lag!
+\t// Do NOT call request_frame() here: Sati settles move-only frames with 0 queued buffers.
 \tif sati.configure_box({
 \t\twidth    = sati.fixed(320),
 \t\theight   = sati.fixed(180),
 \t\tfloating = {anchor = .Parent, offset = {card.x, card.y}},
 \t}) {
 \t\tsati.text("Glued to cursor!")
+\t}
+}`
+          },
+          {
+            label: "Case 4: Fast In-Window drag_source + drag_preview",
+            note: "For list/item drag-and-drop, pass <code>{opacity = 1.0}</code> to <code>drag_preview</code> to skip the offscreen alpha-blend pass on every move, render the source item as a muted ghost placeholder, and let Sati's <code>captured_move_followup</code> keep the pipeline at 0 queued frames.",
+            code: `if active, _, _ := sati.is_dragging(MY_DRAG, ctx); active {
+\t// opacity = 1.0 avoids an offscreen layer pass per move; Sati settles move frames automatically.
+\tif sati.drag_preview({opacity = 1.0}, "my-drag-preview", ctx) {
+\t\tdraw_item_tile(dragged_item, interactive = false, ctx = ctx)
 \t}
 }`
           }
