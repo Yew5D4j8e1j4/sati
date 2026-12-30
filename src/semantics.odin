@@ -239,8 +239,6 @@ semantics :: proc(config: Semantics_Config, id: ID = {}, ctx: ^Context = nil) {
 			return
 		}
 	}
-	SEMANTICS_MAX_NODES :: 16384
-	if len(store.building) >= SEMANTICS_MAX_NODES {return}
 	_ = append(&store.building, node)
 }
 

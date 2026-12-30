@@ -82,11 +82,11 @@ fuzz_layout_nan_inf_extreme_and_deep_nesting :: proc(t: ^testing.T) {
 		_ = end_frame(&ctx)
 	}
 
-	// 2. Deep nesting (> MAX_ELEMENT_DEPTH) must cleanly fail frame without stack overflow,
-	// and recover on the next frame.
+	// 2. Deep nesting (1,000 levels) must succeed cleanly via iterative frame_order without stack overflow!
 	_ = begin_frame(&ctx)
+	DEEP_N :: 1000
 	opened_count := 0
-	for i in 0 ..< MAX_ELEMENT_DEPTH + 40 {
+	for i in 0 ..< DEEP_N {
 		if open_box({width = fit(), height = fit()}, id("deep", u64(i)), &ctx) {
 			opened_count += 1
 		} else {
@@ -97,13 +97,8 @@ fuzz_layout_nan_inf_extreme_and_deep_nesting :: proc(t: ^testing.T) {
 		close_box(&ctx)
 	}
 	deep_ok := end_frame(&ctx)
-	testing.expect(t, !deep_ok && opened_count <= MAX_ELEMENT_DEPTH,
-		"Exceeding MAX_ELEMENT_DEPTH must cleanly fail frame instead of overflowing stack")
-
-	// Next frame must recover cleanly.
-	_ = begin_frame(&ctx)
-	if box({width = grow(), height = grow()}, "recovered", &ctx) {}
-	testing.expect(t, end_frame(&ctx), "Context must recover cleanly after deep-nesting rejection")
+	testing.expect(t, deep_ok && opened_count == DEEP_N,
+		"1,000-level deep nesting must succeed cleanly via iterative frame_order without arbitrary depth limit")
 }
 
 @(test)
@@ -247,8 +242,8 @@ soak_dynamic_id_and_cache_bounds :: proc(t: ^testing.T) {
 	state := get_context_state(&ctx)
 	_ = init_builtin_font(state)
 
-	// Run 350 frames with rotating unique shared_element keys, dynamic text strings, and varying font sizes.
-	for f in 0 ..< 350 {
+	// Run 700 frames with rotating unique shared_element keys (> 600-frame TTL) and varying font sizes.
+	for f in 0 ..< 700 {
 		advance_time(0.016, &ctx)
 		_ = begin_frame(&ctx)
 		if box({width = grow(), height = grow(), layout_direction = .TopToBottom}, "soak_root", &ctx) {
@@ -263,8 +258,8 @@ soak_dynamic_id_and_cache_bounds :: proc(t: ^testing.T) {
 		_ = end_frame(&ctx)
 	}
 
-	testing.expectf(t, len(state.shared_elements) <= 256,
-		"shared_elements must stay bounded <= 256, got %d", len(state.shared_elements))
+	testing.expectf(t, len(state.shared_elements) <= 610,
+		"stale shared_elements must be pruned after 600-frame TTL, got %d", len(state.shared_elements))
 	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		testing.expectf(t, len(state.fonts.cpu_ft_cache.faces) <= 128,
 			"cpu_ft_cache.faces must stay bounded <= 128, got %d", len(state.fonts.cpu_ft_cache.faces))

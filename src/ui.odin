@@ -1708,7 +1708,6 @@ begin_layout :: proc(state: ^State) -> bool {
 	clear(&layout.building.indices)
 	clear(&layout.building.layers)
 	layout.open = 0
-	layout.open_depth = 0
 	root := Element{}
 	if _, error := append(&layout.building.elements, root); error != nil {
 		layout_submit_failed(state, "could not allocate the viewport element")
@@ -1718,19 +1717,10 @@ begin_layout :: proc(state: ^State) -> bool {
 }
 
 @(private)
-MAX_ELEMENT_DEPTH :: 256
-
-@(private)
 open_element :: proc(state: ^State, identifier: ID, kind: Auto_ID_Kind = .Box) -> Element_ID {
-	if state == nil || !state.is_frame_open || state.layout.layout_failed {return {}}
-	if state.layout.open_depth >= MAX_ELEMENT_DEPTH {
-		layout_submit_failed(state, "element nesting depth exceeded limit")
-		return {}
-	}
 	index := add_element(state, identifier, kind)
 	if index == 0 {return {}}
 	state.layout.open = index
-	state.layout.open_depth += 1
 	return {state.layout.building.elements[index].id}
 }
 
@@ -1743,7 +1733,6 @@ close_element :: proc(state: ^State) {
 		return
 	}
 	frame.open = frame.building.elements[frame.open].parent
-	if frame.open_depth > 0 {frame.open_depth -= 1}
 }
 
 @(private)
@@ -2334,7 +2323,6 @@ Layout :: struct {
 	roots:          [dynamic]Frame_Root,
 	reuse_match:    [dynamic]int,
 	open:           int,
-	open_depth:     int,
 }
 
 Scroll_Info :: struct {
@@ -2707,31 +2695,59 @@ frame_order :: proc(layout: ^Element_Frame, roots: []Frame_Root) {
 		}
 		roots[j + 1] = key
 	}
-	for tree in roots {
-		emit_subtree_order(layout, tree.index, 0)
+	// Iterative DFS (no recursion / no arbitrary nesting depth limit) that emits
+	// non-sticky flow children before sticky flow children so pinned headers paint on top.
+	Order_Frame :: struct {
+		index:        int,
+		next_child:   int,
+		sticky_phase: bool,
+		has_sticky:   bool,
 	}
-}
-
-@(private = "file")
-emit_subtree_order :: proc(layout: ^Element_Frame, index: int, depth: int) {
-	if depth > MAX_ELEMENT_DEPTH + 4 {return}
 	elements := layout.elements[:]
-	if index != 0 {append(&layout.order, index)}
-	has_sticky := false
-	for child := layout_engine.flow_element(elements, elements[index].first_child); child != 0; child = layout_engine.flow_element(elements, elements[child].next_sibling) {
-		if elements[child].rules.sticky_top != nil {
-			has_sticky = true
-			continue
+	stack := make([dynamic]Order_Frame, 0, 32, context.temp_allocator)
+	for tree in roots {
+		clear(&stack)
+		root := tree.index
+		if root != 0 {append(&layout.order, root)}
+		append(&stack, Order_Frame{
+			index      = root,
+			next_child = layout_engine.flow_element(elements, elements[root].first_child),
+		})
+		for len(stack) > 0 {
+			top := &stack[len(stack) - 1]
+			child := top.next_child
+			for child != 0 {
+				is_sticky := elements[child].rules.sticky_top != nil
+				if !top.sticky_phase {
+					if is_sticky {
+						top.has_sticky = true
+						child = layout_engine.flow_element(elements, elements[child].next_sibling)
+						continue
+					}
+				} else if !is_sticky {
+					child = layout_engine.flow_element(elements, elements[child].next_sibling)
+					continue
+				}
+				break
+			}
+			if child != 0 {
+				top.next_child = layout_engine.flow_element(elements, elements[child].next_sibling)
+				append(&layout.order, child)
+				append(&stack, Order_Frame{
+					index      = child,
+					next_child = layout_engine.flow_element(elements, elements[child].first_child),
+				})
+				continue
+			}
+			if !top.sticky_phase && top.has_sticky {
+				top.sticky_phase = true
+				top.next_child = layout_engine.flow_element(elements, elements[top.index].first_child)
+				continue
+			}
+			elements[top.index].subtree_end = len(layout.order)
+			pop(&stack)
 		}
-		emit_subtree_order(layout, child, depth + 1)
 	}
-	if has_sticky {
-		for child := layout_engine.flow_element(elements, elements[index].first_child); child != 0; child = layout_engine.flow_element(elements, elements[child].next_sibling) {
-			if elements[child].rules.sticky_top == nil {continue}
-			emit_subtree_order(layout, child, depth + 1)
-		}
-	}
-	elements[index].subtree_end = len(layout.order)
 }
 
 // Jetpack Compose BoxWithConstraints parity: synchronously computes available

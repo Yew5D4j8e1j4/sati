@@ -32,14 +32,15 @@ path_combine :: proc(
 	op: Path_Bool_Op,
 	tolerance: f32 = 0.25,
 	allocator := context.temp_allocator,
+	max_edges: int = 8192, // <= 0 for unlimited
 ) -> Path_2D {
 	result := path_init(allocator)
 	tol_f32 := (math.is_nan(tolerance) || math.is_inf(tolerance)) ? f32(0.25) : tolerance
 	tol := f64(max(tol_f32, f32(0.05)))
 
-	edges_a := flatten_verbs_to_edges(a, tol)
+	edges_a := flatten_verbs_to_edges(a, tol, max_edges)
 	defer delete(edges_a)
-	edges_b := flatten_verbs_to_edges(b, tol)
+	edges_b := flatten_verbs_to_edges(b, tol, max_edges)
 	defer delete(edges_b)
 
 	if len(edges_a) == 0 && len(edges_b) == 0 {return result}
@@ -73,23 +74,22 @@ path_combine :: proc(
 	return result
 }
 
-PATH_BOOL_MAX_EDGES :: 2048
-
 @(private = "file")
 p2d_finite :: #force_inline proc(p: P2_D) -> bool {
 	return !math.is_nan(p.x) && !math.is_inf(p.x) && !math.is_nan(p.y) && !math.is_inf(p.y)
 }
 
 @(private = "file")
-flatten_verbs_to_edges :: proc(verbs: []Path_Verb, tol: f64) -> [dynamic]Poly_Edge {
-	edges := make([dynamic]Poly_Edge, 0, min(len(verbs) * 2, PATH_BOOL_MAX_EDGES))
+flatten_verbs_to_edges :: proc(verbs: []Path_Verb, tol: f64, max_edges: int) -> [dynamic]Poly_Edge {
+	init_cap := max_edges > 0 ? min(len(verbs) * 2, max_edges) : len(verbs) * 2
+	edges := make([dynamic]Poly_Edge, 0, init_cap)
 	cur := P2_D{}
 	sub_start := P2_D{}
 	has_sub := false
 	sub_count := 0
 
-	push_edge :: proc(edges: ^[dynamic]Poly_Edge, p0, p1: P2_D) {
-		if len(edges) >= PATH_BOOL_MAX_EDGES {return}
+	push_edge :: proc(edges: ^[dynamic]Poly_Edge, p0, p1: P2_D, max_edges: int) {
+		if max_edges > 0 && len(edges) >= max_edges {return}
 		if !p2d_finite(p0) || !p2d_finite(p1) {return}
 		dx := p1.x - p0.x
 		dy := p1.y - p0.y
@@ -98,9 +98,9 @@ flatten_verbs_to_edges :: proc(verbs: []Path_Verb, tol: f64) -> [dynamic]Poly_Ed
 		}
 	}
 
-	close_sub :: proc(edges: ^[dynamic]Poly_Edge, cur, start: P2_D, has_sub: ^bool, sub_count: ^int) {
+	close_sub :: proc(edges: ^[dynamic]Poly_Edge, cur, start: P2_D, has_sub: ^bool, sub_count: ^int, max_edges: int) {
 		if has_sub^ && sub_count^ >= 2 {
-			push_edge(edges, cur, start)
+			push_edge(edges, cur, start, max_edges)
 		}
 		has_sub^ = false
 		sub_count^ = 0
@@ -109,7 +109,7 @@ flatten_verbs_to_edges :: proc(verbs: []Path_Verb, tol: f64) -> [dynamic]Poly_Ed
 	for v in verbs {
 		switch v.kind {
 		case .Move_To:
-			close_sub(&edges, cur, sub_start, &has_sub, &sub_count)
+			close_sub(&edges, cur, sub_start, &has_sub, &sub_count, max_edges)
 			cur = {f64(v.p0.x), f64(v.p0.y)}
 			sub_start = cur
 			has_sub = true
@@ -121,7 +121,7 @@ flatten_verbs_to_edges :: proc(verbs: []Path_Verb, tol: f64) -> [dynamic]Poly_Ed
 				sub_start = p1
 				has_sub = true
 			} else {
-				push_edge(&edges, cur, p1)
+				push_edge(&edges, cur, p1, max_edges)
 				cur = p1
 				sub_count += 1
 			}
@@ -134,20 +134,20 @@ flatten_verbs_to_edges :: proc(verbs: []Path_Verb, tol: f64) -> [dynamic]Poly_Ed
 				sub_start = p0
 				has_sub = true
 			}
-			flatten_cubic_edges(&edges, p0, c1, c2, p3, tol, 0)
+			flatten_cubic_edges(&edges, p0, c1, c2, p3, tol, 0, max_edges)
 			cur = p3
 			sub_count += 1
 		case .Close:
-			close_sub(&edges, cur, sub_start, &has_sub, &sub_count)
+			close_sub(&edges, cur, sub_start, &has_sub, &sub_count, max_edges)
 		}
 	}
-	close_sub(&edges, cur, sub_start, &has_sub, &sub_count)
+	close_sub(&edges, cur, sub_start, &has_sub, &sub_count, max_edges)
 	return edges
 }
 
 @(private = "file")
-flatten_cubic_edges :: proc(edges: ^[dynamic]Poly_Edge, p0, c1, c2, p3: P2_D, tol: f64, depth: int) {
-	if len(edges) >= PATH_BOOL_MAX_EDGES {return}
+flatten_cubic_edges :: proc(edges: ^[dynamic]Poly_Edge, p0, c1, c2, p3: P2_D, tol: f64, depth: int, max_edges: int) {
+	if max_edges > 0 && len(edges) >= max_edges {return}
 	if !p2d_finite(p0) || !p2d_finite(c1) || !p2d_finite(c2) || !p2d_finite(p3) {return}
 	dx := p3.x - p0.x
 	dy := p3.y - p0.y
@@ -167,8 +167,8 @@ flatten_cubic_edges :: proc(edges: ^[dynamic]Poly_Edge, p0, c1, c2, p3: P2_D, to
 	p012 := (p01 + p12) * 0.5
 	p123 := (p12 + p23) * 0.5
 	mid := (p012 + p123) * 0.5
-	flatten_cubic_edges(edges, p0, p01, p012, mid, tol, depth + 1)
-	flatten_cubic_edges(edges, mid, p123, p23, p3, tol, depth + 1)
+	flatten_cubic_edges(edges, p0, p01, p012, mid, tol, depth + 1, max_edges)
+	flatten_cubic_edges(edges, mid, p123, p23, p3, tol, depth + 1, max_edges)
 }
 
 @(private = "file")
