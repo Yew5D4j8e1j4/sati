@@ -371,19 +371,23 @@ time_picker :: proc(
 				text(fmt.tprintf("%02d", value.minute), .Display_Small, m_fg, ctx = ctx)
 			}
 			// Vertical AM / PM toggle.
+			outer_r := shape_corners(.Small)
+			inner_r := max(outer_r.top_left - 1, f32(0))
 			if sati.box({
 				layout_direction = .TopToBottom,
 				width            = sati.fixed(52),
 				height           = sati.fixed(64),
-				corner_radius    = shape_corners(.Small),
+				padding          = sati.insets(1),
+				corner_radius    = outer_r,
 				border           = {width = sati.insets(1), color = s.outline},
 				clip             = {horizontal = true, vertical = true},
 			}, "ampm", ctx) {
 				if sati.box({
-					width     = sati.grow(),
-					height    = sati.grow(),
-					alignment = {.Center, .Center},
-					color     = !is_pm ? sati.Color(s.tertiary_container) : nil,
+					width         = sati.grow(),
+					height        = sati.grow(),
+					alignment     = {.Center, .Center},
+					color         = !is_pm ? sati.Color(s.tertiary_container) : nil,
+					corner_radius = {top_left = inner_r, top_right = inner_r},
 				}, "am", ctx) {
 					if sati.interact(sati.get_element_id(ctx = ctx), {}, ctx).activated && is_pm {
 						value.hour = (value.hour - 12 + 24) % 24
@@ -394,10 +398,11 @@ time_picker :: proc(
 				}
 				divider(id = "ap_d", ctx = ctx)
 				if sati.box({
-					width     = sati.grow(),
-					height    = sati.grow(),
-					alignment = {.Center, .Center},
-					color     = is_pm ? sati.Color(s.tertiary_container) : nil,
+					width         = sati.grow(),
+					height        = sati.grow(),
+					alignment     = {.Center, .Center},
+					color         = is_pm ? sati.Color(s.tertiary_container) : nil,
+					corner_radius = {bottom_left = inner_r, bottom_right = inner_r},
 				}, "pm", ctx) {
 					if sati.interact(sati.get_element_id(ctx = ctx), {}, ctx).activated && !is_pm {
 						value.hour = (value.hour + 12) % 24

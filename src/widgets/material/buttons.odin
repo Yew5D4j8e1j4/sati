@@ -328,9 +328,11 @@ segmented_button :: proc(
 	border_col := disabled ? with_alpha(s.on_surface, DISABLED_CONT_ALPHA) : s.outline
 
 	seg_h := max(40 + density_delta(ctx), 32)
+	inner_r := f32(seg_h - 2) * 0.5
 	if sati.box({
 		width         = sati.fit(),
 		height        = sati.fixed(seg_h),
+		padding       = sati.insets(1),
 		corner_radius = shape_corners(.Full),
 		border        = {width = sati.insets(1), color = border_col},
 		clip          = {horizontal = true, vertical = true},
@@ -341,15 +343,25 @@ segmented_button :: proc(
 			bg := is_sel ? sati.Color(s.secondary_container) : nil
 			fg := disabled ? with_alpha(s.on_surface, DISABLED_TEXT_ALPHA) : (is_sel ? s.on_secondary_container : s.on_surface)
 			div_border := [1]sati.Border{{width = {left = 1}, color = border_col}}
+			seg_radii: sati.Corner_Radius
+			if i == 0 {
+				seg_radii.top_left = inner_r
+				seg_radii.bottom_left = inner_r
+			}
+			if i == len(options) - 1 {
+				seg_radii.top_right = inner_r
+				seg_radii.bottom_right = inner_r
+			}
 			if sati.rich_box({
-				width     = sati.fit(min = 64),
-				height    = sati.grow(),
-				padding   = {left = 16, right = 16},
-				child_gap = 8,
-				alignment = {.Center, .Center},
-				color     = bg,
-				border    = i > 0 ? div_border[:] : nil,
-				clip      = {horizontal = true, vertical = true},
+				width         = sati.fit(min = 64),
+				height        = sati.grow(),
+				padding       = {left = 16, right = 16},
+				child_gap     = 8,
+				alignment     = {.Center, .Center},
+				color         = bg,
+				corner_radius = seg_radii,
+				border        = i > 0 ? div_border[:] : nil,
+				clip          = {horizontal = true, vertical = true},
 			}, seg_id, ctx) {
 				el := sati.get_element_id(ctx = ctx)
 				resp := sati.interact(el, {disabled = disabled}, ctx)
