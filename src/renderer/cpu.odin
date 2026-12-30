@@ -2910,6 +2910,28 @@ CPU_Cached_Image :: struct {
 
 // Reusable state for rendering Paint_Frame display lists onto any Target.
 // Independent of SDL, Wayland, and windowing.
+CPU_SHADOW_CACHE_CAP :: 64
+
+@(private)
+CPU_Shadow_Key :: struct {
+	radii_q:   [4]u16, // quantized to 1/4 px
+	sigma_q:   u16,    // quantized to 1/16 px
+	box_w:     u16,    // 0 for 9-slice patch, >0 for exact-size small shadow
+	box_h:     u16,
+	is_9slice: bool,
+}
+
+@(private)
+CPU_Shadow_Entry :: struct {
+	key:      CPU_Shadow_Key,
+	pixels:   [dynamic]u8,
+	width:    int,
+	height:   int,
+	slice:    int, // corner width/height for 9-slice
+	last_use: u64,
+	valid:    bool,
+}
+
 CPU_Renderer :: struct {
 	allocator:        mem.Allocator,
 	scratch:          Scratch,
@@ -2919,6 +2941,8 @@ CPU_Renderer :: struct {
 	glyph_scratch:    [dynamic]u8,
 	glyph_arena:      [dynamic]u8,
 	glyph_cache:      map[Glyph_Key]CPU_Cached_Glyph,
+	shadow_cache:     [CPU_SHADOW_CACHE_CAP]CPU_Shadow_Entry,
+	shadow_clock:     u64,
 	image_scratch:    [dynamic]u32,
 	image_cache:      map[Image_Handle]CPU_Cached_Image,
 	path_scratch:     [dynamic]Path_Element,
@@ -2970,6 +2994,9 @@ cpu_destroy :: proc(r: ^CPU_Renderer) {
 	delete(r.glyph_scratch)
 	delete(r.glyph_arena)
 	delete(r.glyph_cache)
+	for &se in r.shadow_cache {
+		delete(se.pixels)
+	}
 	delete(r.image_scratch)
 	for _, &ci in r.image_cache {
 		delete(ci.pixels)
@@ -4277,6 +4304,45 @@ draw_shadow_cmd :: proc(
 	h := y1 - y0
 	if w <= 0 || h <= 0 {return}
 
+	brush := Brush{rgba_to_argb(col), .Source_Over}
+
+	// Qt QPixmapDropShadowFilter / QPixmapCache parity:
+	// Cache outer shadows as a minimal 9-slice patch (large rects) or exact A8 mask (small rects)
+	// so repeated/large shadows avoid per-pixel erf() evaluation completely.
+	if !d.inset && sigma >= 0.5 && shape_size.x >= 1.0 && shape_size.y >= 1.0 {
+		left_f := cx - shape_size.x * 0.5
+		top_f := cy - shape_size.y * 0.5
+		bx := int(math.round(left_f))
+		by := int(math.round(top_f))
+		bw := max(1, int(math.round(shape_size.x)))
+		bh := max(1, int(math.round(shape_size.y)))
+		pad := int(math.ceil(3.0 * sigma + 1.0))
+		max_r := max(max(shape_radii[0], shape_radii[1]), max(shape_radii[2], shape_radii[3]))
+		slice_px := int(math.ceil(max_r)) + 2 * pad
+		radii_q := [4]u16{
+			u16(clamp(math.round(shape_radii[0] * 4.0), 0, 65535)),
+			u16(clamp(math.round(shape_radii[1] * 4.0), 0, 65535)),
+			u16(clamp(math.round(shape_radii[2] * 4.0), 0, 65535)),
+			u16(clamp(math.round(shape_radii[3] * 4.0), 0, 65535)),
+		}
+		sigma_q := u16(clamp(math.round(sigma * 16.0), 1, 65535))
+		min_9slice_dim := 2 * (int(math.ceil(max_r)) + pad)
+		if bw >= min_9slice_dim && bh >= min_9slice_dim && (2 * slice_px + 1) <= 256 {
+			key := CPU_Shadow_Key{radii_q = radii_q, sigma_q = sigma_q, is_9slice = true}
+			if entry := cpu_shadow_cache_get_or_build(r, key, shape_radii, sigma, pad, slice_px, 0, 0); entry != nil {
+				cpu_blit_shadow_9slice(target, entry, bx - pad, by - pad, bw + 2 * pad, bh + 2 * pad, brush, clip, mask)
+				return
+			}
+		} else if bw + 2 * pad <= 256 && bh + 2 * pad <= 256 && bw <= 65535 && bh <= 65535 {
+			key := CPU_Shadow_Key{radii_q = radii_q, sigma_q = sigma_q, box_w = u16(bw), box_h = u16(bh), is_9slice = false}
+			if entry := cpu_shadow_cache_get_or_build(r, key, shape_radii, sigma, pad, 0, bw, bh); entry != nil {
+				a8 := A8_Mask{pixels = entry.pixels[:entry.width * entry.height], width = entry.width, height = entry.height, stride = entry.width}
+				_ = blit_mask(target, a8, bx - pad, by - pad, brush, clip, mask)
+				return
+			}
+		}
+	}
+
 	if resize(&r.glyph_scratch, w * h) != nil {return}
 	prep: CPU_Prepared_Blurred_Rect
 	if sigma > 0.0 && min(shape_size.x, shape_size.y) > 0.0 {
@@ -4300,9 +4366,206 @@ draw_shadow_cmd :: proc(
 		}
 	}
 
-	brush := Brush{rgba_to_argb(col), .Source_Over}
 	a8 := A8_Mask{pixels = r.glyph_scratch[:w * h], width = w, height = h, stride = w}
 	_ = blit_mask(target, a8, x0, y0, brush, clip, mask)
+}
+
+@(private = "file")
+cpu_shadow_cache_get_or_build :: proc(
+	r: ^CPU_Renderer,
+	key: CPU_Shadow_Key,
+	radii: [4]f32,
+	sigma: f32,
+	pad, slice_px, box_w, box_h: int,
+) -> ^CPU_Shadow_Entry {
+	r.shadow_clock += 1
+	victim := 0
+	oldest := max(u64)
+	for i in 0 ..< CPU_SHADOW_CACHE_CAP {
+		e := &r.shadow_cache[i]
+		if e.valid && e.key == key {
+			e.last_use = r.shadow_clock
+			return e
+		}
+		if !e.valid {
+			victim = i
+			oldest = 0
+		} else if e.last_use < oldest {
+			oldest = e.last_use
+			victim = i
+		}
+	}
+
+	e := &r.shadow_cache[victim]
+	if e.pixels.allocator.procedure == nil {
+		e.pixels.allocator = r.allocator
+	}
+	pw, ph: int
+	synth_w, synth_h: f32
+	if key.is_9slice {
+		pw = 2 * slice_px + 1
+		ph = 2 * slice_px + 1
+		synth_w = f32(pw - 2 * pad)
+		synth_h = f32(ph - 2 * pad)
+	} else {
+		pw = box_w + 2 * pad
+		ph = box_h + 2 * pad
+		synth_w = f32(box_w)
+		synth_h = f32(box_h)
+	}
+	if pw <= 0 || ph <= 0 || resize(&e.pixels, pw * ph) != nil {return nil}
+
+	shape_size := [2]f32{synth_w, synth_h}
+	prep := cpu_prepare_blurred_rect(shape_size, radii, sigma)
+	cx := f32(pw) * 0.5
+	cy := f32(ph) * 0.5
+	for py in 0 ..< ph {
+		fy := f32(py) + 0.5 - cy
+		row_off := py * pw
+		for px in 0 ..< pw {
+			fx := f32(px) + 0.5 - cx
+			cov := cpu_shadow_coverage({fx, fy}, shape_size, radii, sigma, prep)
+			e.pixels[row_off + px] = u8(clamp(math.round(cov * 255.0), f32(0.0), f32(255.0)))
+		}
+	}
+	e.key = key
+	e.width = pw
+	e.height = ph
+	e.slice = slice_px
+	e.last_use = r.shadow_clock
+	e.valid = true
+	return e
+}
+
+@(private = "file")
+cpu_shadow_blend_span :: proc(target: Target, y, x0, x1: int, color: u32, clip: Clip, path_clip: ^Clip_Mask) {
+	if y < clip.top || y >= clip.bottom || y < 0 || y >= target.height {return}
+	l := max(max(x0, clip.left), 0)
+	ri := min(min(x1, clip.right), target.width)
+	if l >= ri {return}
+	dst_row := target.pixels[y * target.stride:]
+	if path_clip == nil {
+		weight := 255 - (color >> 24)
+		if weight == 0 {
+			for col in l ..< ri {dst_row[col] = color}
+		} else {
+			for col in l ..< ri {dst_row[col] = color + multiply(dst_row[col], weight)}
+		}
+		return
+	}
+	for span in clip_row(path_clip, y) {
+		sl := max(l, span.left)
+		sr := min(ri, span.right)
+		if sl >= sr {continue}
+		c := span.alpha == 255 ? color : multiply(color, span.alpha)
+		weight := 255 - (c >> 24)
+		for col in sl ..< sr {dst_row[col] = weight == 0 ? c : c + multiply(dst_row[col], weight)}
+	}
+}
+
+@(private = "file")
+cpu_blit_shadow_9slice :: proc(
+	target: Target,
+	e: ^CPU_Shadow_Entry,
+	sx0, sy0, sw, sh: int,
+	brush: Brush,
+	clip: Clip,
+	path_clip: ^Clip_Mask,
+) {
+	s := e.slice
+	pw := e.width
+	sx1 := sx0 + sw
+	sy1 := sy0 + sh
+	mid_l := sx0 + s
+	mid_r := sx1 - s
+	mid_t := sy0 + s
+	mid_b := sy1 - s
+
+	// 1. Four corners via blit_mask (exact corner slices).
+	tl := A8_Mask{pixels = e.pixels[0:], width = s, height = s, stride = pw}
+	tr := A8_Mask{pixels = e.pixels[s + 1:], width = s, height = s, stride = pw}
+	bl := A8_Mask{pixels = e.pixels[(s + 1) * pw:], width = s, height = s, stride = pw}
+	br := A8_Mask{pixels = e.pixels[(s + 1) * pw + (s + 1):], width = s, height = s, stride = pw}
+	_ = blit_mask(target, tl, sx0, sy0, brush, clip, path_clip)
+	_ = blit_mask(target, tr, mid_r, sy0, brush, clip, path_clip)
+	_ = blit_mask(target, bl, sx0, mid_b, brush, clip, path_clip)
+	_ = blit_mask(target, br, mid_r, mid_b, brush, clip, path_clip)
+
+	// 2. Top and bottom stretched horizontal edges (constant coverage per scanline).
+	if mid_r > mid_l {
+		for dy in 0 ..< s {
+			cov := u32(e.pixels[dy * pw + s])
+			if cov != 0 {
+				c := cov == 255 ? brush.color : multiply(brush.color, cov)
+				cpu_shadow_blend_span(target, sy0 + dy, mid_l, mid_r, c, clip, path_clip)
+			}
+			bcov := u32(e.pixels[(s + 1 + dy) * pw + s])
+			if bcov != 0 {
+				c := bcov == 255 ? brush.color : multiply(brush.color, bcov)
+				cpu_shadow_blend_span(target, mid_b + dy, mid_l, mid_r, c, clip, path_clip)
+			}
+		}
+	}
+
+	// 3. Left and right stretched vertical edges (reuse single L1-hot middle row).
+	if mid_b > mid_t {
+		yt := max(max(mid_t, clip.top), 0)
+		yb := min(min(mid_b, clip.bottom), target.height)
+		mid_row := e.pixels[s * pw:]
+		// Left edge
+		ll := max(max(sx0, clip.left), 0)
+		lr := min(min(mid_l, clip.right), target.width)
+		if ll < lr && yt < yb {
+			if path_clip == nil {
+				for y in yt ..< yb {
+					dst_row := target.pixels[y * target.stride:]
+					for col in ll ..< lr {
+						cov := u32(mid_row[col - sx0])
+						if cov == 0 {continue}
+						c := cov == 255 ? brush.color : multiply(brush.color, cov)
+						w := 255 - (c >> 24)
+						dst_row[col] = w == 0 ? c : c + multiply(dst_row[col], w)
+					}
+				}
+			} else {
+				edge_mask := A8_Mask{pixels = mid_row[:s], width = s, height = 1, stride = s}
+				for y in yt ..< yb {
+					_ = blit_mask(target, edge_mask, sx0, y, brush, clip, path_clip)
+				}
+			}
+		}
+		// Right edge
+		rl := max(max(mid_r, clip.left), 0)
+		rr := min(min(sx1, clip.right), target.width)
+		if rl < rr && yt < yb {
+			if path_clip == nil {
+				for y in yt ..< yb {
+					dst_row := target.pixels[y * target.stride:]
+					for col in rl ..< rr {
+						cov := u32(mid_row[s + 1 + (col - mid_r)])
+						if cov == 0 {continue}
+						c := cov == 255 ? brush.color : multiply(brush.color, cov)
+						w := 255 - (c >> 24)
+						dst_row[col] = w == 0 ? c : c + multiply(dst_row[col], w)
+					}
+				}
+			} else {
+				edge_mask := A8_Mask{pixels = mid_row[s + 1 : s + 1 + s], width = s, height = 1, stride = s}
+				for y in yt ..< yb {
+					_ = blit_mask(target, edge_mask, mid_r, y, brush, clip, path_clip)
+				}
+			}
+		}
+	}
+
+	// 4. Solid center interior (coverage = 255).
+	if mid_r > mid_l && mid_b > mid_t {
+		yt := max(max(mid_t, clip.top), 0)
+		yb := min(min(mid_b, clip.bottom), target.height)
+		for y in yt ..< yb {
+			cpu_shadow_blend_span(target, y, mid_l, mid_r, brush.color, clip, path_clip)
+		}
+	}
 }
 
 // Fast 2-pass separable Gaussian blur over premultiplied ARGB8888 pixels.

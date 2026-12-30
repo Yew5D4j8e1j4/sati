@@ -8558,3 +8558,177 @@ test_scroll_blit_pixel_exact_parity :: proc(t: ^testing.T) {
 	// 4. Scroll DOWN by 60px while mutating an interior visible card (hover-while-scrolling) -> 0 pixel diffs.
 	verify_scroll_step(t, &ctx, font, scroller_id, 192, 5, false, "scroll down +60px with interior card mutation")
 }
+
+
+@(test)
+test_cpu_shadow_9slice_cache_parity :: proc(t: ^testing.T) {
+	ctx: Context
+	W, H :: 360, 280
+	if !testing.expect(t, init_headless(W, H, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	// Render a scene containing both large 9-slice shadows (220x90) and small exact-cached shadows (44x22).
+	build_shadows :: proc(c: ^Context) {
+		if box({
+			layout_direction = .TopToBottom,
+			width            = grow(),
+			height           = grow(),
+			padding          = insets(20),
+			child_gap        = 20,
+			color            = RGBA{0.94, 0.95, 0.97, 1},
+		}, "root", c) {
+			// Large card -> hits 9-slice shadow cache.
+			if box({
+				width         = fixed(220),
+				height        = fixed(90),
+				color         = RGBA{1, 1, 1, 1},
+				corner_radius = corners(12),
+				shadow        = {color = RGBA{0, 0, 0, 0.45}, offset = {0, 4}, blur = 12},
+			}, "big_card", c) {}
+			// Second large card with different size but same (radii, blur) -> reuses same 9-slice patch!
+			if box({
+				width         = fixed(300),
+				height        = fixed(64),
+				color         = RGBA{1, 1, 1, 1},
+				corner_radius = corners(12),
+				shadow        = {color = RGBA{0.1, 0.2, 0.5, 0.4}, offset = {2, 3}, blur = 12},
+			}, "big_card_2", c) {}
+			// Row of small buttons -> hits exact-size shadow cache.
+			if box({layout_direction = .LeftToRight, child_gap = 12}, "btn_row", c) {
+				for i in 0 ..< 4 {
+					if box({
+						width         = fixed(44),
+						height        = fixed(22),
+						color         = RGBA{0.2, 0.45, 0.9, 1},
+						corner_radius = corners(4),
+						shadow        = {color = RGBA{0, 0, 0, 0.4}, offset = {0, 2}, blur = 6},
+					}, id("sb", u64(i)), c) {}
+				}
+			}
+		}
+	}
+
+	pix: [dynamic]u8
+	defer delete(pix)
+	_ = begin_frame(&ctx)
+	build_shadows(&ctx)
+	w, h, ok := end_frame_to_pixels(&pix, &ctx)
+	if !testing.expect(t, ok && w == W && h == H) {return}
+
+	// Verify shadow pixels actually rendered around both big_card (below y=110) and small buttons.
+	// Background is (240, 242, 247); shadow darkens pixels beneath big_card at (130, 114).
+	sample_idx := (114 * W + 130) * 4
+	testing.expect(t, pix[sample_idx] < 220, "9-slice shadow must darken pixels below big_card")
+
+	// Verify cache populated both a 9-slice entry and an exact-size entry.
+	state := get_context_state(&ctx)
+	has_9slice, has_exact := false, false
+	for e in state.cpu_surface.cpu.shadow_cache {
+		if !e.valid {continue}
+		if e.key.is_9slice {has_9slice = true} else {has_exact = true}
+	}
+	testing.expect(t, has_9slice, "expected 9-slice shadow cache entry")
+	testing.expect(t, has_exact, "expected exact-size small shadow cache entry")
+}
+
+@(test)
+test_partial_layout_reuse_exact_parity :: proc(t: ^testing.T) {
+	ctx: Context
+	W, H :: 600, 480
+	if !testing.expect(t, init_headless(W, H, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+
+	font, ferr := load_test_font(&ctx)
+	if !testing.expect(t, ferr == .None && font != INVALID_FONT) {return}
+
+	build_tree :: proc(c: ^Context, f: Font, count: int, tall_idx: int, pulse: f32) -> Element_ID {
+		scroller: Element_ID
+		if box({
+			layout_direction = .TopToBottom,
+			width            = grow(),
+			height           = grow(),
+			padding          = insets(12),
+			child_gap        = 8,
+			scroll           = {vertical = true},
+			clip             = {vertical = true},
+		}, "root", c) {
+			scroller = resolve_element_id(get_context_state(c), {})
+			for i in 0 ..< count {
+				h := f32(i == tall_idx ? 76 : 36)
+				if box({
+					layout_direction = .LeftToRight,
+					width            = grow(),
+					height           = fixed(h),
+					padding          = {left = 10, right = 10},
+					child_gap        = 8,
+					alignment        = {.Start, .Center},
+					color            = RGBA{0.15 + pulse, 0.2, 0.3, 1},
+				}, id("row", u64(i)), c) {
+					if box({width = fixed(20), height = fixed(20)}, id("ico", u64(i)), c) {}
+					text(i == tall_idx ? "Mutated tall row with wrapping text content" : "Unchanged sibling row", {
+						font = f, font_size = 13, wrap_mode = .Words, color = RGBA{1, 1, 1, 1},
+					}, c)
+				}
+			}
+		}
+		return scroller
+	}
+
+	check_against_fresh :: proc(t: ^testing.T, ctx: ^Context, f: Font, count, tall_idx: int, scroll_y: f32, label: string) {
+		state := get_context_state(ctx)
+		got := state.layout.completed.elements[:]
+
+		ref_ctx: Context
+		if !testing.expect(t, init_headless(W, H, ctx = &ref_ctx) == .None) {return}
+		defer deinit(&ref_ctx)
+		ref_font, rerr := load_test_font(&ref_ctx)
+		if !testing.expect(t, rerr == .None) {return}
+		_ = begin_frame(&ref_ctx)
+		ref_sc := build_tree(&ref_ctx, ref_font, count, tall_idx, 0)
+		_ = end_frame(&ref_ctx)
+		if scroll_y != 0 {
+			set_scroll_offset({0, scroll_y}, ref_sc, &ref_ctx)
+			_ = begin_frame(&ref_ctx)
+			_ = build_tree(&ref_ctx, ref_font, count, tall_idx, 0)
+			_ = end_frame(&ref_ctx)
+		}
+		ref := get_context_state(&ref_ctx).layout.completed.elements[:]
+		if !testing.expect_value(t, len(got), len(ref)) {return}
+		for i in 1 ..< len(got) {
+			testing.expectf(t, got[i].geometry.bounds == ref[i].geometry.bounds,
+				"%s elem %d bounds mismatch: got %v, want %v", label, i, got[i].geometry.bounds, ref[i].geometry.bounds)
+			testing.expectf(t, got[i].geometry.content_size == ref[i].geometry.content_size,
+				"%s elem %d content_size mismatch: got %v, want %v", label, i, got[i].geometry.content_size, ref[i].geometry.content_size)
+		}
+	}
+
+	// Frame 0: initial full layout (30 rows).
+	_ = begin_frame(&ctx)
+	sc := build_tree(&ctx, font, 30, -1, 0)
+	_ = end_frame(&ctx)
+
+	// Frame 1: Level 1 whole-tree exact reuse (only color pulse changed).
+	_ = begin_frame(&ctx)
+	_ = build_tree(&ctx, font, 30, -1, 0.05)
+	_ = end_frame(&ctx)
+	check_against_fresh(t, &ctx, font, 30, -1, 0, "level1 exact reuse")
+
+	// Frame 2: Level 1 scroll-only reuse (only child_offset changed).
+	set_scroll_offset({0, 96}, sc, &ctx)
+	_ = begin_frame(&ctx)
+	_ = build_tree(&ctx, font, 30, -1, 0.05)
+	_ = end_frame(&ctx)
+	check_against_fresh(t, &ctx, font, 30, -1, 96, "level1 scroll-only reuse")
+
+	// Frame 3: Level 2 partial subtree reuse (row 5 grew from 36 -> 76px, 29 sibling subtrees reused!).
+	_ = begin_frame(&ctx)
+	_ = build_tree(&ctx, font, 30, 5, 0.05)
+	_ = end_frame(&ctx)
+	check_against_fresh(t, &ctx, font, 30, 5, 96, "level2 single-row height mutation")
+
+	// Frame 4: Level 2 partial subtree reuse (1 new row appended: 30 -> 31 rows).
+	_ = begin_frame(&ctx)
+	_ = build_tree(&ctx, font, 31, 5, 0.05)
+	_ = end_frame(&ctx)
+	check_against_fresh(t, &ctx, font, 31, 5, 96, "level2 row append")
+}

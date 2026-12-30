@@ -569,6 +569,7 @@ init_context :: proc(title: cstring,
 	state.layout.completed.scratch = &state.frame_scratch[0]
 	state.layout.building.scratch = &state.frame_scratch[1]
 	state.layout.roots.allocator = allocator
+	state.layout.reuse_match.allocator = allocator
 	state.paint_frame.commands.allocator        = allocator
 	state.paint_frame.layer_passes.allocator    = allocator
 	state.paint_frame.layer_commands.allocator  = allocator
@@ -844,6 +845,7 @@ deinit :: proc(ctx: ^Context = nil) {
 		delete(frame.indices)
 	}
 	delete(state.layout.roots)
+	delete(state.layout.reuse_match)
 	delete(state.paint_frame.commands)
 	delete(state.paint_frame.layer_passes)
 	delete(state.paint_frame.layer_commands)

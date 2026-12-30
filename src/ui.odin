@@ -1899,6 +1899,7 @@ Layout :: struct {
 	completed:      Element_Frame,
 	building:       Element_Frame,
 	roots:          [dynamic]Frame_Root,
+	reuse_match:    [dynamic]int,
 	open:           int,
 }
 
@@ -1916,6 +1917,94 @@ completed_element :: proc(layout: ^Layout, id: u64) -> ^Element {
 }
 
 @(private)
+text_reflow_same :: proc(a, b: ^Frame_Text) -> bool {
+	if a == nil && b == nil {return true}
+	if a == nil || b == nil {return false}
+	return a.value == b.value &&
+		a.config.font == b.config.font &&
+		a.config.font_size == b.config.font_size &&
+		a.config.letter_spacing == b.config.letter_spacing &&
+		a.config.line_height == b.config.line_height &&
+		a.config.wrap_mode == b.config.wrap_mode &&
+		a.config.unscaled_text == b.config.unscaled_text &&
+		a.config.right_to_left == b.config.right_to_left &&
+		a.ellipsis == b.ellipsis &&
+		a.pre_shaped == b.pre_shaped
+}
+
+// Level 1: whole-tree exact / scroll-only layout reuse (zero map lookups, zero allocations).
+@(private)
+try_reuse_whole_layout :: proc(frame: ^Layout) -> bool {
+	b_elems := frame.building.elements[:]
+	c_elems := frame.completed.elements[:]
+	if len(b_elems) <= 1 || len(b_elems) != len(c_elems) {return false}
+	if frame.viewport != frame.completed.viewport || frame.pixel_density != frame.completed.pixel_density {return false}
+
+	any_offset_changed := false
+	for i in 1 ..< len(b_elems) {
+		b := &b_elems[i]
+		c := &c_elems[i]
+		if b.parent != c.parent || b.first_child != c.first_child || b.next_sibling != c.next_sibling {return false}
+		same_rules, same_off := layout_engine.layout_rules_same(&b.rules, &c.rules)
+		if !same_rules {return false}
+		if b.rules.intrinsic.reflow_height && !text_reflow_same(b.text, c.text) {return false}
+		if !same_off {any_offset_changed = true}
+	}
+
+	for i in 0 ..< len(b_elems) {
+		b_elems[i].geometry = c_elems[i].geometry
+	}
+	if any_offset_changed {
+		layout_engine.position_nodes(b_elems)
+	}
+	return true
+}
+
+// Level 2: bottom-up partial subtree matching (Qt QLayout::invalidate / dirty-subtree parity).
+// Populates frame.reuse_match[i] = j > 0 iff the entire subtree rooted at building[i] has
+// identical layout rules, child topology, and reflow-text inputs to completed[j].
+@(private)
+build_layout_subtree_reuse :: proc(frame: ^Layout) -> []int {
+	b_elems := frame.building.elements[:]
+	c_elems := frame.completed.elements[:]
+	if len(b_elems) <= 1 || len(c_elems) <= 1 || frame.pixel_density != frame.completed.pixel_density {return nil}
+	if resize(&frame.reuse_match, len(b_elems)) != nil {return nil}
+	match := frame.reuse_match[:]
+	match[0] = 0
+	any_match := false
+	for i := len(b_elems) - 1; i > 0; i -= 1 {
+		b := &b_elems[i]
+		match[i] = 0
+		if b.id == 0 || b.rules.attachment.active {continue}
+		j := frame.completed.indices[b.id]
+		if j <= 0 || j >= len(c_elems) {continue}
+		c := &c_elems[j]
+		if c.rules.attachment.active {continue}
+		same_rules, same_off := layout_engine.layout_rules_same(&b.rules, &c.rules)
+		if !same_rules || !same_off {continue}
+		if b.rules.intrinsic.reflow_height && !text_reflow_same(b.text, c.text) {continue}
+
+		// Verify all direct children match 1-to-1 in order (bottom-up guarantees children are already resolved).
+		cb := b.first_child
+		cc := c.first_child
+		children_ok := true
+		for cb != 0 && cc != 0 {
+			if match[cb] != cc {
+				children_ok = false
+				break
+			}
+			cb = b_elems[cb].next_sibling
+			cc = c_elems[cc].next_sibling
+		}
+		if children_ok && cb == 0 && cc == 0 {
+			match[i] = j
+			any_match = true
+		}
+	}
+	return any_match ? match : nil
+}
+
+@(private)
 prepaint :: proc(state: ^State) -> bool {
 	frame := &state.layout
 	if frame.open != 0 {
@@ -1924,7 +2013,11 @@ prepaint :: proc(state: ^State) -> bool {
 	}
 	elements := frame.building.elements[:]
 	t_layout := time.tick_now()
-	if !layout_engine.compute_layout(elements, {.X = frame.viewport.x, .Y = frame.viewport.y}, frame_text_reflow) {return false}
+	if !try_reuse_whole_layout(frame) {
+		reuse := build_layout_subtree_reuse(frame)
+		prev := reuse != nil ? frame.completed.elements[:] : nil
+		if !layout_engine.compute_layout(elements, {.X = frame.viewport.x, .Y = frame.viewport.y}, frame_text_reflow, prev, reuse) {return false}
+	}
 	state.frame_timings.layout_solve_us = f64(time.tick_since(t_layout)) / 1000.0
 
 	t_wrap := time.tick_now()

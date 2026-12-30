@@ -65,10 +65,36 @@ Layout_Rules :: struct {
 }
 
 Layout_Result :: struct {
-	bounds:       Bounds,
-	content_size: [Axis]f32,
+	bounds:           Bounds,
+	content_size:     [Axis]f32,
 	origin, size, minimum: [Axis]f32,
+	measured_size:    [Axis]f32,
+	measured_minimum: [Axis]f32,
 	flow_child_count: int,
+}
+
+layout_rules_same :: proc(a, b: ^Layout_Rules) -> (same_rules: bool, same_offset: bool) {
+	if a.sizing != b.sizing ||
+	   a.intrinsic != b.intrinsic ||
+	   a.start != b.start ||
+	   a.end != b.end ||
+	   a.attachment != b.attachment ||
+	   a.gap != b.gap ||
+	   a.cross_gap != b.cross_gap ||
+	   a.aspect_ratio != b.aspect_ratio ||
+	   a.alignment != b.alignment ||
+	   a.direction != b.direction ||
+	   a.wrap != b.wrap ||
+	   a.grid_columns != b.grid_columns ||
+	   a.overflow != b.overflow ||
+	   a.shrink != b.shrink ||
+	   len(a.grid_tracks) != len(b.grid_tracks) {
+		return false, false
+	}
+	for i in 0 ..< len(a.grid_tracks) {
+		if a.grid_tracks[i] != b.grid_tracks[i] {return false, false}
+	}
+	return true, a.child_offset == b.child_offset
 }
 
 Node :: struct {
@@ -80,8 +106,11 @@ Node :: struct {
 // Node zero is the viewport. Parents and attachment targets precede their children.
 compute_layout :: proc(elements: []$Element, viewport: [Axis]f32,
 	measure_height: proc(element: ^Element, width: f32) -> (height: f32, ok: bool) = nil,
+	prev_elements: []Element = nil,
+	reuse_match: []int = nil,
 ) -> bool {
 	if len(elements) == 0 {return false}
+	has_reuse := len(prev_elements) > 0 && len(reuse_match) == len(elements)
 	for &element in elements {element.geometry = {}}
 	for index in 1 ..< len(elements) {
 		element := &elements[index]
@@ -91,16 +120,38 @@ compute_layout :: proc(elements: []$Element, viewport: [Axis]f32,
 
 	for index := len(elements) - 1; index > 0; index -= 1 {
 		element := &elements[index]
+		if has_reuse && reuse_match[index] > 0 {
+			pj := reuse_match[index]
+			pg := &prev_elements[pj].geometry
+			element.geometry.size[.X] = pg.measured_size[.X]
+			element.geometry.minimum[.X] = pg.measured_minimum[.X]
+			element.geometry.measured_size[.X] = pg.measured_size[.X]
+			element.geometry.measured_minimum[.X] = pg.measured_minimum[.X]
+			continue
+		}
 		rules := &element.rules
 		measure_node(elements, index, .X)
 		if rules.aspect_ratio > 0 && element.geometry.size[.X] == 0 && rules.sizing[.Y].mode == .Fixed {
 			element.geometry.size[.X] = rules.sizing[.Y].value * rules.aspect_ratio
 		}
+		element.geometry.measured_size[.X] = element.geometry.size[.X]
+		element.geometry.measured_minimum[.X] = element.geometry.minimum[.X]
 	}
-	size_axis(elements, .X, viewport[.X])
+	size_axis(elements, .X, viewport[.X], prev_elements, reuse_match)
 
 	for index := len(elements) - 1; index > 0; index -= 1 {
 		element := &elements[index]
+		if has_reuse && reuse_match[index] > 0 {
+			pj := reuse_match[index]
+			pg := &prev_elements[pj].geometry
+			if element.geometry.size[.X] == pg.size[.X] {
+				element.geometry.size[.Y] = pg.measured_size[.Y]
+				element.geometry.minimum[.Y] = pg.measured_minimum[.Y]
+				element.geometry.measured_size[.Y] = pg.measured_size[.Y]
+				element.geometry.measured_minimum[.Y] = pg.measured_minimum[.Y]
+				continue
+			}
+		}
 		rules := &element.rules
 		measure_node(elements, index, .Y)
 		if rules.intrinsic.reflow_height {
@@ -117,14 +168,16 @@ compute_layout :: proc(elements: []$Element, viewport: [Axis]f32,
 			item.size[.Y] = item.size[.X] / rules.aspect_ratio
 			item.minimum[.Y] = min(item.minimum[.Y], item.size[.Y])
 		}
+		element.geometry.measured_size[.Y] = element.geometry.size[.Y]
+		element.geometry.measured_minimum[.Y] = element.geometry.minimum[.Y]
 	}
-	size_axis(elements, .Y, viewport[.Y])
+	size_axis(elements, .Y, viewport[.Y], prev_elements, reuse_match)
 	for &element, index in elements {
 		if index != 0 && element.rules.aspect_ratio > 0 {
 			element.geometry.size[.X] = element.geometry.size[.Y] * element.rules.aspect_ratio
 		}
 	}
-	position_nodes(elements)
+	position_nodes(elements, prev_elements, reuse_match)
 	return true
 }
 
@@ -347,7 +400,8 @@ measure_node :: proc(elements: []$Element, index: int, axis: Axis) {
 }
 
 @(private)
-size_axis :: proc(elements: []$Element, axis: Axis, viewport: f32) {
+size_axis :: proc(elements: []$Element, axis: Axis, viewport: f32, prev_elements: []Element = nil, reuse_match: []int = nil) {
+	has_reuse := len(prev_elements) > 0 && len(reuse_match) == len(elements)
 	elements[0].geometry.size[axis] = viewport
 	for &element, parent_idx in elements {
 		parent := &element.rules
@@ -362,6 +416,20 @@ size_axis :: proc(elements: []$Element, axis: Axis, viewport: f32) {
 			}
 		}
 		if result.flow_child_count == 0 {continue}
+		if has_reuse && parent_idx > 0 && reuse_match[parent_idx] > 0 {
+			pj := reuse_match[parent_idx]
+			size_ok := result.size[axis] == prev_elements[pj].geometry.size[axis]
+			if axis == .Y {
+				size_ok = size_ok && result.size[.X] == prev_elements[pj].geometry.size[.X]
+			}
+			if size_ok {
+				for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
+					cj := reuse_match[child]
+					elements[child].geometry.size[axis] = prev_elements[cj].geometry.size[axis]
+				}
+				continue
+			}
+		}
 		first_child := flow_element(elements, element.first_child)
 
 		// 2D Grid child sizing
@@ -596,7 +664,8 @@ attachment_axis_overflow :: proc(origin, size, viewport: f32) -> f32 {
 	return max(-origin, 0) + max(origin + size - viewport, 0)
 }
 
-position_nodes :: proc(elements: []$Element) {
+position_nodes :: proc(elements: []$Element, prev_elements: []Element = nil, reuse_match: []int = nil) {
+	has_reuse := len(prev_elements) > 0 && len(reuse_match) == len(elements)
 	viewport := elements[0].geometry.size
 	for &element, parent_idx in elements {
 		node := &element.rules
@@ -625,6 +694,18 @@ position_nodes :: proc(elements: []$Element) {
 		}
 		result.bounds = {result.origin[.X], result.origin[.Y], result.size[.X], result.size[.Y]}
 		if result.flow_child_count == 0 {continue}
+		if has_reuse && parent_idx > 0 && reuse_match[parent_idx] > 0 {
+			pj := reuse_match[parent_idx]
+			if result.size == prev_elements[pj].geometry.size {
+				result.content_size = prev_elements[pj].geometry.content_size
+				delta := result.origin - prev_elements[pj].geometry.origin
+				for child := flow_element(elements, element.first_child); child != 0; child = flow_element(elements, elements[child].next_sibling) {
+					cj := reuse_match[child]
+					elements[child].geometry.origin = prev_elements[cj].geometry.origin + delta
+				}
+				continue
+			}
+		}
 		inner := result.size - node.start - node.end
 		start := result.origin + node.start + node.child_offset
 		first_child := flow_element(elements, element.first_child)
