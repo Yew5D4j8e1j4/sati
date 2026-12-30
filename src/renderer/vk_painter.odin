@@ -360,15 +360,15 @@ vk_painter_init :: proc(
 	init_frame_res :: proc(shared: ^VK_Shared_Context, res: ^VK_Frame_Resources) -> bool {
 		dev := &shared.dev
 		pool_sizes := [5]vk.DescriptorPoolSize{
-			{type = .STORAGE_BUFFER, descriptorCount = 256},
-			{type = .UNIFORM_BUFFER, descriptorCount = 64},
-			{type = .UNIFORM_BUFFER_DYNAMIC, descriptorCount = 96},
-			{type = .STORAGE_IMAGE, descriptorCount = 64},
-			{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = 256},
+			{type = .STORAGE_BUFFER, descriptorCount = 2048},
+			{type = .UNIFORM_BUFFER, descriptorCount = 256},
+			{type = .UNIFORM_BUFFER_DYNAMIC, descriptorCount = 512},
+			{type = .STORAGE_IMAGE, descriptorCount = 256},
+			{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = 2048},
 		}
 		dp_ci := vk.DescriptorPoolCreateInfo{
 			sType         = .DESCRIPTOR_POOL_CREATE_INFO,
-			maxSets       = 256,
+			maxSets       = 1024,
 			poolSizeCount = u32(len(pool_sizes)),
 			pPoolSizes    = raw_data(pool_sizes[:]),
 		}
@@ -406,7 +406,8 @@ vk_painter_init :: proc(
 		res.pt_sets = {alloc_out[6], alloc_out[7], alloc_out[8]}
 
 		ok_p: bool
-		if res.params_buf, ok_p = vk_create_buffer(dev, 96 * 256, {.UNIFORM_BUFFER}, {.HOST_VISIBLE, .HOST_COHERENT}, true); !ok_p {return false}
+	// Increase UBO slot capacity to 256 (matching expanded descriptor pool for complex multi-layer frames).
+		if res.params_buf, ok_p = vk_create_buffer(dev, 256 * 256, {.UNIFORM_BUFFER}, {.HOST_VISIBLE, .HOST_COHERENT}, true); !ok_p {return false}
 		return true
 	}
 
@@ -918,7 +919,8 @@ vk_append_path :: proc(
 	if start >= end {return true}
 	if !paint_color_visible(data.color) {return true}
 
-	// Content-hash the path (verbs, stroke, fill_rule, color, scale) for GPU texture reuse.
+	// Content-hash the path relative to command.bounds origin so scrolling never reallocates GPU textures.
+	bx, by := command.bounds.x, command.bounds.y
 	h := u64(0x9e3779b97f4a7c15)
 	h = hash_u64(h, u64(transmute(u32)scale))
 	h = hash_val(h, data.fill_rule)
@@ -926,7 +928,15 @@ vk_append_path :: proc(
 	h = hash_val(h, data.stroke)
 	h = hash_val(h, data.color)
 	for v in frame.path_verbs[start:end] {
-		h = hash_val(h, v)
+		rv := v
+		if rv.kind != .Close {
+			rv.p0 -= {bx, by}
+			if rv.kind == .Cubic_To {
+				rv.p1 -= {bx, by}
+				rv.p2 -= {bx, by}
+			}
+		}
+		h = hash_val(h, rv)
 	}
 	handle := Image_Handle(0x8000_0000 | (u32(h ~ (h >> 32)) & 0x7FFF_FFFF))
 
@@ -941,7 +951,7 @@ vk_append_path :: proc(
 	h_u := u32(dst_rect.h)
 	if !cached || entry.image.width != w_u || entry.image.height != h_u {
 		if cached && entry.image.handle != 0 {
-			vk_destroy_image(&p.shared.dev, &entry.image)
+			if !vk_retire_shared(p, &entry.image) {return false}
 		}
 		img, img_ok := vk_create_image(&p.shared.dev, w_u, h_u, .R8G8B8A8_UNORM, {.TRANSFER_DST, .SAMPLED})
 		if !img_ok {return false}
@@ -1356,7 +1366,7 @@ vk_record_collected_frame :: proc(
 		use_persistent := allow_cache && len(chunks) == 1 && !chunks[0].backdrop_blur.active
 
 		for chunk, ci in chunks {
-			if ubo_slot^ >= 92 {break}
+			if ubo_slot^ >= 250 {break}
 			words_per_coarse := max((chunk.cmd_count + 31) / 32, 1)
 
 			load_flag: u32 = ci > 0 ? (1 + u32(chunk.blend_mode)) : 0
@@ -1497,7 +1507,7 @@ vk_record_collected_frame :: proc(
 			mem_barrier(cmd, {.SHADER_WRITE}, {.SHADER_READ, .TRANSFER_READ}, {.COMPUTE_SHADER}, {.COMPUTE_SHADER, .TRANSFER})
 
 			// Optional GPU 2-pass separable Gaussian backdrop blur at chunk boundary.
-			if chunk.backdrop_blur.active && p.shared.blur_pipe != 0 && ubo_slot^ + 2 <= 96 {
+			if chunk.backdrop_blur.active && p.shared.blur_pipe != 0 && ubo_slot^ + 2 <= 256 {
 				bb := chunk.backdrop_blur
 				x0 := clamp(bb.region[0] - i32(math.round(origin_px.x)), 0, i32(pw))
 				y0 := clamp(bb.region[1] - i32(math.round(origin_px.y)), 0, i32(ph))
@@ -1585,6 +1595,28 @@ vk_record_collected_frame :: proc(
 			}
 		}
 		return true
+	}
+
+	// Allocate p.blur_scratch upfront if any chunk needs backdrop/layer blur so it is never
+	// destroyed mid-command-buffer between a small layer pass and the full-size main pass.
+	need_blur := false
+	blur_w, blur_h := w, h
+	for ch in p.chunks {
+		if ch.backdrop_blur.active {need_blur = true; break}
+	}
+	if need_blur {
+		for plan in p.layer_plans {
+			blur_w = max(blur_w, plan.size_px.x)
+			blur_h = max(blur_h, plan.size_px.y)
+		}
+		if p.blur_scratch.handle == 0 || blur_w > p.blur_scratch.width || blur_h > p.blur_scratch.height {
+			bw := vk_align_headroom(blur_w)
+			bh := vk_align_headroom(blur_h)
+			if !vk_retire_shared(p, &p.blur_scratch) {return false}
+			if img, ok := vk_create_image(&p.shared.dev, bw, bh, .R8G8B8A8_UNORM, {.STORAGE}); ok {
+				p.blur_scratch = img
+			}
+		}
 	}
 
 	ubo_slot := 0

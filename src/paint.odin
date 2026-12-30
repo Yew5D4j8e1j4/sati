@@ -956,9 +956,32 @@ emit_order_range :: proc(
 		has_xf := render.transform_is_active(element_xf)
 		has_fx := element_blend != .Normal || render.color_filter_is_active(element_cf) || has_mask_grad || has_clip_path
 		if (element_blur > 0.0 || has_xf || has_fx) && !is_layer_pass && u64(len(out.layer_passes)) < u64(max(u32)) {
-			// Isolated offscreen layer for blur, 2D transform, blend mode, color filter, gradient mask, or clip_path.
+			// Isolated offscreen layer for blur, 2D/3D transform, blend mode, color filter, gradient mask, or clip_path.
 			pad := element_blur > 0.0 ? math.ceil(element_blur * 3.0) : f32(0)
 			ub := Bounds{bounds.x - pad, bounds.y - pad, bounds.width + pad * 2.0, bounds.height + pad * 2.0}
+			vis_bounds := ub
+			if has_xf {
+				// Expand culling bounds conservatively for translate/scale/rotate/perspective.
+				h := render.transform_compute_homography(element_xf, 1.0)
+				if h.valid {
+					orig := render.transform_resolved_origin(element_xf)
+					psx := f64(ub.x + ub.width * orig.x)
+					psy := f64(ub.y + ub.height * orig.y)
+					pdx := psx + f64(element_xf.translate.x)
+					pdy := psy + f64(element_xf.translate.y)
+					if min_x, min_y, max_x, max_y, pok := render.transform_project_aabb(h, f64(ub.x), f64(ub.y), f64(ub.width), f64(ub.height), psx, psy, pdx, pdy); pok {
+						vis_bounds = {f32(min_x) - 2, f32(min_y) - 2, f32(max_x - min_x) + 4, f32(max_y - min_y) + 4}
+					}
+				} else {
+					vis_bounds.x += element_xf.translate.x
+					vis_bounds.y += element_xf.translate.y
+				}
+			}
+			// Skip off-screen layer passes completely so scrolled-away cards cost zero GPU/CPU work.
+			if ub.width > 0 && ub.height > 0 && !clip_intersects_bounds(build.clip, vis_bounds) {
+				order_index = subtree_end
+				continue
+			}
 			if ub.width > 0 && ub.height > 0 {
 				layer_key := element.id ~ (element_blur > 0.0 ? u64(0xB102_0000_0000_0001) : u64(0x7A4F_0000_0000_0001))
 				prev_target := build.target_commands

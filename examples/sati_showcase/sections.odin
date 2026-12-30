@@ -683,7 +683,12 @@ build_all_sections :: proc(p: Palette, cols: u8, ctx: ^sati.Context) {
 					{time = 0.5, value = 1.22, easing = .Ease_In_Out},
 					{time = 1.0, value = 0.78, easing = .Ease_In_Out},
 				}
-				sc := sati.animate_keyframes("demo_kf", kfs[:], app.kf_dur, modes[app.kf_mode], app.kf_playing, ctx)
+				vp := sati.get_viewport_size(ctx)
+				kf_vis := true
+				if b, ok := sati.previous_bounds({}, ctx); ok {
+					kf_vis = b.y + b.height >= 0 && b.y <= vp.y
+				}
+				sc := sati.animate_keyframes("demo_kf", kfs[:], app.kf_dur, modes[app.kf_mode], app.kf_playing && kf_vis, ctx)
 				if sati.box({width = sati.grow(), height = sati.fixed(96), alignment = {.Center, .Center}, color = p.surface_hi, corner_radius = sati.corners(10)}, "stage", ctx) {
 					if sati.rich_box({width = sati.fixed(68), height = sati.fixed(68), alignment = {.Center, .Center}, color = sati.color_hex(0x7EE787), corner_radius = sati.corners(34), transform = {scale = {sc, sc}}}, "kfd", ctx) {
 						sati.text(fmt.tprintf("%.2fx", sc), {font = app.font_bold, font_size = 12, color = {0.06, 0.08, 0.06, 1}}, ctx)
@@ -709,6 +714,14 @@ build_all_sections :: proc(p: Palette, cols: u8, ctx: ^sati.Context) {
 			// 28. Streaming Pixel Canvas
 			if feature_card("Streaming RGBA Canvas (Zero-Realloc)", "update_image_rgba", p, "c_canvas", ctx) {
 				defer end_feature_card(ctx)
+				if app.canvas_playing && app.canvas_img != sati.INVALID_IMAGE_HANDLE {
+					vp := sati.get_viewport_size(ctx)
+					if b, ok := sati.previous_bounds({}, ctx); !ok || (b.y + b.height >= 0 && b.y <= vp.y) {
+						app.canvas_phase += max(sati.get_frame_dt(ctx), f32(0.016)) * app.canvas_speed
+						update_canvas_pixels(app.canvas_phase)
+						_ = sati.update_image_rgba(app.canvas_img, app.canvas_pixels[:], CANVAS_W, CANVAS_H, premultiplied = true, ctx = ctx)
+					}
+				}
 				if sati.rich_box({width = sati.grow(), height = sati.fixed(108), corner_radius = sati.corners(10), image = app.canvas_img, image_fit = .Cover}, "plasma", ctx) {}
 				if sati.box({width = sati.grow(), height = sati.fit(), child_gap = 6}, "cc", ctx) {
 					if pill_btn(app.canvas_playing ? "Pause" : "Play", app.canvas_playing, p, "cp", ctx) {app.canvas_playing = !app.canvas_playing}

@@ -249,9 +249,11 @@ App :: struct {
 	path_hex:         sati.Path_2D,
 	path_stroke:      sati.Path_2D,
 
-	// Screenshot scroll helper
+	// Screenshot scroll helper & live Vulkan stress test
 	pending_scroll_y: f32,
 	scroll_applied:   bool,
+	stress_mode:      bool,
+	stress_frame:     int,
 }
 
 app: App
@@ -517,7 +519,7 @@ build_popup_ui :: proc(ctx: ^sati.Context) {
 		corner_radius    = sati.corners(12),
 		border           = {width = sati.insets(1), color = p.accent},
 	}, "os_popup", ctx) {
-		sati.text(app.popup_tooltip ? "Native OS Tooltip (non-grabbing)" : "Native OS Popup (xdg_popup / WS_POPUP)", {font = app.font_bold, font_size = 11, color = p.text_muted}, ctx)
+		sati.text(app.popup_tooltip ? "Native OS Tooltip (non-grabbing)" : "Native OS Popup (xdg_popup / WS_POPUP)", {font_size = 11, color = p.text_muted}, ctx)
 		opts := [?]string{"Item 1 — Extends outside window", "Item 2 — Auto flip/slide on edge", "Item 3 — Close Popup"}
 		for label, i in opts {
 			if sati.box({
@@ -534,7 +536,7 @@ build_popup_ui :: proc(ctx: ^sati.Context) {
 					app.popup_choice = label
 					sati.request_close(ctx)
 				}
-				sati.text(label, {font = app.font_reg, font_size = 12, color = p.text}, ctx)
+				sati.text(label, {font_size = 12, color = p.text}, ctx)
 			}
 		}
 	}
@@ -551,12 +553,22 @@ build_secondary_window_ui :: proc(ctx: ^sati.Context) {
 		alignment        = {.Center, .Center},
 		color            = p.bg,
 	}, "sec_root", ctx) {
-		sati.text("Secondary Native OS Window", {font = app.font_bold, font_size = 18, color = p.text}, ctx)
-		sati.text("Shares the same Vulkan device & sati.run() event loop", {font = app.font_reg, font_size = 12, color = p.text_muted}, ctx)
-		sati.text(fmt.tprintf("Shared counter: %d", app.secondary_count), {font = app.font_mono, font_size = 14, color = p.accent}, ctx)
+		sati.text("Secondary Native OS Window", {font_size = 18, color = p.text}, ctx)
+		sati.text("Shares the same Vulkan device & sati.run() event loop", {font_size = 12, color = p.text_muted}, ctx)
+		sati.text(fmt.tprintf("Shared counter: %d", app.secondary_count), {font_size = 14, color = p.accent}, ctx)
 		if sati.box({width = sati.fit(), height = sati.fit(), child_gap = 10}, "sec_btns", ctx) {
-			if pill_btn("Increment (+1)", true, p, "sec_inc", ctx) {app.secondary_count += 1}
-			if pill_btn("Close Window", false, p, "sec_close", ctx) {sati.request_close(ctx)}
+			if sati.box({padding = {left = 12, right = 12, top = 6, bottom = 6}, color = p.accent, corner_radius = sati.corners(14)}, "sec_inc", ctx) {
+				resp := sati.interact({}, {}, ctx)
+				if resp.hovered {sati.set_cursor(.Pointer, ctx)}
+				if resp.activated {app.secondary_count += 1}
+				sati.text("Increment (+1)", {font_size = 12, color = p.on_accent}, ctx)
+			}
+			if sati.box({padding = {left = 12, right = 12, top = 6, bottom = 6}, color = p.pill_bg, corner_radius = sati.corners(14)}, "sec_close", ctx) {
+				resp := sati.interact({}, {}, ctx)
+				if resp.hovered {sati.set_cursor(.Pointer, ctx)}
+				if resp.activated {sati.request_close(ctx)}
+				sati.text("Close Window", {font_size = 12, color = p.text}, ctx)
+			}
 		}
 	}
 }
@@ -565,18 +577,53 @@ build_showcase :: proc(ctx: ^sati.Context) {
 	p := app.dark ? dark_palette() : light_palette()
 	sati.set_theme(sati.DEFAULT_THEME, app.dark ? .Dark : .Light, ctx)
 
-	// Animate streaming canvas
-	if show_section(.Canvas_GPU) && app.canvas_playing && app.canvas_img != sati.INVALID_IMAGE_HANDLE {
-		app.canvas_phase += max(sati.get_frame_dt(ctx), f32(0.016)) * app.canvas_speed
-		update_canvas_pixels(app.canvas_phase)
-		_ = sati.update_image_rgba(app.canvas_img, app.canvas_pixels[:], CANVAS_W, CANVAS_H, premultiplied = true, ctx = ctx)
-	}
-
 	// Track keyboard input
 	for key in ([?]sati.Key{.A, .B, .C, .D, .E, .S, .W, .Space, .Enter, .Escape, .Tab, .Backspace, .Left, .Right, .Up, .Down}) {
 		if sati.key_pressed(key, ctx = ctx) {
 			app.last_key_str = fmt.bprintf(app.last_key_buf[:], "Last key: %v", key)
 		}
+	}
+
+	if app.stress_mode {
+		st := sati.get_painter_stats(ctx)
+		dt_ms := sati.get_frame_dt(ctx) * 1000.0
+		if app.stress_frame % 5 == 0 {
+			fmt.printf("[stress f=%02d] dt=%.2fms cmds=%d tiles=%d/%d (cached=%d overflow=%d) scroll_y=%.0f\n",
+				app.stress_frame, dt_ms, st.commands_count, st.tiles_painted, st.tiles_total, st.tiles_cached, st.tile_overflows, app.pending_scroll_y)
+		}
+		app.stress_frame += 1
+		app.pending_scroll_y = f32((app.stress_frame * 140) % 6200)
+		app.scroll_applied = false
+		app.blend_idx = app.stress_frame % 9
+		app.pf_shape = app.stress_frame % 4
+		app.cp_shape = app.stress_frame % 4
+		app.csg_op = app.stress_frame % 5
+		app.t3_ry = -0.6 + f32(app.stress_frame % 20) * 0.06
+		if app.stress_frame == 25 {
+			fmt.println("[stress] opening secondary window...")
+			opts := sati.DEFAULT_WINDOW
+			opts.window_flags = {.RESIZABLE, .HIGH_PIXEL_DENSITY}
+			_ = sati.open_window(build_secondary_window_ui, "Stress Secondary", 360, 200, opts, &app.secondary_ctx)
+		}
+		if app.stress_frame == 40 && app.secondary_ctx.internal != nil {
+			fmt.println("[stress] closing secondary window...")
+			sati.request_close(&app.secondary_ctx)
+		}
+		if app.stress_frame == 50 {
+			fmt.println("[stress] opening native OS anchored popup...")
+			when (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .Windows {
+				_ = sati.open_anchored_popup_window(ctx, {100, 100, 120, 32}, {268, 142}, build_popup_ui, .Below_Start, false, &app.popup_ctx)
+			}
+		}
+		if app.stress_frame == 65 && app.popup_ctx.internal != nil {
+			fmt.println("[stress] closing native OS popup...")
+			sati.request_close(&app.popup_ctx)
+		}
+		if app.stress_frame >= 75 {
+			fmt.println("[stress] completed 75 live Vulkan frames cleanly!")
+			sati.request_close(ctx)
+		}
+		sati.request_frame(ctx)
 	}
 
 	if sati.box({
@@ -662,6 +709,13 @@ main :: proc() {
 			i += 1
 		} else if os.args[i] == "--scroll" && i + 1 < len(os.args) {
 			if v, ok := strconv.parse_f32(os.args[i + 1]); ok {scroll_y = v}
+			i += 1
+		} else if os.args[i] == "--stress" {
+			app.stress_mode = true
+		} else if os.args[i] == "--section" && i + 1 < len(os.args) {
+			if v, ok := strconv.parse_int(os.args[i + 1]); ok && v >= 0 && v < len(Section) {
+				app.sec = Section(v)
+			}
 			i += 1
 		}
 	}
