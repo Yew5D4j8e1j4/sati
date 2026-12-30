@@ -9563,3 +9563,89 @@ test_phase6_semantics_tree_hierarchy_widgets_and_actions :: proc(t: ^testing.T) 
 		testing.expectf(t, abs(slider_val - 0.75) < 0.01, "Injected Semantics_Action.Set_Value must update slider to 0.75, got %f", slider_val)
 	}
 }
+
+@(test)
+test_compose_parity_audit_fixes :: proc(t: ^testing.T) {
+	ctx: Context
+	if !testing.expect(t, init_headless(500, 400, ctx = &ctx) == .None) {return}
+	defer deinit(&ctx)
+	state := get_context_state(&ctx)
+	_ = init_builtin_font(state)
+
+	// 1. animate_content_size auto-tracks previous_bounds when target_size == {0, 0}.
+	w0, h0, _ := animate_content_size("auto_card", {}, DEFAULT_SPRING, &ctx)
+	testing.expect_value(t, w0.mode, layout_engine.Sizing_Mode.Fit)
+	testing.expect_value(t, h0.mode, layout_engine.Sizing_Mode.Fit)
+
+	// 2. available_constraints respects .Percent ancestors.
+	aw, ah: f32
+	aok: bool
+	_ = begin_frame(&ctx)
+	if box({width = fixed(400), height = fixed(200)}, "pct_outer", &ctx) {
+		if box({width = percent(0.5), height = percent(0.5)}, "pct_inner", &ctx) {
+			aw, ah, aok = available_constraints({}, &ctx)
+		}
+	}
+	_ = end_frame(&ctx)
+	testing.expect(t, aok && abs(aw - 200.0) < 0.5 && abs(ah - 100.0) < 0.5,
+		"available_constraints must apply .Percent ancestor multipliers")
+
+	// 3. Inline embed reserves exact width (text width with 40px embed > plain text by ~40px).
+	plain_id, emb_id: Element_ID
+	embeds := [1]Inline_Embed{{id = "pill", width = 40, height = 20}}
+	_ = begin_frame(&ctx)
+	if box({width = fixed(400), height = fixed(120), layout_direction = .TopToBottom}, "emb_cmp", &ctx) {
+		pi := add_text("Hello World", {font_size = 16}, &ctx)
+		if pi > 0 {plain_id = {state.layout.building.elements[pi].id}}
+		ei := add_text("Hello \uFFFC World", {font_size = 16, inline_embeds = embeds[:]}, &ctx)
+		if ei > 0 {emb_id = {state.layout.building.elements[ei].id}}
+	}
+	_ = end_frame(&ctx)
+	pb, _ := previous_bounds(plain_id, &ctx)
+	eb, _ := previous_bounds(emb_id, &ctx)
+	testing.expectf(t, eb.width >= pb.width + 35.0,
+		"Inline embed must reserve actual embed.width advance (plain=%f, embed=%f)", pb.width, eb.width)
+
+	// 4. Touch drag beyond drag_slop is intercepted by parent with intercept_drag = true.
+	build_touch_slop :: proc(ctx: ^Context) -> (parent_r, child_r: Response) {
+		_ = begin_frame(ctx)
+		if box({width = fixed(200), height = fixed(100)}, "t_card", ctx) {
+			parent_r = interact({}, {intercept_drag = true, drag_slop = 12}, ctx)
+			if box({width = fixed(100), height = fixed(60)}, "t_btn", ctx) {
+				child_r = interact({}, {}, ctx)
+			}
+		}
+		_ = end_frame(ctx)
+		return
+	}
+	_, _ = build_touch_slop(&ctx)
+	input_push(&state.interaction, {kind = .Touch_Down, pointer_id = 7, position = {40, 30}})
+	_, _ = build_touch_slop(&ctx)
+	input_push(&state.interaction, {kind = .Touch_Move, pointer_id = 7, position = {80, 30}})
+	tp, tc := build_touch_slop(&ctx)
+	testing.expect(t, tp.captured && tc.cancelled, "Touch drag past drag_slop must be intercepted by parent and cancel child")
+	input_push(&state.interaction, {kind = .Touch_Up, pointer_id = 7, position = {80, 30}})
+	_, tc2 := build_touch_slop(&ctx)
+	testing.expect(t, !tc2.activated, "Cancelled touch child must not activate on release")
+
+	// 5. virtual_list sticky_header_for_row emits sticky section heading.
+	vl_cfg := DEFAULT_VIRTUAL_LIST
+	vl_cfg.sticky_header_for_row = proc(row: int, _: rawptr) -> (string, bool) {
+		return row < 50 ? "Section A" : "Section B", true
+	}
+	vl_sel := -1
+	_ = begin_frame(&ctx)
+	if box({width = fixed(300), height = fixed(200)}, "vl_root", &ctx) {
+		vscope: Virtual_List_Scope
+		vres := virtual_list(&vscope, 100, &vl_sel, vl_cfg, "vl_sticky", &ctx)
+		for row in vres.first ..< vres.last {
+			if list_row(&vscope, row) {}
+		}
+	}
+	_ = end_frame(&ctx)
+	found_vl_hdr := false
+	for n in semantics_nodes(&ctx) {
+		if n.role == .Heading && n.label == "Section A" {found_vl_hdr = true}
+	}
+	testing.expect(t, found_vl_hdr, "virtual_list sticky_header_for_row must render and expose sticky section heading")
+}

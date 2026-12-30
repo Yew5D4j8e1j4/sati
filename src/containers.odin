@@ -89,6 +89,7 @@ virtual_grid :: proc(
 
 	pane_cfg := cfg.pane
 	pane_cfg.box.layout_direction = .TopToBottom
+	pane_cfg.box.child_gap = 0
 	pane_cfg.scroll.vertical = true
 	scope.pane_config = pane_cfg
 
@@ -298,6 +299,8 @@ pager :: proc(
 	resp := interact(pager_id, {
 		captures_touch_drag = true,
 		touch_drag_axis     = config.vertical ? .Vertical : .Horizontal,
+		intercept_drag      = true,
+		drag_slop           = 10,
 	}, ctx)
 
 	pb, has_pb := previous_bounds(pager_id, ctx)

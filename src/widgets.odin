@@ -3993,8 +3993,11 @@ Virtual_List_Config :: struct {
 	row_padding:         Insets,
 	has_row_padding:     bool,
 	focus_id:            Element_ID,
-	row_keys:            []u64, // Optional stable IDs per display row for selection & scroll anchoring.
-	anchor_scroll:       bool,  // Keep the top visible row anchored when rows are inserted/removed/reordered.
+	row_keys:                []u64, // Optional stable IDs per display row for selection & scroll anchoring.
+	anchor_scroll:           bool,  // Keep the top visible row anchored when rows are inserted/removed/reordered.
+	sticky_header_for_row:   proc(row: int, user_data: rawptr) -> (title: string, show: bool),
+	sticky_header_user_data: rawptr,
+	sticky_header_height:    f32,
 }
 
 @(private)
@@ -4403,6 +4406,24 @@ close_virtual_list :: proc(scope: ^Virtual_List_Scope) {
 		close_box(ctx)
 	}
 	close_scroll_pane(scope.pane_config, ctx)
+	if scope.config.sticky_header_for_row != nil && scope.count > 0 {
+		top_row := clamp(scope.first, 0, scope.count - 1)
+		if title, show := scope.config.sticky_header_for_row(top_row, scope.config.sticky_header_user_data); show && len(title) > 0 {
+			pal := widget_palette(ctx)
+			hh := scope.config.sticky_header_height > 0 ? scope.config.sticky_header_height : 28
+			if rich_box({
+				width     = grow(),
+				height    = fixed(hh),
+				padding   = {left = 10, right = 10},
+				alignment = {y = .Center},
+				color     = pal.color_surface,
+				floating  = {anchor = .Parent, inherit_clip = true, z_index = 2},
+			}, "__vl_sticky_hdr", ctx) {
+				semantics({role = .Heading, label = title, heading_level = 3}, {}, ctx)
+				text(title, {color = pal.color_text, font_size = WIDGET_FONT_SIZE_SM}, ctx)
+			}
+		}
+	}
 	close_box(ctx)
 }
 

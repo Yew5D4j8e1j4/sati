@@ -2017,6 +2017,28 @@ touch_handle_move :: proc(state: ^State, finger_id: u64, pos: [2]f32, now_ns: u6
 				result.capture_position = pos
 				result.capture_anchor = interaction.pointer_gesture.anchor
 			}
+		} else if anc_id, anc := find_drag_intercept_ancestor(state, touch.target_id); anc != nil &&
+		          math.hypot(delta.x, delta.y) >= (anc.drag_slop > 0 ? anc.drag_slop : TOUCH_SLOP_DP) {
+			// Parent intercept_drag steals touch drag from child button/card and cancels child press.
+			if child_res := get_or_add_result(interaction, touch.target_id); child_res != nil {
+				child_res.cancelled = true
+				child_res.capture_active = false
+			}
+			touch.phase = .Control_Drag
+			touch.target_id = anc_id
+			touch.target_captures_drag = true
+			touch.target_drag_axis = anc.touch_drag_axis
+			interaction.touch_held_target_id = {}
+			interaction.hovered_target_id = {}
+			interaction.input.pointer.down = true
+			route_pointer_down(interaction, anc_id, anc, pos, 1)
+			if result := get_or_add_result(interaction, anc_id); result != nil {
+				result.press_pointer_kind = .Touch
+				result.capture_active = true
+				result.press_origin = pos
+				result.capture_position = pos
+				result.capture_anchor = interaction.pointer_gesture.anchor
+			}
 		} else if touch.scroll_owner.id != 0 {
 			touch.phase = .Scroll_Drag
 			interaction.touch_held_target_id = {}

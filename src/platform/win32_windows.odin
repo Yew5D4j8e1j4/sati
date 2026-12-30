@@ -71,6 +71,12 @@ Win32_Tray_Recreate_Proc :: #type proc(hwnd: win32.HWND)
 
 win32_tray_msg_handler: Win32_Tray_Msg_Proc
 win32_tray_recreate_handler: Win32_Tray_Recreate_Proc
+Win32_UIA_Get_Object_Proc :: #type proc(hwnd: win32.HWND, wparam: win32.WPARAM, lparam: win32.LPARAM) -> (win32.LRESULT, bool)
+win32_uia_get_object_handler: Win32_UIA_Get_Object_Proc
+
+win32_set_uia_get_object_handler :: proc(handler: Win32_UIA_Get_Object_Proc) {
+	win32_uia_get_object_handler = handler
+}
 win32_msg_taskbar_created: win32.UINT
 
 Win32_Backend :: struct {
@@ -1318,6 +1324,13 @@ win32_wnd_proc :: proc "system" (hwnd: win32.HWND, msg: win32.UINT, wparam: win3
 	b := w.backend
 
 	switch msg {
+	case win32.WM_GETOBJECT:
+		if win32_uia_get_object_handler != nil {
+			if res, handled := win32_uia_get_object_handler(hwnd, wparam, lparam); handled {
+				return res
+			}
+		}
+
 	case win32.WM_ERASEBKGND:
 		// Never let GDI erase background (matches Qt qwindowswindow.cpp:2556 & Rune frame.rs:247).
 		return 1

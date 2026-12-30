@@ -784,12 +784,55 @@ text_line_index_for_offset :: proc(lines: []Text_Edit_Line, display_offset: int)
 	return 0
 }
 
+@(private = "file")
+text_line_has_rtl :: proc(run: Text_Run) -> bool {
+	for c in run.clusters {
+		if c.rtl {return true}
+	}
+	return false
+}
+
+// Step one cluster visually left (dir = -1) or right (dir = +1) using `run.visual_order`
+// on mixed LTR+RTL lines.
+@(private = "file")
+text_step_cluster_visual :: proc(line: Text_Edit_Line, local: int, dir: int) -> (int, bool) {
+	vo := line.run.visual_order
+	cls := line.run.clusters
+	if len(vo) == 0 || len(cls) == 0 {return 0, false}
+	cur_x := text_run_x_for_offset(line.run, local)
+	best_vi := -1
+	best_dist: f32 = 1e9
+	for ci, vi in vo {
+		c := cls[ci]
+		edge := dir < 0 ? c.left : c.right
+		if dir < 0 && edge < cur_x - 0.1 {
+			d := cur_x - edge
+			if d < best_dist {best_dist = d; best_vi = vi}
+		} else if dir > 0 && edge > cur_x + 0.1 {
+			d := edge - cur_x
+			if d < best_dist {best_dist = d; best_vi = vi}
+		}
+	}
+	if best_vi < 0 {return 0, false}
+	c := cls[vo[best_vi]]
+	target_local := dir < 0 ? (c.rtl ? c.last : c.first) : (c.rtl ? c.first : c.last)
+	return line.byte_start + target_local, true
+}
+
 @(private)
 text_step_cluster_left :: proc(lines: []Text_Edit_Line, display_text: string, display_offset: int) -> int {
 	pos := text_snap_utf8(display_text, display_offset)
-	if pos <= 0 {return 0}
 	line_idx := text_line_index_for_offset(lines, pos)
 	line := lines[line_idx]
+	local := pos - line.byte_start
+	if text_line_has_rtl(line.run) {
+		if next_off, ok := text_step_cluster_visual(line, local, -1); ok {
+			return next_off
+		}
+		if line_idx > 0 {return lines[line_idx - 1].byte_end}
+		return pos
+	}
+	if pos <= 0 {return 0}
 	if pos == line.byte_start {
 		if line_idx > 0 && lines[line_idx-1].byte_end == pos {
 			previous := lines[line_idx-1]
@@ -799,7 +842,6 @@ text_step_cluster_left :: proc(lines: []Text_Edit_Line, display_text: string, di
 		}
 		return text_rune_prev(display_text, pos)
 	}
-	local := pos - line.byte_start
 	if len(line.run.clusters) > 0 {
 		for i := len(line.run.clusters) - 1; i >= 0; i -= 1 {
 			c := line.run.clusters[i]
@@ -812,13 +854,20 @@ text_step_cluster_left :: proc(lines: []Text_Edit_Line, display_text: string, di
 @(private)
 text_step_cluster_right :: proc(lines: []Text_Edit_Line, display_text: string, display_offset: int) -> int {
 	pos := text_snap_utf8(display_text, display_offset)
-	if pos >= len(display_text) {return len(display_text)}
 	line_idx := text_line_index_for_offset(lines, pos)
 	line := lines[line_idx]
+	local := pos - line.byte_start
+	if text_line_has_rtl(line.run) {
+		if next_off, ok := text_step_cluster_visual(line, local, +1); ok {
+			return next_off
+		}
+		if line_idx + 1 < len(lines) {return lines[line_idx + 1].byte_start}
+		return pos
+	}
+	if pos >= len(display_text) {return len(display_text)}
 	if pos == line.byte_end {
 		return text_rune_next(display_text, pos)
 	}
-	local := pos - line.byte_start
 	if len(line.run.clusters) > 0 {
 		for c in line.run.clusters {
 			if c.last > local {return line.byte_start + c.last}
@@ -1726,6 +1775,19 @@ text_input_impl :: proc(
 	defer close_element(state)
 
 	response := interact(element, {text_input = true, disabled = cfg.disabled, captures_wheel = cfg.captures_wheel}, ctx)
+	{
+		tf_st: Semantics_State
+		if cfg.disabled {tf_st += {.Disabled}}
+		if cfg.read_only {tf_st += {.Read_Only}}
+		if cfg.password {tf_st += {.Password}}
+		if cfg.multiline {tf_st += {.Multiline}}
+		semantics({
+			role  = .Text_Field,
+			label = cfg.placeholder,
+			value = cfg.password ? "" : string(buffer[:]),
+			state = tf_st,
+		}, element, ctx)
+	}
 	if !cfg.disabled && (response.hovered || response.captured || response.dragging) {
 		set_cursor(.Text, ctx)
 	}

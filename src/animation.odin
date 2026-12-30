@@ -566,31 +566,45 @@ Content_Size_Anim_State :: struct {
 
 // Jetpack Compose Modifier.animateContentSize() parity for IMGUI:
 // Smoothly springs a container's dimensions from its previous completed size whenever its
-// target size changes. Pass the target dimensions (or 0 to auto-track previous_bounds).
+// target size changes. Pass explicit dimensions, or 0 on either axis to auto-track
+// `previous_bounds(id)` (returning `fit()` on frame 0 so layout measures natural size).
 animate_content_size :: proc(
 	id: ID,
-	target_size: [2]f32,
+	target_size: [2]f32 = {},
 	config: Spring_Config = DEFAULT_SPRING,
 	ctx: ^Context = nil,
 ) -> (w: Axis_Sizing, h: Axis_Sizing, animating: bool) {
 	state := get_context_state(ctx)
-	if state == nil {return fixed(target_size.x), fixed(target_size.y), false}
+	if state == nil {
+		return target_size.x > 0 ? fixed(target_size.x) : fit(),
+			target_size.y > 0 ? fixed(target_size.y) : fit(), false
+	}
+	auto_x := target_size.x <= 0
+	auto_y := target_size.y <= 0
+	pb, has_pb := previous_bounds(id, ctx)
+	if (auto_x || auto_y) && !has_pb {
+		return auto_x ? fit() : fixed(target_size.x),
+			auto_y ? fit() : fixed(target_size.y), false
+	}
 	s, created := animation_state(Content_Size_Anim_State, id, ctx)
-	if s == nil {return fixed(target_size.x), fixed(target_size.y), false}
-	tw := max(target_size.x, 0)
-	th := max(target_size.y, 0)
+	if s == nil {
+		return auto_x ? fit() : fixed(target_size.x),
+			auto_y ? fit() : fixed(target_size.y), false
+	}
+	tw := auto_x ? pb.width : max(target_size.x, 0)
+	th := auto_y ? pb.height : max(target_size.y, 0)
 	if created || !s.initialized {
 		s.spring_w = {value = tw}
 		s.spring_h = {value = th}
 		s.target_w = tw
 		s.target_h = th
 		s.initialized = true
-		return fixed(tw), fixed(th), false
+		return auto_x ? fit() : fixed(tw), auto_y ? fit() : fixed(th), false
 	}
 	if state.metrics.reduced_motion {
 		s.spring_w = {value = tw}
 		s.spring_h = {value = th}
-		return fixed(tw), fixed(th), false
+		return auto_x ? fit() : fixed(tw), auto_y ? fit() : fixed(th), false
 	}
 	dt := clamp(state.frame_dt, f32(0), f32(0.05))
 	sw := step_spring(&s.spring_w, tw, dt, config)
@@ -601,7 +615,9 @@ animate_content_size :: proc(
 		request_frame(ctx)
 		animating = true
 	}
-	return fixed(max(s.spring_w.value, 0)), fixed(max(s.spring_h.value, 0)), animating
+	w_out := auto_x && sw ? fit() : fixed(max(s.spring_w.value, 0))
+	h_out := auto_y && sh ? fit() : fixed(max(s.spring_h.value, 0))
+	return w_out, h_out, animating
 }
 
 @(private)

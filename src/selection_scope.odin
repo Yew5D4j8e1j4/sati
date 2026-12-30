@@ -26,6 +26,8 @@ Selection_Scope_State :: struct {
 	selected_max: int,
 	start_byte:   int, // byte offset within items[selected_min].text
 	end_byte:     int, // byte offset within items[selected_max].text
+	cached_count: int,
+	cached_ids:   [64]Element_ID,
 }
 
 @(private)
@@ -197,12 +199,18 @@ selection_scope_end :: proc(id: ID, ctx: ^Context, opened: bool) {
 		}
 	}
 
-	// Propagate live character selection ranges onto building Frame_Text elements for visual highlights.
+	// Propagate live character selection ranges onto building Frame_Text elements for visual highlights,
+	// and cache selected Element_IDs so selection_scope_get_text works even after selection_scope closes.
+	sc.cached_count = 0
 	if sc.active && sc.selected_min >= 0 && sc.selected_min < len(items) {
 		lo := clamp(sc.selected_min, 0, len(items) - 1)
 		hi := clamp(sc.selected_max, lo, len(items) - 1)
 		for idx in lo ..= hi {
 			it := items[idx]
+			if sc.cached_count < len(sc.cached_ids) {
+				sc.cached_ids[sc.cached_count] = it.id
+				sc.cached_count += 1
+			}
 			if it.building_idx <= 0 || it.building_idx >= len(state.layout.building.elements) {continue}
 			ft := state.layout.building.elements[it.building_idx].text
 			if ft == nil {continue}
@@ -247,5 +255,24 @@ selection_scope_get_text :: proc(id: ID, ctx: ^Context = nil) -> (text: string, 
 	if state == nil {return "", false}
 	sc, _ := element_state(Selection_Scope_State, id, ctx)
 	if sc == nil || !sc.active {return "", false}
-	return selection_scope_build_string(sc, state.selection_scope.items[:])
+	if len(state.selection_scope.items) > 0 {
+		return selection_scope_build_string(sc, state.selection_scope.items[:])
+	}
+	// Fallback when called outside `if selection_scope(...)` after scope closed:
+	// reconstruct exact sliced selection from completed elements using cached Element_IDs.
+	if sc.cached_count <= 0 {return "", false}
+	sb := strings.builder_make(context.temp_allocator)
+	for i in 0 ..< sc.cached_count {
+		el := completed_element(&state.layout, sc.cached_ids[i].id)
+		if el == nil || el.text == nil {continue}
+		txt := el.text.value
+		if i > 0 {strings.write_byte(&sb, '\n')}
+		s_b := i == 0 ? clamp(sc.start_byte, 0, len(txt)) : 0
+		e_b := i + 1 == sc.cached_count ? clamp(sc.end_byte, 0, len(txt)) : len(txt)
+		if e_b > s_b {
+			strings.write_string(&sb, txt[s_b:e_b])
+		}
+	}
+	res := strings.to_string(sb)
+	return res, len(res) > 0
 }

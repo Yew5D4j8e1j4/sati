@@ -1777,8 +1777,70 @@ frame_shape :: proc(text: ^Frame_Text, value: string, glyphs: bool) -> (Text_Run
 		scratch_reset(&state.text_scratch)
 		allocator = scratch_allocator(&state.text_scratch)
 	}
+	// Phase 4D: Backend-agnostic `\uFFFC` inline embed shaping (reserves exact embed.width/height,
+	// suppresses `.notdef` tofu glyph, and preserves exact glyph x-offsets after each embed).
+	OBJ_REPL :: "\uFFFC"
+	if len(text.config.inline_embeds) > 0 && strings.contains(value, OBJ_REPL) {
+		return frame_shape_with_embeds(text, value, glyphs, allocator)
+	}
 	return shape_text(&state.fonts, text.config.font, text.config.font_size, state.layout.pixel_density,
 		f32(text.config.letter_spacing), value, allocator, glyphs, nil, text.config.right_to_left)
+}
+
+@(private = "file")
+frame_shape_with_embeds :: proc(text: ^Frame_Text, value: string, glyphs: bool, allocator: mem.Allocator) -> (Text_Run, bool) {
+	state := text.state
+	OBJ_REPL :: "\uFFFC"
+	// Determine starting embed index by counting '\uFFFC' before `value` inside `text.value`.
+	emb_idx := 0
+	if len(value) > 0 && len(text.value) > 0 {
+		v_ptr := uintptr(raw_data(value))
+		t_ptr := uintptr(raw_data(text.value))
+		if v_ptr >= t_ptr && v_ptr <= t_ptr + uintptr(len(text.value)) {
+			prefix := text.value[:int(v_ptr - t_ptr)]
+			emb_idx = strings.count(prefix, OBJ_REPL)
+		}
+	}
+
+	combined: Text_Run
+	out_glyphs: [dynamic]Text_Glyph
+	if glyphs {out_glyphs.allocator = allocator}
+	pen_x: f32 = 0
+	pos := 0
+	for pos < len(value) {
+		rel := strings.index(value[pos:], OBJ_REPL)
+		chunk_end := rel >= 0 ? pos + rel : len(value)
+		if chunk_end > pos {
+			sub := value[pos:chunk_end]
+			sub_run, ok := shape_text(&state.fonts, text.config.font, text.config.font_size, state.layout.pixel_density,
+				f32(text.config.letter_spacing), sub, allocator, glyphs, nil, text.config.right_to_left)
+			if !ok {return {}, false}
+			combined.height = max(combined.height, sub_run.height)
+			combined.ascent = max(combined.ascent, sub_run.ascent)
+			if glyphs {
+				for g in sub_run.glyphs {
+					ng := g
+					ng.bounds.x += pen_x
+					ng.text_offset += i32(pos)
+					_ = append(&out_glyphs, ng)
+				}
+			}
+			pen_x += sub_run.width
+		}
+		if rel < 0 {break}
+		// Reserve exact inline embed width & height (no .notdef glyph emitted!).
+		if emb_idx < len(text.config.inline_embeds) {
+			emb := text.config.inline_embeds[emb_idx]
+			pen_x += max(emb.width, 0)
+			combined.height = max(combined.height, emb.height)
+			if emb.baseline > 0 {combined.ascent = max(combined.ascent, emb.baseline)}
+		}
+		emb_idx += 1
+		pos = chunk_end + len(OBJ_REPL)
+	}
+	combined.width = pen_x
+	if glyphs {combined.glyphs = out_glyphs[:]}
+	return combined, true
 }
 
 @(private)
@@ -2434,6 +2496,7 @@ prepaint :: proc(state: ^State) -> bool {
 			alloc := scratch_allocator(frame.building.scratch)
 			positions, perr := make([][2]f32, len(t.config.inline_embeds), alloc)
 			if perr == nil {
+				OBJ_REPL :: "\uFFFC"
 				emb_i := 0
 				line_y := t.offset.y
 				for run, li in t.lines {
@@ -2448,20 +2511,39 @@ prepaint :: proc(state: ^State) -> bool {
 						lx += t.line_origins[li].x
 						line_y = t.offset.y + t.line_origins[li].y
 					}
-					for g in run.glyphs {
-						off := int(g.text_offset)
-						if off >= 0 && off + 2 < len(t.value) &&
-						   t.value[off] == 0xEF && t.value[off + 1] == 0xBF && t.value[off + 2] == 0xBC &&
-						   emb_i < len(positions) {
-							emb := t.config.inline_embeds[emb_i]
-							ey := line_y + max((lh - emb.height) * 0.5, 0)
-							positions[emb_i] = {lx + g.bounds.x, ey}
-							emb_i += 1
+					// Find each '\uFFFC' inside this line by scanning glyph gaps or measuring prefix.
+					// Locate the line's substring in t.value if needed, or scan t.value directly for single-line / multi-line.
+					for emb_i < len(positions) {
+						// Find byte offset of the emb_i-th '\uFFFC' in t.value.
+						target_off := -1
+						seen := 0
+						scan := 0
+						for scan < len(t.value) {
+							rel := strings.index(t.value[scan:], OBJ_REPL)
+							if rel < 0 {break}
+							if seen == emb_i {
+								target_off = scan + rel
+								break
+							}
+							seen += 1
+							scan += rel + len(OBJ_REPL)
 						}
+						if target_off < 0 {break}
+						// Compute x from the rightmost glyph before target_off on this line.
+						emb := t.config.inline_embeds[emb_i]
+						ex := lx
+						for g in run.glyphs {
+							if int(g.text_offset) < target_off {
+								ex = max(ex, lx + g.bounds.x + g.bounds.width)
+							}
+						}
+						ey := line_y + max((lh - emb.height) * 0.5, 0)
+						positions[emb_i] = {ex, ey}
+						emb_i += 1
+						break
 					}
 					line_y += lh
 				}
-				// Fallback sequential placement for any remaining embeds if glyph was omitted by font.
 				for emb_i < len(positions) {
 					emb := t.config.inline_embeds[emb_i]
 					positions[emb_i] = {t.offset.x + f32(emb_i) * emb.width, t.offset.y}
@@ -2648,6 +2730,7 @@ available_constraints :: proc(id: ID = {}, ctx: ^Context = nil) -> (max_w, max_h
 	if state.layout.open > 0 && state.layout.open < len(state.layout.building.elements) {
 		elems := state.layout.building.elements[:]
 		pad_x, pad_y: f32
+		pct_x, pct_y: f32 = 1.0, 1.0
 		w_known, h_known: bool
 		w_val, h_val: f32
 		cur := state.layout.open
@@ -2657,19 +2740,23 @@ available_constraints :: proc(id: ID = {}, ctx: ^Context = nil) -> (max_w, max_h
 			pad_y += el.rules.start[.Y] + el.rules.end[.Y]
 			if !w_known {
 				if el.rules.sizing[.X].mode == .Fixed {
-					w_val = max(el.rules.sizing[.X].value - pad_x, 0)
+					w_val = max(el.rules.sizing[.X].value * pct_x - pad_x, 0)
 					w_known = true
+				} else if el.rules.sizing[.X].mode == .Percent && el.rules.sizing[.X].value > 0 {
+					pct_x *= el.rules.sizing[.X].value
 				} else if el.rules.sizing[.X].max > 0 {
-					w_val = max(el.rules.sizing[.X].max - pad_x, 0)
+					w_val = max(el.rules.sizing[.X].max * pct_x - pad_x, 0)
 					w_known = true
 				}
 			}
 			if !h_known {
 				if el.rules.sizing[.Y].mode == .Fixed {
-					h_val = max(el.rules.sizing[.Y].value - pad_y, 0)
+					h_val = max(el.rules.sizing[.Y].value * pct_y - pad_y, 0)
 					h_known = true
+				} else if el.rules.sizing[.Y].mode == .Percent && el.rules.sizing[.Y].value > 0 {
+					pct_y *= el.rules.sizing[.Y].value
 				} else if el.rules.sizing[.Y].max > 0 {
-					h_val = max(el.rules.sizing[.Y].max - pad_y, 0)
+					h_val = max(el.rules.sizing[.Y].max * pct_y - pad_y, 0)
 					h_known = true
 				}
 			}
@@ -2677,11 +2764,11 @@ available_constraints :: proc(id: ID = {}, ctx: ^Context = nil) -> (max_w, max_h
 			cur = el.parent
 		}
 		if !w_known {
-			w_val = max(state.layout.building.viewport.x - pad_x, 0)
+			w_val = max(state.layout.building.viewport.x * pct_x - pad_x, 0)
 			w_known = state.layout.building.viewport.x > 0
 		}
 		if !h_known {
-			h_val = max(state.layout.building.viewport.y - pad_y, 0)
+			h_val = max(state.layout.building.viewport.y * pct_y - pad_y, 0)
 			h_known = state.layout.building.viewport.y > 0
 		}
 		if id != {} {

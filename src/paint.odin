@@ -32,6 +32,7 @@ Scroll_Build_Record :: struct {
 	children_cmd_start: int,
 	children_cmd_end:   int,
 	subtree_end:        int,
+	sticky_bottom:      f32,
 	closed:             bool,
 }
 
@@ -922,6 +923,15 @@ emit_order_range :: proc(
 		}
 		index := layout.order[order_index]
 		element := &layout.elements[index]
+		if !is_layer_pass && element.rules.sticky_top != nil {
+			sb := element.geometry.bounds.y + element.geometry.bounds.height
+			for si in 0 ..< build.scroll_count {
+				rec := &build.scrolls[si]
+				if !rec.closed && order_index < rec.subtree_end {
+					rec.sticky_bottom = max(rec.sticky_bottom, sb)
+				}
+			}
+		}
 		if .Capture_Only in element.flags && !build.allow_capture_only {
 			order_index = max(element.subtree_end, order_index + 1)
 			continue
@@ -1731,6 +1741,9 @@ finalize_scroll_blit :: proc(build: ^Paint_Build, out: ^render.Paint_Frame, scra
 		rec := build.scrolls[si]
 		if !rec.closed || rec.children_cmd_end <= rec.children_cmd_start {continue}
 		r := rec.clip_rect
+		if rec.sticky_bottom > r.top {
+			r.top = rec.sticky_bottom
+		}
 		// Inset by any borders emitted on the scroll container itself.
 		for ci in rec.self_cmd_start ..< rec.children_cmd_start {
 			if ci >= len(out.commands) {break}
