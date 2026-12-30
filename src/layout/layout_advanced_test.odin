@@ -1,3 +1,4 @@
+#+build !js
 package layout
 
 import "core:testing"

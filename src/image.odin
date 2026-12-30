@@ -437,6 +437,8 @@ image_decode :: proc(path: cstring, linear_premultiply := true) -> Decoded_Image
 	if path == nil {return {}}
 	when ODIN_PLATFORM_SUBTARGET == .Android {
 		return android_image_decode(path, linear_premultiply)
+	} else when ODIN_OS == .JS {
+		return {}
 	} else {
 		w, h, comp: c.int
 		raw := stbi.load(path, &w, &h, &comp, 4)

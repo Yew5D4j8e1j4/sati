@@ -1,3 +1,4 @@
+#+build !js
 package platform
 
 import "core:os"

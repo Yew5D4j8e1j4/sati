@@ -338,6 +338,8 @@ semantics_publish :: proc(state: ^State, frame: ^Element_Frame) {
 		linux_atspi_publish(state)
 	} else when ODIN_OS == .Windows {
 		windows_uia_publish(state)
+	} else when ODIN_OS == .JS {
+		web_aria_publish(state)
 	}
 	store.prev_focused_id = state.interaction.focus.id
 }

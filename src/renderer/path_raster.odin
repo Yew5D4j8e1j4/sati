@@ -90,6 +90,7 @@ path_stroke_to_cpu :: proc(st: Path_Stroke, scale: f64, dash_buf: ^[2]f64) -> St
 	}
 }
 
+when ODIN_OS == .Linux || ODIN_OS == .Windows {
 // Rasterize a Paint_Path into a tight premultiplied RGBA8 bitmap (for Vulkan GPU texture caching).
 // Returns pixel rect in device space and premultiplied RGBA8 slice allocated in `allocator`.
 @(private)
@@ -149,6 +150,7 @@ rasterize_path_rgba8 :: proc(
 		rgba[off + 3] = u8((px >> 24) & 0xFF)
 	}
 	return rgba, VK_FRect{f32(x0), f32(y0), f32(w), f32(h)}, true
+}
 }
 
 @(private)

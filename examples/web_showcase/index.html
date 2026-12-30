@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+	<title>Sati Web / WASM Showcase</title>
+	<style>
+		html, body {
+			margin: 0;
+			padding: 0;
+			width: 100%;
+			height: 100%;
+			overflow: hidden;
+			background: #14161c;
+			touch-action: none;
+		}
+		#sati-canvas {
+			display: block;
+			width: 100vw;
+			height: 100vh;
+			outline: none;
+		}
+	</style>
+</head>
+<body>
+	<canvas id="sati-canvas" tabindex="0"></canvas>
+	<script src="odin.js"></script>
+	<script type="module">
+		import { createSatiWebHost } from "../../src/web/sati_web.js";
+
+		const canvas = document.getElementById("sati-canvas");
+		const memInterface = new odin.WasmMemoryInterface();
+		const satiHost = createSatiWebHost(canvas, { getMemory: () => memInterface.memory });
+
+		await odin.runWasm("sati_web.wasm", null, satiHost.imports, memInterface);
+		satiHost.attach(memInterface.exports);
+		satiHost.scheduleRAF();
+	</script>
+</body>
+</html>

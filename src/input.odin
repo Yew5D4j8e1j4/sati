@@ -505,7 +505,7 @@ input_push :: proc(interaction: ^Interaction, event: Input_Event) {
 input_push_text :: proc(interaction: ^Interaction, text: string, owner: Element_ID = {}, before: u32 = 0, after: u32 = 0, timestamp_ns: u64 = 0) {
 	input := &interaction.input
 	if input.cancel_pending || (text == "" && before == 0 && after == 0) {return}
-	if len(text) > int(max(u32)) - len(input.text_buffer) {
+	if u64(len(text)) > u64(max(u32)) - u64(len(input.text_buffer)) {
 		input_cancel_batch(input)
 		return
 	}
@@ -529,7 +529,7 @@ input_push_text :: proc(interaction: ^Interaction, text: string, owner: Element_
 input_push_text_edit :: proc(interaction: ^Interaction, text: string, start: i32 = -1, length: i32 = -1, owner: Element_ID = {}) {
 	input := &interaction.input
 	if input.cancel_pending {return}
-	if len(text) > int(max(u32)) - len(input.text_buffer) {
+	if u64(len(text)) > u64(max(u32)) - u64(len(input.text_buffer)) {
 		input_cancel_batch(input)
 		return
 	}
@@ -568,7 +568,7 @@ input_push_external_drop :: proc(
 ) {
 	input := &interaction.input
 	if input.cancel_pending {return}
-	if len(data) > int(max(u32)) - len(input.drop_buffer) {
+	if u64(len(data)) > u64(max(u32)) - u64(len(input.drop_buffer)) {
 		input_cancel_batch(input)
 		return
 	}
@@ -3006,13 +3006,22 @@ set_pointer_lock :: proc(locked: bool, ctx: ^Context = nil) -> bool {
 		if !locked {state.pointer_delta = {}}
 		return true
 	}
-	if state.platform_backend.set_pointer_lock == nil {return false}
-	ok := state.platform_backend.set_pointer_lock(state.platform_backend.data, window_handle(state), locked)
-	if ok {
-		state.pointer_locked = locked
-		if !locked {state.pointer_delta = {}}
+	when ODIN_OS == .JS {
+		ok := plat.web_set_pointer_lock(&state.web_backend, locked)
+		if ok {
+			state.pointer_locked = locked
+			if !locked {state.pointer_delta = {}}
+		}
+		return ok
+	} else {
+		if state.platform_backend.set_pointer_lock == nil {return false}
+		ok := state.platform_backend.set_pointer_lock(state.platform_backend.data, window_handle(state), locked)
+		if ok {
+			state.pointer_locked = locked
+			if !locked {state.pointer_delta = {}}
+		}
+		return ok
 	}
-	return ok
 }
 
 is_pointer_locked :: proc(ctx: ^Context = nil) -> bool {

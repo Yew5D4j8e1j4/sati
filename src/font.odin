@@ -386,6 +386,26 @@ load_font_source :: proc(path: cstring, data: []u8, point_size: f32, ctx: ^Conte
 			request_frame(ctx)
 			return handle, .None
 		}
+	} else when ODIN_OS == .JS {
+		if state.text_backend.shape_run != nil {
+			if path == nil && len(data) == 0 {
+				if !quiet {
+					log_error("WebFont: empty font source", "", "pass a CSS family name or embedded font bytes")
+				}
+				return INVALID_FONT, .Font_Load
+			}
+			handle, error := font_add(state, path, face_index, data)
+			if error != .None {return INVALID_FONT, error}
+			if !quiet {
+				if state.builtin_font == DEFAULT_FONT {_ = init_builtin_font(context_state)}
+				inherit_builtin_fallbacks(state, handle)
+			}
+			if state.font_default == DEFAULT_FONT {state.font_default = handle}
+			state.measure_cache_dirty = true
+			state.revision += 1
+			request_frame(ctx)
+			return handle, .None
+		}
 	}
 	return INVALID_FONT, .Font_Init
 }
@@ -1010,6 +1030,16 @@ when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 			state.fonts.font_default = DEFAULT_FONT
 		}
 		return primary, true
+	}
+} else when ODIN_OS == .JS {
+	@(private)
+	init_system_fonts :: proc(state: ^State) -> (Font, bool) {
+		handle, err := load_font_source("system-ui", nil, DEFAULT_FONT_POINT_SIZE, state.ctx, quiet = true)
+		if err != .None || handle == INVALID_FONT {return INVALID_FONT, false}
+		if state.fonts.font_default == handle {
+			state.fonts.font_default = DEFAULT_FONT
+		}
+		return handle, true
 	}
 } else {
 	@(private)

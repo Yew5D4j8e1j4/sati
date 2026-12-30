@@ -1,3 +1,4 @@
+#+build !js
 package sati
 
 import "core:encoding/endian"

@@ -1,5 +1,6 @@
 #+build !linux
 #+build !windows
+#+build !js
 package sati
 
 import "core:mem"

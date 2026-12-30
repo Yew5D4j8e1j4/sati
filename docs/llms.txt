@@ -6,7 +6,8 @@
 - Platforms:
   - Linux: Pure-Odin libwayland-client (src/platform/wayland_linux.odin), xkbcommon, D-Bus XDG Portals (src/portal_linux.odin), StatusNotifierItem + DBusMenu tray (src/portal_tray_menu_linux.odin), lazy evdev/inotify gamepads + EV_FF rumble (src/platform/gamepad_linux.odin), zwp_tablet_v2 pen/stylus, zwp_relative_pointer_v1 + zwp_pointer_constraints_v1 pointer lock, and lazy AT-SPI2 accessibility bridge (src/accessibility_linux.odin).
   - Windows: Native Win32 (src/platform/win32_windows.odin), DirectComposition (src/platform/dcomp_presenter_windows.odin), DirectWrite + COLR/CPAL, Win32 OLE DnD (src/platform/dnd_windows.odin), lazy XInput + winmm joyGetPosEx gamepads + rumble (src/platform/gamepad_windows.odin), ClipCursor pointer lock, and lazy UI Automation COM provider (src/accessibility_windows.odin).
-  - Android: Single UI-thread Choreographer loop via SatiActivity (src/android_bridge/java/org/sati/*.java) + JNI (src/platform/android_linux.odin, src/app_android_linux.odin) + unified TalkBack Semantics_Tree publishing (src/accessibility.odin). Static cross-compiled libharfbuzz.a + libfreetype.a.
+  - Android: Single UI-thread Choreographer loop via SatiActivity (src/android_bridge/java/org/sati/*.java) + JNI (src/platform/android_linux.odin, src/app_android_linux.odin) + unified TalkBack Semantics_Tree publishing (src/accessibility.odin). Static cross-compiled libharfbuzz.a + libfreetype.a. Verified with Android NDK 28 on arm64 & x86_64.
+  - Web / WASM (`-target:js_wasm32`): Zero-dependency ES module host (`src/web/sati_web.js`) + `src/platform/web_js.odin` + `src/app_web_js.odin` + `src/font_cpu_js.odin` + `src/platform/gamepad_js.odin` + `src/accessibility_js.odin`. Renders Sati's `CPU_Backend_Surface` directly to HTML5 `<canvas>` via dirty-rect `putImageData` with 1:1 visual parity, OffscreenCanvas + `FontFace` typography + UAX #9 BiDi, Pointer/Mouse/Pen/Multi-Touch/Wheel/Pinch/Keyboard/IME, Gamepad API + rumble, Clipboard, Haptics, ResizeObserver + DPR, Dark Mode, and ARIA live-region announcements.
 - Renderers:
   - Default GPU: DEFAULT_WINDOW.gpu = .Integrated (prefers iGPU -> dGPU -> CPU fallback).
   - Vulkan Compute (src/renderer/vk_*.odin + src/renderer/shaders/*.comp): bin_coarse (128px) -> bin_fine (16px + tile_hash_buf + scroll-blit skip) -> indirect paint_tiles (linear/radial/sweep gradients, subpixel rounded-rect SDFs matching Qt, 2D/3D homography `CMD_FLAG_TRANSFORMED` layer blits, CSG shape groups) + 2-pass separable Gaussian backdrop_blur.comp + custom box-level SPIR-V `Runtime_Shader` compute pipelines.
@@ -64,3 +65,6 @@
 - odin build examples/kde_showcase -out:examples/kde_showcase/kde-showcase_igpu -o:speed
 - odin build examples/material_showcase -out:examples/material_showcase/material_showcase -o:speed
 - odin build examples/adwaita_showcase -out:examples/adwaita_showcase/adwaita_showcase -o:speed
+- odin check src -no-entry-point -target:js_wasm32
+- odin build examples/web_showcase -target:js_wasm32 -out:examples/web_showcase/sati_web.wasm -o:speed
+- ODIN_ANDROID_NDK=/home/mom/Projects/lib/sati-android/sdk/ndk/28.2.13676358 odin check src -no-entry-point -target:linux_arm64 -subtarget:android

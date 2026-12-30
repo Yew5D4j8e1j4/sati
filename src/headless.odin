@@ -1,9 +1,7 @@
 package sati
 
-import "core:fmt"
 import "core:math"
 import "core:mem"
-import "core:os"
 import plat "platform"
 import render "renderer"
 
@@ -196,23 +194,6 @@ headless_pixel_at :: proc(x, y: int, ctx: ^Context = nil) -> (rgba: [4]u8, ok: b
 	if !pok || x < 0 || y < 0 || x >= int(w) || y >= int(h) {return {}, false}
 	off := (y * int(w) + x) * 4
 	return {pix[off + 0], pix[off + 1], pix[off + 2], pix[off + 3]}, true
-}
-
-// Dump the last rendered headless framebuffer to a binary PPM (P6) image file for visual inspection.
-headless_save_ppm :: proc(path: string, ctx: ^Context = nil) -> bool {
-	pix, w, h, ok := headless_pixels(ctx)
-	if !ok || w == 0 || h == 0 {return false}
-	hdr := fmt.tprintf("P6\n%d %d\n255\n", w, h)
-	rgb := make([]u8, len(hdr) + int(w) * int(h) * 3, context.temp_allocator)
-	copy(rgb[:len(hdr)], transmute([]u8)hdr)
-	dst := len(hdr)
-	for i := 0; i < int(w) * int(h); i += 1 {
-		rgb[dst + 0] = pix[i * 4 + 0]
-		rgb[dst + 1] = pix[i * 4 + 1]
-		rgb[dst + 2] = pix[i * 4 + 2]
-		dst += 3
-	}
-	return os.write_entire_file(path, rgb) == nil
 }
 
 // Advance virtual time by `dt_seconds` and execute one complete headless frame

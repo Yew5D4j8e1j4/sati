@@ -10,6 +10,14 @@ import "core:strings"
 import "core:sync"
 import "core:time"
 
+when ODIN_OS == .JS {
+	@(private)
+	Platform_Web_Backend :: plat.Web_Backend
+} else {
+	@(private)
+	Platform_Web_Backend :: struct {}
+}
+
 @(private)
 Frame_Scratch :: struct {
 	blocks: [dynamic]mem.Arena,
@@ -312,6 +320,7 @@ State :: struct {
 	shaders:             Shader_Store,
 	semantics:           Semantics_Store,
 	a11y_bridge:         Platform_A11y_Bridge,
+	web_backend:         Platform_Web_Backend,
 	shared_elements:     map[u64]Shared_Element_Record,
 	text_edit:           Text_Edit_State,
 	text_bridge:         Text_Bridge_State,
@@ -648,6 +657,8 @@ init_context :: proc(title: cstring,
 		if headless {
 			state.fonts.text_backend = win32_text_backend(&state.fonts)
 		}
+	} else when ODIN_OS == .JS {
+		state.fonts.text_backend = web_text_backend(&state.fonts)
 	}
 	state.images.allocator = allocator
 	target.internal = state
@@ -685,6 +696,10 @@ init_context :: proc(title: cstring,
 			}
 		} else when ODIN_OS == .Windows {
 			if error := init_native_win32(state, title, width, height, options, owner, native_popup_parent != nil, popup_anchor, popup_placement); error != .None {
+				return error
+			}
+		} else when ODIN_OS == .JS {
+			if error := init_native_web(state, title, width, height, options); error != .None {
 				return error
 			}
 		} else {
@@ -754,7 +769,7 @@ init_context :: proc(title: cstring,
 				}
 			}
 		}
-		if !vk_started {
+		if !vk_started && state.render_backend.render == nil {
 			presenter, ok := state.platform_backend.create_presenter(state.platform_backend.data, state.native_window)
 			if !ok || !init_cpu_presenter_backend(&state.cpu_surface, presenter, &state.images, state.allocator) {
 				return .Renderer_Init
@@ -1153,6 +1168,12 @@ run_modal_frame_once :: proc(_: rawptr) -> i32 {
 
 run :: proc() -> bool {
 	if !window_loop_valid(true) {return false}
+	when ODIN_OS == .JS {
+		for state := native_windows; state != nil; state = state.next_native_window {
+			web_start_loop(state)
+		}
+		return true
+	}
 	defer {
 		for state := native_windows; state != nil; {
 			next := state.next_native_window
@@ -1435,6 +1456,11 @@ request_frame :: proc(ctx: ^Context = nil) {
 		return
 	}
 	state.redraw_frames = max(state.redraw_frames, 1)
+	when ODIN_OS == .JS {
+		if !state.headless {
+			plat.web_request_frame()
+		}
+	}
 }
 
 set_fps :: proc(fps: Frame_Rate, ctx: ^Context = nil) -> bool {
@@ -2400,6 +2426,11 @@ window_layout_metrics :: proc(state: ^State) -> ([2]f32, f32, bool) {
 		return vp, d, vp.x > 0 && vp.y > 0
 	}
 	if state.native_window == plat.INVALID_WINDOW {return {}, 1, false}
-	geometry := state.platform_backend.window_geometry(state.platform_backend.data, state.native_window)
-	return {f32(geometry.logical_w), f32(geometry.logical_h)}, geometry.scale, geometry.logical_w > 0 && geometry.logical_h > 0
+	when ODIN_OS == .JS {
+		geometry := plat.web_window_geometry(&state.web_backend)
+		return {f32(geometry.logical_w), f32(geometry.logical_h)}, geometry.scale, geometry.logical_w > 0 && geometry.logical_h > 0
+	} else {
+		geometry := state.platform_backend.window_geometry(state.platform_backend.data, state.native_window)
+		return {f32(geometry.logical_w), f32(geometry.logical_h)}, geometry.scale, geometry.logical_w > 0 && geometry.logical_h > 0
+	}
 }
